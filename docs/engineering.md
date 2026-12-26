@@ -286,7 +286,7 @@ Each heading names the crate or edge that a rule covers.
 
 #### The command preflight
 
-The command preflight in the `slopvac` crate resolves the configuration once for the working directory, through `slopvac-config`, before a command runs (config.md, section 2.2). The `[network]` settings come from that resolution, and the binary passes them to `slopvac-update`. `slopvac-update` takes those settings as arguments and has no `toml` dependency. A `lint` or `genre` run replaces those `[network]` settings with the policy of the configs its inputs use, since each input takes every key from its own nearest config. `mode` is the run-wide exception: `run.rs` reads it once from the `--config` file or the config nearest the working directory, and it applies to every input. Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crates/slopvac/src/run.rs), [`Cargo.toml`](../crates/slopvac-update/Cargo.toml).
+The command preflight in the `slopvac` crate resolves the configuration once for the working directory, through `slopvac-config`, before a command runs (config.md, section 2.2). The `[network]` settings come from that resolution, and the binary passes them to `slopvac-update`. `slopvac-update` takes those settings as arguments and has no `toml` dependency. For `lint`, `genre` and `review` the preflight is `Mode::PerInput`: each command resolves the config of its inputs itself, so a broken config of the working directory stops only the inputs under it. A `lint` or `genre` run replaces the preflight's `[network]` settings with the policy of the configs its inputs use, since each input takes every key from its own nearest config. `review` takes `[review]` and offline mode from the `--config` file or the config of the revised file, and shows no update notice. `mode` is the run-wide exception: `run.rs` reads it once from the `--config` file, or else the config nearest the `--stdin-filename` path for standard input, or else the config nearest the working directory, and it applies to every input. `run.rs` resolves `--stdin-filename` once and carries the result to the mode, the `--out` check and the engine request. Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crates/slopvac/src/run.rs), [`Cargo.toml`](../crates/slopvac-update/Cargo.toml).
 
 #### slopvac-agents to slopvac-context
 
@@ -735,6 +735,21 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Standard: [Plan library table](design/slopvac-3.md#language-and-runtime)
 - Reason: The check follows the install method, the update policy and the 24-hour notice cache. The code does not yet record this reason.
 - Source: [`notice.rs`](../crates/slopvac-update/src/notice.rs), [policies, inventory](contract/policies.md#12-inventory-of-network-features)
+
+### Resolved --files targets in slopvac terms
+
+- Departure: `slopvac terms` resolves the symlinks of a `--files` target before its confined write
+- Standard: `slopvac-fs` filesystem primitives
+- Reason:
+  - A terms file that `--files` names is the user's own choice of target, and a symlinked terms file was supported before the writer moved to `slopvac-fs`: the link survives and its target changes.
+  - So `terms_write.rs` resolves the target's existing part first and confines the write to the directory that holds the resolved file.
+  - The default file `.slopvac/terms.toml` resolves too, but must stay under the root of its config, so a symlinked file or `.slopvac` directory that leads outside is refused with `terms-write-unsafe`.
+  - Whether a target is named or the default comes from the command's `--files` flag, carried in the write target, never from comparing its path with the default file's.
+  - The write itself, the random temporary name, the permission copy and the refusal of a symlink destination come from `slopvac_fs::write_atomic_if`. Its guard compares the file with the text the edit read, so a change made since is refused with `terms-write-conflict`.
+  - The read, the edit, the compare and the rename of an existing file run under an exclusive `flock` on `.<name>.lock` beside the file; a file that does not exist yet is locked at its save, so a refused command creates no lock file or directory for it. The lock is opened through `slopvac_fs::owned::open_lock_file`, as the recipe journal opens its lock. A second `slopvac terms` writer that finds it held is refused with `terms-write-conflict`, so two writers from one snapshot never both commit. The OS releases the lock when its holder exits, so a lock file left behind blocks nothing; a lock that cannot be opened or taken is `terms-io`, and the file is not written.
+  - An editor that rewrites the file without taking the lock is not ordered by it: the compare refuses a rewrite made before it, and a rewrite between the compare and the rename is lost.
+  - The resolved path is checked once and opened later; a same-user process that retargets a link in that gap is residual risk R6.
+- Source: [`terms_write.rs`](../crates/slopvac/src/owners/terms_write.rs)
 
 ### Handle-relative link resolution in slopvac-agents
 

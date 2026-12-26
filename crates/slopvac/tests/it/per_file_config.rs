@@ -32,6 +32,7 @@ fn terms(term: &str) -> String {
 struct Run {
     code: Option<i32>,
     report: Value,
+    stderr: String,
 }
 
 /// `slopvac lint --format json <operand>` from `cwd`, with `home` as `HOME`.
@@ -50,6 +51,7 @@ fn lint(cwd: &Path, home: &Path, operand: &str) -> Run {
     Run {
         code: out.status.code(),
         report,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
     }
 }
 
@@ -345,4 +347,199 @@ fn a_relative_home_is_no_ceiling_from_any_working_directory() {
         assert!(!rules(&run.report).contains(&SLOP), "{}", run.report);
     }
     assert_eq!(rules(&one.report), rules(&two.report), "{}", one.report);
+}
+
+/// `slopvac lint --format json --stdin <args>` from `cwd`, with `input` on standard input. A
+/// run that delivers no report has `Value::Null` as its report.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn lint_stdin(cwd: &Path, home: &Path, args: &[&str], input: &str) -> Run {
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", home)
+        .current_dir(cwd)
+        .args(["lint", "--format", "json", "--stdin"])
+        .args(args)
+        .stdin(input)
+        .output()
+        .unwrap();
+    Run {
+        code: out.status.code(),
+        report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+/// [`lint_stdin`] from `first` and from `second`, side by side, which must give the same report.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
+fn stdin_from_both(dirs: (&Path, &Path), home: &Path, args: &[&str], input: &str) -> Run {
+    let (one, two) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| lint_stdin(dirs.0, home, args, input));
+        let b = scope.spawn(|| lint_stdin(dirs.1, home, args, input));
+        (a.join().expect("first run"), b.join().expect("second run"))
+    });
+    assert_eq!(
+        one.report, two.report,
+        "the working directory changed the report"
+    );
+    assert_eq!(one.code, two.code);
+    one
+}
+
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
+fn document_paths(report: &Value) -> Vec<&str> {
+    report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap())
+        .collect()
+}
+
+/// Standard input with `--stdin-filename` takes the nearest config of that path, a nested one
+/// included, from any working directory: neither a config that does not load nor one with
+/// other terms in the working directory applies. The path need not exist, and the report
+/// names the document `<stdin>`.
+/// PR-justified: the working directory is process state; one run per directory.
+#[test]
+fn standard_input_takes_the_nested_config_of_its_stdin_filename() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "a/slopvac.toml", BROKEN);
+    write(t, "b/slopvac.toml", "schema_version = 3\n");
+    write(t, "b/.slopvac/terms.toml", &terms("Acme"));
+    write(t, "proj/slopvac.toml", "schema_version = 3\n");
+    write(t, "proj/sub/slopvac.toml", "schema_version = 3\n");
+    write(t, "proj/sub/.slopvac/terms.toml", &terms("HPE Synergy"));
+    for dir in ["a", "b", "proj"] {
+        fs::create_dir(t.join(dir).join(".git")).unwrap();
+    }
+    let args = ["--stdin-filename", "../proj/sub/unsaved/x.md"];
+    let run = stdin_from_both((&t.join("a"), &t.join("b")), &t.join("home"), &args, DOC);
+    assert_eq!(run.code, Some(1), "{}", run.report);
+    assert_eq!(document_paths(&run.report), ["<stdin>"], "{}", run.report);
+    let found = rules(&run.report);
+    assert_eq!(
+        found.iter().filter(|r| **r == CASING).count(),
+        1,
+        "{}",
+        run.report
+    );
+    assert!(notice_codes(&run.report).is_empty(), "{}", run.report);
+}
+
+/// The `mode` of the `--stdin-filename` config, not of the working directory's, decides the
+/// languages that standard input accepts: `python` fits its `code-comments` mode, and a run
+/// without `--language` is refused before any report.
+/// PR-justified: the working directory is process state; two runs.
+#[test]
+fn standard_input_takes_the_mode_of_its_stdin_filename_config() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(
+        t,
+        "cwd/slopvac.toml",
+        "schema_version = 3\nmode = \"prose\"\n",
+    );
+    write(
+        t,
+        "proj/slopvac.toml",
+        "schema_version = 3\nmode = \"code-comments\"\n",
+    );
+    for dir in ["cwd", "proj"] {
+        fs::create_dir(t.join(dir).join(".git")).unwrap();
+    }
+    let (cwd, home) = (t.join("cwd"), t.join("home"));
+    let source = "# It is robust.\nx = 1\n";
+    let (with, without) = std::thread::scope(|scope| {
+        let with = scope.spawn(|| {
+            let args = ["--stdin-filename", "../proj/x.py", "--language", "python"];
+            lint_stdin(&cwd, &home, &args, source)
+        });
+        let without =
+            scope.spawn(|| lint_stdin(&cwd, &home, &["--stdin-filename", "../proj/x.py"], source));
+        (with.join().unwrap(), without.join().unwrap())
+    });
+    assert_eq!(with.code, Some(1), "{}", with.report);
+    assert!(rules(&with.report).contains(&EVALUATIVE), "{}", with.report);
+    assert_eq!(without.code, Some(2), "{}", without.stderr);
+    assert_eq!(without.report, Value::Null);
+    assert!(
+        without.stderr.contains(
+            "--language is required with --stdin in code-comments mode, set by the mode key of "
+        ),
+        "{}",
+        without.stderr
+    );
+}
+
+/// A `--stdin-filename` path under no config takes the core defaults, whatever the working
+/// directory's config and terms file say.
+/// PR-justified: the working directory is process state; one run per directory.
+#[test]
+fn a_configless_stdin_filename_takes_the_core_defaults() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "a/slopvac.toml", BROKEN);
+    write(
+        t,
+        "b/slopvac.toml",
+        "schema_version = 3\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    );
+    write(t, "b/.slopvac/terms.toml", &terms("HPE Synergy"));
+    for dir in ["a", "b", "doc"] {
+        fs::create_dir_all(t.join(dir).join(".git")).unwrap();
+    }
+    let args = ["--stdin-filename", "../doc/x.md"];
+    let run = stdin_from_both((&t.join("a"), &t.join("b")), &t.join("home"), &args, DOC);
+    assert_eq!(run.code, Some(1), "{}", run.report);
+    let found = rules(&run.report);
+    assert!(found.contains(&SLOP), "{}", run.report);
+    assert!(!found.contains(&CASING), "{}", run.report);
+}
+
+/// `--out` cannot name the `--stdin-filename` path, which the run promises not to write: an
+/// existing file keeps its bytes, and a path that does not exist is not created. The refusal is
+/// `out-names-input`, before any report.
+#[test]
+fn out_cannot_name_the_stdin_filename() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "p/slopvac.toml", "schema_version = 3\n");
+    write(t, "p/a.md", "kept\n");
+    fs::create_dir(t.join("p/.git")).unwrap();
+    let (cwd, home) = (t.join("p"), t.join("home"));
+    for (identity, out) in [("a.md", "./a.md"), ("new/b.md", "new/../new/b.md")] {
+        let args = ["--stdin-filename", identity, "--out", out];
+        let run = lint_stdin(&cwd, &home, &args, DOC);
+        assert_eq!(run.code, Some(2), "{identity}: {}", run.stderr);
+        assert!(
+            run.stderr.contains("error[out-names-input]"),
+            "{identity}: {}",
+            run.stderr
+        );
+    }
+    assert_eq!(fs::read_to_string(cwd.join("a.md")).unwrap(), "kept\n");
+    assert!(!cwd.join("new").exists());
+}
+
+/// A `--stdin-filename` whose existing part goes through a file, not a directory, is a usage
+/// error: the walk does not skip the part that cannot be resolved and take the config above it.
+#[test]
+fn a_stdin_filename_through_a_file_is_a_usage_error() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "p/slopvac.toml", "schema_version = 3\n");
+    write(t, "p/a.md", "text\n");
+    fs::create_dir(t.join("p/.git")).unwrap();
+    let args = ["--stdin-filename", "a.md/x.md"];
+    let run = lint_stdin(&t.join("p"), &t.join("home"), &args, DOC);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(run.report, Value::Null);
+    assert!(
+        run.stderr.starts_with("error[usage]: --stdin-filename ")
+            && run.stderr.contains(" cannot be resolved: not a directory."),
+        "{}",
+        run.stderr
+    );
 }

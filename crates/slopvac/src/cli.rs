@@ -229,6 +229,14 @@ fn lint(removed: Removed) -> Command {
                 .help(CliPhrase::HelpLintStdin.as_static()),
         )
         .arg(
+            Arg::new("stdin-filename")
+                .long("stdin-filename")
+                .value_name("PATH")
+                .requires("stdin")
+                .value_parser(value_parser!(std::path::PathBuf))
+                .help(CliPhrase::HelpLintStdinFilename.as_static()),
+        )
+        .arg(
             Arg::new("language")
                 .long("language")
                 .value_name("LANG")
@@ -534,12 +542,12 @@ fn command_with(removed: Removed) -> Command {
         .subcommand(slopvac_lsp::command())
         .subcommand(slopvac_migrate::command())
         .subcommand(crate::report::command())
-        .subcommand(slopvac_terms::cli::command())
+        .subcommand(slopvac_terms::cli::command().arg(config_arg().global(true)))
         .subcommand(slopvac_context::command())
         .subcommand(slopvac_config::validate::command())
         .subcommand(slopvac_agents::setup::command())
         .subcommand(with_removed(slopvac_agents::prime::command(), removed))
-        .subcommand(slopvac_agents::review::command())
+        .subcommand(slopvac_agents::review::command().arg(config_arg()))
         .subcommand(slopvac_agents::claims::command())
         .subcommand(plugins())
         .subcommand(completions())

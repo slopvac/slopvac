@@ -62,6 +62,10 @@ pub struct LintRequest {
     pub stdin: Option<Vec<u8>>,
     /// Parser name and mode for the stdin document, set with `stdin`.
     pub stdin_plan: Option<StdinPlan>,
+    /// `--stdin-filename`, resolved once by the run: the absolute path whose config the stdin
+    /// document takes, and where its config walk starts. `None` walks from `root`. The report
+    /// still names the document `<stdin>`.
+    pub stdin_identity: Option<crate::stdin::Identity>,
     /// `--config`: use this file instead of the nearest `slopvac.toml`.
     pub config: Option<PathBuf>,
     /// `--mode code-comments`: lint the comments of source files.
@@ -1161,7 +1165,7 @@ fn reached_configs(
         }
     };
     if request.stdin.is_some()
-        && let Ok(Some((config, _))) = config_for_file(configs, &request.root, Path::new("-"))
+        && let Ok(Some((config, _))) = stdin_config(configs, request)
     {
         add(config);
     }
@@ -1457,7 +1461,7 @@ fn config_dirs(
         *dirs.entry(dir).or_insert(false) |= named;
     };
     if request.stdin.is_some() {
-        add(request.root.clone(), true);
+        add(stdin_dir(request), true);
     }
     for (target, found) in request.targets.iter().zip(targets) {
         let path = request.root.join(target);
@@ -1642,6 +1646,34 @@ fn discover_message(err: &DiscoverError, root: &Path) -> String {
     slopvac_messages::render(&message)
 }
 
+/// The directory where the config walk of the stdin document starts: that of its
+/// `--stdin-filename` identity, else `root`.
+fn stdin_dir(request: &LintRequest) -> PathBuf {
+    request
+        .stdin_identity
+        .as_ref()
+        .map_or_else(|| request.root.clone(), |identity| identity.walk.clone())
+}
+
+/// The config of the stdin document and the document's path relative to the config root, as
+/// [`config_for_file`] gives them for a file: the identity's path, or a name in `root`.
+fn stdin_config(
+    configs: &Configs<'_>,
+    request: &LintRequest,
+) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, ConfigError> {
+    let path = request.stdin_identity.as_ref().map_or_else(
+        || request.root.join(redact::STDIN_NAME),
+        |identity| identity.path.clone(),
+    );
+    let found = configs.of(&stdin_dir(request))?;
+    Ok(found.map(|config| {
+        let rel = path
+            .strip_prefix(&config.root)
+            .map_or_else(|_| path.clone(), Path::to_path_buf);
+        (config, rel)
+    }))
+}
+
 fn collect_stdin(
     request: &LintRequest,
     bytes: &[u8],
@@ -1656,7 +1688,8 @@ fn collect_stdin(
     };
     match (kind, String::from_utf8(bytes.to_vec())) {
         (Ok(kind), Ok(text)) => {
-            let config = config_for(configs, &request.root, Path::new(shown))?;
+            let config =
+                stdin_config(configs, request).map_err(|e| config_error(&e, &request.root))?;
             let loaded = config.as_ref().map(|(c, _)| c.as_ref());
             if let Err(err) = sets.of(loaded) {
                 run.catalogue_failed(&err, loaded, &request.root);
@@ -2055,17 +2088,6 @@ fn config_dir(root: &Path, file: &Path) -> PathBuf {
     }
 }
 
-/// The config that applies to `file` and its path relative to the config root. A file outside
-/// that root comes back absolute, so the config's root-relative matching rejects it. The path
-/// is for matching only; reports show the separate `shown` path.
-fn config_for(
-    configs: &Configs<'_>,
-    root: &Path,
-    file: &Path,
-) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, CliError> {
-    config_for_file(configs, root, file).map_err(|e| config_error(&e, root))
-}
-
 /// The config of `path`, the canonical path of `file`, or `Err` when its config does not load:
 /// that failure stops the documents under the config, not the run. The enclosing configs'
 /// `exclude` still drops them first, as it drops them when the config loads: a dropped file
@@ -2093,7 +2115,10 @@ fn config_or_skip(
     }
 }
 
-/// [`config_for`] with the failure of the config load left as it is.
+/// The config that applies to `file` and its path relative to the config root, or `Err` when
+/// the config does not load. A file outside that root comes back absolute, so the config's
+/// root-relative matching rejects it. The path is for matching only; reports show the separate
+/// `shown` path.
 fn config_for_file(
     configs: &Configs<'_>,
     root: &Path,
@@ -4045,6 +4070,7 @@ mod read_tests {
             targets: vec![target.to_path_buf()],
             stdin: None,
             stdin_plan: None,
+            stdin_identity: None,
             config: None,
             code_comments: false,
             overrides: Overrides::default(),
@@ -4476,6 +4502,7 @@ mod fix_tests {
             targets: Vec::new(),
             stdin: None,
             stdin_plan: None,
+            stdin_identity: None,
             config: None,
             code_comments: false,
             overrides: crate::lint_settings::Overrides::default(),

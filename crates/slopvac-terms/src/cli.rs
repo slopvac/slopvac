@@ -12,14 +12,15 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use slopvac_model::{BomMode, SourceIndex};
 
-use crate::edit::{TermsDoc, infer_ignore_case};
+use crate::edit::{Ambient, Save, TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
 use crate::shape::KNOWN_KINDS;
 use crate::suggest::SuggestInput;
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
-const DEFAULT_FILE: &str = ".slopvac/terms.toml";
+/// The project terms file, relative to the directory of the project config.
+pub const DEFAULT_FILE: &str = ".slopvac/terms.toml";
 
 fn files_arg() -> Arg {
     Arg::new("files")
@@ -139,20 +140,111 @@ fn add_command() -> Command {
         .arg(files_arg())
 }
 
-fn term_files(m: &ArgMatches, cwd: &Path) -> Vec<PathBuf> {
+/// The terms files of the command, and whether each must exist: a file that `--files` names, or
+/// the default file, is skipped when it is missing, and a file the config lists is not.
+fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> (Vec<PathBuf>, bool) {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
         .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
-    if given.is_empty() {
-        vec![cwd.join(DEFAULT_FILE)]
+    if !given.is_empty() {
+        (given, false)
+    } else if writes(name, m) {
+        (project.write.iter().cloned().collect(), false)
     } else {
-        given
+        (project.read.clone(), project.listed)
+    }
+}
+
+/// Whether the `terms` subcommand `name`, with its matches `m`, changes a terms file: `add`,
+/// `remove`, `import`, and `suggest` with `--accept`. It changes the first `--files` file, or the
+/// write file of its [`Project`].
+#[must_use]
+pub fn writes(name: &str, m: &ArgMatches) -> bool {
+    matches!(name, "add" | "remove" | "import")
+        || (name == "suggest" && m.get_many::<String>("accept").is_some())
+}
+
+/// The terms files of a `terms` command given without `--files`: the files a listing reads, and
+/// the one file a change writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    read: Vec<PathBuf>,
+    /// Whether `read` is a list the config states, whose files must exist, rather than the
+    /// default file, which is skipped when it is missing.
+    listed: bool,
+    write: Option<PathBuf>,
+}
+
+impl Project {
+    /// The file `.slopvac/terms.toml` under `dir`, for reads and for writes.
+    #[must_use]
+    pub fn in_dir(dir: &Path) -> Self {
+        let file = dir.join(DEFAULT_FILE);
+        Self {
+            read: vec![file.clone()],
+            listed: false,
+            write: Some(file),
+        }
+    }
+
+    /// The project of the command in `matches`, the `terms` matches: `read` for a command that
+    /// only reads, and `write` for one that changes a file. With `listed`, `read` is the
+    /// `terms.files` list of the config and a missing file of it fails the command as `lint`
+    /// fails it; without, `read` is the default file, skipped when it is missing.
+    ///
+    /// # Errors
+    /// The error of `write`, when the command changes a file without `--files` and `write` is
+    /// an error: no file is its target.
+    pub fn new<E>(
+        matches: &ArgMatches,
+        (read, listed): (Vec<PathBuf>, bool),
+        write: Result<PathBuf, E>,
+    ) -> Result<Self, E> {
+        let changes = matches
+            .subcommand()
+            .is_some_and(|(name, m)| writes(name, m) && m.get_many::<String>("files").is_none());
+        match write {
+            Ok(file) => Ok(Self {
+                read,
+                listed,
+                write: Some(file),
+            }),
+            Err(err) if changes => Err(err),
+            Err(_) => Ok(Self {
+                read,
+                listed,
+                write: None,
+            }),
+        }
     }
 }
 
 /// The name of `path` in messages: relative to `cwd`, the project root, or `<external>/<name>`.
+/// A URL that a config named as a terms file shows as `<scheme>://<host>/...`, so no user-info,
+/// path, query or fragment of it reaches a message.
 fn label(cwd: &Path, path: &Path) -> String {
-    slopvac_fs::display_under_root(path, cwd)
+    url_label(path).unwrap_or_else(|| slopvac_fs::display_under_root(path, cwd))
+}
+
+/// `path` as `<scheme>://<host>/...` when it holds a `<scheme>://`, else `None`. The host is
+/// what follows the last `@` of the authority; an `@` after a `?` or `#` there leaves no host,
+/// since the user-info may hold them.
+fn url_label(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let at = raw.find("://")?;
+    let start = raw[..at]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(0, |i| i + 1);
+    let scheme = &raw[start..at];
+    let rest = &raw[at + 3..];
+    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+    let host = match authority.rsplit_once('@') {
+        Some((user, _)) if user.contains(['?', '#']) => "",
+        Some((_, host)) => host,
+        None => authority,
+    };
+    let host = &host[..host.find(['?', '#']).unwrap_or(host.len())];
+    Some(format!("{scheme}://{host}/..."))
 }
 
 /// Read a file named on the command line, labelled relative to `cwd` in errors.
@@ -161,10 +253,18 @@ fn read_input(cwd: &Path, given: &str, cap: u64) -> Result<String, TermsError> {
     crate::read::read_existing(&path, &label(cwd, &path), cap)
 }
 
-fn load_project(paths: &[PathBuf], cwd: &Path) -> Result<Vec<TermEntry>, TermsError> {
+/// The entries of the terms files `paths`. With `must_exist`, a missing file fails as `lint`
+/// fails it; without, it is skipped.
+fn load_project(
+    (paths, must_exist): (&[PathBuf], bool),
+    cwd: &Path,
+) -> Result<Vec<TermEntry>, TermsError> {
     let mut out = Vec::new();
     for p in paths {
-        if p.exists() {
+        // Only a missing default file is skipped: a directory on the way that denies access
+        // fails the read, as it fails `lint`.
+        let missing = std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if must_exist || !missing {
             out.extend(TermsFile::load_labeled(p, &label(cwd, p))?.terms);
         }
     }
@@ -240,11 +340,14 @@ fn print_row(out: &mut dyn Write, t: &TermEntry, src: &str) -> Result<(), TermsE
 fn cmd_list(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let kind = m.get_one::<String>("kind");
-    for (t, src) in rows(&load_project(paths, cwd)?, m.get_flag("builtin")) {
+    for (t, src) in rows(
+        &load_project((paths, must_exist), cwd)?,
+        m.get_flag("builtin"),
+    ) {
         if kind.is_none_or(|k| t.kind.as_deref() == Some(k.as_str())) {
             print_row(out, &t, src)?;
         }
@@ -274,12 +377,12 @@ fn defaulted<'a, T: Clone + Send + Sync + 'static>(m: &'a ArgMatches, name: &str
 fn cmd_search(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let q = required(m, "query").to_lowercase();
     let mut hits = 0;
-    for (t, src) in rows(&load_project(paths, cwd)?, true) {
+    for (t, src) in rows(&load_project((paths, must_exist), cwd)?, true) {
         let hit = std::iter::once(&t.term)
             .chain(&t.variants)
             .any(|s| s.to_lowercase().contains(&q));
@@ -295,6 +398,7 @@ fn cmd_add(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let term = required(m, "term").clone();
@@ -318,7 +422,7 @@ fn cmd_add(
     let file = &paths[0];
     let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     doc.add(&entry)?;
-    doc.save_labeled(file, &label(cwd, file))?;
+    doc.save_through(saver, file, &label(cwd, file))?;
     let mode = if ignore_case {
         TermsPhrase::ModeIgnoreCase
     } else if case_sensitive {
@@ -338,13 +442,14 @@ fn cmd_remove(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let term = required(m, "term");
     let file = &paths[0];
     let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     if doc.remove(term) {
-        doc.save_labeled(file, &label(cwd, file))?;
+        doc.save_through(saver, file, &label(cwd, file))?;
         let removed = TermsText::Removed { term: term.clone() };
         writeln!(out, "{removed}").map_err(|e| io_err(&e))?;
         Ok(0)
@@ -361,16 +466,23 @@ fn cmd_remove(
 fn cmd_check(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    read: (&[PathBuf], bool),
     out: &mut dyn Write,
+    source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
-    let mut entries = TermsFile::builtin().terms;
-    let project = load_project(paths, cwd)?;
-    entries.retain(|b| !project.iter().any(|p| p.term == b.term));
-    entries.extend(project);
-    let set = TermSet::new(entries);
+    // One set per dictionary: documents that read the same files share it.
+    let mut sets: Vec<(Dictionary, TermSet)> = Vec::new();
     let mut found = 0;
     for p in required_many(m, "paths") {
+        let dictionary = dictionary_of(m, source, Path::new(p), read)?;
+        let at = cached(&mut sets, dictionary, |(files, must_exist)| {
+            let mut entries = TermsFile::builtin().terms;
+            let project = load_project((files, *must_exist), cwd)?;
+            entries.retain(|b| !project.iter().any(|p| p.term == b.term));
+            entries.extend(project);
+            Ok(TermSet::new(entries))
+        })?;
+        let set = &sets[at].1;
         let text = read_input(cwd, p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
         let index = SourceIndex::new(&text, BomMode::Disk);
         for f in set.check_casing(&text, &markdown_code_ranges(&text)) {
@@ -389,6 +501,38 @@ fn cmd_check(
     Ok(i32::from(found > 0))
 }
 
+/// Terms files, and whether each must exist.
+type Dictionary = (Vec<PathBuf>, bool);
+
+/// The index in `sets` of the value of `key`, made by `make` and added when it is not there.
+fn cached<T>(
+    sets: &mut Vec<(Dictionary, T)>,
+    key: Dictionary,
+    make: impl FnOnce(&Dictionary) -> Result<T, TermsError>,
+) -> Result<usize, TermsError> {
+    if let Some(at) = sets.iter().position(|(k, _)| *k == key) {
+        return Ok(at);
+    }
+    let value = make(&key)?;
+    sets.push((key, value));
+    Ok(sets.len() - 1)
+}
+
+/// The terms files that the document at `path` reads, and whether each must exist: those of
+/// the dictionary of `source`, when it has one and `--files` is not given, else `read`, the
+/// files of the command.
+fn dictionary_of(
+    m: &ArgMatches,
+    source: &SuggestSource<'_>,
+    path: &Path,
+    (paths, must_exist): (&[PathBuf], bool),
+) -> Result<Dictionary, TermsError> {
+    match source.dictionary {
+        Some(of) if m.get_many::<String>("files").is_none() => of(path),
+        _ => Ok((paths.to_vec(), must_exist)),
+    }
+}
+
 /// Read the document at `path` with `left` bytes of the `budget` still free. A file over what
 /// is left fails with the budget's code; one over the document cap with the document's.
 fn read_within(path: &Path, shown: &str, left: u64, budget: u64) -> Result<String, TermsError> {
@@ -405,13 +549,13 @@ fn read_within(path: &Path, shown: &str, left: u64, budget: u64) -> Result<Strin
     })
 }
 
-/// The files that the `PATHS` of `terms suggest` reach, each read once, as pairs of the shown
+/// The files that the `PATHS` of `terms suggest` reach, each read once, as the path, the shown
 /// name and the text, within the input budget of `source`.
 fn read_suggest_inputs(
     m: &ArgMatches,
     cwd: &Path,
     source: &SuggestSource<'_>,
-) -> Result<Vec<(String, String)>, TermsError> {
+) -> Result<Vec<(PathBuf, String, String)>, TermsError> {
     let mut texts = Vec::new();
     // Overlapping operands reach one file more than once; it is read and counted once.
     let mut seen = std::collections::HashSet::new();
@@ -426,7 +570,7 @@ fn read_suggest_inputs(
             }
             let text = read_within(&path, &label(cwd, &path), left, source.budget)?;
             left = left.saturating_sub(text.len() as u64);
-            texts.push((file.shown, text));
+            texts.push((file.path, file.shown, text));
         }
     }
     Ok(texts)
@@ -435,22 +579,34 @@ fn read_suggest_inputs(
 fn cmd_suggest(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
+    saver: &dyn Save,
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
-    let project = load_project(paths, cwd)?;
-    let known: std::collections::BTreeSet<String> = TermsFile::builtin()
-        .terms
-        .iter()
-        .chain(&project)
-        .flat_map(|t| std::iter::once(&t.term).chain(&t.variants))
-        .map(|s| s.to_lowercase())
-        .collect();
     let texts = read_suggest_inputs(m, cwd, source)?;
+    // The spellings each file's own dictionary already knows, one set per dictionary.
+    let mut sets: Vec<(Dictionary, std::collections::BTreeSet<String>)> = Vec::new();
+    let mut known_at = Vec::with_capacity(texts.len());
+    for (path, _, _) in &texts {
+        let dictionary = dictionary_of(m, source, path, (paths, must_exist))?;
+        let at = cached(&mut sets, dictionary, |(files, must_exist)| {
+            let project = load_project((files, *must_exist), cwd)?;
+            Ok(TermsFile::builtin()
+                .terms
+                .iter()
+                .chain(&project)
+                .flat_map(|t| std::iter::once(&t.term).chain(&t.variants))
+                .map(|s| s.to_lowercase())
+                .collect())
+        })?;
+        known_at.push(at);
+    }
+    let known: Vec<&std::collections::BTreeSet<String>> =
+        known_at.iter().map(|&at| &sets[at].1).collect();
     let inputs: Vec<_> = texts
         .iter()
-        .map(|(n, t)| {
+        .map(|(_, n, t)| {
             SuggestInput::new(
                 n.as_str(),
                 t.as_str(),
@@ -460,7 +616,7 @@ fn cmd_suggest(
         })
         .collect();
     let min = *defaulted::<usize>(m, "min");
-    let found = crate::suggest::suggest(&inputs, &known, min);
+    let found = crate::suggest::suggest_each(&inputs, &known, min);
     let accept: Vec<&String> = m
         .get_many::<String>("accept")
         .map_or_default(Iterator::collect);
@@ -496,7 +652,7 @@ fn cmd_suggest(
             case_sensitive: false,
         })?;
     }
-    doc.save_labeled(target, &label(cwd, target))?;
+    doc.save_through(saver, target, &label(cwd, target))?;
     for term in accept {
         writeln!(out, "{}", TermsText::Added { term: term.clone() }).map_err(|e| io_err(&e))?;
     }
@@ -511,6 +667,7 @@ fn cmd_import(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let from = required(m, "from");
@@ -535,7 +692,7 @@ fn cmd_import(
         })?;
         added += 1;
     }
-    doc.save_labeled(target, &label(cwd, target))?;
+    doc.save_through(saver, target, &label(cwd, target))?;
     let summary = TermsText::ImportSummary {
         added,
         existing,
@@ -568,10 +725,12 @@ pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32,
 /// it reads, so the total needs a bound of its own.
 pub const SUGGEST_INPUT_BYTES: u64 = 2 * slopvac_fs::MAX_DOCUMENT_BYTES;
 
-/// Where `terms suggest` finds its files and how many bytes it may read in all.
+/// Where `terms suggest` finds its files and how many bytes it may read in all, and the
+/// dictionary that each document of `terms check` and `terms suggest` reads.
 pub struct SuggestSource<'a> {
     expand: Expand<'a>,
     budget: u64,
+    dictionary: Option<DictionaryOf<'a>>,
 }
 
 impl<'a> SuggestSource<'a> {
@@ -580,7 +739,20 @@ impl<'a> SuggestSource<'a> {
     /// any term.
     #[must_use]
     pub fn new(expand: Expand<'a>, budget: u64) -> Self {
-        Self { expand, budget }
+        Self {
+            expand,
+            budget,
+            dictionary: None,
+        }
+    }
+
+    /// The same source, with `dictionary` naming the terms files of each document that
+    /// `terms check` and `terms suggest` read without `--files`, in place of the files of the
+    /// [`Project`].
+    #[must_use]
+    pub fn with_dictionary(mut self, dictionary: DictionaryOf<'a>) -> Self {
+        self.dictionary = Some(dictionary);
+        self
     }
 }
 
@@ -610,6 +782,10 @@ impl SuggestFile {
 /// operand as one file; the CLI passes the walk that `lint` uses, so a directory works.
 pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<SuggestFile>, TermsError>;
 
+/// The terms files that the document at a path, relative to the working directory or
+/// absolute, reads, and whether each must exist, as `lint` reads them for that document.
+pub type DictionaryOf<'a> = &'a dyn Fn(&Path) -> Result<(Vec<PathBuf>, bool), TermsError>;
+
 /// Like [`run`], with `source` choosing the files of each `terms suggest` operand and the
 /// input budget.
 ///
@@ -622,18 +798,54 @@ pub fn run_expanding(
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
+    run_in_project(matches, cwd, &Project::in_dir(cwd), &Ambient, out, source)
+}
+
+/// Like [`run_expanding`], with `project` naming the files that a command without `--files`
+/// reads and writes, in place of `.slopvac/terms.toml` under `cwd`, and `saver` writing each
+/// file a command changes.
+///
+/// # Errors
+/// As [`run_expanding`].
+pub fn run_in_project(
+    matches: &ArgMatches,
+    cwd: &Path,
+    project: &Project,
+    saver: &dyn Save,
+    out: &mut dyn Write,
+    source: &SuggestSource<'_>,
+) -> Result<i32, TermsError> {
     let Some((name, m)) = matches.subcommand() else {
         return Ok(2);
     };
-    let paths = term_files(m, cwd);
+    let (paths, required) = term_files(name, m, cwd, project);
+    let read = (paths.as_slice(), required);
     match name {
-        "list" => cmd_list(m, cwd, &paths, out),
-        "search" => cmd_search(m, cwd, &paths, out),
-        "add" => cmd_add(m, cwd, &paths, out),
-        "remove" => cmd_remove(m, cwd, &paths, out),
-        "check" => cmd_check(m, cwd, &paths, out),
-        "import" => cmd_import(m, cwd, &paths, out),
-        "suggest" => cmd_suggest(m, cwd, &paths, out, source),
+        "list" => cmd_list(m, cwd, read, out),
+        "search" => cmd_search(m, cwd, read, out),
+        "add" => cmd_add(m, cwd, &paths, saver, out),
+        "remove" => cmd_remove(m, cwd, &paths, saver, out),
+        "check" => cmd_check(m, cwd, read, out, source),
+        "import" => cmd_import(m, cwd, &paths, saver, out),
+        "suggest" => cmd_suggest(m, cwd, read, saver, out, source),
         _ => Ok(2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_label;
+    use std::path::Path;
+
+    /// A URL named as a terms file keeps only its scheme and host, and a path keeps no label.
+    #[rstest::rstest]
+    #[case::plain("/p/https://host/SECRET?q=SECRET#SECRET", Some("https://host/..."))]
+    #[case::user_info("/p/https://SECRET:SECRET@host:8/x", Some("https://host:8/..."))]
+    #[case::query_at("/p/https://host?SECRET@x/y", Some("https:///..."))]
+    #[case::hash_in_user("/p/https://u:SE#CRET@host/y", Some("https:///..."))]
+    #[case::bare("https://host", Some("https://host/..."))]
+    #[case::path("/p/.slopvac/terms.toml", None)]
+    fn a_url_label_keeps_no_secret(#[case] given: &str, #[case] want: Option<&str>) {
+        assert_eq!(url_label(Path::new(given)).as_deref(), want);
     }
 }

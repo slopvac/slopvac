@@ -245,7 +245,8 @@ where
 /// The update runtime of the notice after a command, offline and checking as follows: the policy of
 /// the participating configs for a `lint` or `genre` run (config.md, section 1.3.5), else `offline`
 /// and the preflight's `network`. A `lint` or `genre` run that ended before it found that policy,
-/// such as one whose `--config` does not load, is offline and checks nothing.
+/// such as one whose `--config` does not load, is offline and checks nothing. `review` shows no
+/// update notice (`update_notice::COMMANDS`), so it needs no policy here.
 fn after_run_update(
     context: &Context<'_>,
     env: &dyn Env,
@@ -331,6 +332,8 @@ struct Resolved {
     mode: lint_settings::RunMode,
     /// Where the run leaves the network policy of its participating configs.
     network: RunNetwork,
+    /// `--stdin-filename`, resolved once for the run ([`stdin::identity`]).
+    stdin_identity: Option<stdin::Identity>,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -497,7 +500,13 @@ fn dispatch(
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
         }
-        Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
+        Some(("review", m)) => owners::review(
+            m,
+            (globals.offline, context.preflight.upgrade()),
+            env,
+            out,
+            err_out,
+        ),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
         Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
@@ -1509,16 +1518,22 @@ fn lint(
     // Before any path can deliver a report, even the refused report of a config that does
     // not load, so no report replaces an input that the command line names. Options that
     // `--stdin` refuses are a usage error, and the run reports that first.
-    if m.get_flag("stdin") {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    // Resolved once: the mode, the out check and the request all take this identity.
+    let stdin_identity = if m.get_flag("stdin") {
         stdin::check(m)?;
-    }
+        stdin::identity(m, &cwd)?
+    } else {
+        None
+    };
     // The preview options are checked here too, so a preview never writes a report: neither
     // the refused report of a config that does not load nor an `--out` collision's.
     reject_dry_run_options(m, env)?;
     let out_check = match &context.out_check {
         Some(probe) => probe.clone(),
-        None => out_names_operand(m, &std::env::current_dir().unwrap_or_default()),
-    };
+        None => out_names_operand(m, &cwd),
+    }
+    .and_then(|()| out_names_identity(m, &cwd, stdin_identity.as_ref().map(|i| i.path.as_path())));
     if let Err(refusal) = &out_check {
         return out_refused(m, refusal.error.clone(), out);
     }
@@ -1531,8 +1546,12 @@ fn lint(
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
             upgrade: context.preflight.upgrade().clone(),
-            mode: run_mode(m, mode_config(m, context.preflight).as_deref()),
+            mode: run_mode(
+                m,
+                mode_config(m, context.preflight, stdin_identity.as_ref()).as_deref(),
+            ),
             network: std::rc::Rc::clone(&context.lint_network),
+            stdin_identity,
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1543,18 +1562,24 @@ fn lint(
 }
 
 /// The config whose `mode` key a `lint` run reads: the `--config` file, else the nearest config
-/// of the working directory. The preflight of `lint` reads no config, and a config that does
-/// not load here sets no mode: the run reports it for the inputs under it.
+/// of `identity`, the resolved `--stdin-filename` path, else of the working directory. The
+/// preflight of `lint` reads no config, and a config that does not load here sets no mode: the
+/// run reports it for the inputs under it.
 fn mode_config(
     m: &ArgMatches,
     preflight: &Preflight,
+    identity: Option<&stdin::Identity>,
 ) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
     let cwd = std::env::current_dir().ok()?;
     let discovery = slopvac_config::Discovery::new(lint_settings::presets())
         .with_upgrade(preflight.upgrade().clone());
     match m.get_one::<PathBuf>("config") {
         Some(given) => discovery.explicit_in(&cwd, given).ok(),
-        None => discovery.nearest(&cwd).ok().flatten(),
+        // The walk of standard input starts at its identity (config.md, section 2, rule 7).
+        None => discovery
+            .nearest(identity.map_or(&cwd, |identity| &identity.walk))
+            .ok()
+            .flatten(),
     }
 }
 
@@ -1653,6 +1678,30 @@ fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), OutRe
     Ok(())
 }
 
+/// `out-names-input` when `--out` names `identity`, the resolved `--stdin-filename` path, which
+/// the run promises not to write: the same file by device and inode, or, for a path that does
+/// not exist yet, the same resolved path.
+fn out_names_identity(
+    m: &ArgMatches,
+    root: &Path,
+    identity: Option<&Path>,
+) -> Result<(), OutRefusal> {
+    let (Some(out), Some(identity)) = (m.get_one::<PathBuf>("out"), identity) else {
+        return Ok(());
+    };
+    let report = root.join(slopvac_engine::discover::resolve_target(out));
+    let same_path = stdin::resolve_identity(&report).is_ok_and(|path| path == identity);
+    let same_file = match (std::fs::metadata(&report), std::fs::metadata(identity)) {
+        (Ok(a), Ok(b)) => a.is_file() && slopvac_fs::same_file(&a, &b),
+        _ => false,
+    };
+    if same_path || same_file {
+        let shown = crate::redact::shown_path(out, root);
+        return Err(OutRefusal::collision(IoMessage::out_names_input(shown)));
+    }
+    Ok(())
+}
+
 /// The metadata of the file that the operand `target` names, or `None` when the probe proves
 /// that no literal file can be there, for discovery to settle after expansion: the file is
 /// missing, or a glob-shaped operand has a component over the name limit. Any other error,
@@ -1745,6 +1794,7 @@ fn lint_request(
     (stdin_plan, stdin): (Option<stdin::StdinPlan>, Option<Vec<u8>>),
 ) -> LintRequest {
     LintRequest {
+        stdin_identity: resolved.stdin_identity,
         root,
         targets,
         stdin,
@@ -2035,6 +2085,7 @@ mod tests {
                 upgrade: UpgradeHelp::default(),
                 mode: lint_settings::RunMode::new(flag_mode(m), None),
                 network: RunNetwork::default(),
+                stdin_identity: None,
             },
             &mut &*input,
             &recorder,

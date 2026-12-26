@@ -125,10 +125,83 @@ pub(crate) enum IoMessage {
     #[text("note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace")]
     PanicBacktraceNote,
 
+    /// A `terms` command that changes a file, given without `--files` in a working directory
+    /// under no config: no default terms file applies there.
+    #[code("cli-terms-no-config")]
+    #[text(
+        "No slopvac.toml applies to the working directory, so there is no default terms file. Pass --files, or run `slopvac init` first."
+    )]
+    TermsNoConfig,
+    /// A `terms` command that changes a file, given without `--files` under a config that sets
+    /// `terms.files`: lint reads those files and no default file.
+    #[code("cli-terms-files-listed")]
+    #[text(
+        "{config} sets terms.files, so there is no default terms file. Pass --files with the file to change: {files}."
+    )]
+    TermsFilesListed {
+        /// The config, as shown.
+        config: String,
+        /// The listed files, as shown and separated by `, `.
+        files: String,
+    },
+    /// A `terms` command that changes a file, given without `--files` under a config that sets
+    /// `terms.files` to an empty list: lint reads no terms file.
+    #[code("cli-terms-files-empty")]
+    #[text(
+        "{config} sets terms.files to an empty list, so lint reads no terms file and there is no default file to change. Pass --files with the file to change."
+    )]
+    TermsFilesEmpty {
+        /// The config, as shown.
+        config: String,
+    },
+    /// `terms add`, `remove` or `import`, given without `--files` under a config whose
+    /// `[[overrides]]` block sets `terms.files`: the documents that block matches read another
+    /// dictionary, so no one default file is the target.
+    #[code("cli-terms-files-scoped")]
+    #[text(
+        "{config} scopes terms.files to {files} in an [[overrides]] block, so there is no one terms file to change. Pass --files with the file to change."
+    )]
+    TermsFilesScoped {
+        /// The config file that holds the block, as shown.
+        config: String,
+        /// The `files` patterns of the block, separated by `, `.
+        files: String,
+    },
+    /// `terms suggest --accept` without `--files` reads a file whose config does not read the
+    /// default terms file that the command would change.
+    #[code("cli-terms-accept-other-dictionary")]
+    #[text(
+        "{file} does not read {dictionary}, the terms file that --accept would change, so nothing was written. Pass --files with the terms file to change, or run the command in the directory of the file's own config."
+    )]
+    TermsAcceptOtherDictionary {
+        /// The file that suggest read, as shown.
+        file: String,
+        /// The default terms file, as shown.
+        dictionary: String,
+    },
+
     /// `--stdin` was given with paths.
     #[code("cli-stdin-path-given")]
     #[text("PATH must be empty when --stdin is set.")]
     StdinPathGiven,
+    /// `--stdin-filename` keeps a `..` after its existing part is resolved.
+    #[code("cli-stdin-filename-parent")]
+    #[text(
+        "--stdin-filename {path} keeps a .. after the part of it that exists; name the path without it."
+    )]
+    StdinFilenameParent {
+        /// The path as given.
+        path: String,
+    },
+    /// A part of `--stdin-filename` cannot be resolved for a reason other than its absence.
+    #[code("cli-stdin-filename-unresolved")]
+    #[text("--stdin-filename {path} cannot be resolved: {reason}.")]
+    StdinFilenameUnresolved {
+        /// The path as given.
+        path: String,
+        /// The kind of the failure.
+        reason: String,
+    },
     /// `--stdin` was given with an option that needs a file on disk.
     #[code("cli-stdin-option-unsupported")]
     #[text("--{option} is not supported with --stdin.")]
@@ -589,6 +662,12 @@ pub(crate) enum CliPhrase {
     #[code("cli-help-lint-stdin")]
     #[text("Lint one document from standard input.")]
     HelpLintStdin,
+    /// Help for `lint --stdin-filename`.
+    #[code("cli-help-lint-stdin-filename")]
+    #[text(
+        "Take the config of standard input from this path, which need not exist. Nothing is written to it."
+    )]
+    HelpLintStdinFilename,
     /// Help for the `lint` paths.
     #[code("cli-help-lint-targets")]
     #[text("Files or directories to lint.")]

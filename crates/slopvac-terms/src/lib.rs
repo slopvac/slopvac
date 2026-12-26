@@ -25,8 +25,8 @@ mod wire;
 
 pub use blocklist::{BLOCKLIST_SCHEMA_VERSION, Blocklist, BlocklistEntry, Pos};
 pub use casing::{CasingFinding, TermSet, exempts_spans};
-pub use edit::{TermsDoc, infer_ignore_case};
-pub use error::{EntryProblem, ParseProblem, TermsError};
+pub use edit::{Ambient, Save, TermsDoc, infer_ignore_case};
+pub use error::{EntryProblem, ParseProblem, TermsError, WriteProblem};
 pub use messages::{
     file_too_large_code, inputs_too_large_code, message_entries, phrase_entries, text_entries,
 };

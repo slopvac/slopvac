@@ -69,12 +69,673 @@ fn terms_lists_the_built_in_terms() {
 #[test]
 fn terms_add_writes_the_project_terms_file() {
     let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
     slopvac(dir.path())
         .args(["terms", "add", "Foo"])
         .assert()
         .code(0)
         .stdout(predicate::str::starts_with("added Foo"));
     assert!(dir.path().join(".slopvac/terms.toml").is_file());
+}
+
+/// Without `--files`, `terms add` in a subdirectory writes `.slopvac/terms.toml` at the root of
+/// the working directory's config, the file that `lint` reads, and none under the working
+/// directory.
+#[test]
+fn terms_add_writes_the_default_file_at_the_config_root() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+
+    slopvac(&docs)
+        .args(["terms", "add", "Foo"])
+        .assert()
+        .code(0);
+
+    assert!(dir.path().join(".slopvac/terms.toml").is_file());
+    assert!(!docs.join(".slopvac").exists());
+}
+
+/// A working directory under no config has no default terms file, as a configless file reads
+/// none in `lint`: a command that changes the file stops and writes nothing, and a listing
+/// still shows the built-in terms.
+#[test]
+fn terms_without_files_and_without_a_config_changes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("notes.md"), "Zorblax Zorblax\n").unwrap();
+
+    fs::write(dir.path().join("words.txt"), "Zorblax\n").unwrap();
+    for args in [
+        &["terms", "add", "Foo"][..],
+        &["terms", "remove", "Foo"],
+        &["terms", "import", "--from", "codespell", "words.txt"],
+        &["terms", "suggest", "notes.md", "--accept", "Zorblax"],
+    ] {
+        let out = slopvac(dir.path()).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.starts_with(
+                "error[usage]: No slopvac.toml applies to the working directory, so there is no default terms file."
+            ),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!dir.path().join(".slopvac").exists());
+    slopvac(dir.path())
+        .args(["terms", "list", "--builtin"])
+        .assert()
+        .code(0);
+}
+
+/// A config that sets `terms.files` names the files `lint` reads: `terms list` reads them, and
+/// a command that changes a file stops without `--files` and writes no default file.
+#[test]
+fn terms_follows_the_terms_files_of_the_config() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("vocab.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let listed = slopvac(dir.path())
+        .args(["terms", "list"])
+        .output()
+        .unwrap();
+
+    assert_eq!(added.status.code(), Some(2));
+    assert!(!dir.path().join(".slopvac").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
+        vocab
+    );
+    assert_eq!(listed.status.code(), Some(0));
+    let rows: Vec<&str> = std::str::from_utf8(&listed.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|row| row.split('\t').next())
+        .collect();
+    assert!(rows.contains(&"Zorblax"), "{rows:?}");
+}
+
+/// The default file of a child directory's `terms add` is confined to the root of its
+/// config: a `.slopvac` directory or a terms file that a symlink leads outside that root is
+/// refused with `terms-write-unsafe`, and the target outside keeps its bytes.
+#[cfg(unix)]
+#[test]
+fn terms_add_refuses_a_default_file_that_a_symlink_leads_outside_the_root() {
+    let outside = tempfile::tempdir().unwrap();
+    let external = "schema_version = 3\n\n[[terms]]\nterm = \"Kept\"\n";
+    fs::write(outside.path().join("terms.toml"), external).unwrap();
+    for link_dir in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let docs = dir.path().join("docs");
+        fs::create_dir(&docs).unwrap();
+        if link_dir {
+            std::os::unix::fs::symlink(outside.path(), dir.path().join(".slopvac")).unwrap();
+        } else {
+            fs::create_dir(dir.path().join(".slopvac")).unwrap();
+            std::os::unix::fs::symlink(
+                outside.path().join("terms.toml"),
+                dir.path().join(".slopvac/terms.toml"),
+            )
+            .unwrap();
+        }
+
+        let out = slopvac(&docs)
+            .args(["terms", "add", "Foo"])
+            .output()
+            .unwrap();
+
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{link_dir}: {err}");
+        assert!(
+            err.starts_with("error[terms-write-unsafe]: "),
+            "{link_dir}: {err}"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.path().join("terms.toml")).unwrap(),
+            external,
+            "{link_dir}"
+        );
+        assert_eq!(
+            fs::read_dir(outside.path()).unwrap().count(),
+            1,
+            "{link_dir}"
+        );
+    }
+}
+
+/// The same link that the default file refuses is followed when `--files` names it: the
+/// target comes from the flag, not from how its path compares with the default file. A
+/// default file that leads outside the root is refused before it is read, so an external file
+/// that does not parse still reads `terms-write-unsafe`.
+#[cfg(unix)]
+#[test]
+fn terms_files_follows_a_link_that_the_default_file_refuses() {
+    let outside = tempfile::tempdir().unwrap();
+    let external = "schema_version = 3\n\n[[terms]]\nterm = \"Kept\"\n";
+    fs::write(outside.path().join("terms.toml"), external).unwrap();
+    fs::write(outside.path().join("broken.toml"), "not [ toml").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::create_dir(dir.path().join(".slopvac")).unwrap();
+    let link = dir.path().join(".slopvac/terms.toml");
+    std::os::unix::fs::symlink(outside.path().join("terms.toml"), &link).unwrap();
+
+    let implicit = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let unchanged = fs::read_to_string(outside.path().join("terms.toml")).unwrap();
+    let named = slopvac(dir.path())
+        .args(["terms", "add", "Foo", "--files", ".slopvac/terms.toml"])
+        .output()
+        .unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("broken.toml"), &link).unwrap();
+    let broken = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&implicit.stderr);
+    assert_eq!(implicit.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-write-unsafe]: "), "{err}");
+    assert_eq!(unchanged, external);
+    assert_eq!(named.status.code(), Some(0), "{named:?}");
+    let written = fs::read_to_string(outside.path().join("terms.toml")).unwrap();
+    assert!(written.contains("term = \"Kept\""), "{written}");
+    assert!(written.contains("term = \"Foo\""), "{written}");
+    assert!(link.is_symlink());
+    let err = String::from_utf8_lossy(&broken.stderr);
+    assert_eq!(broken.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-write-unsafe]: "), "{err}");
+    assert_eq!(
+        fs::read_to_string(outside.path().join("broken.toml")).unwrap(),
+        "not [ toml"
+    );
+}
+
+/// `terms add` takes the lock of the file it changes before it reads the file: while another
+/// writer holds it, the command is refused with `terms-write-conflict` before the read, so even
+/// a file that does not parse reads as the conflict, and the file keeps its bytes. The test
+/// holds the lock as that other writer, so no timing takes part.
+#[test]
+fn terms_add_is_refused_before_its_read_while_another_writer_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::create_dir(dir.path().join(".slopvac")).unwrap();
+    let file = dir.path().join(".slopvac/terms.toml");
+    fs::write(&file, "not [ toml").unwrap();
+    let lock = fs::File::create(dir.path().join(".slopvac/.terms.toml.lock")).unwrap();
+    lock.lock().unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let named = slopvac(dir.path())
+        .args(["terms", "add", "Foo", "--files", ".slopvac/terms.toml"])
+        .output()
+        .unwrap();
+    fs::write(
+        dir.path().join("notes.md"),
+        "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n",
+    )
+    .unwrap();
+    let accepted = slopvac(dir.path())
+        .args(["terms", "suggest", "notes.md", "--accept", "Zorblax"])
+        .output()
+        .unwrap();
+    drop(lock);
+
+    for (what, out) in [("default", &out), ("named", &named), ("accept", &accepted)] {
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{what}: {err}");
+        assert!(
+            err.starts_with("error[terms-write-conflict]: "),
+            "{what}: {err}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "not [ toml");
+}
+
+/// The lock file that one `terms add` leaves beside the default file, once the process has
+/// exited, does not block the next one.
+#[test]
+fn terms_add_after_an_exited_writer_is_not_blocked_by_its_lock_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+
+    for term in ["Foo", "Bar"] {
+        slopvac(dir.path())
+            .args(["terms", "add", term])
+            .assert()
+            .code(0);
+    }
+
+    assert!(dir.path().join(".slopvac/.terms.toml.lock").is_file());
+    let written = fs::read_to_string(dir.path().join(".slopvac/terms.toml")).unwrap();
+    assert!(written.contains("term = \"Foo\""), "{written}");
+    assert!(written.contains("term = \"Bar\""), "{written}");
+}
+
+/// A URL listed in `terms.files` by mistake shows without its user-info, path or query in the
+/// refusal of a change and in the read error of a listing.
+#[test]
+fn terms_never_shows_the_secrets_of_a_url_listed_as_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"https://USERSECRET:PASSSECRET@host/PATHSECRET?QUERYSECRET\"]\n",
+    )
+    .unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let listed = slopvac(dir.path())
+        .args(["terms", "list"])
+        .output()
+        .unwrap();
+
+    for (what, out) in [("add", &added), ("list", &listed)] {
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{what}: {err}");
+        assert!(err.contains("https://host/..."), "{what}: {err}");
+        for secret in ["USERSECRET", "PASSSECRET", "PATHSECRET", "QUERYSECRET"] {
+            assert!(!err.contains(secret), "{what}: {err}");
+        }
+    }
+}
+
+/// `terms suggest --accept` without `--files` at a root whose child directory has its own
+/// config refuses a term found in the child's files: the child reads its own dictionary, so the
+/// term would not reach its lint. Neither dictionary changes, and the refusal comes before the
+/// lock, so no lock file and no `.slopvac` directory appear at the root, with or without a
+/// root dictionary.
+#[test]
+fn terms_suggest_accept_refuses_a_file_of_another_dictionary() {
+    for existing in [true, false] {
+        suggest_accept_refuses_a_file_of_another_dictionary(existing);
+    }
+}
+
+fn suggest_accept_refuses_a_file_of_another_dictionary(existing: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let root_terms = "schema_version = 3\n\n[[terms]]\nterm = \"Root\"\n";
+    let child_terms = "schema_version = 3\n\n[[terms]]\nterm = \"Child\"\n";
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    if existing {
+        fs::create_dir_all(dir.path().join(".slopvac")).unwrap();
+        fs::write(dir.path().join(".slopvac/terms.toml"), root_terms).unwrap();
+    }
+    fs::create_dir_all(dir.path().join("child/.slopvac")).unwrap();
+    fs::write(
+        dir.path().join("child/slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("child/.slopvac/terms.toml"), child_terms).unwrap();
+    fs::write(
+        dir.path().join("child/notes.md"),
+        "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n",
+    )
+    .unwrap();
+
+    let listed = slopvac(dir.path())
+        .args(["terms", "suggest", "child"])
+        .output()
+        .unwrap();
+    let out = slopvac(dir.path())
+        .args(["terms", "suggest", "child", "--accept", "Zorblax"])
+        .output()
+        .unwrap();
+
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).starts_with("Zorblax\t"),
+        "the candidate is a suggestion: {listed:?}"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{existing}: {err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: child/notes.md does not read .slopvac/terms.toml, the terms file that --accept would change"
+        ),
+        "{existing}: {err}"
+    );
+    if existing {
+        assert_eq!(
+            fs::read_to_string(dir.path().join(".slopvac/terms.toml")).unwrap(),
+            root_terms
+        );
+        assert!(!dir.path().join(".slopvac/.terms.toml.lock").exists());
+    } else {
+        assert!(!dir.path().join(".slopvac").exists());
+    }
+    assert_eq!(
+        fs::read_to_string(dir.path().join("child/.slopvac/terms.toml")).unwrap(),
+        child_terms
+    );
+}
+
+/// `terms check` fails on a terms file that `terms.files` lists and that is missing, as `lint`
+/// fails on it, and passes when only the default file is missing.
+#[test]
+fn terms_check_requires_the_configured_terms_files() {
+    let listed = tempfile::tempdir().unwrap();
+    fs::write(
+        listed.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n",
+    )
+    .unwrap();
+    let default = tempfile::tempdir().unwrap();
+    fs::write(default.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    for dir in [&listed, &default] {
+        fs::write(dir.path().join("notes.md"), "Plain text.\n").unwrap();
+    }
+
+    let missing = slopvac(listed.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+    let optional = slopvac(default.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&missing.stderr);
+    assert_eq!(missing.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-io]: "), "{err}");
+    assert!(err.contains("vocab.toml"), "{err}");
+    assert_eq!(optional.status.code(), Some(0), "{optional:?}");
+}
+
+/// A `.slopvac` directory that denies access is not a missing default file: `terms check`
+/// fails with `terms-io`, as `lint` does, where a missing file passes.
+#[cfg(unix)]
+#[test]
+fn terms_check_fails_on_a_default_file_it_cannot_reach() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(dir.path().join("notes.md"), "Plain text.\n").unwrap();
+    let hidden = dir.path().join(".slopvac");
+    fs::create_dir(&hidden).unwrap();
+    fs::write(hidden.join("terms.toml"), "schema_version = 3\n").unwrap();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o000)).unwrap();
+    // A user that bypasses permissions reaches the file, so the case does not apply.
+    let reachable = fs::metadata(hidden.join("terms.toml")).is_ok();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o755)).unwrap();
+
+    if reachable {
+        return;
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-io]: "), "{err}");
+}
+
+/// `terms --config` takes the given config in place of the working directory's: `terms add`
+/// writes the default file of that config, though the working directory's config lists other
+/// files and would refuse the write.
+#[test]
+fn terms_config_flag_wins_over_the_nearest_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().join("cwd");
+    let other = dir.path().join("other");
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(
+        cwd.join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = []\n",
+    )
+    .unwrap();
+    fs::write(other.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+
+    let nearest = slopvac(&cwd)
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let explicit = slopvac(&cwd)
+        .args(["terms", "add", "Foo", "--config", "../other/slopvac.toml"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&nearest.stderr);
+    assert_eq!(nearest.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: slopvac.toml sets terms.files to an empty list, so lint reads no terms file"
+        ),
+        "{err}"
+    );
+    assert_eq!(explicit.status.code(), Some(0), "{explicit:?}");
+    let written = fs::read_to_string(other.join(".slopvac/terms.toml")).unwrap();
+    assert!(written.contains("term = \"Foo\""), "{written}");
+    assert!(!cwd.join(".slopvac").exists());
+}
+
+/// The root config of the common layout, with an `[[overrides]]` block that gives `docs/**`
+/// its own dictionary: `docs/terms.toml`, which knows `Zorblax`.
+fn scoped_dictionary(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(config),
+        "schema_version = 3\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\n[overrides.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("docs")).unwrap();
+    fs::write(dir.path().join("docs/terms.toml"), SCOPED_TERMS).unwrap();
+    dir
+}
+
+const SCOPED_TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+
+/// Each document of `terms check` and `terms suggest` reads the dictionary `lint` reads for it:
+/// a `docs/**` override's `terms.files` applies to `docs/note.md` and not to `note.md`.
+#[test]
+fn terms_reads_the_dictionary_an_override_gives_each_document() {
+    let dir = scoped_dictionary("slopvac.toml");
+    // A word also seen in lower case is no suggestion, so the casing case has its own files.
+    let wrong = "We use zorblax here.\n";
+    let named = "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n";
+    for (file, text) in [
+        ("docs/note.md", wrong),
+        ("note.md", wrong),
+        ("docs/more.md", named),
+        ("more.md", named),
+    ] {
+        fs::write(dir.path().join(file), text).unwrap();
+    }
+
+    let check = |file: &str| {
+        slopvac(dir.path())
+            .args(["terms", "check", file])
+            .output()
+            .unwrap()
+    };
+    let suggested = |operand: &str| -> Vec<String> {
+        let out = slopvac(dir.path())
+            .args(["terms", "suggest", operand])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|row| row.split('\t').next().map(str::to_owned))
+            .collect()
+    };
+
+    let scoped = check("docs/note.md");
+    let root = check("note.md");
+
+    assert_eq!(scoped.status.code(), Some(1), "{scoped:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&scoped.stdout),
+        "docs/note.md:1:8: zorblax -> Zorblax\n"
+    );
+    assert_eq!(root.status.code(), Some(0), "{root:?}");
+    assert!(!suggested("docs/more.md").contains(&"Zorblax".to_owned()));
+    assert!(suggested("more.md").contains(&"Zorblax".to_owned()));
+}
+
+/// A change without a document has no one dictionary when an override scopes `terms.files`:
+/// `terms add`, `remove` and `import` without `--files` stop with a usage error that names the
+/// override, from any directory, and write no file. `--files` still writes.
+#[test]
+fn terms_add_needs_files_when_an_override_scopes_a_dictionary() {
+    let dir = scoped_dictionary("slopvac.toml");
+    let docs = dir.path().join("docs");
+    fs::write(docs.join("words.txt"), "Quuxly\n").unwrap();
+
+    for args in [
+        &["terms", "add", "Foo"][..],
+        &["terms", "remove", "Zorblax"],
+        &["terms", "import", "--from", "codespell", "words.txt"],
+    ] {
+        let out = slopvac(&docs).args(args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
+        assert!(
+            err.starts_with(
+                "error[usage]: <external>/slopvac.toml scopes terms.files to docs/** in an [[overrides]] block, so there is no one terms file to change. Pass --files"
+            ),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!dir.path().join(".slopvac").exists());
+    assert!(!docs.join(".slopvac").exists());
+    assert_eq!(
+        fs::read_to_string(docs.join("terms.toml")).unwrap(),
+        SCOPED_TERMS
+    );
+
+    slopvac(&docs)
+        .args(["terms", "add", "Foo", "--files", "terms.toml"])
+        .assert()
+        .code(0);
+    let written = fs::read_to_string(docs.join("terms.toml")).unwrap();
+    assert!(written.contains("term = \"Foo\""), "{written}");
+}
+
+/// `terms suggest --config` reads every walked file under that config alone, as `lint
+/// --config` does: a nested config that does not load stops nothing, and the `exclude` of a
+/// nested config drops no file.
+#[test]
+fn terms_suggest_with_config_walks_no_nested_config() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("custom.toml"), "schema_version = 3\n").unwrap();
+    let text = "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n";
+    for (sub, config) in [
+        ("broken", "not [ toml"),
+        (
+            "excluding",
+            "schema_version = 3\nexclude = [\"notes.md\"]\n",
+        ),
+    ] {
+        fs::create_dir(dir.path().join(sub)).unwrap();
+        fs::write(dir.path().join(sub).join("slopvac.toml"), config).unwrap();
+        fs::write(dir.path().join(sub).join("notes.md"), text).unwrap();
+    }
+
+    for sub in ["broken", "excluding"] {
+        let out = slopvac(dir.path())
+            .args(["terms", "suggest", sub, "--config", "custom.toml"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{sub}: {out:?}");
+        let rows = String::from_utf8_lossy(&out.stdout);
+        assert!(rows.starts_with("Zorblax\t3\t1\t"), "{sub}: {rows}");
+    }
+}
+
+/// `terms suggest --accept` under `--config` refuses a file whose dictionary the given config
+/// scopes elsewhere, as it does under the nearest config, and writes no file.
+#[test]
+fn terms_suggest_accept_with_config_refuses_a_scoped_dictionary() {
+    let dir = scoped_dictionary("custom.toml");
+    fs::write(
+        dir.path().join("docs/notes.md"),
+        "We use Quuxly here. They like Quuxly too. Ask Quuxly now.\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path())
+        .args([
+            "terms",
+            "suggest",
+            "docs",
+            "--accept",
+            "Quuxly",
+            "--config",
+            "custom.toml",
+        ])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: docs/notes.md does not read .slopvac/terms.toml, the terms file that --accept would change"
+        ),
+        "{err}"
+    );
+    assert!(!dir.path().join(".slopvac").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("docs/terms.toml")).unwrap(),
+        SCOPED_TERMS
+    );
+}
+
+/// A `--files` operand shaped like a URL keeps its user-info out of the refusal of its lock,
+/// as a URL that a config lists does.
+#[cfg(unix)]
+#[test]
+fn terms_never_shows_the_secrets_of_a_url_given_to_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let parent = dir.path().join("https:/USERSECRET:PASSSECRET@host");
+    fs::create_dir_all(&parent).unwrap();
+    fs::write(parent.join("x.toml"), "schema_version = 3\n").unwrap();
+    // A directory where the lock file goes: the lock cannot be opened.
+    fs::create_dir(parent.join(".x.toml.lock")).unwrap();
+
+    let out = slopvac(dir.path())
+        .args([
+            "terms",
+            "add",
+            "Foo",
+            "--files",
+            "https://USERSECRET:PASSSECRET@host/x.toml",
+        ])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-io]: "), "{err}");
+    assert!(err.contains("https://host/..."), "{err}");
+    for secret in ["USERSECRET", "PASSSECRET"] {
+        assert!(!err.contains(secret), "{err}");
+    }
 }
 
 #[test]

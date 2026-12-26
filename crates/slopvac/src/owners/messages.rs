@@ -47,6 +47,22 @@ pub(crate) enum OwnersMessage {
         /// The owner's text, with its path shown.
         detail: String,
     },
+    /// A changed terms file was not written, because another command holds its lock or it
+    /// changed since it was read.
+    #[code("terms-write-conflict")]
+    #[message("{detail}")]
+    TermsWriteConflict {
+        /// The owner's text, with its path shown.
+        detail: String,
+    },
+    /// A changed terms file was not written, because its path leads outside the root it is
+    /// confined to.
+    #[code("terms-write-unsafe")]
+    #[message("{detail}")]
+    TermsWriteUnsafe {
+        /// The owner's text, with its path shown.
+        detail: String,
+    },
     /// An entry of a terms file is refused.
     #[code("terms-entry")]
     #[message("{detail}")]

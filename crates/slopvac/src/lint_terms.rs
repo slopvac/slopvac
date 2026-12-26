@@ -232,7 +232,8 @@ fn failed_as(
     let version = || SchemaVersion::VALUE.to_string();
     let say = slopvac_messages::render;
     let detail = match error {
-        TermsError::Io { .. } => say(&TermsMessage::NotReadable),
+        // A read never writes; a write refusal reads as a file that cannot be reached.
+        TermsError::Io { .. } | TermsError::Write { .. } => say(&TermsMessage::NotReadable),
         TermsError::TooLarge { cap, .. } => say(&TermsMessage::TooLarge { cap: *cap }),
         TermsError::Parse { .. } => say(&TermsMessage::Malformed),
         TermsError::MissingSchemaVersion { .. } => {
@@ -277,7 +278,7 @@ fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsErr
     let on_terminal = invalid(slopvac_sanitize::line(&shown));
     // The catalog entry owns the wording; the code is the one the contract gives the cause.
     let code = match error {
-        TermsError::Io { .. } => crate::owners::terms_io_code(),
+        TermsError::Io { .. } | TermsError::Write { .. } => crate::owners::terms_io_code(),
         TermsError::TooLarge { code, .. } => code,
         TermsError::Parse { .. }
         | TermsError::MissingSchemaVersion { .. }
@@ -322,7 +323,7 @@ pub(crate) fn check_file(
 /// reports as [`TermsError::Io`].
 const fn read_refused(error: &TermsError) -> bool {
     match error {
-        TermsError::Io { .. } | TermsError::TooLarge { .. } => true,
+        TermsError::Io { .. } | TermsError::TooLarge { .. } | TermsError::Write { .. } => true,
         TermsError::Parse { .. }
         | TermsError::MissingSchemaVersion { .. }
         | TermsError::SchemaVersion { .. }
