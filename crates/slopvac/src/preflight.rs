@@ -4,8 +4,8 @@
 //! The resolution is the `--config` file of the command when it names one, or else the nearest
 //! config of the working directory, with every file it extends. The network settings
 //! `[network] offline` and `update_check` come from it, so offline stays sticky across the whole
-//! `extends` chain. `lint` reads no config here: it resolves the nearest config of each input
-//! itself.
+//! `extends` chain. `lint`, `genre` and `review` read no config here: each resolves the nearest
+//! config of its inputs itself.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,9 +27,9 @@ pub(crate) enum Mode {
     Tolerant,
     /// `doctor` reports a config that does not resolve and does not stop on it.
     Report,
-    /// `lint` and `genre` resolve the config of each input themselves (config.md, section 2.2), so the
-    /// preflight reads no config, and a broken config that governs none of its inputs does not
-    /// stop them.
+    /// `lint`, `genre` and `review` resolve the config of each input themselves (config.md,
+    /// section 2.2), so the preflight reads no config, and a broken config that governs none of
+    /// its inputs does not stop them.
     PerInput,
     /// Every other command stops on a config that does not resolve.
     Strict,
@@ -64,7 +64,7 @@ impl Mode {
                 Self::Skip
             }
             Some("report") => Self::Tolerant,
-            Some("lint" | "genre") => Self::PerInput,
+            Some("lint" | "genre" | "review") => Self::PerInput,
             Some("doctor") => Self::Report,
             Some(_) => Self::Strict,
         }
@@ -173,8 +173,8 @@ impl Preflight {
         &self.upgrade
     }
 
-    /// Whether the command resolves the config of each input itself (`lint` and `genre`), so the
-    /// network policy comes from its run, not from this preflight.
+    /// Whether the command resolves the config of each input itself (`lint`, `genre` and
+    /// `review`), so the network policy comes from its run, not from this preflight.
     pub(crate) fn per_input(&self) -> bool {
         self.mode == Mode::PerInput
     }

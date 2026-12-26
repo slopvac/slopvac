@@ -19,7 +19,8 @@ use crate::shape::KNOWN_KINDS;
 use crate::suggest::SuggestInput;
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
-const DEFAULT_FILE: &str = ".slopvac/terms.toml";
+/// The project terms file, relative to the directory of the project config.
+pub const DEFAULT_FILE: &str = ".slopvac/terms.toml";
 
 fn files_arg() -> Arg {
     Arg::new("files")
@@ -139,14 +140,69 @@ fn add_command() -> Command {
         .arg(files_arg())
 }
 
-fn term_files(m: &ArgMatches, cwd: &Path) -> Vec<PathBuf> {
+fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> Vec<PathBuf> {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
         .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
-    if given.is_empty() {
-        vec![cwd.join(DEFAULT_FILE)]
-    } else {
+    if !given.is_empty() {
         given
+    } else if writes(name, m) {
+        project.write.iter().cloned().collect()
+    } else {
+        project.read.clone()
+    }
+}
+
+/// Whether the `terms` subcommand `name`, with its matches `m`, changes a terms file: `add`,
+/// `remove`, `import`, and `suggest` with `--accept`. It changes the first `--files` file, or the
+/// write file of its [`Project`].
+#[must_use]
+pub fn writes(name: &str, m: &ArgMatches) -> bool {
+    matches!(name, "add" | "remove" | "import")
+        || (name == "suggest" && m.get_many::<String>("accept").is_some())
+}
+
+/// The terms files of a `terms` command given without `--files`: the files a listing reads, and
+/// the one file a change writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    read: Vec<PathBuf>,
+    write: Option<PathBuf>,
+}
+
+impl Project {
+    /// The file `.slopvac/terms.toml` under `dir`, for reads and for writes.
+    #[must_use]
+    pub fn in_dir(dir: &Path) -> Self {
+        let file = dir.join(DEFAULT_FILE);
+        Self {
+            read: vec![file.clone()],
+            write: Some(file),
+        }
+    }
+
+    /// The project of the command in `matches`, the `terms` matches: `read` for a command that
+    /// only reads, and `write` for one that changes a file. A missing file of `read` is skipped.
+    ///
+    /// # Errors
+    /// The error of `write`, when the command changes a file without `--files` and `write` is
+    /// an error: no file is its target.
+    pub fn new<E>(
+        matches: &ArgMatches,
+        read: Vec<PathBuf>,
+        write: Result<PathBuf, E>,
+    ) -> Result<Self, E> {
+        let changes = matches
+            .subcommand()
+            .is_some_and(|(name, m)| writes(name, m) && m.get_many::<String>("files").is_none());
+        match write {
+            Ok(file) => Ok(Self {
+                read,
+                write: Some(file),
+            }),
+            Err(err) if changes => Err(err),
+            Err(_) => Ok(Self { read, write: None }),
+        }
     }
 }
 
@@ -622,10 +678,25 @@ pub fn run_expanding(
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
+    run_in_project(matches, cwd, &Project::in_dir(cwd), out, source)
+}
+
+/// Like [`run_expanding`], with `project` naming the files that a command without `--files`
+/// reads and writes, in place of `.slopvac/terms.toml` under `cwd`.
+///
+/// # Errors
+/// As [`run_expanding`].
+pub fn run_in_project(
+    matches: &ArgMatches,
+    cwd: &Path,
+    project: &Project,
+    out: &mut dyn Write,
+    source: &SuggestSource<'_>,
+) -> Result<i32, TermsError> {
     let Some((name, m)) = matches.subcommand() else {
         return Ok(2);
     };
-    let paths = term_files(m, cwd);
+    let paths = term_files(name, m, cwd, project);
     match name {
         "list" => cmd_list(m, cwd, &paths, out),
         "search" => cmd_search(m, cwd, &paths, out),

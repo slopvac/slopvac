@@ -125,6 +125,26 @@ pub(crate) enum IoMessage {
     #[text("note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace")]
     PanicBacktraceNote,
 
+    /// A `terms` command that changes a file, given without `--files` in a working directory
+    /// under no config: no default terms file applies there.
+    #[code("cli-terms-no-config")]
+    #[text(
+        "No slopvac.toml applies to the working directory, so there is no default terms file. Pass --files, or run `slopvac init` first."
+    )]
+    TermsNoConfig,
+    /// A `terms` command that changes a file, given without `--files` under a config that sets
+    /// `terms.files`: lint reads those files and no default file.
+    #[code("cli-terms-files-listed")]
+    #[text(
+        "{config} sets terms.files, so there is no default terms file. Pass --files with the file to change: {files}."
+    )]
+    TermsFilesListed {
+        /// The config, as shown.
+        config: String,
+        /// The listed files, as shown and separated by `, `, or `none`.
+        files: String,
+    },
+
     /// `--stdin` was given with paths.
     #[code("cli-stdin-path-given")]
     #[text("PATH must be empty when --stdin is set.")]

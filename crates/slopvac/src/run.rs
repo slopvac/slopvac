@@ -243,9 +243,10 @@ where
 }
 
 /// The update runtime of the notice after a command, offline and checking as follows: the policy of
-/// the participating configs for a `lint` or `genre` run (config.md, section 1.3.5), else `offline`
-/// and the preflight's `network`. A `lint` or `genre` run that ended before it found that policy,
-/// such as one whose `--config` does not load, is offline and checks nothing.
+/// the participating configs for a `lint` or `genre` run (config.md, section 1.3.5), or of the
+/// revised file's config for `review`, else `offline` and the preflight's `network`. A `lint`,
+/// `genre` or `review` run that ended before it found that policy, such as one whose `--config`
+/// does not load, is offline and checks nothing.
 fn after_run_update(
     context: &Context<'_>,
     env: &dyn Env,
@@ -311,8 +312,8 @@ struct Context<'a> {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The early `--out` probe, made only for a `lint` run with a removed option.
     out_check: Option<Result<(), OutRefusal>>,
-    /// The network policy that a `lint` or `genre` run found in the configs of its inputs, for the
-    /// update check after it (config.md, section 1.3.5).
+    /// The network policy that a `lint`, `genre` or `review` run found in the configs of its
+    /// inputs, for the update check after it (config.md, section 1.3.5).
     lint_network: RunNetwork,
 }
 
@@ -497,7 +498,14 @@ fn dispatch(
         Some(("prime", m)) => {
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
         }
-        Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
+        Some(("review", m)) => owners::review(
+            m,
+            (globals.offline, context.preflight.upgrade()),
+            &context.lint_network,
+            env,
+            out,
+            err_out,
+        ),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
         Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),

@@ -355,9 +355,11 @@ cli-stdin-path-given text
 cli-terms-blocklist-uncompilable text
 cli-terms-entry-numbered text
 cli-terms-entry-unnumbered text
+cli-terms-files-listed text
 cli-terms-load-blocklist text
 cli-terms-load-terms-file text
 cli-terms-malformed text
+cli-terms-no-config text
 cli-terms-no-schema-version text
 cli-terms-not-readable text
 cli-terms-schema-version-newer text

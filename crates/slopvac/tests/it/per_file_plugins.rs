@@ -534,43 +534,57 @@ fn validate_from_a_broken_cwd_checks_a_plugin_genre_without_a_route_preflight() 
     assert!(!marker.exists(), "the code plugin started");
 }
 
-/// Slice-3 boundary, a compatibility assertion: `review` reads `[review]` from the config of
-/// the working directory, not from the config of the revised file.
+/// `review` reads `[review]` from the config of the revised file, not from the config of the
+/// working directory: a cwd config that does not load stops nothing, and its `[review]` table
+/// does not apply (config.md, section 2, rule 15).
 #[test]
-fn slice3_review_reads_the_working_directory_config() {
+fn review_reads_the_config_of_the_revised_file() {
     let tree = Tree::new();
+    tree.write("cwd/slopvac.toml", "schema_version = 3\n[review\n");
     tree.write(
-        "cwd/slopvac.toml",
+        "p/slopvac.toml",
         "schema_version = 3\n\n[review]\nauthor_model = \"claude-sonnet-5-5\"\n",
     );
-    tree.write("p/slopvac.toml", "schema_version = 3\n");
-    tree.write(
-        "p/old.md",
-        "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n",
-    );
-    tree.write(
-        "p/new.md",
-        "# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n",
-    );
+    tree.write("q/slopvac.toml", "schema_version = 3\n");
+    for dir in ["p", "q"] {
+        tree.write(
+            &format!("{dir}/old.md"),
+            "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n",
+        );
+        tree.write(
+            &format!("{dir}/new.md"),
+            "# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n",
+        );
+    }
+    let review = |dir: &str| {
+        tree.run(
+            "cwd",
+            &[
+                "review",
+                &format!("../{dir}/new.md"),
+                "--original",
+                &format!("../{dir}/old.md"),
+                "--dry-run",
+                "--reviewer-model",
+                "claude-sonnet-5-5",
+            ],
+        )
+    };
 
-    let run = tree.run(
-        "cwd",
-        &[
-            "review",
-            "../p/new.md",
-            "--original",
-            "../p/old.md",
-            "--dry-run",
-            "--reviewer-model",
-            "claude-sonnet-5-5",
-        ],
-    );
+    let nested = review("p");
+    let control = review("q");
 
-    assert_eq!(run.code, Some(0), "{}", run.text);
+    assert_eq!(nested.code, Some(0), "{}", nested.text);
     assert!(
-        run.codes().contains(&"review-model-same".to_owned()),
+        nested.codes().contains(&"review-model-same".to_owned()),
         "{}",
-        run.report
+        nested.report
+    );
+    assert_eq!(control.code, Some(0), "{}", control.text);
+    assert!(
+        !control.codes().contains(&"review-model-same".to_owned()),
+        "{}",
+        control.report
     );
 }
 

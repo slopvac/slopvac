@@ -215,8 +215,15 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 }
 
 /// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
+///
+/// Without `--files`, the command takes the terms files that `lint` reads for a file of the
+/// working directory (config.md, section 1.2): `.slopvac/terms.toml` at the root of the working
+/// directory's config, or the files its `terms.files` lists. A command that changes a file
+/// needs one default file, so it stops with a usage error under a config that lists files and
+/// in a working directory under no config, and writes nothing.
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
+    let project = terms_project(m, &root, upgrade)?;
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
     let walk = terms_paths::Walk::new(&root, discovery);
     let result = {
@@ -225,13 +232,56 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
             &expand,
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
         );
-        slopvac_terms::cli::run_expanding(m, &root, out, &source)
+        slopvac_terms::cli::run_in_project(m, &root, &project, out, &source)
     };
     // A config that stopped the walk is reported as `lint` reports it.
     if let Some(failure) = walk.failure() {
         return Err(failure);
     }
     result.map(exit_code).map_err(|e| terms_error(&e, upgrade))
+}
+
+/// The terms files of `terms` without `--files`, from the config of the working directory
+/// `root`: what `lint` reads for a file there, and the default file a change writes.
+fn terms_project(
+    m: &ArgMatches,
+    root: &Path,
+    upgrade: &UpgradeHelp,
+) -> Result<slopvac_terms::cli::Project, CliError> {
+    let config = Discovery::new(crate::lint_settings::presets())
+        .with_upgrade(upgrade.clone())
+        .nearest(root)
+        .map_err(|e| engine::config_error(&e, root))?;
+    let Some(config) = config else {
+        let refusal = IoMessage::usage(&IoMessage::TermsNoConfig);
+        return slopvac_terms::cli::Project::new(m, Vec::new(), Err(refusal));
+    };
+    let resolved = crate::lint_settings::resolve(
+        &config,
+        Path::new("."),
+        &DocumentLayers::default(),
+        crate::lint_settings::presets(),
+    );
+    let read = crate::lint_terms::inputs(&resolved, config.project_root()).files;
+    let write = if resolved.get(&["terms", "files"]).is_none() {
+        Ok(config.root.join(slopvac_terms::cli::DEFAULT_FILE))
+    } else {
+        let shown = |path: &Path| redact::shown_path(path, root);
+        let listed: Vec<String> = read.iter().map(|p| shown(p)).collect();
+        let file = config
+            .dependencies()
+            .first()
+            .map_or_else(|| config.root.join("slopvac.toml"), Clone::clone);
+        Err(IoMessage::usage(&IoMessage::TermsFilesListed {
+            config: shown(&file),
+            files: if listed.is_empty() {
+                "none".to_owned()
+            } else {
+                listed.join(", ")
+            },
+        }))
+    };
+    slopvac_terms::cli::Project::new(m, read, write)
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
@@ -675,21 +725,27 @@ pub(crate) fn prime(
 
 /// `slopvac review`.
 ///
-/// `[review] provider`, `model` and `author_model` come from the resolved project config, and
-/// the flags win over them. The provider plugin starts only when the run calls it. A run that
-/// stops prints no plan; the notices known before it stopped go to `err_out`.
-pub fn review(
+/// `[review] provider`, `model` and `author_model` come from the effective config of
+/// `REVISED`, found by the walk from the revised file's directory (config.md, section 2, rule
+/// 15), and the flags win over them. The working directory chooses no config. The run's network
+/// policy, which the update check after it reads, is that config's. The provider plugin starts
+/// only when the run calls it. A run that stops prints no plan; the notices known before it
+/// stopped go to `err_out`.
+pub(crate) fn review(
     m: &ArgMatches,
-    offline: bool,
+    (offline, upgrade): (bool, &UpgradeHelp),
+    network: &std::cell::Cell<Option<crate::preflight::Network>>,
     env: &dyn crate::env::Env,
     out: &mut dyn Write,
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let root = cwd();
-    let presets = crate::lint_settings::presets();
-    let config = Discovery::new(presets)
-        .nearest(&root)
-        .map_err(|e| engine::config_error(&e, &root))?;
+    let config = revised_config(m, &root, upgrade)?;
+    network.set(Some(
+        config
+            .as_deref()
+            .map_or_else(Default::default, crate::preflight::Network::of),
+    ));
     let value = |key: &str| {
         config
             .as_ref()
@@ -712,6 +768,26 @@ pub fn review(
         }
         Err(stopped) => Err(stopped_error(&stopped, err_out, &root)),
     }
+}
+
+/// The effective config of the `REVISED` operand of `review`: the nearest config of the
+/// directory that holds the revised file, after its symlinks resolve, or `None` when no
+/// `slopvac.toml` is on that path. A revised file that does not exist takes the config of the
+/// directory named before its last component; the review then reports the missing file.
+fn revised_config(
+    m: &ArgMatches,
+    root: &Path,
+    upgrade: &UpgradeHelp,
+) -> Result<Option<std::sync::Arc<slopvac_config::LoadedConfig>>, CliError> {
+    let revised = m
+        .get_one::<PathBuf>("revised")
+        .map_or_else(|| root.to_path_buf(), |p| root.join(p));
+    let file = std::fs::canonicalize(&revised).unwrap_or(revised);
+    let dir = file.parent().unwrap_or(root);
+    Discovery::new(crate::lint_settings::presets())
+        .with_upgrade(upgrade.clone())
+        .nearest(dir)
+        .map_err(|e| engine::config_error(&e, root))
 }
 
 /// The error of a review that stopped, after its notices went to `err_out`. A notice that
