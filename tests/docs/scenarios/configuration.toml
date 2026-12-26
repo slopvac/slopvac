@@ -184,10 +184,11 @@ parse = "json"
 "summary.documents" = 1
 
 [[steps]]
-name = "A route in a reached child config switches the run to the root plugins"
+name = "A route in a reached child config takes that config's own plugins"
 argv = ["lint", "routed/page.md", "--format", "json"]
-exit = 0
+exit = 2
 parse = "json"
+notice_codes = ["plugin-not-locked"]
 [steps.write]
 "slopvac.toml" = "schema_version = 3\n"
 "routed/page.md" = "We use plain words.\n"
@@ -200,7 +201,8 @@ source = "./plugins/acme"
 extractors = { ".acme" = "acme:ex" }
 """
 [steps.expect]
-"summary.documents" = 1
+"summary.documents" = 0
+"notices.0.code" = "plugin-not-locked"
 
 [[steps]]
 name = "Without the route the nearest config supplies the unlocked plugin"
