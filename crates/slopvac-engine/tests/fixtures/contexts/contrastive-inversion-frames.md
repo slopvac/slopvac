@@ -54,6 +54,18 @@ Not a linter. A review partner.
 <!-- matches: Not speed. Determinism -->
 The design goal? Not speed. Determinism.
 
+<!-- silent: fp, a listed noun and an instruction in the next sentence (PR review r1) -->
+Not power. Try another cable.
+
+<!-- silent: fp, a listed noun and a one-word instruction -->
+Not power. Restart.
+
+<!-- silent: fp, a listed noun and a two-word instruction -->
+Not tooling. Run it.
+
+<!-- silent: fp, a listed noun and a three-word instruction -->
+Not hope. Replug the cable.
+
 <!-- silent: fp, a status and an instruction (PR #1720 review) -->
 Not loaded. Retry.
 
