@@ -88,20 +88,20 @@ fn a_rust_file_keeps_every_byte(#[case] source: &str) {
 /// `None`, and a second fix run changes nothing.
 #[rstest]
 #[case::go_line(
-    "package p\n\nvar x = 1 // leverage utilize\n",
-    Some("package p\n\nvar x = 1 // use utilize\n")
+    "package p\n\nvar x = 1 // we leverage utilize\n",
+    Some("package p\n\nvar x = 1 // we use utilize\n")
 )]
 #[case::go_raw_backslash(
-    "package p\n\nvar a = `x\\`\nvar b = `// leverage`\n// leverage\n",
-    Some("package p\n\nvar a = `x\\`\nvar b = `// leverage`\n// use\n")
+    "package p\n\nvar a = `x\\`\nvar b = `// we leverage`\n// we leverage\n",
+    Some("package p\n\nvar a = `x\\`\nvar b = `// we leverage`\n// we use\n")
 )]
 #[case::go_raw_comment_markers(
     "package p\n\nvar s = `/* leverage */ // utilize`\n// facilitate\n",
     None
 )]
 #[case::go_rune(
-    "package p\n\nvar r = '\\'' // leverage\nvar q = '/' // utilize\n",
-    Some("package p\n\nvar r = '\\'' // use\nvar q = '/' // utilize\n")
+    "package p\n\nvar r = '\\'' // we leverage\nvar q = '/' // utilize\n",
+    Some("package p\n\nvar r = '\\'' // we use\nvar q = '/' // utilize\n")
 )]
 #[case::go_go_directive("package p\n\n//go:noinline leverage\nfunc F() {}\n", None)]
 #[case::go_made_directive("package p\n\n//harness\nfunc F() {}\n", None)]
@@ -121,24 +121,24 @@ fn a_rust_file_keeps_every_byte(#[case] source: &str) {
     None
 )]
 #[case::go_struct_tag(
-    "package p\n\ntype T struct {\n\tA int `json:\"a\"` // leverage\n}\n",
-    Some("package p\n\ntype T struct {\n\tA int `json:\"a\"` // use\n}\n")
+    "package p\n\ntype T struct {\n\tA int `json:\"a\"` // we leverage\n}\n",
+    Some("package p\n\ntype T struct {\n\tA int `json:\"a\"` // we use\n}\n")
 )]
 #[case::go_embed(
     "package p\n\nimport _ \"embed\"\n\n//go:embed leverage.txt\nvar s string\n",
     None
 )]
 #[case::go_generics(
-    "package p\n\n// leverage\nfunc F[T any](x T) T { return x } // utilize\n",
-    Some("package p\n\n// use\nfunc F[T any](x T) T { return x } // utilize\n")
+    "package p\n\n// we leverage\nfunc F[T any](x T) T { return x } // utilize\n",
+    Some("package p\n\n// we use\nfunc F[T any](x T) T { return x } // utilize\n")
 )]
 #[case::go_crlf(
-    "package p\r\n\r\n// leverage\r\nfunc F() {}\r\n",
-    Some("package p\r\n\r\n// use\r\nfunc F() {}\r\n")
+    "package p\r\n\r\n// we leverage\r\nfunc F() {}\r\n",
+    Some("package p\r\n\r\n// we use\r\nfunc F() {}\r\n")
 )]
 #[case::go_lone_cr("package p\n\n// note\r/*\nfunc leverage() {}\n// */\n", None)]
-#[case::go_no_newline("package p\n\n// leverage", Some("package p\n\n// use"))]
-#[case::go_syntax_error("package p\n\n// leverage\nfunc F( {\n", None)]
+#[case::go_no_newline("package p\n\n// we leverage", Some("package p\n\n// we use"))]
+#[case::go_syntax_error("package p\n\n// we leverage\nfunc F( {\n", None)]
 #[case::go_doc_code(
     "// Package p does leverage.\n//\n//\tleverage()\npackage p\n",
     Some("// Package p does use.\n//\n//\tleverage()\npackage p\n")
@@ -170,7 +170,7 @@ fn a_go_file_is_fixed_as_expected_and_idempotently(
 fn the_corpus_engine_fixes_a_plain_comment() {
     let e = engine();
     assert_eq!(
-        fixed(&e, "package p\n\nvar x = 1 // leverage\n", Language::Go),
-        "package p\n\nvar x = 1 // use\n"
+        fixed(&e, "package p\n\nvar x = 1 // we leverage\n", Language::Go),
+        "package p\n\nvar x = 1 // we use\n"
     );
 }

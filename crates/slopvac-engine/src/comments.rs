@@ -37,6 +37,9 @@ pub(crate) struct CommentText {
     /// The source ranges of comment text, in order, with contiguous runs merged and the
     /// `<!-- ... -->` runs left out. A fix may only edit inside one of them.
     pub(crate) text: Vec<Range<usize>>,
+    /// Where the text of each comment starts, in order: the first byte of its first fragment
+    /// of text, past the decoration. A fix may not edit from there.
+    pub(crate) firsts: Vec<usize>,
 }
 
 /// Extract the comments of `source` within the default work limits.
@@ -80,12 +83,29 @@ pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, Engi
         )
     })?;
     let lexical = blank_html_comments(&masked);
+    let firsts = text_starts(&fragments);
     Ok(CommentText {
         parsed,
         masked,
         lexical,
         text,
+        firsts,
     })
+}
+
+/// Where the text of each of `fragments` starts: the first byte of its first fragment of
+/// text, past the decoration, in order.
+fn text_starts(fragments: &[Fragment]) -> Vec<usize> {
+    fragments
+        .iter()
+        .filter_map(|fragment| {
+            let tokens = fragment.projection().tokens();
+            tokens
+                .iter()
+                .find(|t| t.kind == CommentToken::Identity && !t.text.is_empty())
+                .map(|t| t.src.start())
+        })
+        .collect()
 }
 
 /// Add `range` to the sorted runs in `text`, merged with the last run when the two touch.

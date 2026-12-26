@@ -1,0 +1,6 @@
+// An older version.
+fn f() {} // a newer one
+
+/// Older releases read the file; newer ones write it.
+/* the older /* nested newer */ value */
+fn g() {}

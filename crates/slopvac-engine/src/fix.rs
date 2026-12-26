@@ -203,10 +203,8 @@ struct Guards {
     language: Option<slopvac_comments::Language>,
     /// No fix is taken: a standalone HTML file, or a source file whose literals are unknown.
     refuse: bool,
-    /// In a source file, the runs of comment text that an edit must stay inside.
-    runs: Vec<std::ops::Range<usize>>,
-    /// In a source file, the comments the toolchain reads, which no edit may touch.
-    held: SpanSet,
+    /// In a source file, where in the comments an edit may go.
+    bounds: CommentBounds,
     /// In a Go file, where each comment line starts as a tool reads it.
     heads: Option<comments::Heads>,
     /// Front matter, code and link targets.
@@ -232,15 +230,13 @@ impl Guards {
         };
         let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
         // In a source file, the runs of comment text that an edit must stay inside.
-        let mut runs = Vec::new();
-        let mut held = SpanSet::default();
+        let mut bounds = CommentBounds::default();
         let mut heads = None;
         let protected = if refuse {
             SpanSet::default()
         } else if let Some(language) = language {
             let guards = CommentGuards::of(input.source, language)?;
-            runs = guards.runs;
-            held = guards.held;
+            bounds = guards.bounds;
             heads = Some(guards.heads);
             guards.protected
         } else if input.kind != Kind::Rst {
@@ -262,8 +258,7 @@ impl Guards {
             tables: SpanSet::of(tables),
             language,
             refuse,
-            runs,
-            held,
+            bounds,
             heads,
             protected,
         })
@@ -301,8 +296,7 @@ pub fn fix_document_with(
         tables,
         language,
         refuse,
-        runs,
-        held,
+        bounds,
         heads,
         protected,
     } = Guards::of(engine, input, doc, !plugin.is_empty())?;
@@ -369,7 +363,7 @@ pub fn fix_document_with(
         }
         if reason.is_none()
             && language.is_some()
-            && !comment_fix_allowed(input.source, finding, fix, &runs, &held, heads.as_ref())
+            && !comment_fix_allowed(input.source, finding, fix, &bounds, heads.as_ref())
         {
             reason = Some(SkipReason::Protected);
         }
@@ -614,10 +608,8 @@ pub(crate) fn fixes_in_comments(rule: &RuleId, allowed: &[&str]) -> bool {
 
 /// What an edit in the comments of a source file must keep out of.
 struct CommentGuards {
-    /// The runs of comment text that an edit must stay inside.
-    runs: Vec<std::ops::Range<usize>>,
-    /// The comment text a tool reads, which no edit may touch.
-    held: SpanSet,
+    /// Where in the comments an edit may go.
+    bounds: CommentBounds,
     /// Where each comment line starts as a tool reads it, for the check that one fix makes no
     /// line a tool reads.
     heads: comments::Heads,
@@ -632,8 +624,11 @@ impl CommentGuards {
         protected.extend(comment_code(&text.parsed)?);
         let shapes = comments::shapes(source, language)?;
         Ok(Self {
-            runs: text.text,
-            held: SpanSet::of(comments::held(source, language, &shapes)?),
+            bounds: CommentBounds {
+                runs: text.text,
+                firsts: text.firsts,
+                held: SpanSet::of(comments::held(source, language, &shapes)?),
+            },
             heads: comments::Heads::of(source, language, &shapes),
             protected: SpanSet::of(protected),
         })
@@ -688,7 +683,7 @@ fn withhold_comment_fixes_with(
         let passes = finding.fix().map(|fix| {
             fix.edits().iter().all(|e| {
                 !guards.protected.overlaps(e.span)
-                    && comment_edit_allowed(source, e, &guards.runs, &guards.held)
+                    && comment_edit_allowed(source, e, &guards.bounds)
             }) && !guards.heads.makes_tool_line(source, fix.edits())
         });
         match passes {
@@ -736,6 +731,16 @@ fn one_round(findings: &[Finding], pending: Vec<usize>) -> (Vec<(usize, Fix)>, V
     (round, rest)
 }
 
+/// Where in a source file an edit of a comment may go: inside one of the comment text `runs`,
+/// not starting at the text of a comment (`firsts`), and not in the comment text a tool reads
+/// (`held`).
+#[derive(Default)]
+struct CommentBounds {
+    runs: Vec<std::ops::Range<usize>>,
+    firsts: Vec<usize>,
+    held: SpanSet,
+}
+
 /// Whether the fix `fix` of `finding` may apply in a source file on its own: its rule may fix
 /// a comment ([`fixes_in_comments`]), each edit passes [`comment_edit_allowed`], and the fix
 /// alone makes no line a tool reads ([`comments::Heads::makes_tool_line`]).
@@ -743,30 +748,27 @@ fn comment_fix_allowed(
     source: &str,
     finding: &Finding,
     fix: &Fix,
-    runs: &[std::ops::Range<usize>],
-    held: &SpanSet,
+    bounds: &CommentBounds,
     heads: Option<&comments::Heads>,
 ) -> bool {
     fixes_in_comments(finding.rule_id(), CORE_COMMENT_FIXES)
         && fix
             .edits()
             .iter()
-            .all(|e| comment_edit_allowed(source, e, runs, held))
+            .all(|e| comment_edit_allowed(source, e, bounds))
         && !heads.is_some_and(|h| h.makes_tool_line(source, fix.edits()))
 }
 
-/// Whether `edit` may apply in a source file: it lies inside one of the comment text `runs`,
-/// touches no comment text in `held`, writes no line break, keeps the block comment
-/// delimiters as they were, and writes over no `or newer` or `or older`
-/// ([`rewrites_a_disjunction`]).
-fn comment_edit_allowed(
-    source: &str,
-    edit: &Edit,
-    runs: &[std::ops::Range<usize>],
-    held: &SpanSet,
-) -> bool {
-    inside_a_run(edit.span, runs)
-        && !held.overlaps(edit.span)
+/// Whether `edit` may apply in a source file: it lies inside the comment text `bounds` give,
+/// writes some text, does not start at the text of a comment, writes no line break, keeps the
+/// block comment delimiters as they were, and writes over no `or newer` or `or older`
+/// ([`rewrites_a_disjunction`]). A deletion, or an edit from the first character of a
+/// comment, can move the bytes the reader takes for decoration, so neither is taken.
+fn comment_edit_allowed(source: &str, edit: &Edit, bounds: &CommentBounds) -> bool {
+    inside_a_run(edit.span, &bounds.runs)
+        && !edit.text.is_empty()
+        && bounds.firsts.binary_search(&edit.span.start()).is_err()
+        && !bounds.held.overlaps(edit.span)
         && !edit.text.contains(['\n', '\r'])
         && keeps_delimiters(source, edit)
         && !rewrites_a_disjunction(
@@ -1189,7 +1191,7 @@ mod tests {
         for n in [100, 200] {
             let mut source = String::from("package p\n\n");
             for i in 0..n {
-                writeln!(source, "var v{i} = {i} // leverage \"C\" {i}")?;
+                writeln!(source, "var v{i} = {i} // we leverage \"C\" {i}")?;
             }
             let input = crate::Input::comments("f.go", &source, Language::Go);
             let before = visits();
@@ -1378,7 +1380,7 @@ mod tests {
     /// about four times the spans for twice the fixes.
     #[test]
     fn same_span_fixes_stop_at_the_first_unchecked_round() -> TestResult {
-        let source = "package p\n\n// leverage it\nfunc F() {}\n";
+        let source = "package p\n\n// we leverage it\nfunc F() {}\n";
         let start = source.find("leverage").ok_or("the source holds leverage")?;
         let engine = swap_engine()?;
         let input = crate::Input::comments("f.go", source, Language::Go);
@@ -1403,16 +1405,16 @@ mod tests {
     }
 
     /// A fix that makes a Go line directive on its own is neither offered nor applied, though a
-    /// second fix on its line, which drops the space after `line`, hides the directive when
+    /// second fix on its line, which joins the file name to `line`, hides the directive when
     /// the two are checked together. The second fix is safe alone and stays.
     #[test]
     fn a_directive_that_another_fix_hides_is_not_offered() -> TestResult {
-        let source = "package p\n\n//leverage f.go:5\nfunc F() {}\n";
-        let start = source.find("leverage").ok_or("the source holds leverage")?;
+        let source = "package p\n\n//lin xe f.go:5\nfunc F() {}\n";
+        let start = source.find("lin").ok_or("the source holds the comment")?;
         let fixes = || -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
             Ok(vec![
-                planted(start, start + 8, "line")?,
-                planted(start + 8, start + 9, "")?,
+                planted(start + 3, start + 6, "e")?,
+                planted(start + 6, start + 8, "F")?,
             ])
         };
         let mut findings = fixes()?;
@@ -1424,10 +1426,81 @@ mod tests {
         let report = report_of(&engine, &input, fixes()?)?;
         assert_eq!(
             (report.applied, report.text.as_str()),
-            (1, "package p\n\n//leveragef.go:5\nfunc F() {}\n")
+            (1, "package p\n\n//lin xeF.go:5\nfunc F() {}\n")
         );
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+        Ok(())
+    }
+
+    /// A deletion is never offered or applied in a comment, even when another fix would hide
+    /// what it does to the decoration: deleting `X` in `// X word.` leaves `//  word.`, whose
+    /// extra space the reader takes for decoration, and writing `Term` over ` word` hides it.
+    /// The other fix is both offered and applied.
+    #[test]
+    fn a_deletion_in_a_comment_is_not_offered() -> TestResult {
+        let source = "package p\n\n// X word.\nfunc F() {}\n";
+        let start = source
+            .find("X word")
+            .ok_or("the source holds the comment")?;
+        let delete = || planted(start, start + 1, "");
+        let fixes = || -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
+            Ok(vec![delete()?, planted(start + 1, start + 6, "Term")?])
+        };
+        let mut findings = fixes()?;
+        withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+        let offered: Vec<Option<&str>> = findings
+            .iter()
+            .map(|f| f.fix().map(|fix| fix.edits()[0].text.as_str()))
+            .collect();
+        assert_eq!(offered, [None, Some("Term")]);
+        let engine = swap_engine()?;
+        let input = crate::Input::comments("f.go", source, Language::Go);
+        let report = report_of(&engine, &input, fixes()?)?;
+        assert_eq!(
+            (report.applied, report.text.as_str()),
+            (1, "package p\n\n// XTerm.\nfunc F() {}\n")
+        );
+        let report = report_of(
+            &engine,
+            &input,
+            vec![planted(start + 1, start + 6, "Term")?],
+        )?;
+        assert_eq!(
+            (report.applied, report.text.as_str()),
+            (1, "package p\n\n// XTerm.\nfunc F() {}\n")
+        );
+        let report = report_of(&engine, &input, vec![delete()?])?;
+        assert_eq!((report.applied, report.text.as_str()), (0, source));
+        Ok(())
+    }
+
+    /// An edit from the first character of a comment's text is never offered or applied, in
+    /// either comment of a file; the same edit on the next word is.
+    #[test]
+    fn an_edit_at_the_start_of_a_comment_is_not_offered() -> TestResult {
+        let source =
+            "package p\n\n// Alpha beta.\nfunc F() {}\n\n/* Gamma delta. */\nfunc G() {}\n";
+        let engine = swap_engine()?;
+        let input = crate::Input::comments("f.go", source, Language::Go);
+        for word in ["Alpha", "Gamma"] {
+            let start = source.find(word).ok_or("the source holds the word")?;
+            let mut findings = vec![planted(start, start + word.len(), "Term")?];
+            withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+            assert!(findings[0].fix().is_none(), "{word}");
+            let report = report_of(&engine, &input, vec![planted(start, start + 2, "Te")?])?;
+            assert_eq!(
+                (report.applied, report.text.as_str()),
+                (0, source),
+                "{word}"
+            );
+        }
+        let start = source.find("beta").ok_or("the source holds beta")?;
+        let mut findings = vec![planted(start, start + 4, "Term")?];
+        withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+        assert!(findings[0].fix().is_some());
+        let report = report_of(&engine, &input, vec![planted(start, start + 4, "Term")?])?;
+        assert_eq!(report.applied, 1);
         Ok(())
     }
 

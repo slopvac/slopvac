@@ -91,13 +91,13 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
 #[rstest]
 #[case::go_line(
     Language::Go,
-    "package p\n\nvar x = 1 // leverage it\n",
-    "package p\n\nvar x = 1 // use it\n"
+    "package p\n\nvar x = 1 // we leverage it\n",
+    "package p\n\nvar x = 1 // we use it\n"
 )]
 #[case::go_block(
     Language::Go,
-    "package p\n\n/* leverage it */\nfunc F() {}\n",
-    "package p\n\n/* use it */\nfunc F() {}\n"
+    "package p\n\n/* we leverage it */\nfunc F() {}\n",
+    "package p\n\n/* we use it */\nfunc F() {}\n"
 )]
 #[case::go_doc(
     Language::Go,
@@ -121,8 +121,8 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
 )]
 #[case::go_backtick_string(
     Language::Go,
-    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// leverage it\n",
-    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// use it\n"
+    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// we leverage it\n",
+    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// we use it\n"
 )]
 #[case::go_block_beside_code(
     Language::Go,
@@ -131,8 +131,8 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
 )]
 #[case::go_comment_away_from_cgo(
     Language::Go,
-    "package p\n\n// int f(void);\nimport \"C\"\n\n// leverage it\nfunc F() {}\n",
-    "package p\n\n// int f(void);\nimport \"C\"\n\n// use it\nfunc F() {}\n"
+    "package p\n\n// int f(void);\nimport \"C\"\n\n// we leverage it\nfunc F() {}\n",
+    "package p\n\n// int f(void);\nimport \"C\"\n\n// we use it\nfunc F() {}\n"
 )]
 #[case::go_link_beside_prose(
     Language::Go,
@@ -141,13 +141,13 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
 )]
 #[case::go_string_with_marker(
     Language::Go,
-    "package p\n\nvar s = \"/* leverage */\" // leverage\n",
-    "package p\n\nvar s = \"/* leverage */\" // use\n"
+    "package p\n\nvar s = \"/* leverage */\" // we leverage\n",
+    "package p\n\nvar s = \"/* leverage */\" // we use\n"
 )]
 #[case::go_crlf(
     Language::Go,
-    "package p\r\n\r\n// leverage\r\nfunc F() {}\r\n",
-    "package p\r\n\r\n// use\r\nfunc F() {}\r\n"
+    "package p\r\n\r\n// we leverage\r\nfunc F() {}\r\n",
+    "package p\r\n\r\n// we use\r\nfunc F() {}\r\n"
 )]
 fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
     #[case] language: Language,
@@ -163,22 +163,26 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
 /// The Rust cases that a Rust fix must pass once the Rust comment reader is total
 /// (slopvac-suh3.1). Until then a Rust comment gets no fix, so they fail.
 #[rstest]
-#[case::rust_line(Language::Rust, "fn f() {} // leverage it\n", "fn f() {} // use it\n")]
+#[case::rust_line(
+    Language::Rust,
+    "fn f() {} // we leverage it\n",
+    "fn f() {} // we use it\n"
+)]
 #[case::rust_block(
     Language::Rust,
-    "/*\n * leverage it\n */\nfn f() {}\n",
-    "/*\n * use it\n */\nfn f() {}\n"
+    "/*\n * we leverage it\n */\nfn f() {}\n",
+    "/*\n * we use it\n */\nfn f() {}\n"
 )]
 #[case::rust_outer_doc(
     Language::Rust,
-    "/// leverage it\nfn f() {}\n",
-    "/// use it\nfn f() {}\n"
+    "/// we leverage it\nfn f() {}\n",
+    "/// we use it\nfn f() {}\n"
 )]
-#[case::rust_inner_doc(Language::Rust, "//! leverage it\n", "//! use it\n")]
+#[case::rust_inner_doc(Language::Rust, "//! we leverage it\n", "//! we use it\n")]
 #[case::rust_block_doc(
     Language::Rust,
-    "/** leverage it */\nfn f() {}\n",
-    "/** use it */\nfn f() {}\n"
+    "/** we leverage it */\nfn f() {}\n",
+    "/** we use it */\nfn f() {}\n"
 )]
 #[case::rust_nested_block(
     Language::Rust,
@@ -187,8 +191,8 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
 )]
 #[case::rust_raw_string(
     Language::Rust,
-    "let s = r#\"a \" // leverage\"#; // leverage it\n",
-    "let s = r#\"a \" // leverage\"#; // use it\n"
+    "let s = r#\"a \" // leverage\"#; // we leverage it\n",
+    "let s = r#\"a \" // leverage\"#; // we use it\n"
 )]
 #[case::rust_string_with_marker(
     Language::Rust,
@@ -249,8 +253,8 @@ fn a_match_across_a_delimiter_gets_no_fix(#[case] language: Language, #[case] so
 /// is refused, even when a caller built it.
 #[rstest]
 #[case::go_into_code(Language::Go, "package p\n\n// leverage\nfunc F() {}\n", 14, 25, "use")]
-#[case::go_newline(Language::Go, "package p\n\n// leverage it\n", 14, 22, "use\n")]
-#[case::go_opens_a_block(Language::Go, "package p\n\n/* leverage it */\n", 14, 22, "/* use")]
+#[case::go_newline(Language::Go, "package p\n\n// we leverage it\n", 14, 22, "use\n")]
+#[case::go_opens_a_block(Language::Go, "package p\n\n/* we leverage it */\n", 14, 22, "/* use")]
 #[case::go_joins_a_slash(Language::Go, "package p\n\n/* leverage*/\n", 14, 22, "use /")]
 #[case::go_across_lines(Language::Go, "package p\n\n// leverage\n// it\n", 14, 28, "use")]
 #[case::go_closes_the_block(Language::Go, "package p\n\n/* leverage */\n", 14, 22, "*/ use")]
@@ -332,9 +336,9 @@ fn a_go_comment_the_toolchain_reads_is_not_fixed(#[case] source: &str) {
 /// the report, so the report offers only a fix that a fix run applies, and the file stays as
 /// it is.
 #[rstest]
-#[case::go_opens_a_block(Language::Go, "package p\n\n/* leverage it */\n", "/* use")]
-#[case::go_breaks_a_line_comment(Language::Go, "package p\n\n// leverage it\n", "use\nx")]
-#[case::go_closes_a_block(Language::Go, "package p\n\n/* leverage it */\n", "*/ use")]
+#[case::go_opens_a_block(Language::Go, "package p\n\n/* we leverage it */\n", "/* use")]
+#[case::go_breaks_a_line_comment(Language::Go, "package p\n\n// we leverage it\n", "use\nx")]
+#[case::go_closes_a_block(Language::Go, "package p\n\n/* we leverage it */\n", "*/ use")]
 fn a_report_carries_no_fix_that_a_fix_run_refuses(
     #[case] language: Language,
     #[case] source: &str,
@@ -371,11 +375,11 @@ fn a_fix_that_makes_a_go_directive_is_refused(#[case] source: &str, #[case] repl
 /// unclosed string or comment. The finding still reports.
 #[rstest]
 #[case::go_lone_cr(Language::Go, "package p\n\n// note\r/*\nfunc leverage() {}\n// */\n")]
-#[case::go_nul(Language::Go, "package p\n\n// leverage it\nvar s = \"\0\"\n")]
-#[case::go_unclosed_string(Language::Go, "package p\n\n// leverage it\nvar s = \"open\n")]
-#[case::go_unclosed_raw_string(Language::Go, "package p\n\n// leverage it\nvar s = `open\n")]
-#[case::go_unclosed_block(Language::Go, "package p\n\n// leverage it\n/* open\n")]
-#[case::go_syntax_error(Language::Go, "package p\n\n// leverage it\nfunc F( {\n")]
+#[case::go_nul(Language::Go, "package p\n\n// we leverage it\nvar s = \"\0\"\n")]
+#[case::go_unclosed_string(Language::Go, "package p\n\n// we leverage it\nvar s = \"open\n")]
+#[case::go_unclosed_raw_string(Language::Go, "package p\n\n// we leverage it\nvar s = `open\n")]
+#[case::go_unclosed_block(Language::Go, "package p\n\n// we leverage it\n/* open\n")]
+#[case::go_syntax_error(Language::Go, "package p\n\n// we leverage it\nfunc F( {\n")]
 fn a_file_the_reader_cannot_read_with_certainty_gets_no_fix(
     #[case] language: Language,
     #[case] source: &str,
@@ -437,7 +441,7 @@ fn twenty_thousand_independent_fixes_all_apply() {
 /// A Go file of `n` comment lines that each hold one fix: every fix is offered and applied.
 fn independent_fixes_all_apply(n: usize) {
     let source = std::iter::once("package p\n\n".to_owned())
-        .chain((0..n).map(|i| format!("// leverage {i}\n")))
+        .chain((0..n).map(|i| format!("// we leverage {i}\n")))
         .collect::<String>();
     let (text, applied, offered) = fix(Language::Go, &source);
     assert_eq!((applied, offered), (n, n));
@@ -551,7 +555,7 @@ fn a_rust_comment_is_reported_with_no_fix() {
         Language::Rust,
         "// An older version.\nfn f() {}\n",
     );
-    let source = "// leverage it\nfn f() {}\n";
+    let source = "// we leverage it\nfn f() {}\n";
     let at = source.find("leverage").unwrap();
     let e = swaps();
     let input = Input::comments("f", source, Language::Rust);
@@ -589,13 +593,13 @@ fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
 }
 
-/// `n` Go comments `// leverage harness x`, each before a `var`. Writing `unordered` over
+/// `n` Go comments `// a` and `// leverage harness x`, each before a `var`. Writing `unordered` over
 /// `leverage` or `output:` over `harness` passes every check of one fix alone, but the two
 /// together make the example output line `// unordered output: x`, which only the whole-file
 /// check of the pair sees: each pair fails together and costs checks to isolate.
 fn pairs(n: usize) -> String {
     (0..n)
-        .map(|i| format!("// leverage harness x\nvar v{i} = {i}\n"))
+        .map(|i| format!("// a\n// leverage harness x\nvar v{i} = {i}\n"))
         .collect::<Vec<_>>()
         .concat()
 }
@@ -605,7 +609,7 @@ fn pairs(n: usize) -> String {
 /// failing pairs ([`pairs`]) costs more checks than the budget.
 #[test]
 fn a_file_whose_checks_run_out_keeps_every_byte() {
-    let source = format!("package p\n\n// utilize\n{}", pairs(200));
+    let source = format!("package p\n\n// we utilize\n{}", pairs(200));
     let e = engine(&[swap_rule(&json!({
         "utilize": "use", "leverage": "use", "harness": "use"
     }))]);
@@ -664,7 +668,7 @@ fn a_report_whose_checks_run_out_offers_no_fix() {
 /// reported fix applies together.
 #[test]
 fn of_two_overlapping_fixes_a_fix_run_applies_the_first() {
-    let source = "package p\n\n// make use of it\n";
+    let source = "package p\n\n// we make use of it\n";
     let e = engine(&[
         rule(
             "a",
@@ -685,7 +689,7 @@ fn of_two_overlapping_fixes_a_fix_run_applies_the_first() {
     assert_eq!(report.applied, 1);
     assert_eq!(report.skipped.len(), 1);
     assert_eq!(report.skipped[0].reason, SkipReason::Overlap);
-    assert_eq!(report.text, "package p\n\n// employ of it\n");
+    assert_eq!(report.text, "package p\n\n// we employ of it\n");
 }
 
 /// The Go grammar is looser than the compiler: it accepts a statement at the top level, so
@@ -693,11 +697,11 @@ fn of_two_overlapping_fixes_a_fix_run_applies_the_first() {
 /// as in `func F( {`, keeps every byte.
 #[test]
 fn a_go_file_the_grammar_accepts_is_fixed_though_it_does_not_compile() {
-    let source = "package p\n\nprintln(\"x\") // older version\n";
+    let source = "package p\n\nprintln(\"x\") // an older version\n";
     let (text, applied, offered, _) = fix_with(&versions(), Language::Go, source);
     assert_eq!(
         (text.as_str(), applied, offered),
-        ("package p\n\nprintln(\"x\") // earlier version\n", 1, 1)
+        ("package p\n\nprintln(\"x\") // an earlier version\n", 1, 1)
     );
     reported_with_no_fix(
         &versions(),
@@ -708,10 +712,10 @@ fn a_go_file_the_grammar_accepts_is_fixed_though_it_does_not_compile() {
     let (text, applied, _, _) = fix_with(
         &versions(),
         Language::Go,
-        "package p\n\n// older version\nvar x = 1 /* open\n",
+        "package p\n\n// an older version\nvar x = 1 /* open\n",
     );
     assert_eq!(
         (text.as_str(), applied),
-        ("package p\n\n// earlier version\nvar x = 1 /* open\n", 1)
+        ("package p\n\n// an earlier version\nvar x = 1 /* open\n", 1)
     );
 }

@@ -1,0 +1,21 @@
+package p
+
+// X word.
+func F() {}
+
+// The older version is kept. A newer one is the default, and older builds of it are removed.
+//
+// A second paragraph of the same comment leverages the older version.
+func G() {}
+
+/* Older releases read the file; newer ones write it. */
+var x = 1 // the older value
+
+// Package docs very often say newer.
+//
+//	code() // older
+//
+// Output: older
+func ExampleH() {
+	// Output: an older version
+}
