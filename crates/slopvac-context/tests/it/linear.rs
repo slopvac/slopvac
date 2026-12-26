@@ -330,3 +330,36 @@ fn next_sentence_membership_work_grows_linearly() {
         "membership work {small} at 4096 tokens grew to {large} at 8192 tokens"
     );
 }
+
+/// An enforcement sentence and the guarantee after it, with the same `tokens` scope words.
+fn shared_scope_pair(tokens: usize) -> String {
+    let scope: Vec<String> = (0..tokens).map(|n| format!("alpha{n}x")).collect();
+    let scope = scope.join(" ");
+    format!("# T\n\nA hook rejects edits to {scope}. The agent never edits {scope}.\n")
+}
+
+/// Whether the sentence before covers the guarantee is a set lookup per scope word, so
+/// doubling the shared scope doubles the roots stored and compared; it does not quadruple
+/// them. The shared scope is enforced, so the guarantee is tagged.
+#[test]
+fn previous_sentence_scope_work_grows_linearly() {
+    let tagger = EnforcedInvariantTagger::new().unwrap();
+    let work = |tokens: usize| {
+        let doc = doc(&shared_scope_pair(tokens));
+        let _ = take_membership_steps();
+        let tags = tagger.tag(&doc).unwrap();
+        let used = take_membership_steps();
+        assert!(
+            tags.iter()
+                .any(|t| t.evidence.contains("(previous sentence)")),
+            "the shared scope did not cover the guarantee at {tokens} tokens"
+        );
+        used
+    };
+    let (small, large) = (work(2_048), work(4_096));
+    assert!(small > 0, "the membership counter saw no work");
+    assert!(
+        large <= 2 * small + 64,
+        "membership work {small} at 2048 tokens grew to {large} at 4096 tokens"
+    );
+}

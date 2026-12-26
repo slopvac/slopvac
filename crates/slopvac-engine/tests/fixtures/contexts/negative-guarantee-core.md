@@ -90,6 +90,12 @@ The proxy refuses connections to the registry. The client never connects to the 
 <!-- silent: fp, the enforcement names two objects and the guarantee one of them -->
 A hook rejects edits to the lockfile and the cache. The agent never edits the cache.
 
+<!-- fires: tp, a conflicting qualifier on a shared noun names another object (review r2) -->
+A hook rejects edits to the staging manifest. The agent never edits the release manifest.
+
+<!-- silent: fp, the sentence before names the same qualified object (review r2) -->
+A hook rejects edits to the release manifest. The agent never edits the release manifest.
+
 <!-- fires: tp, a pronoun in the sentence before cannot point ahead -->
 A hook rejects edits to it. The agent never edits the lockfile.
 
