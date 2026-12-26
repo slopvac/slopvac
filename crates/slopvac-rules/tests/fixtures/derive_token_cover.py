@@ -17,7 +17,10 @@ deterministic:
    because the mark is its own code point and the byte conversion of a span next to it is a
    boundary case (`docs/contract/positions.md`). The greedy cover alone keeps such a text
    only while some rule pair needs it.
-4. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
+4. Every corpus text in the committed `token-cover.json` that still holds a pair is added, so
+   a rule change that removes one rule's pairs from a text does not drop the other rules'
+   spans on it from the snapshot. Only a text with no pair left leaves the cover.
+5. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
    probe text, `Probe: <token>.`, so a dropped token changes the snapshot. A corpus text
    covers a token only when one of the rule's matched forms equals it under simple
    lowercasing (`str.lower`), not full case folding: PCRE2's caseless matching does not
@@ -70,6 +73,8 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
         uncovered -= by_text[best]
     chosen |= {i for i, t in enumerate(texts) if "\u0130" in t or "\u0131" in t}
     chosen |= {i for i, t in enumerate(texts) if _mark_after_letter(t)}
+    kept = set(json.loads(OUT.read_text(encoding="utf-8"))["texts"]) if OUT.exists() else set()
+    chosen |= {i for i in by_text if texts[i] in kept}
     probes: list[str] = []
     declared: list[tuple[str, str, bool]] = []
     for path in sorted(CORE.glob("*.json")):
