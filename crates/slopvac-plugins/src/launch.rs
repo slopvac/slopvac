@@ -109,10 +109,27 @@ impl Launcher {
             Self::CurrentExe if !INSTALLED.load(Ordering::Acquire) => {
                 Err(LaunchError::NotInstalled)
             }
-            Self::CurrentExe => std::env::current_exe().map_err(LaunchError::CurrentExe),
+            Self::CurrentExe => current_exe(),
             Self::Program(p) => Ok(p.clone()),
         }
     }
+}
+
+/// The path that starts this process's own program again.
+///
+/// Linux: `/proc/self/exe`, which opens the running image even after an upgrade or a rebuild
+/// replaced or unlinked the file, so a plugin still starts. Where `/proc` is missing, and on
+/// macOS and Windows, this is [`std::env::current_exe`]: a binary replaced mid-run there makes
+/// the start fail with `plugin-spawn-failed`.
+fn current_exe() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let own = PathBuf::from("/proc/self/exe");
+        if own.exists() {
+            return Ok(own);
+        }
+    }
+    std::env::current_exe().map_err(LaunchError::CurrentExe)
 }
 
 /// The limits the launcher sets, from the host's [`RunCaps`](crate::RunCaps).

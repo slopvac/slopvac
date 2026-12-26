@@ -49,6 +49,10 @@ const CHECKS: &[(&str, fn())] = &[
         plugin_starts_through_the_current_executable,
     ),
     (
+        "plugin_starts_after_the_binary_is_replaced_mid_run",
+        plugin_starts_after_the_binary_is_replaced_mid_run,
+    ),
+    (
         "git_source_syncs_through_the_current_executable",
         git_source_syncs_through_the_current_executable,
     ),
@@ -77,7 +81,38 @@ fn main() {
     }
 }
 
+/// Set in the child of the replaced-binary check: unlink the running image, then run the
+/// plugin-start check.
+const UNLINK_SELF: &str = "SLOPVAC_TEST_UNLINK_SELF";
+
+/// A binary replaced mid-run (an upgrade, a rebuild) leaves `current_exe` naming a path that no
+/// longer exists. Linux still opens the running image through `/proc/self/exe`, so the plugin
+/// starts. macOS and Windows have no such path: there the start fails with
+/// `plugin-spawn-failed`, which the launcher documents instead of testing.
+#[cfg(target_os = "linux")]
+fn plugin_starts_after_the_binary_is_replaced_mid_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("replaced");
+    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    let out = Command::new(&copy)
+        .arg("plugin_starts_through_the_current_executable")
+        .env(UNLINK_SELF, "1")
+        .output_fenced()
+        .expect("the copy runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(not(target_os = "linux"))]
+fn plugin_starts_after_the_binary_is_replaced_mid_run() {}
+
 fn plugin_starts_through_the_current_executable() {
+    if std::env::var_os(UNLINK_SELF).is_some() {
+        fs::remove_file(std::env::current_exe().unwrap()).unwrap();
+    }
     let mut c = cfg();
     c.launcher = Launcher::CurrentExe;
     let p = Plugin::start(&spec("ok"), &c, &Allow).expect("plugin starts through CurrentExe");
