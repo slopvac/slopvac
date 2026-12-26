@@ -198,7 +198,9 @@ Cognitive complexity is capped at 15 per function. The shared ci-workflows hygie
   git ls-files -z | xargs -0 cp --parents -t "$t"
   git -C "$t" init -q
   git -C "$t" add -A
-  (cd "$t" && uvx --python 3.12 --from git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209 \
+  # The ci-workflows commit that Taskfile.yml pins as CIWF_REF.
+  ref=$(sed -n 's/^  CIWF_REF: \([0-9a-f]\{40\}\) # .*/\1/p' Taskfile.yml)
+  (cd "$t" && uvx --python 3.12 --from "git+https://github.com/sjors-agentic/ci-workflows@$ref" \
     ciwf-hygiene baseline --limit 15 \
     --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**' \
     --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py' \

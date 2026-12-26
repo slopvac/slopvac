@@ -10,6 +10,9 @@
 version: "3"
 
 vars:
+  # The ci-workflows release that `complexity-run` and `package:contents` run, the commit and
+  # its tag. Renovate bumps the pair (.github/renovate.json5).
+  CIWF_REF: e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
   # The same package directories as `package-contents-paths` of the static-checks job in
   # .github/workflows/test.yml. packages/slopvac-plugin (maturin) is left out: it compiles Rust.
   PACKAGE_CONTENTS_PATHS: >-
@@ -254,7 +257,7 @@ tasks:
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209
+        --from git+https://github.com/sjors-agentic/ci-workflows@{{.CIWF_REF}}
         ciwf-package-contents --mode {{.PACKAGE_CONTENTS | default "block" | shellQuote}}
         {{if .PACKAGE_CONTENTS_ALLOW}}--allow {{.PACKAGE_CONTENTS_ALLOW | shellQuote}}{{end}}
         {{if .PACKAGE_CONTENTS_PATHS}}--paths {{.PACKAGE_CONTENTS_PATHS | shellQuote}}{{end}}
@@ -265,7 +268,7 @@ tasks:
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209
+        --from git+https://github.com/sjors-agentic/ci-workflows@{{.CIWF_REF}}
         ciwf-hygiene {{.ARGS}} --limit 15
         --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'
