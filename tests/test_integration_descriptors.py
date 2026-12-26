@@ -1,22 +1,24 @@
 """Check the MegaLinter and Trunk descriptors under integrations/.
 
-MegaLinter publishes a JSON schema for descriptors. The test downloads it from
-oxsecurity/megalinter at a pinned commit (the project is AGPL-3.0, so it is not copied
-into this repository) and skips offline. Trunk publishes no schema for plugin.yaml, so
-the Trunk checks are structural: they assert the fields that carry the exit code and
-output contract. Both descriptors' commands also run against the real CLI. Neither
-descriptor can install slopvac until a 3.0 release is on PyPI.
+MegaLinter publishes a JSON schema for descriptors. The required checks validate the
+descriptor against a recorded copy of that schema, so they need no network. The copy is
+tests/fixtures/megalinter-descriptor.jsonschema.json, taken from oxsecurity/megalinter at
+a2eaa251451345c7ec11801f125e154f60b9d30e (the first commit after release v10.2.0), URL in
+SCHEMA_URL below. MegaLinter is AGPL-3.0: the file is a test fixture and is not shipped.
+The nightly workflow runs the `live_upstream` test, which validates the descriptor against
+the schema on the upstream default branch, so a schema change is caught there. Trunk
+publishes no schema for plugin.yaml, so the Trunk checks are structural: they assert the
+fields that carry the exit code and output contract. Both descriptors' commands also run
+against the real CLI. Neither descriptor can install slopvac until a 3.0 release is on PyPI.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import shutil
 import subprocess
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -34,6 +36,8 @@ SCHEMA_URL = (
     "a2eaa251451345c7ec11801f125e154f60b9d30e/"
     "megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json"
 )
+RECORDED_SCHEMA = ROOT / "tests/fixtures/megalinter-descriptor.jsonschema.json"
+LIVE_SCHEMA_URL = SCHEMA_URL.replace("a2eaa251451345c7ec11801f125e154f60b9d30e", "main")
 TRUNK = ROOT / "integrations/trunk/linters/slopvac/plugin.yaml"
 SEMVER_PIN = re.compile(r"slopvac==(\d+\.\d+\.\d+)(?![\w.])")
 
@@ -59,33 +63,23 @@ def _megalinter_pin() -> str:
     return match.group(1)
 
 
-@pytest.fixture(scope="session")
-def megalinter_schema() -> dict:
-    """Download the descriptor schema at a pinned upstream commit.
-
-    MegaLinter is AGPL-3.0, so the schema is fetched at test time, not vendored.
-    Only a network failure outside CI skips. In CI any download error fails, and a
-    response that isn't JSON fails everywhere.
-    """
-    try:
-        with urllib.request.urlopen(SCHEMA_URL, timeout=30) as response:
-            body = response.read()
-    except urllib.error.HTTPError:
-        raise
-    except OSError as error:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip(f"offline: cannot download the MegaLinter schema: {error}")
-    return json.loads(body)
-
-
-def test_megalinter_descriptor_matches_upstream_schema(megalinter_schema):
-    schema = megalinter_schema
+def _schema_errors(schema: dict) -> list[str]:
     errors = sorted(
         Draft7Validator(schema).iter_errors(_load(MEGALINTER)),
         key=lambda e: list(e.path),
     )
-    assert [e.message for e in errors] == []
+    return [e.message for e in errors]
+
+
+def test_megalinter_descriptor_matches_the_recorded_schema():
+    assert _schema_errors(json.loads(RECORDED_SCHEMA.read_text(encoding="utf-8"))) == []
+
+
+@pytest.mark.live_upstream
+def test_megalinter_descriptor_matches_the_live_upstream_schema():
+    with urllib.request.urlopen(LIVE_SCHEMA_URL, timeout=30) as response:
+        schema = json.loads(response.read())
+    assert _schema_errors(schema) == []
 
 
 def test_megalinter_plugin_location_follows_loader_rules():
