@@ -673,7 +673,7 @@
         "end_line": 58,
         "line": 58,
         "matched_text": "Our ",
-        "message": "first-person plural: Our  -- name the artifact instead of the vendor",
+        "message": "first-person plural: Our -- name the artifact instead of the vendor",
         "replacement": null,
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "warning",

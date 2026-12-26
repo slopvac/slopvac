@@ -409,6 +409,8 @@ pub struct Finding {
     message: NonEmptyString,
     /// What the flagged text costs the reader, from the rule's `why`.
     why: Option<NonEmptyString>,
+    /// The rule's documentation page, the address SARIF reports as `helpUri`.
+    help_url: Option<NonEmptyString>,
     /// Display position of the start.
     start: LineCol,
     /// Byte range and end position; absent for whole-document findings.
@@ -452,6 +454,7 @@ impl Finding {
     ///     severity: Severity::Warning,
     ///     message: NonEmptyString::new("m").unwrap(),
     ///     why: None,
+    ///     help_url: None,
     ///     start: LineCol::new(1, 1).unwrap(),
     ///     extent: None,
     ///     contexts: Contexts::default(),
@@ -479,6 +482,7 @@ impl Finding {
             severity,
             message,
             why: None,
+            help_url: None,
             start,
             extent: None,
             contexts: Contexts::default(),
@@ -515,6 +519,13 @@ impl Finding {
     #[must_use]
     pub fn with_provenance(mut self, provenance: Option<RuleProvenance>) -> Self {
         self.provenance = provenance;
+        self
+    }
+
+    /// Set the address of the rule's documentation page.
+    #[must_use]
+    pub fn with_help_url(mut self, help_url: Option<NonEmptyString>) -> Self {
+        self.help_url = help_url;
         self
     }
 
@@ -591,6 +602,12 @@ impl Finding {
     #[must_use]
     pub fn why(&self) -> Option<&NonEmptyString> {
         self.why.as_ref()
+    }
+
+    /// The rule's documentation page, when the report names one.
+    #[must_use]
+    pub fn help_url(&self) -> Option<&NonEmptyString> {
+        self.help_url.as_ref()
     }
 
     /// Display position of the start.
@@ -700,6 +717,16 @@ struct FindingWire {
     )]
     #[schemars(transform = absent_not_null)]
     why: Option<NonEmptyString>,
+    /// The rule's documentation page, the address SARIF reports as `helpUri`. Present for a
+    /// rule of the built-in plugin `core` when the build has a docs address, and absent for a
+    /// rule of another plugin or a build without one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    help_url: Option<NonEmptyString>,
     /// Byte range; absent for whole-document findings.
     #[serde(
         default,
@@ -790,6 +817,7 @@ impl TryFrom<FindingWire> for Finding {
         .with_matched_text(w.matched_text)
         .with_provenance(w.provenance)
         .with_why(w.why)
+        .with_help_url(w.help_url)
         .with_fix(w.fix)?
         .with_origin(w.origin)
     }
@@ -804,6 +832,7 @@ impl From<Finding> for FindingWire {
             severity: f.severity,
             message: f.message,
             why: f.why,
+            help_url: f.help_url,
             span: f.extent.map(|e| e.span),
             line: f.start.line(),
             column: f.start.column(),

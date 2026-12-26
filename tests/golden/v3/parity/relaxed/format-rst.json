@@ -503,7 +503,7 @@
         "end_line": 10,
         "line": 10,
         "matched_text": "very ",
-        "message": "intensifier: very  -- delete it, or replace the adjective with a number",
+        "message": "intensifier: very -- delete it, or replace the adjective with a number",
         "replacement": null,
         "rule_id": "core:prose-inflation.intensifier",
         "severity": "suggestion",

@@ -7,8 +7,8 @@ PASS  zz/zz.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
 score 100.0, -
 FAIL  ok.md: 1 error, 5 warnings, 0 suggestions, 0 notices, 11 words
 score 30.0, -
-1:1 warning first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact. core:prose-craft.first-person-plural
-1:4 warning future tense: will  -- a future verb can read as a promise. Describe what it does now. core:prose-craft.future-tense
+1:1 warning first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact. core:prose-craft.first-person-plural
+1:4 warning future tense: will -- a future verb can read as a promise. Describe what it does now. core:prose-craft.future-tense
 1:9 warning wordy: utilize -- the short word carries the same meaning. Use "use". core:prose-craft.wordiness
 1:33 warning compound preposition: use "to" for "in order to" -- the extra words add length and no meaning core:orwell.compound-preposition
 1:33 warning wordy: in order to -- the short word carries the same meaning. Use "to". core:prose-craft.wordiness

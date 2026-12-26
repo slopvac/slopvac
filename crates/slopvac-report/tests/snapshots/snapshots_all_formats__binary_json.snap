@@ -124,6 +124,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "ai-residue",
           "severity": "error",
           "message": "Remove the chat reply that leaked into the document.",
+          "help_url": "https://docs.example/slopvac/v3/rules/ai-residue/chat-leakage/",
           "span": {
             "start": 388,
             "end": 411
@@ -149,6 +150,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "prose-inflation",
           "severity": "warning",
           "message": "Replace 'delve' with a plain verb.",
+          "help_url": "https://docs.example/slopvac/v3/rules/prose-inflation/slop-lexicon/",
           "span": {
             "start": 141,
             "end": 146
@@ -184,6 +186,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "orwell",
           "severity": "suggestion",
           "message": "Say 'unclear' without the 'not un' double negative.",
+          "help_url": "https://docs.example/slopvac/v3/rules/orwell/not-un/",
           "span": {
             "start": 502,
             "end": 516
@@ -363,6 +366,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "docs-discipline",
           "severity": "warning",
           "message": "The comment block runs 80 words; keep it under 60.",
+          "help_url": "https://docs.example/slopvac/v3/rules/docs-discipline/document-length/",
           "line": 1,
           "column": 1,
           "contexts": [
@@ -460,6 +464,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "orwell",
           "severity": "warning",
           "message": "Replace it.",
+          "help_url": "https://docs.example/slopvac/v3/rules/orwell/not-un/",
           "span": {
             "start": 100,
             "end": 260
@@ -493,6 +498,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "orwell",
           "severity": "warning",
           "message": "Replace it.",
+          "help_url": "https://docs.example/slopvac/v3/rules/orwell/not-un/",
           "span": {
             "start": 260,
             "end": 420
@@ -526,6 +532,7 @@ expression: "binary_rendered(Format::Json)"
           "category": "prose-inflation",
           "severity": "suggestion",
           "message": "Consider it.",
+          "help_url": "https://docs.example/slopvac/v3/rules/prose-inflation/slop-lexicon/",
           "span": {
             "start": 260,
             "end": 420

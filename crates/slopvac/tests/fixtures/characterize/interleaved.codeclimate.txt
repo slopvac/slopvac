@@ -7,8 +7,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.first-person-plural",
-    "description": "first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
-    "fingerprint": "19e06acc2140a966",
+    "description": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+    "fingerprint": "80ce84785ddfc572",
     "location": {
       "lines": {
         "begin": 1,
@@ -24,8 +24,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.future-tense",
-    "description": "future tense: will  -- a future verb can read as a promise. Describe what it does now.",
-    "fingerprint": "dc6b07cd804670b1",
+    "description": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+    "fingerprint": "7640c037a8aa9dcb",
     "location": {
       "lines": {
         "begin": 1,

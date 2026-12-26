@@ -548,7 +548,20 @@ mod conformance {
         let rd = render_with(Format::Rdjsonl, &report(), &sources(), &options).unwrap();
         let first: Value = serde_json::from_str(rd.lines().next().unwrap()).unwrap();
         assert_eq!(first["code"]["url"], want);
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report(), &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["documents"][0]["findings"][0]["help_url"], want);
         let none = RenderOptions { docs_base: None };
+        let plain_json: Value =
+            serde_json::from_str(&render_with(Format::Json, &report(), &sources(), &none).unwrap())
+                .unwrap();
+        assert!(
+            plain_json["documents"][0]["findings"][0]
+                .get("help_url")
+                .is_none()
+        );
         let plain: Value = serde_json::from_str(
             &render_with(Format::Sarif, &report(), &sources(), &none).unwrap(),
         )
@@ -570,6 +583,47 @@ mod conformance {
         first["category"] = json!("alpha:style");
         first["provenance"]["plugin"] = json!("alpha");
         serde_json::from_value(value).unwrap()
+    }
+
+    /// One rule id stored twice: the first finding in the category `orwell`, the second in
+    /// `style`. The decoder accepts it.
+    fn report_with_a_rule_in_two_categories() -> Report {
+        let mut value = serde_json::to_value(report()).unwrap();
+        let findings = value["documents"][0]["findings"].as_array_mut().unwrap();
+        let mut second = findings[0].clone();
+        second["category"] = json!("style");
+        findings.insert(1, second);
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn json_and_sarif_link_a_rule_id_stored_in_two_categories_alike() {
+        let options = RenderOptions {
+            docs_base: Some("https://example.test/slopvac/".into()),
+        };
+        let report = report_with_a_rule_in_two_categories();
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let sarif: Value = serde_json::from_str(
+            &render_with(Format::Sarif, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let findings = &json["documents"][0]["findings"];
+        assert_eq!(findings[0]["rule_id"], findings[1]["rule_id"]);
+        assert_ne!(findings[0]["category"], findings[1]["category"]);
+        let want = "https://example.test/slopvac/v3/rules/orwell/not-un/";
+        assert_eq!(findings[0]["help_url"], want);
+        assert_eq!(findings[1]["help_url"], want);
+        let rules = sarif["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        let rule = rules
+            .iter()
+            .find(|r| r["id"] == findings[0]["rule_id"])
+            .unwrap();
+        assert_eq!(rule["helpUri"], want);
     }
 
     #[test]
@@ -598,6 +652,57 @@ mod conformance {
         assert_eq!(lines[0]["code"]["value"], "alpha:style.example");
         assert!(lines[0]["code"].get("url").is_none(), "{}", lines[0]);
         assert!(lines[1]["code"]["url"].as_str().is_some(), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_stored_help_url_does_not_survive_a_render_without_a_docs_base() {
+        let report: Report =
+            serde_json::from_value(read("conformance/lint-report/valid/finding-help-url.json"))
+                .unwrap();
+        let none = RenderOptions { docs_base: None };
+        let text = "x".repeat(60) + "\n";
+        let sources: HashMap<String, String> = report
+            .documents
+            .iter()
+            .map(|d| (d.path.to_string(), text.repeat(200)))
+            .collect();
+        let json: Value =
+            serde_json::from_str(&render_with(Format::Json, &report, &sources, &none).unwrap())
+                .unwrap();
+        let sarif: Value =
+            serde_json::from_str(&render_with(Format::Sarif, &report, &sources, &none).unwrap())
+                .unwrap();
+        // The fixture stores a help_url, so the keys absent below are the policy's doing.
+        assert!(
+            serde_json::to_string(&report).unwrap().contains("help_url"),
+            "the fixture has no stored help_url"
+        );
+        let findings = json["documents"][0]["findings"].as_array().unwrap();
+        assert!(findings.iter().all(|f| f.get("help_url").is_none()));
+        let rules = sarif["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        assert!(rules.iter().all(|r| r.get("helpUri").is_none()));
+    }
+
+    #[test]
+    fn json_omits_help_url_for_a_plugin_finding_when_a_docs_base_is_set() {
+        let options = RenderOptions {
+            docs_base: Some("https://example.test/slopvac/".into()),
+        };
+        let report = report_with_a_plugin_finding();
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let findings = &json["documents"][0]["findings"];
+        assert_eq!(findings[0]["rule_id"], "alpha:style.example");
+        assert!(findings[0].get("help_url").is_none(), "{}", findings[0]);
+        assert!(
+            findings[1]["help_url"].as_str().is_some(),
+            "{}",
+            findings[1]
+        );
     }
 
     #[test]

@@ -520,7 +520,7 @@
         "end_line": 37,
         "line": 37,
         "matched_text": "Look, ",
-        "message": "narrator-from-a-distance: Look,  -- put the reader in the scene, or name who acted",
+        "message": "narrator-from-a-distance: Look, -- put the reader in the scene, or name who acted",
         "replacement": null,
         "rule_id": "core:prose-agency.narrator-distance",
         "severity": "suggestion",

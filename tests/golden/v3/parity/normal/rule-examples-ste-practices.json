@@ -520,7 +520,7 @@
         "end_line": 23,
         "line": 23,
         "matched_text": "We ",
-        "message": "first-person plural: We  -- name the artifact instead of the vendor",
+        "message": "first-person plural: We -- name the artifact instead of the vendor",
         "replacement": null,
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "suggestion",

@@ -841,6 +841,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason: The notice-data types in `slopvac-model` are Rust types that derive `JsonSchema`, and `slopvac-schemas` generates `schemas/v3/` from them, as section 3.9 requires. A TypeSpec model would be a second source for the same shape. The type follows the neighbouring notice-data types. Revisit if the repository adopts TypeSpec.
 - Source: [`notice_data.rs`](../crates/slopvac-model/src/notice_data.rs), [policies, schema source](contract/policies.md#39-schema-source)
 
+### Finding `help_url` without a TypeSpec model
+
+- Departure: The `help_url` field of a finding in the JSON report is a field of the Rust `Finding` wire type that `schemars` turns into its schema, not a field of a TypeSpec model
+- Standard: The external `quality-code-policy` skill's TypeSpec requirement for wire shapes. This repository holds no `.tsp` file; its own rule, [policies, schema source](contract/policies.md#39-schema-source), is what the Rust and `schemars` implementation follows.
+- Reason: The report types in `slopvac-model` derive `JsonSchema`, and `slopvac-schemas` generates `schemas/v3/` from them, as section 3.9 requires. A TypeSpec model would be a second source for the same shape. The field is additive within schema 3 and follows the neighbouring optional `why` field. Residual risk: the field's shape lives only in the Rust type and its generated schema, so a consumer that expects a TypeSpec model finds none, and a later move to TypeSpec must re-derive this field. The generated schema and the contract in the lint report document are the checks until then. Revisit if the repository adopts TypeSpec.
+- Source: [`report.rs`](../crates/slopvac-model/src/report.rs), [policies, schema source](contract/policies.md#39-schema-source)
+
 ### Setup journal without a TypeSpec model or schema
 
 - Departure: The setup journal (`setup-journal/<key>.json`) is a private Serde type with no TypeSpec model and no generated schema
