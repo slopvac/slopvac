@@ -2711,6 +2711,22 @@
       "summary": "A terms file has a key that is not known."
     },
     {
+      "catalog": "owners",
+      "code": "terms-write-conflict",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A changed terms file was not written, because it changed since it was read."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-write-unsafe",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A changed terms file was not written, because its path leads outside the root it is confined to."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "trust-env-invalid",
       "kind": "error",

@@ -139,6 +139,26 @@ pub enum TermsError {
         /// The kind of problem, free of the entry's text.
         problem: EntryProblem,
     },
+    /// A changed terms file was not written: it changed since it was read, or its path leads
+    /// outside the directory the command may write. The file is as it was.
+    #[error("{}", write_text(.path, *.problem))]
+    Write {
+        /// The file, as shown.
+        path: String,
+        /// Why the write was refused.
+        problem: WriteProblem,
+    },
+}
+
+/// Why a changed terms file was not written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WriteProblem {
+    /// The file changed after the command read it, so its edit would undo that change.
+    Conflict,
+    /// The file, or a directory on its path, leads outside the root that the write is confined
+    /// to, or turned into a symlink or another entry that the write does not follow.
+    Unsafe,
 }
 
 /// `Debug` redacts as `Display` does: it names the variant and the fixed fields, and never a raw
@@ -188,8 +208,22 @@ impl std::fmt::Debug for TermsError {
                 .field("number", number)
                 .field("problem", problem)
                 .finish_non_exhaustive(),
+            Self::Write { path, problem } => f
+                .debug_struct("Write")
+                .field("path", path)
+                .field("problem", problem)
+                .finish(),
         }
     }
+}
+
+fn write_text(path: &str, problem: WriteProblem) -> String {
+    let path = path.to_owned();
+    match problem {
+        WriteProblem::Conflict => TermsMessage::WriteConflict { path },
+        WriteProblem::Unsafe => TermsMessage::WriteUnsafe { path },
+    }
+    .to_string()
 }
 
 fn io_text(path: &str, message: &str) -> String {

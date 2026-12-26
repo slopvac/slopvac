@@ -62,9 +62,10 @@ pub struct LintRequest {
     pub stdin: Option<Vec<u8>>,
     /// Parser name and mode for the stdin document, set with `stdin`.
     pub stdin_plan: Option<StdinPlan>,
-    /// `--stdin-filename`, resolved: the absolute path whose config the stdin document takes.
-    /// `None` walks from `root`. The report still names the document `<stdin>`.
-    pub stdin_identity: Option<PathBuf>,
+    /// `--stdin-filename`, resolved once by the run: the absolute path whose config the stdin
+    /// document takes, and where its config walk starts. `None` walks from `root`. The report
+    /// still names the document `<stdin>`.
+    pub stdin_identity: Option<crate::stdin::Identity>,
     /// `--config`: use this file instead of the nearest `slopvac.toml`.
     pub config: Option<PathBuf>,
     /// `--mode code-comments`: lint the comments of source files.
@@ -1650,8 +1651,8 @@ fn discover_message(err: &DiscoverError, root: &Path) -> String {
 fn stdin_dir(request: &LintRequest) -> PathBuf {
     request
         .stdin_identity
-        .as_deref()
-        .map_or_else(|| request.root.clone(), crate::stdin::walk_start)
+        .as_ref()
+        .map_or_else(|| request.root.clone(), |identity| identity.walk.clone())
 }
 
 /// The config of the stdin document and the document's path relative to the config root, as
@@ -1660,10 +1661,10 @@ fn stdin_config(
     configs: &Configs<'_>,
     request: &LintRequest,
 ) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, ConfigError> {
-    let path = request
-        .stdin_identity
-        .clone()
-        .unwrap_or_else(|| request.root.join(redact::STDIN_NAME));
+    let path = request.stdin_identity.as_ref().map_or_else(
+        || request.root.join(redact::STDIN_NAME),
+        |identity| identity.path.clone(),
+    );
     let found = configs.of(&stdin_dir(request))?;
     Ok(found.map(|config| {
         let rel = path

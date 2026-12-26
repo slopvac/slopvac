@@ -346,6 +346,7 @@ cli-severity-shift-from text
 cli-severity-unknown-style text
 cli-stdin-document-too-large text
 cli-stdin-filename-parent text
+cli-stdin-filename-unresolved text
 cli-stdin-fix-unsupported text
 cli-stdin-language-invalid text
 cli-stdin-language-required text
@@ -354,9 +355,11 @@ cli-stdin-not-readable text
 cli-stdin-not-utf8 text
 cli-stdin-option-unsupported text
 cli-stdin-path-given text
+cli-terms-accept-other-dictionary text
 cli-terms-blocklist-uncompilable text
 cli-terms-entry-numbered text
 cli-terms-entry-unnumbered text
+cli-terms-files-empty text
 cli-terms-files-listed text
 cli-terms-load-blocklist text
 cli-terms-load-terms-file text
@@ -2686,6 +2689,8 @@ terms-error-schema-version-newer text
 terms-error-too-large text
 terms-error-unknown-key text
 terms-error-unknown-key-in text
+terms-error-write-conflict text
+terms-error-write-unsafe text
 terms-file-missing-array text
 terms-file-too-large error
 terms-files-help text
@@ -2725,6 +2730,8 @@ terms-suggest-about text
 terms-suggest-inputs-too-large error
 terms-suggest-paths-help text
 terms-unknown-key error
+terms-write-conflict error
+terms-write-unsafe error
 text-match-failed text
 text-pattern-invalid text
 trust-env-invalid error

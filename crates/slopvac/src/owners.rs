@@ -25,6 +25,7 @@ use crate::{cli, engine, exit, redact};
 
 mod messages;
 mod terms_paths;
+mod terms_write;
 use messages::OwnersMessage;
 pub use messages::message_entries;
 
@@ -85,7 +86,8 @@ pub(crate) fn terms_error(err: &TermsError, upgrade: &UpgradeHelp) -> CliError {
     | TermsError::MissingSchemaVersion { path }
     | TermsError::SchemaVersion { path, .. }
     | TermsError::UnknownKey { path, .. }
-    | TermsError::Entry { path, .. }) = err;
+    | TermsError::Entry { path, .. }
+    | TermsError::Write { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
     let message = err.to_string().replace(path.as_str(), &shown_escaped(path));
     let mut detail = redact::redact_root(&message, &cwd());
@@ -106,6 +108,11 @@ pub(crate) fn terms_error(err: &TermsError, upgrade: &UpgradeHelp) -> CliError {
         TermsError::SchemaVersion { .. } => owned(&OwnersMessage::TermsSchemaVersion { detail }),
         TermsError::UnknownKey { .. } => owned(&OwnersMessage::TermsUnknownKey { detail }),
         TermsError::Entry { .. } => owned(&OwnersMessage::TermsEntry { detail }),
+        TermsError::Write {
+            problem: slopvac_terms::WriteProblem::Conflict,
+            ..
+        } => owned(&OwnersMessage::TermsWriteConflict { detail }),
+        TermsError::Write { .. } => owned(&OwnersMessage::TermsWriteUnsafe { detail }),
     }
 }
 
@@ -218,43 +225,87 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 ///
 /// Without `--files`, the command takes the terms files that `lint` reads for a file of the
 /// working directory (config.md, section 1.2): `.slopvac/terms.toml` at the root of the working
-/// directory's config, or the files its `terms.files` lists. A command that changes a file
-/// needs one default file, so it stops with a usage error under a config that lists files and
-/// in a working directory under no config, and writes nothing.
+/// directory's config, or of the `--config` file, or the files its `terms.files` lists. A
+/// command that changes a file needs one default file, so it stops with a usage error under a
+/// config that lists files and in a working directory under no config, and writes nothing.
+/// `suggest --accept` without `--files` also stops when a file it reads does not read that
+/// default file. Every write goes through [`terms_write::Confined`].
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
-    let project = terms_project(m, &root, upgrade)?;
+    let explicit = terms_config_flag(m);
+    let target = terms_project(m, &root, explicit.as_deref(), upgrade)?;
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
-    let walk = terms_paths::Walk::new(&root, discovery);
+    let mut walk = terms_paths::Walk::new(&root, discovery);
+    // An implicit accept writes the default file, so every file it reads must read that file.
+    if explicit.is_none()
+        && let Some(("suggest", sub)) = m.subcommand()
+        && slopvac_terms::cli::writes("suggest", sub)
+        && sub.get_many::<String>("files").is_none()
+        && let Some((file, _)) = &target.default
+    {
+        walk = walk.accepting_into(file.clone());
+    }
+    let saver = terms_write::Confined::new(
+        target
+            .default
+            .as_ref()
+            .map(|(file, config_root)| (file.clone(), config_root.as_path())),
+    );
     let result = {
         let expand = |path: &str| walk.expand(path);
         let source = slopvac_terms::cli::SuggestSource::new(
             &expand,
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
         );
-        slopvac_terms::cli::run_in_project(m, &root, &project, out, &source)
+        slopvac_terms::cli::run_in_project(m, &root, &target.project, &saver, out, &source)
     };
-    // A config that stopped the walk is reported as `lint` reports it.
+    // A config that stopped the walk, or a file of another dictionary, is reported in place of
+    // the terms error that stopped the run.
     if let Some(failure) = walk.failure() {
         return Err(failure);
     }
     result.map(exit_code).map_err(|e| terms_error(&e, upgrade))
 }
 
-/// The terms files of `terms` without `--files`, from the config of the working directory
-/// `root`: what `lint` reads for a file there, and the default file a change writes.
+/// The `--config` of a `terms` command, given before or after its subcommand.
+fn terms_config_flag(m: &ArgMatches) -> Option<PathBuf> {
+    m.get_one::<PathBuf>("config")
+        .or_else(|| {
+            m.subcommand()
+                .and_then(|(_, sub)| sub.try_get_one::<PathBuf>("config").ok().flatten())
+        })
+        .cloned()
+}
+
+/// The files of a `terms` command without `--files`, and its default file with the root of
+/// the config it belongs to, when the command has one.
+struct TermsTarget {
+    project: slopvac_terms::cli::Project,
+    default: Option<(PathBuf, PathBuf)>,
+}
+
+/// The terms files of `terms` without `--files`, from `explicit`, the `--config` file, else the
+/// config of the working directory `root`: what `lint` reads for a file there, and the default
+/// file a change writes.
 fn terms_project(
     m: &ArgMatches,
     root: &Path,
+    explicit: Option<&Path>,
     upgrade: &UpgradeHelp,
-) -> Result<slopvac_terms::cli::Project, CliError> {
-    let config = Discovery::new(crate::lint_settings::presets())
-        .with_upgrade(upgrade.clone())
-        .nearest(root)
-        .map_err(|e| engine::config_error(&e, root))?;
+) -> Result<TermsTarget, CliError> {
+    let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
+    let config = match explicit {
+        Some(given) => discovery.explicit_in(root, given).map(Some),
+        None => discovery.nearest(root),
+    }
+    .map_err(|e| engine::config_error(&e, root))?;
     let Some(config) = config else {
         let refusal = IoMessage::usage(&IoMessage::TermsNoConfig);
-        return slopvac_terms::cli::Project::new(m, Vec::new(), Err(refusal));
+        let project = slopvac_terms::cli::Project::new(m, (Vec::new(), true), Err(refusal))?;
+        return Ok(TermsTarget {
+            project,
+            default: None,
+        });
     };
     let resolved = crate::lint_settings::resolve(
         &config,
@@ -262,26 +313,39 @@ fn terms_project(
         &DocumentLayers::default(),
         crate::lint_settings::presets(),
     );
+    if resolved.get(&["terms", "files"]).is_none() {
+        let file = config.root.join(slopvac_terms::cli::DEFAULT_FILE);
+        let project = slopvac_terms::cli::Project::new::<CliError>(
+            m,
+            (vec![file.clone()], false),
+            Ok(file.clone()),
+        )?;
+        return Ok(TermsTarget {
+            project,
+            default: Some((file, config.root.clone())),
+        });
+    }
     let read = crate::lint_terms::inputs(&resolved, config.project_root()).files;
-    let write = if resolved.get(&["terms", "files"]).is_none() {
-        Ok(config.root.join(slopvac_terms::cli::DEFAULT_FILE))
-    } else {
-        let shown = |path: &Path| redact::shown_path(path, root);
-        let listed: Vec<String> = read.iter().map(|p| shown(p)).collect();
-        let file = config
-            .dependencies()
-            .first()
-            .map_or_else(|| config.root.join("slopvac.toml"), Clone::clone);
-        Err(IoMessage::usage(&IoMessage::TermsFilesListed {
+    let shown = |path: &Path| redact::shown_path(path, root);
+    let file = config
+        .dependencies()
+        .first()
+        .map_or_else(|| config.root.join("slopvac.toml"), Clone::clone);
+    let refusal = if read.is_empty() {
+        IoMessage::usage(&IoMessage::TermsFilesEmpty {
             config: shown(&file),
-            files: if listed.is_empty() {
-                "none".to_owned()
-            } else {
-                listed.join(", ")
-            },
-        }))
+        })
+    } else {
+        IoMessage::usage(&IoMessage::TermsFilesListed {
+            config: shown(&file),
+            files: read.iter().map(|p| shown(p)).collect::<Vec<_>>().join(", "),
+        })
     };
-    slopvac_terms::cli::Project::new(m, read, write)
+    let project = slopvac_terms::cli::Project::new(m, (read, true), Err(refusal))?;
+    Ok(TermsTarget {
+        project,
+        default: None,
+    })
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
@@ -725,27 +789,21 @@ pub(crate) fn prime(
 
 /// `slopvac review`.
 ///
-/// `[review] provider`, `model` and `author_model` come from the effective config of
-/// `REVISED`, found by the walk from the revised file's directory (config.md, section 2, rule
-/// 15), and the flags win over them. The working directory chooses no config. The run's network
-/// policy, which the update check after it reads, is that config's. The provider plugin starts
-/// only when the run calls it. A run that stops prints no plan; the notices known before it
+/// `[review] provider`, `model` and `author_model` come from the `--config` file, else from the
+/// effective config of `REVISED`, found by the walk from the revised file's directory
+/// (config.md, section 2, rules 6 and 15), and the flags win over them. The working directory
+/// chooses no config. Offline mode for the provider is that config's too. The provider plugin
+/// starts only when the run calls it. A run that stops prints no plan; the notices known before it
 /// stopped go to `err_out`.
 pub(crate) fn review(
     m: &ArgMatches,
     (offline, upgrade): (bool, &UpgradeHelp),
-    network: &std::cell::Cell<Option<crate::preflight::Network>>,
     env: &dyn crate::env::Env,
     out: &mut dyn Write,
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let root = cwd();
     let config = revised_config(m, &root, upgrade)?;
-    network.set(Some(
-        config
-            .as_deref()
-            .map_or_else(Default::default, crate::preflight::Network::of),
-    ));
     let value = |key: &str| {
         config
             .as_ref()
@@ -770,7 +828,8 @@ pub(crate) fn review(
     }
 }
 
-/// The effective config of the `REVISED` operand of `review`: the nearest config of the
+/// The config of `review`: the `--config` file, else the effective config of its `REVISED`
+/// operand, the nearest config of the
 /// directory that holds the revised file, after its symlinks resolve, or `None` when no
 /// `slopvac.toml` is on that path. A revised file that does not exist takes the config of the
 /// directory named before its last component; the review then reports the missing file.
@@ -779,13 +838,19 @@ fn revised_config(
     root: &Path,
     upgrade: &UpgradeHelp,
 ) -> Result<Option<std::sync::Arc<slopvac_config::LoadedConfig>>, CliError> {
+    let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
+    if let Some(given) = m.get_one::<PathBuf>("config") {
+        return discovery
+            .explicit_in(root, given)
+            .map(Some)
+            .map_err(|e| engine::config_error(&e, root));
+    }
     let revised = m
         .get_one::<PathBuf>("revised")
         .map_or_else(|| root.to_path_buf(), |p| root.join(p));
     let file = std::fs::canonicalize(&revised).unwrap_or(revised);
     let dir = file.parent().unwrap_or(root);
-    Discovery::new(crate::lint_settings::presets())
-        .with_upgrade(upgrade.clone())
+    discovery
         .nearest(dir)
         .map_err(|e| engine::config_error(&e, root))
 }

@@ -18,6 +18,29 @@ use crate::{EntryProblem, TermEntry, TermsError};
 #[derive(Debug)]
 pub struct TermsDoc {
     doc: DocumentMut,
+    /// The text the document was opened from, or `None` for a file that did not exist: the
+    /// snapshot a [`Save`] compares the file with before it replaces it.
+    original: Option<String>,
+}
+
+/// How a changed terms file reaches the disk.
+///
+/// The `terms` commands of the binary write through a root-confined, compare-and-swap writer
+/// of `slopvac-fs`. [`TermsDoc::save`] is the ambient writer of this crate.
+pub trait Save {
+    /// Replace `path` with `text`, but only while it still holds `before`, the text the edit
+    /// started from (`None`: the file did not exist). `shown` names the file in errors.
+    ///
+    /// # Errors
+    /// [`TermsError::Write`] when the file changed since it was read, or its path is not one
+    /// the writer follows; another [`TermsError`] when the write fails. The file is as it was.
+    fn save(
+        &self,
+        path: &Path,
+        shown: &str,
+        before: Option<&str>,
+        text: &str,
+    ) -> Result<(), TermsError>;
 }
 
 fn err(path: &str, message: impl Into<String>) -> TermsError {
@@ -33,7 +56,10 @@ impl Default for TermsDoc {
     fn default() -> Self {
         let mut doc = DocumentMut::new();
         doc["schema_version"] = value(i64::from(TERMS_SCHEMA_VERSION));
-        Self { doc }
+        Self {
+            doc,
+            original: None,
+        }
     }
 }
 
@@ -84,7 +110,10 @@ impl TermsDoc {
                 let doc = text.parse::<DocumentMut>().map_err(|e| {
                     TermsError::invalid_at_offset(&shown, &text, e.span().map(|span| span.start))
                 })?;
-                Ok(Self { doc })
+                Ok(Self {
+                    doc,
+                    original: Some(text),
+                })
             }
             Err(crate::read::ReadFailure::Missing(_)) => Ok(Self::default()),
             Err(crate::read::ReadFailure::Error(e)) => Err(e),
@@ -129,18 +158,24 @@ impl TermsDoc {
         self.save_inner(path, &path.display().to_string(), write)
     }
 
-    fn save_inner(
+    /// Write the document through `saver`, which replaces the file only while it still holds
+    /// the text this document was opened from. `shown` names the file in errors.
+    ///
+    /// # Errors
+    /// An edit that breaks the file, before anything is written, and the errors of `saver`.
+    pub fn save_through(
         &self,
+        saver: &dyn Save,
         path: &Path,
         shown: &str,
-        write: impl FnOnce(&mut dyn Write, &[u8]) -> std::io::Result<()>,
     ) -> Result<(), TermsError> {
-        let io = |e: &std::io::Error| TermsError::Io {
-            path: shown.to_owned(),
-            message: crate::read::scrub(e),
-        };
-        // Load the edited text as a reader would before anything touches the disk, so an edit
-        // that breaks the file fails and leaves the file as it was.
+        let rendered = self.checked_render(shown)?;
+        saver.save(path, shown, self.original.as_deref(), &rendered)
+    }
+
+    /// The rendered document, loaded as a reader would before anything touches the disk, so
+    /// an edit that breaks the file fails and leaves the file as it was.
+    fn checked_render(&self, shown: &str) -> Result<String, TermsError> {
         let rendered = self.render();
         if crate::TermsFile::parse(shown, &rendered).is_err() {
             return Err(TermsError::malformed(
@@ -148,28 +183,17 @@ impl TermsDoc {
                 TermsText::EditInvalid.to_string(),
             ));
         }
-        let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let dir = target
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir).map_err(|e| io(&e))?;
-        let mut tmp = tempfile::Builder::new()
-            .prefix(".terms-")
-            .suffix(".tmp")
-            .tempfile_in(dir)
-            .map_err(|e| io(&e))?;
-        // The writer is the caller's own, so its message cannot hold our path.
-        write(&mut tmp, rendered.as_bytes()).map_err(|e| TermsError::Io {
-            path: shown.to_owned(),
-            message: e.to_string(),
-        })?;
-        tmp.as_file().sync_all().map_err(|e| io(&e))?;
-        if let Ok(meta) = std::fs::metadata(&target) {
-            std::fs::set_permissions(tmp.path(), meta.permissions()).map_err(|e| io(&e))?;
-        }
-        tmp.persist(&target).map_err(|e| io(&e.error))?;
-        Ok(())
+        Ok(rendered)
+    }
+
+    fn save_inner(
+        &self,
+        path: &Path,
+        shown: &str,
+        write: impl FnOnce(&mut dyn Write, &[u8]) -> std::io::Result<()>,
+    ) -> Result<(), TermsError> {
+        let rendered = self.checked_render(shown)?;
+        ambient_write(path, shown, &rendered, write)
     }
 
     /// Render the document.
@@ -484,6 +508,57 @@ fn empty(a: &mut Array) {
 #[must_use]
 pub fn infer_ignore_case(term: &str) -> bool {
     !term.chars().any(char::is_uppercase)
+}
+
+/// The writer of [`TermsDoc::save`]: the file at `path`, resolved through its symlinks, without
+/// a check that it still holds the text the edit started from.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ambient;
+
+impl Save for Ambient {
+    fn save(
+        &self,
+        path: &Path,
+        shown: &str,
+        _before: Option<&str>,
+        text: &str,
+    ) -> Result<(), TermsError> {
+        ambient_write(path, shown, text, |f, bytes| f.write_all(bytes))
+    }
+}
+
+fn ambient_write(
+    path: &Path,
+    shown: &str,
+    rendered: &str,
+    write: impl FnOnce(&mut dyn Write, &[u8]) -> std::io::Result<()>,
+) -> Result<(), TermsError> {
+    let io = |e: &std::io::Error| TermsError::Io {
+        path: shown.to_owned(),
+        message: crate::read::scrub(e),
+    };
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|e| io(&e))?;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".terms-")
+        .suffix(".tmp")
+        .tempfile_in(dir)
+        .map_err(|e| io(&e))?;
+    // The writer is the caller's own, so its message cannot hold our path.
+    write(&mut tmp, rendered.as_bytes()).map_err(|e| TermsError::Io {
+        path: shown.to_owned(),
+        message: e.to_string(),
+    })?;
+    tmp.as_file().sync_all().map_err(|e| io(&e))?;
+    if let Ok(meta) = std::fs::metadata(&target) {
+        std::fs::set_permissions(tmp.path(), meta.permissions()).map_err(|e| io(&e))?;
+    }
+    tmp.persist(&target).map_err(|e| io(&e.error))?;
+    Ok(())
 }
 
 #[cfg(test)]

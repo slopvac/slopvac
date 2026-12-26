@@ -573,6 +573,20 @@ fn review_reads_the_config_of_the_revised_file() {
 
     let nested = review("p");
     let control = review("q");
+    let explicit = tree.run(
+        "cwd",
+        &[
+            "review",
+            "../q/new.md",
+            "--original",
+            "../q/old.md",
+            "--dry-run",
+            "--reviewer-model",
+            "claude-sonnet-5-5",
+            "--config",
+            "../p/slopvac.toml",
+        ],
+    );
 
     assert_eq!(nested.code, Some(0), "{}", nested.text);
     assert!(
@@ -586,6 +600,65 @@ fn review_reads_the_config_of_the_revised_file() {
         "{}",
         control.report
     );
+    // `--config` wins over the config of the revised file (config.md, section 2, rule 6).
+    assert_eq!(explicit.code, Some(0), "{}", explicit.text);
+    assert!(
+        explicit.codes().contains(&"review-model-same".to_owned()),
+        "{}",
+        explicit.report
+    );
+}
+
+/// `review` routes the provider and offline mode through the config of the revised file: from
+/// a working directory whose config names no provider and is offline, the recording provider
+/// of the revised file's online config gets the one request; with the two `[network]` settings
+/// swapped, the run is offline and the provider never starts.
+#[test]
+fn review_takes_the_provider_and_offline_mode_of_the_revised_files_config() {
+    use crate::review_plugin::{World, configured, stderr};
+    let docs = (
+        "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n",
+        "# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first. Reads refresh an entry.\n",
+    );
+    let world = World::new(docs, &configured());
+    world.trust();
+    let cwd = world.project().join("elsewhere");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cwd_config = |offline: bool| {
+        std::fs::write(
+            cwd.join("slopvac.toml"),
+            format!("schema_version = 3\n\n[network]\noffline = {offline}\n"),
+        )
+        .unwrap();
+    };
+    let review = || {
+        world
+            .slopvac()
+            .current_dir(&cwd)
+            .args(["review", "../new.md", "--original", "../old.md"])
+            .output()
+            .unwrap()
+    };
+    world.script(&serde_json::json!({"text": {"1": "first", "2": "second"}}));
+
+    cwd_config(true);
+    let routed = review();
+    let requests = world.requests().len();
+    let spawns = world.spawns();
+    cwd_config(false);
+    world.write_config(&format!("{}\n[network]\noffline = true\n", configured()));
+    let offline = review();
+
+    assert_eq!(routed.status.code(), Some(0), "{}", stderr(&routed));
+    assert_eq!(requests, 1, "{}", stderr(&routed));
+    assert_eq!(offline.status.code(), Some(2), "{}", stderr(&offline));
+    assert!(
+        stderr(&offline).contains("error[offline-network-needed]"),
+        "{}",
+        stderr(&offline)
+    );
+    assert_eq!(world.spawns(), spawns, "the provider started offline");
+    assert_eq!(world.requests().len(), requests);
 }
 
 /// Run git with `args` in `dir` of `tree`, with no user or system config and no `GIT_`

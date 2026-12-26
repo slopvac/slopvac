@@ -12,7 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use slopvac_model::{BomMode, SourceIndex};
 
-use crate::edit::{TermsDoc, infer_ignore_case};
+use crate::edit::{Ambient, Save, TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
 use crate::shape::KNOWN_KINDS;
@@ -140,16 +140,18 @@ fn add_command() -> Command {
         .arg(files_arg())
 }
 
-fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> Vec<PathBuf> {
+/// The terms files of the command, and whether each must exist: a file that `--files` names, or
+/// the default file, is skipped when it is missing, and a file the config lists is not.
+fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> (Vec<PathBuf>, bool) {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
         .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
     if !given.is_empty() {
-        given
+        (given, false)
     } else if writes(name, m) {
-        project.write.iter().cloned().collect()
+        (project.write.iter().cloned().collect(), false)
     } else {
-        project.read.clone()
+        (project.read.clone(), project.listed)
     }
 }
 
@@ -167,6 +169,9 @@ pub fn writes(name: &str, m: &ArgMatches) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
     read: Vec<PathBuf>,
+    /// Whether `read` is a list the config states, whose files must exist, rather than the
+    /// default file, which is skipped when it is missing.
+    listed: bool,
     write: Option<PathBuf>,
 }
 
@@ -177,19 +182,22 @@ impl Project {
         let file = dir.join(DEFAULT_FILE);
         Self {
             read: vec![file.clone()],
+            listed: false,
             write: Some(file),
         }
     }
 
     /// The project of the command in `matches`, the `terms` matches: `read` for a command that
-    /// only reads, and `write` for one that changes a file. A missing file of `read` is skipped.
+    /// only reads, and `write` for one that changes a file. With `listed`, `read` is the
+    /// `terms.files` list of the config and a missing file of it fails the command as `lint`
+    /// fails it; without, `read` is the default file, skipped when it is missing.
     ///
     /// # Errors
     /// The error of `write`, when the command changes a file without `--files` and `write` is
     /// an error: no file is its target.
     pub fn new<E>(
         matches: &ArgMatches,
-        read: Vec<PathBuf>,
+        (read, listed): (Vec<PathBuf>, bool),
         write: Result<PathBuf, E>,
     ) -> Result<Self, E> {
         let changes = matches
@@ -198,10 +206,15 @@ impl Project {
         match write {
             Ok(file) => Ok(Self {
                 read,
+                listed,
                 write: Some(file),
             }),
             Err(err) if changes => Err(err),
-            Err(_) => Ok(Self { read, write: None }),
+            Err(_) => Ok(Self {
+                read,
+                listed,
+                write: None,
+            }),
         }
     }
 }
@@ -217,10 +230,15 @@ fn read_input(cwd: &Path, given: &str, cap: u64) -> Result<String, TermsError> {
     crate::read::read_existing(&path, &label(cwd, &path), cap)
 }
 
-fn load_project(paths: &[PathBuf], cwd: &Path) -> Result<Vec<TermEntry>, TermsError> {
+/// The entries of the terms files `paths`. With `must_exist`, a missing file fails as `lint`
+/// fails it; without, it is skipped.
+fn load_project(
+    (paths, must_exist): (&[PathBuf], bool),
+    cwd: &Path,
+) -> Result<Vec<TermEntry>, TermsError> {
     let mut out = Vec::new();
     for p in paths {
-        if p.exists() {
+        if must_exist || p.exists() {
             out.extend(TermsFile::load_labeled(p, &label(cwd, p))?.terms);
         }
     }
@@ -296,11 +314,14 @@ fn print_row(out: &mut dyn Write, t: &TermEntry, src: &str) -> Result<(), TermsE
 fn cmd_list(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let kind = m.get_one::<String>("kind");
-    for (t, src) in rows(&load_project(paths, cwd)?, m.get_flag("builtin")) {
+    for (t, src) in rows(
+        &load_project((paths, must_exist), cwd)?,
+        m.get_flag("builtin"),
+    ) {
         if kind.is_none_or(|k| t.kind.as_deref() == Some(k.as_str())) {
             print_row(out, &t, src)?;
         }
@@ -330,12 +351,12 @@ fn defaulted<'a, T: Clone + Send + Sync + 'static>(m: &'a ArgMatches, name: &str
 fn cmd_search(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let q = required(m, "query").to_lowercase();
     let mut hits = 0;
-    for (t, src) in rows(&load_project(paths, cwd)?, true) {
+    for (t, src) in rows(&load_project((paths, must_exist), cwd)?, true) {
         let hit = std::iter::once(&t.term)
             .chain(&t.variants)
             .any(|s| s.to_lowercase().contains(&q));
@@ -351,6 +372,7 @@ fn cmd_add(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let term = required(m, "term").clone();
@@ -374,7 +396,7 @@ fn cmd_add(
     let file = &paths[0];
     let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     doc.add(&entry)?;
-    doc.save_labeled(file, &label(cwd, file))?;
+    doc.save_through(saver, file, &label(cwd, file))?;
     let mode = if ignore_case {
         TermsPhrase::ModeIgnoreCase
     } else if case_sensitive {
@@ -394,13 +416,14 @@ fn cmd_remove(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let term = required(m, "term");
     let file = &paths[0];
     let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     if doc.remove(term) {
-        doc.save_labeled(file, &label(cwd, file))?;
+        doc.save_through(saver, file, &label(cwd, file))?;
         let removed = TermsText::Removed { term: term.clone() };
         writeln!(out, "{removed}").map_err(|e| io_err(&e))?;
         Ok(0)
@@ -417,11 +440,11 @@ fn cmd_remove(
 fn cmd_check(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let mut entries = TermsFile::builtin().terms;
-    let project = load_project(paths, cwd)?;
+    let project = load_project((paths, must_exist), cwd)?;
     entries.retain(|b| !project.iter().any(|p| p.term == b.term));
     entries.extend(project);
     let set = TermSet::new(entries);
@@ -491,11 +514,12 @@ fn read_suggest_inputs(
 fn cmd_suggest(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    (paths, must_exist): (&[PathBuf], bool),
+    saver: &dyn Save,
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
-    let project = load_project(paths, cwd)?;
+    let project = load_project((paths, must_exist), cwd)?;
     let known: std::collections::BTreeSet<String> = TermsFile::builtin()
         .terms
         .iter()
@@ -552,7 +576,7 @@ fn cmd_suggest(
             case_sensitive: false,
         })?;
     }
-    doc.save_labeled(target, &label(cwd, target))?;
+    doc.save_through(saver, target, &label(cwd, target))?;
     for term in accept {
         writeln!(out, "{}", TermsText::Added { term: term.clone() }).map_err(|e| io_err(&e))?;
     }
@@ -567,6 +591,7 @@ fn cmd_import(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
+    saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let from = required(m, "from");
@@ -591,7 +616,7 @@ fn cmd_import(
         })?;
         added += 1;
     }
-    doc.save_labeled(target, &label(cwd, target))?;
+    doc.save_through(saver, target, &label(cwd, target))?;
     let summary = TermsText::ImportSummary {
         added,
         existing,
@@ -678,11 +703,12 @@ pub fn run_expanding(
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
-    run_in_project(matches, cwd, &Project::in_dir(cwd), out, source)
+    run_in_project(matches, cwd, &Project::in_dir(cwd), &Ambient, out, source)
 }
 
 /// Like [`run_expanding`], with `project` naming the files that a command without `--files`
-/// reads and writes, in place of `.slopvac/terms.toml` under `cwd`.
+/// reads and writes, in place of `.slopvac/terms.toml` under `cwd`, and `saver` writing each
+/// file a command changes.
 ///
 /// # Errors
 /// As [`run_expanding`].
@@ -690,21 +716,23 @@ pub fn run_in_project(
     matches: &ArgMatches,
     cwd: &Path,
     project: &Project,
+    saver: &dyn Save,
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let Some((name, m)) = matches.subcommand() else {
         return Ok(2);
     };
-    let paths = term_files(name, m, cwd, project);
+    let (paths, required) = term_files(name, m, cwd, project);
+    let read = (paths.as_slice(), required);
     match name {
-        "list" => cmd_list(m, cwd, &paths, out),
-        "search" => cmd_search(m, cwd, &paths, out),
-        "add" => cmd_add(m, cwd, &paths, out),
-        "remove" => cmd_remove(m, cwd, &paths, out),
-        "check" => cmd_check(m, cwd, &paths, out),
-        "import" => cmd_import(m, cwd, &paths, out),
-        "suggest" => cmd_suggest(m, cwd, &paths, out, source),
+        "list" => cmd_list(m, cwd, read, out),
+        "search" => cmd_search(m, cwd, read, out),
+        "add" => cmd_add(m, cwd, &paths, saver, out),
+        "remove" => cmd_remove(m, cwd, &paths, saver, out),
+        "check" => cmd_check(m, cwd, read, out),
+        "import" => cmd_import(m, cwd, &paths, saver, out),
+        "suggest" => cmd_suggest(m, cwd, read, saver, out, source),
         _ => Ok(2),
     }
 }

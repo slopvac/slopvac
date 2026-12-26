@@ -20,6 +20,22 @@ pub(crate) enum TermsMessage {
         path: String,
         message: String,
     },
+    /// A changed terms file was not written, because it changed since the command read it.
+    #[code("terms-error-write-conflict")]
+    #[text("{path} changed after slopvac read it, so nothing was written. Run the command again.")]
+    WriteConflict {
+        #[display_path]
+        path: String,
+    },
+    /// A changed terms file was not written, because the write does not follow its path.
+    #[code("terms-error-write-unsafe")]
+    #[text(
+        "{path} leads outside the root of its config through a symlink, so nothing was written. Pass --files with the file to change."
+    )]
+    WriteUnsafe {
+        #[display_path]
+        path: String,
+    },
     /// A terms or blocklist file is larger than the terms file cap.
     #[code("terms-file-too-large")]
     #[message("{path} is larger than {cap} bytes")]

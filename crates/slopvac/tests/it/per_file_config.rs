@@ -32,6 +32,7 @@ fn terms(term: &str) -> String {
 struct Run {
     code: Option<i32>,
     report: Value,
+    stderr: String,
 }
 
 /// `slopvac lint --format json <operand>` from `cwd`, with `home` as `HOME`.
@@ -50,6 +51,7 @@ fn lint(cwd: &Path, home: &Path, operand: &str) -> Run {
     Run {
         code: out.status.code(),
         report,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
     }
 }
 
@@ -364,6 +366,7 @@ fn lint_stdin(cwd: &Path, home: &Path, args: &[&str], input: &str) -> Run {
     Run {
         code: out.status.code(),
         report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
     }
 }
 
@@ -459,8 +462,15 @@ fn standard_input_takes_the_mode_of_its_stdin_filename_config() {
     });
     assert_eq!(with.code, Some(1), "{}", with.report);
     assert!(rules(&with.report).contains(&EVALUATIVE), "{}", with.report);
-    assert_eq!(without.code, Some(2));
+    assert_eq!(without.code, Some(2), "{}", without.stderr);
     assert_eq!(without.report, Value::Null);
+    assert!(
+        without.stderr.contains(
+            "--language is required with --stdin in code-comments mode, set by the mode key of "
+        ),
+        "{}",
+        without.stderr
+    );
 }
 
 /// A `--stdin-filename` path under no config takes the core defaults, whatever the working
@@ -486,4 +496,50 @@ fn a_configless_stdin_filename_takes_the_core_defaults() {
     let found = rules(&run.report);
     assert!(found.contains(&SLOP), "{}", run.report);
     assert!(!found.contains(&CASING), "{}", run.report);
+}
+
+/// `--out` cannot name the `--stdin-filename` path, which the run promises not to write: an
+/// existing file keeps its bytes, and a path that does not exist is not created. The refusal is
+/// `out-names-input`, before any report.
+#[test]
+fn out_cannot_name_the_stdin_filename() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "p/slopvac.toml", "schema_version = 3\n");
+    write(t, "p/a.md", "kept\n");
+    fs::create_dir(t.join("p/.git")).unwrap();
+    let (cwd, home) = (t.join("p"), t.join("home"));
+    for (identity, out) in [("a.md", "./a.md"), ("new/b.md", "new/../new/b.md")] {
+        let args = ["--stdin-filename", identity, "--out", out];
+        let run = lint_stdin(&cwd, &home, &args, DOC);
+        assert_eq!(run.code, Some(2), "{identity}: {}", run.stderr);
+        assert!(
+            run.stderr.contains("error[out-names-input]"),
+            "{identity}: {}",
+            run.stderr
+        );
+    }
+    assert_eq!(fs::read_to_string(cwd.join("a.md")).unwrap(), "kept\n");
+    assert!(!cwd.join("new").exists());
+}
+
+/// A `--stdin-filename` whose existing part goes through a file, not a directory, is a usage
+/// error: the walk does not skip the part that cannot be resolved and take the config above it.
+#[test]
+fn a_stdin_filename_through_a_file_is_a_usage_error() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "p/slopvac.toml", "schema_version = 3\n");
+    write(t, "p/a.md", "text\n");
+    fs::create_dir(t.join("p/.git")).unwrap();
+    let args = ["--stdin-filename", "a.md/x.md"];
+    let run = lint_stdin(&t.join("p"), &t.join("home"), &args, DOC);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(run.report, Value::Null);
+    assert!(
+        run.stderr.starts_with("error[usage]: --stdin-filename ")
+            && run.stderr.contains(" cannot be resolved: not a directory."),
+        "{}",
+        run.stderr
+    );
 }

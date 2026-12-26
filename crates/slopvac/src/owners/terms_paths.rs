@@ -14,6 +14,7 @@ use slopvac_engine::discover::{Options, Selection, discover};
 use slopvac_terms::TermsError;
 use slopvac_terms::cli::SuggestFile;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 
 /// How the operands of one `terms suggest` run find their files: one config discovery for the
@@ -23,6 +24,9 @@ pub(super) struct Walk<'a> {
     root: &'a Path,
     discovery: Discovery<'a>,
     failure: RefCell<Option<CliError>>,
+    /// The default terms file that `suggest --accept` changes, when every file it reads must
+    /// read that file.
+    dictionary: Option<PathBuf>,
 }
 
 impl<'a> Walk<'a> {
@@ -31,7 +35,15 @@ impl<'a> Walk<'a> {
             root,
             discovery,
             failure: RefCell::new(None),
+            dictionary: None,
         }
+    }
+
+    /// Refuse every file whose config does not read `dictionary`, the default terms file that
+    /// an implicit `suggest --accept` changes: a term accepted there would not reach its lint.
+    pub(super) fn accepting_into(mut self, dictionary: PathBuf) -> Self {
+        self.dictionary = Some(dictionary);
+        self
     }
 
     /// The config failure that stopped the run, if one did.
@@ -45,6 +57,7 @@ impl<'a> Walk<'a> {
             .root
             .join(slopvac_engine::discover::resolve_target(Path::new(operand)));
         if !target.is_dir() {
+            self.reads_dictionary(Path::new(operand))?;
             return Ok(vec![SuggestFile::given(operand)]);
         }
         let found = discover(
@@ -60,12 +73,71 @@ impl<'a> Walk<'a> {
             if self.excluded(&file.path)? {
                 continue;
             }
+            self.reads_dictionary(&file.path)?;
             files.push(SuggestFile {
                 shown: slopvac_sanitize::line(&file.path.to_string_lossy()),
                 path: file.path,
             });
         }
         Ok(files)
+    }
+
+    /// Stop the run, keeping the refusal for the caller, when the dictionary of
+    /// [`Walk::accepting_into`] is set and `file`, relative to the root, does not read it: its
+    /// nearest config lists other terms files, or has another root, or there is none. A config
+    /// that does not load stops the run as [`Walk::excluded`] stops it.
+    fn reads_dictionary(&self, file: &Path) -> Result<(), TermsError> {
+        let Some(dictionary) = &self.dictionary else {
+            return Ok(());
+        };
+        let joined = self.root.join(file);
+        let reads = match self.discovery.nearest(&config_dir(self.root, file)) {
+            Ok(None) => false,
+            Ok(Some(config)) => {
+                let absolute = std::fs::canonicalize(&joined).unwrap_or_else(|_| joined.clone());
+                let rel = absolute.strip_prefix(&config.root).unwrap_or(&absolute);
+                let resolved = crate::lint_settings::resolve(
+                    &config,
+                    rel,
+                    &crate::lint_settings::DocumentLayers::default(),
+                    crate::lint_settings::presets(),
+                );
+                let same = |path: &Path| {
+                    path == dictionary
+                        || std::fs::canonicalize(path).ok()
+                            == std::fs::canonicalize(dictionary).ok()
+                            && path.exists()
+                };
+                if resolved.get(&["terms", "files"]).is_none() {
+                    same(&config.root.join(slopvac_terms::cli::DEFAULT_FILE))
+                } else {
+                    crate::lint_terms::inputs(&resolved, config.project_root())
+                        .files
+                        .iter()
+                        .any(|path| same(path))
+                }
+            }
+            Err(err) => {
+                let shown = err.to_string();
+                self.failure
+                    .borrow_mut()
+                    .get_or_insert_with(|| crate::engine::config_error(&err, self.root));
+                return Err(failed(&err, shown));
+            }
+        };
+        if reads {
+            return Ok(());
+        }
+        let shown = |path: &Path| crate::redact::shown_path(path, self.root);
+        let refusal = IoMessage::usage(&IoMessage::TermsAcceptOtherDictionary {
+            file: shown(&joined),
+            dictionary: shown(dictionary),
+        });
+        self.failure.borrow_mut().get_or_insert(refusal);
+        Err(TermsError::Io {
+            path: file.display().to_string(),
+            message: String::new(),
+        })
     }
 
     /// Whether the nearest config of `file` excludes it. A config that does not load excludes

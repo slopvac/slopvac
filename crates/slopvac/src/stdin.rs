@@ -69,9 +69,6 @@ pub struct StdinPlan {
 /// A `usage` error for targets or file-only options, or for a language that does not fit.
 pub fn check(m: &ArgMatches) -> Result<(), CliError> {
     options(m)?;
-    if let Ok(cwd) = std::env::current_dir() {
-        identity(m, &cwd)?;
-    }
     if let Some(mode) = crate::run::flag_mode(m) {
         return plan(m, mode, ModeOrigin::Flag).map(drop);
     }
@@ -113,19 +110,38 @@ pub fn plan(
 /// (config.md, section 2, rule 7). An existing path resolves to its canonical path, through
 /// symlinks. A path that does not exist resolves its deepest existing ancestor and keeps the
 /// rest. `None` without the flag. The identity picks the config only: the report still names
-/// `<stdin>`, and nothing is written to it.
+/// `<stdin>`, and nothing is written to it. A run resolves it once and carries the result.
 ///
 /// # Errors
-/// A `usage` error when a `..` is left in the part of the path that does not exist.
-pub fn identity(m: &ArgMatches, cwd: &Path) -> Result<Option<PathBuf>, CliError> {
+/// A `usage` error when a `..` is left in the part of the path that does not exist, or when a
+/// part of the path cannot be resolved for a reason other than its absence, such as a file in
+/// place of a directory or a directory that denies traversal.
+pub fn identity(m: &ArgMatches, cwd: &Path) -> Result<Option<Identity>, CliError> {
     let Some(given) = m.try_get_one::<PathBuf>("stdin-filename").ok().flatten() else {
         return Ok(None);
     };
-    resolve_identity(&cwd.join(given)).map(Some).ok_or_else(|| {
-        IoMessage::usage(&IoMessage::StdinFilenameParent {
-            path: crate::redact::shown_path(given, cwd),
-        })
-    })
+    let path = crate::redact::shown_path(given, cwd);
+    match resolve_identity(&cwd.join(given)) {
+        Ok(resolved) => Ok(Some(Identity {
+            walk: walk_start(&resolved),
+            path: resolved,
+        })),
+        Err(Unresolved::Parent) => Err(IoMessage::usage(&IoMessage::StdinFilenameParent { path })),
+        Err(Unresolved::Io(e)) => Err(IoMessage::usage(&IoMessage::StdinFilenameUnresolved {
+            path,
+            reason: e.kind().to_string(),
+        })),
+    }
+}
+
+/// The resolved `--stdin-filename` of a run, resolved once and carried to every step that
+/// picks the config of standard input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// The resolved path, for matching the config's patterns.
+    pub path: PathBuf,
+    /// The directory where the config walk starts ([`walk_start`]).
+    pub walk: PathBuf,
 }
 
 /// The directory where the config walk for `identity` starts: its parent, or the deepest
@@ -140,25 +156,41 @@ pub fn walk_start(identity: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+/// Why [`resolve_identity`] gave no path.
+#[derive(Debug)]
+pub(crate) enum Unresolved {
+    /// A `..` is left in the part of the path that does not exist.
+    Parent,
+    /// A part of the path could not be resolved for a reason other than its absence.
+    Io(std::io::Error),
+}
+
 /// The canonical form of `path`, or of its deepest existing ancestor with the rest of `path`
-/// kept. `None` when the rest holds a `..`.
-fn resolve_identity(path: &Path) -> Option<PathBuf> {
+/// kept. Only an absent part is kept: any other failure to resolve a part is an error.
+pub(crate) fn resolve_identity(path: &Path) -> Result<PathBuf, Unresolved> {
     let mut rest = Vec::new();
     let mut at = path;
     loop {
-        if let Ok(canonical) = at.canonicalize() {
-            let mut out = canonical;
-            for part in rest.iter().rev() {
-                match part {
-                    Component::Normal(name) => out.push(name),
-                    Component::CurDir => {}
-                    _ => return None,
+        match at.canonicalize() {
+            Ok(canonical) => {
+                let mut out = canonical;
+                for part in rest.iter().rev() {
+                    match part {
+                        Component::Normal(name) => out.push(name),
+                        Component::CurDir => {}
+                        _ => return Err(Unresolved::Parent),
+                    }
                 }
+                return Ok(out);
             }
-            return Some(out);
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Unresolved::Io(e)),
         }
-        rest.push(at.components().next_back()?);
-        at = at.parent()?;
+        let (Some(last), Some(parent)) = (at.components().next_back(), at.parent()) else {
+            return Err(Unresolved::Io(std::io::ErrorKind::NotFound.into()));
+        };
+        rest.push(last);
+        at = parent;
     }
 }
 
@@ -249,7 +281,7 @@ pub fn read(source: &mut dyn Read) -> Result<Vec<u8>, CliError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read, resolve_identity};
+    use super::{Unresolved, read, resolve_identity};
     use crate::errors::Cause;
 
     /// An existing symlink resolves to its target, an unsaved path keeps its missing part
@@ -262,19 +294,28 @@ mod tests {
         std::fs::create_dir(t.join("real")).expect("mkdir");
         std::fs::write(t.join("real/a.md"), "").expect("write");
         std::os::unix::fs::symlink(t.join("real/a.md"), t.join("link.md")).expect("symlink");
-        assert_eq!(
-            resolve_identity(&t.join("link.md")),
-            Some(t.join("real/a.md"))
-        );
-        assert_eq!(
-            resolve_identity(&t.join("real/./new/b.md")),
-            Some(t.join("real/new/b.md"))
-        );
-        assert_eq!(
-            resolve_identity(&t.join("real/../real/c.md")),
-            Some(t.join("real/c.md"))
-        );
-        assert_eq!(resolve_identity(&t.join("missing/../a.md")), None);
+        let ok = |p: &str| resolve_identity(&t.join(p)).ok();
+        assert_eq!(ok("link.md"), Some(t.join("real/a.md")));
+        assert_eq!(ok("real/./new/b.md"), Some(t.join("real/new/b.md")));
+        assert_eq!(ok("real/../real/c.md"), Some(t.join("real/c.md")));
+        assert!(matches!(
+            resolve_identity(&t.join("missing/../a.md")),
+            Err(Unresolved::Parent)
+        ));
+    }
+
+    /// A part of the path that is a file, not a directory, is an error, not an absent part to
+    /// keep: the walk does not go past it to the config of an ancestor.
+    #[cfg(unix)]
+    #[test]
+    fn the_identity_refuses_a_file_in_place_of_a_directory() {
+        let guard = tempfile::tempdir().expect("tempdir");
+        let t = guard.path().canonicalize().expect("canonical");
+        std::fs::write(t.join("a.md"), "").expect("write");
+        assert!(matches!(
+            resolve_identity(&t.join("a.md/new/x.md")),
+            Err(Unresolved::Io(_))
+        ));
     }
 
     struct Broken;

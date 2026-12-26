@@ -141,8 +141,30 @@ pub(crate) enum IoMessage {
     TermsFilesListed {
         /// The config, as shown.
         config: String,
-        /// The listed files, as shown and separated by `, `, or `none`.
+        /// The listed files, as shown and separated by `, `.
         files: String,
+    },
+    /// A `terms` command that changes a file, given without `--files` under a config that sets
+    /// `terms.files` to an empty list: lint reads no terms file.
+    #[code("cli-terms-files-empty")]
+    #[text(
+        "{config} sets terms.files to an empty list, so lint reads no terms file and there is no default file to change. Pass --files with the file to change."
+    )]
+    TermsFilesEmpty {
+        /// The config, as shown.
+        config: String,
+    },
+    /// `terms suggest --accept` without `--files` reads a file whose config does not read the
+    /// default terms file that the command would change.
+    #[code("cli-terms-accept-other-dictionary")]
+    #[text(
+        "{file} does not read {dictionary}, the terms file that --accept would change, so nothing was written. Pass --files with the terms file to change, or run the command in the directory of the file's own config."
+    )]
+    TermsAcceptOtherDictionary {
+        /// The file that suggest read, as shown.
+        file: String,
+        /// The default terms file, as shown.
+        dictionary: String,
     },
 
     /// `--stdin` was given with paths.
@@ -157,6 +179,15 @@ pub(crate) enum IoMessage {
     StdinFilenameParent {
         /// The path as given.
         path: String,
+    },
+    /// A part of `--stdin-filename` cannot be resolved for a reason other than its absence.
+    #[code("cli-stdin-filename-unresolved")]
+    #[text("--stdin-filename {path} cannot be resolved: {reason}.")]
+    StdinFilenameUnresolved {
+        /// The path as given.
+        path: String,
+        /// The kind of the failure.
+        reason: String,
     },
     /// `--stdin` was given with an option that needs a file on disk.
     #[code("cli-stdin-option-unsupported")]
