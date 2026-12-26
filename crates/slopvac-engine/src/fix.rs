@@ -369,10 +369,7 @@ pub fn fix_document_with(
         }
         if reason.is_none()
             && language.is_some()
-            && (!comment_fix_allowed(input.source, finding, fix, &runs, &held)
-                || heads
-                    .as_ref()
-                    .is_some_and(|h| h.makes_tool_line(input.source, fix.edits())))
+            && !comment_fix_allowed(input.source, finding, fix, &runs, &held, heads.as_ref())
         {
             reason = Some(SkipReason::Protected);
         }
@@ -731,19 +728,22 @@ fn one_round(findings: &[Finding], pending: Vec<usize>) -> (Vec<(usize, Fix)>, V
 }
 
 /// Whether the fix `fix` of `finding` may apply in a source file on its own: its rule may fix
-/// a comment ([`fixes_in_comments`]) and each edit passes [`comment_edit_allowed`].
+/// a comment ([`fixes_in_comments`]), each edit passes [`comment_edit_allowed`], and the fix
+/// alone makes no line a tool reads ([`comments::Heads::makes_tool_line`]).
 fn comment_fix_allowed(
     source: &str,
     finding: &Finding,
     fix: &Fix,
     runs: &[std::ops::Range<usize>],
     held: &SpanSet,
+    heads: Option<&comments::Heads>,
 ) -> bool {
     fixes_in_comments(finding.rule_id(), CORE_COMMENT_FIXES)
         && fix
             .edits()
             .iter()
             .all(|e| comment_edit_allowed(source, e, runs, held))
+        && !heads.is_some_and(|h| h.makes_tool_line(source, fix.edits()))
 }
 
 /// Whether `edit` may apply in a source file: it lies inside one of the comment text `runs`,
