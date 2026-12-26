@@ -217,7 +217,7 @@ impl<'a> Subject<'a> {
     /// The prose of paragraphs, without labels: a heading, a table cell and the bold label that
     /// opens a paragraph or a list item, such as `**Expect:**`. A label names a part; it is not
     /// a noun with a modifier.
-    fn running_prose(&self) -> Result<String, TextError> {
+    fn running_prose(&self) -> String {
         let source = self.lines.source();
         let mut texts = Vec::new();
         for b in self.prepared.blocks() {
@@ -241,7 +241,7 @@ impl<'a> Subject<'a> {
                 None => text,
             });
         }
-        Ok(texts.join("\n"))
+        texts.join("\n")
     }
 
     /// The source without code blocks and front matter, with markup intact. The hidden lines
@@ -363,7 +363,7 @@ impl<'a> Subject<'a> {
                 count_words(b.projection.text()).map(Some)
             }),
             "adjectives_per_noun" => {
-                let (adjectives, nouns) = suffix_counts(&self.running_prose()?)?;
+                let (adjectives, nouns) = suffix_counts(&self.running_prose())?;
                 let value = if nouns == 0 {
                     0.0
                 } else {
