@@ -1,6 +1,7 @@
 //! `core:prose-craft.versions` under `--fix`, run from the shipped rule data (slopvac-sc49.36):
 //! a plural stays plural, and `older or newer than X`, a comparison, is not rewritten as a
-//! range. Each case is one document: the exact text the fix writes, and the matched texts.
+//! range. `or newer` and `or older` become a range only after a token with a digit. Each case
+//! is one document: the exact text the fix writes, and the matched texts.
 
 use crate::common::{engine, matched, read_json, root};
 use rstest::rstest;
@@ -65,6 +66,20 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::or_newer("Node 18 or newer is required.", "Node 18 and later is required.", &["or newer"])]
 #[case::and_newer("Python 3.2 and newer works.", "Python 3.2 and later works.", &["and newer"])]
 #[case::or_older("Use version 1.4 or older.", "Use version 1.4 and earlier.", &["or older"])]
+// `or newer` and `or older` read as a range only after a token with a digit.
+#[case::windows_8("Windows 8 or newer works.", "Windows 8 and later works.", &["or newer"])]
+#[case::power8("POWER8 or older lacks it.", "POWER8 and earlier lacks it.", &["or older"])]
+#[case::release_2017a("Use 2017a or newer.", "Use 2017a and later.", &["or newer"])]
+#[case::gnu_ld("GNU ld 2.35 or older fails.", "GNU ld 2.35 and earlier fails.", &["or older"])]
+#[case::go_toolchain("Build with go1.22 or newer.", "Build with go1.22 and later.", &["or newer"])]
+#[case::same_age_or_newer(
+    "Keep files of the same age or newer in the cache.",
+    "Keep files of the same age or newer in the cache.",
+    &[]
+)]
+#[case::the_same_or_newer("Use the same or newer.", "Use the same or newer.", &[])]
+#[case::old_or_newer_files("It reads old or newer files.", "It reads old or newer files.", &[])]
+#[case::go_or_newer("Use Go or newer.", "Use Go or newer.", &[])]
 #[case::and_older("Go 1.21 and older lack it.", "Go 1.21 and earlier lack it.", &["and older"])]
 #[case::range_and_plural(
     "It runs on 2.0 or newer and on newer versions of Linux.",
@@ -73,11 +88,12 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 )]
 // A comparison is left as written.
 #[case::older_or_newer_than("This works whether older or newer than go1.22.", "This works whether older or newer than go1.22.", &[])]
+#[case::digit_or_newer_than("Is 1.5 or newer than 1.4?", "Is 1.5 or newer than 1.4?", &[])]
 #[case::newer_or_older_than("Is it newer or older than 1.4?", "Is it newer or older than 1.4?", &[])]
 #[case::than_on_next_line("Builds newer or older\nthan 1.0 differ.", "Builds newer or older\nthan 1.0 differ.", &[])]
 #[case::sixteen_spaces_before_than(
-    "This works whether older or newer                than go1.22.",
-    "This works whether older or newer                than go1.22.",
+    "Is 1.5 or newer                than 1.4?",
+    "Is 1.5 or newer                than 1.4?",
     &[]
 )]
 #[case::and_newer_than("Files older and newer than the cut-off stay.", "Files older and newer than the cut-off stay.", &[])]
@@ -103,12 +119,12 @@ fn versions_fix_writes(#[case] text: &str, #[case] want: &str, #[case] want_matc
 /// `than`, so 17 spaces read as a range. The case pins the documented limit.
 #[test]
 fn versions_fix_known_miss_seventeen_spaces_before_than() {
-    let text = "This works whether older or newer                 than go1.22.";
+    let text = "Is 1.5 or newer                 than 1.4?";
     let (fixed, found) = fix(&versions(), text);
     assert_eq!(
         (fixed.as_str(), found),
         (
-            "This works whether older and later                 than go1.22.",
+            "Is 1.5 and later                 than 1.4?",
             vec!["or newer".to_owned()]
         )
     );

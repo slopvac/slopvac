@@ -1094,8 +1094,10 @@
       "match": {
         "kind": "substitution",
         "substitutions": {
-          "(?<![\\w-])(?:and|or) newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
-          "(?<![\\w-])(?:and|or) older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
+          "(?<![\\w-])and newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
+          "(?<![\\w-])and older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
           "newer versions": "later versions",
           "newer version": "later version",
           "older versions": "earlier versions",
