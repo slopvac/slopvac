@@ -727,8 +727,8 @@ fn a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant() {
     let run = world.setup(&["--diff"]);
     run.assert_ok();
     assert!(
-        run.stdout.contains("--- docs/safe.md\n"),
-        "the body reached stdout: {:?}",
+        run.stdout.contains("--- docs/safe.md\n[*]"),
+        "the body reached stdout, masked: {:?}",
         run.stdout
     );
     let shown: Vec<&str> = ["patch-end\n", "lead[redacted:TOKEN]"]

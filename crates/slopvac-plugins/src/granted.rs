@@ -173,9 +173,15 @@ fn held_tail(granted: &[Granted], bytes: &[u8]) -> usize {
 /// value and keeps the rest, so a value split across writes with flushes between is still
 /// found whole. [`RedactingWriter::finish`], or drop, passes on what it holds at the end of
 /// the stream.
+///
+/// A failed write or flush of `inner` poisons the writer. `inner` may have taken a prefix of
+/// the failed bytes, and a retry could join that prefix and the replay into a value, so the
+/// writer drops what it holds. From then on every write, flush and `finish` fails with the
+/// kind of the first error, and drop writes nothing. The output then ends early.
 pub struct RedactingWriter<W: Write> {
     inner: W,
     held: Vec<u8>,
+    poisoned: Option<io::ErrorKind>,
 }
 
 impl<W: Write> RedactingWriter<W> {
@@ -184,7 +190,28 @@ impl<W: Write> RedactingWriter<W> {
         Self {
             inner,
             held: Vec::new(),
+            poisoned: None,
         }
+    }
+
+    /// Run `op` on `inner` unless the writer is poisoned, and poison it when `op` fails.
+    fn guard(&mut self, op: impl FnOnce(&mut Self) -> io::Result<()>) -> io::Result<()> {
+        if let Some(kind) = self.poisoned {
+            return Err(io::Error::new(
+                kind,
+                "an earlier write of this output failed, so nothing more is written",
+            ));
+        }
+        let done = op(self);
+        if let Err(err) = &done {
+            // `write_all` retries `Interrupted`, so a poisoned writer never reports it.
+            self.poisoned = Some(match err.kind() {
+                io::ErrorKind::Interrupted => io::ErrorKind::BrokenPipe,
+                kind => kind,
+            });
+            self.held = Vec::new();
+        }
+        done
     }
 
     /// Pass on the redacted output, keeping back a possible start of a value unless `all`.
@@ -212,29 +239,36 @@ impl<W: Write> RedactingWriter<W> {
     ///
     /// The error of `inner`.
     pub fn finish(&mut self) -> io::Result<()> {
-        self.pass_on(true)?;
-        self.inner.flush()
+        self.guard(|w| {
+            w.pass_on(true)?;
+            w.inner.flush()
+        })
     }
 }
 
 impl<W: Write> Write for RedactingWriter<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.held.extend_from_slice(buf);
-        self.pass_on(false)?;
+        self.guard(|w| {
+            w.held.extend_from_slice(buf);
+            w.pass_on(false)
+        })?;
         Ok(buf.len())
     }
 
     /// Flush what cannot start a value. A possible start of one stays held: a flush is not the
     /// end of the stream.
     fn flush(&mut self) -> io::Result<()> {
-        self.pass_on(false)?;
-        self.inner.flush()
+        self.guard(|w| {
+            w.pass_on(false)?;
+            w.inner.flush()
+        })
     }
 }
 
 impl<W: Write> Drop for RedactingWriter<W> {
     fn drop(&mut self) {
-        // Nothing reports a failed last write; the stream is gone.
+        // Nothing reports a failed last write; the stream is gone. A poisoned writer writes
+        // nothing here.
         let _ = self.finish();
     }
 }
@@ -360,7 +394,10 @@ mod tests {
             .map(|v| String::from_utf8_lossy(v).into_owned())
             .collect::<Vec<_>>()
         };
-        for text in [&b"leadclose-end\n"[..], b"abcdefgclose-end\n"] {
+        for (text, want) in [
+            (&b"leadclose-end\n"[..], &b"[*]"[..]),
+            (b"abcdefgclose-end\n", b"[redacted:BRACKV]redacted:ENDV]"),
+        ] {
             for cut in 1..text.len() {
                 let (a, b) = text.split_at(cut);
                 let mut out = Vec::new();
@@ -377,6 +414,11 @@ mod tests {
                     Vec::<String>::new(),
                     "split at {cut}: {:?}",
                     String::from_utf8_lossy(&out)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&out),
+                    String::from_utf8_lossy(want),
+                    "split at {cut}"
                 );
             }
         }
@@ -468,5 +510,111 @@ mod tests {
         register(&[("SHORTV".to_owned(), EnvValue::from("q7z!x".to_owned()))]);
         assert_eq!(name_in("a q7z!x b"), None);
         assert_eq!(redact(b"a q7z!x b").as_ref(), b"a q7z!x b");
+    }
+
+    /// A sink that takes `first` bytes of its first write, fails write number `block_at` once
+    /// with `WouldBlock`, and takes every other write whole. Its flush fails while `fail_flush`.
+    struct Flaky {
+        got: Vec<u8>,
+        first: usize,
+        block_at: usize,
+        writes: usize,
+        fail_flush: bool,
+    }
+
+    impl Write for Flaky {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.writes += 1;
+            match self.writes {
+                1 => {
+                    let n = self.first.min(buf.len());
+                    self.got.extend_from_slice(&buf[..n]);
+                    Ok(n)
+                }
+                n if n == self.block_at => Err(io::ErrorKind::WouldBlock.into()),
+                _ => {
+                    self.got.extend_from_slice(buf);
+                    Ok(buf.len())
+                }
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.fail_flush {
+                Err(io::ErrorKind::BrokenPipe.into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// A write that fails after `inner` took a prefix poisons the writer: the held bytes,
+    /// whose delivery is unknown, are never written again, so the prefix and a replay cannot
+    /// join into a value. Every later write, flush and `finish` fails with the first error's
+    /// kind, and drop writes nothing.
+    #[test]
+    fn a_failed_write_is_never_replayed() {
+        register(&[("REPLAYV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let mut sink = Flaky {
+            got: Vec::new(),
+            first: 3,
+            block_at: 2,
+            writes: 0,
+            fail_flush: false,
+        };
+        {
+            let mut w = RedactingWriter::new(&mut sink);
+            let err = w.write_all(b"abcde").unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
+        }
+        assert_eq!(String::from_utf8_lossy(&sink.got), "abc");
+        sink.got.clear();
+        sink.writes = 0;
+        {
+            let mut w = RedactingWriter::new(&mut sink);
+            w.write_all(b"abcde").unwrap_err();
+            for _ in 0..2 {
+                let kinds = [w.write(b"more").map(drop), w.flush(), w.finish()]
+                    .map(|r| r.map_err(|e| e.kind()));
+                assert_eq!(kinds, [Err(io::ErrorKind::WouldBlock); 3]);
+            }
+        }
+        assert_eq!(String::from_utf8_lossy(&sink.got), "abc");
+        let mut sink = Flaky {
+            got: Vec::new(),
+            first: usize::MAX,
+            block_at: 0,
+            writes: 0,
+            fail_flush: true,
+        };
+        {
+            let mut w = RedactingWriter::new(&mut sink);
+            w.write_all(b"ends abcabc").unwrap();
+            assert_eq!(w.flush().unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+            assert_eq!(
+                w.write(b"de").map_err(|e| e.kind()).err(),
+                Some(io::ErrorKind::BrokenPipe)
+            );
+        }
+        assert_eq!(String::from_utf8_lossy(&sink.got), "ends ");
+    }
+
+    /// A stream whose writes and flushes all succeed is written whole, redacted, at `finish`.
+    #[test]
+    fn a_successful_stream_is_written_whole() {
+        register(&[(
+            "WHOLEV".to_owned(),
+            EnvValue::from("wholevalue1".to_owned()),
+        )]);
+        let mut out = Vec::new();
+        {
+            let mut w = RedactingWriter::new(&mut out);
+            w.write_all(b"a whole").unwrap();
+            w.flush().unwrap();
+            w.write_all(b"value1 b whole").unwrap();
+            w.finish().unwrap();
+            w.write_all(b" after").unwrap();
+        }
+        assert_eq!(out, b"a [redacted:WHOLEV] b whole after");
     }
 }

@@ -503,57 +503,45 @@ fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
     )
     .unwrap();
     for (format, (mode, actions)) in formats().flat_map(|f| MODES.map(|m| (f, m))) {
-        let out_file = format!("binary.{mode}.{format}");
-        let mut cmd = world
-            .slopvac()
-            .env(name, HEADLINE_SECRET)
-            .env("SLOPVAC_LOG", "debug")
-            .env_remove("GITHUB_ACTIONS");
-        if let Some(value) = actions {
-            cmd = cmd.env("GITHUB_ACTIONS", value);
-        }
-        let run = cmd
-            .args([
-                "lint",
-                "--format",
-                format,
-                "--out",
-                &out_file,
-                "report.docx",
-            ])
-            .output()
-            .expect("run");
-        let written = std::fs::read(world.project().join(&out_file))
-            .unwrap_or_else(|e| panic!("binary {format} {mode}: {out_file}: {e}"));
-        let plain = world
-            .slopvac()
-            .env(name, HEADLINE_SECRET)
-            .args(["lint", "--format", format, "report.docx"])
-            .output()
-            .expect("run");
-        for (stream, bytes) in [
-            ("stdout", &run.stdout),
-            ("stdout", &plain.stdout),
-            ("stderr", &run.stderr),
-            ("stderr", &plain.stderr),
-            ("file", &written),
-        ] {
-            let text = String::from_utf8_lossy(bytes);
+        // Both output routes run with the same debug log and Actions setting, so a leak that
+        // only direct output under Actions shows is not missed.
+        for out in [None, Some(format!("binary.{mode}.{format}"))] {
+            let mut args = vec!["lint", "--format", format];
+            if let Some(path) = &out {
+                args.extend(["--out", path.as_str()]);
+            }
+            args.push("report.docx");
+            let mut cmd = world
+                .slopvac()
+                .env(name, HEADLINE_SECRET)
+                .env("SLOPVAC_LOG", "debug")
+                .env_remove("GITHUB_ACTIONS");
+            if let Some(value) = actions {
+                cmd = cmd.env("GITHUB_ACTIONS", value);
+            }
+            let run = cmd.args(&args).output().expect("run");
+            let report = match &out {
+                Some(path) => std::fs::read(world.project().join(path))
+                    .unwrap_or_else(|e| panic!("binary {format} {mode}: {path}: {e}")),
+                None => run.stdout.clone(),
+            };
+            for (stream, bytes) in [
+                ("stdout", &run.stdout),
+                ("stderr", &run.stderr),
+                ("report", &report),
+            ] {
+                let text = String::from_utf8_lossy(bytes);
+                assert!(
+                    !text.contains(HEADLINE_SECRET),
+                    "binary {format} {mode} {out:?}: the value is in {stream}: {text}"
+                );
+            }
             assert!(
-                !text.contains(HEADLINE_SECRET),
-                "binary {format} {mode}: the value is in {stream}: {text}"
+                report.windows(9).any(|w| w == b"[redacted"),
+                "binary {format} {mode} {out:?}: the part reached the report, redacted: {}",
+                String::from_utf8_lossy(&report)
             );
         }
-        assert!(
-            written.windows(9).any(|w| w == b"[redacted"),
-            "binary {format} {mode}: the part reached the report file, redacted: {}",
-            String::from_utf8_lossy(&written)
-        );
-        assert!(
-            plain.stdout.windows(9).any(|w| w == b"[redacted"),
-            "binary {format}: the part reached the report, redacted: {}",
-            String::from_utf8_lossy(&plain.stdout)
-        );
     }
     assert_eq!(
         files_holding(&world.project(), HEADLINE_SECRET),

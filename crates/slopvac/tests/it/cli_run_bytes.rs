@@ -226,6 +226,60 @@ fn output_that_cannot_be_written_to_stdout_fails_with_the_io_kind() {
     );
 }
 
+/// A stdout that takes some bytes, then closes.
+struct ClosesAfter {
+    got: Vec<u8>,
+    room: usize,
+}
+
+impl Write for ClosesAfter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.room == 0 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let n = self.room.min(buf.len());
+        self.got.extend_from_slice(&buf[..n]);
+        self.room -= n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A stdout that closes part way through the output fails the run like one closed from the
+/// start, and what it took is the start of the output: the redactor writes nothing after the
+/// failure, at the end of the run either.
+#[test]
+fn a_stdout_that_closes_early_fails_with_the_io_kind() {
+    let mut full = Vec::new();
+    let code = main_with_io(
+        ["slopvac", "cli-reference"],
+        &MapEnv::default(),
+        &mut full,
+        &mut Vec::new(),
+    );
+    assert_eq!(code, ExitCode::SUCCESS);
+    let mut out = ClosesAfter {
+        got: Vec::new(),
+        room: 100,
+    };
+    let mut err = Vec::new();
+    let code = main_with_io(
+        ["slopvac", "cli-reference"],
+        &MapEnv::default(),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(
+        String::from_utf8(err).expect("utf8 stderr"),
+        "error[output-failed]: cannot write output: broken pipe\n"
+    );
+    assert_eq!(out.got, full[..100]);
+}
+
 #[test]
 fn a_language_server_that_stops_in_error_reports_its_reason() {
     let dir = project();
