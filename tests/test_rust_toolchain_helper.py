@@ -355,8 +355,9 @@ RUNTIME_SETUP = (
 # The security checks that must run before any code from the checkout: the tree secrets scan,
 # the merge-group dependency review (tests/test_merge_group_ci.py) and the pin check
 # (tests/test_lint_suites.py) of the fast-checks job. They run no cargo, so they may
-# sit between checkout and the helper.
+# sit between checkout and the helper. The cache restore holds pinact's aqua registry.
 ISOLATED_SCAN_ACTIONS = (
+    "actions/cache@",
     "actions/dependency-review-action@",
     "suzuki-shunsuke/pinact-action@",
 )
