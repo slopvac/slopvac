@@ -220,8 +220,10 @@ fn phrase_ranges(text: &str, entries: &[String]) -> Vec<Range<usize>> {
 /// Messages are data, and their placeholders drifted: some say `{value}` and `{limit}`.
 /// Both vocabularies resolve for both kinds of rule. An unknown placeholder stays as
 /// written. A stray brace returns the template unchanged, so a cosmetic mismatch never
-/// kills a run.
+/// kills a run. The matched text is trimmed of surrounding white space, so a pattern that
+/// ends on a space (`will `) does not print a double space before the next word.
 pub(crate) fn format_message(template: &str, matched: &str, replacement: &str) -> String {
+    let matched = matched.trim();
     let fields: [(&str, &str); 8] = [
         ("match", matched),
         ("value", matched),
@@ -414,6 +416,14 @@ mod tests {
         assert_eq!(
             format_message("use {replacement} for {match} ({limit}/{value})", "a", "b"),
             "use b for a (b/a)"
+        );
+    }
+
+    #[test]
+    fn messages_trim_the_matched_text() {
+        assert_eq!(
+            format_message("future tense: {match} -- x", "will ", ""),
+            "future tense: will -- x"
         );
     }
 

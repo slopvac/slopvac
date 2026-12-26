@@ -7,7 +7,7 @@ PASS  zz/zz.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
 score 100.0, -
 FAIL  ok.md: 1 error, 5 warnings, 0 suggestions, 0 notices, 11 words
 score 30.0, -
-warning[core:prose-craft.first-person-plural]: first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+warning[core:prose-craft.first-person-plural]: first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
  --> ok.md:1:1
   |
 1 | We will utilize the colour tool in order to leverage it.

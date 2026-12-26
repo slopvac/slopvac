@@ -1,20 +1,20 @@
 args: lint --fix a.md g2/b.md c.md
 exit: Some(1)
 --- stdout
-a.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
-a.md:1:4 warning core:prose-craft.future-tense future tense: will  -- a future verb can read as a promise. Describe what it does now.
+a.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+a.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
 a.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 a.md: FAIL score 60.0
 a.md: 1 error(s), limit 0
 a.md: score 60.0, minimum 70.0
-g2/b.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
-g2/b.md:1:4 warning core:prose-craft.future-tense future tense: will  -- a future verb can read as a promise. Describe what it does now.
+g2/b.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+g2/b.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
 g2/b.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 g2/b.md: FAIL score 60.0
 g2/b.md: 1 error(s), limit 0
 g2/b.md: score 60.0, minimum 70.0
-c.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
-c.md:1:4 warning core:prose-craft.future-tense future tense: will  -- a future verb can read as a promise. Describe what it does now.
+c.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+c.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
 c.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 c.md: FAIL score 60.0
 c.md: 1 error(s), limit 0

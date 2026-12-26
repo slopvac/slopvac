@@ -7,7 +7,7 @@ FAIL  1 document: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
 FAIL  doc.md: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
   score 47.5, -
   3:1   suggestion  first-person plural:  core:prose-craft.first-person-plural
-                    We  -- the reader
+                    We -- the reader
                     cannot tell whether
                     the tool or a person
                     acts. Name the

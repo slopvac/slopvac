@@ -48,8 +48,8 @@ exit: Some(2)
 <table><caption>Findings in ok.md</caption>
 <thead><tr><th scope="col">Location</th><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Message</th></tr></thead>
 <tbody>
-<tr><td>1:1</td><td>warning</td><td><code>core:prose-craft.first-person-plural</code></td><td>first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.</td></tr>
-<tr><td>1:4</td><td>warning</td><td><code>core:prose-craft.future-tense</code></td><td>future tense: will  -- a future verb can read as a promise. Describe what it does now.</td></tr>
+<tr><td>1:1</td><td>warning</td><td><code>core:prose-craft.first-person-plural</code></td><td>first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.</td></tr>
+<tr><td>1:4</td><td>warning</td><td><code>core:prose-craft.future-tense</code></td><td>future tense: will -- a future verb can read as a promise. Describe what it does now.</td></tr>
 <tr><td>1:9</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: utilize -- the short word carries the same meaning. Use &quot;use&quot;.</td></tr>
 <tr><td>1:33</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</td></tr>
 <tr><td>1:33</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: in order to -- the short word carries the same meaning. Use &quot;to&quot;.</td></tr>

@@ -6,7 +6,7 @@ FAIL  1 document: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
   score 47.5, -
 FAIL  doc.md: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
   score 47.5, -
-suggestion[core:prose-craft.first-person-plural]: first-person plural: We  --
+suggestion[core:prose-craft.first-person-plural]: first-person plural: We --
 the reader cannot tell whether the tool or a person acts. Name the artifact.
  --> doc.md:3:1
   |

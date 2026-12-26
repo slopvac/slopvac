@@ -1026,7 +1026,7 @@
         "end_line": 178,
         "line": 178,
         "matched_text": "will ",
-        "message": "future tense: will  -- describe what it does now",
+        "message": "future tense: will -- describe what it does now",
         "replacement": null,
         "rule_id": "core:prose-craft.future-tense",
         "severity": "suggestion",

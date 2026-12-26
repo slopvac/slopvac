@@ -486,7 +486,7 @@
         "end_line": 17,
         "line": 17,
         "matched_text": "It is necessary to ",
-        "message": "dead opener: It is necessary to  -- start the sentence with its real subject",
+        "message": "dead opener: It is necessary to -- start the sentence with its real subject",
         "replacement": null,
         "rule_id": "core:prose-craft.dead-opener",
         "severity": "warning",

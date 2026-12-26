@@ -6,8 +6,8 @@ exit: Some(2)
   <file name="zz/zz.md">
   </file>
   <file name="ok.md">
-    <error line="1" column="1" severity="warning" message="first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact." source="core:prose-craft.first-person-plural"/>
-    <error line="1" column="4" severity="warning" message="future tense: will  -- a future verb can read as a promise. Describe what it does now." source="core:prose-craft.future-tense"/>
+    <error line="1" column="1" severity="warning" message="first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact." source="core:prose-craft.first-person-plural"/>
+    <error line="1" column="4" severity="warning" message="future tense: will -- a future verb can read as a promise. Describe what it does now." source="core:prose-craft.future-tense"/>
     <error line="1" column="9" severity="warning" message="wordy: utilize -- the short word carries the same meaning. Use &quot;use&quot;." source="core:prose-craft.wordiness"/>
     <error line="1" column="33" severity="warning" message="compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning" source="core:orwell.compound-preposition"/>
     <error line="1" column="33" severity="warning" message="wordy: in order to -- the short word carries the same meaning. Use &quot;to&quot;." source="core:prose-craft.wordiness"/>

@@ -1,4 +1,4 @@
-bad.md:3:1 warning core:prose-craft.first-person-plural first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+bad.md:3:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 bad.md:3:4 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 bad.md:3:15 error core:orwell.unsupported-evaluative "robust" evaluates without evidence. Add the number, or cut the word.
 bad.md:3:15 error core:prose-inflation.slop-lexicon slop lexicon: robust -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
