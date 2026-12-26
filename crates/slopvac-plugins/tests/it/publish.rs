@@ -938,6 +938,50 @@ fn a_manifest_kind_that_differs_from_the_signed_artifact_type_is_refused() {
     assert_eq!(registry.server.requests().len(), 0);
 }
 
+/// A manifest whose `slopvac_api` is past the cap no host implements is refused with the typed
+/// cause `ApiUnsupportedPublish` and the code `plugin-api-unsupported`. That the run opens no
+/// connection is pinned through the binary (`plugins_publish.rs` of the `slopvac` crate).
+#[test]
+fn a_manifest_api_over_the_cap_is_refused_with_the_api_code_before_any_request() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        &[(
+            "slopvac-plugin.toml",
+            b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 4294967296\nkind = \"data\"\n",
+        )],
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    let VerifyError::Refused(refused) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(refused.code(), "plugin-api-unsupported");
+    assert!(
+        matches!(
+            refused,
+            SyncError::ApiUnsupportedPublish {
+                api: 4_294_967_296,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+}
+
 /// Sync installs one pack layer. A statement over two of them signs validly, so the layout
 /// read refuses the manifest before it reads either layer.
 #[test]

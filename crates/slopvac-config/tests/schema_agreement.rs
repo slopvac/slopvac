@@ -134,3 +134,42 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
         ])
     );
 }
+
+/// The schema states the reserved names in a pattern; the model owns the set. Every name in
+/// the model's set is refused as an extra index name by the published schema, and an ordinary
+/// name is not.
+#[test]
+fn the_published_config_schema_refuses_exactly_the_reserved_names_of_the_model() {
+    let schema = validator(&published("config.schema.json"));
+    let with_name = |name: &str| {
+        serde_json::json!({
+            "schema_version": 3,
+            "index": { "extra": [{ "name": name, "source": "https://example.com/index" }] }
+        })
+    };
+    for name in slopvac_model::RESERVED_NAMESPACES {
+        assert!(!schema.is_valid(&with_name(name)), "`{name}` is accepted");
+    }
+    assert!(schema.is_valid(&with_name("acme")));
+}
+
+/// The other direction: the names that the published pattern excludes are the model's set and
+/// no others, so a name added to the schema alone, which the model accepts, fails here.
+#[test]
+fn the_published_index_name_pattern_excludes_only_the_reserved_names_of_the_model() {
+    let schema = published("config.schema.json");
+    let pattern = schema["$defs"]["IndexName"]["pattern"].as_str().unwrap();
+    let head = "^(?!(";
+    let tail = ")(?![\\s\\S]))";
+    let Some((excluded, _)) = pattern
+        .strip_prefix(head)
+        .and_then(|rest| rest.split_once(tail))
+    else {
+        panic!("the IndexName pattern changed shape: {pattern}");
+    };
+    let mut got: Vec<&str> = excluded.split('|').collect();
+    got.sort_unstable();
+    let mut want = slopvac_model::RESERVED_NAMESPACES.to_vec();
+    want.sort_unstable();
+    assert_eq!(got, want, "{pattern}");
+}

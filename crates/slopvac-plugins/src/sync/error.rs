@@ -283,6 +283,18 @@ pub enum SyncError {
         /// no entry to keep.
         locked: Option<u64>,
     },
+    /// The manifest of a version that `plugins publish` was asked to push declares a
+    /// `slopvac_api` past the cap that no host implements, so nothing is pushed. The code is
+    /// `plugin-api-unsupported`, as for `plugins add` and `plugins update`.
+    #[error("{}", messages::api_unsupported_publish(id, version, *api))]
+    ApiUnsupportedPublish {
+        /// Pack id.
+        id: PackId,
+        /// The version to publish.
+        version: crate::lock::Version,
+        /// The extension API that the manifest declares.
+        api: u64,
+    },
     /// The extracted manifest is missing, is not TOML or names no kind, so it cannot match the
     /// lock. The code is `plugin-manifest-mismatch`, as for a manifest of another kind. It shares
     /// its text with [`Self::ManifestNotUtf8`]; the two are split so that a source, when there is
@@ -376,7 +388,9 @@ impl SyncError {
             Self::ManifestMismatch { .. }
             | Self::ManifestNoKind { .. }
             | Self::ManifestNotUtf8 { .. } => "plugin-manifest-mismatch",
-            Self::ApiUnsupported { .. } => "plugin-api-unsupported",
+            Self::ApiUnsupported { .. } | Self::ApiUnsupportedPublish { .. } => {
+                "plugin-api-unsupported"
+            }
             Self::DigestMismatch { .. } => "digest-mismatch",
             // A credential helper refused while fetching a signature blob is a
             // login problem, not a bad signature.

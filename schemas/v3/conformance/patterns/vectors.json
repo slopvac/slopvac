@@ -1622,6 +1622,36 @@
       "input": "acme:",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
+      "input": "https://example.org/a",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
+      "input": "https://example.org/a\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
+      "input": "https://example.org/a b",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
+      "input": "https://example.org/a b",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
+      "input": "https://u@example.org/",
+      "python": false,
+      "rust": false
     }
   ]
 }

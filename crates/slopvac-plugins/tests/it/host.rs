@@ -760,6 +760,26 @@ fn h26_an_optional_feature_cannot_become_required_in_the_reply() {
     assert_eq!(code(&r), "plugin-declaration-mismatch");
 }
 
+/// The host takes the required features of the reply in reply order, host support first and the
+/// manifest second for each one (`plugin-protocol.md`, section 3): a feature the host lacks is
+/// `required-feature-missing` unless an earlier feature already failed the manifest check.
+#[test]
+fn h26_required_features_of_the_reply_are_checked_in_reply_order() {
+    let lacked = || PluginError::RequiredFeatureMissing("telepathy".into());
+    let cases = [
+        (["telepathy", "document-path"], Some(lacked())),
+        (["document-path", "telepathy"], None),
+    ];
+    for (reply, want) in cases {
+        let o = json!({"capabilities": {"features": {"required": reply}}});
+        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        match want {
+            Some(want) => assert_eq!(r.unwrap_err().error, want, "{reply:?}"),
+            None => assert_eq!(code(&r), "plugin-declaration-mismatch", "{reply:?}"),
+        }
+    }
+}
+
 #[test]
 fn h26_a_hook_of_a_known_kind_the_host_does_not_call_is_still_checked_against_the_manifest() {
     let mut c = cfg();

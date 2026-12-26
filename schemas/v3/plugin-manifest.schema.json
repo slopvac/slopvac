@@ -281,7 +281,7 @@
     "homepage": {
       "description": "Home page URI. It has a scheme and no user-info, so it carries no credentials.",
       "format": "uri",
-      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])",
       "type": "string"
     },
     "id": {
