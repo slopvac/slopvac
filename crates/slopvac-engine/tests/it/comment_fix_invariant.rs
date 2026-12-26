@@ -137,36 +137,45 @@ fn quoted_end(b: &[u8], at: usize, out: &mut Vec<u8>) -> usize {
     i
 }
 
-/// The Go and Rust files under `dir`, sorted.
-fn sources(dir: &Path, out: &mut Vec<(PathBuf, Language)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+/// Add the Go and Rust files under `dir`, sorted, to `out`. A directory or entry that cannot
+/// be read is an error that names its path, so a missing corpus fails and is not read as an
+/// empty one.
+fn sources(dir: &Path, out: &mut Vec<(PathBuf, Language)>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut paths = entries
+        .map(|e| e.map(|e| e.path()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
     paths.sort();
     for path in paths {
         let name = path.to_string_lossy();
         if path.is_dir() {
-            sources(&path, out);
+            sources(&path, out)?;
         } else if name.ends_with(".go") || name.ends_with(".go.in") {
             out.push((path, Language::Go));
         } else if name.ends_with(".rs") || name.ends_with(".rs.in") {
             out.push((path, Language::Rust));
         }
     }
+    Ok(())
 }
 
 /// The most fixes of the plugin rule checked in one file.
 const PER_FILE: usize = 40;
 
-/// How many offered fixes of each engine were checked, and a line for each one that a fix
-/// run of that fix alone refused or that changed a byte outside the comments.
+/// How many offered fixes of each engine were checked, and a line for each file that could
+/// not be read or linted and for each fix that a fix run of that fix alone refused or that
+/// changed a byte outside the comments.
 fn check(files: &[(PathBuf, Language)]) -> ([usize; 2], Vec<String>) {
     let engines = engines();
     let (mut checked, mut failed) = ([0, 0], Vec::new());
     for (path, language) in files {
-        let Ok(source) = std::fs::read_to_string(path) else {
-            continue;
+        let source = match std::fs::read_to_string(path) {
+            Ok(source) => source,
+            Err(e) => {
+                failed.push(format!("{}: read error {e}", path.display()));
+                continue;
+            }
         };
         for (at, engine) in engines.iter().enumerate() {
             // Each fix costs a fix run, so the plugin rule, which matches common words, is
@@ -179,8 +188,8 @@ fn check(files: &[(PathBuf, Language)]) -> ([usize; 2], Vec<String>) {
 }
 
 /// Check at most about `most` of the fixes that `engine` offers in `source`, spread over the
-/// file, adding a line to `failed` for each one that does not apply alone. Returns how many
-/// were checked.
+/// file, adding a line to `failed` for a lint error and for each fix that does not apply
+/// alone. Returns how many were checked.
 fn check_file(
     engine: &Engine,
     path: &Path,
@@ -192,16 +201,21 @@ fn check_file(
     let input = Input::comments("f", source, language);
     let nest = language == Language::Rust;
     let code = strip_comments(source, nest);
-    let Ok(doc) = engine.lint(&input) else {
-        return 0;
+    let mut alone = match engine.lint(&input) {
+        Ok(doc) => doc,
+        Err(e) => {
+            failed.push(format!("{}: lint error {e}", path.display()));
+            return 0;
+        }
     };
-    let offered: Vec<_> = doc.findings.iter().filter(|f| f.fix().is_some()).collect();
+    let offered: Vec<_> = std::mem::take(&mut alone.findings)
+        .into_iter()
+        .filter(|f| f.fix().is_some())
+        .collect();
     let step = offered.len().div_ceil(most).max(1);
     let mut checked = 0;
     for finding in offered.into_iter().step_by(step) {
         checked += 1;
-        let mut alone = doc.clone();
-        alone.findings = vec![finding.clone()];
         let at = format!(
             "{}:{}:{} {}",
             path.display(),
@@ -209,6 +223,7 @@ fn check_file(
             finding.start().column(),
             finding.rule_id()
         );
+        alone.findings = vec![finding];
         match fix_document(engine, &input, &alone, None) {
             Ok(report) if report.applied == 1 && report.skipped.is_empty() => {
                 if strip_comments(&report.text, nest) != code {
@@ -222,21 +237,33 @@ fn check_file(
     checked
 }
 
-#[test]
-fn every_offered_comment_fix_applies_alone() {
+/// What one run of the invariant read and checked.
+struct Checked {
+    /// How many files were read, the fixtures among them.
+    files: usize,
+    /// How many offered fixes of the versions rule and of the plugin rule were checked.
+    fixes: [usize; 2],
+}
+
+/// Check every offered fix in the Go and Rust files under `dirs`. Each directory must read
+/// and hold at least one source file; a directory, file or lint error, and each fix that does
+/// not apply alone or changes code, is a line of the error.
+fn invariant(dirs: &[PathBuf]) -> Result<Checked, Vec<String>> {
     let mut files = Vec::new();
-    sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comment_fix_invariant"),
-        &mut files,
-    );
-    let fixtures = files.len();
-    if let Some(dir) = std::env::var_os("SLOPVAC_COMMENT_FIX_INVARIANT_DIR") {
-        sources(Path::new(&dir), &mut files);
+    for dir in dirs {
+        let before = files.len();
+        sources(dir, &mut files).map_err(|e| vec![e])?;
+        if files.len() == before {
+            return Err(vec![format!(
+                "{}: no Go or Rust source file",
+                dir.display()
+            )]);
+        }
     }
     // Each fix costs a fix run, so a corpus is checked on several threads.
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let chunk = files.len().div_ceil(threads).max(1);
-    let (mut checked, mut failed) = ([0, 0], Vec::new());
+    let (mut fixes, mut failed) = ([0, 0], Vec::new());
     std::thread::scope(|scope| {
         let runs: Vec<_> = files
             .chunks(chunk)
@@ -246,25 +273,72 @@ fn every_offered_comment_fix_applies_alone() {
             let (c, f) = run
                 .join()
                 .unwrap_or_else(|_| ([0, 0], vec!["a check panicked".into()]));
-            checked[0] += c[0];
-            checked[1] += c[1];
+            fixes[0] += c[0];
+            fixes[1] += c[1];
             failed.extend(f);
         }
     });
     eprintln!(
-        "comment fix invariant: {} files ({fixtures} fixtures), offered fixes checked: {} of \
-         the versions rule, {} of the plugin rule; {} refused or changed code",
+        "comment fix invariant: {} files, offered fixes checked: {} of the versions rule, {} \
+         of the plugin rule; {} failed",
         files.len(),
-        checked[0],
-        checked[1],
+        fixes[0],
+        fixes[1],
         failed.len()
     );
-    assert!(fixtures >= 3, "the fixtures are read: {fixtures}");
+    if failed.is_empty() {
+        Ok(Checked {
+            files: files.len(),
+            fixes,
+        })
+    } else {
+        Err(failed)
+    }
+}
+
+#[test]
+fn every_offered_comment_fix_applies_alone() {
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comment_fix_invariant");
+    let mut dirs = vec![fixtures];
+    dirs.extend(std::env::var_os("SLOPVAC_COMMENT_FIX_INVARIANT_DIR").map(PathBuf::from));
+    let checked = invariant(&dirs).unwrap_or_else(|failed| panic!("{failed:#?}"));
     assert!(
-        checked[0] >= 5 && checked[1] >= 10,
-        "the fixtures offer fixes: {checked:?}"
+        checked.files >= 3,
+        "the fixtures are read: {}",
+        checked.files
     );
-    assert!(failed.is_empty(), "{failed:#?}");
+    assert!(
+        checked.fixes[0] >= 5 && checked.fixes[1] >= 10,
+        "the fixtures offer fixes: {:?}",
+        checked.fixes
+    );
+}
+
+/// A corpus directory that does not exist fails the invariant, naming the path, though the
+/// fixtures alone would pass.
+#[test]
+fn a_missing_corpus_directory_fails_the_invariant() {
+    let parent = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let missing = parent.path().join("missing");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comment_fix_invariant");
+    let failed = invariant(&[fixtures, missing.clone()])
+        .err()
+        .unwrap_or_else(|| panic!("a missing corpus passed"));
+    let named = missing.display().to_string();
+    assert!(failed.iter().any(|f| f.contains(&named)), "{failed:#?}");
+}
+
+/// A corpus directory that holds no Go or Rust file fails the invariant, naming the path.
+#[test]
+fn an_empty_corpus_directory_fails_the_invariant() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let failed = invariant(&[dir.path().to_path_buf()])
+        .err()
+        .unwrap_or_else(|| panic!("an empty corpus passed"));
+    let named = dir.path().display().to_string();
+    assert!(failed.iter().any(|f| f.contains(&named)), "{failed:#?}");
 }
 
 /// The comment reader of the invariant keeps code and strings and folds each comment.

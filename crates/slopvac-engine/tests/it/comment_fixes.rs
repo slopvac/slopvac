@@ -545,6 +545,31 @@ fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] comment: &str) {
     assert_eq!((text, applied, offered, found), (source, 0, 0, 1));
 }
 
+/// The Go importer test quotes the exact error text its code searches for: the shipped
+/// versions rule reports `'newer version'` in the comment with no fix, because a quote is
+/// right beside the match, and a fix run leaves the file byte for byte. Without the quotes the
+/// same comment is fixed.
+#[rstest]
+#[case::quoted("'newer version'", None)]
+#[case::unquoted("newer version", Some("later version"))]
+fn a_quoted_error_text_in_a_go_comment_is_not_fixed(
+    #[case] quoted: &str,
+    #[case] fixed: Option<&str>,
+) {
+    let source = format!(
+        "package p\n\nimport \"strings\"\n\nfunc f(err error) bool {{\n\t// ok to fail if it fails \
+         with a {quoted} error for select files\n\treturn strings.Contains(err.Error(), \"newer \
+         version\")\n}}\n"
+    );
+    let (text, applied, offered, found) = fix_with(&shipped_versions(), Language::Go, &source);
+    let want = fixed.map_or_else(
+        || source.clone(),
+        |to| source.replacen("newer version", to, 1),
+    );
+    let n = usize::from(fixed.is_some());
+    assert_eq!((text, applied, offered, found), (want, n, n, 1));
+}
+
 /// A Rust comment lints but gets no fix: the check that reads a fixed file again uses the
 /// same lexer, so a lexer that is not total cannot catch its own errors, and the Rust lexer
 /// is not total (slopvac-suh3.1). A fix that a caller built is refused too.
@@ -604,18 +629,22 @@ fn pairs(n: usize) -> String {
         .concat()
 }
 
+/// How many failing pairs the budget tests plant: enough that isolating them costs more
+/// whole-file checks than the budget, and few enough that the file is small.
+const PAIRS: usize = 40;
+
 /// When the whole-file checks of a fix run on a Go file run out, the file keeps every byte:
-/// no fix applies, not even the `utilize` fix, which holds on its own. Isolating the 200
-/// failing pairs ([`pairs`]) costs more checks than the budget.
+/// no fix applies, not even the `utilize` fix, which holds on its own. Isolating the
+/// [`PAIRS`] failing pairs ([`pairs`]) costs more checks than the budget.
 #[test]
 fn a_file_whose_checks_run_out_keeps_every_byte() {
-    let source = format!("package p\n\n// we utilize\n{}", pairs(200));
+    let source = format!("package p\n\n// we utilize\n{}", pairs(PAIRS));
     let e = engine(&[swap_rule(&json!({
         "utilize": "use", "leverage": "use", "harness": "use"
     }))]);
     let input = Input::comments("f", &source, Language::Go);
     let mut doc = e.lint(&input).unwrap();
-    assert_eq!(doc.findings.len(), 401);
+    assert_eq!(doc.findings.len(), 2 * PAIRS + 1);
     // The report path drops the failing pairs itself, so the fix run gets them as a caller
     // builds them.
     for finding in &mut doc.findings[1..] {
@@ -644,7 +673,7 @@ fn a_file_whose_checks_run_out_keeps_every_byte() {
 /// the next round until the budget runs out.
 #[test]
 fn a_report_whose_checks_run_out_offers_no_fix() {
-    let source = format!("package p\n\n{}", pairs(200));
+    let source = format!("package p\n\n{}", pairs(PAIRS));
     let swap = |id: &str, substitutions: &Value| {
         rule(
             id,
@@ -659,7 +688,7 @@ fn a_report_whose_checks_run_out_offers_no_fix() {
     let (text, applied, offered, found) = fix_with(&e, Language::Go, &source);
     assert_eq!(
         (text.as_str(), applied, offered, found),
-        (source.as_str(), 0, 0, 800)
+        (source.as_str(), 0, 0, 4 * PAIRS)
     );
 }
 

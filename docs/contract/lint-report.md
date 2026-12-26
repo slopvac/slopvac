@@ -91,7 +91,10 @@ An integer field of a report, such as a line, a column or a count, follows the [
   also never writes over an `or newer` or `or older`, in any case, because a number before
   it need not be a version: `shard 2 or older backups` keeps its words. A fix of `newer` or
   `older` alone still applies. A fix that deletes text in a comment, or that edits from the
-  first character of a comment's text, is never offered or applied.
+  first character of a comment's text, is never offered or applied. Nor is a fix with a
+  quote character (`'`, `"` or a backtick) right before or right after its edit, because
+  a comment can quote text that the code beside it matches: `'newer version'` keeps its
+  words. A quote further from the edit does not hold it back.
   Slopvac reads the fixed file again and checks that the comments keep their places and
   shape, that the code bytes match, and that no directive or example output line is new
   or changed. A fix that

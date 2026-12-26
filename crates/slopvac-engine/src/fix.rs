@@ -761,7 +761,8 @@ fn comment_fix_allowed(
 
 /// Whether `edit` may apply in a source file: it lies inside the comment text `bounds` give,
 /// writes some text, does not start at the text of a comment, writes no line break, keeps the
-/// block comment delimiters as they were, and writes over no `or newer` or `or older`
+/// block comment delimiters as they were, has no quote character right beside it
+/// ([`beside_a_quote`]), and writes over no `or newer` or `or older`
 /// ([`rewrites_a_disjunction`]). A deletion, or an edit from the first character of a
 /// comment, can move the bytes the reader takes for decoration, so neither is taken.
 fn comment_edit_allowed(source: &str, edit: &Edit, bounds: &CommentBounds) -> bool {
@@ -771,11 +772,23 @@ fn comment_edit_allowed(source: &str, edit: &Edit, bounds: &CommentBounds) -> bo
         && !bounds.held.overlaps(edit.span)
         && !edit.text.contains(['\n', '\r'])
         && keeps_delimiters(source, edit)
+        && !beside_a_quote(source, edit.span)
         && !rewrites_a_disjunction(
             source
                 .get(edit.span.start()..edit.span.end())
                 .unwrap_or_default(),
         )
+}
+
+/// Whether the byte right before `span` in `source`, or the byte right after it, is a quote
+/// character: `'`, `"` or a backtick. A comment can quote a message or a name that the code
+/// beside it matches, such as `'newer version'` above a search for that text, and a fix there
+/// makes the comment name text the code does not hold. The rule is closed: a quote further
+/// from the edit, such as `"a newer version"`, does not withhold it.
+fn beside_a_quote(source: &str, span: Span) -> bool {
+    let quote = |b: Option<&u8>| matches!(b, Some(b'\'' | b'"' | b'`'));
+    let b = source.as_bytes();
+    quote(span.start().checked_sub(1).and_then(|at| b.get(at))) || quote(b.get(span.end()))
 }
 
 /// Whether `replaced`, the text an edit writes over, is an `or newer` or an `or older`, in
@@ -1472,6 +1485,48 @@ mod tests {
         );
         let report = report_of(&engine, &input, vec![delete()?])?;
         assert_eq!((report.applied, report.text.as_str()), (0, source));
+        Ok(())
+    }
+
+    /// A deletion inside a comment's text, away from its first character, is neither offered
+    /// nor applied: deleting `very ` from `// It is very old.` would read well, but the
+    /// deletion guard, not the first-character guard, refuses it.
+    #[test]
+    fn an_interior_deletion_in_a_comment_is_not_offered() -> TestResult {
+        let source = "package p\n\n// It is very old.\nfunc F() {}\n";
+        let start = source.find("very ").ok_or("the source holds very")?;
+        let mut findings = vec![planted(start, start + 5, "")?];
+        withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+        assert!(findings[0].fix().is_none());
+        let engine = swap_engine()?;
+        let input = crate::Input::comments("f.go", source, Language::Go);
+        let report = report_of(&engine, &input, vec![planted(start, start + 5, "")?])?;
+        assert_eq!((report.applied, report.text.as_str()), (0, source));
+        Ok(())
+    }
+
+    /// An edit with a quote character right before or right after it is neither offered nor
+    /// applied in a comment, whichever quote it is; the same edit with a space on each side is.
+    #[test]
+    fn an_edit_beside_a_quote_in_a_comment_is_not_offered() -> TestResult {
+        let engine = swap_engine()?;
+        for (comment, offered) in [
+            ("// a 'newer version' b", false),
+            ("// a \"newer version\" b", false),
+            ("// a `newer version` b", false),
+            ("// a newer version' b", false),
+            ("// a newer version b", true),
+        ] {
+            let source = format!("package p\n\n{comment}\nfunc F() {{}}\n");
+            let start = source.find("newer").ok_or("the source holds newer")?;
+            let end = start + "newer version".len();
+            let mut findings = vec![planted(start, end, "later version")?];
+            withhold_comment_fixes_with(&source, Language::Go, &mut findings, &[])?;
+            assert_eq!(findings[0].fix().is_some(), offered, "{comment}");
+            let input = crate::Input::comments("f.go", &source, Language::Go);
+            let report = report_of(&engine, &input, vec![planted(start, end, "later version")?])?;
+            assert_eq!(report.applied, usize::from(offered), "{comment}");
+        }
         Ok(())
     }
 
