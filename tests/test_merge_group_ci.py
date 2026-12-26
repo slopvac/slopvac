@@ -292,6 +292,20 @@ def test_concurrency_group_is_unique_per_run():
     ]
 
 
+def test_every_accuracy_run_has_a_group_of_its_own():
+    # A pending run is replaced when a third run enters its group, cancel-in-progress or
+    # not, so two pushes and a nightly call on main must never share one.
+    concurrency = load("accuracy.yml")["concurrency"]
+    contexts = (
+        {**PUSH_MAIN, "run_id": 21},
+        {**NEXT_PUSH, "run_id": 22},
+        {**NIGHTLY, "run_id": 23},
+    )
+    groups = [render(concurrency["group"], flat(c)) for c in contexts]
+    assert groups == ["accuracy-21", "accuracy-22", "accuracy-23"]
+    assert concurrency["cancel-in-progress"] == "false"
+
+
 @pytest.mark.parametrize(
     "action", ["opened", "synchronize", "reopened", "ready_for_review"]
 )

@@ -14,8 +14,10 @@ on:
 
 permissions: {}
 
+# A group of its own per run: a ref-only group would let a third run replace the pending one,
+# so a push to main could go unchecked or nightly could end cancelled.
 concurrency:
-  group: accuracy-${{ github.ref }}
+  group: accuracy-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
