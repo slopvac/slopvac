@@ -51,3 +51,12 @@ jobs:
         with:
           path: ~/.local/share/aquaproj-aqua/registries
           key: aqua-registry-${{ runner.os }}-v4.581.0
+      # actions/cache/save can report success after a failed upload, so look the exact key up
+      # again and fail this run when it is missing.
+      - name: Confirm the saved registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/aquaproj-aqua/registries
+          key: aqua-registry-${{ runner.os }}-v4.581.0
+          lookup-only: true
+          fail-on-cache-miss: true

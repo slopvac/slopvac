@@ -4,8 +4,8 @@ pinact-action bootstraps aqua, which fetches its package registry from
 raw.githubusercontent.com. test.yml's `fast-checks` job restores the registry before the pin
 check, but that job skips pushes to main, and a pull request's or a merge-queue entry's cache
 is scoped to its own ref: both read only what main saved. aqua-registry-cache.yml is that
-writer. These checks keep its key and path equal to the restore's, its rights read-only and
-its runs free of a retry.
+writer. These checks keep its key and path equal to the restore's, its save confirmed by an
+exact-key lookup, its rights read-only and its runs free of a retry.
 """
 
 from __future__ import annotations
@@ -41,6 +41,14 @@ def _fast_checks_restore() -> dict:
     return _registry_step(load("test.yml")["jobs"]["fast-checks"], RESTORE)
 
 
+def _around_the_save(job: dict) -> tuple[list[dict], dict, list[dict]]:
+    """The writer's steps before its registry save, the save, and the steps after it."""
+    steps = job["steps"]
+    save = _registry_step(job, SAVE)
+    at = steps.index(save)
+    return steps[:at], save, steps[at + 1 :]
+
+
 def test_the_writer_runs_on_pushes_to_main_and_weekly():
     triggers = _writer()["on"]
     assert set(triggers) == {"push", "schedule"}
@@ -54,8 +62,9 @@ def test_the_writer_runs_on_pushes_to_main_and_weekly():
 def test_the_writer_saves_the_key_and_path_that_fast_checks_restores():
     restore = _fast_checks_restore()["with"]
     job = _writer()["jobs"][WRITER_JOB]
-    save = _registry_step(job, SAVE)["with"]
-    lookup = _registry_step(job, RESTORE)["with"]
+    before, save_step, _ = _around_the_save(job)
+    save = save_step["with"]
+    (lookup,) = [s["with"] for s in before if s.get("uses", "").startswith(RESTORE)]
     assert save == {"path": restore["path"], "key": restore["key"]}
     assert lookup == {"path": restore["path"], "key": restore["key"], "lookup-only": "true"}
     # The registry version in the key is the one the pinned pinact-action reads, so the
@@ -66,6 +75,21 @@ def test_the_writer_saves_the_key_and_path_that_fast_checks_restores():
     version = restore["key"].rpartition("-")[2]
     (check,) = [s for s in job["steps"] if f"/aqua-registry/{version}" in s.get("run", "")]
     assert check["run"].startswith("test -d ")
+
+
+def test_the_writer_fails_unless_its_key_is_found_after_the_save():
+    # actions/cache/save can report success after a failed upload, so the writer looks the
+    # exact key up again after the save and fails on a miss.
+    _, save, after = _around_the_save(_writer()["jobs"][WRITER_JOB])
+    (verify,) = [s for s in after if s.get("uses", "").startswith(RESTORE)]
+    assert verify["with"] == {
+        "path": save["with"]["path"],
+        "key": save["with"]["key"],
+        "lookup-only": "true",
+        "fail-on-cache-miss": "true",
+    }
+    assert "if" not in verify
+    assert "continue-on-error" not in verify
 
 
 def test_the_writer_reads_the_repository_only():
