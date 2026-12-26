@@ -369,7 +369,7 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,411 document ids it scored in `documents`.
 
 ```sh
 task eval-ratchet            # run the reference engine, compare with the baseline, report only
