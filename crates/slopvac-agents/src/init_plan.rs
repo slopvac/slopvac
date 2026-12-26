@@ -74,6 +74,13 @@ pub struct Destination {
     pub missing: bool,
 }
 
+impl Destination {
+    /// Whether every ancestor of the file must stay a directory: it is written, or it exists.
+    fn needs_its_parents(&self) -> bool {
+        self.written || !self.missing
+    }
+}
+
 /// Why the files of an init run cannot all be written.
 #[derive(Debug)]
 pub enum PlanError {
@@ -171,12 +178,12 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
                 {
                     return Some(PlanError::Same { first, second });
                 }
-            } else if b.starts_with(a) && !(all[j].missing && !all[j].written) {
+            } else if b.starts_with(a) && all[j].needs_its_parents() {
                 return Some(PlanError::Under {
                     file: first,
                     inside: second,
                 });
-            } else if a.starts_with(b) && !(all[i].missing && !all[i].written) {
+            } else if a.starts_with(b) && all[i].needs_its_parents() {
                 return Some(PlanError::Under {
                     file: second,
                     inside: first,
