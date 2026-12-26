@@ -1265,9 +1265,9 @@ fn the_trust_hash_inputs_keep_their_bytes() {
         ..decl()
     };
     let args = ["--fast".to_owned(), "x".to_owned()];
-    let env = [
-        ("ZED".to_owned(), "last".to_owned()),
-        ("ALPHA".to_owned(), "first".to_owned()),
+    let env: [(String, slopvac_plugins::EnvValue); 2] = [
+        ("ZED".to_owned(), "last".into()),
+        ("ALPHA".to_owned(), "first".into()),
     ];
     let key = TrustKey::from_bytes([7; 32]);
     let nulls = TrustInputs {
