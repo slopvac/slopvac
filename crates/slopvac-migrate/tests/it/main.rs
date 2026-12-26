@@ -17,6 +17,7 @@ mod hardening;
 mod home_ceiling;
 mod io_failures;
 mod io_hardening;
+mod json_output;
 mod lint;
 mod lint_errors;
 mod lint_limits;
