@@ -343,6 +343,13 @@ A match that starts in the sentence before, for example at its closing period, i
   A sentence also counts when the next sentence of the same paragraph has one of these and is about the same guarantee. A heading counts only when a sentence of the first paragraph of its section has one and is about the heading. A sentence is about the guarantee when it shares a content word with it (four letters or more, ignoring plural and tense endings, so `edits` and `edit` match) or refers back to it with a pronoun: `It` or `They` at its start, or `it` or `them` anywhere. A leading `This`, `That`, `These` or `Those` refers back only when it stands alone. The word after it is then an enforcement verb (not one of the noun forms above) or one of `is`, `are`, `was`, `were`, `will`, `can`, `also` and `always`. `This is rejected by a hook.` and `That fails the build.` point to an earlier noun. Before a new noun it is a determiner, so `This validator rejects malformed themes.` is about the validator. Enforcement of something else does not count: the second sentence of `The agent never edits the lockfile. The UI validates theme names.` does not cover the first.
 - `expectation` is the second tag of the `requirement` tagger. It tags every sentence of a block under an `Expect` label, `**Expect:**` or `**Expect (negative):**`, because a negative claim is the point of that line. It is a separate tag so that a rule names it on purpose: `negative-guarantee-core` skips it, and a rule that skips only `requirement` still reports there.
 
+The core also registers one structural tagger for this use, `table-pointer`, which emits a tag of the same name.
+It tags one sentence of a table cell that says `above` or `below`, unless that sentence names a side: `to the left`, `on the right`, `at the right`, `in the left`, `left-hand`, `right side`, `upper-left` and the like.
+Another use of `left` or `right`, as in `your right to appeal`, does not stop the tag.
+The tag spans that sentence only, so a match in another sentence of the same cell is not covered.
+`directional-ref` names it as a detector, so a cell may point at the text before or after its table.
+A finding of another rule inside a tagged sentence lists `table-pointer` in its `contexts`.
+
 Both taggers match without regard to case.
 
 ## Test cases

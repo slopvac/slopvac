@@ -288,7 +288,7 @@
       "id": "directional-ref",
       "name": "Link the heading by name instead of by position",
       "message": "directional reference: {match} -- position breaks for screen readers and on reflow. Use \"{replacement}\", or link the heading by name.",
-      "what": "Flags a reference by position instead of by name.",
+      "what": "Flags a reference by position instead of by name. A sentence in a table cell that points above or below its table, and names no side, stays silent: the `table-pointer` tag covers it.",
       "why": "`Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.",
       "severity": "warning",
       "scope": "prose",

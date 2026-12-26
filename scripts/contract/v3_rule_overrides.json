@@ -6883,7 +6883,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a reference by position instead of by name."
+        "value": "Flags a reference by position instead of by name. A sentence in a table cell that points above or below its table, and names no side, stays silent: the `table-pointer` tag covers it."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
