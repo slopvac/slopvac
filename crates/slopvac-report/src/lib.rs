@@ -304,15 +304,25 @@ pub fn render_with(
 /// `report` with the `help_url` of each finding of a rule that has a page, as SARIF's
 /// `helpUri` names it. The shared link policy decides, even when it returns none: a stored
 /// `help_url` does not survive a render with no docs address or for a rule without a page.
+/// A rule id has one link: the category of its first finding in the report decides it, as it
+/// does for SARIF's one `helpUri` per rule, even when a stored report repeats the id in
+/// another category.
 fn with_help_urls(report: &Report, options: &RenderOptions) -> Report {
     let mut report = report.clone();
+    let mut by_rule: std::collections::HashMap<String, Option<slopvac_model::NonEmptyString>> =
+        std::collections::HashMap::new();
     for document in &mut report.documents {
         document.findings = std::mem::take(&mut document.findings)
             .into_iter()
             .map(|f| {
-                let url = options
-                    .rule_page(f.rule_id(), f.category().as_str())
-                    .and_then(|u| slopvac_model::NonEmptyString::new(u).ok());
+                let url = by_rule
+                    .entry(f.rule_id().as_str().to_owned())
+                    .or_insert_with(|| {
+                        options
+                            .rule_page(f.rule_id(), f.category().as_str())
+                            .and_then(|u| slopvac_model::NonEmptyString::new(u).ok())
+                    })
+                    .clone();
                 f.with_help_url(url)
             })
             .collect();

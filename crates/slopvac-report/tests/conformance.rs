@@ -585,6 +585,47 @@ mod conformance {
         serde_json::from_value(value).unwrap()
     }
 
+    /// One rule id stored twice: the first finding in the category `orwell`, the second in
+    /// `style`. The decoder accepts it.
+    fn report_with_a_rule_in_two_categories() -> Report {
+        let mut value = serde_json::to_value(report()).unwrap();
+        let findings = value["documents"][0]["findings"].as_array_mut().unwrap();
+        let mut second = findings[0].clone();
+        second["category"] = json!("style");
+        findings.insert(1, second);
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn json_and_sarif_link_a_rule_id_stored_in_two_categories_alike() {
+        let options = RenderOptions {
+            docs_base: Some("https://example.test/slopvac/".into()),
+        };
+        let report = report_with_a_rule_in_two_categories();
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let sarif: Value = serde_json::from_str(
+            &render_with(Format::Sarif, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let findings = &json["documents"][0]["findings"];
+        assert_eq!(findings[0]["rule_id"], findings[1]["rule_id"]);
+        assert_ne!(findings[0]["category"], findings[1]["category"]);
+        let want = "https://example.test/slopvac/v3/rules/orwell/not-un/";
+        assert_eq!(findings[0]["help_url"], want);
+        assert_eq!(findings[1]["help_url"], want);
+        let rules = sarif["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        let rule = rules
+            .iter()
+            .find(|r| r["id"] == findings[0]["rule_id"])
+            .unwrap();
+        assert_eq!(rule["helpUri"], want);
+    }
+
     #[test]
     fn a_rule_of_another_plugin_has_no_documentation_link() {
         let options = RenderOptions {

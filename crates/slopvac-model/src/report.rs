@@ -454,6 +454,7 @@ impl Finding {
     ///     severity: Severity::Warning,
     ///     message: NonEmptyString::new("m").unwrap(),
     ///     why: None,
+    ///     help_url: None,
     ///     start: LineCol::new(1, 1).unwrap(),
     ///     extent: None,
     ///     contexts: Contexts::default(),
