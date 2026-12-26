@@ -208,8 +208,26 @@ def _named(text):
     return {i for i in SMALL_SUITE if f"/{i}:" in text}
 
 
+# The recorded 2.x output stays as the oracle emitted it; the shim brings it to the current
+# golden through this allowlist and nothing else. Each entry names the ruling that moved the
+# golden away from the 2.x text.
+REPLAY_ALLOWLIST = (
+    # Lead ruling 2026-12-26 (slopvac-sc49.29, PR #1788): the matched text quoted in a finding
+    # message is trimmed of leading and trailing white space, so 2.x's `We  --` reads `We --`.
+    # A match of only white space keeps its text.
+    "for d in r['documents']:\n"
+    "    for f in d['findings']:\n"
+    "        m = f['matched_text']\n"
+    "        if m.strip() and m != m.strip():\n"
+    "            f['message'] = f['message'].replace(m, m.strip(), 1)\n"
+)
+
+
 def _replay(tmp_path, body=""):
-    """A candidate that prints the recorded 2.x output after running `body` on `r` and `code`."""
+    """A candidate that prints the recorded 2.x output after running `body` on `r` and `code`.
+
+    ``REPLAY_ALLOWLIST`` runs first, so `body` changes the output the golden expects.
+    """
     shim = tmp_path / "replay.py"
     shim.write_text(
         "import json, sys\n"
@@ -219,7 +237,10 @@ def _replay(tmp_path, body=""):
         "profile = a[a.index('--profile') + 1]\n"
         "(run,) = [v for k, v in runs.items() if k.split('/')[0] == profile\n"
         "          and any(Path(x).name == k.split('/')[1] for x in a)]\n"
-        "r, code = run['report'], run['exit']\n" + body + "print(json.dumps(r))\nsys.exit(code)\n",
+        "r, code = run['report'], run['exit']\n"
+        + REPLAY_ALLOWLIST
+        + body
+        + "print(json.dumps(r))\nsys.exit(code)\n",
         encoding="utf-8",
     )
     return f"{sys.executable} {shim}"
@@ -228,6 +249,34 @@ def _replay(tmp_path, body=""):
 def test_check_passes_the_unchanged_replay(small_suite, tmp_path, capsys):
     code = golden.main(["check", "--candidate", _replay(tmp_path), "--flavor", "2x"])
     assert code == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "f['rule_id'] = f['rule_id'] + '-renamed'",
+        "f['line'] = f['line'] + 1",
+        "f['column'] = f['column'] + 1",
+        "f['severity'] = 'error' if f['severity'] != 'error' else 'warning'",
+        "f['message'] = f['message'] + ' changed'",
+    ],
+)
+def test_check_fails_for_a_replayed_finding_outside_the_allowlist(
+    small_suite, tmp_path, capsys, change
+):
+    body = (
+        "for d in r['documents']:\n"
+        "    if d['path'].endswith('.mdx'):\n"
+        "        f = d['findings'][0]\n"
+        f"        {change}\n"
+    )
+    code = golden.main(["check", "--candidate", _replay(tmp_path, body), "--flavor", "2x"])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert _named(err) == {"format-mdx"}, err
+    assert [p for p in golden.PROFILES if f"parity/{p}/format-mdx: differs in" in err] == list(
+        golden.PROFILES
+    ), err
 
 
 def test_check_fails_for_a_candidate_with_a_different_gate(small_suite, tmp_path, capsys):
