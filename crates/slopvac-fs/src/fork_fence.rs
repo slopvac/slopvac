@@ -389,8 +389,8 @@ mod tests {
         assert_eq!(waiter.join().unwrap(), Some(std::io::ErrorKind::TimedOut));
     }
 
-    /// A spawn that gave up on a held fence no longer holds writers off: a second writer
-    /// enters while the first still holds the fence. The spawn's clock reports the deadline
+    /// A spawn that gave up on a held fence no longer holds writers off: a second writer on another
+    /// thread enters while the first still holds the fence. The spawn's clock reports the deadline
     /// as passed from its second read on, so the spawn waits on the held fence once and then
     /// gives up. A spawn that still counted as waiting would leave the second writer waiting
     /// here for good, and nextest's slow timeout would end the test.
@@ -415,8 +415,12 @@ mod tests {
             "the spawn did not wait on the held fence"
         );
         assert_eq!(fence.timed_out.load(Ordering::Relaxed), 1);
-        let second = fence.writing();
-        drop(second);
+        // The second writer runs on its own thread and is joined while the first guard is
+        // live: writers do not wait for each other, and a fence that only admits reentry
+        // on one thread would hang here.
+        std::thread::scope(|scope| {
+            scope.spawn(|| drop(fence.writing())).join().unwrap();
+        });
         drop(first);
     }
 }
