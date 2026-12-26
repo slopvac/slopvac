@@ -72,12 +72,17 @@ struct World {
 impl World {
     /// A world whose config lists the plugin, with `extra` after the plugin entry. The plugin is
     /// synced, and trusted when `trusted` holds.
+    fn new(extra: &str, trusted: bool) -> Self {
+        Self::build(extra, trusted, false)
+    }
+
+    /// [`Self::new`], with a plugin that declares `network = network`.
     #[expect(
         clippy::expect_used,
         clippy::unwrap_used,
         reason = "test code: a panic is a failed test"
     )]
-    fn new(extra: &str, trusted: bool) -> Self {
+    fn build(extra: &str, trusted: bool, network: bool) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let world = Self {
             dir: tempfile::tempdir().expect("tempdir"),
@@ -95,7 +100,7 @@ impl World {
             format!(
                 "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
                  kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/reporter\"\n\
-                 args = ['{}']\nnetwork = false\nhooks = {HOOKS}\n\
+                 args = ['{}']\nnetwork = {network}\nhooks = {HOOKS}\n\
                  features = {{ required = [], optional = [] }}\n",
                 world.logs().display()
             ),
@@ -815,47 +820,69 @@ fn git(world: &World, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
+/// A trusted world whose root config lists the reporter, then `extra`, with `b/slopvac.toml`
+/// holding `child` and the file `b/y.md` unless `child` is empty, all committed; `clean.md` gains a line when `change`
+/// holds, else the work tree stays clean.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn scoped_world(extra: &str, child: &str, network: bool, change: bool) -> World {
+    let world = World::build(&listed(extra), true, network);
+    if !child.is_empty() {
+        fs::create_dir_all(world.project().join("b")).unwrap();
+        fs::write(world.project().join("b/slopvac.toml"), child).unwrap();
+        fs::write(world.project().join("b/y.md"), CLEAN).unwrap();
+    }
+    git(&world, &["init", "-q"]);
+    git(&world, &["add", "."]);
+    git(
+        &world,
+        &[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=T",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ],
+    );
+    if change {
+        fs::write(
+            world.project().join("clean.md"),
+            format!("{CLEAN}\nA new line.\n"),
+        )
+        .unwrap();
+    }
+    world
+}
+
+/// The code of each `error[<code>]` line of standard error, in order.
+fn error_codes(out: &Output) -> Vec<String> {
+    stderr(out)
+        .lines()
+        .filter_map(|line| line.strip_prefix("error[")?.split_once(']'))
+        .map(|(code, _)| code.to_owned())
+        .collect()
+}
+
+/// The child config of the diff-scoped tests: a style of a plugin that the run never loads.
+const CHILD_STYLE: &str = "schema_version = 3\nstyles = [\"zeta:quiet\"]\n";
+
 /// Review r4, P2: under `--diff-working-tree` a config counts for the reporter only through the
 /// inputs that the diff scope keeps (config.md, section 1.3.5). `b/` has a config of its own and
 /// its files are unchanged; whether `b/y.md` is named as a file or `b` as a directory, the root
 /// config, which lists the reporter, is the one config of the run and the reporter renders the
-/// changed `clean.md` alone.
+/// changed `clean.md` alone. Review r5, P2: the unchanged child lists the style `zeta:quiet` of
+/// a plugin that no config loads; its styles are not checked, so the run still renders.
 ///
 /// PR-justified: only the built binary shows that the reporter starts and renders under a diff
 /// scope; no in-process test covers the scoped choice with a real reporter.
 #[test]
 fn a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
     for operand in ["b/y.md", "b"] {
-        let world = World::trusted(&listed(""));
-        fs::create_dir_all(world.project().join("b")).unwrap();
-        fs::write(
-            world.project().join("b/slopvac.toml"),
-            "schema_version = 3\n",
-        )
-        .unwrap();
-        fs::write(world.project().join("b/y.md"), CLEAN).unwrap();
-        git(&world, &["init", "-q"]);
-        git(&world, &["add", "."]);
-        git(
-            &world,
-            &[
-                "-c",
-                "user.email=t@example.com",
-                "-c",
-                "user.name=T",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-q",
-                "-m",
-                "base",
-            ],
-        );
-        fs::write(
-            world.project().join("clean.md"),
-            format!("{CLEAN}\nA new line.\n"),
-        )
-        .unwrap();
+        let world = scoped_world("", CHILD_STYLE, false, true);
         world.script(&json!({ "output": "ok" }));
 
         let out = world.lint(&["--format", HTML, "--diff-working-tree", "clean.md", operand]);
@@ -869,4 +896,47 @@ fn a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
             .collect();
         assert_eq!(documents, ["clean.md"], "{operand}");
     }
+}
+
+/// Review r5, P2: the unchanged child of
+/// [`a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run`] still has its
+/// `core:` keys checked (config.md, section 1.3.5): `core:nope` under its `[categories]` stops
+/// the run with `config-unknown-category` before any plugin starts.
+#[test]
+fn a_reporter_over_an_unchanged_second_config_keeps_its_core_keys_checked() {
+    for operand in ["b/y.md", "b"] {
+        let world = scoped_world(
+            "",
+            &format!("{CHILD_STYLE}\n[categories]\n\"core:nope\" = \"off\"\n"),
+            false,
+            true,
+        );
+
+        let out = world.lint(&["--format", HTML, "--diff-working-tree", "clean.md", operand]);
+
+        assert_eq!(out.status.code(), Some(2), "{operand}: {}", stderr(&out));
+        assert_eq!(error_codes(&out), ["config-unknown-category"], "{operand}");
+        assert_eq!(world.spawns(), 0, "{operand}");
+    }
+}
+
+/// Review r5, P2 (offline is a safety setting): in a clean work tree the diff scope keeps no
+/// input, and the reporter falls back to the root config, the one config of the run. That
+/// config sets `[network] offline = true`, so the reporter, which declares `network = true`,
+/// is refused with `offline-network-needed` before it starts. The update check of the same run
+/// is offline too, which the in-process tests of `engine/reporter.rs` assert.
+#[test]
+fn an_offline_fallback_config_refuses_a_network_reporter_in_a_clean_tree() {
+    let world = scoped_world("[network]\noffline = true\n", "", true, false);
+
+    let out = world.lint(&["--format", HTML, "--diff-working-tree", "clean.md"]);
+
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(
+        error_codes(&out),
+        ["offline-network-needed"],
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(world.spawns(), 0);
 }

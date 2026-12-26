@@ -424,6 +424,129 @@ mod tests {
         assert!(offline(root, &["c/x.md", "x.md"]));
     }
 
+    /// `git <args>` in `root`, with no user or system git config and no `GIT_` variable of the
+    /// test's own environment.
+    fn git(root: &Path, args: &[&str]) {
+        use slopvac_fs::fork_fence::FencedCommand as _;
+        let mut command = std::process::Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let status = command
+            .current_dir(root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(args)
+            .status_fenced()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// `lint --format plugin:acme:html --diff-working-tree <targets>` in `root`, committed
+    /// first so the diff scope keeps no input, with `--offline` when `offline` holds.
+    fn clean_tree_lint(root: &Path, targets: &[&str], offline: bool) -> RunOutcome {
+        git(root, &["init", "-q"]);
+        git(root, &["add", "."]);
+        git(
+            root,
+            &[
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=T",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        );
+        let request = LintRequest {
+            root: root.to_path_buf(),
+            targets: targets.iter().map(|t| root.join(t)).collect(),
+            offline,
+            diff_scope: Some(crate::diff_scope::working_tree(root)),
+            reporter: Some(PluginFormat {
+                plugin: "acme".to_owned(),
+                hook: "html".to_owned(),
+            }),
+            ..LintRequest::default()
+        };
+        EngineLinter.lint(&request)
+    }
+
+    /// The network policy that a clean-tree run recorded, which the update check reads.
+    fn policy(outcome: &RunOutcome) -> crate::preflight::Network {
+        outcome.network.expect("the run records its network policy")
+    }
+
+    const OFFLINE: &str = "schema_version = 3\n\n[network]\noffline = true\n";
+
+    /// Review r5, P2 (lead ruling: offline is a safety setting): when the diff scope keeps no
+    /// input, the one config that the reporter falls back to makes the run offline, so the
+    /// update check of the run does not run either, as the reporter preflight is offline.
+    #[test]
+    fn the_offline_fallback_config_of_a_clean_tree_makes_the_update_policy_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), OFFLINE).unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md"], false);
+
+        assert!(policy(&outcome).offline, "{:?}", codes(&outcome));
+    }
+
+    /// `--offline` keeps a clean-tree run offline under an online fallback config.
+    #[test]
+    fn the_offline_flag_keeps_a_clean_tree_run_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md"], true);
+
+        assert!(policy(&outcome).offline);
+    }
+
+    /// Two configs stay ambiguous in a clean tree, one of them offline: the reporter is refused
+    /// and none is built.
+    #[test]
+    fn two_configs_of_a_clean_tree_stay_ambiguous() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::create_dir_all(root.join("off")).unwrap();
+        fs::write(root.join("off/slopvac.toml"), OFFLINE).unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+        fs::write(root.join("off/y.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md", "off/y.md"], false);
+
+        assert_eq!(codes(&outcome), ["reporter-config-ambiguous"]);
+        assert!(outcome.reporter.is_none());
+    }
+
+    /// An online fallback config leaves the update policy of a clean-tree run as it was: online,
+    /// with the update check left to the defaults.
+    #[test]
+    fn an_online_fallback_config_leaves_the_clean_tree_update_policy_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md"], false);
+
+        let network = policy(&outcome);
+        assert!(!network.offline);
+        assert_eq!(network.update_check, None);
+    }
+
     /// The message names each config by its shown path, at most five and then a count.
     #[test]
     fn the_refusal_names_five_configs_and_counts_the_rest() {

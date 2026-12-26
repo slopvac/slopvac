@@ -45,7 +45,7 @@ pub(crate) mod plugin_sets;
 mod reporter;
 use messages::{EngineMessage, InputPhrase};
 pub use messages::{message_entries, phrase_entries};
-use plugin_sets::{PluginSets, SetInfo, config_file};
+use plugin_sets::{ConfigKey, PluginSets, SetInfo, config_file};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -1091,6 +1091,16 @@ fn plugin_sets(
     run.network = Some(network);
     if request.reporter.is_some() {
         let root = reporter::config(request, participants, configs)?;
+        // The reporter's config is offline for the whole run, the update check included, also
+        // when the diff scope keeps no input and the reporter falls back to it: it can only make
+        // the run more offline (config.md, section 1.3.5).
+        if let Some(network) = run.network.as_mut()
+            && root
+                .as_deref()
+                .is_some_and(|config| crate::preflight::Network::of(config).offline)
+        {
+            network.offline = true;
+        }
         return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
     }
     let reached = reached_configs(request, &found, configs);
@@ -1124,6 +1134,7 @@ fn reporter_sets(
     Ok(PluginSets::single(
         rules,
         SetInfo::of(root, &plugins, lock.as_ref()),
+        ConfigKey::of(root),
     ))
 }
 

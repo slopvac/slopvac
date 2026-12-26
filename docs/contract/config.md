@@ -128,7 +128,7 @@ A plugin reporter, selected with `--format plugin:<plugin>:<hook>`, receives eve
 - every config whose warnings the report can carry, such as the config of a directory operand;
 - the core defaults of a configless input, and each config that does not load, as a config of their own.
 
-Under `--diff-base` or `--diff-working-tree`, only the configs of the inputs that the diff scope keeps count. A named file that the scope drops, a directory that the run only validates and an operand whose discovery failed do not make their config count. When the scope keeps no input, every config above counts for the reporter, and offline mode follows only `--offline` and the environment.
+Under `--diff-base` or `--diff-working-tree`, only the configs of the inputs that the diff scope keeps count. A named file that the scope drops, a directory that the run only validates and an operand whose discovery failed do not make their config count. When the scope keeps no input, every config above counts for the reporter. Offline mode then follows `--offline`, the environment, and the reporter's fallback config, when one is found: a config can only make the run more offline here, never less. The update check follows the same offline mode.
 
 With more than one, the run stops before any input is linted, and before any plugin starts, with `reporter-config-ambiguous`. The message names the configs, at most 5 and then a count of the rest. With one, that config supplies every plugin, `[hooks]` and `[formats]` of the run. The reporter is checked against it as section 1.3.4 says: a config that does not list it refuses with `hook-not-allowed`, and a config that does not load refuses with its own code.
 

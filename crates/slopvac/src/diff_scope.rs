@@ -145,6 +145,14 @@ fn file_failure(err: &DiffError, shown: &str, root: &Path) -> (&'static str, Str
     (refusal.code(), refusal.text())
 }
 
+/// The scope of `--diff-working-tree` in the git work tree `root`, for the tests.
+#[cfg(test)]
+pub(crate) fn working_tree(root: &Path) -> Scope {
+    Scope {
+        changed: changed_lines(root, &DiffScope::WorkingTree).expect("the diff of the work tree"),
+    }
+}
+
 /// Whether the target at `path` stays in the run: always without a scope, and with one only
 /// when git reports a changed line for it. A target with none, or outside the work tree, is
 /// left out before it is read, so an unchanged oversized file raises no refusal. A lookup

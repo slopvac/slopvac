@@ -123,6 +123,8 @@ pub(crate) struct PluginSets {
     catalogs: Vec<(Arc<Catalog>, SetInfo)>,
     /// Whether every input takes the first catalogue.
     single: bool,
+    /// The config whose catalogue the first is, in a run where every input takes it.
+    root: ConfigKey,
     /// The catalogue of each config, as an index into `catalogs`, or the failure of its load.
     configs: BTreeMap<ConfigKey, Result<usize, Failure>>,
     /// The checked load of each set, with the lock it checked against, and its failure kept.
@@ -184,11 +186,12 @@ impl From<Refused> for Failure {
 
 impl PluginSets {
     /// The sets of a run in which every input takes `catalog`, the catalogue of the root
-    /// config, whose set is `info`.
-    pub(crate) fn single(catalog: Catalog, info: SetInfo) -> Self {
+    /// config `root`, whose set is `info`.
+    pub(crate) fn single(catalog: Catalog, info: SetInfo, root: ConfigKey) -> Self {
         Self {
             catalogs: vec![(Arc::new(catalog), info)],
             single: true,
+            root,
             configs: BTreeMap::new(),
             loads: BTreeMap::new(),
             budget: Budget::default(),
@@ -226,6 +229,7 @@ impl PluginSets {
         Ok(Self {
             catalogs: vec![(Arc::new(Catalog::load_for(purpose)?), SetInfo::default())],
             single: false,
+            root: ConfigKey::Core,
             configs: BTreeMap::new(),
             loads: BTreeMap::new(),
             budget: Budget::new(limits),
@@ -429,12 +433,18 @@ impl PluginSets {
 
     /// The catalogue that `config` is validated against: its own, or its failure, when the run
     /// prepared it; the core one when it lists no plugin and no `[formats]`; else `None`, for a
-    /// config that no input of the run reaches, whose plugins the run does not load.
+    /// config that no input of the run reaches, whose plugins the run does not load. In a run
+    /// where every input takes one catalogue, only the root config takes it; any other config
+    /// is one that the diff scope dropped, so it is `None` (config.md, section 1.3.5).
     pub(crate) fn for_validation(
         &self,
         config: &LoadedConfig,
     ) -> Option<Result<(usize, &Catalog), CliError>> {
-        if self.single || self.configs.contains_key(&ConfigKey::of(Some(config))) {
+        let key = ConfigKey::of(Some(config));
+        if self.single {
+            return (key == self.root).then(|| self.of(Some(config)));
+        }
+        if self.configs.contains_key(&key) {
             return Some(self.of(Some(config)));
         }
         RunPlugins::of(Some(config))
