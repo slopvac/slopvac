@@ -47,6 +47,7 @@ use crate::protocol::{
     NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId,
     encode_capped, method,
 };
+use crate::redacted::EnvValue;
 use crate::run_copy::RunCopy;
 use crate::strict::{self, Overflow};
 
@@ -374,8 +375,8 @@ pub struct PluginSpec {
     pub declaration: PluginDeclaration,
     /// `PATH` for the child. The host's own `PATH` is never inherited.
     pub path_env: String,
-    /// Extra variables the manifest names and the user allowed.
-    pub env: Vec<(String, String)>,
+    /// Extra variables the manifest names and the user allowed. `Debug` shows the names only.
+    pub env: Vec<(String, EnvValue)>,
 }
 
 /// Where a checked plugin starts: the program and the working directory that its
@@ -561,6 +562,11 @@ struct Shared {
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
     stderr_log: StderrLog,
+    /// The plugin receives variables, so its standard error reaches no message and no log
+    /// line as text (config.md, section 1.3.1).
+    stderr_withheld: bool,
+    /// The plugin wrote to standard error while [`Self::stderr_withheld`] held.
+    stderr_seen: AtomicBool,
     exit_timeout: Duration,
     stream: Activity,
 }
@@ -603,6 +609,19 @@ impl Shared {
 
     /// `fail` with `err`, whose reason quotes the plugin's output when `quotes_output` is set.
     fn fail_as(&self, err: PluginError, quotes_output: bool) -> PluginError {
+        // For a plugin that receives variables the end is recorded withheld, so no waiting
+        // caller, no `failure` and no shutdown report holds what the plugin wrote. A reason
+        // that quotes its output becomes the marker under the plugin's name.
+        let err = match err {
+            PluginError::ProtocolViolation(_) if quotes_output && self.stderr_withheld => {
+                PluginError::ProtocolViolation(Refusal::new(messages::named(
+                    &self.name,
+                    &messages::plugin_text_withheld(),
+                )))
+            }
+            other if self.stderr_withheld => other.withheld(),
+            other => other,
+        };
         let first = {
             let mut dead = lock(&self.dead);
             dead.get_or_insert_with(|| Ended {
@@ -621,7 +640,48 @@ impl Shared {
         first
     }
 
+    /// The protocol violation that ended the plugin, for the shutdown report. A refusal of the
+    /// plugin's own output is named without its reason, which can quote the document; the
+    /// host's own reasons, such as a crossed cap, are shown. For a plugin that receives
+    /// variables the recorded reason is already the registered marker.
+    fn ended_by_violation(&self) -> Option<String> {
+        match lock(&self.dead).as_ref()? {
+            Ended {
+                error: PluginError::ProtocolViolation(r),
+                quotes_output,
+            } if !quotes_output || self.stderr_withheld => Some(r.reason.clone()),
+            Ended {
+                error: PluginError::ProtocolViolation(_),
+                ..
+            } => Some(messages::named(
+                &self.name,
+                HostPhrase::OutputWithheld.as_static(),
+            )),
+            _ => None,
+        }
+    }
+
+    /// Keep `bytes` of standard error in the ring for the exit message. For a plugin that
+    /// receives variables only the fact that it wrote something is kept.
+    fn keep_stderr(&self, bytes: &[u8]) {
+        if self.stderr_withheld {
+            self.stderr_seen.store(true, Ordering::Relaxed);
+            return;
+        }
+        let mut ring = lock(&self.stderr);
+        ring.extend(bytes);
+        let excess = ring.len().saturating_sub(STDERR_RING);
+        ring.drain(..excess);
+    }
+
     fn stderr_tail(&self) -> String {
+        if self.stderr_withheld {
+            return if self.stderr_seen.load(Ordering::Relaxed) {
+                messages::stderr_withheld()
+            } else {
+                String::new()
+            };
+        }
         let ring = lock(&self.stderr);
         let bytes: Vec<u8> = ring.iter().copied().collect();
         let start = bytes.len().saturating_sub(STDERR_SHOWN);
@@ -973,44 +1033,81 @@ fn route(shared: &Shared, body: &[u8], unsolicited: &mut u32) -> Option<bool> {
 }
 
 /// Splits stderr into lines for the debug log (plugin-protocol.md section 7).
-/// A line longer than [`STDERR_LOG_LINE`] is cut there.
+/// A line longer than [`STDERR_LOG_LINE`] is cut there. A plugin that receives variables gets
+/// its lines logged by length only, and their bytes are never kept.
 struct LogLines {
     line: Vec<u8>,
+    /// Bytes of the current line, up to the cut, without a trailing `\r`.
+    len: usize,
+    /// The last byte counted was a `\r`.
+    cr: bool,
     cut: bool,
     mode: StderrLog,
+    /// The plugin receives variables, so no line text is kept (config.md, section 1.3.1).
+    withheld: bool,
 }
 
 impl LogLines {
+    fn new(mode: StderrLog, withheld: bool) -> Self {
+        Self {
+            line: Vec::new(),
+            len: 0,
+            cr: false,
+            cut: false,
+            mode,
+            withheld,
+        }
+    }
+
+    fn keeps_text(&self) -> bool {
+        self.mode == StderrLog::Lines && !self.withheld
+    }
+
     fn feed(&mut self, plugin: &str, bytes: &[u8]) {
         for &b in bytes {
             if b == b'\n' {
                 self.emit(plugin);
-            } else if self.line.len() < STDERR_LOG_LINE {
-                self.line.push(b);
+            } else if self.len + usize::from(self.cr) < STDERR_LOG_LINE {
+                self.len += usize::from(self.cr);
+                self.cr = b == b'\r';
+                self.len += usize::from(!self.cr);
+                if self.keeps_text() {
+                    self.line.push(b);
+                }
             } else {
                 self.cut = true;
             }
         }
     }
 
+    fn pending(&self) -> bool {
+        self.len > 0 || self.cr || self.cut
+    }
+
     fn emit(&mut self, plugin: &str) {
-        let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
-        match self.mode {
-            StderrLog::Lines => {
-                let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
-                let cut = if self.cut { " [cut]" } else { "" };
-                tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
-            }
-            StderrLog::Lengths => tracing::debug!(
+        if self.keeps_text() {
+            let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
+            let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
+            let cut = if self.cut { " [cut]" } else { "" };
+            tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
+        } else {
+            let why = if self.withheld {
+                HostPhrase::StderrLineWithheldEnv
+            } else {
+                HostPhrase::StderrLineWithheld
+            };
+            tracing::debug!(
                 target: STDERR_LOG_TARGET,
                 plugin,
-                bytes = line.len(),
+                bytes = self.len,
                 cut = self.cut,
                 "{}",
-                HostPhrase::StderrLineWithheld.as_static()
-            ),
+                why.as_static()
+            );
         }
         self.line.clear();
+        self.len = 0;
+        self.cr = false;
         self.cut = false;
     }
 }
@@ -1018,11 +1115,7 @@ impl LogLines {
 fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
     let mut buf = [0u8; 8192];
     let mut total: u64 = 0;
-    let mut log = LogLines {
-        line: Vec::new(),
-        cut: false,
-        mode: shared.stderr_log,
-    };
+    let mut log = LogLines::new(shared.stderr_log, shared.stderr_withheld);
     loop {
         match stderr.read(&mut buf) {
             Ok(0) | Err(_) => break,
@@ -1031,12 +1124,7 @@ fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
                 if tracing::enabled!(target: STDERR_LOG_TARGET, tracing::Level::DEBUG) {
                     log.feed(&shared.name, &buf[..n]);
                 }
-                {
-                    let mut ring = lock(&shared.stderr);
-                    ring.extend(&buf[..n]);
-                    let excess = ring.len().saturating_sub(STDERR_RING);
-                    ring.drain(..excess);
-                }
+                shared.keep_stderr(&buf[..n]);
                 if let Some(hook) = &shared.stderr_read_hook {
                     (hook.0)(total);
                 }
@@ -1051,7 +1139,7 @@ fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
             }
         }
     }
-    if !log.line.is_empty() || log.cut {
+    if log.pending() {
         log.emit(&shared.name);
     }
     drop(done);
@@ -1550,7 +1638,9 @@ pub struct Negotiated {
     pub hooks: Vec<HookDecl>,
     /// Whether `document-path` was granted.
     pub document_path: bool,
-    /// Plugin name and version as reported.
+    /// Plugin name and version as reported. For a plugin that receives environment variables
+    /// both are the withholding marker: the reply is unchecked text that can quote a value
+    /// (config.md, section 1.3.1).
     pub info: NameVersion,
 }
 
@@ -1573,6 +1663,11 @@ impl std::fmt::Debug for Plugin {
             .field("negotiated", &self.negotiated)
             .finish_non_exhaustive()
     }
+}
+
+/// `e`, with [`PluginError::withheld`] applied when `withhold` is set.
+fn screen(withhold: bool, e: PluginError) -> PluginError {
+    if withhold { e.withheld() } else { e }
 }
 
 fn prespawn(
@@ -1728,7 +1823,16 @@ fn check_reply(
         max_in_flight: max_flight,
         hooks,
         document_path,
-        info: reply.plugin_info.clone(),
+        // A granted plugin's identity is kept as the marker, so no `Debug` form of `Plugin` or
+        // `Negotiated` carries what it wrote; the limits and hooks are checked above.
+        info: if spec.env.is_empty() {
+            reply.plugin_info.clone()
+        } else {
+            NameVersion {
+                name: messages::plugin_text_withheld(),
+                version: messages::plugin_text_withheld(),
+            }
+        },
     })
 }
 
@@ -1766,8 +1870,10 @@ impl Plugin {
         let group = Arc::clone(&conn.shared.group);
         // A failed handshake drops the connection, which kills the group and
         // waits for the reap, so the teardown is final here.
+        // Only the handshake reads what the running plugin wrote; the checks before the spawn
+        // name what the host and the hashed manifest hold.
         Self::handshake(conn, spec, cfg).map_err(|error| StartError {
-            error,
+            error: screen(!spec.env.is_empty(), error),
             teardown: group.teardown(),
         })
     }
@@ -1934,12 +2040,14 @@ impl Plugin {
         self.require_offered(kind, id)?;
         let deadline = self.hook_deadline(kind);
         let _slot = self.slot(deadline)?;
-        self.conn.request(
-            kind.method(),
-            Some(params),
-            deadline.saturating_duration_since(Instant::now()),
-            true,
-        )
+        self.conn
+            .request(
+                kind.method(),
+                Some(params),
+                deadline.saturating_duration_since(Instant::now()),
+                true,
+            )
+            .map_err(|e| self.screen(e))
     }
 
     /// [`call_with`](Self::call_with) for a request that the caller sized and built itself:
@@ -1964,6 +2072,22 @@ impl Plugin {
             .send_request(id, kind.method(), deadline, true, Some(receipt), || {
                 Ok(frame)
             })
+            .map_err(|e| self.screen(e))
+    }
+
+    /// `e` as a caller of this plugin may see it: with [`PluginError::withheld`] applied when
+    /// the plugin receives environment variables, whose values its text can quote (config.md,
+    /// section 1.3.1). Every error that reaches a caller from a plugin answer passes here.
+    pub(crate) fn screen(&self, e: PluginError) -> PluginError {
+        screen(self.withholds_text(), e)
+    }
+
+    /// Whether the plugin receives environment variables, so that the text it writes reaches
+    /// no caller. A caller that turns a successful result into a notice, an error or a log line
+    /// of its own checks this first, because the result can quote a granted value.
+    #[must_use]
+    pub fn withholds_text(&self) -> bool {
+        self.conn.shared.stderr_withheld
     }
 
     /// Refuse a hook that the plugin did not offer.
@@ -2016,7 +2140,7 @@ impl Plugin {
     /// The failure that ended the plugin, if it has ended.
     #[must_use]
     pub fn failure(&self) -> Option<PluginError> {
-        self.conn.dead()
+        self.conn.dead().map(|e| self.screen(e))
     }
 
     /// Run the shutdown sequence: `shutdown`, `exit`, then a kill after the
@@ -2082,22 +2206,7 @@ impl Plugin {
             shared.stderr_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
-        // A refusal of the plugin's own output is named without its reason, which can quote
-        // the document; the host's own reasons, such as a crossed cap, are shown.
-        let violation = match lock(&shared.dead).as_ref() {
-            Some(Ended {
-                error: PluginError::ProtocolViolation(_),
-                quotes_output: true,
-            }) => Some(messages::named(
-                &shared.name,
-                HostPhrase::OutputWithheld.as_static(),
-            )),
-            Some(Ended {
-                error: PluginError::ProtocolViolation(r),
-                quotes_output: false,
-            }) => Some(r.reason.clone()),
-            _ => None,
-        };
+        let violation = shared.ended_by_violation();
         if left_unanswered {
             refused = Some(PluginError::Exited {
                 plugin: shared.name.clone(),
@@ -2112,7 +2221,7 @@ impl Plugin {
             accounting_incomplete: !(stderr_drained && stdout_drained),
             violation,
             acknowledged,
-            refused,
+            refused: refused.map(|e| screen(shared.stderr_withheld, e)),
             left,
             status: shared.group.exit_status(),
             teardown: shared.group.teardown(),
@@ -2325,7 +2434,12 @@ fn limit_hit(_status: ExitStatus, _caps: &RunCaps) -> Option<String> {
 }
 
 /// The command that starts the plugin: through the launcher on Unix,
-/// directly elsewhere. The environment holds only the allowlist.
+/// directly elsewhere. The environment holds only the host's baseline and the variables of
+/// `spec.env`, which may not name a baseline variable (plugin-protocol.md, section 11.1).
+///
+/// The baseline is `PATH`, the spec's `path_env`, which the trust gate checked and recorded
+/// ([`plugin_path_env`] on each platform), and on Unix `LANG=C.UTF-8`. On Windows it adds the
+/// host's own `SystemRoot`, a system location, with no `LANG`.
 #[cfg_attr(
     not(unix),
     expect(
@@ -2338,11 +2452,25 @@ fn plugin_command(
     launch: &Launch,
     cfg: &HostConfig,
 ) -> Result<Command, PluginError> {
-    let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
-        .into_iter()
-        .chain(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    // The trust gate refuses these names first; a gate that skipped the check fails here, so
+    // no variable of `spec.env` replaces a baseline value.
+    if let Some((name, _)) = spec
+        .env
+        .iter()
+        .find(|(name, _)| crate::trust::is_host_set_env_name(name))
+    {
+        return Err(PluginError::Usage(crate::messages::trust::env_host_set(
+            name,
+        )));
+    }
+    // Every value that reaches the child is redacted from the host's output from now on.
+    crate::granted::register(&spec.env);
+    let granted = spec.env.iter().map(|(k, v)| (k.as_str(), v.expose()));
     #[cfg(unix)]
     {
+        let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
+            .into_iter()
+            .chain(granted);
         let c = &cfg.caps;
         let limits = crate::launch::Limits {
             cpu_secs: c.cpu_time.as_secs() + u64::from(c.cpu_time.subsec_nanos() > 0),
@@ -2370,9 +2498,42 @@ fn plugin_command(
     {
         let _ = cfg;
         let mut cmd = Command::new(launch.program());
-        cmd.args(&spec.args).env_clear().envs(env);
+        cmd.args(&spec.args)
+            .env_clear()
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
+            .env("PATH", &spec.path_env)
+            .envs(granted);
         Ok(cmd)
     }
+}
+
+/// The `PATH` that a code plugin starts with, which the trust gate checks and records: on Unix
+/// `/usr/bin:/bin`, on Windows `<SystemRoot>\System32` for the host's `SystemRoot`. The host
+/// never passes its own `PATH`. A Windows host without `SystemRoot` gets an empty value, which
+/// the trust gate refuses.
+#[must_use]
+pub fn plugin_path_env() -> String {
+    #[cfg(unix)]
+    {
+        "/usr/bin:/bin".to_owned()
+    }
+    #[cfg(not(unix))]
+    {
+        windows_path_env(std::env::var_os("SystemRoot"))
+    }
+}
+
+/// The Windows `PATH` for the host's `SystemRoot` value `root`: `<root>\System32`, or empty
+/// when the host has no `SystemRoot`.
+#[cfg(not(unix))]
+fn windows_path_env(root: Option<std::ffi::OsString>) -> String {
+    root.map(|root| {
+        Path::new(&root)
+            .join("System32")
+            .to_string_lossy()
+            .into_owned()
+    })
+    .unwrap_or_default()
 }
 
 /// The most bytes that one write to a plugin's standard input hands over, so a write that the
@@ -2531,6 +2692,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cancel_hook: cfg.cancel_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
+        stderr_withheld: !spec.env.is_empty(),
+        stderr_seen: AtomicBool::new(false),
         exit_timeout: cfg.timeouts.exit,
         stream: Activity::new(),
     });
@@ -2630,6 +2793,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// The Windows `PATH` is the `System32` directory of the host's `SystemRoot`, and empty
+    /// without one (plugin-protocol.md, section 11.1).
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_path_is_the_system32_directory_of_system_root() {
+        let root = std::ffi::OsString::from(r"C:\Windows");
+        assert_eq!(windows_path_env(Some(root)), r"C:\Windows\System32");
+        assert_eq!(windows_path_env(None), "");
+    }
 
     /// The host advertises the core's default `maxMessageBytes`, so changing the constant
     /// changes what the host offers.

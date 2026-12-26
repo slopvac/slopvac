@@ -134,6 +134,10 @@ fn category() -> String {
 /// A project with the `acme` plugin, locked by its tree hash, and per-user directories.
 pub struct World {
     dir: tempfile::TempDir,
+    /// The config that the plugin commands run under (see [`World::with_plain_config`]).
+    plain: String,
+    /// Variables set for every `slopvac` run, after the per-user directories.
+    parent_env: Vec<(String, String)>,
 }
 
 /// What a lint run returned.
@@ -173,9 +177,23 @@ impl World {
         files: &[(&str, &str)],
         provides: &str,
     ) -> Self {
+        Self::with_plugin_lines(hooks, config, files, provides, "")
+    }
+
+    /// As [`World::with_files`], with `plugin` as more lines of the manifest's `[plugin]`
+    /// table, such as an `env` list.
+    pub fn with_plugin_lines(
+        hooks: &[Hook],
+        config: &str,
+        files: &[(&str, &str)],
+        provides: &str,
+        plugin_lines: &str,
+    ) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let world = Self {
             dir: tempfile::tempdir().expect("tempdir"),
+            plain: self::config("", ""),
+            parent_env: Vec::new(),
         };
         let project = world.project();
         let plugin = project.join("plugins/acme");
@@ -195,7 +213,7 @@ impl World {
             "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              kind = \"code\"\n[provides]\ncategories = [\"categories/c.json\"]\n{provides}\n\
              [plugin]\ncommand = \"bin/acme\"\nargs = ['{}']\nnetwork = false\n\
-             hooks = [{}]\nfeatures = {{ required = [], optional = [] }}\n",
+             hooks = [{}]\nfeatures = {{ required = [], optional = [] }}\n{plugin_lines}",
             world.logs().display(),
             list.join(", ")
         );
@@ -248,7 +266,58 @@ impl World {
         ] {
             cmd.env_remove(var);
         }
+        // A variable the test sets on purpose wins over the list above.
+        for (k, v) in &self.parent_env {
+            cmd.env(k, v);
+        }
         cmd
+    }
+
+    /// Run the plugin commands under `plain` in place of a config that only lists the plugin,
+    /// so the `[[plugins]]` entry they trust can carry an `env` list.
+    #[must_use]
+    pub fn with_plain(mut self, plain: &str) -> Self {
+        plain.clone_into(&mut self.plain);
+        self
+    }
+
+    /// Set `vars` in the environment of every `slopvac` run.
+    #[must_use]
+    pub fn with_parent_env(mut self, vars: &[(&str, &str)]) -> Self {
+        self.parent_env = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        self
+    }
+
+    /// Run `slopvac` with `args` under the plain config, as [`World::trust`] does, and return
+    /// what it printed.
+    pub fn plugins_step(&self, args: &[&str]) -> Output {
+        let mut out = None;
+        self.with_plain_config(|| {
+            out = Some(self.slopvac().args(args).output_fenced().expect("run"));
+        });
+        out.unwrap()
+    }
+
+    /// The environment the plugin process last started with, or `None` when it never started.
+    pub fn plugin_environ(&self) -> Option<std::collections::BTreeMap<String, String>> {
+        let text = fs::read_to_string(self.logs().join("environ.json")).ok()?;
+        Some(serde_json::from_str(&text).unwrap())
+    }
+
+    /// The environment of each start of the plugin process, sorted, so a run that starts it
+    /// once per config shows every start whatever their order.
+    pub fn plugin_environs(&self) -> Vec<std::collections::BTreeMap<String, String>> {
+        let mut all: Vec<std::collections::BTreeMap<String, String>> =
+            fs::read_to_string(self.logs().join("environs.jsonl"))
+                .unwrap_or_default()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+        all.sort();
+        all
     }
 
     /// Sync the plugin in place. A refusal here means the manifest hook claims (`tags`,
@@ -262,7 +331,7 @@ impl World {
     fn with_plain_config(&self, f: impl FnOnce()) {
         let path = self.project().join("slopvac.toml");
         let real = fs::read_to_string(&path).unwrap();
-        fs::write(&path, config("", "")).unwrap();
+        fs::write(&path, &self.plain).unwrap();
         f();
         fs::write(&path, real).unwrap();
     }
@@ -361,6 +430,17 @@ impl World {
     /// Run `slopvac` with `args`.
     pub fn run(&self, args: &[&str]) -> Run {
         Self::run_command(self.slopvac().args(args))
+    }
+
+    /// Run `slopvac lint --format json` with `args` after it, in the directory `dir` of the
+    /// project.
+    pub fn lint_in(&self, dir: &str, args: &[&str]) -> Run {
+        let args = [&["lint", "--format", "json"][..], args].concat();
+        Self::run_command(
+            self.slopvac()
+                .current_dir(self.project().join(dir))
+                .args(args),
+        )
     }
 
     /// As [`World::lint`], with `threads` worker threads.

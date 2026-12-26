@@ -410,6 +410,7 @@ In 3.0 the defaults in the table apply, and the config sets no timeout. A plugin
 - The host shows it in two cases.
   - Under `SLOPVAC_LOG` it logs each line at debug level, under the logging rules of policies.md section 1.7.
   - After a plugin fails, it shows the last 4 KiB in the error and replaces control characters other than newline and tab.
+- A plugin that receives a variable that the project config allows can echo it. For that plugin the host keeps no byte of standard error. The debug log shows each line by its length only. An error after a failure says that standard error was withheld only when the plugin wrote to it; when it wrote nothing there, the error has no stderr line (H15).
 - A plugin must not write document text, finding text or secrets to standard error. The host cannot redact free text, so the rule rests on the plugin.
 
 ## 8. Paths and files
@@ -507,7 +508,7 @@ The following hand-offs go to the threat model ([threat-model.md](threat-model.m
 - The trust check runs before spawn. Trust is a content hash recorded by `slopvac plugins trust`. No message, flag or prompt records it. Trust says who wrote the code. It is not containment: a trusted plugin still runs with the user's rights.
 - Spawn-gating facts come from the hashed manifest (section 4.3), not from the reply.
 - The plugin runs from a verified copy. The host hashes the files, then runs them from a read-only, content-addressed directory, so a swap between check and use does not apply.
-- The environment is an allowlist: `PATH` set by the host, a locale, and variables the plugin manifest names and the user allowed. No tokens, no `HOME`, no CI variables. A provider that needs a key gets it by an explicit config entry.
+- The environment is an allowlist: the host's baseline and the variables that the plugin manifest names and the project config allows (config.md, section 1.3.1). The baseline is constants that the host sets, with one inherited value: `PATH=/usr/bin:/bin` and `LANG=C.UTF-8` on Unix. On Windows the host copies `SystemRoot` from its own environment, the one value it inherits, because it names the system directory, and sets `PATH` to the `System32` directory under it. `slopvac plugins trust` checks and records the `PATH` of its own platform, and the spawn uses that value. No grant can set a baseline name. With no grant there are no tokens, no `HOME` and no CI variables. A provider that needs a key gets it by an explicit config entry.
 - All file descriptors other than the three standard streams are closed in the child.
 - The host sends only document text, findings and options. A binary extractor is the exception: it gets every byte of the file (section 5.5.2). Paths, when granted, are relative.
 - The host validates every result before use and never executes any part of it.
@@ -665,7 +666,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H12 | Per-document `error` in a batch of three. | The other two stand. The run exits 2. |
 | H13 | Plugin takes longer than the hook timeout, then ignores `$/cancelRequest`. | Cancel sent, kill after the 2 s grace, `plugin-timeout`, plugin not reused, run exits 2. |
 | H14 | The host cancels a request for a reason other than a deadline, and the plugin answers `request-cancelled`. Then repeat with a request past its deadline, answered with `request-cancelled` after the cancel. | The first answer is discarded with no diagnostic. In the second case the answer suppresses only the extra cancellation diagnostic. `plugin-timeout` stands and the run exits 2. |
-| H15 | Plugin exits mid-request. | Pending requests fail with `plugin-exited`. The exit status and stderr tail are shown. No restart. |
+| H15 | Plugin exits mid-request. | Pending requests fail with `plugin-exited`. The exit status and stderr tail are shown. For a plugin that receives an environment variable, a withholding marker stands in place of the stderr tail when the plugin wrote to standard error, and no stderr line follows the status when it wrote nothing (config.md, section 1.3.1). No restart. |
 | H16 | Plugin writes 10 MiB to standard error. | The host keeps reading. Only the last 64 KiB is kept. |
 | H17 | Plugin ignores `shutdown`. | `exit` after 3 s, kill 2 s later, the process group is gone. |
 | H18 | The run is interrupted by a signal. | Process groups are killed. |

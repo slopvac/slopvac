@@ -30,7 +30,8 @@ use slopvac_plugins::{
 
 #[test]
 fn a_well_behaved_plugin_tags_documents_and_shuts_down_cleanly() {
-    let p = start("ok");
+    // With no variable granted the host keeps the name the plugin reports.
+    let p = start_bare("ok");
     assert_eq!(p.negotiated().info.name, "fake");
     let out = p.tag("main", &docs(2)).unwrap();
     assert_eq!(out.len(), 2);
@@ -58,7 +59,7 @@ fn h4_silent_initialize_times_out() {
 /// Start against a plugin that answers `initialize` with an error object.
 fn init_error(numeric: i64, label: &str) -> PluginError {
     let mode = format!("init-error:{numeric}:{label}");
-    Plugin::start(&spec(&mode), &cfg(), &Allow)
+    Plugin::start(&bare(spec(&mode)), &cfg(), &Allow)
         .unwrap_err()
         .error
 }
@@ -191,7 +192,7 @@ fn h14_a_deadline_stands_even_when_the_plugin_answers_the_cancel() {
 
 #[test]
 fn h15_a_plugin_that_exits_mid_request_fails_pending_calls_with_its_status_and_stderr() {
-    let p = start("exit-mid");
+    let p = start_bare("exit-mid");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(err.slopvac_code(), "plugin-exited");
     let text = err.to_string();
@@ -835,7 +836,7 @@ fn h30_limits_above_the_host_ceilings_are_rejected_not_clamped() {
         (json!({"limits": {"maxInFlight": 0}}), "/limits/maxInFlight"),
     ];
     for (o, pointer) in cases {
-        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec_with("ok", &o, None, decl())), &cfg(), &Allow);
         assert_eq!(code(&r), "plugin-output-invalid", "{o}");
         assert_eq!(r.unwrap_err().error.pointer(), Some(pointer), "{o}");
     }
@@ -878,7 +879,7 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
     let pidfile = dir.path().join("pids");
     let o = json!({"limits": {"maxMessageBytes": 16 << 20}});
     let p = Plugin::start(
-        &spec_with("oversize-4g", &o, Some(&pidfile), decl()),
+        &bare(spec_with("oversize-4g", &o, Some(&pidfile), decl())),
         &cfg(),
         &Allow,
     )
@@ -1270,7 +1271,7 @@ fn h13_the_hung_process_is_dead_after_the_kill() {
 
 #[test]
 fn tm11_hostile_stderr_reaches_the_error_as_visible_escapes() {
-    let p = start("exit-hostile");
+    let p = start_bare("exit-hostile");
     let text = p.tag("main", &docs(1)).unwrap_err().to_string();
     let want = "\nstderr:\nx\\u{1b}]8;;https://evil.example\\u{7}link\\u{1b}]8;;\\u{7}\\u{9b}31m\\u{202e}RTL\\u{200b}\n\\u{3a}:error::injected\nkept\ttab";
     assert!(text.ends_with(want), "{text:?}");
@@ -1281,7 +1282,7 @@ fn tm11_hostile_stderr_reaches_the_error_as_visible_escapes() {
 /// of 11 bytes, so the 4,096-byte tail loses its trailing newline to the trim.
 #[test]
 fn tm10_a_failed_run_shows_only_the_last_4_kib_of_stderr() {
-    let p = start("stderr-tail");
+    let p = start_bare("stderr-tail");
     let text = p.tag("main", &docs(1)).unwrap_err().to_string();
     let shown = text.split_once("\nstderr:\n").expect("a stderr section").1;
     assert_eq!(shown.len(), 4096 - 1, "{} bytes", shown.len());
@@ -1326,7 +1327,7 @@ fn clean_run_with_stderr(level: tracing::Level) -> Vec<String> {
     let capture = log_capture::Capture::default();
     let mut shown = Vec::new();
     tracing::subscriber::with_default(AtMost(level, capture.clone()), || {
-        let p = start("stderr-lines");
+        let p = start_bare("stderr-lines");
         shown.push(format!("{:?}", p.tag("main", &docs(1)).unwrap()));
         let down = p.shutdown();
         assert!(down.clean(), "{down:?}");
@@ -1356,6 +1357,204 @@ fn tm10_the_stderr_of_a_clean_run_is_logged_when_debug_logging_is_on() {
     assert!(
         shown.iter().any(|t| t.contains("first line")),
         "stderr not logged: {shown:?}"
+    );
+}
+
+/// A plugin that receives an allowed variable can echo its value to standard error before it
+/// fails. The host then keeps that text out of the error and out of the debug log, even with
+/// line logging on, and no `Debug` form of the launch prints the value (plugin-protocol.md,
+/// section 7).
+#[test]
+fn the_stderr_of_a_plugin_that_receives_a_variable_reaches_no_error_and_no_log() {
+    const SECRET: &str = "synthetic-secret-5b1e9c";
+    let mut spec = spec("echo-token-and-exit");
+    spec.env = vec![("TOKEN".into(), SECRET.into())];
+    let shown_spec = format!("{spec:?}");
+    assert!(shown_spec.contains("TOKEN"), "{shown_spec}");
+    assert!(!shown_spec.contains(SECRET), "{shown_spec}");
+    let capture = log_capture::Capture::default();
+    let failed =
+        tracing::subscriber::with_default(AtMost(tracing::Level::DEBUG, capture.clone()), || {
+            let p = Plugin::start(&spec, &cfg(), &Allow).unwrap();
+            p.tag("main", &docs(1))
+        });
+    assert_eq!(code(&failed), "plugin-exited");
+    let error = failed.unwrap_err();
+    for shown in [error.to_string(), format!("{error:?}")] {
+        assert!(!shown.contains(SECRET), "{shown}");
+    }
+    let lines: Vec<Vec<(String, String)>> = capture
+        .events()
+        .into_iter()
+        .map(|(_, fields)| fields)
+        .filter(|fields| {
+            fields
+                .iter()
+                .any(|(name, text)| name == "plugin" && text.contains("fake"))
+        })
+        .collect();
+    let stderr_lines: Vec<_> = lines
+        .iter()
+        .filter(|fields| fields.iter().any(|(name, _)| name == "bytes"))
+        .collect();
+    assert_eq!(
+        stderr_lines.len(),
+        1,
+        "one logged line, by its length: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .flatten()
+            .all(|(_, text)| !text.contains(SECRET)),
+        "{lines:?}"
+    );
+}
+
+/// The `Display` and `Debug` forms of every error a caller can see from a plugin that receives
+/// `TOKEN` and runs in `mode`: the start's error, or the tag call's error or the outcome of its
+/// one document, then the plugin's failure and its shutdown. Each is returned with its code.
+fn errors_of_a_granted_plugin(mode: &str, secret: &str) -> Vec<(String, String)> {
+    fn forms(code: &str, e: &impl std::fmt::Debug, shown: &impl ToString) -> (String, String) {
+        (code.to_owned(), format!("{}\n{e:?}", shown.to_string()))
+    }
+    let mut spec = spec(mode);
+    spec.env = vec![("TOKEN".into(), secret.into())];
+    let p = match Plugin::start(&spec, &cfg(), &Allow) {
+        Ok(p) => p,
+        Err(e) => return vec![forms(e.error.slopvac_code(), &e, &e)],
+    };
+    let mut seen = Vec::new();
+    match p.tag("main", &docs(1)) {
+        Err(e) => seen.push(forms(e.slopvac_code(), &e, &e)),
+        Ok(outcomes) => {
+            for o in outcomes {
+                if let Err(e) = o.outcome {
+                    seen.push(forms(e.slopvac_code(), &e, &e));
+                }
+            }
+        }
+    }
+    if let Some(e) = p.failure() {
+        seen.push(forms(e.slopvac_code(), &e, &e));
+    }
+    let down = p.shutdown();
+    if let Some(e) = &down.refused {
+        seen.push(forms(e.slopvac_code(), e, e));
+    }
+    seen
+}
+
+/// A plugin that receives a variable can quote its value in an error answer: to `initialize`,
+/// to a request, to one document of a batch, or in the standard error of an exit. The host
+/// keeps the code that the number selects and withholds the plugin's message and data from
+/// the `Display` and the `Debug` form of every error that a library caller can see
+/// (config.md, section 1.3.1).
+#[rstest]
+#[case::initialize_error("init-error-token", "invalid-params")]
+#[case::initialize_version("version-token", "protocol-version-unsupported")]
+#[case::request_error("tag-error-token", "invalid-params")]
+#[case::document_error("entry-error-token", "invalid-params")]
+#[case::refused_frame("dup-key-token", "plugin-protocol-violation")]
+#[case::refused_result("output-token", "plugin-output-invalid")]
+#[case::exit("echo-token-and-exit", "plugin-exited")]
+fn an_error_of_a_plugin_that_receives_a_variable_withholds_the_plugin_text(
+    #[case] mode: &str,
+    #[case] want: &str,
+) {
+    const SECRET: &str = "synthetic-token-7d3a51";
+    let seen = errors_of_a_granted_plugin(mode, SECRET);
+    assert_eq!(
+        seen.first().map(|(code, _)| code.as_str()),
+        Some(want),
+        "{seen:?}"
+    );
+    let leaked: Vec<&String> = seen
+        .iter()
+        .map(|(_, shown)| shown)
+        .filter(|shown| shown.contains(SECRET))
+        .collect();
+    assert_eq!(leaked, Vec::<&String>::new());
+}
+
+/// The marker that stands in place of text that a plugin which receives a variable wrote.
+const WITHHELD: &str =
+    "withheld, because the plugin receives environment variables that can hold a secret";
+
+/// A plugin that receives a variable can quote its value in the name and the version of a
+/// successful `initialize` reply. The host keeps the negotiated limits and hooks and stores the
+/// withholding marker in place of both, so neither `Debug` form shows the value. A plugin that
+/// receives none keeps the identity it reported (config.md, section 1.3.1).
+#[test]
+fn the_reported_identity_of_a_plugin_that_receives_a_variable_is_withheld() {
+    const SECRET: &str = "synthetic-identity-4c2f80";
+    let mut granted = spec("info-token");
+    granted.env = vec![("TOKEN".into(), SECRET.into())];
+    let p = Plugin::start(&granted, &cfg(), &Allow).unwrap();
+    let control = Plugin::start(&bare(spec("info-token")), &cfg(), &Allow).unwrap();
+    let (n, c) = (p.negotiated(), control.negotiated());
+    assert_eq!(
+        (n.info.name.as_str(), n.info.version.as_str()),
+        (WITHHELD, WITHHELD)
+    );
+    assert_eq!(
+        (c.info.name.as_str(), c.info.version.as_str()),
+        ("fake-", "0.1-")
+    );
+    assert_eq!(
+        (
+            n.max_message_bytes,
+            n.max_batch_documents,
+            n.max_in_flight,
+            &n.hooks,
+            n.document_path
+        ),
+        (
+            c.max_message_bytes,
+            c.max_batch_documents,
+            c.max_in_flight,
+            &c.hooks,
+            c.document_path
+        ),
+    );
+    assert_ne!(n.hooks.len(), 0);
+    let shown: Vec<String> = vec![format!("{p:?}"), format!("{n:?}"), format!("{p:#?}")];
+    let leaked: Vec<&String> = shown.iter().filter(|s| s.contains(SECRET)).collect();
+    assert_eq!(leaked, Vec::<&String>::new());
+    assert!(format!("{control:?}").contains("fake-"), "{control:?}");
+    assert!(p.shutdown().acknowledged);
+    assert!(control.shutdown().acknowledged);
+}
+
+/// The shutdown report of a plugin that receives a variable and wrote a frame the strict reader
+/// refuses names the same registered marker as its failure, not the reason of a plugin that
+/// receives none, which says the output was withheld because it can quote the document.
+#[test]
+fn the_shutdown_violation_of_a_plugin_that_receives_a_variable_is_the_marker() {
+    const SECRET: &str = "synthetic-violation-91e0a2";
+    let violation_of = |granted: bool| {
+        let mut s = bare(spec("dup-key-token"));
+        if granted {
+            s.env = vec![("TOKEN".into(), SECRET.into())];
+        }
+        let p = Plugin::start(&s, &cfg(), &Allow).unwrap();
+        assert_eq!(code(&p.tag("main", &docs(1))), "plugin-protocol-violation");
+        let failure = match p.failure() {
+            Some(PluginError::ProtocolViolation(r)) => r.reason,
+            other => panic!("{other:?}"),
+        };
+        (failure, p.shutdown().violation)
+    };
+    let (failure, violation) = violation_of(true);
+    assert_eq!(failure, format!("fake: {WITHHELD}"));
+    assert_eq!(violation, Some(failure));
+    let (_, control) = violation_of(false);
+    assert_eq!(
+        control.as_deref(),
+        Some(
+            "fake: its output breaks the protocol; the output is withheld because it \
+             can quote the document"
+        )
     );
 }
 
@@ -1410,7 +1609,7 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
         Ok(_) => false,
         Err(e) => panic!("probe the busy file: {e}"),
     };
-    let mut spec = spec("ok");
+    let mut spec = bare(spec("ok"));
     spec.program = program;
     spec.args = vec![];
     let mut c = cfg();
@@ -1501,7 +1700,7 @@ fn h35_integer_fields_given_as_floats_or_past_2_pow_53_are_rejected() {
         json!({"limits": {"maxMessageBytes": 1_048_576.0}}),
     ];
     for o in typed {
-        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec_with("ok", &o, None, decl())), &cfg(), &Allow);
         assert_eq!(code(&r), "plugin-output-invalid", "{o}");
     }
     let o = json!({"limits": {"maxMessageBytes": 9_007_199_254_740_992u64}});
@@ -1671,7 +1870,7 @@ fn typed(name: &str) -> (ScratchDir, Plugin, PathBuf) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
-        &spec_with("ok", &offer_all(), Some(&pidfile), decl_all()),
+        &bare(spec_with("ok", &offer_all(), Some(&pidfile), decl_all())),
         &cfg(),
         &Allow,
     )
@@ -1830,7 +2029,7 @@ fn initialize_ignores_an_out_of_range_number_in_an_extension_but_not_in_a_limit(
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         Plugin::start(
-            &spec_with("ok", &overrides, None, decl_all()),
+            &bare(spec_with("ok", &overrides, None, decl_all())),
             &cfg(),
             &Allow,
         )
@@ -2392,14 +2591,19 @@ mod conformance {
     #[test]
     fn h5_version_outside_the_host_range_is_not_loaded() {
         // The plugin refuses with its own range in `data.supported`: both ranges print.
-        let r = Plugin::start(&spec("version-unsupported"), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec("version-unsupported")), &cfg(), &Allow);
         assert_eq!(code(&r), "protocol-version-unsupported");
         let shown = r.unwrap_err().error.to_string();
         assert!(shown.contains("host speaks 1..=1"), "{shown}");
         assert!(shown.contains("plugin speaks [5,6]"), "{shown}");
         // A reply with a version outside the host range prints the range and that version.
         let r = Plugin::start(
-            &spec_with("ok", &json!({"protocolVersion": 2}), None, decl()),
+            &bare(spec_with(
+                "ok",
+                &json!({"protocolVersion": 2}),
+                None,
+                decl(),
+            )),
             &cfg(),
             &Allow,
         );
@@ -2456,7 +2660,7 @@ mod conformance {
 /// gets from the running host names the container that holds the duplicate.
 #[test]
 fn a_strict_refusal_from_a_running_host_names_its_place() {
-    let p = start("dup-key");
+    let p = start_bare("dup-key");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(
         code(&Err::<(), _>(err.clone())),
@@ -2468,7 +2672,7 @@ fn a_strict_refusal_from_a_running_host_names_its_place() {
 /// An envelope refusal reaches the caller with the place the envelope check found.
 #[test]
 fn an_envelope_refusal_from_a_running_host_names_its_place() {
-    let p = start("bad-envelope");
+    let p = start_bare("bad-envelope");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(
         code(&Err::<(), _>(err.clone())),
@@ -2481,7 +2685,7 @@ fn an_envelope_refusal_from_a_running_host_names_its_place() {
 /// not to a result: the pointer starts at `/error`.
 #[test]
 fn a_broken_error_object_from_a_running_host_is_named_relative_to_the_message() {
-    let p = start("bad-error-object");
+    let p = start_bare("bad-error-object");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(code(&Err::<(), _>(err.clone())), "plugin-output-invalid");
     assert_eq!(err.pointer(), Some("/error/code"), "{err:?}");

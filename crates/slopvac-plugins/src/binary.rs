@@ -330,7 +330,8 @@ impl Plugin {
         drop(encoded);
         let frame = Outgoing::held(body, held);
         let result = self.call_frame(kind, hook, id, frame, deadline)?;
-        let entries = match_entries(&result.value, "document", &[DOCUMENT_ID])?;
+        let entries =
+            match_entries(&result.value, "document", &[DOCUMENT_ID]).map_err(|e| self.screen(e))?;
         let Some(entry) = entries.first() else {
             return unreachable_entry();
         };
@@ -338,7 +339,7 @@ impl Plugin {
         let overflow = result.overflow.under("/results/0");
         hooks::checked(entry, &overflow, decode_entry)
             .and_then(|reply| checked(entry, length, reply))
-            .map_err(|e| e.under("/results/0"))
+            .map_err(|e| self.screen(e.under("/results/0")))
     }
 
     /// Refuse a format that the offered hook does not list (section 5.5.1). A hook that was not

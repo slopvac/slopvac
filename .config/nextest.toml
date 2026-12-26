@@ -343,6 +343,37 @@ not (
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
   (binary_id(slopvac::it) & (
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_1_neither_side) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_2_the_config_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_3_the_manifest_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_5_both_sides_but_one_unset) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_6_each_side_another_name) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_7_a_locale_category) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
+    test(=plugin_env::an_extended_config_grants_no_variable) |
+    test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_2_a_locale_category)
+  )) |
+  (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
     test(=hooks_s2_tagger::permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another)
@@ -1010,6 +1041,37 @@ not
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
   (binary_id(slopvac::it) & (
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_1_neither_side) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_2_the_config_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_3_the_manifest_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_5_both_sides_but_one_unset) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_6_each_side_another_name) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_7_a_locale_category) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
+    test(=plugin_env::an_extended_config_grants_no_variable) |
+    test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_2_a_locale_category)
+  )) |
+  (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
     test(=hooks_s2_tagger::permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another)
@@ -1468,6 +1530,37 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   (binary_id(slopvac::it) & test(=cli::lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
+  (binary_id(slopvac::it) & (
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_1_neither_side) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_2_the_config_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_3_the_manifest_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_5_both_sides_but_one_unset) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_6_each_side_another_name) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_7_a_locale_category) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
+    test(=plugin_env::an_extended_config_grants_no_variable) |
+    test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_2_a_locale_category)
+  )) |
   (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |

@@ -55,7 +55,7 @@ use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::{FeatureSet, HookDecl, PluginDeclaration};
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
-use crate::redacted::ExternalPath;
+use crate::redacted::{EnvValue, ExternalPath};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
@@ -388,7 +388,7 @@ pub struct TrustInputs<'a> {
     /// Arguments from the manifest.
     pub args: &'a [String],
     /// Names and values of the variables passed to the plugin, in any order.
-    pub env: &'a [(String, String)],
+    pub env: &'a [(String, EnvValue)],
     /// The `PATH` passed to the plugin.
     pub path_env: &'a str,
     /// Digest of the OCI manifest the tree came from.
@@ -461,7 +461,7 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
     let mut env: Vec<[String; 2]> = i
         .env
         .iter()
-        .map(|(k, v)| [k.clone(), key.commit_env(k, v)])
+        .map(|(k, v)| [k.clone(), key.commit_env(k, v.expose())])
         .collect();
     env.sort_unstable();
     let doc = TrustDoc {
@@ -1529,19 +1529,20 @@ pub struct VerifiedPlugin {
     pub in_place: Option<crate::sync::InPlace>,
 }
 
-/// Whether `name` may not be passed to a plugin: it loads code into the child
-/// or changes how the program is found.
+/// Whether `name` may not be passed to a plugin: it loads code into the child,
+/// changes how the program is found, or is a variable that the host sets itself.
 ///
 /// Matched case-insensitively. Prefixes: `LD_`, `DYLD_`, `PYTHON`, `PERL`,
-/// `RUBY`, `NODE_`, `LUA_`. Exact names: `PATH` (the host sets it), `IFS`,
-/// `ENV`, `BASH_ENV`, `CDPATH`, `GCONV_PATH`, `LOCPATH`, `NLSPATH`,
-/// `HOSTALIASES`, `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`,
+/// `RUBY`, `NODE_`, `LUA_`. Exact names: `PATH` and `LANG` (the host sets them, and on
+/// Windows `SYSTEMROOT` too), `IFS`, `ENV`, `BASH_ENV`, `CDPATH`, `GCONV_PATH`, `LOCPATH`,
+/// `NLSPATH`, `HOSTALIASES`, `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`,
 /// `JDK_JAVA_OPTIONS`, `PATHEXT`, `COMSPEC`.
 #[must_use]
 pub fn is_forbidden_env_name(name: &str) -> bool {
     const PREFIXES: [&str; 7] = ["LD_", "DYLD_", "PYTHON", "PERL", "RUBY", "NODE_", "LUA_"];
-    const EXACT: [&str; 13] = [
+    const EXACT: [&str; 14] = [
         "PATH",
+        "LANG",
         "IFS",
         "ENV",
         "BASH_ENV",
@@ -1560,21 +1561,62 @@ pub fn is_forbidden_env_name(name: &str) -> bool {
         || EXACT.contains(&up.as_str())
         || up == "PATHEXT"
         || up == "COMSPEC"
+        || (cfg!(windows) && up == "SYSTEMROOT")
+}
+
+/// Whether the host sets `name` itself: `PATH` and `LANG`, and on Windows `SystemRoot`.
+/// Matched case-insensitively. No grant passes one of them over the host's value.
+pub(crate) fn is_host_set_env_name(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    up == "PATH" || up == "LANG" || (cfg!(windows) && up == "SYSTEMROOT")
+}
+
+/// The most bytes that the variables passed to one plugin take together in the launcher's
+/// environment, each counted as `crate::launch::encoded_env_len` counts it.
+pub const MAX_PLUGIN_ENV_BYTES: usize = 256 << 10;
+
+/// Why the variables of `spec` may not reach the plugin, or `None` when they may: a bad,
+/// forbidden or repeated name, one variable longer than one environment string holds, or more
+/// than [`MAX_PLUGIN_ENV_BYTES`] together. Each variable counts the bytes the launcher passes,
+/// prefix, `=` and terminator included. On Linux the cap is also what one `execve` of the
+/// launcher leaves under the host's soft stack limit once its own arguments, the baseline and
+/// every pointer are counted, so a grant that this admits starts. The trust gate asks it at
+/// trust and again before every spawn, in the process that spawns.
+pub(crate) fn env_refusal(spec: &PluginSpec) -> Option<String> {
+    use crate::launch::{MAX_ENV_STRING_BYTES, encoded_env_len, exec_budget, launch_overhead};
+    let mut seen = HashSet::new();
+    let mut bytes = 0usize;
+    for (k, v) in &spec.env {
+        if k.is_empty() || k.contains('=') || k.contains('\0') {
+            return Some(messages::env_bad_name(k));
+        }
+        if is_host_set_env_name(k) {
+            return Some(messages::env_host_set(k));
+        }
+        if is_forbidden_env_name(k) {
+            return Some(messages::env_forbidden(k));
+        }
+        if !seen.insert(k.to_ascii_uppercase()) {
+            return Some(messages::env_duplicate(k));
+        }
+        let len = encoded_env_len(k, v.expose());
+        if len > MAX_ENV_STRING_BYTES {
+            return Some(messages::env_entry_too_large(k, MAX_ENV_STRING_BYTES));
+        }
+        bytes = bytes.saturating_add(len);
+    }
+    let cap = exec_budget().map_or(MAX_PLUGIN_ENV_BYTES, |budget| {
+        budget
+            .saturating_sub(launch_overhead(&spec.args, &spec.path_env, spec.env.len()))
+            .min(MAX_PLUGIN_ENV_BYTES)
+    });
+    (bytes > cap).then(|| messages::env_too_large(cap))
 }
 
 fn check_environment(spec: &PluginSpec) -> Result<(), TrustError> {
     let refuse = |why: String| Err(TrustError::Environment(why));
-    let mut seen = HashSet::new();
-    for (k, _) in &spec.env {
-        if k.is_empty() || k.contains('=') || k.contains('\0') {
-            return refuse(messages::env_bad_name(k));
-        }
-        if is_forbidden_env_name(k) {
-            return refuse(messages::env_forbidden(k));
-        }
-        if !seen.insert(k.to_ascii_uppercase()) {
-            return refuse(messages::env_duplicate(k));
-        }
+    if let Some(why) = env_refusal(spec) {
+        return refuse(why);
     }
     if spec.path_env.is_empty() {
         return refuse(TrustPhrase::PathEmpty.as_static().into());
@@ -2264,6 +2306,27 @@ mod launch_tests {
         ] {
             assert_eq!(fs::read(launch.cwd().join(rel)).unwrap(), want, "{rel}");
         }
+    }
+
+    /// The `PATH` the host spawns a code plugin with on this platform passes the trust gate's
+    /// environment check, so the gate records the baseline the spawn uses
+    /// (plugin-protocol.md, section 11.1).
+    #[test]
+    fn the_platform_path_passes_the_environment_check() {
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: PathBuf::new(),
+            args: Vec::new(),
+            cwd: PathBuf::new(),
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: crate::host::plugin_path_env(),
+            env: Vec::new(),
+        };
+        assert!(check_environment(&spec).is_ok(), "{}", spec.path_env);
     }
 
     /// A missing home directory, which the per-user cache directory needs, is reported as its own

@@ -86,7 +86,11 @@ impl Severities {
                 .nearest(&cwd)
                 .map_err(|e| crate::engine::config_error(&e, &cwd))?
         };
-        let plugins = RunPlugins::of(config.as_deref())?;
+        // The `--config` file or the config nearest the working directory: the run's root.
+        let run_root = config
+            .as_deref()
+            .map(crate::engine::plugin_sets::config_file);
+        let plugins = RunPlugins::of(config.as_deref(), run_root.as_deref())?;
         let catalog = Catalog::load_with(
             &plugins,
             &lint_settings::declared_contexts(),

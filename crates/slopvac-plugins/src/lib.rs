@@ -27,6 +27,7 @@ pub mod error;
 mod error_codes;
 pub mod extract;
 pub mod frame;
+pub mod granted;
 pub mod hooks;
 pub mod host;
 mod in_flight;
@@ -81,4 +82,4 @@ pub use messages::sdk::{TS_SDK_MESSAGES_DIR, TS_SDK_MESSAGES_FILE, ts_sdk_messag
 pub use output::{CommandName, ListedFailure, ListedProvides, PluginsOutput, PublishResult};
 pub use process::{Teardown, kill_all_live};
 pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};
-pub use redacted::ExternalPath;
+pub use redacted::{EnvValue, ExternalPath};

@@ -561,3 +561,185 @@ fn a_remove_entry_on_a_denied_path_is_refused() {
     refused(&world, &[remove(".env")], &[], DENIED);
     assert_eq!(world.read(".env"), "SECRET=1\n");
 }
+
+/// The value of `TOKEN` that a granted plugin receives, a synthetic secret.
+const GRANTED: &str = "synthetic-granted-5e7a91";
+
+/// What a refusal shows in place of its text when the plugin receives environment variables.
+const RECIPE_WITHHELD: &str = "the recipe path and the detail are withheld, because the plugin \
+    receives environment variables that can hold a secret";
+
+/// One planned entry of `action` at `path`; a `merge` without a managed block.
+fn entry(action: &str, path: &str) -> Value {
+    match action {
+        "write" => write(path, "x\n"),
+        "merge" => merge(path, "no block\n"),
+        _ => remove(path),
+    }
+}
+
+/// A plugin that receives environment variables chooses each recipe path, and a path can quote a
+/// granted value (config.md, section 1.3.1). A path that holds the value is refused by the
+/// granted-value rule before any other rule, with `recipe-path-refused`, and the refusal withholds
+/// the path and the detail. The ungranted control plans the same path with the value written
+/// out, and its refusal names it with the code of the rule that refused it.
+#[rstest]
+#[case::denied("write", ".env.{env:TOKEN}", false, &["--apply"][..], DENIED)]
+#[case::denied_plan("write", ".env.{env:TOKEN}", false, &[][..], DENIED)]
+#[case::needs_allow("write", ".github/{env:TOKEN}.yml", false, &["--check"][..], NEEDS_ALLOW)]
+#[case::refused("write", "docs/PROGRA~1/{env:TOKEN}.md", false, &["--apply"][..], POLICY)]
+#[case::no_block("merge", "{env:TOKEN}.md", false, &["--apply"][..], POLICY)]
+#[case::exists("write", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-target-exists")]
+#[case::unowned("remove", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-remove-unowned")]
+fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
+    #[case] action: &str,
+    #[case] path: &str,
+    #[case] existing: bool,
+    #[case] args: &[&str],
+    #[case] code: &str,
+) {
+    let literal = path.replace("{env:TOKEN}", GRANTED);
+    for granted in [true, false] {
+        let world = if granted {
+            World::granted(GRANTED)
+        } else {
+            World::new()
+        };
+        if existing {
+            world.put(&literal, "theirs\n");
+        }
+        world.plan(&[entry(action, if granted { path } else { &literal })]);
+        let run = world.setup(args);
+        let lines: Vec<&str> = run
+            .stderr
+            .lines()
+            .filter(|l| l.starts_with("error["))
+            .collect();
+        if granted {
+            assert_eq!(
+                (run.code, lines),
+                (
+                    Some(2),
+                    // The granted-value rule runs before every other rule.
+                    vec![format!("error[{POLICY}]: {RECIPE_WITHHELD}").as_str()]
+                ),
+                "{}",
+                run.stderr
+            );
+            assert!(
+                !format!("{}{}", run.stdout, run.stderr).contains(GRANTED),
+                "the granted value is shown: {}{}",
+                run.stdout,
+                run.stderr
+            );
+        } else {
+            run.assert_refused(code);
+            assert_eq!(lines.len(), 1, "{}", run.stderr);
+            assert!(lines[0].contains(GRANTED), "{}", run.stderr);
+        }
+        if existing {
+            assert_eq!(world.read(&literal), "theirs\n");
+        }
+    }
+}
+
+/// A path that setup would accept, but that holds the exact value of a variable granted to the
+/// plugin, is refused before setup reports, journals or writes it (config.md, section 1.3.1):
+/// the plan, its JSON rows, `--diff` and `--apply` show only the withheld refusal, and nothing
+/// is written or journalled. The ungranted control plans and writes the same path, named.
+#[rstest]
+#[case::plan(&[][..])]
+#[case::json(&["--format", "json"][..])]
+#[case::diff(&["--diff"][..])]
+#[case::apply(&["--apply"][..])]
+#[case::apply_json(&["--apply", "--format", "json"][..])]
+fn a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(#[case] args: &[&str]) {
+    let path = "docs/{env:TOKEN}.md";
+    let literal = path.replace("{env:TOKEN}", GRANTED);
+    let world = World::granted(GRANTED);
+    world.plan(&[write(path, "x\n")]);
+    let before = (world.tree(), tree(&world.outside()));
+    let run = world.setup(args);
+    let lines: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter(|l| l.starts_with("error["))
+        .collect();
+    assert_eq!(
+        (run.code, lines),
+        (
+            Some(2),
+            vec![format!("error[{POLICY}]: {RECIPE_WITHHELD}").as_str()]
+        ),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !format!("{}{}", run.stdout, run.stderr).contains(GRANTED),
+        "the granted value is shown: {}{}",
+        run.stdout,
+        run.stderr
+    );
+    assert_eq!(
+        (world.tree(), tree(&world.outside())),
+        before,
+        "the tree changed"
+    );
+    assert!(world.journal().is_empty(), "{:?}", world.journal());
+
+    let control = World::new();
+    control.plan(&[write(&literal, "x\n")]);
+    let run = control.setup(args);
+    run.assert_ok();
+    assert!(run.stdout.contains(&literal), "{}", run.stdout);
+    assert_eq!(control.exists(&literal), args.contains(&"--apply"));
+}
+
+/// `--diff` shows a body, and writes its last newline apart from it with a flush between: a
+/// granted value that ends at that newline is still found whole and replaced, as the redactor
+/// keeps a possible start of a value across a flush (config.md, section 1.3.1).
+#[test]
+fn a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
+    let world = World::granted("patch-end\n");
+    world.plan(&[write("docs/safe.md", "patch-end")]);
+    let run = world.setup(&["--diff"]);
+    run.assert_ok();
+    assert!(
+        run.stdout.contains("[redacted:TOKEN]"),
+        "the body reached stdout, redacted: {:?}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("patch-end\n") && !run.stderr.contains("patch-end\n"),
+        "the granted bytes are shown: {:?}{:?}",
+        run.stdout,
+        run.stderr
+    );
+}
+
+/// A marker that replaces the end of a `--diff` body can complete, with the bytes before it, a
+/// second granted value that holds `[` after its first byte. The redactor holds those bytes
+/// until the end is settled, so stdout holds neither value (config.md, section 1.3.1).
+#[test]
+fn a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant() {
+    let world = World::granted_all(&[("TOKEN", "patch-end\n"), ("LEAD", "lead[redacted:TOKEN]")]);
+    world.plan(&[write("docs/safe.md", "leadpatch-end")]);
+    let run = world.setup(&["--diff"]);
+    run.assert_ok();
+    assert!(
+        run.stdout.contains("--- docs/safe.md\n[*]"),
+        "the body reached stdout, masked: {:?}",
+        run.stdout
+    );
+    let shown: Vec<&str> = ["patch-end\n", "lead[redacted:TOKEN]"]
+        .into_iter()
+        .filter(|v| run.stdout.contains(v) || run.stderr.contains(v))
+        .collect();
+    assert_eq!(
+        shown,
+        Vec::<&str>::new(),
+        "{:?}{:?}",
+        run.stdout,
+        run.stderr
+    );
+}

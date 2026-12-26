@@ -143,12 +143,17 @@ impl Report {
         self.rows.push(row);
     }
 
-    fn finish(mut self, drift: bool) -> Self {
+    /// The finished report: its exit code, and with `withhold` every error replaced by
+    /// [`AgentsError::withheld`].
+    fn finish(mut self, drift: bool, withhold: bool) -> Self {
         self.exit = if self.errors.is_empty() {
             u8::from(drift)
         } else {
             2
         };
+        if withhold {
+            self.errors = self.errors.into_iter().map(AgentsError::withheld).collect();
+        }
         self
     }
 }
@@ -160,6 +165,9 @@ pub struct Recipe {
     state_dir: PathBuf,
     owner: Owner,
     policy: Policy,
+    /// Whether the plugin that planned the paths receives environment variables, so that no
+    /// error shows a path it chose (config.md, section 1.3.1).
+    withhold: bool,
 }
 
 /// Where a plan path sits: the deepest directory of its path that exists, opened without
@@ -208,7 +216,7 @@ enum Op {
 /// The refusal of `path` for `why`. A deny-list row and an `--allow-path` row without the flag
 /// have codes of their own, `recipe-path-denied` and `recipe-path-needs-allow`; every other rule
 /// is `recipe-path-refused` with the reason.
-fn refused(path: &str, why: Refusal) -> AgentsError {
+pub(super) fn refused(path: &str, why: Refusal) -> AgentsError {
     let path = slopvac_sanitize::line(path);
     let reason = why.reason().to_owned();
     AgentsError::coded(&match why {
@@ -216,6 +224,24 @@ fn refused(path: &str, why: Refusal) -> AgentsError {
         Refusal::NeedsAllow => AgentsMessage::RecipePathNeedsAllow { path, reason },
         _ => AgentsMessage::RecipePathRefused { path, reason },
     })
+}
+
+/// Refuse a write whose completed journal holds a value granted to a plugin of this process:
+/// `journal` with the entry at `at` removed for an unmerge, else `done` with no prior. A write
+/// checks it before the target changes, so a value that only that journal would hold is refused
+/// then, not at the last save after the rename (config.md, section 1.3.1).
+fn completes_ungranted(journal: &Journal, at: usize, kind: Kind) -> Result<(), AgentsError> {
+    let mut done = journal.clone();
+    if kind == Kind::Unmerge {
+        done.entries.remove(at);
+    } else {
+        done.entries[at].state = State::Done;
+        done.entries[at].prior = None;
+    }
+    if done.discloses_granted() {
+        return Err(refused(".", Refusal::Granted));
+    }
+    Ok(())
 }
 
 fn coded(message: impl FnOnce(String) -> AgentsMessage, path: &str) -> AgentsError {
@@ -243,7 +269,26 @@ impl Recipe {
             state_dir: state_dir.to_path_buf(),
             owner,
             policy,
+            withhold: false,
         })
+    }
+
+    /// This recipe with the errors of every command withheld when `withhold`: each keeps its
+    /// code, and its text, paths and cause are replaced by one sentence. A caller passes
+    /// `Plugin::withholds_text` of the plugin that planned the paths, because a plugin that
+    /// receives environment variables can quote a value in a path, and a path that setup refuses
+    /// or fails on is no result the user asked for. The plan lines and rows stay as they are:
+    /// they show what setup writes.
+    #[must_use]
+    pub const fn withholding(mut self, withhold: bool) -> Self {
+        self.withhold = withhold;
+        self
+    }
+
+    /// `report`, finished: every report of a command leaves through here, so a withheld recipe
+    /// returns no error with its text.
+    fn finish(&self, report: Report, drift: bool) -> Report {
+        report.finish(drift, self.withhold)
     }
 
     fn point(&self, at: &str, path: &str) {
@@ -325,8 +370,15 @@ impl Recipe {
         }
     }
 
-    /// Rules 2 to 7 for one path, without the duplicate check.
+    /// Rules 2 to 7 for one path, without the duplicate check, after the granted-value check: a
+    /// path that holds the exact value of a variable granted to a plugin of this process is
+    /// refused before any rule reads the tree, so no plan line, row, `--diff` header, journal
+    /// entry or file carries it (config.md, section 1.3.1). Only exact values of 8 bytes or
+    /// more are found ([`slopvac_plugins::granted`]).
     fn check_path(&self, path: &str) -> Result<(Place, Current), AgentsError> {
+        if slopvac_plugins::granted::name_in(path).is_some() {
+            return Err(refused(path, Refusal::Granted));
+        }
         policy::lexical(path, &self.policy.allow).map_err(|w| refused(path, w))?;
         let place = self.walk(path)?;
         let current = self.inspect(path, &place)?;
@@ -378,7 +430,7 @@ impl Recipe {
             }
             Err(e) => report.errors.push(e),
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
     /// `--check`: compare the plan with the tree, writing nothing. A `write` target must hold
@@ -390,7 +442,7 @@ impl Recipe {
             Ok(c) => c,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         let mut drift = false;
@@ -417,7 +469,7 @@ impl Recipe {
             report.lines.push(row.line(state.word()));
             report.rows.push(row);
         }
-        report.finish(drift)
+        self.finish(report, drift)
     }
 
     /// `--apply`: resolve pending entries, validate the whole plan, then commit it in order.
@@ -428,18 +480,18 @@ impl Recipe {
             Ok(open) => open,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         if let Err(e) = self.recover(&held, &mut journal, &mut report) {
             report.errors.push(e);
-            return report.finish(false);
+            return self.finish(report, false);
         }
         let ops = match self.validate(files, &journal) {
             Ok(ops) => ops,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         let total = ops.iter().filter(|op| !matches!(op, Op::Skip)).count();
@@ -469,14 +521,14 @@ impl Recipe {
                         committed,
                         total,
                     }));
-                return report.finish(false);
+                return self.finish(report, false);
             }
             committed += 1;
             let row = Row::of(file, "committed");
             let word = row.action;
             report.push(row, word);
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
     /// `--remove`: resolve pending entries, then remove every file and block that a `done`
@@ -489,7 +541,7 @@ impl Recipe {
             Ok(open) => open,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         // An entry that this run's recovery abandons stays as evidence until the next removal.
@@ -501,7 +553,7 @@ impl Recipe {
             .collect();
         if let Err(e) = self.recover(&held, &mut journal, &mut report) {
             report.errors.push(e);
-            return report.finish(false);
+            return self.finish(report, false);
         }
         let paths: Vec<(String, State)> = journal
             .entries
@@ -541,11 +593,33 @@ impl Recipe {
                 Err(e) => report.errors.push(e),
             }
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
+    /// Open the journal, refused before any change when it could carry a value granted to a
+    /// plugin of this process (config.md, section 1.3.1): the project root path or the owner
+    /// that every entry records, or a journal read that already holds one. The journal keeps
+    /// the root path as the identity that recovery and removal compare, so a value in it is
+    /// refused, not replaced.
     fn open(&self) -> Result<(Held, Journal), AgentsError> {
-        journal::open(&self.state_dir, &self.root_id()?)
+        let root = self.root_id()?;
+        let owner = [
+            &root.path,
+            &self.owner.plugin,
+            &self.owner.harness,
+            &self.owner.trust_hash,
+        ];
+        if owner
+            .iter()
+            .any(|text| slopvac_plugins::granted::name_in(text).is_some())
+        {
+            return Err(refused(".", Refusal::Granted));
+        }
+        let (held, journal) = journal::open(&self.state_dir, &root)?;
+        if journal.discloses_granted() {
+            return Err(refused(".", Refusal::Granted));
+        }
+        Ok((held, journal))
     }
 
     /// Validate the whole plan against the tree and the journal, before any write.
@@ -706,7 +780,9 @@ impl Recipe {
             return Err(e);
         }
         self.point("pending", path);
-        if let Err(e) = self.guard(path, &parent, before.as_ref(), changed) {
+        if let Err(e) = completes_ungranted(journal, at, kind)
+            .and_then(|()| self.guard(path, &parent, before.as_ref(), changed))
+        {
             owned::discard(&parent, staged);
             undo(journal)?;
             return Err(e);

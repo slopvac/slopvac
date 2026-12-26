@@ -668,6 +668,11 @@ pub(crate) enum AgentsText {
 /// reads as a `&'static str`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
 pub(crate) enum AgentsPhrase {
+    /// What a review notice shows in place of a model reported by a provider that receives
+    /// environment variables, whose values the model can quote (config.md, section 1.3.1).
+    #[code("review-model-withheld")]
+    #[text("a withheld model (the provider receives environment variables that can hold a secret)")]
+    ModelWithheld,
     /// Help for the setup command.
     #[code("agents-help-setup-about")]
     #[text("Install or remove project-local steering for a harness")]
@@ -772,6 +777,10 @@ pub(crate) enum AgentsPhrase {
     #[code("recipe-why-duplicate")]
     #[text("another entry of the plan names the same file")]
     RecipeWhyDuplicate,
+    /// Why a recipe path is refused: it holds the value of a variable granted to a plugin.
+    #[code("recipe-why-granted")]
+    #[text("the path holds the value of an environment variable granted to a plugin")]
+    RecipeWhyGranted,
     /// Why the setup journal is refused: the journal or its lock is not a regular file.
     #[code("recipe-journal-why-not-regular")]
     #[text("the journal or its lock is not a regular file")]
@@ -805,6 +814,13 @@ pub(crate) enum AgentsPhrase {
     #[code("recipe-why-no-block")]
     #[text("the merge content does not hold exactly one managed block")]
     RecipeWhyNoBlock,
+    /// In place of the text of a recipe error when the plugin receives environment variables,
+    /// whose values the paths it chooses can quote.
+    #[code("recipe-plugin-text-withheld")]
+    #[text(
+        "the recipe path and the detail are withheld, because the plugin receives environment variables that can hold a secret"
+    )]
+    RecipePluginTextWithheld,
     /// Help for the claims command.
     #[code("agents-help-claims-about")]
     #[text("List the claims a revision changed, added or dropped")]

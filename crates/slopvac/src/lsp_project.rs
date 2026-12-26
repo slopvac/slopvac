@@ -807,7 +807,7 @@ impl Project {
             .iter()
             .map(|file| slopvac_fs::lexical_normalize(file))
             .collect();
-        let plugins = RunPlugins::of(Some(config)).is_ok_and(|plugins| !plugins.is_empty());
+        let plugins = RunPlugins::of(Some(config), None).is_ok_and(|plugins| !plugins.is_empty());
         match self.load_catalog(core, config) {
             Ok((catalog, set, notices)) => (
                 Built {
@@ -847,7 +847,9 @@ impl Project {
                 position: None,
             })
         };
-        let plugins = RunPlugins::of(Some(config)).map_err(fallback)?;
+        // The language server has no run root, so no config grants a variable
+        // (config.md, section 1.3.1).
+        let plugins = RunPlugins::of(Some(config), None).map_err(fallback)?;
         let names_hooks = plugins.has_hooks();
         let plugins = plugins.without_hooks();
         let (synced, lock) = plugins

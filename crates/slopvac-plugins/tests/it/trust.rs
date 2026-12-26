@@ -937,6 +937,8 @@ fn tm6_loader_variables_are_refused_outright() {
         "BASH_ENV",
         "PATH",
         "Path",
+        "LANG",
+        "Lang",
     ] {
         assert!(is_forbidden_env_name(name), "{name}");
         let mut spec = spec_for(&vp, decl());
@@ -952,6 +954,50 @@ fn tm6_loader_variables_are_refused_outright() {
         );
     }
     assert!(!is_forbidden_env_name("ALLOWED_VAR"));
+    // A locale category is no host-set name: both sides may grant it.
+    assert!(!is_forbidden_env_name("LC_ALL"));
+}
+
+/// The bytes that `name=value` takes in the launcher's environment: the
+/// `SLOPVAC_PLUGIN_ENV_` prefix, the name, `=`, the value and the terminating NUL.
+fn encoded(name: &str, value_len: usize) -> usize {
+    "SLOPVAC_PLUGIN_ENV_".len() + name.len() + 1 + value_len + 1
+}
+
+/// A value whose variable `name` takes exactly `bytes` in the launcher's environment.
+fn value_taking(name: &str, bytes: usize) -> String {
+    "x".repeat(bytes - encoded(name, 0))
+}
+
+/// Each variable passed to a plugin takes at most 128 KiB in the launcher's environment, the
+/// Linux limit of one environment string on 4 KiB pages, and all of them at most 256 KiB
+/// (`MAX_PLUGIN_ENV_BYTES`), each counted with the launcher prefix, `=` and terminator. A
+/// larger set is refused before the spawn.
+#[rstest::rstest]
+#[case::one_entry_at_the_string_bound(&[("BIG", 128 << 10)][..], false)]
+#[case::one_entry_one_byte_past_it(&[("BIG", (128 << 10) + 1)][..], true)]
+#[case::two_entries_at_the_total_bound(&[("A", 128 << 10), ("B", 128 << 10)][..], false)]
+#[case::three_entries_one_byte_past_it(
+    &[("A", 128 << 10), ("B", (128 << 10) - 1), ("C", encoded("C", 0) + 1)][..],
+    true
+)]
+fn an_environment_past_the_encoded_byte_bound_is_refused(
+    #[case] entries: &[(&str, usize)],
+    #[case] refused: bool,
+) {
+    let s = Scratch::new(&format!("env-bound-{}-{refused}", entries.len()));
+    let vp = install(&s, "1.0.0", "");
+    let g = gate(&s, &vp);
+    let mut spec = spec_for(&vp, decl());
+    spec.env = entries
+        .iter()
+        .map(|(name, bytes)| ((*name).into(), value_taking(name, *bytes).into()))
+        .collect();
+    assert_eq!(
+        matches!(g.state(&vp, &spec), Err(TrustError::Environment(_))),
+        refused
+    );
+    assert_eq!(g.record_trust(&vp, &spec, NOW).is_err(), refused);
 }
 
 #[test]
@@ -1059,8 +1105,8 @@ fn every_trust_input_changes_the_hash() {
     net.network = true;
     let args: Vec<String> = vec!["a".into()];
     let none_args: Vec<String> = vec![];
-    let env = vec![("A".to_owned(), "1".to_owned())];
-    let other_env = vec![("A".to_owned(), "2".to_owned())];
+    let env = vec![("A".to_owned(), "1".into())];
+    let other_env = vec![("A".to_owned(), "2".into())];
     let base = TrustInputs {
         name: "p",
         tree: &tree1,
@@ -1167,10 +1213,7 @@ fn the_trust_hash_matches_an_independently_derived_vector() {
     d.hooks.truncate(1);
     let args = ["a".to_owned(), "b".to_owned()];
     // Passed out of order: the hash sorts by name.
-    let env = [
-        ("B".to_owned(), "2".to_owned()),
-        ("A".to_owned(), "1".to_owned()),
-    ];
+    let env = [("B".to_owned(), "2".into()), ("A".to_owned(), "1".into())];
     let manifest = format!("sha256:{}", "aa".repeat(32));
     let key = TrustKey::from_bytes([7; 32]);
     let inputs = TrustInputs {
@@ -1222,9 +1265,9 @@ fn the_trust_hash_inputs_keep_their_bytes() {
         ..decl()
     };
     let args = ["--fast".to_owned(), "x".to_owned()];
-    let env = [
-        ("ZED".to_owned(), "last".to_owned()),
-        ("ALPHA".to_owned(), "first".to_owned()),
+    let env: [(String, slopvac_plugins::EnvValue); 2] = [
+        ("ZED".to_owned(), "last".into()),
+        ("ALPHA".to_owned(), "first".into()),
     ];
     let key = TrustKey::from_bytes([7; 32]);
     let nulls = TrustInputs {
@@ -1864,7 +1907,7 @@ fn the_pinned_map_keeps_each_pin_under_its_own_registry() {
 }
 
 fn with_env(mut spec: PluginSpec, name: &str, value: &str) -> PluginSpec {
-    spec.env = vec![(name.to_owned(), value.to_owned())];
+    spec.env = vec![(name.to_owned(), value.into())];
     spec
 }
 
@@ -1876,7 +1919,7 @@ fn hex_sha256(bytes: &[u8]) -> String {
 fn the_same_env_value_under_two_keys_gives_two_hashes() {
     let tree = TreeHash::parse(&Digest::of(b"1").to_string()).unwrap();
     let d = decl();
-    let env = [("API_KEY".to_owned(), "hunter2".to_owned())];
+    let env = [("API_KEY".to_owned(), "hunter2".into())];
     let inputs = TrustInputs {
         name: "p",
         tree: &tree,
@@ -1986,6 +2029,86 @@ mod unix_only {
 
     fn spawn_gate(s: &Scratch, vp: &VerifiedPlugin) -> TrustGate {
         gate(s, vp).with_external_programs([python()])
+    }
+
+    #[cfg(target_os = "linux")]
+    const LOW_STACK_CHILD: &str = "SLOPVAC_TEST_LOW_STACK_CHILD";
+
+    /// On Linux one `execve` passes its arguments and environment within a quarter of the
+    /// soft stack limit, and at least 128 KiB. Under a 512 KiB limit that is 128 KiB, so a grant
+    /// of 128 KiB, within both fixed caps, leaves no room for the launcher's arguments and
+    /// baseline: trust refuses it, and the largest grant that trust admits starts. The child
+    /// lowers its own limit before it builds the grants; this process keeps its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn under_a_low_stack_limit_trust_admits_only_a_grant_that_starts() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "trust::unix_only::low_stack_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(LOW_STACK_CHILD, "1")
+            .output_fenced()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(
+            shown.contains("LOW_STACK_STARTED"),
+            "the child ran no check: {shown}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn low_stack_child() {
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+        if std::env::var_os(LOW_STACK_CHILD).is_none() {
+            return;
+        }
+        let hard = getrlimit(Resource::Stack).maximum;
+        setrlimit(
+            Resource::Stack,
+            Rlimit {
+                current: Some(512 << 10),
+                maximum: hard,
+            },
+        )
+        .unwrap();
+        let s = Scratch::new("low-stack");
+        let vp = install(&s, "1.0.0", "");
+        let g = spawn_gate(&s, &vp);
+        let with = |bytes: usize| PluginSpec {
+            env: vec![("BIG".into(), value_taking("BIG", bytes).into())],
+            ..spawn_spec(&vp)
+        };
+        let admitted = |bytes: usize| match g.state(&vp, &with(bytes)) {
+            Ok(_) => true,
+            Err(TrustError::Environment(_)) => false,
+            Err(e) => panic!("{e:?}"),
+        };
+        assert!(!admitted(128 << 10), "a 128 KiB grant passed trust");
+        // The largest admitted grant: `low` is admitted, `high` is not.
+        let (mut low, mut high) = (encoded("BIG", 1), 128 << 10);
+        assert!(admitted(low));
+        while high - low > 1 {
+            let mid = low + (high - low) / 2;
+            if admitted(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let spec = with(low);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert!(p.shutdown().acknowledged);
+        println!("LOW_STACK_STARTED {low}");
     }
 
     /// The snapshot that a spawn takes of a plugin read in place resolves the project directory
@@ -3129,6 +3252,17 @@ mod unix_only {
         // A directory with no lock under a copy's name, which no run made.
         fs::create_dir(runs.join("unlocked")).unwrap();
         fs::write(runs.join("unlocked/file"), "kept").unwrap();
+        // A copy that cleanup emptied and whose own removal then failed: no lock, no entries,
+        // under a name that a run issues (128 random bits in lowercase hex).
+        let emptied = "0123456789abcdef0123456789abcdef";
+        fs::create_dir(runs.join(emptied)).unwrap();
+        // A directory with no lock and a file in it under a name that a run issues: the sweep
+        // removes only an empty one, never a tree.
+        let filled = "fedcba9876543210fedcba9876543210";
+        fs::create_dir(runs.join(filled)).unwrap();
+        fs::write(runs.join(filled).join("file"), "kept").unwrap();
+        // An empty directory with no lock under a name that no run issues.
+        fs::create_dir(runs.join("notes")).unwrap();
         let p = Plugin::start(&spec, &cfg(), &g).unwrap();
         assert!(!runs.join("ended").exists(), "the copy of the ended run");
         assert!(
@@ -3148,11 +3282,105 @@ mod unix_only {
             "an old staging directory with no lock"
         );
         assert!(
+            !runs.join(emptied).exists(),
+            "an empty directory with no lock under a copy's name"
+        );
+        assert!(
+            runs.join(filled).join("file").exists(),
+            "a directory with a file and no lock under a copy's name"
+        );
+        assert!(
+            runs.join("notes").is_dir(),
+            "an empty directory with no lock under a name that no run issues"
+        );
+        assert!(
             runs.join("unlocked/file").exists(),
             "a directory with no lock under a copy's name"
         );
         assert!(p.shutdown().clean());
         drop(held);
+    }
+
+    /// The environment that a trusted native program starts with, `/bin/sh` reading its own
+    /// `/proc/<pid>/environ` before it hands over to the fake plugin, for the variables `env`
+    /// passed through the trust gate. `Err` holds the refusal of a start that never spawned.
+    #[cfg(target_os = "linux")]
+    fn native_environ(
+        how: &str,
+        env: &[(&str, &str)],
+    ) -> Result<std::collections::BTreeMap<String, String>, PluginError> {
+        let scratch = Scratch::new(&format!("u-env-{how}"));
+        let vp = install(&scratch, "1.0.0", "");
+        let out = scratch.dir("environ");
+        let spec = PluginSpec {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".into(),
+                "cat /proc/$$/environ > \"$1\" && exec \"$2\" plugin.py ok {}".into(),
+                "sh".into(),
+                out.display().to_string(),
+                python().display().to_string(),
+            ],
+            path_env: "/usr/bin:/bin".into(),
+            env: env
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+            ..spec_for(&vp, decl())
+        };
+        let gate = gate(&scratch, &vp).with_external_programs([PathBuf::from("/bin/sh")]);
+        if let Err(e) = gate.record_trust(&vp, &spec, NOW) {
+            // A refused set is refused at the spawn too, and nothing starts.
+            assert!(matches!(e, TrustError::Environment(_)), "{e:?}");
+            let refused = Plugin::start(&spec, &cfg(), &gate).map(|_| ()).unwrap_err();
+            assert!(!out.exists(), "the refused plugin started");
+            return Err(refused.error);
+        }
+        let p = Plugin::start(&spec, &cfg(), &gate).unwrap();
+        assert!(p.shutdown().clean());
+        let raw = fs::read(&out).unwrap();
+        Ok(raw
+            .split(|b| *b == 0)
+            .filter(|e| !e.is_empty())
+            .map(|e| {
+                let e = String::from_utf8(e.to_vec()).unwrap();
+                let (k, v) = e.split_once('=').unwrap();
+                (k.to_owned(), v.to_owned())
+            })
+            .collect())
+    }
+
+    /// A native plugin starts with exactly the host's two constants, `PATH` and `LANG`, and the
+    /// granted variables. `PATH` and `LANG` themselves are never granted: a set that holds one
+    /// is refused, not passed over the constant (plugin-protocol.md, section 11.1).
+    #[cfg(target_os = "linux")]
+    #[rstest::rstest]
+    #[case::nothing_granted("none", &[], Some(&[][..]))]
+    #[case::a_token("token", &[("TOKEN", "t-parent")], Some(&[("TOKEN", "t-parent")][..]))]
+    #[case::a_locale_category("lc", &[("LC_ALL", "fr_FR.UTF-8")], Some(&[("LC_ALL", "fr_FR.UTF-8")][..]))]
+    #[case::lang("lang", &[("LANG", "fr_FR.UTF-8")], None)]
+    #[case::path("path", &[("PATH", "/opt/parent/bin")], None)]
+    fn a_native_plugin_starts_with_the_baseline_and_the_granted_variables_only(
+        #[case] how: &str,
+        #[case] granted: &[(&str, &str)],
+        #[case] extra: Option<&[(&str, &str)]>,
+    ) {
+        let got = native_environ(how, granted);
+        match extra {
+            Some(extra) => {
+                let want: std::collections::BTreeMap<String, String> =
+                    [("PATH", "/usr/bin:/bin"), ("LANG", "C.UTF-8")]
+                        .iter()
+                        .chain(extra)
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect();
+                assert_eq!(got.unwrap(), want);
+            }
+            None => assert!(
+                matches!(got.unwrap_err(), PluginError::Usage(_)),
+                "refused before the spawn"
+            ),
+        }
     }
 
     #[rstest::rstest]

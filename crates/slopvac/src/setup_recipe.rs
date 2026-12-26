@@ -84,10 +84,12 @@ pub(crate) fn run(
     } else {
         let (hook, expected) =
             routed_hook(&config, plugin, harness, offline_flag).ok_or_else(not_allowed)??;
-        let (files, trust_hash) = plan(&config, (plugin, &hook, &expected), harness, offline_flag)?;
-        owner.trust_hash = trust_hash;
+        let planned = plan(&config, (plugin, &hook, &expected), harness, offline_flag)?;
+        owner.trust_hash = planned.trust_hash;
+        let files = planned.files;
         let recipe = Recipe::new(&root, &state_dir, owner, policy)
-            .map_err(|e| crate::owners::agents_error(&e, &root))?;
+            .map_err(|e| crate::owners::agents_error(&e, &root))?
+            .withholding(planned.withheld);
         if m.get_flag("apply") {
             recipe.apply(&files)
         } else if m.get_flag("check") {
@@ -276,7 +278,7 @@ pub(crate) fn list(
         let routes = plugin_host::hook_routes(config);
         plugin_host::check_options(config, &routes)?;
         for route in routes.iter().filter(|r| r.kind == RouteKind::Recipe) {
-            let status = plugin_host::route_status(route, Some(config), offline_flag);
+            let status = plugin_host::route_status(route, Some(config), true, offline_flag);
             let claims = plugin_host::declared_recipes(&route.plugin, config)
                 .ok()
                 .and_then(|d| d.into_iter().find(|(h, _)| *h == route.hook))
@@ -350,7 +352,7 @@ fn routed_hook(
         .filter(|r| r.kind == RouteKind::Recipe && r.plugin == plugin)
     {
         route.claim = Some(harness.to_owned());
-        match plugin_host::check_route(&route, Some(config), offline_flag) {
+        match plugin_host::check_route(&route, Some(config), true, offline_flag) {
             Ok(expected) => return Some(Ok((route.hook, expected))),
             Err(e) => last = Some(Err(e)),
         }
@@ -408,8 +410,18 @@ fn insert_leaf(
     }
 }
 
-/// Start the plugin, ask the recipe `hook` for its plan for `harness`, and shut it down. The
-/// plan and the locked trust hash of the plugin. The start is pinned to `expected`, what the
+/// What a recipe hook planned.
+struct Planned {
+    /// The plan.
+    files: Vec<RecipeFile>,
+    /// The locked trust hash of the plugin.
+    trust_hash: String,
+    /// Whether the plugin receives environment variables, so that no error may show a path it
+    /// chose (config.md, section 1.3.1).
+    withheld: bool,
+}
+
+/// Start the plugin, ask the recipe `hook` for its plan for `harness`, and shut it down. The start is pinned to `expected`, what the
 /// route check approved: a lock entry that changed since refuses with `plugin-lock-changed`,
 /// and a launch with another trust hash with `plugin-launch-changed`.
 fn plan(
@@ -417,52 +429,64 @@ fn plan(
     (plugin, hook, expected): (&str, &str, &ExpectedLaunch),
     harness: &str,
     offline_flag: bool,
-) -> Result<(Vec<RecipeFile>, String), CliError> {
+) -> Result<Planned, CliError> {
     let env = crate::env::SystemEnv;
     let offline = crate::offline::project(offline_flag, &env, Some(config));
     let options = recipe_options(config, &format!("{plugin}:{hook}"));
     let refused = |code: &'static str, message: String| CliError::from_text(code, message);
-    crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
-        runner
-            .require_trust_env()
-            .map_err(|e| refused(e.code(), e.to_string()))?;
-        let entry = runner
-            .lock_entry(plugin)
-            .map_err(|e| refused(e.code(), e.to_string()))?;
-        let locked = expected
-            .unchanged(plugin, entry)
-            .map_err(|e| refused(e.slopvac_code(), e.to_string()))?;
-        let (loaded, spec) = loader
-            .try_load(&locked)
-            .map_err(|e| refused(e.code(), e.to_string()))?;
-        let started = runner
-            .start_pinned(
-                &loaded,
-                spec,
-                &plugin_host::host_config(offline),
-                expected.launch(),
-            )
-            .map_err(|e| refused(e.code(), e.to_string()))?;
-        let planned = if started.offers(HookKind::Recipe, hook) {
-            started
-                .recipe(hook, harness, &options)
-                .map_err(|e| refused(e.slopvac_code(), e.to_string()))
-        } else {
-            Err(CliError::from(RuleCatalogError::HookMissing {
-                hook: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
-            }))
-        };
-        // The plan holds only once the plugin shut down within its caps: what the final drain
-        // finds, such as output past a cap, refuses the plan, so nothing is written (threat
-        // model P3). A failure of the request itself comes first.
-        let name = started.name().to_owned();
-        let drained = plugin_host::finished(started.shutdown().run_failure(&name), None);
-        let planned = planned?;
-        if let Some(failure) = drained.into_iter().next() {
-            return Err(failure);
-        }
-        Ok((planned, locked.digest.to_string()))
-    })
+    crate::run::with_plugin_runner(
+        true,
+        &env,
+        &config.root,
+        Some(config),
+        true,
+        |runner, loader| {
+            runner
+                .require_trust_env()
+                .map_err(|e| refused(e.code(), e.to_string()))?;
+            let entry = runner
+                .lock_entry(plugin)
+                .map_err(|e| refused(e.code(), e.to_string()))?;
+            let locked = expected
+                .unchanged(plugin, entry)
+                .map_err(|e| refused(e.slopvac_code(), e.to_string()))?;
+            let (loaded, spec) = loader
+                .try_load(&locked)
+                .map_err(|e| refused(e.code(), e.to_string()))?;
+            let started = runner
+                .start_pinned(
+                    &loaded,
+                    spec,
+                    &plugin_host::host_config(offline),
+                    expected.launch(),
+                )
+                .map_err(|e| refused(e.code(), e.to_string()))?;
+            let planned = if started.offers(HookKind::Recipe, hook) {
+                started
+                    .recipe(hook, harness, &options)
+                    .map_err(|e| refused(e.slopvac_code(), e.to_string()))
+            } else {
+                Err(CliError::from(RuleCatalogError::HookMissing {
+                    hook: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
+                }))
+            };
+            // The plan holds only once the plugin shut down within its caps: what the final drain
+            // finds, such as output past a cap, refuses the plan, so nothing is written (threat
+            // model P3). A failure of the request itself comes first.
+            let name = started.name().to_owned();
+            let withheld = started.withholds_text();
+            let drained = plugin_host::finished(started.shutdown().run_failure(&name), None);
+            let planned = planned?;
+            if let Some(failure) = drained.into_iter().next() {
+                return Err(failure);
+            }
+            Ok(Planned {
+                files: planned,
+                trust_hash: locked.digest.to_string(),
+                withheld,
+            })
+        },
+    )
 }
 
 /// Print the lines, report every error but the last on `err_out`, and return the last as the

@@ -82,8 +82,13 @@ def park_after_head(script, length):
             f.write(f"{os.getpid()}\n{id_}\n")
     early = script.get("early_reply")
     if early is not None:
-        send({"jsonrpc": "2.0", "id": id_,
-              "result": {"results": [dict(early, document="d1")]}})
+        send(
+            {
+                "jsonrpc": "2.0",
+                "id": id_,
+                "result": {"results": [dict(early, document="d1")]},
+            }
+        )
     if script.get("close_stdin"):
         os.close(0)
     # The host's standard error reader sees this line once the head is read: the test's event
@@ -118,8 +123,11 @@ def read_msg():
         if name.lower() == b"content-length":
             length = int(value)
     script = overrides.get("x-binary", {})
-    parks = (script.get("early_reply") is not None or script.get("stall")
-             or script.get("close_stdin"))
+    parks = (
+        script.get("early_reply") is not None
+        or script.get("stall")
+        or script.get("close_stdin")
+    )
     if parks and (length or 0) > 65536:
         park_after_head(script, length)
     body = inp.read(length)
@@ -164,6 +172,16 @@ def error(id_, code, slug, message="e"):
     )
 
 
+def token_error(code):
+    """An error object that quotes the value of TOKEN in its message and in its data."""
+    token = os.environ.get("TOKEN", "")
+    return {
+        "code": code,
+        "message": f"token={token}",
+        "data": {"slopvac_code": token, "detail": token, "supported": [token]},
+    }
+
+
 def merge(base, extra):
     for k, v in extra.items():
         if isinstance(v, dict) and isinstance(base.get(k), dict):
@@ -194,6 +212,18 @@ def init_result():
     return merge(base, overrides)
 
 
+def exec_environ():
+    """The environment the process was started with. On Linux it is read from
+    /proc/self/environ, so nothing the interpreter adds at startup shows."""
+    try:
+        with open("/proc/self/environ", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return dict(os.environ)
+    pairs = (e.split(b"=", 1) for e in raw.split(b"\0") if e)
+    return {k.decode("utf-8", "replace"): v.decode("utf-8", "replace") for k, v in pairs}
+
+
 def tags_for(params):
     results = []
     for doc in params["documents"]:
@@ -201,6 +231,8 @@ def tags_for(params):
         evidence = "ok"
         if mode == "env":
             evidence = json.dumps(dict(os.environ))
+        if mode == "environ":
+            evidence = json.dumps(exec_environ())
         if mode == "paths":
             evidence = json.dumps(doc.get("path"))
         if mode == "count":
@@ -429,6 +461,17 @@ while True:
                 }
             )
             continue
+        if mode in ("init-error-token", "version-token"):
+            # A refusal of initialize that quotes the value of a variable it received, in its
+            # message and in its data.
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": id_,
+                    "error": token_error(-32602 if mode == "init-error-token" else -32001),
+                }
+            )
+            continue
         if mode.startswith("init-error:"):
             # init-error:CODE:LABEL answers initialize with that numeric code and label.
             _, num, label = mode.split(":", 2)
@@ -455,10 +498,16 @@ while True:
                 start_new_session=True,
             ).pid
             write_pids(pidfile, [stray])
+        if mode == "info-token":
+            # A successful initialize whose pluginInfo quotes the value of a variable it
+            # received, in its name and in its version.
+            token = os.environ.get("TOKEN", "")
+            reply = init_result()
+            reply["pluginInfo"] = {"name": f"fake-{token}", "version": f"0.1-{token}"}
+            raw_result(id_, reply)
+            continue
         if init_sized:
-            send_sized(
-                {"jsonrpc": "2.0", "id": id_, "result": init_result()}, init_sized
-            )
+            send_sized({"jsonrpc": "2.0", "id": id_, "result": init_result()}, init_sized)
             continue
         if init_then:
             reply = frame({"jsonrpc": "2.0", "id": id_, "result": init_result()})
@@ -588,6 +637,37 @@ while True:
             result(pending_tag, tags_for(pending_params))
             pending_tag = None
     elif method == "tagger/tag":
+        if mode == "tag-error-token":
+            send({"jsonrpc": "2.0", "id": id_, "error": token_error(-32602)})
+            continue
+        if mode == "entry-error-token":
+            results = [
+                {"document": d["id"], "error": token_error(-32602)}
+                for d in msg["params"]["documents"]
+            ]
+            result(id_, {"results": results})
+            continue
+        if mode == "dup-key-token":
+            # A reply that the strict reader refuses, at a key that holds the value of TOKEN.
+            key = json.dumps(os.environ.get("TOKEN", "")).encode()
+            raw = b'{"jsonrpc":"2.0","id":%d,"result":{%s:1,%s:2}}' % (id_, key, key)
+            out.write(b"Content-Length: %d\r\n\r\n" % len(raw) + raw)
+            out.flush()
+            continue
+        if mode == "output-token":
+            # A result that the host refuses, at a key and in a value that hold TOKEN.
+            token = os.environ.get("TOKEN", "")
+            results = [
+                {"document": d["id"], "tags": [{"kind": token}], token: token}
+                for d in msg["params"]["documents"]
+            ]
+            result(id_, {"results": results})
+            continue
+        if mode == "echo-token-and-exit":
+            # A plugin that echoes the value of a variable it received, then fails.
+            sys.stderr.write(f"token={os.environ.get('TOKEN', '')}\n")
+            sys.stderr.flush()
+            sys.exit(3)
         if mode in ("hang", "cancel-ok", "cancel-late-answer") or (
             mode == "answer-after-drop" and dropped_tag is None
         ):
@@ -698,7 +778,9 @@ while True:
             result(id_, tags_for(msg["params"]))
         else:
             result(id_, tags_for(msg["params"]))
-    elif method == "fixer/fix" and mode.startswith(("fix-edits:", "fix-bytes:", "fix-sizes:")):
+    elif method == "fixer/fix" and mode.startswith(
+        ("fix-edits:", "fix-bytes:", "fix-sizes:")
+    ):
         # `fix-edits:N`: N edits of one inserted byte each. `fix-bytes:SIZE:N`: N edits of SIZE
         # inserted bytes each. `fix-sizes:A,B,...`: one edit per size. Every edit is a
         # zero-width insert inside the finding, at its own offset.
@@ -794,7 +876,9 @@ while True:
                 res.append({"item": item["id"], "error": err})
             else:
                 # Mode "env": the answer is the environment this plugin sees.
-                text = json.dumps(dict(os.environ)) if mode == "env" else item["text"][::-1]
+                text = (
+                    json.dumps(dict(os.environ)) if mode == "env" else item["text"][::-1]
+                )
                 res.append(
                     {
                         "item": item["id"],
@@ -837,16 +921,32 @@ while True:
         if entry is None:
             raw = base64.b64decode(doc["bytes"], validate=True)
             if len(raw) != doc["byte_length"]:
-                entry = {"error": {"code": -32009, "message": "length",
-                                   "data": {"slopvac_code": "extract-malformed"}}}
+                entry = {
+                    "error": {
+                        "code": -32009,
+                        "message": "length",
+                        "data": {"slopvac_code": "extract-malformed"},
+                    }
+                }
             else:
-                entry = {"outcome": "extracted", "segments": [{
-                    "part": "word/document.xml", "locator": "p[1]",
-                    "span": {"start": 0, "end": len(raw)},
-                    "text": f"{doc['format']} {len(raw)}",
-                    "context": "prose", "role": "body"}]}
-        reply = {"jsonrpc": "2.0", "id": id_,
-                 "result": {"results": [dict(entry, document=doc["id"])]}}
+                entry = {
+                    "outcome": "extracted",
+                    "segments": [
+                        {
+                            "part": "word/document.xml",
+                            "locator": "p[1]",
+                            "span": {"start": 0, "end": len(raw)},
+                            "text": f"{doc['format']} {len(raw)}",
+                            "context": "prose",
+                            "role": "body",
+                        }
+                    ],
+                }
+        reply = {
+            "jsonrpc": "2.0",
+            "id": id_,
+            "result": {"results": [dict(entry, document=doc["id"])]},
+        }
         if "reply_size" in script:
             send_sized(reply, script["reply_size"])
         else:

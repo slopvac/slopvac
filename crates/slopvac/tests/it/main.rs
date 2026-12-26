@@ -176,6 +176,7 @@ mod per_file_plugins;
 mod per_file_plugins_hooks;
 mod perf_budget;
 mod plugin_category_summary;
+mod plugin_env;
 mod plugin_routes;
 mod plugin_start;
 mod plugins;

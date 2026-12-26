@@ -62,8 +62,79 @@ use crate::messages::host::{self as messages, HostPhrase, HostText};
 /// The first argument that selects launcher mode.
 pub const FLAG: &str = "--slopvac-plugin-launcher";
 /// Prefix of the variables that carry the plugin's environment.
-#[cfg(unix)]
 const ENV_PREFIX: &str = "SLOPVAC_PLUGIN_ENV_";
+
+/// The most bytes one environment string may take: Linux's `MAX_ARG_STRLEN` on 4 KiB pages,
+/// terminator included. A longer string makes the launcher's own `exec` fail with `E2BIG`.
+pub(crate) const MAX_ENV_STRING_BYTES: usize = 128 << 10;
+
+/// The bytes that the variable `name=value` takes in the launcher's environment: the
+/// launcher prefix, the name, `=`, the value and the terminating NUL. The same count stands
+/// on every platform, so a trust record that one host admits launches on every other.
+pub(crate) fn encoded_env_len(name: &str, value: &str) -> usize {
+    ENV_PREFIX
+        .len()
+        .saturating_add(name.len())
+        .saturating_add(value.len())
+        .saturating_add(2)
+}
+
+/// What the launcher invocation passes besides the plugin's arguments and variables: the
+/// launcher path as the file name and as `argv[0]`, and the program path, each counted at
+/// Linux's `PATH_MAX`, and the launcher's flags.
+const LAUNCH_RESERVE: usize = 3 * 4096 + 512;
+
+/// The argument and environment pointers of the launcher invocation besides one per plugin
+/// argument and variable: `argv[0]`, the flag, five limits, `arg0=`, `--`, the program,
+/// `PATH`, `LANG` and the two terminating null pointers.
+const LAUNCH_SLOTS: usize = 14;
+
+/// The bytes that one `execve` may pass as arguments and environment, pointers included, under
+/// the host's soft stack limit: a quarter of the limit, at most 6 MiB and at least 128 KiB, as
+/// Linux counts it. `None` on another platform, whose fixed limit holds every grant that
+/// [`crate::trust::MAX_PLUGIN_ENV_BYTES`] admits.
+#[must_use]
+#[cfg_attr(
+    target_os = "linux",
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "only Linux bounds one execve by the stack limit"
+    )
+)]
+pub(crate) fn exec_budget() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{Resource, getrlimit};
+        const STK_LIM: u64 = 8 << 20;
+        const ARG_MAX: u64 = 128 << 10;
+        let soft = getrlimit(Resource::Stack).current.unwrap_or(u64::MAX);
+        let limit = (soft / 4).clamp(ARG_MAX, STK_LIM / 4 * 3);
+        Some(usize::try_from(limit).unwrap_or(usize::MAX))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// The bytes of the launcher invocation for a plugin with `args`, the baseline `PATH` of
+/// `path_env` and `vars` variables, without those variables' own strings: the reserve, each
+/// argument and its terminator, the baseline `PATH` and `LANG`, and every pointer.
+#[must_use]
+pub(crate) fn launch_overhead(args: &[String], path_env: &str, vars: usize) -> usize {
+    let strings = args
+        .iter()
+        .fold(LAUNCH_RESERVE, |n, a| {
+            n.saturating_add(a.len()).saturating_add(1)
+        })
+        .saturating_add(encoded_env_len("PATH", path_env))
+        .saturating_add(encoded_env_len("LANG", "C.UTF-8"));
+    let pointers = LAUNCH_SLOTS
+        .saturating_add(args.len())
+        .saturating_add(vars)
+        .saturating_mul(size_of::<usize>());
+    strings.saturating_add(pointers)
+}
 
 /// Whether [`intercept`] has run in this process.
 static INSTALLED: AtomicBool = AtomicBool::new(false);

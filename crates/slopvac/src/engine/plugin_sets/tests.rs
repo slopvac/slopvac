@@ -413,7 +413,7 @@ fn the_shown_set_takes_the_digest_of_the_loaded_lock() {
     let (index, _) = sets.of(Some(&tree.config("a"))).unwrap();
     assert_eq!(
         sets.info(index).plugins,
-        [("alpha".to_owned(), pinned)],
+        [("alpha".to_owned(), pinned, Vec::new())],
         "the digest the load verified"
     );
 }

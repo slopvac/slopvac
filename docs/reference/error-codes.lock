@@ -490,6 +490,7 @@ config-missing-key error
 config-no-schema-version text
 config-not-found error
 config-noun-any-plugin-id text
+config-noun-env-name text
 config-noun-fixer-rule text
 config-noun-hook-ref text
 config-noun-hook-suffix text
@@ -1249,6 +1250,7 @@ plugin-destination-invalid error
 plugin-dir-exists error
 plugin-dir-unreadable error
 plugin-entry-refused error
+plugin-env-nested-ignored notice
 plugin-exited error
 plugin-file-link error
 plugin-file-not-loaded text
@@ -1605,6 +1607,7 @@ plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text
 plugins-host-output-withheld text
+plugins-host-plugin-text-withheld text
 plugins-host-reply-duplicate text
 plugins-host-reply-unmatched text
 plugins-host-result-or-error text
@@ -1615,7 +1618,9 @@ plugins-host-status-limit text
 plugins-host-status-unknown text
 plugins-host-stderr-cap text
 plugins-host-stderr-line-withheld text
+plugins-host-stderr-line-withheld-env text
 plugins-host-stderr-tail text
+plugins-host-stderr-withheld text
 plugins-host-stdout-cap text
 plugins-host-trust-command text
 plugins-host-unknown text
@@ -2216,8 +2221,11 @@ plugins-trust-diff-network text
 plugins-trust-diff-removed text
 plugins-trust-env-bad-name text
 plugins-trust-env-duplicate text
+plugins-trust-env-entry-too-large text
 plugins-trust-env-forbidden text
+plugins-trust-env-host-set text
 plugins-trust-env-path-relative text
+plugins-trust-env-too-large text
 plugins-trust-environment-refused text
 plugins-trust-inputs-failed error
 plugins-trust-inspecting text
@@ -2367,6 +2375,7 @@ recipe-path-refused error
 recipe-plan-entry text
 recipe-plan-entry-allow text
 recipe-plan-line text
+recipe-plugin-text-withheld text
 recipe-remove-changed error
 recipe-remove-protected error
 recipe-remove-unowned error
@@ -2374,6 +2383,7 @@ recipe-target-changed error
 recipe-target-exists error
 recipe-why-denied text
 recipe-why-duplicate text
+recipe-why-granted text
 recipe-why-hard-linked text
 recipe-why-link text
 recipe-why-needs-allow text
@@ -2505,6 +2515,7 @@ review-model-missing error
 review-model-reported-mismatch notice
 review-model-same notice
 review-model-unchecked notice
+review-model-withheld text
 review-payload-item-missing text
 review-payload-line-zero text
 review-payload-role-unknown text

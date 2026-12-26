@@ -486,7 +486,8 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
         None => Path::new("."),
     };
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(text.as_bytes())?;
+    // A report file is host output too: the values granted to plugins are redacted.
+    file.write_all(&slopvac_plugins::granted::redact(text.as_bytes()))?;
     file.persist(path).map_err(|err| err.error)?;
     Ok(())
 }

@@ -582,9 +582,10 @@ pub(crate) fn preflight(
     id: &str,
     lock: &slopvac_plugins::lock::Lockfile,
     config: Option<&LoadedConfig>,
+    grants_env: bool,
     offline_flag: bool,
 ) -> Result<ExpectedLaunch, CliError> {
-    inspect(id, Some(lock), config, offline_flag, None)
+    inspect(id, Some(lock), config, grants_env, offline_flag, None)
 }
 
 /// The checks of a run for the one route `route`: the plugin is one the run loads and declares
@@ -597,9 +598,17 @@ pub(crate) fn preflight(
 pub(crate) fn check_route(
     route: &Route,
     config: Option<&LoadedConfig>,
+    grants_env: bool,
     offline_flag: bool,
 ) -> Result<ExpectedLaunch, CliError> {
-    inspect(&route.plugin, None, config, offline_flag, Some(route))
+    inspect(
+        &route.plugin,
+        None,
+        config,
+        grants_env,
+        offline_flag,
+        Some(route),
+    )
 }
 
 /// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
@@ -609,9 +618,17 @@ pub(crate) fn check_route(
 pub(crate) fn route_status(
     route: &Route,
     config: Option<&LoadedConfig>,
+    grants_env: bool,
     offline_flag: bool,
 ) -> RouteStatus {
-    match inspect(&route.plugin, None, config, offline_flag, Some(route)) {
+    match inspect(
+        &route.plugin,
+        None,
+        config,
+        grants_env,
+        offline_flag,
+        Some(route),
+    ) {
         Err(error) => RouteStatus::of_code(error.code),
         Ok(_) if !route.kind.is_called() => RouteStatus::Unsupported,
         Ok(_) => RouteStatus::Ready,
@@ -626,13 +643,14 @@ fn inspect(
     id: &str,
     lock: Option<&slopvac_plugins::lock::Lockfile>,
     config: Option<&LoadedConfig>,
+    grants_env: bool,
     offline_flag: bool,
     route: Option<&Route>,
 ) -> Result<ExpectedLaunch, CliError> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
     with_run_env(|env| {
         let offline = crate::offline::project(offline_flag, env, config);
-        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+        crate::run::with_plugin_runner(true, env, &root, config, grants_env, |runner, loader| {
             inspect_with(runner, loader, id, lock, offline, route)
         })
     })
@@ -730,26 +748,33 @@ pub(crate) fn declared_recipes(
     config: &LoadedConfig,
 ) -> Result<Vec<(String, Vec<String>)>, CliError> {
     let env = crate::env::SystemEnv;
-    crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
-        let refused = |e: &slopvac_plugins::RunError| CliError::from_coded(e);
-        if !runner.loads(id).map_err(|e| refused(&e))? {
-            return Err(CliError::from_text(
-                "plugins-unknown-plugin",
-                slopvac_sanitize::line(id),
-            ));
-        }
-        let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
-        let (_, spec) = loader
-            .try_load(&locked)
-            .map_err(|e| CliError::from_coded(&e))?;
-        Ok(spec
-            .declaration
-            .hooks
-            .iter()
-            .filter(|h| h.kind == RECIPE_KIND)
-            .map(|h| (h.id.clone(), h.harnesses.clone()))
-            .collect())
-    })
+    crate::run::with_plugin_runner(
+        true,
+        &env,
+        &config.root,
+        Some(config),
+        true,
+        |runner, loader| {
+            let refused = |e: &slopvac_plugins::RunError| CliError::from_coded(e);
+            if !runner.loads(id).map_err(|e| refused(&e))? {
+                return Err(CliError::from_text(
+                    "plugins-unknown-plugin",
+                    slopvac_sanitize::line(id),
+                ));
+            }
+            let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
+            let (_, spec) = loader
+                .try_load(&locked)
+                .map_err(|e| CliError::from_coded(&e))?;
+            Ok(spec
+                .declaration
+                .hooks
+                .iter()
+                .filter(|h| h.kind == RECIPE_KIND)
+                .map(|h| (h.id.clone(), h.harnesses.clone()))
+                .collect())
+        },
+    )
 }
 
 /// A started plugin, as the host uses it. [`Plugin`] implements it, and a test supplies its own.
@@ -911,20 +936,31 @@ impl PluginHost {
     }
 
     /// A host for the code plugin `id` of a run over `config` with the `--offline` flag
-    /// `offline`, pinned to `expected`, what the run's preflight checked. The plugin starts
+    /// `offline`, pinned to `expected`, what the run's preflight checked. The `env` entries of
+    /// `config` grant only with `grants_env`, when it is the run's root config. The plugin starts
     /// through the verified-copy launch of the trust gate, which hashes the tree again, so a
     /// tree that changed after the run's preflight fails with `plugin-hash-mismatch`.
     pub(crate) fn for_plugin(
         id: String,
         routed: Vec<(HookKind, String)>,
         config: Option<Arc<LoadedConfig>>,
+        grants_env: bool,
         offline: bool,
         expected: ExpectedLaunch,
         budget: Arc<RunBudget>,
     ) -> Self {
         Self::new(
             routed,
-            Box::new(move || start_plugin(&id, config.as_deref(), offline, &expected, &budget)),
+            Box::new(move || {
+                start_plugin(
+                    &id,
+                    config.as_deref(),
+                    grants_env,
+                    offline,
+                    &expected,
+                    &budget,
+                )
+            }),
         )
     }
 
@@ -1261,6 +1297,7 @@ pub(crate) fn hook_missing_code() -> &'static str {
 fn start_plugin(
     id: &str,
     config: Option<&LoadedConfig>,
+    grants_env: bool,
     offline_flag: bool,
     expected: &ExpectedLaunch,
     budget: &Arc<RunBudget>,
@@ -1268,7 +1305,7 @@ fn start_plugin(
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
     with_run_env(|env| {
         let offline = crate::offline::project(offline_flag, env, config);
-        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+        crate::run::with_plugin_runner(true, env, &root, config, grants_env, |runner, loader| {
             let started = runner
                 .lock_entry(id)
                 .map_err(|e| e.code())
@@ -1380,6 +1417,7 @@ mod tests {
             vec![(HookKind::Reporter, "html".to_owned())],
             Some(config),
             true,
+            true,
             ExpectedLaunch::unstarted("acme"),
             Arc::default(),
         );
@@ -1416,6 +1454,7 @@ mod tests {
             vec![(HookKind::Reporter, "html".to_owned())],
             Some(config),
             true,
+            true,
             ExpectedLaunch::unstarted("acme"),
             Arc::default(),
         );
@@ -1440,6 +1479,7 @@ mod tests {
             "acme".to_owned(),
             vec![(HookKind::Reporter, "html".to_owned())],
             Some(config),
+            true,
             true,
             ExpectedLaunch::unstarted("acme"),
             Arc::default(),

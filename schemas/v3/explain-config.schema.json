@@ -178,6 +178,13 @@
           "description": "The content digest that the lock pins for it; empty when the lock has no entry for it.",
           "type": "string"
         },
+        "env": {
+          "description": "The names of the environment variables that the config allows the plugin to receive. The values are never shown. Absent when the config allows none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "description": "The plugin id.",
           "minLength": 1,

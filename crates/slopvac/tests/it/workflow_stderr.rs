@@ -13,7 +13,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
-use slopvac_cli::workflow_stderr::{LineEscaper, install_panic_hook};
+use slopvac_cli::env::MapEnv;
+use slopvac_cli::main_with_io;
+use slopvac_cli::workflow_stderr::{LineEscaper, install_binary_panic_hooks, install_panic_hook};
+use slopvac_plugins::EnvValue;
+use slopvac_plugins::granted::register;
 use snapbox::cmd::{Command, cargo_bin};
 
 const VECTORS: &str = include_str!(concat!(
@@ -174,7 +178,7 @@ fn panic_child() {
     if std::env::var_os(PANIC_CHILD).is_none() {
         return;
     }
-    install_panic_hook();
+    install_panic_hook(true);
     panic!("boom ::error::x %0A");
 }
 
@@ -209,4 +213,112 @@ fn a_panic_keeps_the_diagnostics_of_the_default_hook() {
         "{without}"
     );
     assert!(!without.contains("stack backtrace:"), "{without}");
+}
+
+/// Under GitHub Actions, escaping can form a granted value from text that holds none: `%`
+/// before text becomes `%25` before it. The production stderr stack checks the escaped bytes,
+/// so the final stderr holds the marker, not the value.
+#[test]
+fn escaping_forms_no_granted_value_in_the_final_stderr() {
+    const VALUE: &str = "%25zq-escape-grant-7";
+    register(&[("ESCAPEV".to_owned(), EnvValue::from(VALUE.to_owned()))]);
+    let actions = MapEnv::new(&[("GITHUB_ACTIONS", "true")], false);
+    let mut err = Vec::new();
+    let _ = main_with_io(
+        ["slopvac", "lint", "--format", "%zq-escape-grant-7", "a.md"],
+        &actions,
+        &mut Vec::new(),
+        &mut err,
+    );
+    let err = String::from_utf8(err).expect("UTF-8 stderr");
+    assert!(err.contains("[redacted:ESCAPEV]"), "{err:?}");
+    assert!(!err.contains(VALUE), "{err:?}");
+}
+
+/// Set on the child run of this test binary that panics with a granted value: `plain` or
+/// `actions`.
+const GRANT_PANIC_CHILD: &str = "SLOPVAC_TEST_GRANT_PANIC_CHILD";
+
+/// The value granted in the plain child; its payload holds the value itself.
+const PLAIN_GRANT: &str = "plain-panic-grant-5e1";
+
+/// The value granted in the Actions child; its payload holds the text that escapes to it.
+const ACTIONS_GRANT: &str = "%25zq-panic-grant-5e1";
+
+/// Does nothing, except in the child that [`an_uncontained_panic_reports_no_granted_value`]
+/// starts: there it grants a value, installs the hooks that `main` installs, through the one
+/// function `main` calls, and panics.
+#[test]
+fn grant_panic_child() {
+    let Some(mode) = std::env::var_os(GRANT_PANIC_CHILD) else {
+        return;
+    };
+    let actions = mode == "actions";
+    let value = if actions { ACTIONS_GRANT } else { PLAIN_GRANT };
+    register(&[("PANICV".to_owned(), EnvValue::from(value.to_owned()))]);
+    let env = if actions {
+        MapEnv::new(&[("GITHUB_ACTIONS", "true")], false)
+    } else {
+        MapEnv::default()
+    };
+    install_binary_panic_hooks(&env);
+    let payload = if actions {
+        "%zq-panic-grant-5e1"
+    } else {
+        PLAIN_GRANT
+    };
+    panic!("boom {payload} end");
+}
+
+/// An uncontained panic, in either mode, reports the marker of a granted value and never the
+/// value: outside GitHub Actions the hook redacts, and under it the escaped report is checked.
+#[test]
+fn an_uncontained_panic_reports_no_granted_value() {
+    for (mode, value) in [("plain", PLAIN_GRANT), ("actions", ACTIONS_GRANT)] {
+        let out = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args([
+                "workflow_stderr::grant_panic_child",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(GRANT_PANIC_CHILD, mode)
+            .env("RUST_BACKTRACE", "0")
+            .env_remove("RUST_LIB_BACKTRACE")
+            .env_remove("GITHUB_ACTIONS")
+            .output_fenced()
+            .expect("the child runs");
+        assert!(!out.status.success(), "the {mode} child did not panic");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("\nboom [redacted:PANICV] end\n"),
+            "{mode}: {err}"
+        );
+        assert!(!err.contains(value), "{mode}: {err}");
+    }
+}
+
+/// `main` installs the panic hooks of [`an_uncontained_panic_reports_no_granted_value`] first and
+/// in every mode: the call is a statement of its own in the body of `main`, inside no condition.
+/// The release binary has no switch that makes it panic, so this checks its source.
+#[test]
+fn main_installs_the_panic_hooks_unconditionally() {
+    let source = include_str!("../../src/main.rs");
+    let body = source
+        .split_once("fn main() -> std::process::ExitCode {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("main.rs has fn main");
+    let code: Vec<&str> = body
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code,
+        [
+            "    slopvac_plugins::launch::intercept_for_users();",
+            "    slopvac_cli::workflow_stderr::install_binary_panic_hooks(&slopvac_cli::SystemEnv);",
+            "    slopvac_cli::main_with(std::env::args_os(), &slopvac_cli::SystemEnv)",
+        ],
+        "{body}"
+    );
 }

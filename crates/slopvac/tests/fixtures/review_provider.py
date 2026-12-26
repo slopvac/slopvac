@@ -15,6 +15,8 @@ the test writes before each run:
 - "order": "reverse" answers the items in reverse order.
 - "text": {id: text} and "models": {id: model} set the answer of an item. The default text
   is "review of <id>" and the default model is the requested one.
+- "models_env": {id: name} reports the value of the environment variable `name` as the model
+  of an item, so a test sees where a granted value goes.
 - "omit", "duplicate", "no_text", "no_model", "empty_model", "bad_error": lists of item ids.
 - "extra": ids to answer that were not requested.
 - "errors": {id: code} answers the item with a JSON-RPC error object.
@@ -46,6 +48,9 @@ synergy."). "extract": "exit" writes PLUGIN-SECRET-MESSAGE to standard error and
 "extract": "invalid" answers with a `segments` value that is not a list. "extract":
 "invalid_first" answers the first request that way and every later one as usual.
 "extract_locator" sets the segment's locator (default "w:p[1]").
+"unsupported_part_env": name adds one `unsupported` entry whose part is
+"word/<value>.bin", with the value of the environment variable `name`; "unsupported_part":
+value does the same with a literal value.
 """
 
 import json
@@ -149,6 +154,8 @@ def answer(params, s):
             "text": s.get("text", {}).get(i, "review of " + i),
             "model": s.get("models", {}).get(i, params["model"]),
         }
+        if i in s.get("models_env", {}):
+            entry["model"] = os.environ.get(s["models_env"][i], "")
         if i in s.get("no_text", []):
             del entry["text"]
         if i in s.get("no_model", []):
@@ -250,7 +257,7 @@ while True:
             if how == "invalid" or (how == "invalid_first" and first):
                 results.append({"document": d["id"], "outcome": "extracted", "segments": "PLUGIN-SECRET-MESSAGE"})
                 continue
-            results.append({
+            result = {
                 "document": d["id"],
                 "outcome": "extracted",
                 "segments": [{
@@ -261,7 +268,11 @@ while True:
                     "context": "prose",
                     "role": "body",
                 }],
-            })
+            }
+            if "unsupported_part_env" in s or "unsupported_part" in s:
+                value = s.get("unsupported_part") or os.environ.get(s["unsupported_part_env"], "")
+                result["unsupported"] = [{"part": "word/" + value + ".bin"}]
+            results.append(result)
         send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
     elif method == "shutdown":
         for _ in range(script().get("shutdown_noise", 0)):

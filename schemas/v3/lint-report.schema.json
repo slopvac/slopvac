@@ -1175,6 +1175,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "plugin-env-nested-ignored"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/PluginEnvNestedIgnoredNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1453,6 +1472,27 @@
       "required": [
         "plugin",
         "kinds"
+      ],
+      "type": "object"
+    },
+    "PluginEnvNestedIgnoredNoticeData": {
+      "description": "A nested config whose `[[plugins]]` entries list environment variables, which only the run's root config grants, so its plugins received the baseline alone.",
+      "properties": {
+        "config": {
+          "description": "The nested config file as the report shows it: relative to the project root, or `<external>/<name>` outside it.",
+          "type": "string"
+        },
+        "plugins": {
+          "description": "The ids of the plugins whose entries in that file list variables, in list order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "config",
+        "plugins"
       ],
       "type": "object"
     },

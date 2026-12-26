@@ -270,3 +270,253 @@ fn a_denied_path_and_a_path_that_needs_the_flag_have_their_own_codes() {
         assert!(!fx.root.join(path).exists(), "{path}");
     }
 }
+
+/// `report` failed with the one error `code`. With `marker`, its text is the marker and no
+/// `Display` or `Debug` form of the report holds `path`; without, its text names `path`.
+#[track_caller]
+fn assert_refused(report: &Report, code: &str, marker: Option<&str>, path: &str) {
+    assert_eq!((report.exit, codes(report)), (2, vec![code]), "{report:?}");
+    let text = report.errors[0].to_string();
+    let shown = format!("{text} {report:?}");
+    match marker {
+        Some(marker) => {
+            assert_eq!(text, marker);
+            assert!(!shown.contains(path), "{shown}");
+        }
+        None => assert!(text.contains(path), "{shown}"),
+    }
+}
+
+/// A recipe whose plugin receives environment variables withholds every error: each keeps its
+/// code, and no `Display` or `Debug` form of the report holds the path the plugin chose. The
+/// ungranted control names the path. The cases cover a policy refusal, a refusal built in
+/// `check_plan`, a target that exists and a removal of a file the recipe does not own, in each
+/// command that validates a plan.
+#[test]
+fn a_withholding_recipe_keeps_the_code_and_drops_the_path_of_every_error() {
+    const GRANTED: &str = "synthetic-granted-91b3d0";
+    let merge_without_block: RecipeFile = serde_json::from_value(serde_json::json!({
+        "path": format!("{GRANTED}.md"), "action": "merge", "content": "no block\n"
+    }))
+    .unwrap();
+    let remove: RecipeFile = serde_json::from_value(serde_json::json!({
+        "path": format!("{GRANTED}.md"), "action": "remove"
+    }))
+    .unwrap();
+    let cases = [
+        (
+            write(&format!(".env.{GRANTED}"), "x\n"),
+            "recipe-path-denied",
+        ),
+        (merge_without_block, "recipe-path-refused"),
+        (
+            write(&format!("{GRANTED}.md"), "x\n"),
+            "recipe-target-exists",
+        ),
+        (remove, "recipe-remove-unowned"),
+    ];
+    let marker = crate::messages::AgentsPhrase::RecipePluginTextWithheld.as_static();
+    for (file, code) in cases {
+        for withhold in [true, false] {
+            let fx = Fixture::new();
+            std::fs::write(fx.root.join(format!("{GRANTED}.md")), "theirs\n").unwrap();
+            let recipe = fx.recipe().withholding(withhold);
+            let plan = std::slice::from_ref(&file);
+            let reports = [recipe.show(plan), recipe.check(plan), recipe.apply(plan)];
+            let expected = if code == "recipe-target-exists" || code == "recipe-remove-unowned" {
+                // Only `--apply` compares the target with the journal.
+                &reports[2..]
+            } else {
+                &reports[..]
+            };
+            for report in expected {
+                assert_refused(report, code, withhold.then_some(marker), GRANTED);
+            }
+            assert_eq!(fx.read(&format!("{GRANTED}.md")), "theirs\n");
+        }
+    }
+}
+
+/// Every file under `dir`, read whole; a read error fails the test.
+fn every_file(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    if !dir.exists() {
+        return out;
+    }
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(every_file(&path));
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            out.push((path, bytes));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The journal records the canonical project root as the identity that recovery and removal
+/// compare, so a root whose path holds a granted value is refused before any change: `--apply`
+/// and `--remove` stage nothing, create no file and publish no journal. A journal that already
+/// holds a value granted later is refused the same way and left as it was. The control root
+/// applies and removes a safe path.
+#[test]
+fn a_journal_that_would_hold_a_granted_value_is_refused_before_any_change() {
+    const VALUE: &str = "synthetic-root-grant-4c7e";
+    const LATER: &str = "synthetic-later-grant-0a9f";
+    slopvac_plugins::granted::register(&[(
+        "ROOTV".to_owned(),
+        slopvac_plugins::EnvValue::from(VALUE.to_owned()),
+    )]);
+    let owner = || Owner {
+        plugin: "acme".into(),
+        harness: "zed".into(),
+        trust_hash: "sha256:00".into(),
+    };
+    let plan = [write("AGENTS.md", "x\n")];
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+
+    let root = scratch.path().join(format!("project-{VALUE}"));
+    std::fs::create_dir(&root).unwrap();
+    let recipe = Recipe::new(&root, &state, owner(), Policy::default()).unwrap();
+    for report in [recipe.apply(&plan), recipe.remove()] {
+        assert_eq!(
+            (report.exit, codes(&report)),
+            (2, vec!["recipe-path-refused"]),
+            "{report:?}"
+        );
+        assert!(!format!("{report:?}").contains(VALUE), "{report:?}");
+    }
+    assert!(!root.join("AGENTS.md").exists());
+    for (path, bytes) in every_file(&state) {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(VALUE),
+            "{} holds the value",
+            path.display()
+        );
+    }
+
+    let safe = scratch.path().join("project");
+    std::fs::create_dir(&safe).unwrap();
+    let recipe = Recipe::new(&safe, &state, owner(), Policy::default()).unwrap();
+    let later = [write(&format!("{LATER}.md"), "x\n")];
+    assert_eq!(codes(&recipe.apply(&later)), Vec::<&str>::new());
+    assert_eq!(codes(&recipe.remove()), Vec::<&str>::new());
+    assert!(!safe.join(format!("{LATER}.md")).exists());
+    assert_eq!(codes(&recipe.apply(&plan)), Vec::<&str>::new());
+    assert_eq!(
+        std::fs::read_to_string(safe.join("AGENTS.md")).unwrap(),
+        "x\n"
+    );
+    assert_eq!(codes(&recipe.apply(&later)), Vec::<&str>::new());
+    let before = every_file(&state);
+    assert!(
+        before
+            .iter()
+            .any(|(_, b)| String::from_utf8_lossy(b).contains(LATER)),
+        "the journal records the later path"
+    );
+
+    slopvac_plugins::granted::register(&[(
+        "LATERV".to_owned(),
+        slopvac_plugins::EnvValue::from(LATER.to_owned()),
+    )]);
+    for report in [recipe.apply(&plan), recipe.remove()] {
+        assert_eq!(
+            (report.exit, codes(&report)),
+            (2, vec!["recipe-path-refused"]),
+            "{report:?}"
+        );
+    }
+    assert_eq!(every_file(&state), before, "the journal changed");
+    assert_eq!(
+        std::fs::read_to_string(safe.join("AGENTS.md")).unwrap(),
+        "x\n"
+    );
+}
+
+/// The bytes of the journal read are checked, not the journal parsed from them: parsing drops a
+/// member it does not know, so a granted value in one would pass a check of the parsed form.
+/// `--apply` of a new safe path is refused before any change, and the journal keeps its bytes.
+#[test]
+fn a_granted_value_in_an_unknown_journal_member_is_refused_before_any_change() {
+    const VALUE: &str = "synthetic-unknown-member-7d21";
+    let fx = Fixture::new();
+    let recipe = fx.recipe();
+    assert_eq!(
+        codes(&recipe.apply(&[write("AGENTS.md", "x\n")])),
+        Vec::<&str>::new()
+    );
+    let files = every_file(&fx.state);
+    let (path, bytes) = files
+        .iter()
+        .find(|(p, _)| p.extension().is_some_and(|x| x == "json"))
+        .expect("the journal is written");
+    let mut doc: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    doc.as_object_mut()
+        .unwrap()
+        .insert("x-note".into(), VALUE.into());
+    let edited = serde_json::to_vec_pretty(&doc).unwrap();
+    std::fs::write(path, &edited).unwrap();
+    assert!(
+        fx.journal().find("AGENTS.md").is_some(),
+        "the edited journal still parses and is owned"
+    );
+    slopvac_plugins::granted::register(&[(
+        "UNKNOWNV".to_owned(),
+        slopvac_plugins::EnvValue::from(VALUE.to_owned()),
+    )]);
+    let report = recipe.apply(&[write("NEW.md", "y\n")]);
+    assert_eq!(
+        (report.exit, codes(&report)),
+        (2, vec!["recipe-path-refused"]),
+        "{report:?}"
+    );
+    assert!(!format!("{report:?}").contains(VALUE), "{report:?}");
+    assert!(!fx.root.join("NEW.md").exists(), "the target was written");
+    assert_eq!(std::fs::read(path).unwrap(), edited, "the journal changed");
+}
+
+/// A granted value that only the completed journal of a write would hold, its `done` entry, is
+/// refused before the target changes: the pending journal holds no value, so the check of the
+/// completed form, not the last save after the rename, refuses it, and the run reports 0 files
+/// written. The target stays absent and the journal records no entry for it.
+#[test]
+fn a_granted_value_that_only_the_done_entry_holds_is_refused_before_the_rename() {
+    const PATH: &str = "done-only-3f8a.md";
+    let plan = [write(PATH, "x\n")];
+    let witness = Fixture::new();
+    assert_eq!(codes(&witness.recipe().apply(&plan)), Vec::<&str>::new());
+    let text = every_file(&witness.state)
+        .into_iter()
+        .find(|(p, _)| p.extension().is_some_and(|x| x == "json"))
+        .map(|(_, b)| String::from_utf8(b).unwrap())
+        .expect("the journal is written");
+    let start = text.find(&format!("\"{PATH}\"")).expect("the entry");
+    let end = start + text[start..].find("\"done\"").expect("a done entry") + "\"done\"".len();
+    let value = text[start..end].to_owned();
+    assert!(!value.contains("pending"), "{value}");
+
+    let fx = Fixture::new();
+    slopvac_plugins::granted::register(&[(
+        "DONEV".to_owned(),
+        slopvac_plugins::EnvValue::from(value.clone()),
+    )]);
+    let report = fx.recipe().apply(&plan);
+    assert_eq!(
+        (report.exit, codes(&report)),
+        (2, vec!["recipe-path-refused", "recipe-apply-partial"]),
+        "{report:?}"
+    );
+    assert!(!fx.root.join(PATH).exists(), "the target was written");
+    assert_eq!(fx.state_of(PATH), None);
+    for (path, bytes) in every_file(&fx.state) {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(&value),
+            "{} holds the value",
+            path.display()
+        );
+    }
+}

@@ -97,6 +97,9 @@ pub(crate) struct FormatMap {
     /// the `[hooks.options]` tables either.
     hooks_ignored: bool,
     config: Option<Arc<LoadedConfig>>,
+    /// Whether `config` is the run's root config, the one config whose `env` entries grant
+    /// (config.md, section 1.3.1).
+    grants_env: bool,
     /// The run's `--offline` flag.
     offline: bool,
     /// The reporter that `--format plugin:<plugin>:<hook>` selects.
@@ -139,6 +142,7 @@ impl FormatMap {
             hooks,
             hooks_ignored: false,
             config,
+            grants_env: false,
             offline: false,
             reporter: None,
             budget: None,
@@ -235,6 +239,19 @@ impl FormatMap {
             .map(|route| route.plugin.as_str())
             .collect::<std::collections::BTreeSet<_>>()
             .len()
+    }
+
+    /// These mappings with `grants_env` as whether their config is the run's root config, the
+    /// one config whose `env` entries grant.
+    #[must_use]
+    pub(crate) const fn granting_env(mut self, grants_env: bool) -> Self {
+        self.grants_env = grants_env;
+        self
+    }
+
+    /// Whether the config is the run's root config, whose `env` entries grant.
+    pub(crate) const fn grants_env(&self) -> bool {
+        self.grants_env
     }
 
     /// The run's `--offline` flag.
@@ -362,7 +379,13 @@ impl Routing {
         purpose: Purpose,
     ) -> Result<Self, CliError> {
         Self::with_preflight(packs, map, purpose, &|plugin| match lock {
-            Some(lock) => plugin_host::preflight(plugin, lock, map.config(), map.is_offline()),
+            Some(lock) => plugin_host::preflight(
+                plugin,
+                lock,
+                map.config(),
+                map.grants_env(),
+                map.is_offline(),
+            ),
             // A route reaches a plugin only through a loaded manifest, and a load reads a lock,
             // so this is a defect: the route is refused rather than checked against another read.
             None => Err(CliError::from(RuleCatalogError::RulesUnavailable {
@@ -620,6 +643,7 @@ fn hosts(
             plugin.clone(),
             hooks,
             map.config.clone(),
+            map.grants_env,
             map.offline,
             expected,
             Arc::clone(&budget),
@@ -674,7 +698,7 @@ pub(crate) struct ConfigRoutes {
 
 impl ConfigRoutes {
     /// The routes of `config`, the resolved project config, for a run whose `--offline` flag is
-    /// `offline`.
+    /// `offline`. The project config is the run's root config, so its `env` entries grant.
     pub(crate) const fn new(config: Option<Arc<LoadedConfig>>, offline: bool) -> Self {
         Self { config, offline }
     }
@@ -697,7 +721,7 @@ impl crate::doctor::RouteProbe for ConfigRoutes {
             .map(|route| {
                 let status = match over_limit {
                     Some(refused) if route.kind.lint_calls() => refused,
-                    _ => plugin_host::route_status(route, Some(config), self.offline),
+                    _ => plugin_host::route_status(route, Some(config), true, self.offline),
                 };
                 crate::doctor::RouteLine {
                     kind: route.kind.manifest_kind(),

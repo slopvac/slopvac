@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use slopvac_config::{LoadedConfig, UpgradeHelp};
+use slopvac_model::PluginEnvNestedIgnoredNoticeData;
 use slopvac_plugin_loader::{Budget, Limits, Packs};
 use slopvac_plugins::lock::Lockfile;
 
@@ -79,8 +80,8 @@ pub(crate) fn config_file(config: &LoadedConfig) -> PathBuf {
 pub(crate) struct SetInfo {
     /// The config file whose `[[plugins]]` the catalogue loaded; `None` for the core set.
     pub(crate) config: Option<PathBuf>,
-    /// `(id, digest)` of each listed plugin, in list order.
-    pub(crate) plugins: Vec<(String, String)>,
+    /// `(id, digest, allowed variable names)` of each listed plugin, in list order.
+    pub(crate) plugins: Vec<(String, String, Vec<String>)>,
 }
 
 impl SetInfo {
@@ -103,7 +104,11 @@ impl SetInfo {
                     .zip(lock_id.ok())
                     .and_then(|(lock, id)| lock.get(&id).map(|p| p.digest.to_string()))
                     .unwrap_or_default();
-                (id.to_string(), digest)
+                (
+                    id.to_string(),
+                    digest,
+                    plugins.allowed_names(&id.to_string()),
+                )
             })
             .collect();
         Self {
@@ -111,6 +116,20 @@ impl SetInfo {
             plugins: pairs,
         }
     }
+}
+
+/// The notice data for `config` when its `[[plugins]]` entries list variables that `plugins`,
+/// its set, does not grant, because `config` is not the run's root config. `shown` names the
+/// config file as the report shows it.
+pub(crate) fn env_ignored(
+    config: &LoadedConfig,
+    plugins: &RunPlugins,
+    shown: &dyn Fn(&Path) -> String,
+) -> Option<PluginEnvNestedIgnoredNoticeData> {
+    let ids = plugins.env_ignored();
+    (!ids.is_empty()).then(|| {
+        PluginEnvNestedIgnoredNoticeData::new(shown(&config_file(config)), ids.iter().cloned())
+    })
 }
 
 /// The checked load of one set, and the lock it was checked against.
@@ -146,6 +165,13 @@ pub(crate) struct PluginSets {
     selection_checked: bool,
     /// The id of each plugin that a config lists whose set failed to load.
     failed: BTreeSet<String>,
+    /// The nearest config file of the run's root config: the `--config` file, or the config
+    /// nearest the working directory. Only its `env` entries grant (config.md, section 1.3.1);
+    /// with none, no config grants.
+    run_root: Option<PathBuf>,
+    /// Each config of the run, other than the run root, whose `[[plugins]]` entries list
+    /// variables that the run did not grant, once, in the order the run met it.
+    env_ignored: Vec<PluginEnvNestedIgnoredNoticeData>,
 }
 
 /// How the catalogues of a run take each config's `[formats]` mappings.
@@ -203,11 +229,15 @@ impl PluginSets {
             reserved: Vec::new(),
             selection_checked: false,
             failed: BTreeSet::new(),
+            run_root: None,
+            env_ignored: Vec::new(),
         }
     }
 
     /// The sets of a per-config run for `purpose`, whose loads charge one budget under the
-    /// limits of `purpose`. `offline` and `upgrade` are the run's.
+    /// limits of `purpose`. `offline` and `upgrade` are the run's. `run_root` is the nearest
+    /// file of the run's root config, the one config whose `env` entries grant; with `None`,
+    /// no config grants.
     ///
     /// # Errors
     /// As [`Catalog::load_for`].
@@ -215,8 +245,28 @@ impl PluginSets {
         purpose: Purpose,
         offline: bool,
         upgrade: UpgradeHelp,
+        run_root: Option<PathBuf>,
     ) -> Result<Self, CliError> {
-        Self::per_config_within(purpose, purpose.limits(), offline, upgrade)
+        let mut sets = Self::per_config_within(purpose, purpose.limits(), offline, upgrade)?;
+        sets.run_root = run_root;
+        Ok(sets)
+    }
+
+    /// These sets with `ignored` as the configs whose `env` entries the run did not grant, for
+    /// a run where every input takes one catalogue.
+    #[must_use]
+    pub(crate) fn with_env_ignored(
+        mut self,
+        ignored: Vec<PluginEnvNestedIgnoredNoticeData>,
+    ) -> Self {
+        self.env_ignored = ignored;
+        self
+    }
+
+    /// Each config of the run, other than the run root, whose `[[plugins]]` entries list
+    /// variables that the run did not grant, once, in the order the run met it.
+    pub(crate) fn env_ignored(&self) -> &[PluginEnvNestedIgnoredNoticeData] {
+        &self.env_ignored
     }
 
     /// [`Self::per_config`] under `limits`, which a test makes small.
@@ -241,6 +291,8 @@ impl PluginSets {
             reserved: crate::lint_settings::declared_contexts(),
             selection_checked: false,
             failed: BTreeSet::new(),
+            run_root: None,
+            env_ignored: Vec::new(),
         })
     }
 
@@ -261,7 +313,8 @@ impl PluginSets {
     /// # Errors
     /// As [`Catalog::load_for`].
     pub(crate) fn declarative(purpose: Purpose, upgrade: UpgradeHelp) -> Result<Self, CliError> {
-        let mut sets = Self::per_config(purpose, false, upgrade)?;
+        // No hook is called, so no plugin starts and no variable is granted.
+        let mut sets = Self::per_config(purpose, false, upgrade, None)?;
         sets.formats = Formats::Ignored;
         Ok(sets)
     }
@@ -292,7 +345,10 @@ impl PluginSets {
         config: &LoadedConfig,
         shown: &dyn Fn(&Path) -> String,
     ) -> Result<usize, Failure> {
-        let plugins = RunPlugins::of(Some(config))?;
+        let plugins = RunPlugins::of(Some(config), self.run_root.as_deref())?;
+        if let Some(data) = env_ignored(config, &plugins, shown) {
+            self.env_ignored.push(data);
+        }
         let ids: Vec<String> = plugins.ids().iter().map(ToString::to_string).collect();
         let built = self.build_from(config, plugins, shown);
         if built.is_err() {
@@ -447,7 +503,7 @@ impl PluginSets {
         if self.configs.contains_key(&key) {
             return Some(self.of(Some(config)));
         }
-        RunPlugins::of(Some(config))
+        RunPlugins::of(Some(config), None)
             .is_ok_and(|plugins| plugins.is_empty() && !plugins.maps_formats())
             .then(|| Ok((0, self.first())))
     }

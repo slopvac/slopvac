@@ -33,6 +33,7 @@ const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
 const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
+const PLUGIN_ENV_NESTED_IGNORED: &str = "plugin-env-nested-ignored";
 const TERM_EXEMPTION_REFUSED: &str = "term-exemption-refused";
 const INPUT_UNSUPPORTED: &str = "input-unsupported";
 
@@ -74,6 +75,9 @@ const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
 /// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
 const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// Notice codes whose `data` is a [`PluginEnvNestedIgnoredNoticeData`].
+const ENV_NESTED_IGNORED_CODES: &[&str] = &[PLUGIN_ENV_NESTED_IGNORED];
 
 /// Notice codes whose `data` is a [`TermsNoticeData`].
 const TERMS_CODES: &[&str] = &[TERM_EXEMPTION_REFUSED];
@@ -222,6 +226,18 @@ pub struct PluginSettingIgnoredNoticeData {
     /// The `categories` or `rules` key, qualified to the plugin that it names, or a global key
     /// such as `terms.allow` or `profile`.
     pub key: String,
+}
+
+/// A nested config whose `[[plugins]]` entries list environment variables, which only the
+/// run's root config grants, so its plugins received the baseline alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct PluginEnvNestedIgnoredNoticeData {
+    /// The nested config file as the report shows it: relative to the project root, or
+    /// `<external>/<name>` outside it.
+    pub config: String,
+    /// The ids of the plugins whose entries in that file list variables, in list order.
+    pub plugins: Vec<String>,
 }
 
 /// The rules a notice is about.
@@ -867,6 +883,22 @@ impl ModelSameNoticeData {
     }
 }
 
+impl PluginEnvNestedIgnoredNoticeData {
+    /// The data for the nested config file `config`, as the report shows it, and the ids of
+    /// the plugins whose entries there list variables.
+    #[must_use]
+    pub fn new<I, S>(config: impl Into<String>, plugins: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            config: config.into(),
+            plugins: plugins.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 /// The data of a typed notice code, with that code. Each constructor serves one code, so a
 /// code and a shape that do not match cannot be built. [`crate::Notice::from_catalog_data`]
 /// takes the notice code from here.
@@ -891,6 +923,7 @@ enum Shape {
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
     SettingIgnored(PluginSettingIgnoredNoticeData),
+    EnvNestedIgnored(PluginEnvNestedIgnoredNoticeData),
     Terms(TermsNoticeData),
     InputUnsupported(InputUnsupportedNoticeData),
 }
@@ -1147,6 +1180,21 @@ impl NoticeData {
         }
     }
 
+    /// Data for `plugin-env-nested-ignored`: the nested config file `config`, as the report
+    /// shows it, whose `[[plugins]]` entries for `plugins` list variables that the run did not
+    /// grant, because only the run's root config grants (config.md, section 1.3.1).
+    #[must_use]
+    pub fn plugin_env_nested_ignored<I, S>(config: impl Into<String>, plugins: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            code: PLUGIN_ENV_NESTED_IGNORED,
+            shape: Shape::EnvNestedIgnored(PluginEnvNestedIgnoredNoticeData::new(config, plugins)),
+        }
+    }
+
     /// Data for `term-exemption-refused`: the spellings of project, plugin or style terms that
     /// exempt no span from lexical rules, because each is a lowercase single word.
     #[must_use]
@@ -1211,6 +1259,8 @@ impl NoticeData {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
         } else if SETTING_IGNORED_CODES.contains(&code) {
             PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
+        } else if ENV_NESTED_IGNORED_CODES.contains(&code) {
+            PluginEnvNestedIgnoredNoticeData::deserialize(data).is_ok()
         } else if TERMS_CODES.contains(&code) {
             TermsNoticeData::deserialize(data).is_ok()
         } else if INPUT_UNSUPPORTED_CODES.contains(&code) {
@@ -1253,6 +1303,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<PluginSettingIgnoredNoticeData>();
     generator.subschema_for::<TermsNoticeData>();
     generator.subschema_for::<InputUnsupportedNoticeData>();
+    generator.subschema_for::<PluginEnvNestedIgnoredNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -1260,7 +1311,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 13] = [
+    let groups: [(&[&str], &str); 14] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -1277,6 +1328,7 @@ pub(crate) fn data_conditions() -> Value {
         (INPUT_UNSUPPORTED_CODES, "InputUnsupportedNoticeData"),
         (TERMS_CODES, "TermsNoticeData"),
         (RENAMED_RULE_CODES, "RenamedRuleNoticeData"),
+        (ENV_NESTED_IGNORED_CODES, "PluginEnvNestedIgnoredNoticeData"),
     ];
     Value::Array(
         groups

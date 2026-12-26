@@ -571,6 +571,10 @@ pub(crate) enum ConfigPhrase {
         "plugin id (lowercase letters, digits and hyphens; `core` is reserved for the built-in plugin)"
     )]
     NounPluginId,
+    /// Names an environment variable name in a message.
+    #[code("config-noun-env-name")]
+    #[text("environment variable name (uppercase letters, digits and underscores)")]
+    NounEnvName,
     /// Names a genre or style reference in a message.
     #[code("config-noun-reference")]
     #[text("name, bare or as `<plugin>:<name>`")]

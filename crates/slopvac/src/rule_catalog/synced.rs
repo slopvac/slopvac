@@ -17,7 +17,7 @@ use slopvac_rules::RuleSet;
 
 use super::{Purpose, RunContext};
 use crate::errors::CliError;
-use crate::plugin_loader::{LoadRefusal, RecordedTrust};
+use crate::plugin_loader::{AllowedNames, LoadRefusal, RecordedTrust};
 
 /// The plugins one run loads: the ids its root config lists, and the project root whose lock
 /// pins them.
@@ -31,16 +31,26 @@ pub(crate) struct RunPlugins {
     upgrade: UpgradeHelp,
     /// The run calls the hooks that the config routes ([`Self::calling_hooks`]).
     calls_hooks: bool,
+    /// The variables that each `[[plugins]]` entry allows its plugin.
+    allowed: AllowedNames,
+    /// The plugins whose entries in the config file itself list variables that this set does
+    /// not grant, because the config is not the run's root config.
+    env_ignored: Vec<String>,
 }
 
 impl RunPlugins {
-    /// The plugins that `config`, the run's root config, lists. With no config, or a config
-    /// with no `plugins` key, the run loads none.
+    /// The plugins that `config` lists. With no config, or a config with no `plugins` key, the
+    /// run loads none. Its `env` entries grant only when `config` is the run's root config,
+    /// whose nearest file is `run_root`; any other config, and every config of a run with no
+    /// run root, gives its plugins the baseline alone (config.md, section 1.3.1).
     ///
     /// # Errors
     /// `config-invalid-value` for an entry whose id is not a valid plugin id, as every
     /// `plugins` command refuses it.
-    pub(crate) fn of(config: Option<&LoadedConfig>) -> Result<Self, CliError> {
+    pub(crate) fn of(
+        config: Option<&LoadedConfig>,
+        run_root: Option<&Path>,
+    ) -> Result<Self, CliError> {
         let Some(config) = config else {
             return Ok(Self::default());
         };
@@ -63,12 +73,20 @@ impl RunPlugins {
                 ids.push(id);
             }
         }
+        let grants_env =
+            run_root == Some(crate::engine::plugin_sets::config_file(config).as_path());
         Ok(Self {
             root: config.plugins_root(),
             ids,
-            formats: super::formats::FormatMap::of(Some(config)),
+            formats: super::formats::FormatMap::of(Some(config)).granting_env(grants_env),
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
+            allowed: AllowedNames::of(Some(config), run_root),
+            env_ignored: if grants_env {
+                Vec::new()
+            } else {
+                AllowedNames::listed_by(config)
+            },
         })
     }
 
@@ -81,6 +99,8 @@ impl RunPlugins {
             formats: super::formats::FormatMap::default(),
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
+            allowed: AllowedNames::default(),
+            env_ignored: Vec::new(),
         }
     }
 
@@ -331,6 +351,17 @@ impl RunPlugins {
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
     }
 
+    /// The ids of the plugins whose `env` entries the config lists but this set does not
+    /// grant, because the config is not the run's root config.
+    pub(crate) fn env_ignored(&self) -> &[String] {
+        &self.env_ignored
+    }
+
+    /// The names of the variables that the config allows the plugin `id`.
+    pub(crate) fn allowed_names(&self, id: &str) -> Vec<String> {
+        self.allowed.names(id)
+    }
+
     /// The core pack and the listed plugins under `lock`, through the checked load for
     /// `load_for`: the lock pin, the provenance floor, the revocations and the trust answer each
     /// apply.
@@ -368,7 +399,8 @@ impl RunPlugins {
                 crate::run::PythonEnvs::new(&crate::env::SystemEnv, &dirs)
                     .store()
                     .clone(),
-            );
+            )
+            .with_allowed_env(self.allowed.resolve(env));
         let store = Store::new(&dirs.cache_dir);
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.

@@ -12,6 +12,10 @@ LOG_DIR holds three files the test writes and two the plugin writes:
 - spawns: one line per start.
 - requests.jsonl: one JSON line {"method", "params"} for each tagger/tag, extractor/extract
   and scorer/score request, as received.
+- environ.json: the environment the process started with, read from /proc/self/environ on
+  Linux so nothing the interpreter adds at startup shows.
+- environs.jsonl: the same environment, one JSON line per start, so a run that starts the
+  plugin once per config shows each start.
 
 script.json:
 
@@ -25,16 +29,20 @@ script.json:
   - "omit_when": a substring; a document whose text holds it gets no entry.
   - "duplicate": true repeats the first entry.
   - "repeat": {"kind", "n"}: a "tags" result of n minimal tags, for budget tests.
+  - "@@ENV:<NAME>@@" anywhere in a result is replaced by the value of the variable NAME.
 - "die_on": a method; the plugin exits on receiving it.
 - "die_on_call": {"method": m, "n": n}: the plugin exits on receiving the n-th request of
   method m since it started, so its earlier requests are answered.
 - "hang_on": a method; the plugin reads it and never answers.
 - "request_error": {"method": m, "code": c}: that method fails with a JSON-RPC error.
 - "exit_at_init": true: leave in place of the `initialize` reply.
+- "echo_token_at_init": true: write the value of TOKEN to standard error, then leave in place
+  of the `initialize` reply.
 """
 
 import json
 import os
+import re
 import sys
 import threading
 
@@ -44,6 +52,24 @@ out = sys.stdout.buffer
 
 with open(os.path.join(log_dir, "spawns"), "a") as f:
     f.write("spawn\n")
+
+
+def exec_environ():
+    try:
+        with open("/proc/self/environ", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return dict(os.environ)
+    pairs = (e.split(b"=", 1) for e in raw.split(b"\0") if e)
+    return {k.decode("utf-8", "replace"): v.decode("utf-8", "replace") for k, v in pairs}
+
+
+with open(os.path.join(log_dir, "environ.json"), "w") as f:
+    json.dump(exec_environ(), f)
+
+# One write of one line, so two starts that append at once do not interleave.
+with open(os.path.join(log_dir, "environs.jsonl"), "a") as f:
+    f.write(json.dumps(exec_environ(), sort_keys=True) + "\n")
 
 
 def script():
@@ -119,7 +145,7 @@ def answer(params, behavior):
     body = json.dumps({"results": results}, separators=(",", ":"))
     if raw is not None:
         body = body.replace('"@@RAW@@"', raw)
-    return body
+    return re.sub(r"@@ENV:(\w+)@@", lambda m: os.environ.get(m.group(1), ""), body)
 
 
 HOOK_METHODS = {
@@ -142,6 +168,10 @@ while True:
     s = script()
     if method == "initialize":
         if s.get("exit_at_init"):
+            sys.exit(3)
+        if s.get("echo_token_at_init"):
+            sys.stderr.write(f"token={os.environ.get('TOKEN', '')}\n")
+            sys.stderr.flush()
             sys.exit(3)
         hooks = s.get("init_hooks")
         if hooks is None:

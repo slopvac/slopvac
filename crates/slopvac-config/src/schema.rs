@@ -645,12 +645,38 @@ fn files() -> Shape {
     }
 }
 
+/// The pattern of an environment variable name that a plugin entry may allow, the same as the
+/// manifest's `env` names: uppercase ASCII letters, digits and underscores, not starting with a
+/// digit.
+pub(crate) const ENV_NAME_PATTERN: &str = r"^[A-Z_][A-Z0-9_]*(?![\s\S])";
+
+fn is_env_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn env_names() -> Shape {
+    Shape::List {
+        item: Box::new(Shape::Pattern {
+            name: ConfigPhrase::NounEnvName.as_static(),
+            check: is_env_name,
+        }),
+        min_items: 0,
+        unique: true,
+        unique_key: None,
+    }
+}
+
 fn source() -> Shape {
     table(
         vec![
             ("id", plugin_id()),
             ("source", Shape::NonEmptyStr),
             ("version", Shape::NonEmptyStr),
+            ("env", env_names()),
         ],
         &["id", "source"],
     )

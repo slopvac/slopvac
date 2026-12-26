@@ -9,11 +9,15 @@ LOG_DIR/script.json, which the test writes before each run:
 - "files": the `files` of the plan, a list of {"path", "action", "content"?} objects.
 - "offer_hooks": the hooks the `initialize` reply offers, in place of the one recipe hook.
 
+A `{env:NAME}` in a planned path becomes the value of the environment variable NAME, so a test
+sees where a granted value goes.
+
 The plugin never writes a file: the host applies the plan.
 """
 
 import json
 import os
+import re
 import sys
 
 log_dir = sys.argv[1]
@@ -79,7 +83,10 @@ while True:
     elif method == "recipe/plan":
         with open(os.path.join(log_dir, "requests"), "a") as f:
             f.write(json.dumps(msg["params"]) + "\n")
-        send({"jsonrpc": "2.0", "id": id_, "result": {"files": script().get("files", [])}})
+        files = script().get("files", [])
+        for f in files:
+            f["path"] = re.sub(r"\{env:(\w+)\}", lambda m: os.environ.get(m[1], ""), f["path"])
+        send({"jsonrpc": "2.0", "id": id_, "result": {"files": files}})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": id_, "result": None})
     elif method == "exit":
