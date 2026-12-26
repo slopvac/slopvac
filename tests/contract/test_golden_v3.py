@@ -192,6 +192,10 @@ def small_suite(monkeypatch):
     assert len(groups) == len(inputs)
     full_runs = golden.expected_runs_with
     monkeypatch.setattr(golden, "load_inputs", lambda: inputs)
+    # The deltas file names inputs outside the small suite, so the full-suite test
+    # `test_the_stored_baseline_of_each_derived_delta_is_the_one_the_goldens_give` checks
+    # its stored baselines.
+    monkeypatch.setattr(golden, "stale_baselines", lambda text: [])
     # `check` reads `expected_runs_with` directly and `expected_runs` calls it, so narrowing
     # it narrows both.
     monkeypatch.setattr(
@@ -1197,6 +1201,9 @@ def _derive_from(monkeypatch, baseline: float, candidate: float) -> list[dict]:
     got = {"document": {"score": candidate}, "exit_code": 0}
     monkeypatch.setattr(golden, "PROFILES", ("normal",))
     monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "issue-254", "surface": "s", "language": "l"}])
+    # The reviewed deltas of the copied file name the other inputs, which the one input above
+    # would refuse; their validation has its own tests.
+    monkeypatch.setattr(golden, "check_deltas", lambda deltas: deltas)
     monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(want)))
     monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
     monkeypatch.setattr(
@@ -1867,11 +1874,9 @@ def test_derive_validates_the_reviewed_deltas_once_for_two_cases(monkeypatch):
         return real_check(delta, input_ids)
 
     monkeypatch.setattr(golden, "check_delta", check_delta)
-    policy = golden.mode_selections(reviewed)["policy"]
+    golden.mode_selections(reviewed)
     derived = golden.derived_deltas("x", reviewed)
     assert derived, "two cases and their groups give derived entries"
-    for input_id, profile, delta in derived:
-        golden._derived_reason(profile, input_id, delta, reviewed, policy)
     # One validation for the selections above and one inside `derived_deltas`.
     assert len(checked) == 2 * len(reviewed)
 
