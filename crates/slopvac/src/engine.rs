@@ -811,10 +811,10 @@ impl Linter for EngineLinter {
         let mut inputs = Vec::new();
         let labels = explain_labels(&items, &request.root);
         for (index, (item, shown)) in items.iter().zip(&labels).enumerate() {
-            if reads.unreadable(index) {
+            if unreadable[index] {
                 continue;
             }
-            let detected = reads.detected[index].clone();
+            let detected = detected[index].take();
             explainer.explain_input((item, shown), detected, (&mut text, &mut inputs), &mut run);
         }
         excluded_lines(&run.notices, &mut text);
