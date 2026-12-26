@@ -378,11 +378,11 @@ When color is `never`, output also drops bold, italic, underline, and cursor con
 
   Color takes no part in the choice, so `--color always` on a pipe still prints `text`.
 - In `text`, each finding prints on its own line: `path:line:column severity rule-id message`. A screen reader reads the location first. `text` is the piped default and what `--format text` prints, on a terminal or not. It adds no padding and no color.
-- `pretty` prints one header per document, which can wrap. The header holds:
-  - the path
-  - the number of findings
+- `pretty` opens with the totals of the run: the verdict, then the counts of documents, errors, warnings, suggestions, notices and words, with the score and density on the line below. A header for each document follows, which can wrap. It holds:
   - the verdict
-  - the score
+  - the path
+  - separate counts of errors, warnings, suggestions, notices and words, with no total finding count
+  - the score and density, on the line below
 
   A row for each finding follows in the form `line:column severity message rule-id`, so the location still comes first.
 - `full` is `pretty` with the source line of each finding quoted under a caret that marks the matched span. A finding prints as the severity word, the message and the rule ID, the location as `path:line:column`, and the line. Only `--format full` selects it, and a terminal still defaults to `pretty`. A finding with no span, a document with no source text and a document in a binary host print as the `pretty` row, with no snippet. So do the checks that did not run, the gate reasons and the notices. The quoted line is sanitized like any other output, so a control byte shows as `\u{..}`, and the caret stays under the span. A finding whose line has a character the snippet renderer measures differently, or whose origin, source or caret line would be wider than the terminal, is shown as a `pretty` row. The title line (severity word, rule ID and message) wraps to the width like a `pretty` message and never forces that fallback. The width applies when `pretty` would lay out to it. The renderer cuts nothing from a snippet. Findings with no snippet that follow each other share one table, as in `pretty`.

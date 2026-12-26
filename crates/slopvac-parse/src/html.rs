@@ -492,6 +492,9 @@ impl<'a> Walker<'a> {
         let html = name.ns == ns!(html);
         let local: &str = &name.local;
         if HIDDEN.contains(&local) && (html || matches!(local, "script" | "style" | "title")) {
+            // The walk skips the body, but a cell around it still holds it.
+            let (end, _) = self.extent(dom, id, &start);
+            self.reach(end);
             return;
         }
         if html && local == "pre" {

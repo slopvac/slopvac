@@ -403,6 +403,14 @@ fn cell_sources<'a>(source: &'a str, doc: &Document) -> Vec<&'a str> {
     "<table><tr><td>a<table><tr><td>b</td></tr></table></td></tr></table>",
     &["<td>a<table><tr><td>b</td></tr></table></td>", "<td>b</td>"],
 )]
+#[case::script_only(
+    "<table><tr><td><script>let x = 1</script></td></tr></table>",
+    &["<td><script>let x = 1</script></td>"],
+)]
+#[case::text_then_style(
+    "<table><tr><td>a<style>p{}</style></td></tr></table>",
+    &["<td>a<style>p{}</style></td>"],
+)]
 #[case::no_table("<p>a</p>", &[])]
 fn every_cell_has_its_source_whatever_it_holds(#[case] source: &str, #[case] want: &[&str]) {
     assert_eq!(cell_sources(source, &parse(source)), want);

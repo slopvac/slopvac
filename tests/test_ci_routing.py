@@ -742,6 +742,11 @@ def test_only_the_fuzz_crate_sources_route_to_the_fuzz_crate_class(path, routed)
     assert ("fuzz-crate" in classes_of([path])) is routed
 
 
+def test_a_change_to_the_prek_config_alone_runs_the_tools_lane():
+    # tests/test_precommit_fuzz_hooks.py reads the config, so the config must reach its lane.
+    assert "py-tools" in classes_of([".pre-commit-config.yaml"])
+
+
 PLUGIN_ROUTED = (
     "Plugins: Refuse a releasing title on a plugin directory change",
     "Plugins: Select the changed plugins",

@@ -70,3 +70,12 @@ def test_the_fuzz_fmt_hook_checks_the_fuzz_manifest() -> None:
 )
 def test_the_fuzz_fmt_hook_runs_on_the_fuzz_sources(path: str, runs: bool) -> None:
     assert bool(re.search(HOOKS["cargo-fmt-fuzz"]["files"], path)) is runs
+
+
+def test_the_hook_contract_hook_runs_this_file_when_the_config_changes() -> None:
+    hook = HOOKS["precommit-fuzz-hooks"]
+    assert shlex.split(hook["entry"])[-1] == "tests/test_precommit_fuzz_hooks.py"
+    assert hook["pass_filenames"] is False
+    for path in (".pre-commit-config.yaml", "tests/test_precommit_fuzz_hooks.py"):
+        assert re.search(hook["files"], path)
+    assert not re.search(hook["files"], "tests/test_ci_routing.py")

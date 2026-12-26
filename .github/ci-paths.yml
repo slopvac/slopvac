@@ -105,6 +105,8 @@ py-tools:
   - 'scripts/**'
   - 'tests/*.py'
   - 'tests/fixtures/**'
+  # tests/test_precommit_fuzz_hooks.py reads the hook definitions.
+  - '.pre-commit-config.yaml'
   - 'tests/a11y/**'
   - 'fuzz/**'
   - 'action.yml'
