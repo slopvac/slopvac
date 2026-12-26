@@ -7,7 +7,7 @@
       "kind": "pattern",
       "severity": "warning",
       "message": "superseded document: {match} -- the reader has the current docs only and cannot check the old ones. State the current fact, and delete the pointer.",
-      "what": "Flags a pointer to an old, previous, archived or past-release version of a document, such as the old README or the 2.x docs.",
+      "what": "Flags a pointer to an old, previous, outdated or past-release version of a document, such as the old README or the 2.x docs.",
       "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
       "scope": "prose",
       "contexts": {
@@ -15,7 +15,7 @@
           "structural-change-note"
         ]
       },
-      "pattern": "\\bthe (?:old|previous|archived|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|archived|outdated) (?:pages?|guides?)\\b|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b",
+      "pattern": "\\bthe (?:old|previous|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|outdated) (?:pages?|guides?)\\b|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b",
       "ignore_case": true,
       "exceptions": [
         "quotation",
@@ -35,7 +35,7 @@
           "good": "The installer runs on Windows and Linux."
         },
         {
-          "bad": "The archived design doc explains the cache layout.",
+          "bad": "The outdated manual lists a different port.",
           "good": "The cache stores one file per path."
         },
         {
@@ -48,7 +48,7 @@
       "ai_signal_source": "unmeasured",
       "provenance": {
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
-        "note": "Mechanised half. The pattern needs an age word before a document noun, so `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version, so the v2 docs still reports."
+        "note": "Mechanised half. The pattern needs an age word before a document noun, so `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. An archived document is one the reader can still open, so archived is not an age word: `Download the archived manual from the Support tab` stays silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version, so the v2 docs still reports."
       }
     }
   },
