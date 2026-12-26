@@ -109,7 +109,7 @@ pub(crate) enum CliText {
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
     #[text(
-        "Record trust for an installed plugin, after checking it against the lock and its provenance: the trust hash of a code plugin, or the content hash that the lock pins for a data plugin. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid."
+        "Record trust for an installed plugin, after checking it against the lock and its provenance: the trust hash of a code plugin, or, for a data plugin, the content hash that the lock pins or the location of the project directory it reads in place. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid."
     )]
     HelpTrust,
     /// Help for `plugins untrust`.
@@ -337,6 +337,13 @@ pub(crate) enum CliText {
     #[code("plugins-sync-untrusted")]
     #[text("{id}: not trusted, so `slopvac lint` refuses it; run `slopvac plugins trust {id}`")]
     SyncUntrusted { id: String },
+    /// A lock entry for a project directory that still holds a content digest from an earlier
+    /// lock. The lock pins the path alone now, so sync ignores the digest.
+    #[code("plugins-sync-path-digest-ignored")]
+    #[text(
+        "plugin {id}: the lock holds a content digest for a path source, which is ignored: the lock pins the path alone, and a code plugin needs `slopvac plugins trust` again after a change"
+    )]
+    SyncPathDigestIgnored { id: String },
     /// A code plugin whose cached files cannot be read, as the loader refuses it.
     #[code("plugins-load-store-unreadable")]
     #[text("cannot read the cached files of plugin `{id}`")]

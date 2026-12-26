@@ -36,6 +36,19 @@ fn category() -> String {
     )
 }
 
+/// The `SLOPVAC_TRUST` hash of the data plugin `pack` of the project at `project`: the portable
+/// hash of its id and path text for a directory read in place, and the hash of the lock's digest
+/// for any other source (policies.md, section 1.6).
+fn env_hash(project: &std::path::Path, pack: &slopvac_plugins::lock::LockedPack) -> String {
+    let tree = match pack.source.kind() {
+        slopvac_plugins::lock::SourceKind::Path(rel) if project.join(rel).is_dir() => {
+            slopvac_plugins::lock::Digest::of_path_source(rel).to_string()
+        }
+        _ => pack.digest.to_string(),
+    };
+    slopvac_plugins::trust::data_trust_hash(pack.id.as_str(), &tree).to_string()
+}
+
 /// A data plugin for [`Sandbox::install_data`]: its id, its `provides` table and its files.
 type DataPlugin<'a> = (&'a str, &'a str, &'a [(&'a str, String)]);
 
@@ -220,10 +233,7 @@ impl Sandbox {
             .packs()
             .iter()
             .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
-            .map(|p| {
-                slopvac_plugins::trust::data_trust_hash(p.id.as_str(), p.digest.as_str())
-                    .to_string()
-            })
+            .map(|p| env_hash(&self.project(), p))
             .collect();
         (!hashes.is_empty()).then(|| hashes.join(","))
     }
@@ -237,7 +247,7 @@ impl Sandbox {
     }
 
     /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
-    /// it by its tree hash, list it in the config, sync it (which uses it in place), and write
+    /// it by its path, list it in the config, sync it (which uses it in place), and write
     /// `doc.md`, which holds [`WORD`].
     fn install_dir(&self, files: &[(&str, String)]) {
         let dir = self.project().join("plugins/acme");
@@ -249,11 +259,6 @@ impl Sandbox {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        let digest = slopvac_plugins::extract::tree_hash_as(
-            &dir,
-            slopvac_plugins::extract::ExecSource::Modes,
-        )
-        .unwrap();
         fs::write(
             self.project().join("slopvac.toml"),
             "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
@@ -261,11 +266,8 @@ impl Sandbox {
         .unwrap();
         fs::write(
             self.project().join(".slopvac/plugins.lock"),
-            format!(
-                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
-                 digest = \"{digest}\"\n"
-            ),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n",
         )
         .unwrap();
         self.slopvac()
@@ -981,17 +983,40 @@ fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
         .stdout(predicates::str::ends_with("problems found\n"));
 }
 
-/// A project directory plugin that differs from its lock has no `load`: its state already says
-/// why it cannot load.
+/// The lock pins the path of a project directory plugin, not its content, so doctor reports it
+/// `in-place` before and after an edit, and the load that follows the edit is reported apart, in
+/// `load`: an edited rule file that a run loads still loads, and one that a run refuses is
+/// refused with the code of the run (doctor.md, section 2.4). Doctor never reports `changed`.
 #[test]
-fn doctor_gives_a_changed_plugin_no_load() {
+fn doctor_reports_an_edited_directory_plugin_in_place_with_the_load_of_its_new_files() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
-    fs::write(sandbox.project().join("plugins/acme/extra.txt"), "x").unwrap();
+    let doctor = || {
+        let out = sandbox
+            .slopvac()
+            .args(["doctor", "--format", "json"])
+            .output()
+            .expect("run");
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let acme = doc["plugins"]["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|p| p["id"] == "acme"))
+            .cloned()
+            .unwrap_or_default();
+        (acme["state"].clone(), acme["load"].clone())
+    };
+    let before = doctor();
+    let category_file = sandbox.project().join("plugins/acme/categories/c.json");
+    fs::write(&category_file, category_with("c", "edited")).unwrap();
+    let edited = doctor();
+    fs::write(&category_file, "{").unwrap();
+    let broken = doctor();
 
-    let (_, _, load) = sandbox.doctor_load_of_acme();
-
-    assert_eq!(load, Value::Null);
+    let loaded = json!({ "status": "loaded", "code": null });
+    assert_eq!(before, (json!("in-place"), loaded.clone()));
+    assert_eq!(edited, (json!("in-place"), loaded));
+    assert_eq!(broken.0, json!("in-place"));
+    assert_eq!(broken.1["status"], "refused", "{}", broken.1);
 }
 
 impl Sandbox {
@@ -1198,12 +1223,14 @@ fn an_in_place_directory_plugin_rule_reports_its_finding() {
     );
 }
 
-/// The load hashes an in-place directory again, so a file edited after the lock makes the run
-/// exit 2 with `plugin-tampered`, and the plugin adds no rule.
+/// The lock pins the path of a data plugin that `plugins sync` uses in place, not its content, so
+/// a rule file edited after the lock is the rule that the run loads, with no trust prompt: the
+/// trust record names the directory, not its content (plugins.md, sections 5 and 7).
 #[test]
-fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
+fn an_in_place_directory_plugin_changed_after_the_lock_follows_the_working_tree() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
+    let (_, before, _) = sandbox.lint();
     fs::write(
         sandbox.project().join("plugins/acme/categories/c.json"),
         category_with("c", "edited"),
@@ -1212,14 +1239,11 @@ fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[plugin-tampered]: "), "{stderr}");
-    assert!(
-        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
-        "{report}"
-    );
-    assert_no_absolute_path(&sandbox, &stderr);
-    assert_no_absolute_path(&sandbox, &report.to_string());
+    assert_ne!(code, Some(2), "{stderr}");
+    let ids = rule_ids(&report);
+    assert_ne!(rule_ids(&before), ids, "the edit must change the findings");
+    assert!(ids.iter().any(|id| id == "acme:c.edited"), "{report}");
+    assert!(!ids.iter().any(|id| id == "acme:c.hit"), "{report}");
 }
 
 /// A synced plugin whose installed manifest has another version than its lock entry is refused
@@ -4958,3 +4982,6 @@ fn a_lone_bare_old_spelling_key_resolves_to_core_even_when_two_plugins_define_th
         "core:spelling.locale-variant"
     );
 }
+
+/// The trust key of a data plugin read in place (plugins.md, section 8).
+mod in_place_trust;

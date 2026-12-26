@@ -516,7 +516,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for an installed plugin, after checking it against the lock and its provenance: the trust hash of a code plugin, or the content hash that the lock pins for a data plugin. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
+Record trust for an installed plugin, after checking it against the lock and its provenance: the trust hash of a code plugin, or, for a data plugin, the content hash that the lock pins or the location of the project directory it reads in place. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
 
 | Argument | Description |
 | --- | --- |

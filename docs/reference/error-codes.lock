@@ -2119,6 +2119,7 @@ plugins-sync-notice-update notice
 plugins-sync-one-layer text
 plugins-sync-opening text
 plugins-sync-pack-env text
+plugins-sync-path-digest-ignored text
 plugins-sync-path-io text
 plugins-sync-path-link text
 plugins-sync-path-outside text

@@ -1,7 +1,7 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 6
+version: 7
 status: draft
 last_reviewed: 2026-12-25
 actors: [cli-user, plugin-author]
@@ -284,12 +284,12 @@ cfg = tomllib.load(open("slopvac.toml", "rb"))
 lock = tomllib.load(open(".slopvac/plugins.lock", "rb"))
 print(cfg["plugins"])
 e = lock["plugins"][0]
-print(len(lock["plugins"]), e["id"], e["kind"], e["version"], e["source"], e["digest"].startswith("sha256:"))
+print(len(lock["plugins"]), e["id"], e["kind"], e["version"], e["source"], "digest" in e)
 print([r["name"] for r in json.load(open(sys.argv[1])).get("records", [])])
 EOF
 ```
 
-- **Expect:** the first line is `u.md exists`: the fixture of the later steps is a real document that this step wrote, not a product of a step that may not run. `add exit=0`, and the JSON of `add.out` parses: the line `add demo-data 0.1.0 ['in-place']` comes from its `command`, `result.id`, `result.version` and the `change` of each plugin. The config line is `[{'id': 'demo-data', 'source': 'plug/demo-data', 'version': '^0.1.0'}]`. The lock line is `1 demo-data data 0.1.0 plug/demo-data True`. The trust line is `[]`: `add` records no trust.
+- **Expect:** the first line is `u.md exists`: the fixture of the later steps is a real document that this step wrote, not a product of a step that may not run. `add exit=0`, and the JSON of `add.out` parses: the line `add demo-data 0.1.0 ['in-place']` comes from its `command`, `result.id`, `result.version` and the `change` of each plugin. The config line is `[{'id': 'demo-data', 'source': 'plug/demo-data', 'version': '^0.1.0'}]`. The lock line is `1 demo-data data 0.1.0 plug/demo-data False`: the lock pins the path of a project directory and holds no digest for it. The trust line is `[]`: `add` records no trust.
 - **Expect (negative):** the add runs with egress denied, records no trust and starts no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` writes one `[[plugins]]` entry and locks it), policies.md N8 (only `plugins trust` and `SLOPVAC_TRUST` record trust), `crates/slopvac-plugins/src/cli.rs:2393`. Retired S5 (G9).
 
@@ -308,7 +308,7 @@ sv_run "sync" s.json "$DENY" "$SLOPVAC" plugins sync --format json
 
 - **Expect:** `lint exit=2` with `error[plugin-untrusted]`. `sync exit=0`, and the notice codes include `plugins-sync-untrusted`: a listed data plugin needs its content hash trusted before its files load.
 - **Expect (negative):** the lint run lints no document with the untrusted rules.
-- **Trace:** `docs/contract/plugins.md` section 8 (lines 195-202: "A data plugin loads only after the user trusts its content hash"; `plugins sync` prints `plugins-sync-untrusted`), `docs/contract/config.md` section 1.3.4, `crates/slopvac-plugins/src/cli.rs:2675`. Behaviour of 3.0 after #1608.
+- **Trace:** `docs/contract/plugins.md` section 8 (lines 195-202: "A data plugin loads only after the user trusts it"; `plugins sync` prints `plugins-sync-untrusted`), `docs/contract/config.md` section 1.3.4, `crates/slopvac-plugins/src/cli.rs:2675`. Behaviour of 3.0 after #1608.
 
 ### S22 -- Trust the data plugin and lint with it {#S22}
 
@@ -396,28 +396,29 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 - **Expect (negative):** a sync of a plugin in place changes no lock byte.
 - **Trace:** `docs/contract/plugins.md` section 8.1 (the JSON document of `sync`), `crates/slopvac-plugins/src/cli.rs:2684`. Retired S7 (G11).
 
-### S26 -- Refuse a changed plugin tree {#S26}
+### S26 -- Load a changed path data plugin with no new trust {#S26}
 
-- **Do:** change a file of the locked plugin. Run `plugins sync`, `plugins status` and `lint`. Restore the file and sync again.
+- **Do:** rename the rule of the locked data plugin in its project directory. Run `plugins sync`, `plugins status` and `lint` in JSON. Restore the file and sync again.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
 test -s u.md && grep -q 'utilize' u.md && echo "u.md exists"
-code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
-cp plug/demo-data/CHANGELOG.md changelog.keep; printf '\nchanged\n' >> plug/demo-data/CHANGELOG.md
+W=plug/demo-data/categories/words.json
+cp "$W" words.keep; sed 's/"id": "utilize"/"id": "leverage"/' words.keep > "$W"
 lock=$(shasum -a 256 .slopvac/plugins.lock)
-sv_run "sync" o.txt "$DENY" "$SLOPVAC" plugins sync; code
-sv_run "status" o.txt "$DENY" "$SLOPVAC" plugins status
-sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint u.md; code
+sv_run "sync" o.txt "$DENY" "$SLOPVAC" plugins sync; grep -o 'plugins-sync-[a-z-]*' o.txt | sort -u
+sv_run "status" o.txt "$DENY" "$SLOPVAC" plugins status; grep -c 'demo-data.*; trusted' o.txt
+rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted({f["rule_id"] for f in d["documents"][0]["findings"] if f["plugin"] == "demo-data"}))'
 [ "$lock" = "$(shasum -a 256 .slopvac/plugins.lock)" ] && echo "lock unchanged"
-cp changelog.keep plug/demo-data/CHANGELOG.md
+cp words.keep "$W"
 sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 ```
 
-- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=2` with `error[digest-mismatch]`. `status exit=2`. `lint exit=2` with `error[plugin-tampered]`: `lint` checks the installed files before it asks for trust (`docs/contract/policies.md` line 176). `lock unchanged`. `restored exit=0`.
-- **Expect (negative):** no run lints with the changed tree or moves the lock to it.
-- **Trace:** `docs/contract/plugins.md` section 7 (a path source is locked by digest), `crates/slopvac-plugins/src/sync/error.rs:380`. Retired S10 (G14).
+- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that S22 recorded for the directory. `lock unchanged`. `restored exit=0`.
+- **Expect (negative):** no run refuses the changed tree, asks for trust or rewrites the lock.
+- **Trace:** `docs/contract/plugins.md` section 7 (a path source that names a project directory pins that path and nothing else; a data plugin follows the working tree) and section 8 (the trust store records such a data plugin under its id and the canonical path of the directory, and no digest of the lock enters it), `docs/contract/threat-model.md` section 5.4, `crates/slopvac-plugins/src/trust.rs` (`data_trust_hash_in_place`, `DataKey`). Replaces the refusal of a changed tree that this step checked before #1776. Retired S10 (G14).
 
 ### S27 -- Add and trust a code plugin {#S27}
 
@@ -448,7 +449,7 @@ EOF
 
 - **Expect:** `validate 755 exit=0`, `add 755 exit=0`, `validate 644 exit=0`, `add 644 exit=0`, then the line `no store` or `[]` (the adds recorded no trust), and `trust exit=0`. The lock line is `[('code644', 'code'), ('code755', 'code')]`, and the trust line is `['code644']`.
 - **Expect (negative):** `add` records no trust for either code plugin, and spawns no plugin process.
-- **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
+- **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source. The digest of a git plugin covers them, and so does the trust hash of a code plugin from either source") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
 
 ### S28 -- Refuse hook routes that no plugin serves {#S28}
 
@@ -873,7 +874,7 @@ rc=0; "$DENY" "$SLOPVAC" lint sub/u.md other/u.md --format json > l.json 2> l.er
 - SC3: S21 to S23 show the trust gate of a data plugin. `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the hash in `SLOPVAC_TRUST`.
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
 - SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step but S32 and S33 reaches the network. Every other step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
-- SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
+- SC6: S26 loads a changed path data plugin under its earlier trust in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
 - SC10: S39 applies a data plugin of a nested config to the documents under that config and to no other document, in 1 run over both and in 2 separate runs.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
@@ -928,3 +929,6 @@ rc=0; "$DENY" "$SLOPVAC" lint sub/u.md other/u.md --format json > l.json 2> l.er
 - **Δ5** 2026-12-25 · +S39, S36 · behavior-change
   S39 covers the plugin sets of #1712, one data plugin set for each config. S36 now answers `initialize` with the object form of `pluginInfo` (`name` and `version`) that the schema requires.
   Evidence: `docs/contract/config.md` section 1.3.5, `schemas/v3/plugin-protocol.schema.json` · by: journey-scribe (intent-gated)
+- **Δ6** 2026-12-25 · S20, S26 · behavior-change
+  A path source that names a project directory is used in place, and the lock holds no digest for it. S20 checks that the entry has no digest. S26 now shows that a changed path data plugin loads with no new trust, where it was refused before.
+  Evidence: #1776, `docs/contract/plugins.md` sections 7 and 8, `docs/contract/threat-model.md` section 5.4 · by: agent (intent-gated)

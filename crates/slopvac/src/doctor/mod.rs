@@ -350,9 +350,10 @@ struct PackEntry {
     version: String,
     #[schemars(schema_with = "schema::plugin_kind")]
     kind: &'static str,
-    /// `recorded`: installed and intact. `in-place`: a project directory that matches the lock.
-    /// `changed`: a project directory that differs from the lock. `tampered`: installed but
-    /// differs from its record. `not-installed`: absent from the store.
+    /// `recorded`: installed and intact. `in-place`: a project directory that a load reads in
+    /// place, whatever it holds. `changed`: historical, from reports of versions that compared a
+    /// project directory with a lock digest; doctor now reports such a directory `in-place`. `tampered`: installed
+    /// but differs from its record. `not-installed`: absent from the store.
     #[schemars(schema_with = "schema::plugin_state")]
     state: &'static str,
     /// Whether the plugin loads as a lint run whose config lists it would load it. Present when
@@ -550,7 +551,6 @@ fn pack_state(state: &PackState) -> &'static str {
         PackState::Recorded(_) => "recorded",
         PackState::Tampered(_) => "tampered",
         PackState::InPlace(_) => "in-place",
-        PackState::InPlaceChanged(_) => "changed",
     }
 }
 

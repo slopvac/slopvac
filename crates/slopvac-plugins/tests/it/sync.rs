@@ -1165,7 +1165,7 @@ fn download_reads_up_to_the_limit_and_production_clients_refuse_http() {
 }
 
 #[test]
-fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
+fn a_path_source_directory_is_used_in_place_whatever_its_content() {
     let env = Env::new();
     let dir = env.project.path().join("packs/local");
     fs::create_dir_all(dir.join("rules")).unwrap();
@@ -1176,28 +1176,35 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     .unwrap();
     fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
     fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
-    let hash =
-        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
-            .unwrap();
-    let entry = |digest: &str| {
+    let entry = |digest: Option<&str>| {
+        let digest = digest.map_or_else(String::new, |d| format!("digest = \"{d}\"\n"));
         format!(
             "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
-             source = \"packs/local\"\ndigest = \"{digest}\"\n"
+             source = \"packs/local\"\n{digest}"
         )
     };
     let pol = KeyPolicy::default();
-    let lock = lock_text(&[entry(hash.as_str())]);
+    let lock = lock_text(&[entry(None)]);
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
     assert_eq!(report.packs[0].change, Change::InPlace);
     assert_eq!(report.packs[0].tree, dir);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
     assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
 
+    // An edit, such as a rebuild, is not a change that the lock refuses.
     fs::write(dir.join("rules/a.yml"), b"rule: changed\n").unwrap();
-    let err = run(&env, Network::Offline, &pol, &lock).unwrap_err();
-    assert_eq!(err.code(), "digest-mismatch");
+    let report = run(&env, Network::Offline, &pol, &lock).unwrap();
+    assert_eq!(report.packs[0].change, Change::InPlace);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::InPlaceChanged(dir));
+    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+
+    // A lock from before the path alone was pinned holds a digest that no longer matches. It is
+    // ignored.
+    let old = lock_text(&[entry(Some(&format!("sha256:{}", "0".repeat(64))))]);
+    let report = run(&env, Network::Offline, &pol, &old).unwrap();
+    assert_eq!(report.packs[0].change, Change::InPlace);
+    let states = status(&env.store(), env.project.path(), &old).unwrap();
+    assert_eq!(states[0].state, PackState::InPlace(dir));
 }
 
 /// `plugins status` resolves an in-place directory from the project root through handles, as
@@ -2227,7 +2234,7 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
         .replace("kind = \"data\"", &format!("kind = \"{kind}\""));
     let lock = lock_text(&[entry]);
 
-    let result = refuse_revoked(&lock.packs()[0], &revocations);
+    let result = refuse_revoked(&lock.packs()[0], false, &revocations);
 
     let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
     let expected = match cached {

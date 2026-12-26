@@ -751,11 +751,14 @@ fn add_then_sync(f: &Fixture, source: &str, remote: &Remote<'_>, digest: &str) {
 }
 
 #[test]
-fn a_path_source_is_locked_by_its_tree_hash_offline_and_synced_unchanged() {
+fn a_path_source_is_locked_by_its_path_alone_offline_and_synced_unchanged() {
     let f = Fixture::new();
-    let files = acme_files();
-    write_files(&f.project().join("plugins/acme"), &files);
-    add_then_sync(&f, "plugins/acme", &Remote::offline(), &tree_digest(&files));
+    write_files(&f.project().join("plugins/acme"), &acme_files());
+    let stand_in = slopvac_plugins::lock::Digest::of_path_source("plugins/acme");
+    add_then_sync(&f, "plugins/acme", &Remote::offline(), stand_in.as_str());
+    let locked: toml::Table = fs::read_to_string(f.lock_path()).unwrap().parse().unwrap();
+    let entries = locked["plugins"].as_array().unwrap();
+    assert!(entries[0].as_table().unwrap().get("digest").is_none());
 }
 
 #[test]

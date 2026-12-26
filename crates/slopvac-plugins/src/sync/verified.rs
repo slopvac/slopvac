@@ -35,8 +35,10 @@ use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
 pub struct VerifiedTree {
     /// Where the store keeps the tree of `hash`.
     pub dir: PathBuf,
-    /// The hash derived from the lock.
-    pub hash: TreeHash,
+    /// The hash derived from the lock, or `None` for a project directory read in place, whose
+    /// lock pins no content: its hash is the one the caller's own pass computes
+    /// ([`VerifiedTree::holds`]).
+    pub hash: Option<TreeHash>,
     /// Where the tree takes its execute bits from, as the source of the pack decides.
     pub exec: ExecSource,
     /// The handle of a project directory that a load reads in place, resolved from the project
@@ -66,6 +68,14 @@ impl PartialEq for OpenedDir {
 impl Eq for OpenedDir {}
 
 impl VerifiedTree {
+    /// Whether `computed`, the hash of a pass over the tree, is the one the tree must have: the
+    /// hash derived from the lock, or any hash for a directory read in place.
+    #[must_use]
+    pub fn holds(&self, computed: &TreeHash) -> bool {
+        self.hash
+            .as_ref()
+            .is_none_or(|expected| expected == computed)
+    }
     /// The tree hash and the bytes of the file `name` at its root, from one pass, as
     /// [`tree_hash_capturing_as`] reads them. The pass starts from [`VerifiedTree::opened`] when
     /// it is set.
@@ -186,7 +196,7 @@ pub fn in_place_dir(
 ///
 /// # Errors
 /// As [`in_place_dir`].
-pub(super) fn in_place_tree(
+pub fn in_place_tree(
     project_root: &Path,
     id: &crate::lock::PackId,
     rel: &str,
@@ -239,18 +249,20 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
 
 impl Store {
     /// The tree a load reads for `pack` and the hash it must have. A path source that names a
-    /// directory under `project_root` is the tree sync used in place, with the hash the lock pins;
-    /// every other source is the store tree of [`Store::verified_tree`]. A path that does not
-    /// exist, or that names something other than a directory, goes to the store. Any other failure
-    /// to read the path is a refusal, never a missing install.
+    /// directory under `project_root` is the tree sync used in place, with no hash: the lock pins
+    /// the path and not the content, so the hash is the one that the caller's single bounded pass
+    /// over the handle gives, and nothing reads the tree here. Every other source is the store
+    /// tree of [`Store::verified_tree`]. A path that does not exist, or that names something other
+    /// than a directory, goes to the store. Any other failure to read the path is a refusal,
+    /// never a missing install.
     ///
     /// Returns `None` when the store has no tree for the pack.
     ///
     /// # Errors
-    /// [`SyncError::Extract`] when the lock pins an in-place directory with a digest that is not
-    /// a tree hash, so no tree can match it (a parsed lock never holds one); [`SyncError::PathLink`] when the path has a
-    /// link (a load reports it as `plugin-store-unreadable`, the refusal that sync gave earlier); [`SyncError::Source`] when the path cannot be read or leaves the root, naming it
-    /// relative to the root; and the errors of [`Store::verified_tree`].
+    /// [`SyncError::PathLink`] when the path has a link (a load reports it as
+    /// `plugin-store-unreadable`, the refusal that sync gave earlier); [`SyncError::Source`] when
+    /// the path cannot be read or leaves the root, naming it relative to the root; and the errors
+    /// of [`Store::verified_tree`].
     pub fn installed_tree(
         &self,
         project_root: &Path,
@@ -260,17 +272,11 @@ impl Store {
         if let SourceKind::Path(rel) = pack.source.kind()
             && let Some((dir, opened)) = in_place_tree(project_root, &pack.id, rel)?
         {
-            // A lock digest and a tree hash share one grammar, so a parsed lock never fails
-            // here. If it did, no hash was computed, so it is not a `DigestMismatch`, which
-            // carries one: it is the error that a git pack's digest gives in `verified_tree`.
-            let hash =
-                TreeHash::parse(pack.digest.as_str()).map_err(|source| SyncError::Extract {
-                    id: pack.id.clone(),
-                    source,
-                })?;
+            // The caller's pass reads the tree once, under the cap of what it keeps (a data
+            // plugin's 32 MiB at load), and the hash it computes is the tree's.
             return Ok(Some(VerifiedTree {
                 dir,
-                hash,
+                hash: None,
                 exec: ExecSource::Modes,
                 opened: Some(OpenedDir(Arc::new(opened))),
             }));
@@ -329,7 +335,7 @@ impl Store {
         match fs::symlink_metadata(&dir) {
             Ok(_) => Ok(Some(VerifiedTree {
                 dir,
-                hash,
+                hash: Some(hash),
                 exec: exec_source_of(pack.source.kind(), false),
                 opened: None,
             })),

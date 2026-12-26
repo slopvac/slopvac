@@ -24,6 +24,9 @@ _spec.loader.exec_module(terms_trust)
 
 GOOD = "sha256:" + "ab12" * 16
 OTHER = "sha256:" + "cd34" * 16
+# The trust hash of the directory plugin at `plugins/terms`: the binary reads it in place and
+# hashes the path text alone (portable_pin).
+PORTABLE = "sha256:47885372da813087c48609ec5bd04d950d7540cf6abe2d14e7e648efdcca69e1"
 
 
 @pytest.mark.parametrize(
@@ -78,9 +81,20 @@ def _print_validated(cwd: Path, *extra: str) -> subprocess.CompletedProcess[str]
 
 def test_print_validated_reads_the_pin_of_the_working_directory(tmp_path):
     (tmp_path / ".slopvac").mkdir()
+    (tmp_path / ".slopvac" / "ci-trust.txt").write_text(PORTABLE + "\n", encoding="utf-8")
+    done = _print_validated(tmp_path)
+    assert (done.returncode, done.stdout) == (0, PORTABLE + "\n")
+
+
+def test_print_validated_refuses_a_well_formed_pin_that_the_binary_does_not_accept(tmp_path):
+    # A pin that hashes a lock digest, as before the directory was read in place, is one
+    # well-formed line, but the binary never computes it, so no lint may run with it.
+    (tmp_path / ".slopvac").mkdir()
     (tmp_path / ".slopvac" / "ci-trust.txt").write_text(GOOD + "\n", encoding="utf-8")
     done = _print_validated(tmp_path)
-    assert (done.returncode, done.stdout) == (0, GOOD + "\n")
+    assert done.returncode != 0
+    assert done.stdout == ""
+    assert "run python3 scripts/ci/terms_trust.py" in done.stderr
 
 
 @pytest.mark.parametrize("text", [None, GOOD + "," + OTHER + "\n", GOOD[:30] + "\n" + GOOD[30:] + "\n"])

@@ -70,7 +70,7 @@ use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
-pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_dir};
+pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_dir, in_place_tree};
 
 use crate::extract::{
     ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
@@ -274,16 +274,26 @@ pub fn verified_signer<'p>(
 /// It reads the cache only and never the network. A machine that never fetched the list has
 /// nothing cached, and every entry passes (threat model R3).
 ///
+/// `in_place` says that the load opened the path source of `pack` as a project directory that it
+/// reads in place, whose lock digest the list does not match ([`LockedPack::revocable_digest`]).
+/// A caller that has not resolved the tree yet passes `true` and calls this again with the
+/// answer once it has, so a path entry read from an archive is matched before the archive is
+/// used.
+///
 /// # Errors
 /// The refusal as [`Reported`] text with its own code: `plugin-revoked` when the list names the
 /// entry, and `revocation-cache-invalid` when the cached list does not verify or cannot be read,
 /// which stops the load. That failure renders as its code alone, because its detail names the
 /// state directory (policies section 1.7).
-pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), Reported> {
+pub fn refuse_revoked(
+    pack: &LockedPack,
+    in_place: bool,
+    revocations: &Revocations,
+) -> Result<(), Reported> {
     revocations
         .cached()
         .map_err(SyncError::from)
-        .and_then(|current| refuse_listed(pack, &current.list))
+        .and_then(|current| refuse_listed(pack, in_place, &current.list))
         .map_err(|e| crate::cause::load_revocation(&e))
 }
 
@@ -307,9 +317,13 @@ pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
 }
 
 /// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
-/// lock entry records.
-fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
-    refuse_listed_artifact(pack, revoked)?;
+/// lock entry records. `in_place` is as for [`refuse_revoked`].
+fn refuse_listed(
+    pack: &LockedPack,
+    in_place: bool,
+    revoked: &RevocationList,
+) -> Result<(), SyncError> {
+    refuse_listed_artifact(pack, revoked, in_place)?;
     match pack.signature.as_ref() {
         Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
             Err(SyncError::Revoked {
@@ -321,12 +335,19 @@ fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), Sync
     }
 }
 
-/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`. Every digest is
+/// matched but that of a path source opened as a project directory read in place, which
+/// `in_place` says ([`LockedPack::revocable_digest`]): such a directory has no artifact the list
+/// can name, and a path source read from an archive has.
 pub(crate) fn refuse_listed_artifact(
     pack: &LockedPack,
     revoked: &RevocationList,
+    in_place: bool,
 ) -> Result<(), SyncError> {
-    if revoked.revokes_digest(pack.digest.as_str()) {
+    if pack
+        .revocable_digest(in_place)
+        .is_some_and(|digest| revoked.revokes_digest(digest.as_str()))
+    {
         return Err(SyncError::Revoked {
             id: pack.id.clone(),
             what: messages::revoked_artifact(&pack.digest),
@@ -763,7 +784,7 @@ enum Acquired {
     Stored(PathBuf, Option<Vec<u8>>),
     /// A verified directory in the project, and its manifest as the pass that checked the hash
     /// read it.
-    InPlace(PathBuf, Option<Vec<u8>>),
+    InPlace(PathBuf, Option<Vec<u8>>, TreeHash),
 }
 
 /// Where and how sync builds managed Python environments (threat model
@@ -917,8 +938,10 @@ impl<'a> Syncer<'a> {
         };
         raised.clone_from(&current.notices);
         let revoked = &current.list;
+        // A path source is matched once acquire_path opens it: a directory read in place is
+        // exempt, and an archive is matched before it is read.
         for pack in lock.packs() {
-            refuse_listed_artifact(pack, revoked)?;
+            refuse_listed_artifact(pack, revoked, true)?;
         }
         let store_lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
@@ -1096,9 +1119,8 @@ impl<'a> Syncer<'a> {
             source,
         };
         let archive = match how {
-            Acquired::InPlace(dir, manifest) => {
+            Acquired::InPlace(dir, manifest, hash) => {
                 Self::check_manifest(pack, manifest.as_deref())?;
-                let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
                     Accepted { hash, manifest },
@@ -1173,7 +1195,7 @@ impl<'a> Syncer<'a> {
         match pack.source.kind() {
             SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
             SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
-            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
+            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel, revoked),
             SourceKind::Git { url, commit } => self.acquire_git(lock, pack, url, commit, fetched),
         }
     }
@@ -1445,6 +1467,7 @@ impl<'a> Syncer<'a> {
         lock: &StoreLock,
         pack: &LockedPack,
         rel: &str,
+        revoked: &RevocationList,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let io_source =
@@ -1460,6 +1483,8 @@ impl<'a> Syncer<'a> {
             Confined::Dir(path, dir) => {
                 #[cfg(feature = "test-support")]
                 self.store.resolved(&path);
+                // The lock pins the path of a directory, not its content: what is in it now is
+                // what loads. Only the trust check of a code plugin covers its content.
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1467,12 +1492,9 @@ impl<'a> Syncer<'a> {
                             source,
                         },
                     )?;
-                if hash.as_str() != pack.digest.as_str() {
-                    return Err(mismatch(hash.as_str()));
-                }
                 #[cfg(feature = "test-support")]
                 self.store.observe(&path);
-                return Ok(Acquired::InPlace(path, manifest));
+                return Ok(Acquired::InPlace(path, manifest, hash));
             }
             Confined::Other { path, parent, name } => {
                 // The test seam sees the path; every read below opens the file from `parent`.
@@ -1482,6 +1504,9 @@ impl<'a> Syncer<'a> {
                 (parent, name)
             }
         };
+        // No directory is read in place, so the tree comes from an archive, the project file or
+        // the cached one, and the list matches its digest before either is read.
+        refuse_listed_artifact(pack, revoked, false)?;
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) =
             self.store
@@ -1564,14 +1589,18 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
-                let (hash, manifest) =
+                // The lock pins the path of a directory and no content: its digest is the
+                // stand-in for the path, so the lock holds no digest line for it. The pass still
+                // hashes the tree, which refuses one that sync could not read.
+                let (_, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
                             id: id.clone(),
                             source,
                         },
                     )?;
-                return Content::new(id, hash.as_str(), manifest, Held::Nothing);
+                let stand_in = crate::lock::Digest::of_path_source(rel);
+                return Content::new(id, stand_in.as_str(), manifest, Held::Nothing);
             }
             Confined::Other { parent, name, .. } => (parent, name),
         };
@@ -1728,10 +1757,8 @@ pub enum PackState {
     Recorded(PathBuf),
     /// Installed, but the tree differs from its record. `sync` repairs it.
     Tampered(PathBuf),
-    /// A project directory whose tree hash matches the lock.
+    /// A project directory that a load reads in place. The lock pins its path, not its content.
     InPlace(PathBuf),
-    /// A project directory whose tree hash differs from the lock.
-    InPlaceChanged(PathBuf),
 }
 
 /// How the managed Python environment of a pack stands. `status` leaves it at
@@ -1862,18 +1889,14 @@ fn status_in(
                         tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
                     store.observe(&dir);
-                    // Only a hash that differs from the lock is a change. A pass that could not
-                    // finish keeps its typed cause.
+                    // The lock pins no content for a directory, so it has no change to report. A
+                    // pass that could not finish keeps its typed cause.
                     let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
                         id: pack.id.clone(),
                         source,
                     })?;
-                    if hash.as_str() == pack.digest.as_str() {
-                        accepted = Some(Accepted { hash, manifest });
-                        PackState::InPlace(dir)
-                    } else {
-                        PackState::InPlaceChanged(dir)
-                    }
+                    accepted = Some(Accepted { hash, manifest });
+                    PackState::InPlace(dir)
                 }
                 None => match store
                     .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))

@@ -7,13 +7,30 @@
     },
     "Locked": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "pattern": "^(?:oci|https|git\\+https)://"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "digest"
+            ]
+          }
+        }
+      ],
       "description": "One locked plugin.",
       "patternProperties": {
         "^x-": true
       },
       "properties": {
         "digest": {
-          "$ref": "#/$defs/Digest"
+          "$ref": "#/$defs/Digest",
+          "description": "The content digest. A path source that names a project directory has none: the lock pins the path alone. A path source that names an archive file pins the digest of the file. A lock written before that can still hold a digest for a directory, and no load checks the directory against it. An `oci`, `https` or `git` source needs it."
         },
         "id": {
           "$ref": "common.schema.json#/$defs/ExternalPluginId"
@@ -77,8 +94,7 @@
         "kind",
         "version",
         "slopvac_api",
-        "source",
-        "digest"
+        "source"
       ],
       "type": "object"
     }

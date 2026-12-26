@@ -43,7 +43,7 @@ use crate::sync::{
     Syncer, coded_update_notices, pack_notices, status, status_with_python,
 };
 use crate::trust::{
-    NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
+    DataKey, NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
 use crate::update::{
@@ -157,6 +157,30 @@ pub trait PluginLoader {
     /// The reason the plugin cannot be loaded, as one sentence with no document text and no
     /// path outside the project, and the stable code of the refusal when it has one.
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
+
+    /// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of its
+    /// revocation, provenance, signature and trust, which `plugins trust` checks itself: one pass
+    /// reads the tree under the load's cap, and the manifest is parsed and compared with the lock
+    /// entry and the pack's files are read as a load reads them. `plugins trust` runs it for a
+    /// project directory read in place, whose lock pins no content, before it records trust.
+    ///
+    /// `tree` is the value that `plugins trust` resolved once and derives the recorded key from,
+    /// so the check and the record see the same directory handle: the check takes no path and
+    /// opens nothing of its own.
+    ///
+    /// The default refuses, so a loader that cannot check a data plugin records no trust for
+    /// one.
+    ///
+    /// # Errors
+    /// As [`PluginLoader::load`].
+    fn check_data(
+        &self,
+        locked: &LockedPack,
+        tree: &crate::sync::VerifiedTree,
+    ) -> Result<(), LoadError> {
+        let _ = (locked, tree);
+        Err(LoadError::Refused)
+    }
 }
 
 /// Names the files that a pack provides, for `plugins list --format json`. The binary implements
@@ -1586,9 +1610,11 @@ fn revocation_failed(e: &RevocationError) -> RunError {
     }
 }
 
-fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::RevocationList) -> bool {
-    let _ = runner;
-    list.revokes_digest(pack.digest.as_str())
+/// Whether `list` names `pack`: its signing key, or its lock digest unless `in_place` says that
+/// its path source is a project directory read in place, the same rule as sync and the load.
+fn revoked(pack: &LockedPack, list: &crate::revoke::RevocationList, in_place: bool) -> bool {
+    pack.revocable_digest(in_place)
+        .is_some_and(|digest| list.revokes_digest(digest.as_str()))
         || pack
             .signature
             .as_ref()
@@ -1646,7 +1672,7 @@ fn state_part(s: &PackStatus) -> CliText {
     match s.state {
         PackState::Recorded(_) | PackState::InPlace(_) => CliText::PartInstalled,
         PackState::NotInstalled => CliText::PartNotInstalled,
-        PackState::Tampered(_) | PackState::InPlaceChanged(_) => CliText::PartChanged,
+        PackState::Tampered(_) => CliText::PartChanged,
     }
 }
 
@@ -1690,7 +1716,11 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             continue;
         };
         let mut parts = vec![state_part(s)];
-        let is_revoked = revoked(runner, pack, &current.list);
+        let is_revoked = revoked(
+            pack,
+            &current.list,
+            opened_in_place(&runner.dirs.project_root, pack),
+        );
         if is_revoked {
             parts.push(CliText::PartRevoked);
         }
@@ -2108,7 +2138,7 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
         let state = match s.state {
             PackState::Recorded(_) | PackState::InPlace(_) => ListedState::Installed,
             PackState::NotInstalled => ListedState::NotInstalled,
-            PackState::Tampered(_) | PackState::InPlaceChanged(_) => ListedState::Changed,
+            PackState::Tampered(_) => ListedState::Changed,
         };
         let (provides, provides_failure) = match state {
             ListedState::Installed => split(runner.inventory.map(|i| i.provides(pack))),
@@ -2752,6 +2782,38 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
     Ok(result)
 }
 
+/// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
+/// path source names, found by the walk from `root`, and the lock's digest for any other source.
+/// The lock's digest of a directory is never read (plugins.md, section 5).
+/// Whether the path source of `pack` names a project directory under `root` that a load reads
+/// in place. A path that names nothing, or something other than a directory, is read from an
+/// archive, and so is one that cannot be read, which then answers `false`.
+fn opened_in_place(root: &Path, pack: &LockedPack) -> bool {
+    match pack.source.kind() {
+        SourceKind::Path(rel) => {
+            matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
+        }
+        _ => false,
+    }
+}
+
+fn with_data_key<T>(
+    root: &Path,
+    pack: &LockedPack,
+    f: impl FnOnce(&DataKey<'_>) -> T,
+) -> Result<T, SyncError> {
+    if let SourceKind::Path(rel) = pack.source.kind()
+        && let Some((dir, opened)) = crate::sync::in_place_tree(root, &pack.id, rel)?
+    {
+        return Ok(f(&DataKey::InPlace {
+            rel,
+            dir: &dir,
+            opened: &opened,
+        }));
+    }
+    Ok(f(&DataKey::Locked(pack.digest.as_str())))
+}
+
 /// One notice for each data plugin of `lock` whose content hash has no trust record, so the
 /// user learns at sync, not at the first lint, that `plugins trust` is the next step. A store
 /// or a `SLOPVAC_TRUST` that cannot answer adds no notice: `plugins status` reports it.
@@ -2763,12 +2825,36 @@ fn say_untrusted_data(
     let env = runner.trusted_hashes().unwrap_or_default();
     let store = runner.trust_store();
     for pack in lock.packs().iter().filter(|p| p.kind == PackKind::Data) {
-        let state = crate::trust::data_state(&store, env, pack.id.as_str(), pack.digest.as_str());
-        if let Ok((_, TrustState::Untrusted { .. })) = state {
+        let state = with_data_key(&runner.dirs.project_root, pack, |key| {
+            crate::trust::data_state(&store, env, pack.id.as_str(), key)
+        });
+        if let Ok(Ok((_, TrustState::Untrusted { .. }))) = state {
             let text = CliText::SyncUntrusted {
                 id: line(pack.id.as_str()),
             };
             sink.plain_notice(Catalog::code(&text), render(&text))?;
+        }
+    }
+    Ok(())
+}
+
+/// A notice for each lock entry whose path source names a project directory and still holds a
+/// content digest from an earlier lock. The digest is ignored, and the next `plugins add` of the
+/// entry drops it.
+fn say_ignored_path_digests(
+    runner: &Runner<'_>,
+    lock: &Lockfile,
+    sink: &mut Sink<'_>,
+) -> Result<(), RunError> {
+    let root = &runner.dirs.project_root;
+    for pack in lock.packs().iter().filter(|p| !p.pins_path_only()) {
+        if let SourceKind::Path(rel) = pack.source.kind()
+            && matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
+        {
+            let text = CliText::SyncPathDigestIgnored {
+                id: line(pack.id.as_str()),
+            };
+            sink.notice(NoticeLevel::Warning, Catalog::code(&text), render(&text))?;
         }
     }
     Ok(())
@@ -2826,6 +2912,7 @@ fn run_sync(
     }
     drop(held);
     let result = say_sync(sink, &report)?;
+    say_ignored_path_digests(runner, &lock, sink)?;
     say_untrusted_data(runner, &lock, sink)?;
     Ok((0, result))
 }
@@ -3155,7 +3242,12 @@ fn run_trust_code(
         .cached()
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
-    if revoked(runner, pack, &current.list) {
+    // The load that follows checks the tree it resolves again.
+    if revoked(
+        pack,
+        &current.list,
+        opened_in_place(&runner.dirs.project_root, pack),
+    ) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
@@ -3261,13 +3353,30 @@ fn run_trust_data(
         .cached()
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
-    if revoked(runner, &pack, &current.list) {
+    // A path source's digest is matched once the tree below shows whether it is read in place.
+    if revoked(&pack, &current.list, true) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // Only this pack is checked, and against the lock: the tree a load reads must hash to what
     // the lock pins, from the cached archive or the project directory, never from a store
     // record (threat model E8). Trust that a load cannot verify is not recorded.
-    verify_data_tree(runner, &pack)?;
+    let tree = verify_data_tree(runner, &pack)?;
+    // Only a directory opened in place is exempt; a path source read from an archive is not.
+    if revoked(&pack, &current.list, tree.opened.is_some()) {
+        return Err(RunError::Revoked { id: line(id) });
+    }
+    // A project directory read in place pins no content, so what the store would record is a
+    // location whatever the tree holds: the tree is checked as a load checks it first, so no
+    // trust is recorded for a manifest the load refuses (cli.md, `plugins trust`).
+    if tree.hash.is_none() {
+        let loader = runner.loader.ok_or_else(|| RunError::TrustInputs {
+            id: line(id),
+            detail: render(&CliText::WhyNoLoader),
+        })?;
+        loader
+            .check_data(&pack, &tree)
+            .map_err(|e| load_refusal(id, e))?;
+    }
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner
         .trust_store()
@@ -3275,7 +3384,7 @@ fn run_trust_data(
             pack.id.as_str(),
             &pack.version.to_string(),
             &format!("{kind}:{source}"),
-            pack.digest.as_str(),
+            &DataKey::of(&pack, &tree),
             &runner.now,
         )
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
@@ -3311,7 +3420,10 @@ fn run_trust_data(
 /// # Errors
 /// `plugins-trust-inputs` when the tree or its archive is missing or hashes to something else;
 /// the sync failure when the store cannot be read.
-fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunError> {
+fn verify_data_tree(
+    runner: &Runner<'_>,
+    pack: &LockedPack,
+) -> Result<crate::sync::VerifiedTree, RunError> {
     let root = &runner.dirs.project_root;
     let not_installed = || RunError::TrustInputs {
         id: line(pack.id.as_str()),
@@ -3326,8 +3438,13 @@ fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunErr
         Ok(None) | Err(SyncError::DigestMismatch { .. }) => return Err(not_installed()),
         Err(e) => return Err(failed(&e)),
     };
+    // A directory read in place has no hash to match: the loader's check reads it once, under
+    // the load's cap.
+    if tree.hash.is_none() {
+        return Ok(tree);
+    }
     match tree.hash_capturing(crate::pyenv::MANIFEST_FILE) {
-        Ok((hash, _)) if hash == tree.hash => Ok(()),
+        Ok((hash, _)) if tree.holds(&hash) => Ok(tree),
         Ok(_) => Err(not_installed()),
         Err(source) => Err(failed(&SyncError::Extract {
             id: pack.id.clone(),
@@ -3339,12 +3456,19 @@ fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunErr
 /// The trust state of the data plugin `pack`, for `plugins status`: its content hash named in
 /// `env` or recorded in the store.
 fn data_trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
-    match crate::trust::data_state(
-        &runner.trust_store(),
-        env,
-        pack.id.as_str(),
-        pack.digest.as_str(),
-    ) {
+    let store = runner.trust_store();
+    let state = with_data_key(&runner.dirs.project_root, pack, |key| {
+        crate::trust::data_state(&store, env, pack.id.as_str(), key)
+    });
+    let state = match state {
+        Ok(state) => state,
+        Err(e) => {
+            return CliText::PartTrustUnknown {
+                why: cause::sync(&runner.dirs.project_root, &e).to_string(),
+            };
+        }
+    };
+    match state {
         Ok((_, TrustState::Trusted)) => CliText::PartTrusted,
         Ok((_, TrustState::TrustedByEnv)) => CliText::PartTrustedEnv,
         Ok((_, TrustState::Revoked)) => CliText::PartTrustRevoked,
