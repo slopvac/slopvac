@@ -523,7 +523,8 @@ fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
 fn pairs(n: usize) -> String {
     (0..n)
         .map(|i| format!("// leverage harness x\nvar v{i} = {i}\n"))
-        .collect()
+        .collect::<Vec<_>>()
+        .concat()
 }
 
 /// When the whole-file checks of a fix run on a Go file run out, the file keeps every byte:
