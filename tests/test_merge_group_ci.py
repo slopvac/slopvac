@@ -1263,7 +1263,7 @@ def test_ts_sdk_verdict_always_runs_and_fails_only_on_a_failed_or_cancelled_job(
     verdict = jobs["verdict"]
     # `always()` keeps it running when every SDK job skipped because `changes` found nothing.
     assert verdict["if"].replace(" ", "") == "${{always()}}"
-    assert set(verdict["needs"]) == {"changes", "check", "addon", "referee"}
+    assert set(verdict["needs"]) == {"changes", "check", "addon", "contents", "referee"}
     assert set(verdict["needs"]) == set(jobs) - {"verdict"}
     assert "permissions" not in verdict or verdict["permissions"] == {}
     (step,) = verdict["steps"]

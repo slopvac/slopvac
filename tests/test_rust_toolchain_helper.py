@@ -307,6 +307,8 @@ _NO_RUST_GROUPS = {
         ("release-smoke-homebrew.yml", "resolve"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
+        # Node only: it packs the addons that the `addon` job built and checks the tarballs.
+        ("ts-sdk.yml", "contents"),
         # Node and Chromium only: the theme test runs on the built site artifact.
         ("docs-site.yml", "theme"),
         ("release.yml", "route"),
