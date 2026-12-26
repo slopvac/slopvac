@@ -1,4 +1,4 @@
-"""The real nextest membership of the `ci-pr`, `ci` and `nightly` tiers in `slopvac-plugins::it`.
+"""The real nextest membership of the `ci-pr`, `ci`, `nightly` and `perf` profiles in `it` binaries.
 
 `cargo nextest list --message-format json` under each profile reports which discovered test that
 profile's default filter selects. The checks name the tests exactly, so a renamed module (one
@@ -24,6 +24,10 @@ REPO = Path(__file__).resolve().parents[2]
 BINARY = "slopvac-plugins::it"
 # The run copy's stress test: only the nightly tier runs it.
 STRESS = "runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round"
+# A timing budget test nested in its former file's module: only the `perf` profile runs it.
+PERF_BUDGET = (
+    "claims::perf_budget::comparing_a_long_repetitive_text_takes_linear_time::case_1_letter"
+)
 
 
 def _has_nextest() -> bool:
@@ -40,17 +44,20 @@ pytestmark = pytest.mark.skipif(
 
 
 @cache
-def listing(profile: str) -> dict[str, str]:
-    """Each test of `slopvac-plugins::it` and its `filter-match` status under `profile`."""
+def listing(profile: str, binary: str = BINARY) -> dict[str, str]:
+    """Each test of `binary` (`PACKAGE::TARGET`) and its `filter-match` status under `profile`."""
+    package, target = binary.split("::")
     argv = ["cargo", "nextest", "list", "--locked", "--message-format", "json", "--profile", profile]
-    argv += ["-p", "slopvac-plugins", "--test", "it"]
+    argv += ["-p", package, "--test", target]
     done = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, check=True, timeout=1800)
-    suite = json.loads(done.stdout)["rust-suites"][BINARY]
+    suite = json.loads(done.stdout)["rust-suites"][binary]
     return {name: case["filter-match"]["status"] for name, case in suite["testcases"].items()}
 
 
-def membership(name: str) -> dict[str, str]:
-    return {profile: listing(profile).get(name, "absent") for profile in ("nightly", "ci", "ci-pr")}
+def membership(
+    name: str, binary: str = BINARY, profiles: tuple[str, ...] = ("nightly", "ci", "ci-pr")
+) -> dict[str, str]:
+    return {profile: listing(profile, binary).get(name, "absent") for profile in profiles}
 
 
 def test_the_stress_test_is_discovered_in_nightly_only() -> None:
@@ -64,3 +71,8 @@ def test_the_queue_tests_run_in_ci_and_in_no_other_tier() -> None:
     got = {name: membership(name) for name in names}
     want = {name: {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"} for name in names}
     assert got == want
+
+
+def test_a_nested_perf_budget_test_runs_in_the_perf_profile_only() -> None:
+    got = membership(PERF_BUDGET, "slopvac-agents::it", ("perf", "nightly", "ci", "ci-pr"))
+    assert got == {"perf": "matches", "nightly": "mismatch", "ci": "mismatch", "ci-pr": "mismatch"}

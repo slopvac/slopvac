@@ -13,12 +13,13 @@ filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regr
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
-# Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
+# Timing-sensitive budget tests (a `perf_budget::` module, at the start of the name or after
+# the former file's module in an `it` binary, as in `claims::perf_budget::`) are noisy on the
 # shared matrix runners. The `ci` profile leaves them out. The `perf` profile and
 # the release gate's `perf-budgets` item (default profile) run them one at a time,
-# each with the whole machine.
+# each with the whole machine. Every filter here is the gate's selector (scripts/release_gate.py).
 [[profile.default.overrides]]
-filter = "test(/^perf_budget::/)"
+filter = "test(/^([a-z0-9_]+::)?perf_budget::/)"
 test-group = "perf-serial"
 threads-required = "num-cpus"
 
@@ -101,7 +102,7 @@ setup = "stage-validation-plugins-ts"
 # exercise through slopvac-config::plugins_root and the publish boundary unit test of
 # crates/slopvac/src/plugin_author/publish.rs, which take under 0.2 s.
 default-filter = '''
-not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not test(/^([a-z0-9_]+::)?perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 not (
 (
@@ -767,7 +768,7 @@ binary_id(slopvac::it) & (
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''
-not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not test(/^([a-z0-9_]+::)?perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 not
 (
@@ -1226,7 +1227,7 @@ not
 [profile.nightly]
 inherits = "ci"
 default-filter = '''
-not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not test(/^([a-z0-9_]+::)?perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 (
   (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
@@ -1792,9 +1793,9 @@ failure-output = "immediate-final"
 # Each test prints its measured ratios; keep them in the log of a passing run.
 success-output = "final"
 slow-timeout = { period = "120s", terminate-after = 5 }
-default-filter = "test(/^perf_budget::/)"
+default-filter = "test(/^([a-z0-9_]+::)?perf_budget::/)"
 
 [[profile.perf.overrides]]
-filter = "test(/^perf_budget::/)"
+filter = "test(/^([a-z0-9_]+::)?perf_budget::/)"
 test-group = "perf-serial"
 threads-required = "num-cpus"
