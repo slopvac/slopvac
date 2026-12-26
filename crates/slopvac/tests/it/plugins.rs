@@ -447,6 +447,65 @@ mod conformance {
         assert_eq!(lock(), locked, "update must not change the lock");
     }
 
+    /// A path plugin that an extended config file declares: the project config cannot take
+    /// `plugins add` while that file lists plugins, also after the entry is removed from it, and
+    /// the recovery is the whole list in the project config, with sources spelled from it. Sync
+    /// then reads both directories in place.
+    #[test]
+    fn a_plugin_an_extended_file_declares_is_added_again_from_a_project_owned_list() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        for id in ["style", "other"] {
+            let dir = project.join("plugins").join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), data_manifest(id, "1.0.0")).unwrap();
+        }
+        let offline = |args: &[&str]| {
+            let out = sandbox
+                .slopvac()
+                .arg("--offline")
+                .args(args)
+                .output()
+                .unwrap();
+            (
+                out.status.code(),
+                String::from_utf8(out.stderr).unwrap(),
+            )
+        };
+        let config = |text: &str| fs::write(project.join("slopvac.toml"), text).unwrap();
+        fs::create_dir_all(project.join("config")).unwrap();
+        fs::write(
+            project.join("config/base.toml"),
+            "schema_version = 3\n[[plugins]]\nid = \"other\"\nsource = \"../plugins/other\"\n",
+        )
+        .unwrap();
+        config("schema_version = 3\nextends = [\"config/base.toml\"]\n");
+
+        let (inherited, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
+        assert_eq!(inherited, Some(2), "{stderr}");
+        assert!(stderr.contains("plugins-add-inherited"), "{stderr}");
+
+        config(
+            "schema_version = 3\nextends = [\"config/base.toml\"]\n[[plugins]]\nid = \"other\"\nsource = \"plugins/other\"\n",
+        );
+        let added = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
+        let synced = offline(&["plugins", "sync"]);
+
+        assert_eq!(added.0, Some(0), "{}", added.1);
+        assert_eq!(synced.0, Some(0), "{}", synced.1);
+        let locked: toml::Table = fs::read_to_string(project.join(".slopvac/plugins.lock"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let sources: Vec<_> = locked["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["id"].as_str().unwrap(), p["source"].as_str().unwrap()))
+            .collect();
+        assert_eq!(sources, [("style", "plugins/style")]);
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")
@@ -2185,7 +2244,10 @@ mod conformance {
             trusted,
             (
                 Some(0),
-                "fmt 1.0.0 (code): installed; trusted\n".to_owned()
+                "fmt 1.0.0 (code): installed; trusted\n\
+                 notice[revocation-list-missing]: no revocation list has been fetched; \
+                 run `slopvac plugins sync` online\n"
+                    .to_owned()
             )
         );
 
