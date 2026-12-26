@@ -19,7 +19,8 @@ use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_settings::{DocumentLayers, Overrides};
 use crate::report::unattended::Channel;
-use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::engine::plugin_sets::PluginSets;
+use crate::rule_catalog::RunPlugins;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -447,7 +448,6 @@ pub(crate) fn genre(
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let root = cwd();
-    let discovery = Discovery::new(crate::lint_settings::presets());
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
         .map_err(|e| genre_error(m, e))
         .and_then(|blocks| {
@@ -457,15 +457,6 @@ pub(crate) fn genre(
                 .map(|(index, block)| Assigned::new(index + 1, block))
                 .collect::<Result<Vec<_>, _>>()
         })?;
-    // Each file takes the plugins of its own config, as `lint` takes them (config.md,
-    // section 1.3.5), and only their declarative catalogue: `genre` calls no hook.
-    let mut sets = GenreSets {
-        sets: crate::engine::plugin_sets::PluginSets::declarative(
-            Purpose::Match,
-            UpgradeHelp::default(),
-        )?,
-        network: crate::preflight::Network::default(),
-    };
     let files: Vec<PathBuf> = m
         .get_many::<String>("files")
         .into_iter()
@@ -474,13 +465,15 @@ pub(crate) fn genre(
         .collect();
     // The inputs are the ones `lint` selects, through the same discovery, kind table,
     // exclusions and read; an input that `lint` refuses is refused here with lint's error.
+    // Each input keeps the config and the catalogue that selection read it under, so the
+    // run looks up no config of its own.
     let selection = engine::select_inputs(&engine::LintRequest {
         root: root.clone(),
         targets: files,
         ..engine::LintRequest::default()
     })?;
     let run = GenreRun {
-        discovery: &discovery,
+        sets: &selection.sets,
         root: &root,
         extra: &extra,
         roots: genre_roots(&root, &selection.inputs),
@@ -504,12 +497,13 @@ pub(crate) fn genre(
             continue;
         }
         // A refused file has no result; the others are still reported, as `lint` does.
-        if let Some(result) = genre_of(&run, &mut sets, input, &mut failures)? {
+        if let Some(result) = genre_of(&run, input, &mut failures)? {
             text.push_str(&slopvac_context::render(&input.shown, &result));
         }
     }
     write(out, &text)?;
-    network.set(Some(sets.network));
+    // The network policy of the configs `lint` would take for the same inputs.
+    network.set(selection.network);
     for note in &notes {
         let _ = writeln!(err_out, "{note}");
     }
@@ -525,32 +519,10 @@ pub(crate) fn genre(
     })
 }
 
-/// The catalogue of each config of a `slopvac genre` run, and the network policy of those
-/// configs: offline when any is, no update check when any turns it off.
-struct GenreSets {
-    sets: crate::engine::plugin_sets::PluginSets,
-    network: crate::preflight::Network,
-}
-
-impl GenreSets {
-    /// The catalogue of `config`, built once, with its network settings folded into the run's.
-    fn of(&mut self, config: Option<&LoadedConfig>, root: &Path) -> Result<&Catalog, CliError> {
-        if let Some(config) = config {
-            let own = crate::preflight::Network::of(config);
-            self.network.offline |= own.offline;
-            if own.update_check == Some(false) {
-                self.network.update_check = Some(false);
-            }
-        }
-        self.sets
-            .prepare(config, &|path| redact::shown_path(path, root));
-        self.sets.of(config).map(|(_, rules)| rules)
-    }
-}
-
 /// What every file of one `slopvac genre` run shares.
 struct GenreRun<'a> {
-    discovery: &'a Discovery<'a>,
+    /// The catalogues of the run's selection, one for each config.
+    sets: &'a PluginSets,
     /// The working directory.
     root: &'a Path,
     /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
@@ -636,65 +608,42 @@ fn assign_path(path: &str, root: &Path) -> String {
     engine::rel_text(&relative)
 }
 
-/// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
-/// chooses it. The front matter is read under the project's policy: the nearest config of the
-/// directory of the resolved file. Its block errors are added to `failures`, and so is the
-/// refusal of a block or a genre that `lint` refuses, which gives `None`.
+/// The genre of `input`, from the probe engine of its config, as `lint` chooses it. The front
+/// matter is read under the config and the catalogue that `lint` selected the file under. Its
+/// block errors are added to `failures`, and so is the refusal of a block or a genre that `lint`
+/// refuses, which gives `None`.
 fn genre_of(
     run: &GenreRun<'_>,
-    sets: &mut GenreSets,
     input: &engine::SelectedInput,
     failures: &mut Vec<CliError>,
 ) -> Result<Option<slopvac_context::GenreResult>, CliError> {
     let GenreRun {
-        discovery,
+        sets,
         root,
         extra,
         roots,
     } = run;
     let root = *root;
     let (src, kind, shown) = (input.text.as_str(), input.kind, input.shown.clone());
-    // The file `lint` read, canonical; its directory names its config, as in `lint`.
-    let resolved = input
-        .path
-        .clone()
-        .unwrap_or_else(|| root.join(&input.shown));
-    // A path has a parent once joined to the working directory; `root` is lint's fallback too.
-    let dir = resolved.parent().unwrap_or(root);
-    // The config is the one of the resolved file, as `lint` finds it. A config that does not
-    // load refuses only its own files (config.md, section 2.2), and, as in `lint`, makes the
-    // run offline with no update check.
-    let config = match discovery.nearest(dir) {
-        Ok(config) => config,
-        Err(err) => {
-            failures.push(engine::config_error(&err, root));
-            sets.network.offline = true;
-            sets.network.update_check = Some(false);
-            return Ok(None);
-        }
-    };
-    // A config whose plugins do not load refuses its files only, and the run goes on.
-    let rules = match sets.of(config.as_deref(), root) {
-        Ok(rules) => rules,
+    let config = input.config.as_ref().map(|(config, _)| config.as_ref());
+    // Selection reads no input whose config's catalogue failed; one that has none is refused
+    // rather than classified under another config's rules.
+    let rules = match sets.of(config) {
+        Ok((_, rules)) => rules,
         Err(refused) => {
             failures.push(refused);
             return Ok(None);
         }
     };
-    let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
+    let blocks = engine::read_block_under(src, &shown, kind, config);
     failures.extend(
         engine::block_errors(&shown, src, &blocks)
             .iter()
             .map(|e| CliError::from_text(e.code, &e.escaped)),
     );
     let none = LoadedConfig::without_files(root.to_path_buf());
-    let (loaded, rel) = match &config {
-        Some(config) => (
-            config.as_ref(),
-            resolved
-                .strip_prefix(&config.root)
-                .map_or_else(|_| resolved.clone(), Path::to_path_buf),
-        ),
+    let (loaded, rel) = match &input.config {
+        Some((config, rel)) => (config.as_ref(), rel.clone()),
         None => (&none, PathBuf::from(&shown)),
     };
     // A block that lint refuses is refused first, then a genre that no registry holds, at
@@ -736,7 +685,7 @@ fn genre_of(
     };
     // The engine input is the one `lint` builds: the config's blocks match the path relative
     // to the config root, and without a config the engine reads the shown path.
-    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let relative = input.config.as_ref().map(|_| engine::rel_text(&rel));
     let mut input = Input::new(&shown, src).with_kind(kind);
     if let Some(relative) = &relative {
         input = input.with_relative_path(relative);
@@ -1080,31 +1029,24 @@ mod tests {
         let file = dir.path().join("a.mdx");
         let src = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
         std::fs::write(&file, src).unwrap();
-        let input = engine::SelectedInput {
-            shown: "a.mdx".to_owned(),
-            text: src.to_owned(),
-            kind: slopvac_engine::Kind::Mdx,
-            path: Some(std::fs::canonicalize(&file).unwrap()),
-            operand: Some(file.clone()),
-            read_by_extractor: false,
+        let selection = engine::select_inputs(&engine::LintRequest {
+            root: dir.path().to_path_buf(),
+            targets: vec![file],
+            ..engine::LintRequest::default()
+        })
+        .unwrap();
+        let [input] = selection.inputs.as_slice() else {
+            panic!("one input is selected");
         };
-        let discovery = Discovery::new(crate::lint_settings::presets());
-        let mut sets = GenreSets {
-            sets: crate::engine::plugin_sets::PluginSets::declarative(
-                Purpose::Match,
-                UpgradeHelp::default(),
-            )
-            .unwrap(),
-            network: crate::preflight::Network::default(),
-        };
+        assert_eq!(input.text, src);
         let run = GenreRun {
-            discovery: &discovery,
+            sets: &selection.sets,
             root: dir.path(),
             extra: &[],
-            roots: genre_roots(dir.path(), std::slice::from_ref(&input)),
+            roots: genre_roots(dir.path(), std::slice::from_ref(input)),
         };
         let mut failures = Vec::new();
-        let chosen = genre_of(&run, &mut sets, &input, &mut failures).unwrap();
+        let chosen = genre_of(&run, input, &mut failures).unwrap();
         assert!(chosen.is_none());
         let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
         assert_eq!(codes, ["genre-failed"]);
@@ -1132,41 +1074,34 @@ mod tests {
         let src = "# Title\n\nPlain words.\n";
         std::fs::write(root.join("x.md"), src).unwrap();
         std::fs::write(root.join("bad/y.md"), src).unwrap();
-        let discovery = Discovery::new(crate::lint_settings::presets());
-        let mut sets = GenreSets {
-            sets: crate::engine::plugin_sets::PluginSets::declarative(
-                Purpose::Match,
-                UpgradeHelp::default(),
-            )
-            .unwrap(),
-            network: crate::preflight::Network::default(),
-        };
-        let input = |shown: &str| engine::SelectedInput {
-            shown: shown.to_owned(),
-            text: src.to_owned(),
-            kind: slopvac_engine::Kind::Markdown,
-            path: Some(root.join(shown)),
-            operand: Some(root.join(shown)),
-            read_by_extractor: false,
-        };
-        let inputs = [input("bad/y.md"), input("x.md")];
+        let selection = engine::select_inputs(&engine::LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("bad/y.md"), root.join("x.md")],
+            ..engine::LintRequest::default()
+        })
+        .unwrap();
         let run = GenreRun {
-            discovery: &discovery,
+            sets: &selection.sets,
             root: &root,
             extra: &[],
-            roots: genre_roots(&root, &inputs),
+            roots: genre_roots(&root, &selection.inputs),
         };
         let mut failures = Vec::new();
+        let chosen: Vec<_> = selection
+            .inputs
+            .iter()
+            .map(|input| genre_of(&run, input, &mut failures).unwrap())
+            .collect();
 
-        let broken = genre_of(&run, &mut sets, &inputs[0], &mut failures).unwrap();
-        let healthy = genre_of(&run, &mut sets, &inputs[1], &mut failures).unwrap();
-
-        assert!(broken.is_none());
-        assert!(healthy.is_some());
-        let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
+        let shown: Vec<_> = selection.inputs.iter().map(|i| i.shown.as_str()).collect();
+        assert_eq!(shown, ["x.md"]);
+        assert!(chosen.iter().all(Option::is_some));
+        assert!(failures.is_empty(), "{failures:?}");
+        let codes: Vec<_> = selection.refused.iter().map(|f| f.code).collect();
         assert_eq!(codes, ["config-parse"]);
-        assert!(sets.network.offline);
-        assert_eq!(sets.network.update_check, Some(false));
+        let network = selection.network.unwrap();
+        assert!(network.offline);
+        assert_eq!(network.update_check, Some(false));
     }
 
     /// Every probe of a run excludes the directory of every input, as `lint` does, not only

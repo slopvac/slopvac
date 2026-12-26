@@ -588,6 +588,7 @@ context-genre-extends-entry-invalid text
 context-genre-extends-repeats text
 context-genre-extends-unknown text
 context-genre-field-empty text
+context-genre-files-help text
 context-genre-id-not-slug text
 context-genre-invalid text
 context-genre-key-invalid text

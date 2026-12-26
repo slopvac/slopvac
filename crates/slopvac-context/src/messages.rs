@@ -293,6 +293,12 @@ pub(crate) enum ContextMessage {
     #[code("context-genre-assign-help")]
     #[text("Assign a genre to files that match a glob, as a `[[genres]]` block would")]
     GenreAssignHelp,
+    /// Help for the `FILE` operands of `genre`, which classifies plain text only.
+    #[code("context-genre-files-help")]
+    #[text(
+        "Plain-text files. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported"
+    )]
+    GenreFilesHelp,
     /// The source label of an explicit genre.
     #[code("context-genre-source-explicit")]
     #[text("explicit")]
