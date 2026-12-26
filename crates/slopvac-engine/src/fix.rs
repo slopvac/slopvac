@@ -1182,23 +1182,44 @@ mod tests {
         }
         assert!(work[0] > 0, "{work:?}");
         assert!(work[1] * 10 <= work[0] * 25, "{work:?}");
-        // Disjoint fixes in the first word of one long comment line: the check that each fix
-        // makes no line a tool reads reads and copies a bounded head of the line per fix, not
-        // the word or the line, so twice the fixes cost under three times the bytes.
+        // Disjoint fixes on one long comment line: the check that each fix makes no line a
+        // tool reads reads and copies a bounded head of the line per fix, not the first word
+        // or the line, so twice the fixes cost under three times the bytes. In the first
+        // word of the line, which runs past the bounded head, every fix is refused; past a
+        // short head, every fix is kept.
         let mut bytes = Vec::new();
         for n in [100, 200] {
-            let first = "a".repeat(4 * n);
-            let source = format!(
-                "package p\n\n// {first} {}\nfunc F() {{}}\n",
-                "b ".repeat(8 * n)
-            );
-            let start = source.find('a').ok_or("the source holds the word")?;
-            let mut findings = (0..n)
-                .map(|i| planted(start + 4 * i, start + 4 * i + 1, "c"))
-                .collect::<Result<Vec<_>, _>>()?;
-            let before = HEAD_BYTES.with(std::cell::Cell::get);
-            withhold_comment_fixes_with(&source, Language::Go, &mut findings, &[])?;
-            bytes.push(HEAD_BYTES.with(std::cell::Cell::get) - before);
+            let mut work = 0;
+            for (head, kept) in [("", 0), ("x y ", n)] {
+                let source = format!(
+                    "package p\n\n// {head}{}\nfunc F() {{}}\n",
+                    if kept == 0 {
+                        "aaaa".repeat(n)
+                    } else {
+                        "aaa ".repeat(n)
+                    }
+                );
+                let line = source.find("// ").ok_or("the source holds the comment")?;
+                let start = line + 3 + head.len();
+                let end = source
+                    .get(line..)
+                    .and_then(|t| t.find('\n'))
+                    .map_or(source.len(), |at| line + at);
+                let mut findings = (0..n)
+                    .map(|i| planted(start + 4 * i, start + 4 * i + 1, "c"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                assert!(findings.iter().all(|f| f.fix().is_some_and(|fix| {
+                    fix.edits()
+                        .iter()
+                        .all(|e| e.span.start() >= start && e.span.end() < end)
+                })));
+                let before = HEAD_BYTES.with(std::cell::Cell::get);
+                withhold_comment_fixes_with(&source, Language::Go, &mut findings, &[])?;
+                work += HEAD_BYTES.with(std::cell::Cell::get) - before;
+                let offered = findings.iter().filter(|f| f.fix().is_some()).count();
+                assert_eq!(offered, kept, "{head:?}");
+            }
+            bytes.push(work);
         }
         assert!(bytes[0] > 0, "{bytes:?}");
         assert!(bytes[1] < bytes[0] * 3, "{bytes:?}");
