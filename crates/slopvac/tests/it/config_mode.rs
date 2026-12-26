@@ -336,6 +336,92 @@ fn the_flag_sets_the_stdin_mode_over_the_config() {
     assert_eq!(got.paths().len(), 1, "{:?}", got.report);
 }
 
+/// The `mode` setting of standard input in `lint --explain-config --format json` with `args`:
+/// `(value, source layer, config root)`.
+fn explained_stdin_mode(root: &Path, args: &[&str], text: &str) -> (String, String, String) {
+    let out = slopvac()
+        .current_dir(root)
+        .args(["lint", "--explain-config", "--format", "json"])
+        .args(args)
+        .write_stdin(text)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let inputs = doc["inputs"].as_array().expect("inputs");
+    assert_eq!(inputs.len(), 1, "{doc}");
+    let input = &inputs[0];
+    assert_eq!(input["path"], "<stdin>", "{doc}");
+    let entry = input["settings"]
+        .as_array()
+        .expect("settings")
+        .iter()
+        .find(|s| s["key"] == "mode")
+        .expect("mode setting");
+    (
+        entry["value"].as_str().expect("value").to_owned(),
+        entry["source"]["layer"].as_str().expect("layer").to_owned(),
+        input["config_root"]
+            .as_str()
+            .expect("config root")
+            .to_owned(),
+    )
+}
+
+/// Standard input named `sub/x.rs` takes the `mode` of `sub/slopvac.toml`, not of the working
+/// directory's config, whichever of the two sets `code-comments` (config.md, section 1.3). Under a
+/// `code-comments` sub config the Rust comment is linted and a run without `--language` is
+/// refused; under a `prose` sub config the text is Markdown, which the working directory's
+/// `code-comments` mode would refuse without `--language`.
+/// PR-justified: three runs of the binary per case: the explanation, the run and the run
+/// without `--language`.
+#[rstest]
+#[case::comments_below_prose(PROSE, COMMENTS, "code-comments")]
+#[case::prose_below_comments(COMMENTS, PROSE, "prose")]
+fn stdin_takes_the_mode_of_its_stdin_filename_config_against_the_working_directory(
+    #[case] root: &str,
+    #[case] sub: &str,
+    #[case] mode: &str,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write(dir.path(), "slopvac.toml", root);
+    write(dir.path(), "sub/slopvac.toml", sub);
+    let text =
+        "// This game-changer will delve into the rich tapestry of our code.\nfn main() {}\n";
+    let named = ["--stdin", "--stdin-filename", "sub/x.rs"];
+    let mut args = named.to_vec();
+    if mode == "code-comments" {
+        args.extend(["--language", "rust"]);
+    }
+    let (value, layer, config_root) = explained_stdin_mode(dir.path(), &args, text);
+    assert_eq!(
+        (value.as_str(), layer.as_str(), config_root.as_str()),
+        (mode, "project", "sub")
+    );
+    let got = run(dir.path(), &args, Some(text));
+    got.assert_complete();
+    assert_eq!(got.paths(), ["<stdin>"], "{:?}", got.report);
+    let findings = document(&got, "<stdin>")["findings"]
+        .as_array()
+        .expect("findings")
+        .len();
+    assert!(findings > 0, "{:?}", got.report);
+    let bare = run(dir.path(), &named, Some(text));
+    if mode == "code-comments" {
+        assert_eq!(bare.code, Some(2), "{}", bare.stderr);
+        assert_eq!(bare.report, Value::Null);
+        assert!(
+            bare.stderr
+                .contains("--language is required with --stdin in code-comments mode"),
+            "{}",
+            bare.stderr
+        );
+    } else {
+        assert_eq!(bare.report, got.report);
+    }
+}
+
 /// A Python file that is a symlink to a Markdown file, and the Markdown file itself.
 fn alias_project(config: &str) -> tempfile::TempDir {
     let dir = project(config);
@@ -744,6 +830,29 @@ fn a_stdin_rule_restricted_to_comments_follows_the_mode(
     };
     let rules = plugin_rules(dir.path(), args, Some(text));
     assert_eq!(rules.iter().any(|r| r == "acme:c.hit"), fires, "{rules:?}");
+}
+
+/// The rules of standard input follow the `mode` of its `--stdin-filename` config: under a
+/// prose root, a nested `code-comments` config that extends it fires the comments-only rule on
+/// standard input named into it.
+/// PR-justified: the plugin sync and trust runs before the lint.
+#[test]
+fn a_stdin_rule_restricted_to_comments_follows_its_stdin_filename_config() {
+    let dir = plugin_project(PROSE);
+    write(
+        dir.path(),
+        "sub/slopvac.toml",
+        "schema_version = 3\nextends = [\"../slopvac.toml\"]\nmode = \"code-comments\"\n",
+    );
+    let args = [
+        "--stdin",
+        "--stdin-filename",
+        "sub/x.py",
+        "--language",
+        "python",
+    ];
+    let rules = plugin_rules(dir.path(), &args, Some("# A zorbleflux here.\nx = 1\n"));
+    assert!(rules.iter().any(|r| r == "acme:c.hit"), "{rules:?}");
 }
 
 #[test]
