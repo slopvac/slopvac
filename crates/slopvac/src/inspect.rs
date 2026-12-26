@@ -284,7 +284,7 @@ fn unknown_category(set: &Catalog, value: &str) -> CliError {
     }
     .text();
     let entry = IoMessage::Usage { detail };
-    CliError::new(entry.code(), entry.text())
+    CliError::from_catalog(&entry)
 }
 
 fn format_of(m: &ArgMatches) -> &str {
