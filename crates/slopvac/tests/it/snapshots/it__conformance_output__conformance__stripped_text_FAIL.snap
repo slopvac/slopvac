@@ -2,11 +2,13 @@
 source: crates/slopvac/tests/it/conformance_output.rs
 expression: stripped
 ---
+FAIL: 1 document, 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
+score 47.5, -
+doc.md: FAIL, 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
+doc.md: score 47.5, -
 doc.md:3:1 suggestion core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 doc.md:3:4 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 doc.md:5:1 warning core:prose-craft.dead-opener dead opener: It is important to note -- the reader reads filler before the subject. Start with the real subject.
 doc.md:5:40 error core:prose-inflation.slop-lexicon slop lexicon: game-changer -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
-doc.md: FAIL score 47.5
 doc.md: 2 error(s), limit 0
 doc.md: score 47.5, minimum 70.0
-1 documents, 4 findings (2 errors, 1 warnings, 1 suggestions), score 47.5: FAIL

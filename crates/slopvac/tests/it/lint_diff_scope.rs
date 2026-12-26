@@ -236,7 +236,7 @@ fn a_run_with_no_changed_target_prints_an_empty_text_report_and_passes() {
         .assert()
         .code(0)
         .stdout(
-            "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n",
+            "PASS: 0 documents, 0 errors, 0 warnings, 0 suggestions, 0 notices, 0 words\nscore 100.0, -\n",
         )
         .stderr("");
 }
@@ -258,22 +258,86 @@ fn a_target_outside_the_work_tree_is_left_out() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn a_metric_finding_has_no_source_range_and_is_left_out() {
+/// Turns on the noun-stack and paragraph-length metrics. STE ships off.
+const METRIC_CONFIG: &str = "schema_version = 3\n\n[rules]\n\
+\"ste-descriptive.paragraph-too-many-sentences\" = \"warning\"\n\
+\"ste-nouns.multiword-noun-too-long\" = \"warning\"\n";
+
+/// Line 3 starts a long sentence that runs to line 5 and holds a noun stack on line 3.
+/// Line 7 is an unrelated long sentence, and line 9 a paragraph of seven sentences.
+const METRICS: &str = "# Title\n\n\
+The team checks the server configuration file backup policy document every week and\n\
+the parser reads the file and the writer stores the result in the old archive and the\n\
+reader opens the store and the clerk reads the record and the owner reads the log.\n\n\
+The parser reads the file and the writer stores the result and the reader opens the \
+store and the clerk reads the record and the owner reads the log and the lead signs it today.\n\n\
+We read it. We store it. We open it. We close it. We send it. We keep it. We test it.\n";
+
+/// The `(line, end line, rule)` of each metric finding of the report's one document.
+fn metric_spans(report: &Value) -> Vec<(u64, u64, String)> {
+    report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| {
+            let rule = f["rule_id"].as_str().expect("rule");
+            [
+                "core:prose-craft.sentence-length",
+                "core:ste-nouns.multiword-noun-too-long",
+                "core:ste-descriptive.paragraph-too-many-sentences",
+            ]
+            .contains(&rule)
+        })
+        .map(|f| {
+            (
+                f["line"].as_u64().expect("line"),
+                f["end_line"].as_u64().expect("end line"),
+                f["rule_id"].as_str().expect("rule").to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// An edit on line 4 alone, the continuation of the sentence that starts on line 3.
+#[rstest]
+#[case::working_tree(false)]
+#[case::base(true)]
+fn a_metric_finding_is_kept_when_a_changed_line_meets_its_span(#[case] base: bool) {
     let Some(repo) = Repo::new() else {
         return;
     };
-    repo.write("slopvac.toml", CONFIG);
-    repo.commit("config");
-    let sentence = ["The parser reads the file and the writer stores the result"; 8].join(" ");
-    repo.write("long.md", format!("# Title\n\n{sentence}.\n"));
-    let rule = "core:prose-craft.sentence-length";
+    repo.write("slopvac.toml", METRIC_CONFIG);
+    repo.write("long.md", METRICS);
+    let first = repo.commit("base");
+    let rule = |r: &str| r.to_owned();
     let (whole, _) = report(&repo, &["long.md"]);
-    assert!(findings(&whole).iter().any(|(_, id)| id == rule), "{whole}");
-    // The untracked file is changed in every line, and the metric still does not count.
-    let (scoped, _) = report(&repo, &["long.md", "--diff-working-tree"]);
-    assert!(
-        !findings(&scoped).iter().any(|(_, id)| id == rule),
+    assert_eq!(
+        metric_spans(&whole),
+        [
+            (3, 5, rule("core:prose-craft.sentence-length")),
+            (3, 3, rule("core:ste-nouns.multiword-noun-too-long")),
+            (7, 7, rule("core:prose-craft.sentence-length")),
+            (
+                9,
+                9,
+                rule("core:ste-descriptive.paragraph-too-many-sentences")
+            ),
+        ],
+        "{whole}"
+    );
+    repo.write("long.md", METRICS.replace("old archive", "new archive"));
+    let scope: &[&str] = if base {
+        repo.commit("edit the continuation");
+        &["long.md", "--diff-base", &first]
+    } else {
+        &["long.md", "--diff-working-tree"]
+    };
+    let (scoped, _) = report(&repo, scope);
+    // The sentence's span meets line 4. The noun stack's own span is line 3 alone, and the
+    // other sentence and the paragraph are on unchanged lines.
+    assert_eq!(
+        metric_spans(&scoped),
+        [(3, 5, rule("core:prose-craft.sentence-length"))],
         "{scoped}"
     );
 }

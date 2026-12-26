@@ -50,19 +50,44 @@ fn gt(name: &str, threshold: f64) -> Value {
 }
 
 #[test]
-fn a_sentence_over_the_word_limit_is_reported_on_its_line_with_no_range() {
+fn a_sentence_over_the_word_limit_is_reported_with_the_span_of_the_sentence() {
     let doc = lint(
         &gt("sentence_words", 5.0),
         "Short one.\nThis second sentence has six words.\n",
     );
     assert_eq!(hits(&doc), [(2, "Got 6 over 5.".to_owned())]);
     let f = &doc.findings[0];
+    let sentence = "This second sentence has six words.";
+    let span = f.extent().expect("a sentence hit has a span").span;
     assert_eq!(
-        (f.start().column(), f.extent(), f.matched_text()),
-        (1, None, "")
+        (
+            f.start().column(),
+            span.start(),
+            span.end(),
+            f.matched_text()
+        ),
+        (1, 11, 11 + sentence.len(), sentence)
     );
     assert_eq!(f.severity(), Severity::Warning);
     assert_eq!(doc.warnings, 1);
+}
+
+#[test]
+fn a_noun_stack_finding_reports_the_range_of_the_stack() {
+    let doc = lint(
+        &gt("multiword_noun_words", 2.0),
+        "We read the container orchestration platform migration strategy.\n",
+    );
+    let f = &doc.findings[0];
+    let span = f.extent().expect("a noun stack has a range").span;
+    assert_eq!(
+        (span.start(), span.end(), f.matched_text()),
+        (
+            12,
+            63,
+            "container orchestration platform migration strategy"
+        )
+    );
 }
 
 #[test]

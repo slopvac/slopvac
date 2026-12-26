@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -7,14 +7,17 @@ expression: project(&doc)
   "findings": [
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 28,
+      "end_line": 19,
       "fix": null,
       "line": 19,
-      "matched_text": "",
+      "matched_text": "Unlike browser DOM elements",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 397,
+        "start": 370
+      }
     },
     {
       "column": 79,
@@ -308,14 +311,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 151,
+      "end_line": 67,
       "fix": null,
       "line": 67,
-      "matched_text": "",
+      "matched_text": "React DOM compares the element and its children to the previous one, and only applies the DOM updates necessary to bring the DOM to the desired state.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2888,
+        "start": 2738
+      }
     },
     {
       "column": 1,
@@ -333,14 +339,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 151,
+      "end_line": 73,
       "fix": null,
       "line": 73,
-      "matched_text": "",
+      "matched_text": "Even though we create an element describing the whole UI tree on every tick, only the text node whose contents have changed gets updated by React DOM.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 3249,
+        "start": 3099
+      }
     },
     {
       "column": 13,
@@ -372,14 +381,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 152,
+      "end_line": 75,
       "fix": null,
       "line": 75,
-      "matched_text": "",
+      "matched_text": "In our experience, thinking about how the UI should look at any given moment, rather than how to change it over time, eliminates a whole class of bugs.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 3402,
+        "start": 3251
+      }
     },
     {
       "column": 4,

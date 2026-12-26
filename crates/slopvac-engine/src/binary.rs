@@ -1285,7 +1285,12 @@ impl Engine {
         // Each finding with its place in the text the scorers read.
         let mut findings: Vec<(usize, Finding, Finding)> = Vec::new();
         let mut scoring = crate::hooks::SegmentScoring::default();
-        let mut counts = Counts::default();
+        // The ceiling counts the dashes in the segments' text as the text path does, not the
+        // findings of the dash rule, so it holds when the rule is off.
+        let mut counts = Counts {
+            unicode_dashes: Some(0),
+            ..Counts::default()
+        };
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut unchecked = NoticeSet::default();
         let mut notices = NoticeSet::default();
@@ -1302,6 +1307,9 @@ impl Engine {
             scoring.push(segment.text());
             let linted = self.lint_outcome(&text)?;
             let document = linted.document;
+            if let Some(dashes) = counts.unicode_dashes.as_mut() {
+                *dashes += crate::lint::count_unicode_dashes(segment.text(), None);
+            }
             counts.words += document.words;
             counts.sentences += document.sentences;
             counts.paragraphs += document.paragraphs;
@@ -1472,6 +1480,22 @@ mod tests {
     /// A notice that differs from the others by its path.
     fn note(i: usize) -> Notice {
         notice(NoticeLevel::Info, &EngineNotice::BinaryNoSource).with_path(format!("f{i}.docx"))
+    }
+
+    #[test]
+    fn line_starts_at_many_lines_of_one_segment_take_one_step_each() {
+        const LINES: usize = 2000;
+        let line = "One two three.\n";
+        let text = line.repeat(LINES);
+        let lines = Lines::new(&text);
+        let before = work::binary_offset_steps();
+        let got: Vec<usize> = (2..=LINES).map(|n| line_offset(&lines, n)).collect();
+        let steps = work::binary_offset_steps() - before;
+        let want: Vec<usize> = (1..LINES).map(|i| i * line.len()).collect();
+        assert_eq!(got, want);
+        // One indexed step per lookup; a scan from the segment start per lookup takes
+        // about LINES * LINES / 2.
+        assert_eq!(steps, LINES - 1);
     }
 
     #[test]

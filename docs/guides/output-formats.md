@@ -51,7 +51,7 @@ One run writes one format. To produce a second format, run `lint` once for each 
 
 When no built-in format fits, a code plugin can render the report. The plugin declares a `reporter` hook, which turns the lint report into any text. To use one, follow these steps in order:
 
-1. Trust the plugin with `slopvac plugins trust`.
+1. Trust the plugin with `slopvac plugins trust <id>`, naming the plugin.
 2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for the hook go in a `[hooks.options."<plugin>:<hook>"]` table.
 3. Pick the hook as the format of a run. The [command-line reference](../reference/cli.md) lists the `--format` selector for a plugin and the `--out` option.
 4. Read the result on standard output, or in the file that `--out` names.

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -203,25 +203,31 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 169,
+      "end_line": 21,
       "fix": null,
       "line": 21,
-      "matched_text": "",
+      "matched_text": "The parser reads the file, and it normalizes the paths; then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
       "rule_id": "core:prose-discipline.run-on",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 685,
+        "start": 517
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 169,
+      "end_line": 21,
       "fix": null,
       "line": 21,
-      "matched_text": "",
+      "matched_text": "The parser reads the file, and it normalizes the paths; then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 685,
+        "start": 517
+      }
     },
     {
       "column": 55,

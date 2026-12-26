@@ -14,7 +14,7 @@ Before you start, decide which kind of plugin you need:
 - A **data plugin** holds declarative files and runs no code. Most rule sets fit this kind, so start here.
 - A **code plugin** also names a command that slopvac runs as a subprocess. Use one for a tagger, an extractor, a scorer, a fixer, a review provider or a binary extractor, when declarative files cannot express what you need.
 
-A code plugin runs code on the user's machine, so it needs the user's trust (`slopvac plugins trust`) before anything of it loads. A data plugin needs no trust.
+Every plugin needs the user's trust (`slopvac plugins trust <id>`, which needs the plugin id) before anything of it loads: a code plugin runs code on the user's machine, and a data plugin's files change lint results.
 
 ## Write a data plugin
 

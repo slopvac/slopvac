@@ -1,21 +1,10 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
   "errors": 10,
   "findings": [
-    {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 1,
-      "matched_text": "",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": null
-    },
     {
       "column": 3,
       "end_column": 46,
@@ -28,6 +17,20 @@ expression: project(&doc)
       "span": {
         "end": 45,
         "start": 2
+      }
+    },
+    {
+      "column": 7,
+      "end_column": 46,
+      "end_line": 1,
+      "fix": null,
+      "line": 1,
+      "matched_text": "Markdown Architectural Decision Records",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 45,
+        "start": 6
       }
     },
     {

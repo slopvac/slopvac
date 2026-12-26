@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -72,15 +72,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 48,
+      "end_column": 75,
+      "end_line": 31,
       "fix": null,
       "line": 29,
-      "matched_text": "",
+      "matched_text": "Under `mecatui connect`, the\nlocal `--permission-mode` flag accepts only `plan`, `default`, and\n`accept-edits`, which choose the mode of the sessions that client creates.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 1284,
+        "start": 1114
+      }
     },
     {
       "column": 69,
@@ -112,14 +115,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 13,
+      "end_line": 43,
       "fix": null,
       "line": 42,
-      "matched_text": "",
+      "matched_text": "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 1734,
+        "start": 1646
+      }
     },
     {
       "column": 28,
@@ -137,14 +143,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 50,
+      "end_line": 55,
       "fix": null,
-      "line": 54,
-      "matched_text": "",
+      "line": 55,
+      "matched_text": "separate [project trust](#project-trust) decision",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 2328,
+        "start": 2279
+      }
     },
     {
       "column": 50,
@@ -189,26 +198,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 36,
+      "end_column": 68,
+      "end_line": 61,
       "fix": null,
       "line": 59,
-      "matched_text": "",
+      "matched_text": "Only `yolo` also serves external relative\n`../` paths for `Read`, `ListDir`, `Write`, and `Edit`; in every other mode,\nthose relative paths remain workspace-confined even after approval.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 2734,
+        "start": 2548
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 36,
+      "end_column": 68,
+      "end_line": 61,
       "fix": null,
       "line": 59,
-      "matched_text": "",
+      "matched_text": "Only `yolo` also serves external relative\n`../` paths for `Read`, `ListDir`, `Write`, and `Edit`; in every other mode,\nthose relative paths remain workspace-confined even after approval.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 2734,
+        "start": 2548
+      }
     },
     {
       "column": 55,
@@ -239,15 +254,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 35,
+      "end_column": 82,
+      "end_line": 64,
       "fix": null,
       "line": 63,
-      "matched_text": "",
+      "matched_text": "Children, namespace tools, `Glob`, and `Grep`\nremain confined to the workspace; symlink escapes are not a substitute for `../`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 2985,
+        "start": 2858
+      }
     },
     {
       "column": 33,
@@ -373,58 +391,73 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 74,
+      "end_line": 133,
       "fix": null,
       "line": 131,
-      "matched_text": "",
+      "matched_text": "If the server restarts with a lower ceiling, or without the checker `auto`\nneeds, a stored session in a mode it no longer admits refuses to run, resume an\napproval, fork, or clear until its owner switches it to an admitted mode.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 6046,
+        "start": 5818
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 74,
+      "end_line": 133,
       "fix": null,
       "line": 131,
-      "matched_text": "",
+      "matched_text": "If the server restarts with a lower ceiling, or without the checker `auto`\nneeds, a stored session in a mode it no longer admits refuses to run, resume an\napproval, fork, or clear until its owner switches it to an admitted mode.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 6046,
+        "start": 5818
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
       "fix": null,
       "line": 134,
-      "matched_text": "",
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
       "fix": null,
       "line": 134,
-      "matched_text": "",
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
       "fix": null,
       "line": 134,
-      "matched_text": "",
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
     },
     {
       "column": 39,
@@ -441,26 +474,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 38,
+      "end_line": 141,
       "fix": null,
       "line": 138,
-      "matched_text": "",
+      "matched_text": "If the session is waiting on an MCP server authorization,\ncompleting or cancelling that authorization records a result for the waiting\ntool call without running it or resuming the turn, and the session then\naccepts a switch to an admitted mode.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 6632,
+        "start": 6388
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 38,
+      "end_line": 141,
       "fix": null,
       "line": 138,
-      "matched_text": "",
+      "matched_text": "If the session is waiting on an MCP server authorization,\ncompleting or cancelling that authorization records a result for the waiting\ntool call without running it or resuming the turn, and the session then\naccepts a switch to an admitted mode.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 6632,
+        "start": 6388
+      }
     },
     {
       "column": 36,
@@ -530,14 +569,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 51,
+      "end_line": 177,
       "fix": null,
       "line": 176,
-      "matched_text": "",
+      "matched_text": "`--posture`, `--yolo`, the `mecatui` `--mode` flag, and the `posture:` settings\nkey still work and resolve to the equivalent mode.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 8099,
+        "start": 7969
+      }
     },
     {
       "column": 62,
@@ -596,15 +638,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 49,
+      "end_column": 38,
+      "end_line": 190,
       "fix": null,
       "line": 188,
-      "matched_text": "",
+      "matched_text": "A server that starts in `auto`\nrefuses to start without an enforcing checker, and a session cannot be created\nin or switched to `auto` without one.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 8879,
+        "start": 8732
+      }
     },
     {
       "column": 62,
@@ -636,36 +681,45 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 45,
+      "end_line": 214,
       "fix": null,
       "line": 204,
-      "matched_text": "",
+      "matched_text": "In a session running in `yolo` mode, a configured checker does not run, so tool\ncalls never wait for it. To keep its findings as warnings, opt in with\n`guardrails.yoloAdvisory: true` in your user-global `settings.yaml`. The checker\nthen reviews each matching call in the background: the tool runs and its result\nreaches the model without waiting, findings appear as advisory guardrail events,\nand a checker failure never blocks. At most four reviews run at once, and calls\nbeyond that are not reviewed. Reviews still in progress when a run ends are\ncancelled, so their findings are not reported. The startup line\nreports the checker as `advisory` and states whether `yolo` skips it. Choose\n`auto` when you want the checker to block findings. On a server started with `yolo`, a session you switch to `auto`\nor a lower mode keeps the checker enforcing.",
       "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 10468,
+        "start": 9618
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 70,
+      "end_column": 36,
+      "end_line": 209,
       "fix": null,
       "line": 206,
-      "matched_text": "",
+      "matched_text": "The checker\nthen reviews each matching call in the background: the tool runs and its result\nreaches the model without waiting, findings appear as advisory guardrail events,\nand a checker failure never blocks.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 10046,
+        "start": 9838
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 7,
+      "end_column": 35,
+      "end_line": 209,
       "fix": null,
-      "line": 206,
-      "matched_text": "",
+      "line": 209,
+      "matched_text": "checker failure never blocks",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 10045,
+        "start": 10017
+      }
     },
     {
       "column": 73,
@@ -762,15 +816,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 3,
+      "end_column": 42,
+      "end_line": 238,
       "fix": null,
-      "line": 237,
-      "matched_text": "",
+      "line": 238,
+      "matched_text": "subagent permission request nobody else",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 11681,
+        "start": 11642
+      }
     },
     {
       "column": 57,
@@ -787,17 +844,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 247,
-      "matched_text": "",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": null
-    },
-    {
       "column": 22,
       "end_column": 23,
       "end_line": 248,
@@ -812,15 +858,32 @@ expression: project(&doc)
       }
     },
     {
+      "column": 45,
+      "end_column": 9,
+      "end_line": 249,
+      "fix": null,
+      "line": 248,
+      "matched_text": "pending subagent permission\nrequests",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 12264,
+        "start": 12228
+      }
+    },
+    {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 48,
+      "end_line": 253,
       "fix": null,
       "line": 251,
-      "matched_text": "",
+      "matched_text": "Clients can read the reviewer state from the server capabilities as\n`subagent_ask_reviewer`: `on`, `off`, or `inert` when a reviewer is configured\nbut an interactive client answers the requests.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 12461,
+        "start": 12267
+      }
     },
     {
       "column": 66,
@@ -837,26 +900,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 72,
+      "end_column": 11,
+      "end_line": 268,
       "fix": null,
       "line": 265,
-      "matched_text": "",
+      "matched_text": "A\n  TypeScript SDK release from before this change sends `default` over HTTP\n  when you give no mode, so its sessions start in `default` until you upgrade\n  the SDK.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 13265,
+        "start": 13100
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 3,
+      "end_column": 59,
+      "end_line": 279,
       "fix": null,
       "line": 278,
-      "matched_text": "",
+      "matched_text": "Previously, `--posture auto` let the main agent run `$(...)`, backtick, and\n  subshell commands that Mecatl could not prove read-only.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 14019,
+        "start": 13885
+      }
     },
     {
       "column": 5,
@@ -887,37 +956,46 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 68,
+      "end_line": 290,
       "fix": null,
       "line": 287,
-      "matched_text": "",
+      "matched_text": "If you roll back to a release without session-scoped\n  modes, that release still loads `auto` and `yolo` sessions but treats them\n  as `default`: they get ordinary approvals unless that server's own\n  `--posture` allows all tools, and gRPC reports them as `DEFAULT`.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 14852,
+        "start": 14586
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 68,
+      "end_line": 290,
       "fix": null,
       "line": 287,
-      "matched_text": "",
+      "matched_text": "If you roll back to a release without session-scoped\n  modes, that release still loads `auto` and `yolo` sessions but treats them\n  as `default`: they get ordinary approvals unless that server's own\n  `--posture` allows all tools, and gRPC reports them as `DEFAULT`.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 14852,
+        "start": 14586
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 68,
+      "end_line": 290,
       "fix": null,
       "line": 287,
-      "matched_text": "",
+      "matched_text": "If you roll back to a release without session-scoped\n  modes, that release still loads `auto` and `yolo` sessions but treats them\n  as `default`: they get ordinary approvals unless that server's own\n  `--posture` allows all tools, and gRPC reports them as `DEFAULT`.",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 14852,
+        "start": 14586
+      }
     },
     {
       "column": 28,
@@ -944,48 +1022,60 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 12,
+      "end_column": 79,
+      "end_line": 297,
       "fix": null,
       "line": 295,
-      "matched_text": "",
+      "matched_text": "Against an older server without that feature, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`, and labels the header mode with the\nserver's `auto` or `yolo` posture, which still applies to every session there.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 15300,
+        "start": 15079
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 12,
+      "end_column": 79,
+      "end_line": 297,
       "fix": null,
       "line": 295,
-      "matched_text": "",
+      "matched_text": "Against an older server without that feature, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`, and labels the header mode with the\nserver's `auto` or `yolo` posture, which still applies to every session there.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 15300,
+        "start": 15079
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 8,
+      "end_column": 104,
+      "end_line": 306,
       "fix": null,
       "line": 306,
-      "matched_text": "",
+      "matched_text": "`Read`, `ListDir`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, and read-only `Subagent` exploration",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 15575,
+        "start": 15479
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 6,
+      "end_column": 56,
+      "end_line": 307,
       "fix": null,
       "line": 307,
-      "matched_text": "",
+      "matched_text": "`Shell`, `Edit`, `Write`, `Team`, and `SkillDraft`",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 15632,
+        "start": 15582
+      }
     },
     {
       "column": 21,
@@ -1247,14 +1337,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 6,
+      "end_line": 388,
       "fix": null,
       "line": 386,
-      "matched_text": "",
+      "matched_text": "Mecatl rejects a tool call whose arguments repeat a key, or spell an argument in\na different letter case, before any rule, hook, or approval request sees the\ncall.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 18794,
+        "start": 18631
+      }
     },
     {
       "column": 18,
@@ -1491,26 +1584,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 36,
+      "end_column": 71,
+      "end_line": 451,
       "fix": null,
-      "line": 450,
-      "matched_text": "",
+      "line": 451,
+      "matched_text": "undrifted remembered trust decision",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 21800,
+        "start": 21765
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 29,
+      "end_line": 452,
       "fix": null,
-      "line": 451,
-      "matched_text": "",
+      "line": 452,
+      "matched_text": "permission mode never grants",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 21832,
+        "start": 21804
+      }
     },
     {
       "column": 35,
@@ -1528,36 +1627,45 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 66,
+      "end_line": 459,
       "fix": null,
       "line": 458,
-      "matched_text": "",
+      "matched_text": "Without trust, a headless `auto` deployment still allows admitted tools, but it\nloads no project steering and gives read-only subagents no Shell.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 22303,
+        "start": 22158
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 43,
+      "end_column": 14,
+      "end_line": 477,
       "fix": null,
       "line": 474,
-      "matched_text": "",
+      "matched_text": "A configured checker with no custom\nrule list uses the expanded default enforcing set for Shell, local\nmutation/read/search, web, MCP, and delegation tools; the same applicable rules\nbind workers.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 22935,
+        "start": 22739
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 43,
+      "end_column": 14,
+      "end_line": 477,
       "fix": null,
       "line": 474,
-      "matched_text": "",
+      "matched_text": "A configured checker with no custom\nrule list uses the expanded default enforcing set for Shell, local\nmutation/read/search, web, MCP, and delegation tools; the same applicable rules\nbind workers.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 22935,
+        "start": 22739
+      }
     },
     {
       "column": 53,
@@ -1574,26 +1682,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 29,
+      "end_column": 64,
+      "end_line": 477,
       "fix": null,
       "line": 477,
-      "matched_text": "",
+      "matched_text": "configure advisory behavior instead",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 22985,
+        "start": 22950
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 11,
+      "end_column": 53,
+      "end_line": 484,
       "fix": null,
       "line": 482,
-      "matched_text": "",
+      "matched_text": "`/posture` reports permission posture and checker state separately,\nincluding off/setup guidance, advisory or enforcing when on, and unknown when an\nolder or unavailable server cannot establish status.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 23376,
+        "start": 23175
+      }
     },
     {
       "column": 11,
@@ -1625,14 +1739,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 64,
+      "end_line": 509,
       "fix": null,
       "line": 508,
-      "matched_text": "",
+      "matched_text": "Each review has up to 90 seconds for evidence authorization, dependency\nsnapshots, evidence preparation, and checker attempts combined.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 24791,
+        "start": 24656
+      }
     },
     {
       "column": 13,
@@ -1677,17 +1794,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 529,
-      "matched_text": "",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "error",
-      "span": null
-    },
-    {
       "column": 17,
       "end_column": 33,
       "end_line": 529,
@@ -1699,6 +1805,20 @@ expression: project(&doc)
       "span": {
         "end": 25878,
         "start": 25862
+      }
+    },
+    {
+      "column": 43,
+      "end_column": 12,
+      "end_line": 531,
+      "fix": null,
+      "line": 529,
+      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error",
+      "span": {
+        "end": 26010,
+        "start": 25888
       }
     }
   ],

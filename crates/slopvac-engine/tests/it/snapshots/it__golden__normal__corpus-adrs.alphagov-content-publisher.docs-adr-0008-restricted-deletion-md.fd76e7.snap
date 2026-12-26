@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -34,15 +34,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 24,
+      "end_column": 57,
+      "end_line": 7,
       "fix": null,
       "line": 7,
-      "matched_text": "",
+      "matched_text": "help enforce database integrity e",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 112,
+        "start": 79
+      }
     },
     {
       "column": 1,
@@ -159,15 +162,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 60,
+      "end_column": 236,
+      "end_line": 28,
       "fix": null,
       "line": 28,
-      "matched_text": "",
+      "matched_text": "For example, our code doesn't currently require a document to have a creator, so it might be reasonable to `creator_id` on document to NULL if we delete a user for some reason.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1259,
+        "start": 1083
+      }
     },
     {
       "column": 73,

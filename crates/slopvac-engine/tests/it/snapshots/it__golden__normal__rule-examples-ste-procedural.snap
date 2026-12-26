@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -35,25 +35,31 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 158,
+      "end_line": 1,
       "fix": null,
       "line": 1,
-      "matched_text": "",
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
       "rule_id": "core:ste-procedural.sentence-too-long-procedural",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 157,
+        "start": 0
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 158,
+      "end_line": 1,
       "fix": null,
       "line": 1,
-      "matched_text": "",
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 157,
+        "start": 0
+      }
     },
     {
       "column": 1,

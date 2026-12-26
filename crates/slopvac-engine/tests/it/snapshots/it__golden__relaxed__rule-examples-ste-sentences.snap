@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -35,14 +35,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 118,
+      "end_line": 9,
       "fix": null,
       "line": 9,
-      "matched_text": "",
+      "matched_text": "The manifest sets the image tag, the replica count, the resource limits, the liveness probe, and the service account.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 323,
+        "start": 206
+      }
     }
   ],
   "gate": {

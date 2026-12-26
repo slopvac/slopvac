@@ -216,7 +216,7 @@ pub(crate) enum TrustText {
     /// Trust records exist but the key they were made under is gone.
     #[code("plugins-trust-key-missing")]
     #[text(
-        "the trust key {file} is missing while trust records exist, so they cannot be checked; run `slopvac plugins trust` for each plugin to trust it again"
+        "the trust key {file} is missing while trust records exist, so they cannot be checked; run `slopvac plugins trust <id>` for each plugin to trust it again"
     )]
     KeyMissing {
         #[display_path]
@@ -225,7 +225,7 @@ pub(crate) enum TrustText {
     /// The key file is not private to the user or does not hold a key.
     #[code("plugins-trust-key-unusable")]
     #[text(
-        "the trust key {file} cannot be used: {why}; fix it, or delete it and run `slopvac plugins trust` for each plugin"
+        "the trust key {file} cannot be used: {why}; fix it, or delete it and run `slopvac plugins trust <id>` for each plugin"
     )]
     KeyUnusable {
         #[display_path]
@@ -589,7 +589,7 @@ pub(crate) enum TrustPhrase {
     /// A trust record was made under another key.
     #[code("plugins-trust-phrase-key-mismatch")]
     #[text(
-        "the trust key changed since the trust records were made, so they cannot be checked; run `slopvac plugins trust` for each plugin to trust it again"
+        "the trust key changed since the trust records were made, so they cannot be checked; run `slopvac plugins trust <id>` for each plugin to trust it again"
     )]
     KeyMismatch,
     /// The declared `PATH` is empty.

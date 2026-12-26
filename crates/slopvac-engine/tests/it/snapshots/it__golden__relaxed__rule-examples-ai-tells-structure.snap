@@ -469,14 +469,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 80,
+      "end_line": 147,
       "fix": null,
       "line": 147,
-      "matched_text": "",
+      "matched_text": "The deploy helper itself never creates a branch, a tag, a release or a webhook.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 3741,
+        "start": 3662
+      }
     },
     {
       "column": 47,

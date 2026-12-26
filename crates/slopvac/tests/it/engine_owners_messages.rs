@@ -74,10 +74,11 @@ fn run_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, St
 }
 
 const SUMMARY: &str =
-    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
-const BODY_PASS: &str = "a.md: PASS score 100.0\n";
+    "FAIL: 0 documents, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words\nscore 100.0, -\n";
+const BODY_PASS: &str =
+    "a.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 4 words\na.md: score 100.0, -\n";
 const SUMMARY_ONE: &str =
-    "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
+    "FAIL: 1 document, 0 errors, 0 warnings, 0 suggestions, 1 notice, 4 words\nscore 100.0, -\n";
 
 #[test]
 fn a_2x_config_is_refused_with_the_migrate_help_once() {
@@ -94,7 +95,7 @@ fn a_2x_config_is_refused_with_the_migrate_help_once() {
     assert_eq!(
         stdout,
         format!(
-            "notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config --> slopvac.toml:1:1; help: run `slopvac migrate` to convert it\n{SUMMARY}"
+            "{SUMMARY}notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config --> slopvac.toml:1:1; help: run `slopvac migrate` to convert it\n"
         )
     );
     assert_eq!(
@@ -124,7 +125,7 @@ fn a_denied_front_matter_field_is_reported_by_place_and_key_path_only() {
     assert_eq!(
         stdout,
         format!(
-            "{BODY_PASS}notice[config-invalid-value]: a.md:4:11: /slopvac/locale\n{SUMMARY_ONE}"
+            "{SUMMARY_ONE}{BODY_PASS}notice[config-invalid-value]: a.md:4:11: /slopvac/locale\n"
         )
     );
     assert_eq!(
@@ -146,7 +147,7 @@ fn directives_over_the_cap_are_refused_with_the_limit_after_the_key_path() {
     assert_eq!(
         stdout,
         format!(
-            "{BODY_PASS}notice[config-invalid-value]: a.md:995:14: /directive: the list holds more than 2090 entries\n{SUMMARY_ONE}"
+            "{SUMMARY_ONE}{BODY_PASS}notice[config-invalid-value]: a.md:995:14: /directive: the list holds more than 2090 entries\n"
         )
     );
     assert_eq!(
@@ -163,7 +164,7 @@ fn a_file_kind_the_run_does_not_lint_is_skipped_with_its_reason() {
     assert_eq!(code, 2);
     assert_eq!(
         stdout,
-        format!("notice[input-unsupported]: a.xyz: not a file kind this run lints\n{SUMMARY}")
+        format!("{SUMMARY}notice[input-unsupported]: a.xyz: not a file kind this run lints\n")
     );
     assert_eq!(
         stderr,
@@ -181,7 +182,7 @@ fn an_unsupported_source_file_is_refused_with_the_supported_extensions() {
     assert_eq!(code, 2);
     assert_eq!(
         stdout,
-        format!("notice[input-unreadable]: {UNSUPPORTED_SOURCE}\n{SUMMARY}")
+        format!("{SUMMARY}notice[input-unreadable]: {UNSUPPORTED_SOURCE}\n")
     );
     assert_eq!(
         stderr,
@@ -209,14 +210,14 @@ fn an_incomplete_check_names_the_document_and_the_notice_code_before_the_notice_
     assert_eq!(
         stdout,
         format!(
-            "a.rst: UNCHECKED [rst-converter-missing] {RST_MISSING}\na.rst: FAIL score 100.0\na.rst: incomplete check: {RST_MISSING}\n{SUMMARY_ONE_FAIL}"
+            "{SUMMARY_ONE_FAIL}a.rst: FAIL, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words\na.rst: score 100.0, -\na.rst: UNCHECKED [rst-converter-missing] {RST_MISSING}\na.rst: incomplete check: {RST_MISSING}\n"
         )
     );
 }
 
 const RST_MISSING: &str = "RST target(s) skipped: rst2html or rst2html.py not found on PATH (a.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (SLOPVAC_RST_CONVERTER is unusable: it is not an executable file). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.";
 const SUMMARY_ONE_FAIL: &str =
-    "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
+    "FAIL: 1 document, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words\nscore 100.0, -\n";
 
 #[rstest::rstest]
 #[case::unreadable(

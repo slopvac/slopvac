@@ -2109,7 +2109,7 @@ mod unix_only {
                 err.to_string(),
                 format!(
                     "the Python environment changed: `{path}` {why}; \
-                     rebuild it and run `slopvac plugins trust`"
+                     rebuild it and run `slopvac plugins trust <id>` for the plugin that owns it"
                 )
             );
             assert_eq!(
@@ -2496,7 +2496,7 @@ mod unix_only {
             .unwrap()
             .to_owned();
         let changed = format!(
-            "the Python environment changed: `{rel}/evil\\u{{1b}}[31m\\\\.txt` added after the build; rebuild it and run `slopvac plugins trust`"
+            "the Python environment changed: `{rel}/evil\\u{{1b}}[31m\\\\.txt` added after the build; rebuild it and run `slopvac plugins trust <id>` for the plugin that owns it"
         );
         let err = g.record_trust(&b.vp, &sp, NOW).unwrap_err();
         assert!(matches!(err, TrustError::PythonEnv(_)), "{err:?}");
@@ -2505,7 +2505,7 @@ mod unix_only {
         assert_eq!(
             err.to_string(),
             format!(
-                "plugin fake ({changed}) changed after it was trusted; run `slopvac plugins sync` to restore the verified files, and `slopvac plugins trust` to approve new content"
+                "plugin fake ({changed}) changed after it was trusted; run `slopvac plugins sync` to restore the verified files, and `slopvac plugins trust <id>` to approve new content"
             )
         );
     }

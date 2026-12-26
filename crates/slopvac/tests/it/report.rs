@@ -16,6 +16,12 @@ use std::fs;
 /// Three words, so the word count is known without running the code.
 const TEXT: &str = "one two three\n";
 
+/// The text report of `TEXT`: the run and its one document pass with a score of 100.0.
+const CLEAN_TEXT_REPORT: &str = "PASS: 1 document, 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words\n\
+score 100.0, -\n\
+<stdin>: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words\n\
+<stdin>: score 100.0, -\n";
+
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -50,7 +56,7 @@ fn validator() -> jsonschema::Validator {
 }
 
 #[test]
-fn text_is_the_default_and_ends_with_a_verdict_line() {
+fn text_is_the_default_and_leads_with_a_verdict_line() {
     let default = slopvac()
         .args(["lint", "--stdin"])
         .write_stdin(TEXT)
@@ -61,12 +67,7 @@ fn text_is_the_default_and_ends_with_a_verdict_line() {
         .clone();
     let text = String::from_utf8(default).unwrap();
     assert_eq!(text, stdout_of("text"));
-    assert!(
-        text.ends_with(
-            "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n"
-        ),
-        "{text}"
-    );
+    assert_eq!(text, CLEAN_TEXT_REPORT);
 }
 
 #[test]
@@ -188,11 +189,7 @@ fn out_with_an_explicit_text_format_writes_text() {
         .write_stdin(TEXT)
         .assert()
         .code(0);
-    assert!(
-        fs::read_to_string(&target)
-            .unwrap()
-            .contains("score 100.0: PASS")
-    );
+    assert_eq!(fs::read_to_string(&target).unwrap(), CLEAN_TEXT_REPORT);
 }
 
 #[test]

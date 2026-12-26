@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -63,14 +63,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 141,
+      "end_line": 17,
       "fix": null,
       "line": 17,
-      "matched_text": "",
+      "matched_text": "Before you promote the release candidate to production, make sure that each of the following six preconditions holds true without exception:",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 614,
+        "start": 474
+      }
     },
     {
       "column": 1,

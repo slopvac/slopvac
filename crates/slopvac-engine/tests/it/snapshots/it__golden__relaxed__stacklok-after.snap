@@ -1,97 +1,121 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
   "errors": 0,
   "findings": [
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 34,
+      "end_column": 120,
+      "end_line": 21,
       "fix": null,
       "line": 21,
-      "matched_text": "",
+      "matched_text": "Whether Mecatl loads the workspace's own instructions, rules, skills, and allow rules.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 967,
+        "start": 881
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 48,
+      "end_column": 16,
+      "end_line": 33,
       "fix": null,
       "line": 31,
-      "matched_text": "",
+      "matched_text": "Under `mecatui connect`, the\nlocal `--permission-mode` flag accepts only `plan`, `default`, and\n`accept-edits`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 1668,
+        "start": 1557
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 21,
+      "end_line": 47,
       "fix": null,
       "line": 46,
-      "matched_text": "",
+      "matched_text": "When you start `mecated`, `mecatui`, `mecak8s`, or `mecatequi`, pass\n`--permission-mode`:",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 2324,
+        "start": 2235
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 67,
+      "end_line": 63,
       "fix": null,
       "line": 62,
-      "matched_text": "",
+      "matched_text": "Every root (the `mecated`, `mecatui`, `mecak8s`, and `mecatequi` binaries)\ndefaults to `default`, except `mecak8s`, which defaults to `auto`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 3121,
+        "start": 2980
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 21,
+      "end_column": 39,
+      "end_line": 110,
       "fix": null,
       "line": 109,
-      "matched_text": "",
+      "matched_text": "Against an older server without it, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 5061,
+        "start": 4965
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 3,
+      "end_column": 12,
+      "end_line": 127,
       "fix": null,
       "line": 125,
-      "matched_text": "",
+      "matched_text": "Under `auto`, the main agent's unprovable `$(...)`, backtick, and subshell\n  commands become approval requests, which a headless server leaves waiting for\n  a client.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 5891,
+        "start": 5725
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 32,
+      "end_line": 148,
       "fix": null,
       "line": 147,
-      "matched_text": "",
+      "matched_text": "Only `yolo` also serves relative `../` paths outside the workspace for `Read`,\n`ListDir`, `Write`, and `Edit`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 6918,
+        "start": 6808
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 77,
+      "end_column": 65,
+      "end_line": 151,
       "fix": null,
       "line": 150,
-      "matched_text": "",
+      "matched_text": "Children, namespace tools,\n`Glob`, and `Grep` stay confined to the workspace in every mode.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 7218,
+        "start": 7127
+      }
     },
     {
       "column": 51,
@@ -123,36 +147,45 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 58,
+      "end_line": 191,
       "fix": null,
       "line": 190,
-      "matched_text": "",
+      "matched_text": "Press `?` in `mecatui` to see every mode, where it starts sessions, its\nceiling, and the restart that applies to your connection.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 9286,
+        "start": 9157
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 8,
+      "end_column": 52,
+      "end_line": 197,
       "fix": null,
       "line": 196,
-      "matched_text": "",
+      "matched_text": "A stored session in a mode the restarted server doesn't admit then\nrefuses to run, resume an approval, fork, or clear.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 9522,
+        "start": 9404
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 51,
+      "end_line": 228,
       "fix": null,
       "line": 227,
-      "matched_text": "",
+      "matched_text": "`--posture`, `--yolo`, the `mecatui` `--mode` flag, and the `posture:` settings\nkey still work and resolve to the equivalent mode.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 10948,
+        "start": 10818
+      }
     },
     {
       "column": 50,
@@ -169,26 +202,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 8,
+      "end_column": 104,
+      "end_line": 321,
       "fix": null,
       "line": 321,
-      "matched_text": "",
+      "matched_text": "`Read`, `ListDir`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, and read-only `Subagent` exploration",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 15484,
+        "start": 15388
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 6,
+      "end_column": 56,
+      "end_line": 322,
       "fix": null,
       "line": 322,
-      "matched_text": "",
+      "matched_text": "`Shell`, `Edit`, `Write`, `Team`, and `SkillDraft`",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 15541,
+        "start": 15491
+      }
     },
     {
       "column": 1,
@@ -233,48 +272,60 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 11,
+      "end_column": 26,
+      "end_line": 477,
       "fix": null,
       "line": 476,
-      "matched_text": "",
+      "matched_text": "Before you trust a repository, review its instructions, hooks,\nskills, and Git metadata.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 22022,
+        "start": 21934
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 61,
+      "end_column": 79,
+      "end_line": 507,
       "fix": null,
       "line": 506,
-      "matched_text": "",
+      "matched_text": "That set covers\nShell, local mutation, read, and search tools, web, MCP, and delegation tools.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 23323,
+        "start": 23229
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 56,
+      "end_line": 530,
       "fix": null,
       "line": 529,
-      "matched_text": "",
+      "matched_text": "The checker state is off with setup guidance, advisory, enforcing, or unknown\nwhen an older or unavailable server can't establish it.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 24436,
+        "start": 24303
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 55,
+      "end_line": 543,
       "fix": null,
       "line": 542,
-      "matched_text": "",
+      "matched_text": "Each review has 90 seconds in total for evidence authorization, dependency\nsnapshots, evidence preparation, and checker attempts.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 25006,
+        "start": 24877
+      }
     }
   ],
   "gate": {

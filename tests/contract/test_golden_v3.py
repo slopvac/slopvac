@@ -1971,3 +1971,71 @@ def test_a_toml_date_in_approved_by_is_refused_by_field(monkeypatch):
     _mode_deltas(monkeypatch, delta)
     with pytest.raises(ValueError, match="approved_by"):
         golden.deltas_for("policy", "3x")
+
+
+def _positioned(rule_id, line, column, end_line, end_column, start, end, text):
+    return {
+        "rule_id": rule_id,
+        "line": line,
+        "column": column,
+        "end_line": end_line,
+        "end_column": end_column,
+        "span": {"start": start, "end": end},
+        "matched_text": text,
+        "message": f"{rule_id} message",
+        "severity": "warning",
+    }
+
+
+_STACK = "core:ste-nouns.multiword-noun-too-long"
+_PASSIVE = "core:orwell.not-un"
+
+
+def _metric_parity(monkeypatch, lexical_got):
+    """Compare a 2.x point at the sentence start with a 3.x noun stack on its second line."""
+    want = {
+        "document": {
+            "findings": [
+                _positioned(_STACK, 54, 1, None, None, 0, 0, ""),
+                _positioned(_PASSIVE, 54, 4, 54, 12, 3, 11, "was made"),
+            ]
+        },
+        "exit_code": 1,
+    }
+    got = {
+        "document": {
+            "findings": [
+                lexical_got,
+                _positioned(_STACK, 55, 7, 55, 40, 70, 103, "release gate check run step"),
+            ]
+        },
+        "exit_code": 1,
+    }
+    monkeypatch.setattr(
+        golden, "load_inputs", lambda: [{"id": "doc", "surface": "prose", "language": "markdown"}]
+    )
+    monkeypatch.setattr(golden, "deltas_for", lambda *a: [])
+    monkeypatch.setattr(golden, "expected_with", lambda *a: json.loads(json.dumps(want)))
+    monkeypatch.setattr(golden, "expected_runs_with", lambda *a: {})
+    monkeypatch.setattr(
+        golden, "run_binary", lambda *a: ({"doc": json.loads(json.dumps(got))}, {})
+    )
+    return golden.differences("parity", "unused", only_profile="normal")
+
+
+def test_a_noun_stack_on_the_second_line_of_a_sentence_is_no_parity_difference(
+    monkeypatch,
+):
+    assert _STACK in golden.metric_rule_ids()
+    same = _positioned(_PASSIVE, 54, 4, 54, 12, 3, 11, "was made")
+    assert _metric_parity(monkeypatch, same) == []
+
+
+def test_a_lexical_finding_that_moves_is_still_a_parity_difference(monkeypatch):
+    assert _PASSIVE not in golden.metric_rule_ids()
+    moved = _positioned(_PASSIVE, 55, 4, 55, 12, 73, 81, "was made")
+    ((line, _),) = _metric_parity(monkeypatch, moved)
+    assert line == (
+        "parity/normal/doc: differs in ['findings']; "
+        f"missing [('{_PASSIVE}', 54, 4)], extra [('{_PASSIVE}', 55, 4)]"
+    )

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -35,25 +35,31 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 465,
+      "end_line": 13,
       "fix": null,
       "line": 13,
-      "matched_text": "",
+      "matched_text": "We also want to use Github as the identity provider (IdP), as that provides a means for us to control access based on GDS Github organisation and team membership; the alternative option, GSuite, does not currently have the granular role/group structure that we would require to effectively control access, and introducing that group structure would be out of scope for this project, and would likely replicate the Github group/team structure that currently exists.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 674,
+        "start": 210
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 465,
+      "end_line": 13,
       "fix": null,
       "line": 13,
-      "matched_text": "",
+      "matched_text": "We also want to use Github as the identity provider (IdP), as that provides a means for us to control access based on GDS Github organisation and team membership; the alternative option, GSuite, does not currently have the granular role/group structure that we would require to effectively control access, and introducing that group structure would be out of scope for this project, and would likely replicate the Github group/team structure that currently exists.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 674,
+        "start": 210
+      }
     },
     {
       "column": 130,
@@ -175,14 +181,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 168,
+      "end_line": 17,
       "fix": null,
       "line": 17,
-      "matched_text": "",
+      "matched_text": "Prometheus and Alertmanager do not support any form of web-based user authentication, so this must be handled via a proxy or load balancer in front of the application.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1064,
+        "start": 897
+      }
     },
     {
       "column": 100,
@@ -228,14 +237,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 313,
+      "end_line": 23,
       "fix": null,
       "line": 23,
-      "matched_text": "",
+      "matched_text": "ArgoCD, our current CD tool, also [implements authentication via OIDC](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/#existing-oidc-provider), and [includes an OIDC-compliant identity broker](https://argoproj.github.io/argo-workflows/argo-server-sso-argocd/), [Dex](https://dexidp.io).",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2012,
+        "start": 1700
+      }
     },
     {
       "column": 9,
@@ -281,14 +293,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 173,
+      "end_line": 25,
       "fix": null,
       "line": 25,
-      "matched_text": "",
+      "matched_text": "In summary, OIDC is the only auth protocol supported universally by both our current web-based UIs that support authentication internally, and by ALBs for apps that do not.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2186,
+        "start": 2014
+      }
     },
     {
       "column": 74,
@@ -305,17 +320,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 29,
-      "matched_text": "",
-      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning",
-      "span": null
-    },
-    {
       "column": 109,
       "end_column": 116,
       "end_line": 29,
@@ -326,6 +330,20 @@ expression: project(&doc)
       "severity": "suggestion",
       "span": {
         "end": 2371,
+        "start": 2364
+      }
+    },
+    {
+      "column": 109,
+      "end_column": 301,
+      "end_line": 29,
+      "fix": null,
+      "line": 29,
+      "matched_text": "This is strictly for use with user-facing web-based cluster services such as monitoring and CI/CD tools, and should not be used for any other purposes such as AWS or Kubernetes authentication.",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning",
+      "span": {
+        "end": 2556,
         "start": 2364
       }
     },
@@ -368,28 +386,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 33,
-      "matched_text": "",
-      "rule_id": "core:prose-craft.sentence-length",
-      "severity": "warning",
-      "span": null
-    },
-    {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 33,
-      "matched_text": "",
-      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
-      "severity": "warning",
-      "span": null
-    },
-    {
       "column": 4,
       "end_column": 9,
       "end_line": 33,
@@ -415,6 +411,34 @@ expression: project(&doc)
       "span": {
         "end": 2589,
         "start": 2578
+      }
+    },
+    {
+      "column": 134,
+      "end_column": 396,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "This will provide a single point of integration with the underlying identity provider (Github), and so only one component will need a configuration change in the event that the identity provider changes in the future (for example, to Google or Active Directory).",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning",
+      "span": {
+        "end": 2970,
+        "start": 2708
+      }
+    },
+    {
+      "column": 134,
+      "end_column": 396,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "This will provide a single point of integration with the underlying identity provider (Github), and so only one component will need a configuration change in the event that the identity provider changes in the future (for example, to Google or Active Directory).",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning",
+      "span": {
+        "end": 2970,
+        "start": 2708
       }
     },
     {

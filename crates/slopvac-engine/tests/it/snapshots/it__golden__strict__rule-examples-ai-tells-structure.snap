@@ -734,15 +734,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 5,
+      "end_column": 29,
+      "end_line": 125,
       "fix": null,
       "line": 125,
-      "matched_text": "",
+      "matched_text": "parser test suite covers",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 3131,
+        "start": 3107
+      }
     },
     {
       "column": 43,
@@ -900,25 +903,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 80,
+      "end_line": 147,
       "fix": null,
       "line": 147,
-      "matched_text": "",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": null
-    },
-    {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
-      "fix": null,
-      "line": 147,
-      "matched_text": "",
+      "matched_text": "The deploy helper itself never creates a branch, a tag, a release or a webhook.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 3741,
+        "start": 3662
+      }
     },
     {
       "column": 1,
@@ -932,6 +927,20 @@ expression: project(&doc)
       "span": {
         "end": 3672,
         "start": 3662
+      }
+    },
+    {
+      "column": 5,
+      "end_column": 39,
+      "end_line": 147,
+      "fix": null,
+      "line": 147,
+      "matched_text": "deploy helper itself never creates",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 3700,
+        "start": 3666
       }
     },
     {

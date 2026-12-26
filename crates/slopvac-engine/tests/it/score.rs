@@ -254,3 +254,160 @@ fn findings_are_counted_by_ai_signal() {
     assert_eq!(s.prose.warnings, 1);
     assert_eq!(s.prose.per_100_words.get(), 1.0);
 }
+
+/// The gated weight is what the warning budget compares per 100 words: a warning counts 0.5,
+/// so one warning in 100 words against a budget of 0.5 passes at the limit.
+#[test]
+fn the_gated_weight_is_the_count_the_warning_budget_compares() {
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let at_limit = one_category(&[finding("a", Severity::Warning)], 100, None, &budget);
+    assert_eq!(at_limit.gated_weight, 0.5);
+    assert!(at_limit.gate.is_passed());
+    let over = one_category(
+        &[
+            finding("a", Severity::Warning),
+            finding("a", Severity::Error),
+        ],
+        100,
+        None,
+        &budget,
+    );
+    assert_eq!(over.gated_weight, 1.5);
+    assert!(!over.gate.is_passed());
+}
+
+/// A suggestion never counts against the budget, so a suggestion-only document has none.
+#[test]
+fn suggestions_add_no_gated_weight() {
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let s = one_category(
+        &[
+            finding("a", Severity::Suggestion),
+            finding("a", Severity::Suggestion),
+        ],
+        100,
+        None,
+        &budget,
+    );
+    assert_eq!(s.gated_weight, 0.0);
+    assert!(s.gate.is_passed());
+}
+
+/// A finding in a zero-weight category gates nothing, so it adds no weight while another
+/// category has one.
+#[test]
+fn a_zero_weight_category_adds_no_gated_weight() {
+    let categories = BTreeMap::from([
+        (
+            CategoryName::new("a").unwrap(),
+            CategoryInfo {
+                weight: 1.0,
+                budget: None,
+            },
+        ),
+        (
+            CategoryName::new("z").unwrap(),
+            CategoryInfo {
+                weight: 0.0,
+                budget: None,
+            },
+        ),
+    ]);
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let s = score_document(
+        &[
+            finding("a", Severity::Warning),
+            finding("z", Severity::Error),
+        ],
+        100,
+        &categories,
+        &budget,
+        &[],
+    );
+    assert_eq!(s.gated_weight, 0.5);
+    assert!(s.gate.is_passed());
+}
+
+/// A fixture per core metric rule that crosses its catalogue threshold. The table is keyed by
+/// rule id and the test below checks it covers exactly the metric rules of the catalogue, so a
+/// new metric rule without a fixture fails the guard.
+const LONG_SENTENCE: &str = "The loader reads the lockfile, the manifest, the workspace config, the user config, the environment variables, the command line flags and the cache index, and then it merges all seven sources into a single settings object before it starts.";
+
+const PROSE_BLOCK: &str = "The loader reads five config keys. The cache_dir key sets where the loader writes the index, the lockfile and the hash table. The timeout key sets how long the loader waits for the network, the disk or the registry before it stops. The retries key sets how often the loader tries the registry, the mirror and the fallback host. The log_level key takes error, warning, info or debug, and the default is warning. The offline key, which most users leave off, turns off the registry, the mirror and the update check, so the loader reads only what the cache already holds on the disk and never opens a socket, a pipe or a remote file.";
+
+fn metric_fixture(rule: &str) -> Option<String> {
+    let dashes = "Word \u{2014} word. ".repeat(10);
+    let bold = "This has **bold** words. ".repeat(30);
+    let bullets = "- **Speed:** fast\n- **Cost:** low\n- **Risk:** small\n- **Scope:** wide\n";
+    let text = match rule {
+        "adjective-per-noun-spray" => {
+            "The powerful, flexible loader reads each large, nested config file.".to_owned()
+        }
+        "em-dash-density" => dashes,
+        "bold-spray" => bold,
+        "inline-header-list" => bullets.to_owned(),
+        "sentence-length" | "sentence-too-long-descriptive" => LONG_SENTENCE.to_owned(),
+        "run-on" => "The parser reads the file, and it normalizes the paths, then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.".to_owned(),
+        "sentence-too-long-procedural" => "1. Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.\n".to_owned(),
+        "prose-block" => PROSE_BLOCK.to_owned(),
+        "paragraph-too-many-sentences" => "It runs. ".repeat(8),
+        "multiword-noun-too-long" => {
+            "Check the database connection pool timeout configuration value.".to_owned()
+        }
+        "colon-terminates-sentence-for-count" => "Before you promote the release candidate to production, make sure that each of the following six preconditions holds true without exception:
+
+- a
+- b
+".to_owned(),
+        "complex-text-not-in-vertical-list" => {
+            "Install the server, the client, the proxy, the cache and the monitor.".to_owned()
+        }
+        _ => return None,
+    };
+    Some(text)
+}
+
+/// Every finding of every core metric rule carries the measured flag, so the fixers skip it.
+/// The metric rules come from the catalogue at run time.
+#[test]
+fn every_core_metric_rule_reports_measured_findings() {
+    let set = crate::common::core_set();
+    let metric: Vec<String> = set
+        .rules_of_kind(slopvac_rules::MatchKind::Metric)
+        .map(|r| r.id().as_str().to_owned())
+        .collect();
+    assert!(!metric.is_empty(), "the catalogue has metric rules");
+    let engine = slopvac_engine::Engine::new(vec![set], crate::common::settings()).unwrap();
+    let mut problems = Vec::new();
+    for id in &metric {
+        let short = id.rsplit('.').next().unwrap();
+        let Some(text) = metric_fixture(short) else {
+            problems.push(format!(
+                "{id}: metric rule without a fixture in metric_fixture"
+            ));
+            continue;
+        };
+        let doc = engine
+            .lint(&slopvac_engine::Input::markdown("a.md", &text))
+            .unwrap();
+        let own: Vec<_> = doc
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == id)
+            .collect();
+        if own.is_empty() {
+            problems.push(format!("{id}: its fixture produced no finding"));
+        }
+        for f in own.iter().filter(|f| !f.is_measured()) {
+            problems.push(format!(
+                "{id}: finding at line {} is not measured",
+                f.start().line()
+            ));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "metric guard:\n{}",
+        problems.join("\n")
+    );
+}

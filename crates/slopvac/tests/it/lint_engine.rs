@@ -83,16 +83,20 @@ fn a_lexical_rule_hit_is_reported_at_its_position_and_fails_the_gate() {
 #[test]
 fn a_clean_file_passes_with_a_full_score() {
     let (_dir, path) = project("ok.md", CLEAN, None);
+    // A path outside the working directory shows under `<external>`.
+    let shown = "<external>/ok.md";
+    // The run and the document each pass with no finding and a score of 100.0.
     slopvac()
         .arg("lint")
         .arg(&path)
         .assert()
         .code(0)
-        .stdout(predicate::str::contains("0 findings"))
-        .stdout(
-            predicate::str::contains("PASS  score 100.0")
-                .or(predicate::str::contains("PASS score 100.0")),
-        );
+        .stdout(format!(
+            "PASS: 1 document, 0 errors, 0 warnings, 0 suggestions, 0 notices, 7 words\n\
+             score 100.0, -\n\
+             {shown}: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 7 words\n\
+             {shown}: score 100.0, -\n"
+        ));
 }
 
 #[test]
@@ -1992,4 +1996,57 @@ mod compat {
             assert!(!stdout.contains("FAIL"), "{stdout}");
         }
     }
+}
+
+/// The counts of a document with one warning and nothing else.
+const ONE_WARNING: &str = "0 errors, 1 warning, 0 suggestions";
+
+/// The budget line shows the density the gate compares with the budget: errors and warnings,
+/// a warning weighing 0.5, in categories with a weight. The document has 100 words and one
+/// `first-person-plural` warning, 0.5 per 100 words: at a budget of 0.5 it passes at the limit
+/// and shows 100%, at 0.4 it fails and shows 125%. As a suggestion, or in a category of weight
+/// 0, the finding counts nothing and the line shows 0%. Both second lines show the share.
+#[rstest]
+#[case::at_the_limit("max_total_per_100_words = 0.5\n", "PASS", ONE_WARNING, 100)]
+#[case::over_the_limit("max_total_per_100_words = 0.4\n", "FAIL", ONE_WARNING, 125)]
+#[case::a_suggestion(
+    "max_total_per_100_words = 0.5\n\n[rules]\n\"prose-craft.first-person-plural\" = \"suggestion\"\n",
+    "PASS",
+    "0 errors, 0 warnings, 1 suggestion",
+    0
+)]
+#[case::a_zero_weight_category(
+    "max_total_per_100_words = 0.5\n\n[categories.\"prose-craft\"]\nweight = 0\n",
+    "PASS",
+    ONE_WARNING,
+    0
+)]
+fn the_budget_line_shows_the_density_the_gate_compares(
+    #[case] thresholds: &str,
+    #[case] verdict: &str,
+    #[case] counts: &str,
+    #[case] percent: u32,
+) {
+    let text = format!(
+        "# Title\n\n{} We read the file.\n\n{}\n",
+        ["The parser reads the file and the writer stores the result."; 7].join(" "),
+        "The writer stores the file. The parser reads the file. The writer stores the result. \
+         The parser reads."
+    );
+    let config = format!("schema_version = 3\n\n[thresholds]\n{thresholds}");
+    let (_dir, path) = project("doc.md", &text, Some(&config));
+    let out = slopvac().arg("lint").arg(&path).output().expect("run");
+    let out = String::from_utf8(out.stdout).expect("UTF-8");
+    let lines: Vec<&str> = out.lines().collect();
+    let shown = "<external>/doc.md";
+    assert_eq!(
+        lines[..4],
+        [
+            format!("{verdict}: 1 document, {counts}, 0 notices, 100 words"),
+            format!("{percent}% of the warning budget"),
+            format!("{shown}: {verdict}, {counts}, 0 notices, 100 words"),
+            format!("{shown}: {percent}% of the warning budget"),
+        ],
+        "{out}"
+    );
 }

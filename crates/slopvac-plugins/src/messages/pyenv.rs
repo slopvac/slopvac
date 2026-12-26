@@ -100,7 +100,7 @@ pub(crate) enum PyenvText {
     /// The environment changed after its build.
     #[code("plugins-pyenv-env-changed")]
     #[text(
-        "the Python environment changed: `{path}` {why}; rebuild it and run `slopvac plugins trust`"
+        "the Python environment changed: `{path}` {why}; rebuild it and run `slopvac plugins trust <id>` for the plugin that owns it"
     )]
     EnvChanged {
         #[display_path]

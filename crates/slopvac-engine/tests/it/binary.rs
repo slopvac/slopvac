@@ -21,7 +21,6 @@ use serde_json::json;
 use slopvac_diagrams::Format;
 use slopvac_engine::{
     BinaryExtractor, BinaryInput, Engine, EngineError, Input, binary_notice_comparisons,
-    binary_offset_steps,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Clock, Deadline, Extraction, Failure, ReadOutcome, Reply,
@@ -416,7 +415,7 @@ fn a_finding_span_is_the_segment_span_in_the_container_and_its_range_is_local() 
 }
 
 #[test]
-fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() {
+fn sentence_findings_in_a_many_line_segment_get_the_origin_of_their_sentence() {
     const LINES: usize = 2000;
     let line = "One two three.\n";
     let text = line.repeat(LINES);
@@ -434,20 +433,17 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
             }),
         )
         .unwrap();
-    let before = binary_offset_steps();
     let (doc, _) = engine
         .lint_binary(&BinaryInput::new("docs/guide.docx", BYTES).with_format(BinaryFormat::Docx))
         .unwrap();
-    let steps = binary_offset_steps() - before;
     let want: Vec<_> = (0..LINES)
-        .map(|i| ("s1".to_owned(), i * line.len(), i * line.len()))
+        .map(|i| {
+            let start = i * line.len();
+            ("s1".to_owned(), start, start + line.trim_end().len())
+        })
         .collect();
+    // A sentence finding has a range, so its origin is that range, not a line start.
     assert_eq!(origins(&doc), want);
-    assert!(doc.findings.iter().all(|f| f.extent().is_none()));
-    assert!(
-        steps <= 2 * LINES,
-        "{steps} steps for {LINES} line findings"
-    );
 }
 
 #[test]
@@ -559,6 +555,38 @@ fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
     engine.lint_binary(&input).unwrap().0
+}
+
+/// Three dashes across two segments, with no dash rule loaded: a ceiling of 3 holds at the
+/// limit, and one of 2 fails with the count of the segments' text.
+#[rstest]
+#[case::at_the_limit(3, &[])]
+#[case::one_over(2, &["3 Unicode dash(es), limit 2"])]
+#[case::far_over(1, &["3 Unicode dash(es), limit 1"])]
+fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings(
+    #[case] limit: usize,
+    #[case] reasons: &[&str],
+) {
+    // No rule is loaded, so there are no findings: only the count can trip the ceiling.
+    let mut per_document = settings();
+    per_document.thresholds.max_unicode_dashes = Some(limit);
+    let engine = Engine::new(Vec::new(), per_document)
+        .unwrap()
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![
+                    segment("p[1]", "One \u{2014} two."),
+                    segment("p[2]", "Three \u{2014} four \u{2013} five."),
+                ]),
+            }),
+        )
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
+    let doc = engine.lint_binary(&input).unwrap().0;
+    assert_eq!(doc.findings, []);
+    assert_eq!(doc.gate.reasons(), reasons);
 }
 
 #[test]

@@ -13,7 +13,7 @@ use slopvac_parse::{BlockKind, Document as Parsed};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
     TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
-    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, plain_words, suffix_counts,
+    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack_span, plain_words, suffix_counts,
     without_code_and_comments,
 };
 
@@ -56,6 +56,9 @@ pub(crate) struct Hit<'t> {
     pub(crate) unit: Option<Unit<'t>>,
     /// The byte offset whose line the finding reports.
     pub(crate) at: usize,
+    /// The source span the finding reports, when it is not the span of the unit: the noun
+    /// stack inside a sentence.
+    pub(crate) focus: Option<Span>,
     /// The measured value, as `{match}` shows it.
     pub(crate) shown: String,
     /// The threshold, as `{replacement}` shows it.
@@ -220,9 +223,15 @@ impl<'a> Subject<'a> {
                         .transpose()
                 },
             ),
-            "multiword_noun_words" => {
-                self.sentences(cmp, |_| limit, 0, |s| longest_noun_stack(&s.text).map(Some))
-            }
+            "multiword_noun_words" => self.sentences_focused(
+                cmp,
+                |_| limit,
+                0,
+                |s| {
+                    let (n, range) = longest_noun_stack_span(&s.text)?;
+                    Ok(Some((n, range)))
+                },
+            ),
             "coordinated_items" => {
                 self.sentences(cmp, |_| limit, 0, |s| coordinated_items(&s.text).map(Some))
             }
@@ -281,15 +290,36 @@ impl<'a> Subject<'a> {
         offset: usize,
         count: impl Fn(&slopvac_text::Sentence) -> Result<Option<usize>, TextError>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
+        self.sentences_focused(cmp, limit, offset, |s| Ok(count(s)?.map(|n| (n, None))))
+    }
+
+    /// [`Self::sentences`] where `count` also gives the byte range inside the sentence that
+    /// the finding reports in place of the whole sentence.
+    fn sentences_focused(
+        &self,
+        cmp: Comparison,
+        limit: impl Fn(&slopvac_text::Sentence) -> f64,
+        offset: usize,
+        count: impl Fn(
+            &slopvac_text::Sentence,
+        ) -> Result<Option<(usize, Option<Range<usize>>)>, TextError>,
+    ) -> Result<Vec<Hit<'a>>, TextError> {
         let mut hits = Vec::new();
         for block in self.prepared.blocks() {
             for sentence in &block.sentences {
-                let Some(n) = count(sentence)? else { continue };
+                let Some((n, focus)) = count(sentence)? else {
+                    continue;
+                };
                 let limit = limit(sentence);
                 if exceeds(float(n), cmp, limit) {
                     let span = block
                         .projection
                         .span_for_bytes(sentence.start, sentence.end);
+                    let focus = focus.map(|r| {
+                        block
+                            .projection
+                            .span_for_bytes(sentence.start + r.start, sentence.start + r.end)
+                    });
                     hits.push(Hit {
                         unit: Some(Unit {
                             span,
@@ -297,6 +327,7 @@ impl<'a> Subject<'a> {
                             range: interior(block.projection.text(), sentence.start..sentence.end),
                         }),
                         at: span.start(),
+                        focus,
                         shown: n.saturating_add(offset).to_string(),
                         limit: whole(limit, offset),
                     });
@@ -330,6 +361,7 @@ impl<'a> Subject<'a> {
                         range: interior(block.projection.text(), 0..block.projection.text().len()),
                     }),
                     at: span.start(),
+                    focus: None,
                     shown: n.to_string(),
                     limit: whole(limit, 0),
                 });
@@ -344,6 +376,7 @@ impl<'a> Subject<'a> {
             vec![Hit {
                 unit: None,
                 at: 0,
+                focus: None,
                 shown: format!("{value:.2}"),
                 limit: format!("{limit:.2}"),
             }]

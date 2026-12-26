@@ -360,7 +360,7 @@ fn map_finding(
         None => (whole.start, None),
     };
     let start = index.line_col(start_at).map_err(|e| internal(&e))?;
-    Ok(Finding::new(
+    let placed = Finding::new(
         finding.rule_id().clone(),
         finding.pack().clone(),
         finding.category().clone(),
@@ -373,5 +373,10 @@ fn map_finding(
     .with_contexts(finding.contexts().clone())
     .with_matched_text(finding.matched_text())
     .with_provenance(finding.provenance().cloned())
-    .with_why(finding.why().cloned()))
+    .with_why(finding.why().cloned());
+    Ok(if finding.is_measured() {
+        placed.measured()
+    } else {
+        placed
+    })
 }

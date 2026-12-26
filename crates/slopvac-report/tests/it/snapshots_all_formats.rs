@@ -10,7 +10,7 @@ use crate::common;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use slopvac_model::Report;
+use slopvac_model::{Document, Report};
 use slopvac_report::{Format, HumanStyle, RenderOptions, render_human, render_with};
 
 const FIXTURE: &str = concat!(
@@ -280,4 +280,102 @@ fn binary_pretty() {
     )
     .unwrap();
     insta::assert_snapshot!(rendered);
+}
+
+/// The `text` output of `report` with the default style.
+fn text_of(report: &Report) -> String {
+    render_with(Format::Text, report, &sources(), &RenderOptions::default()).unwrap()
+}
+
+/// The second line of the run's lead and of each document's lead in `text`.
+fn second_lines(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut seconds = vec![lines[1].to_owned()];
+    seconds.extend(
+        lines
+            .windows(2)
+            .skip(2)
+            .filter(|w| w[0].contains(": PASS, ") || w[0].contains(": FAIL, "))
+            .map(|w| w[1].to_owned()),
+    );
+    seconds
+}
+
+/// The weight the engine's gate gives `doc`'s findings, every category weighted: 1 for an
+/// error and 0.5 for a warning; a suggestion adds nothing.
+fn gated(doc: &Document) -> f64 {
+    #[allow(clippy::cast_precision_loss, reason = "a handful of findings")]
+    let (errors, warnings) = (doc.errors as f64, doc.warnings as f64);
+    errors + 0.5 * warnings
+}
+
+/// A report read back from JSON carries no warning budget, so each lead shows the score.
+#[test]
+fn a_stored_report_has_no_budget_and_its_text_shows_the_score() {
+    let report = report();
+    assert!(report.documents.iter().all(|d| d.warning_budget.is_none()));
+    assert_eq!(
+        second_lines(&text_of(&report)),
+        [
+            "score 93.0, 0.54 per 100 words",
+            "docs/guide.md: score 88.5, 0.73 per 100 words",
+            "README.md: score 100.0, 0.00 per 100 words",
+            "src/app.py: score 94.0, 1.25 per 100 words",
+            "dossiers/ça & <é>.md: score 88.5, 0.73 per 100 words",
+        ]
+    );
+}
+
+/// With one budget of 2.0 on every document, each lead shows the gated density, the weighted
+/// count the gate compares, as a whole percent of it: an error and a warning in 412 words are
+/// 0.364 per 100 words, 18%; nothing is 0%; one warning in 80 words is 0.625, 31%. The run
+/// lead is the same ratio over the run: the documents' weights, 3.5, over the summary's 742
+/// words is 0.472, 24%. The JSON output does not change.
+#[test]
+fn one_budget_on_every_document_shows_each_share_of_it_and_leaves_json_alone() {
+    let plain = report();
+    let mut budgeted = plain.clone();
+    for d in &mut budgeted.documents {
+        d.warning_budget = Some(2.0);
+        d.gated_weight = gated(d);
+    }
+    assert_eq!(
+        second_lines(&text_of(&budgeted)),
+        [
+            "24% of the warning budget",
+            "docs/guide.md: 18% of the warning budget",
+            "README.md: 0% of the warning budget",
+            "src/app.py: 31% of the warning budget",
+            "dossiers/ça & <é>.md: 18% of the warning budget",
+        ]
+    );
+    for format in [Format::Json, Format::Sarif] {
+        let options = RenderOptions::default();
+        assert_eq!(
+            render_with(format, &budgeted, &sources(), &options).unwrap(),
+            render_with(format, &plain, &sources(), &options).unwrap(),
+        );
+    }
+}
+
+/// Documents with different budgets, or one with none, give the run's lead the score, while
+/// each document with a budget still shows its share. A budget of 0 shows the score.
+#[test]
+fn mixed_budgets_give_the_run_lead_the_score() {
+    let mut report = report();
+    let budgets = [Some(2.0), Some(1.0), None, Some(0.0)];
+    for (d, b) in report.documents.iter_mut().zip(budgets) {
+        d.warning_budget = b;
+        d.gated_weight = gated(d);
+    }
+    assert_eq!(
+        second_lines(&text_of(&report)),
+        [
+            "score 93.0, 0.54 per 100 words",
+            "docs/guide.md: 18% of the warning budget",
+            "README.md: 0% of the warning budget",
+            "src/app.py: score 94.0, 1.25 per 100 words",
+            "dossiers/ça & <é>.md: score 88.5, 0.73 per 100 words",
+        ]
+    );
 }

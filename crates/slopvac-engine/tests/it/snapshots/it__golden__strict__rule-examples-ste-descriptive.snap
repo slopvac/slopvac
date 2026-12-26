@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -7,25 +7,31 @@ expression: project(&doc)
   "findings": [
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 183,
+      "end_line": 1,
       "fix": null,
       "line": 1,
-      "matched_text": "",
+      "matched_text": "The gateway terminates TLS, rewrites the Host header, adds a request identifier for tracing, and forwards the request to the service that the routing table names for the path prefix.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 182,
+        "start": 0
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 183,
+      "end_line": 1,
       "fix": null,
       "line": 1,
-      "matched_text": "",
+      "matched_text": "The gateway terminates TLS, rewrites the Host header, adds a request identifier for tracing, and forwards the request to the service that the routing table names for the path prefix.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 182,
+        "start": 0
+      }
     },
     {
       "column": 98,
@@ -77,14 +83,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 185,
+      "end_line": 5,
       "fix": null,
       "line": 5,
-      "matched_text": "",
+      "matched_text": "The gateway terminates TLS. It rewrites the Host header. It adds a request identifier. It reads the routing table. It selects a worker. It forwards the request. It records the latency.",
       "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 562,
+        "start": 378
+      }
     },
     {
       "column": 140,
