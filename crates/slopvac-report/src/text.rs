@@ -1,4 +1,4 @@
-//! Plain text output: `path:line:column severity rule-id message`.
+//! Plain text output: the lead of the run and of each document, then `path:line:column severity rule-id message` per finding.
 
 use std::fmt::Write as _;
 
@@ -12,6 +12,7 @@ use crate::HumanStyle;
 use crate::buffer::put;
 use crate::messages::{Label, Line};
 use crate::origin::text_form;
+use crate::pretty::{Noun, counted};
 
 pub(crate) const fn severity_word(severity: Severity) -> &'static str {
     match severity {
@@ -70,31 +71,73 @@ pub(crate) fn density_text(density: Density, words: usize) -> String {
 
 pub(crate) fn render(report: &Report, style: HumanStyle) -> String {
     let mut out = String::new();
+    lead(&mut out, report);
     for doc in &report.documents {
         document(&mut out, doc, style.verbose());
     }
     for notice in &report.notices {
         let _ = writeln!(out, "{}", notice_line(notice));
     }
+    out
+}
+
+/// The run's lead: the verdict and the counts of the run, then its score and density. Every
+/// notice counts, the ones of a document and the ones of the run, whatever its level.
+fn lead(out: &mut String, report: &Report) {
     let s = &report.summary;
+    let notices = report.notices.len()
+        + report
+            .documents
+            .iter()
+            .map(|d| d.unchecked.len())
+            .sum::<usize>();
     let _ = writeln!(
         out,
         "{}",
         Line::TextSummary {
-            documents: s.documents,
-            findings: s.findings,
-            errors: s.errors,
-            warnings: s.warnings,
-            suggestions: s.suggestions,
-            score: score_text(s.score),
             verdict: verdict_word(s.passed).to_owned(),
+            documents: counted(Noun::Document, s.documents),
+            errors: counted(Noun::Error, s.errors),
+            warnings: counted(Noun::Warning, s.warnings),
+            suggestions: counted(Noun::Suggestion, s.suggestions),
+            notices: counted(Noun::Notice, notices),
+            words: counted(Noun::Word, s.words),
         }
     );
-    out
+    let _ = writeln!(
+        out,
+        "{}",
+        Line::PrettyScore {
+            score: score_text(s.score),
+            density: density_text(s.per_100_words, s.words),
+        }
+    );
 }
 
 fn document(out: &mut String, doc: &Document, verbose: bool) {
     let path = line(doc.path.as_str());
+    let _ = writeln!(
+        out,
+        "{}",
+        Line::TextDocument {
+            path: path.clone(),
+            verdict: verdict_word(doc.gate.is_passed()).to_owned(),
+            errors: counted(Noun::Error, doc.errors),
+            warnings: counted(Noun::Warning, doc.warnings),
+            suggestions: counted(Noun::Suggestion, doc.suggestions),
+            notices: counted(Noun::Notice, doc.unchecked.len()),
+            words: counted(Noun::Word, doc.words),
+        }
+    );
+    let _ = writeln!(
+        out,
+        "{}",
+        Line::TextDocumentScore {
+            path: path.clone(),
+            score: score_text(doc.score),
+            density: density_text(doc.per_100_words, doc.words),
+        }
+    );
     for f in &doc.findings {
         let severity = severity_word(f.severity()).to_owned();
         let rule = line(f.rule_id().as_str());
@@ -142,15 +185,6 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
             put(out, format_args!("{row}\n"));
         }
     }
-    let _ = writeln!(
-        out,
-        "{}",
-        Line::TextDocument {
-            path: path.clone(),
-            verdict: verdict_word(doc.gate.is_passed()).to_owned(),
-            score: score_text(doc.score),
-        }
-    );
     for reason in doc.gate.reasons() {
         let _ = writeln!(
             out,

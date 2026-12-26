@@ -50,7 +50,7 @@ fn validator() -> jsonschema::Validator {
 }
 
 #[test]
-fn text_is_the_default_and_ends_with_a_verdict_line() {
+fn text_is_the_default_and_leads_with_a_verdict_line() {
     let default = slopvac()
         .args(["lint", "--stdin"])
         .write_stdin(TEXT)
@@ -62,9 +62,7 @@ fn text_is_the_default_and_ends_with_a_verdict_line() {
     let text = String::from_utf8(default).unwrap();
     assert_eq!(text, stdout_of("text"));
     assert!(
-        text.ends_with(
-            "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n"
-        ),
+        text.starts_with("PASS: 1 document, 0 errors, 0 warnings, 0 suggestions, 0 notices, "),
         "{text}"
     );
 }
@@ -191,7 +189,7 @@ fn out_with_an_explicit_text_format_writes_text() {
     assert!(
         fs::read_to_string(&target)
             .unwrap()
-            .contains("score 100.0: PASS")
+            .starts_with("PASS: 1 document")
     );
 }
 

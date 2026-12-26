@@ -236,7 +236,7 @@ fn a_run_with_no_changed_target_prints_an_empty_text_report_and_passes() {
         .assert()
         .code(0)
         .stdout(
-            "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n",
+            "PASS: 0 documents, 0 errors, 0 warnings, 0 suggestions, 0 notices, 0 words\nscore 100.0, -\n",
         )
         .stderr("");
 }

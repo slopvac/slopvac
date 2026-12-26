@@ -152,7 +152,7 @@ const fn verdict_style(passed: bool) -> Style {
 
 /// What a count counts, for the counted phrases of the registry.
 #[derive(Debug, Clone, Copy)]
-enum Noun {
+pub(crate) enum Noun {
     Document,
     Finding,
     Error,
@@ -163,7 +163,7 @@ enum Noun {
 }
 
 /// `count` with its noun, singular for one.
-fn counted(noun: Noun, count: usize) -> String {
+pub(crate) fn counted(noun: Noun, count: usize) -> String {
     let one = count == 1;
     match (noun, one) {
         (Noun::Document, true) => Line::PrettyDocumentsOne { count },

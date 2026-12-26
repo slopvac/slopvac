@@ -2488,6 +2488,7 @@ report-state-unwritable text
 report-text-binary-finding text
 report-text-category text
 report-text-document text
+report-text-document-score text
 report-text-finding text
 report-text-notice text
 report-text-reason text

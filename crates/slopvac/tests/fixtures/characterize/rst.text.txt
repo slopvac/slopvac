@@ -1,9 +1,11 @@
 args: lint --format text ../repo/docs/doc.rst
 exit: Some(2)
 --- stdout
+FAIL: 1 document, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words
+score 100.0, -
+<external>/doc.rst: FAIL, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words
+<external>/doc.rst: score 100.0, -
 <external>/doc.rst: UNCHECKED [rst-converter-missing] RST target(s) skipped: rst2html or rst2html.py not found on PATH (<external>/doc.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; skipped [ROOT]/repo/bin: inside the project [ROOT]/repo). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.
-<external>/doc.rst: FAIL score 100.0
 <external>/doc.rst: incomplete check: RST target(s) skipped: rst2html or rst2html.py not found on PATH (<external>/doc.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; skipped [ROOT]/repo/bin: inside the project [ROOT]/repo). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.
-1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL
 --- stderr
 error[check-incomplete]: <external>/doc.rst: rst-converter-missing: RST target(s) skipped: rst2html or rst2html.py not found on PATH (<external>/doc.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; skipped [ROOT]/repo/bin: inside the project [ROOT]/repo). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.

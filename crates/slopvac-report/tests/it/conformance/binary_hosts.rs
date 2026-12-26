@@ -103,7 +103,8 @@ fn text_prints_the_text_form_and_the_notice() {
         format!("{c} suggestion core:prose-inflation.slop-lexicon Consider it."),
     ];
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[..3], want.each_ref().map(String::as_str), "{text}");
+    // The lead of the run and of the document come first, two lines each.
+    assert_eq!(lines[4..7], want.each_ref().map(String::as_str), "{text}");
     assert!(
         lines.contains(&format!("notice[extract-unsupported]: {NOTICE}").as_str()),
         "{text}"

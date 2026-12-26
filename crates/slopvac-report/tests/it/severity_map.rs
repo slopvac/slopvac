@@ -102,7 +102,7 @@ fn observed(format: &str, binary: bool) -> Vec<String> {
         "text" => located(
             rendered(Format::Text, binary)
                 .lines()
-                .filter(|l| l.starts_with(PATH))
+                .filter(|l| l.starts_with(PATH) && !l.starts_with(&format!("{PATH}: ")))
                 .take(3)
                 .map(str::to_owned),
             PATH,

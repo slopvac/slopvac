@@ -208,14 +208,28 @@ pub(crate) enum Line {
         code: String,
         message: String,
     },
-    /// A document's verdict and score in the text format.
+    /// The lead of a document in the text format: its path, verdict and counts of errors,
+    /// warnings, suggestions, notices and words, each one of the counted phrases below.
     #[code("report-text-document")]
-    #[text("{path}: {verdict} score {score}")]
+    #[text("{path}: {verdict}, {errors}, {warnings}, {suggestions}, {notices}, {words}")]
     TextDocument {
         #[display_path]
         path: String,
         verdict: String,
+        errors: String,
+        warnings: String,
+        suggestions: String,
+        notices: String,
+        words: String,
+    },
+    /// The second line of a document's lead in the text format: its score and density.
+    #[code("report-text-document-score")]
+    #[text("{path}: score {score}, {density}")]
+    TextDocumentScore {
+        #[display_path]
+        path: String,
         score: String,
+        density: String,
     },
     /// A reason the gate failed, in the text format.
     #[code("report-text-reason")]
@@ -247,24 +261,18 @@ pub(crate) enum Line {
         density: String,
         score: String,
     },
-    /// The totals line of the text format.
+    /// The lead of the text format: the verdict and the counts of the run, each count one of
+    /// the counted phrases below.
     #[code("report-text-summary")]
-    #[text(
-        "{documents} documents, {findings} findings ({errors} errors, {warnings} warnings, {suggestions} suggestions), score {score}: {verdict}"
-    )]
+    #[text("{verdict}: {documents}, {errors}, {warnings}, {suggestions}, {notices}, {words}")]
     TextSummary {
-        #[count]
-        documents: usize,
-        #[count]
-        findings: usize,
-        #[count]
-        errors: usize,
-        #[count]
-        warnings: usize,
-        #[count]
-        suggestions: usize,
-        score: String,
         verdict: String,
+        documents: String,
+        errors: String,
+        warnings: String,
+        suggestions: String,
+        notices: String,
+        words: String,
     },
     /// The totals sentence of the Markdown report.
     #[code("report-markdown-summary")]

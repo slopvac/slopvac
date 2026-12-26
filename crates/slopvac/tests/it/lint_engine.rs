@@ -88,11 +88,8 @@ fn a_clean_file_passes_with_a_full_score() {
         .arg(&path)
         .assert()
         .code(0)
-        .stdout(predicate::str::contains("0 findings"))
-        .stdout(
-            predicate::str::contains("PASS  score 100.0")
-                .or(predicate::str::contains("PASS score 100.0")),
-        );
+        .stdout(predicate::str::starts_with("PASS: 1 document, 0 errors"))
+        .stdout(predicate::str::contains("score 100.0, "));
 }
 
 #[test]

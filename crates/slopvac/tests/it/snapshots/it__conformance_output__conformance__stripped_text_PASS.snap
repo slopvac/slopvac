@@ -1,6 +1,8 @@
 ---
-source: crates/slopvac/tests/conformance_output.rs
+source: crates/slopvac/tests/it/conformance_output.rs
 expression: stripped
 ---
-doc.md: PASS score 100.0
-1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS
+PASS: 1 document, 0 errors, 0 warnings, 0 suggestions, 0 notices, 4 words
+score 100.0, -
+doc.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 4 words
+doc.md: score 100.0, -

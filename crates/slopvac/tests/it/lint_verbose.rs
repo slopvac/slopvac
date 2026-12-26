@@ -79,7 +79,7 @@ const ZERO: &str = "0 findings, 0 errors, 0 warnings, -, score 100.0";
 const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
 
 #[test]
-fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary() {
+fn text_verbose_prints_each_documents_table_between_its_findings_and_its_gate_reasons() {
     let (code, out) = lint(&["--format", "text", "--verbose"]);
     assert_eq!(code, Some(1));
     assert_table(&out, "bad.md", 29);
@@ -101,18 +101,19 @@ fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary
         out.contains(&format!("bad.md: ai-residue: {ZERO}\n")),
         "{out}"
     );
-    // Placement: findings, then the table, then the document's summary line, then the next document.
+    // Placement: the document's lead, its findings, then the table, then the next document.
+    let bad_lead = line_of(&out, "bad.md: FAIL, ");
     let last_finding = line_of(&out, "bad.md:3:65 ");
     let first_row = line_of(&out, "bad.md: ai-residue: ");
     let last_row = line_of(&out, "bad.md: terms: ");
-    let summary = line_of(&out, "bad.md: FAIL score 0.0");
+    let ok_lead = line_of(&out, "ok.md: PASS, ");
     let next = line_of(&out, "ok.md: ai-residue: ");
     assert!(
-        last_finding < first_row && last_row < summary && summary < next,
+        bad_lead < last_finding && last_finding < first_row && last_row < ok_lead,
         "{out}"
     );
     assert_eq!(last_row - first_row, 28, "{out}");
-    assert_eq!(line_of(&out, "ok.md: PASS score 100.0") - next, 29, "{out}");
+    assert_eq!(next - ok_lead, 2, "{out}");
 }
 
 #[test]
