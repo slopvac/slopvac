@@ -871,7 +871,7 @@ Keep deltas out of a doc body
 - **Ships as.** error
 - **Scope.** prose
 - **Contexts.** skip `change-note`
-- **What.** Flags a sentence that narrates a change from an earlier version: previously, originally, used to, was renamed, back in 2.4, in earlier versions and similar.
+- **What.** Flags a sentence that narrates a change from an earlier version.
 - **Why.** A delta in a doc body describes the past, and the reader came for the current behavior.
 - **Fix.** Delete the delta. A changelog or release note carries it.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
@@ -924,7 +924,7 @@ Keep pointers to superseded documents out of a doc body
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
-- **What.** Flags a pointer to an old, previous, archived or past-release version of a document, such as the old README or the 2.x docs.
+- **What.** Flags a pointer to an old, previous, outdated or past-release version of a document, such as the old README or the 2.x docs.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
 - **Fix.** State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
