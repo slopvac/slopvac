@@ -640,7 +640,8 @@ pub(crate) fn is_key_id(text: &str) -> bool {
 
 /// Seconds since 1970-01-01T00:00:00Z of a `YYYY-MM-DDTHH:MM:SSZ` time, or
 /// `None` for text that is not a real calendar time.
-pub(crate) fn utc_seconds(text: &str) -> Option<i64> {
+#[must_use]
+pub fn utc_seconds(text: &str) -> Option<i64> {
     let (year, month, day, hour, minute, second) = parse_time(text)?;
     // Days from the civil date (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
     let y = i64::from(year) - i64::from(month <= 2);
@@ -654,7 +655,7 @@ pub(crate) fn utc_seconds(text: &str) -> Option<i64> {
 }
 
 /// The UTC time `secs` seconds after the epoch as `YYYY-MM-DDTHH:MM:SSZ`, the inverse of
-/// `utc_seconds` for dates from 1970 on. A negative count gives the epoch.
+/// [`utc_seconds`] for dates from 1970 on. A negative count gives the epoch.
 #[must_use]
 pub fn utc_time(secs: i64) -> String {
     let secs = secs.max(0);

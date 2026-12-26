@@ -197,7 +197,8 @@ pub const ARTIFACTS: &[Artifact] = &[
              update state, configuration sources, locked plugins, plugin trust and the per-user \
              directories. Doctor reads local files only and never changes them. Paths are \
              relative to the working directory, or `<external>/<name>` outside it (policies.md, \
-             section 1.7). Unknown keys are errors, and keys that start with `x-` are ignored. \
+             section 1.7); a per-user directory outside it is spelled from its source, such as \
+             `~/.cache/slopvac`. Unknown keys are errors, and keys that start with `x-` are ignored. \
              Semantics are specified in docs/contract/doctor.md.",
         ),
         imports: &["common.schema.json"],

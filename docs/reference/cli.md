@@ -100,7 +100,7 @@ Write a commented slopvac.toml and set up agent steering.
 
 ### `slopvac doctor`
 
-Check the binary, configuration and plugin health.
+Check the binary, configuration, plugins, reviewer agents and the revocation list.
 
 | Argument | Description |
 | --- | --- |

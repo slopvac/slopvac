@@ -9,6 +9,8 @@ pub mod dirs;
 pub mod load;
 mod messages;
 pub mod read;
+pub mod reviewers;
+pub mod revocation;
 mod schema;
 pub mod update;
 
@@ -16,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use slopvac_messages::Catalog as _;
 use slopvac_model::x_extensions;
 use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
 use slopvac_plugins::sign::PublicKey;
@@ -97,12 +100,14 @@ pub struct RawSource {
     pub status: SourceStatus,
     /// A message with no path, when the status is not ok.
     pub error: Option<String>,
+    /// The code a run reports for the failure, when the status is not ok.
+    pub code: Option<&'static str>,
 }
 
 /// What resolving the configuration found.
 #[derive(Debug, Clone, Default)]
 pub struct ConfigScan {
-    /// Sources in the order the resolution read them, ending at a failure.
+    /// Sources in the order the resolution read them, up to a failure.
     pub sources: Vec<RawSource>,
     /// The resolved `[network] offline` is on.
     pub offline: bool,
@@ -119,6 +124,10 @@ pub struct Located {
     pub path: Option<PathBuf>,
     /// An environment variable name, `default` or `unresolved`.
     pub source: String,
+    /// How to print the directory when it is outside the working directory: its location
+    /// spelled from its source, such as `~/.cache/slopvac` or `$XDG_STATE_HOME/slopvac`, which
+    /// holds no absolute path. `None` prints `<external>/<name>`.
+    pub shown: Option<String>,
 }
 
 impl Located {
@@ -128,7 +137,15 @@ impl Located {
         Self {
             path: Some(path),
             source: source.to_owned(),
+            shown: None,
         }
+    }
+
+    /// This directory, printed as `shown` when it is outside the working directory.
+    #[must_use]
+    pub fn shown_as(mut self, shown: String) -> Self {
+        self.shown = Some(shown);
+        self
     }
 
     /// No directory could be derived.
@@ -137,6 +154,7 @@ impl Located {
         Self {
             path: None,
             source: "unresolved".to_owned(),
+            shown: None,
         }
     }
 }
@@ -173,6 +191,10 @@ pub struct Inputs<'a> {
     pub plugin_load: &'a dyn load::PluginLoad,
     /// The routes of the project config, each with its status, checked without a spawn.
     pub routes: &'a dyn RouteProbe,
+    /// The reviewer agent files of the project. Use [`reviewers::InstalledReviewers`].
+    pub reviewers: &'a dyn ReviewerProbe,
+    /// The revocation list cache. Use [`revocation::CachedRevocations`].
+    pub revocation: &'a dyn RevocationProbe,
 }
 
 /// One route of a project's config and where it stands, as a [`RouteProbe`] gives it.
@@ -193,6 +215,112 @@ pub trait RouteProbe {
     /// Each route, in route order.
     fn routes(&self) -> Vec<RouteLine>;
 }
+
+/// One reviewer agent file of the project, as a [`ReviewerProbe`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewerLine {
+    /// The harness name.
+    pub harness: &'static str,
+    /// The file, relative to the project root.
+    pub path: PathBuf,
+    /// The model the file sets, or `None` when the harness picks one.
+    pub model: Option<String>,
+}
+
+/// A managed reviewer agent path that holds something the probe could not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableReviewer {
+    /// The harness name.
+    pub harness: &'static str,
+    /// The path, relative to the project root.
+    pub path: PathBuf,
+}
+
+/// The reviewer agent files of a project, as a [`ReviewerProbe`] gives them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reviewers {
+    /// Each managed reviewer agent file, in harness order.
+    pub lines: Vec<ReviewerLine>,
+    /// Each managed reviewer agent path that could not be read, in harness order.
+    pub unreadable: Vec<UnreadableReviewer>,
+}
+
+/// The reviewer agent files that `slopvac setup` manages in a project.
+pub trait ReviewerProbe {
+    /// The managed reviewer agent files under `project_root`, and the paths that could not be
+    /// read.
+    fn reviewers(&self, project_root: &Path) -> Reviewers;
+}
+
+/// A project with no reviewer agent.
+#[derive(Debug, Default)]
+pub struct NoReviewers;
+
+impl ReviewerProbe for NoReviewers {
+    fn reviewers(&self, _: &Path) -> Reviewers {
+        Reviewers::default()
+    }
+}
+
+/// What the revocation list cache holds, as a [`RevocationProbe`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevocationFacts {
+    /// `ok`, `expired`, `absent` or `invalid`.
+    pub status: &'static str,
+    /// The signed `issued` time of the list.
+    pub issued: Option<String>,
+    /// The signed `expires` time of the list.
+    pub expires: Option<String>,
+    /// The unsigned time the list was fetched.
+    pub fetched_at: Option<String>,
+    /// Whole days from now to `expires`, negative once it has passed.
+    pub days_left: Option<i64>,
+}
+
+impl RevocationFacts {
+    /// No list was ever fetched, or there is no state directory.
+    #[must_use]
+    pub const fn absent() -> Self {
+        Self {
+            status: "absent",
+            issued: None,
+            expires: None,
+            fetched_at: None,
+            days_left: None,
+        }
+    }
+
+    /// A cache that does not hold a list the compiled root signed.
+    #[must_use]
+    pub const fn invalid() -> Self {
+        Self {
+            status: "invalid",
+            issued: None,
+            expires: None,
+            fetched_at: None,
+            days_left: None,
+        }
+    }
+}
+
+/// The revocation list cache of the per-user state directory, read without a fetch.
+pub trait RevocationProbe {
+    /// The cache under `state_dir`, or `None` when this probe reports no revocation section.
+    fn facts(&self, state_dir: Option<&Path>) -> Option<RevocationFacts>;
+}
+
+/// A report with no revocation section.
+#[derive(Debug, Default)]
+pub struct NoRevocations;
+
+impl RevocationProbe for NoRevocations {
+    fn facts(&self, _: Option<&Path>) -> Option<RevocationFacts> {
+        None
+    }
+}
+
+/// Fewer whole days than this to the signed `expires` of the cached list is a warning.
+pub const REVOCATIONS_WARN_DAYS: i64 = 7;
 
 /// A project with no route.
 #[derive(Debug, Default)]
@@ -215,9 +343,10 @@ pub struct Report {
     #[schemars(schema_with = "schema::schema_version")]
     schema_version: u8,
     /// True when nothing needs attention: configuration is valid, the lockfile parses, no plugin
-    /// is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust
-    /// store is readable. The exit code is 0 when true and 2 when false. An available update, a
-    /// missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.
+    /// is tampered, every installed plugin loads or only awaits `plugins trust`, every route needs no
+    /// repair, the trust store is readable and the revocation list cache is not `invalid`. The exit code is 0 when true and 2 when false. An available update, a
+    /// missing lockfile, an empty trust store, a plugin that awaits trust or a warning do not
+    /// make it false.
     pub ok: bool,
     slopvac: Binary,
     platform: Platform,
@@ -231,8 +360,180 @@ pub struct Report {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     routes: Vec<RouteEntry>,
+    /// One entry per reviewer agent file that `slopvac setup` manages, in harness order. Absent
+    /// when the project has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    reviewers: Vec<ReviewerEntry>,
     trust: Trust,
+    /// The cached revocation list, read without a fetch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "RevocationSection")]
+    revocations: Option<RevocationSection>,
     directories: Directories,
+    /// Facts worth acting on that do not make `ok` false, such as a reviewer agent that sets no
+    /// model. Absent when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    warnings: Vec<Warning>,
+}
+
+/// The revocation list cache (doctor.md, section 2.8).
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct RevocationSection {
+    /// `ok`: a list the compiled release root signed, up to and including its `expires`.
+    /// `expired`: such a list after its `expires`, which a run uses with a notice. `absent`: no
+    /// list was ever fetched. `invalid`: the cache does not hold a list the root signed, so
+    /// every plugin spawn and every offline sync exits 2, or it is not a regular file, which
+    /// doctor refuses even where a run follows a symlink to a valid list.
+    #[schemars(schema_with = "schema::revocations_status")]
+    status: &'static str,
+    #[schemars(schema_with = "schema::nullable_message")]
+    error: Option<String>,
+    /// The signed `issued` time, or null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    issued: Option<String>,
+    /// The signed `expires` time, or null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    expires: Option<String>,
+    /// When the list was fetched. Unsigned and for display only. Null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    fetched_at: Option<String>,
+    /// Whole days from the run to `expires`, negative once it has passed. Null without a list.
+    days_left: Option<i64>,
+}
+
+/// The revocation section and its warnings.
+fn revocations_report(facts: RevocationFacts) -> (RevocationSection, Vec<Warning>) {
+    let mut warnings = Vec::new();
+    match facts.status {
+        "absent" => {
+            let notice = slopvac_plugins::revoke::RevocationNotice::Missing;
+            warnings.push(Warning {
+                code: notice.code(),
+                message: notice.to_string(),
+            });
+        }
+        "expired" => {
+            let notice = slopvac_plugins::revoke::RevocationNotice::Stale {
+                issued: facts.issued.clone().unwrap_or_default(),
+                expires: facts.expires.clone().unwrap_or_default(),
+            };
+            warnings.push(Warning {
+                code: notice.code(),
+                message: notice.to_string(),
+            });
+        }
+        _ => {}
+    }
+    if let Some(days) = facts
+        .days_left
+        .filter(|d| (0..REVOCATIONS_WARN_DAYS).contains(d))
+        && facts.status == "ok"
+    {
+        warnings.push(Warning::of(&Doctor::RevocationsExpiring {
+            days: days.unsigned_abs(),
+        }));
+    }
+    let section = RevocationSection {
+        status: facts.status,
+        error: (facts.status == "invalid").then(|| Doctor::RevocationsInvalid.to_string()),
+        issued: facts.issued,
+        expires: facts.expires,
+        fetched_at: facts.fetched_at,
+        days_left: facts.days_left,
+    };
+    (section, warnings)
+}
+
+/// A reviewer agent file and the model it sets.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct ReviewerEntry {
+    /// The harness the file is for, such as `claude` or `pi`.
+    #[schemars(length(min = 1))]
+    harness: &'static str,
+    #[schemars(with = "schema::PathText")]
+    file: String,
+    /// Whether the file sets a model. False when the `model:` line is absent, commented out or
+    /// `inherit`, so the harness picks the model.
+    model_set: bool,
+    /// The model the file sets, or null when it sets none or the value is not a printable model
+    /// name.
+    #[schemars(schema_with = "schema::nullable_model")]
+    model: Option<String>,
+}
+
+/// A fact worth acting on that does not make `ok` false.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct Warning {
+    /// The stable warning code, such as `doctor-reviewer-model-unset`.
+    #[schemars(schema_with = "schema::code")]
+    code: &'static str,
+    #[schemars(with = "schema::MessageText")]
+    message: String,
+}
+
+impl Warning {
+    fn of(message: &Doctor) -> Self {
+        Self {
+            code: message.code(),
+            message: message.to_string(),
+        }
+    }
+}
+
+/// Whether a model name from a reviewer file may be printed: a short name of letters, digits
+/// and the punctuation of model ids, so a hand-edited file cannot put other text in the report.
+fn printable_model(model: &str) -> bool {
+    model.len() <= 128
+        && model
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._:/@+#-".contains(c))
+}
+
+/// The reviewer entries of the project, a warning for each one that sets no model and a warning
+/// for each managed path that could not be read.
+fn reviewers_report(
+    probe: &dyn ReviewerProbe,
+    project_root: &Path,
+    cwd: &Path,
+) -> (Vec<ReviewerEntry>, Vec<Warning>) {
+    let mut warnings = Vec::new();
+    let found = probe.reviewers(project_root);
+    let entries = found
+        .lines
+        .into_iter()
+        .map(|line| {
+            let file = path_for_log(&project_root.join(&line.path), cwd);
+            if line.model.is_none() {
+                warnings.push(Warning::of(&Doctor::ReviewerModelUnset {
+                    harness: line.harness.to_owned(),
+                    path: slopvac_sanitize::line(&file),
+                }));
+            }
+            ReviewerEntry {
+                harness: line.harness,
+                model_set: line.model.is_some(),
+                model: line.model.filter(|m| printable_model(m)),
+                file,
+            }
+        })
+        .collect();
+    for unreadable in found.unreadable {
+        let file = path_for_log(&project_root.join(&unreadable.path), cwd);
+        warnings.push(Warning::of(&Doctor::ReviewerUnreadable {
+            harness: unreadable.harness.to_owned(),
+            path: slopvac_sanitize::line(&file),
+        }));
+    }
+    (entries, warnings)
 }
 
 /// One route of the project config and where it stands before any spawn.
@@ -331,6 +632,12 @@ struct DoctorConfigFile {
     status: SourceStatus,
     #[schemars(schema_with = "schema::nullable_message")]
     error: Option<String>,
+    /// The code a run reports for the failure, such as `config-invalid-type`, which names its
+    /// cause. Present when the status is not `ok`, and absent otherwise. It holds no file
+    /// content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "schema::code")]
+    code: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -465,6 +772,9 @@ struct Trust {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 struct Directory {
+    /// Relative to the working directory when the directory is below it. Otherwise its location
+    /// spelled from its source: `$SLOPVAC_CACHE_DIR`, `$XDG_<KIND>_HOME/slopvac` or the home
+    /// default such as `~/.cache/slopvac`. `<unresolved>` when no home can be derived.
     #[schemars(with = "schema::PathText")]
     path: String,
     /// How the location was chosen: an environment variable name, or `default`.
@@ -503,7 +813,13 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
     } else {
         (None, false)
     };
-    let shown = path_for_log(path, cwd);
+    // A per-user directory is nearly always outside the working directory, and `<external>`
+    // would print the same for all three, so its location is spelled from its source.
+    let shown = match (inside(&cwd.join(path), cwd), &located.shown) {
+        (Some(rel), _) => path_for_log(&cwd.join(rel), cwd),
+        (None, Some(label)) => label.clone(),
+        (None, None) => slopvac_fs::display_external(path),
+    };
     Directory {
         // The working directory itself is the empty relative path; the schema wants a name.
         path: if shown.is_empty() {
@@ -516,6 +832,18 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
         bytes,
         truncated,
     }
+}
+
+/// Where `path` is below `cwd`, judged by where it resolves, not by how it is spelled: a
+/// relative value is relative to the working directory, and a link before `..` is followed as
+/// the size walk follows it. `None` when it is outside, or when that cannot be told for certain,
+/// such as a `..` after a part that does not exist.
+fn inside(path: &Path, cwd: &Path) -> Option<PathBuf> {
+    let (path, cwd) = (
+        slopvac_fs::resolve_physical(path)?,
+        slopvac_fs::resolve_physical(cwd)?,
+    );
+    path.strip_prefix(&cwd).ok().map(Path::to_owned)
 }
 
 /// Total size of regular files below `root`, visiting at most `limit` entries. Links are not
@@ -701,22 +1029,90 @@ fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
         && trust.status != "unreadable"
 }
 
+/// The offline section: every source that turned offline mode on, in the order flag, env,
+/// config.
+fn offline_section(i: &Inputs<'_>) -> Offline {
+    let mut sources = Vec::new();
+    if i.offline_flag {
+        sources.push("flag");
+    }
+    if crate::offline::env_requests_offline(i.env) {
+        sources.push("env");
+    }
+    if i.config.offline {
+        sources.push("config");
+    }
+    Offline {
+        effective: !sources.is_empty(),
+        sources,
+    }
+}
+
+/// Whether release `a` is newer than release `b` by semantic version precedence, which
+/// ignores build metadata.
+fn newer_release(a: &semver::Version, b: &semver::Version) -> bool {
+    a.cmp_precedence(b) == std::cmp::Ordering::Greater
+}
+
+/// The update section from the cached answer, compared with the running `version`.
+fn update_section(facts: &UpdateFacts, version: &str) -> Update {
+    // A cached answer that is not a semantic version cannot be compared, so it counts as no
+    // answer, and the text is not echoed.
+    let cached = facts.cached_latest.as_ref().and_then(|(latest, at)| {
+        semver::Version::parse(latest)
+            .ok()
+            .map(|v| (latest.clone(), v, *at))
+    });
+    let (state, latest, checked_at) = match cached {
+        Some((latest, parsed, at)) => {
+            let newer = semver::Version::parse(version)
+                .is_ok_and(|current| newer_release(&parsed, &current));
+            (
+                if newer { "available" } else { "current" },
+                Some(latest),
+                Some(at),
+            )
+        }
+        None => ("unknown", None, None),
+    };
+    Update {
+        checks: if facts.disabled_by.is_some() {
+            "disabled"
+        } else {
+            "enabled"
+        },
+        disabled_by: facts.disabled_by,
+        state,
+        latest,
+        checked_at,
+    }
+}
+
+/// The config section, with each source path redacted against `cwd`.
+fn config_section(scan: &ConfigScan, cwd: &Path) -> Config {
+    Config {
+        ok: scan.sources.iter().all(|s| s.status == SourceStatus::Ok),
+        sources: scan
+            .sources
+            .iter()
+            .map(|s| DoctorConfigFile {
+                layer: s.layer,
+                file: path_for_log(&s.path, cwd),
+                status: s.status,
+                error: s.error.clone(),
+                code: s.code,
+            })
+            .collect(),
+    }
+}
+
 /// Build the report.
 #[must_use]
 pub fn build(i: &Inputs<'_>) -> Report {
     let scan = i.config;
 
-    let mut offline_sources = Vec::new();
-    if i.offline_flag {
-        offline_sources.push("flag");
-    }
-    if crate::offline::env_requests_offline(i.env) {
-        offline_sources.push("env");
-    }
-    if scan.offline {
-        offline_sources.push("config");
-    }
-    let offline_on = !offline_sources.is_empty();
+    let offline = offline_section(i);
+    let offline_on = offline.effective;
 
     // While the configuration does not resolve, no update check starts (config.md, section
     // 2.2), and the reason doctor names is `config`.
@@ -732,24 +1128,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
     let facts = i
         .update
         .facts(i.env, offline_on, update_check, cache.path.as_deref());
-    // A cached answer that is not a semantic version cannot be compared, so it counts as no
-    // answer, and the text is not echoed.
-    let cached = facts.cached_latest.as_ref().and_then(|(latest, at)| {
-        semver::Version::parse(latest)
-            .ok()
-            .map(|v| (latest.clone(), v, *at))
-    });
-    let (update_state, latest, checked_at) = match cached {
-        Some((latest, parsed, at)) => {
-            let newer = semver::Version::parse(i.version).is_ok_and(|current| parsed > current);
-            (
-                if newer { "available" } else { "current" },
-                Some(latest),
-                Some(at),
-            )
-        }
-        None => ("unknown", None, None),
-    };
+    let update = update_section(&facts, i.version);
 
     let project_root = scan
         .sources
@@ -760,22 +1139,17 @@ pub fn build(i: &Inputs<'_>) -> Report {
     let plugins = packs_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
     let trust = trust_report(state.path.as_deref());
 
-    let config = Config {
-        ok: scan.sources.iter().all(|s| s.status == SourceStatus::Ok),
-        sources: scan
-            .sources
-            .iter()
-            .map(|s| DoctorConfigFile {
-                layer: s.layer,
-                file: path_for_log(&s.path, i.cwd),
-                status: s.status,
-                error: s.error.clone(),
-            })
-            .collect(),
-    };
+    let config = config_section(scan, i.cwd);
 
     let (routes, routes_ok) = routes_report(i.routes);
-    let ok = report_ok(&config, &plugins, &trust) && routes_ok;
+    let (reviewers, mut warnings) = reviewers_report(i.reviewers, &project_root, i.cwd);
+    let revocations = i.revocation.facts(state.path.as_deref()).map(|facts| {
+        let (section, more) = revocations_report(facts);
+        warnings.extend(more);
+        section
+    });
+    let revocations_ok = revocations.as_ref().is_none_or(|r| r.status != "invalid");
+    let ok = report_ok(&config, &plugins, &trust) && routes_ok && revocations_ok;
 
     Report {
         schema_version: SCHEMA_VERSION,
@@ -789,30 +1163,20 @@ pub fn build(i: &Inputs<'_>) -> Report {
             os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
         },
-        update: Update {
-            checks: if facts.disabled_by.is_some() {
-                "disabled"
-            } else {
-                "enabled"
-            },
-            disabled_by: facts.disabled_by,
-            state: update_state,
-            latest,
-            checked_at,
-        },
-        offline: Offline {
-            effective: offline_on,
-            sources: offline_sources,
-        },
+        update,
+        offline,
         config,
         plugins,
         routes,
+        reviewers,
         trust,
+        revocations,
         directories: Directories {
             cache: directory(&cache, i.cwd, i.walk_limit),
             data: directory(&data, i.cwd, i.walk_limit),
             state: directory(&state, i.cwd, i.walk_limit),
         },
+        warnings,
     }
 }
 
@@ -887,13 +1251,22 @@ impl Report {
             };
             push_line(&mut out, &line);
         }
+        self.text_reviewers(&mut out);
         let trust = Doctor::LineTrust {
             status: self.trust.status.to_owned(),
             approvals: self.trust.trusted_plugins,
             pins: self.trust.pinned_keys.len(),
         };
         push_line(&mut out, &trust);
+        self.text_revocations(&mut out);
         self.text_directories(&mut out);
+        for warning in &self.warnings {
+            let line = Doctor::LineWarning {
+                code: warning.code.to_owned(),
+                message: warning.message.clone(),
+            };
+            push_line(&mut out, &line);
+        }
         let verdict = if self.ok {
             Doctor::LineOk
         } else {
@@ -903,8 +1276,28 @@ impl Report {
         out
     }
 
+    /// Whether the cached latest release is older than the running version.
+    fn cache_predates_build(&self) -> bool {
+        let parse = |v: &str| semver::Version::parse(v).ok();
+        match (
+            self.update.latest.as_deref().and_then(parse),
+            parse(&self.slopvac.version),
+        ) {
+            (Some(latest), Some(current)) => newer_release(&current, &latest),
+            _ => false,
+        }
+    }
+
     /// The update, update check and offline lines.
     fn text_update(&self, out: &mut String) {
+        for line in self.update_lines() {
+            push_line(out, &line);
+        }
+    }
+
+    /// The update, update check and offline lines, as messages.
+    fn update_lines(&self) -> Vec<Doctor> {
+        let mut lines = Vec::new();
         let update = match (&self.update.latest, self.update.state) {
             (Some(latest), "available") => {
                 let latest = latest.clone();
@@ -919,24 +1312,30 @@ impl Report {
                     },
                 }
             }
+            (Some(latest), _) if self.cache_predates_build() => Doctor::LineUpdateOlder {
+                latest: latest.clone(),
+            },
             (Some(latest), _) => Doctor::LineUpdateCurrent {
                 latest: latest.clone(),
             },
             (None, _) => Doctor::LineUpdateNone,
         };
-        push_line(out, &update);
-        if let Some(why) = self.update.disabled_by {
-            let off = Doctor::LineUpdateOff {
+        lines.push(update);
+        // `config` covers a config that turns the check off and one that does not resolve
+        // (doctor.md, section 2.1). Only the first is a choice, so the line tells them apart.
+        match self.update.disabled_by {
+            Some("config") if !self.config.ok => lines.push(Doctor::LineUpdateOffUnresolved),
+            Some(why) => lines.push(Doctor::LineUpdateOff {
                 reason: why.to_owned(),
-            };
-            push_line(out, &off);
+            }),
+            None => {}
         }
         if self.offline.effective {
-            let offline = Doctor::LineOffline {
+            lines.push(Doctor::LineOffline {
                 sources: self.offline.sources.join(", "),
-            };
-            push_line(out, &offline);
+            });
         }
+        lines
     }
 
     /// One line for each config source, or the line that says there is none.
@@ -956,6 +1355,7 @@ impl Report {
                     path,
                     status,
                     error: error.clone(),
+                    code: s.code.unwrap_or_default().to_owned(),
                 },
                 None => Doctor::LineConfigSource {
                     layer,
@@ -1041,6 +1441,45 @@ impl Report {
         }
     }
 
+    /// One line for each reviewer agent file.
+    fn text_reviewers(&self, out: &mut String) {
+        for r in &self.reviewers {
+            let (harness, path) = (r.harness.to_owned(), slopvac_sanitize::line(&r.file));
+            let line = match (&r.model, r.model_set) {
+                (Some(model), _) => Doctor::LineReviewer {
+                    harness,
+                    path,
+                    model: model.clone(),
+                },
+                (None, true) => Doctor::LineReviewerHidden { harness, path },
+                (None, false) => Doctor::LineReviewerUnset { harness, path },
+            };
+            push_line(out, &line);
+        }
+    }
+
+    /// The revocation line, when the report has the section.
+    fn text_revocations(&self, out: &mut String) {
+        let Some(r) = &self.revocations else {
+            return;
+        };
+        let status = r.status.to_owned();
+        let line = match (&r.error, &r.issued, &r.expires) {
+            (Some(error), _, _) => Doctor::LineRevocationsError {
+                status,
+                error: error.clone(),
+            },
+            (None, Some(issued), Some(expires)) => Doctor::LineRevocationsList {
+                status,
+                issued: issued.clone(),
+                expires: expires.clone(),
+                fetched: r.fetched_at.clone().unwrap_or_default(),
+            },
+            _ => Doctor::LineRevocations { status },
+        };
+        push_line(out, &line);
+    }
+
     /// One line for each per-user directory.
     fn text_directories(&self, out: &mut String) {
         for (name, d) in [
@@ -1093,7 +1532,86 @@ mod tests {
             walk_limit: WALK_LIMIT,
             plugin_load: &Loads,
             routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &NoRevocations,
         })
+    }
+
+    /// Fixed revocation facts.
+    struct Revs(RevocationFacts);
+
+    impl RevocationProbe for Revs {
+        fn facts(&self, _: Option<&Path>) -> Option<RevocationFacts> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn revocations(facts: RevocationFacts) -> serde_json::Value {
+        let env = MapEnv::default();
+        let report = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &Revs(facts),
+        });
+        serde_json::from_str(&report.to_json()).unwrap()
+    }
+
+    fn listed(status: &'static str, days_left: i64) -> RevocationFacts {
+        RevocationFacts {
+            status,
+            issued: Some("2026-11-12T00:00:00Z".into()),
+            expires: Some("2026-12-12T00:00:00Z".into()),
+            fetched_at: Some("2026-11-13T00:00:00Z".into()),
+            days_left: Some(days_left),
+        }
+    }
+
+    fn warning_codes(doc: &serde_json::Value) -> Vec<String> {
+        doc["warnings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|w| w["code"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// Missing, expired and soon-expiring lists are warnings that leave `ok` alone; a cache
+    /// that does not verify makes `ok` false.
+    #[test]
+    fn the_revocation_list_state_gives_its_warning_and_only_an_invalid_cache_fails() {
+        for (facts, ok, codes) in [
+            (listed("ok", 20), true, &[][..]),
+            (listed("ok", 7), true, &[][..]),
+            (listed("ok", 6), true, &["doctor-revocations-expiring"][..]),
+            (listed("ok", 0), true, &["doctor-revocations-expiring"][..]),
+            (listed("expired", -3), true, &["revocation-list-stale"][..]),
+            (
+                RevocationFacts::absent(),
+                true,
+                &["revocation-list-missing"][..],
+            ),
+            (RevocationFacts::invalid(), false, &[][..]),
+        ] {
+            let status = facts.status;
+            let doc = revocations(facts);
+            assert_eq!(doc["ok"], ok, "{status}: {doc}");
+            assert_eq!(doc["revocations"]["status"], status);
+            assert_eq!(warning_codes(&doc), codes, "{status}: {doc}");
+            assert_eq!(
+                doc["revocations"]["error"].is_string(),
+                status == "invalid",
+                "{doc}"
+            );
+        }
     }
 
     /// A load that every plugin passes. The unit reports here reach no lockfile.
@@ -1200,6 +1718,9 @@ mod tests {
             ("3.0.0", "3.0.0", "current"),
             ("3.0.0-rc.1", "3.0.0", "available"),
             ("3.0.0", "garbage", "unknown"),
+            // Build metadata has no precedence.
+            ("3.0.0+local", "3.0.0", "current"),
+            ("3.0.0", "3.0.0+other", "current"),
         ] {
             let r = report(current, Some(cached));
             assert_eq!(r.update.state, state, "{current} vs {cached}");
@@ -1233,6 +1754,8 @@ mod tests {
             walk_limit,
             plugin_load: &Loads,
             routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &NoRevocations,
         })
     }
 
@@ -1260,11 +1783,220 @@ mod tests {
 
     #[test]
     fn the_text_summary_says_when_the_cached_release_is_not_newer() {
-        let text = report("3.1.0", Some("3.0.0")).to_text();
+        let text = report("3.0.0", Some("3.0.0")).to_text();
         assert!(
             text.contains("update: up to date (latest known 3.0.0)\n"),
             "{text}"
         );
+    }
+
+    /// A directory is placed by where it is, not by how its variable spells it: a relative
+    /// value inside the working directory prints relative, and `..` that leaves it prints the
+    /// label of its source.
+    #[test]
+    fn a_directory_label_follows_where_the_directory_is() {
+        let cwd = Path::new("/nonexistent-cwd/project");
+        let shown = |path: &str| {
+            let located = Located::at(PathBuf::from(path), "SLOPVAC_CACHE_DIR")
+                .shown_as("$SLOPVAC_CACHE_DIR".to_owned());
+            directory(&located, cwd, WALK_LIMIT).path
+        };
+        assert_eq!(shown("cache"), "cache");
+        assert_eq!(shown("/nonexistent-cwd/project/cache"), "cache");
+        assert_eq!(
+            shown("/nonexistent-cwd/project/../outside"),
+            "$SLOPVAC_CACHE_DIR"
+        );
+        assert_eq!(shown("/elsewhere/slopvac"), "$SLOPVAC_CACHE_DIR");
+    }
+
+    /// A link before `..` is placed by where it leads, as the size walk reads it: the
+    /// spelling `link/../state` stays in the working directory, but the directory read is
+    /// beside the link's target, outside it, so the report prints the label of its source.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_before_dotdot_is_placed_where_it_leads() {
+        let root = tempfile::tempdir().unwrap();
+        let (cwd, outside) = (root.path().join("project"), root.path().join("outside"));
+        std::fs::create_dir_all(cwd.join("state")).unwrap();
+        std::fs::create_dir_all(outside.join("target")).unwrap();
+        std::fs::create_dir_all(outside.join("state")).unwrap();
+        std::os::unix::fs::symlink(outside.join("target"), cwd.join("link")).unwrap();
+        let shown = |path: &str| {
+            let located = Located::at(PathBuf::from(path), "SLOPVAC_CACHE_DIR")
+                .shown_as("$SLOPVAC_CACHE_DIR".to_owned());
+            directory(&located, &cwd, WALK_LIMIT).path
+        };
+        assert_eq!(shown("link/../state"), "$SLOPVAC_CACHE_DIR");
+        assert_eq!(shown("state"), "state");
+        assert_eq!(shown("link"), "$SLOPVAC_CACHE_DIR");
+    }
+
+    /// No variable at all, and an account home, as a shell started without `HOME` has.
+    struct AccountHome(PathBuf);
+
+    impl Env for AccountHome {
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn stdout_is_terminal(&self) -> bool {
+            false
+        }
+        fn home_dir(&self) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    /// Without `HOME` or `XDG_STATE_HOME`, doctor reads the state directory below the account
+    /// home, as the plugin commands do, so a damaged revocation cache there is `invalid`, not
+    /// an `absent` list that was never looked for.
+    #[test]
+    fn without_home_the_account_home_gives_the_state_dir_the_plugin_commands_use() {
+        let home = tempfile::tempdir().unwrap();
+        let env = AccountHome(home.path().to_owned());
+        let state = home.path().join(".local/state/slopvac");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("revocations.json"), b"{\"schema_version\":1}").unwrap();
+
+        let located = dirs::SharedDirs.state(&env);
+        assert_eq!(located.path.as_deref(), Some(state.as_path()));
+        assert_eq!(located.source, "default");
+        assert_eq!(located.shown.as_deref(), Some("~/.local/state/slopvac"));
+        let plugins = crate::run::plugin_dirs(&env, home.path().to_owned()).unwrap();
+        assert_eq!(plugins.state_dir, state);
+
+        let report = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &revocation::CachedRevocations::at("2026-12-05T00:00:00Z".to_owned()),
+        });
+        let doc: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
+        assert_eq!(doc["revocations"]["status"], "invalid", "{doc}");
+        assert_eq!(doc["directories"]["state"]["source"], "default", "{doc}");
+        assert_eq!(doc["directories"]["state"]["exists"], true, "{doc}");
+    }
+
+    /// Reviewers with a printable model, a model doctor does not print and no model.
+    struct ThreeReviewers;
+
+    impl ReviewerProbe for ThreeReviewers {
+        fn reviewers(&self, _: &Path) -> Reviewers {
+            let line = |harness, model: Option<&str>| ReviewerLine {
+                harness,
+                path: PathBuf::from(format!(".{harness}/agents/slopvac-reviewer.md")),
+                model: model.map(str::to_owned),
+            };
+            Reviewers {
+                lines: vec![
+                    line("claude", Some("opus")),
+                    line("opencode", Some("bad model")),
+                    line("pi", None),
+                ],
+                unreadable: vec![],
+            }
+        }
+    }
+
+    /// Each reviewer state has its own registered line.
+    #[test]
+    fn each_reviewer_line_says_whether_its_model_is_shown_hidden_or_unset() {
+        let env = MapEnv::default();
+        let text = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &ThreeReviewers,
+            revocation: &NoRevocations,
+        })
+        .to_text();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.starts_with("reviewer "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "reviewer claude: .claude/agents/slopvac-reviewer.md (model opus)",
+                "reviewer opencode: .opencode/agents/slopvac-reviewer.md (model not shown)",
+                "reviewer pi: .pi/agents/slopvac-reviewer.md (no model)",
+            ]
+        );
+        // The state is in the registered template, not in a value passed to it.
+        let templates: Vec<(&str, &str)> = message_entries()
+            .iter()
+            .filter(|e| e.code.starts_with("cli-doctor-line-reviewer-"))
+            .map(|e| (e.code, e.template))
+            .collect();
+        assert_eq!(
+            templates,
+            [
+                (
+                    "cli-doctor-line-reviewer-unset",
+                    "reviewer {harness}: {path} (no model)"
+                ),
+                (
+                    "cli-doctor-line-reviewer-hidden",
+                    "reviewer {harness}: {path} (model not shown)"
+                ),
+            ]
+        );
+    }
+
+    /// A cache older than the build does not read as an up-to-date answer.
+    #[test]
+    fn the_update_line_says_when_the_cached_release_is_older_than_the_build() {
+        let r = report("3.0.0-rc.12", Some("2.18.1"));
+        assert_eq!(r.update.state, "current");
+        assert_eq!(
+            r.update_lines()[0],
+            Doctor::LineUpdateOlder {
+                latest: "2.18.1".into()
+            }
+        );
+    }
+
+    /// A build that differs from the cached release only in build metadata is the same release.
+    #[test]
+    fn build_metadata_does_not_make_the_build_newer_than_the_cache() {
+        let r = report("3.0.0+local", Some("3.0.0"));
+        assert_eq!(
+            r.update_lines()[0],
+            Doctor::LineUpdateCurrent {
+                latest: "3.0.0".into()
+            }
+        );
+    }
+
+    /// `config` turns checks off for a config that says so and for one that does not resolve;
+    /// the line tells them apart.
+    #[test]
+    fn the_update_off_line_names_a_config_that_does_not_resolve() {
+        let mut r = report("3.0.0", None);
+        r.update.disabled_by = Some("config");
+        assert_eq!(
+            r.update_lines()[1],
+            Doctor::LineUpdateOff {
+                reason: "config".into()
+            }
+        );
+        r.config.ok = false;
+        assert_eq!(r.update_lines()[1], Doctor::LineUpdateOffUnresolved);
     }
 
     #[test]

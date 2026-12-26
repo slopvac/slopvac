@@ -431,6 +431,7 @@ pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
         file: label.to_owned(),
         path: None,
         reads: Vec::new(),
+        unloaded: None,
         text,
         diagnostics,
     })))
@@ -667,6 +668,7 @@ impl Loader<'_, '_> {
                 file: label.clone(),
                 path: key_path(key),
                 reads: Vec::new(),
+                unloaded: None,
                 text,
                 diagnostics,
             }))
@@ -1106,6 +1108,19 @@ impl Loader<'_, '_> {
         })
     }
 
+    /// Record `target` as reached, the first time only. Returns the path when this call
+    /// recorded it.
+    fn record(&mut self, target: &Key) -> Option<PathBuf> {
+        let Key::Path(p) = target else {
+            return None;
+        };
+        if self.attempted.contains(p) {
+            return None;
+        }
+        self.attempted.push(p.clone());
+        Some(p.clone())
+    }
+
     fn extend(
         &mut self,
         tree: &Node,
@@ -1128,6 +1143,7 @@ impl Loader<'_, '_> {
                     file: label.clone(),
                     path: key_path(key),
                     reads: Vec::new(),
+                    unloaded: None,
                     text: text.to_owned(),
                     diagnostics: vec![Diagnostic {
                         code: r.code,
@@ -1178,14 +1194,12 @@ impl Loader<'_, '_> {
                     Some(ConfigPhrase::HelpBreakLoop.text()),
                 )));
             }
-            if let Key::Path(p) = &target
-                && !self.attempted.contains(p)
-            {
-                self.attempted.push(p.clone());
-            }
+            let pushed = self.record(&target);
             if self.apply_cached(&target, key, display).map_err(fail)? {
                 continue;
             }
+            // From here on a refusal leaves the target recorded but not loaded.
+            let fail = |r: Refusal| unloaded(fail(r), pushed.as_ref());
             self.check_fresh(key, display).map_err(fail)?;
             let body = match body {
                 Some(b) => b,
@@ -1208,6 +1222,14 @@ impl Loader<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// `err` with `target` as the file it recorded but did not load.
+fn unloaded(mut err: ConfigError, target: Option<&PathBuf>) -> ConfigError {
+    if let ConfigError::Rejected(rejected) = &mut err {
+        rejected.unloaded = target.cloned();
+    }
+    err
 }
 
 /// A path for a message: relative to the project root when it sits under it, else

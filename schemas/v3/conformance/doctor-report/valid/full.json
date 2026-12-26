@@ -8,7 +8,7 @@
   "config": {
     "ok": false,
     "sources": [
-      {"layer": "explicit", "file": "ci/slopvac.toml", "status": "legacy", "error": "2.x configuration: run `slopvac migrate`"},
+      {"layer": "explicit", "file": "ci/slopvac.toml", "status": "legacy", "error": "2.x configuration: run `slopvac migrate`", "code": "config-legacy-version"},
       {"layer": "project", "file": "slopvac.toml", "status": "ok", "error": null}
     ]
   },
@@ -24,16 +24,25 @@
     {"kind": "binary-extractor", "hook": "acme.terms:office", "status": "untrusted", "code": null},
     {"kind": "tagger", "hook": "acme.terms:sentinel", "status": "refused", "code": "trust-env-invalid"}
   ],
+  "reviewers": [
+    {"harness": "claude", "file": ".claude/agents/slopvac-reviewer.md", "model_set": true, "model": "opus"},
+    {"harness": "opencode", "file": ".opencode/agents/slopvac-reviewer.md", "model_set": false, "model": null}
+  ],
   "trust": {
     "status": "ok",
     "error": null,
     "trusted_plugins": 1,
     "pinned_keys": [{"namespace": "acme", "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"}]
   },
+  "revocations": {"status": "ok", "error": null, "issued": "2026-11-12T00:00:00Z", "expires": "2026-12-12T00:00:00Z", "fetched_at": "2026-11-13T08:00:00Z", "days_left": 5},
   "directories": {
-    "cache": {"path": "<external>/slopvac", "source": "SLOPVAC_CACHE_DIR", "exists": true, "bytes": 4096, "truncated": false},
-    "data": {"path": "<external>/slopvac", "source": "XDG_DATA_HOME", "exists": true, "bytes": 1048576, "truncated": true},
-    "state": {"path": "<external>/slopvac", "source": "default", "exists": false, "bytes": null, "truncated": false}
+    "cache": {"path": "$SLOPVAC_CACHE_DIR", "source": "SLOPVAC_CACHE_DIR", "exists": true, "bytes": 4096, "truncated": false},
+    "data": {"path": "$XDG_DATA_HOME/slopvac", "source": "XDG_DATA_HOME", "exists": true, "bytes": 1048576, "truncated": true},
+    "state": {"path": "~/.local/state/slopvac", "source": "default", "exists": false, "bytes": null, "truncated": false}
   },
+  "warnings": [
+    {"code": "doctor-revocations-expiring", "message": "the cached revocation list expires in 5 days: run `slopvac plugins sync` online to refresh it"},
+    {"code": "doctor-reviewer-model-unset", "message": "the opencode reviewer agent .opencode/agents/slopvac-reviewer.md sets no model, so the harness picks one"}
+  ],
   "x-note": "extension keys are ignored"
 }

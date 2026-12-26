@@ -258,6 +258,41 @@ fn a_missing_config_file_fails_the_check() {
     assert_eq!(doc["config"]["sources"][0]["status"], "missing");
 }
 
+/// The code of the first notice of `lint --format json` in the project with `args`.
+fn lint_code(w: &World, args: &[&str]) -> Value {
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", w.home())
+        .env("SLOPVAC_CACHE_DIR", w.cache())
+        .current_dir(w.project())
+        .arg("lint")
+        .args(args)
+        .args(["--format", "json", "a.md"]);
+    let out = cmd.output().unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!("{e}: {}", String::from_utf8_lossy(&out.stdout));
+    });
+    report["notices"][0]["code"].clone()
+}
+
+/// The code of a failing source is the code a lint run reports for the same config.
+#[rstest::rstest]
+#[case::missing_explicit(&["--config", "nope.toml"][..])]
+#[case::directory_explicit(&["--config", "ci"][..])]
+#[case::bad_value(&[][..])]
+#[case::not_utf8_explicit(&["--config", "bad.toml"][..])]
+fn a_failing_source_has_the_code_lint_reports(#[case] args: &[&str]) {
+    let w = World::new();
+    fs::create_dir(w.project().join("ci")).unwrap();
+    w.write("a.md", "# A\n");
+    w.write("slopvac.toml", "schema_version = 3\n[rules]\nfoo = 3\n");
+    fs::write(w.project().join("bad.toml"), [0xff, 0xfe]).unwrap();
+    let (_, doc) = w.json(args, |_| {});
+    let sources = doc["config"]["sources"].as_array().unwrap();
+    let failing = sources.iter().find(|s| s["status"] != "ok").unwrap();
+    assert_eq!(failing["code"], lint_code(&w, args), "{doc}");
+}
+
 #[test]
 fn broken_config_files_get_a_status_and_never_echo_their_content() {
     let w = World::new();
@@ -294,7 +329,7 @@ fn doctor_reports_an_unreadable_config_that_stops_every_other_command() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "not valid UTF-8"}])
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "not valid UTF-8", "code": "config-io"}])
     );
     // Any other command stops on the same file before it runs.
     Command::cargo_bin("slopvac")
@@ -323,7 +358,7 @@ fn an_oversize_config_is_unreadable() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "larger than 1048576 bytes"}])
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "larger than 1048576 bytes", "code": "config-too-large"}])
     );
 }
 
@@ -344,13 +379,18 @@ fn a_config_option_that_names_a_directory_is_unreadable() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file"}])
+        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file", "code": "config-not-found"}])
     );
 }
 
-/// One `config.sources` entry.
-fn source(layer: &str, file: &str, status: &str, error: Option<&str>) -> Value {
-    json!({"layer": layer, "file": file, "status": status, "error": error})
+/// A config source entry. A failing one gives its fixed message and the code a run reports.
+fn source(layer: &str, file: &str, status: &str, error: Option<(&str, &str)>) -> Value {
+    match error {
+        None => json!({"layer": layer, "file": file, "status": status, "error": null}),
+        Some((error, code)) => {
+            json!({"layer": layer, "file": file, "status": status, "error": error, "code": code})
+        }
+    }
 }
 
 #[test]
@@ -418,21 +458,64 @@ fn a_plugin_config_is_not_listed() {
             "project",
             "slopvac.toml",
             "invalid",
-            Some("an `extends` entry names a plugin config that is not available (line 2)")
+            Some((
+                "an `extends` entry names a plugin config that is not available (line 2)",
+                "config-extends-missing"
+            ))
         )])
+    );
+}
+
+/// A file whose later `extends` entry is refused keeps its place in the read order, and the file
+/// that its earlier entry loaded stays listed after it.
+#[test]
+fn a_file_refused_on_a_later_extends_entry_keeps_the_file_it_already_loaded() {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\", \"slopvac.toml\"]\n",
+    );
+    w.write("base.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source(
+                "project",
+                "slopvac.toml",
+                "invalid",
+                Some((
+                    "the `extends` entries form a loop (line 2)",
+                    "config-extends-cycle"
+                ))
+            ),
+            source("extends", "base.toml", "ok", None),
+        ]})
     );
 }
 
 const EXTENDS_BASE: &str = "schema_version = 3\nextends = [\"base.toml\", \"never.toml\"]\n";
 
 #[rstest::rstest]
-#[case::missing(None, "missing", "file not found")]
-#[case::oversize(Some(vec![b'#'; 1024 * 1024 + 1]), "unreadable", "larger than 1048576 bytes")]
-#[case::not_utf8(Some(vec![0xff, 0xfe]), "unreadable", "cannot read the file")]
+#[case::missing(None, "missing", "file not found", "config-extends-missing")]
+#[case::oversize(
+    Some(vec![b'#'; 1024 * 1024 + 1]),
+    "unreadable",
+    "larger than 1048576 bytes",
+    "config-too-large"
+)]
+#[case::not_utf8(
+    Some(vec![0xff, 0xfe]),
+    "unreadable",
+    "cannot read the file",
+    "config-io"
+)]
 fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
     #[case] body: Option<Vec<u8>>,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write("slopvac.toml", EXTENDS_BASE);
@@ -446,19 +529,30 @@ fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", "base.toml", status, Some(error)),
+            source("extends", "base.toml", status, Some((error, cause))),
         ]})
     );
 }
 
 #[rstest::rstest]
-#[case::missing("gone/child.toml", "missing", "file not found")]
-#[case::file_ancestor("base/child.toml", "missing", "file not found")]
-#[case::directory("dir.toml", "unreadable", "cannot read the file")]
+#[case::missing(
+    "gone/child.toml",
+    "missing",
+    "file not found",
+    "config-extends-missing"
+)]
+#[case::file_ancestor(
+    "base/child.toml",
+    "missing",
+    "file not found",
+    "config-extends-missing"
+)]
+#[case::directory("dir.toml", "unreadable", "cannot read the file", "config-io")]
 fn an_extends_target_is_classified_from_the_diagnostic_code(
     #[case] target: &str,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write(
@@ -473,34 +567,53 @@ fn an_extends_target_is_classified_from_the_diagnostic_code(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", target, status, Some(error)),
+            source("extends", target, status, Some((error, cause))),
         ]})
     );
 }
 
 #[rstest::rstest]
-#[case::not_toml("schema_version = 3\n{{{\n", "invalid", "not valid TOML (line 2)")]
+#[case::not_toml(
+    "schema_version = 3\n{{{\n",
+    "invalid",
+    "not valid TOML (line 2)",
+    "config-parse"
+)]
 #[case::legacy(
     "[vale]\nbinary = \"vale\"\n",
     "legacy",
-    "2.x configuration: run `slopvac migrate`"
+    "2.x configuration: run `slopvac migrate`",
+    "config-legacy-version"
 )]
-#[case::newer("schema_version = 4\n", "invalid", "unsupported schema_version")]
-#[case::unknown_key("schema_version = 3\nbogus = 1\n", "invalid", "unknown key (line 2)")]
+#[case::newer(
+    "schema_version = 4\n",
+    "invalid",
+    "unsupported schema_version",
+    "config-unsupported-version"
+)]
+#[case::unknown_key(
+    "schema_version = 3\nbogus = 1\n",
+    "invalid",
+    "unknown key (line 2)",
+    "config-unknown-key"
+)]
 #[case::bad_value(
     "schema_version = 3\n[network]\noffline = \"yes\"\n",
     "invalid",
-    "invalid configuration (line 3)"
+    "invalid configuration (line 3)",
+    "config-invalid-type"
 )]
 #[case::extends_loop(
     "schema_version = 3\nextends = [\"slopvac.toml\"]\n",
     "invalid",
-    "the `extends` entries form a loop (line 2)"
+    "the `extends` entries form a loop (line 2)",
+    "config-extends-cycle"
 )]
 fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
     #[case] body: &str,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write("slopvac.toml", EXTENDS_BASE);
@@ -512,7 +625,7 @@ fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", "base.toml", status, Some(error)),
+            source("extends", "base.toml", status, Some((error, cause))),
         ]})
     );
 }
@@ -561,7 +674,10 @@ fn a_2x_dotfile_met_by_the_search_is_listed_as_the_project_layer() {
             "project",
             ".slopvac.toml",
             "legacy",
-            Some("2.x configuration: run `slopvac migrate`")
+            Some((
+                "2.x configuration: run `slopvac migrate`",
+                "config-legacy-version"
+            ))
         )])
     );
 }
@@ -792,7 +908,7 @@ fn directories_show_where_they_are_how_chosen_and_how_big() {
     assert_eq!(cache["exists"], true);
     assert_eq!(cache["bytes"], 123);
     assert_eq!(cache["truncated"], false);
-    assert!(cache["path"].as_str().unwrap().starts_with("<external>/"));
+    assert_eq!(cache["path"], "$SLOPVAC_CACHE_DIR");
 
     let data = &doc["directories"]["data"];
     assert!(cfg!(windows) || data["source"] == "default", "{data}");
@@ -807,21 +923,29 @@ fn directories_show_where_they_are_how_chosen_and_how_big() {
     }
 }
 
+/// Without `HOME`, the directories sit below the account home, as the plugin commands resolve
+/// them, and each prints its home-relative location.
 #[test]
-fn without_a_home_the_directories_are_unresolved() {
+fn without_a_home_the_directories_fall_back_to_the_account_home() {
     if cfg!(windows) {
         return;
     }
     let w = World::new();
-    let (code, doc) = w.json(&[], |c| {
-        c.env_remove("HOME").env_remove("SLOPVAC_CACHE_DIR");
+    let (_, doc) = w.json(&[], |c| {
+        c.env_remove("HOME")
+            .env_remove("SLOPVAC_CACHE_DIR")
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_STATE_HOME");
     });
-    assert_eq!(code, 0);
-    for name in ["cache", "data", "state"] {
+    for (name, shown) in [
+        ("cache", "~/.cache/slopvac"),
+        ("data", "~/.local/share/slopvac"),
+        ("state", "~/.local/state/slopvac"),
+    ] {
         let d = &doc["directories"][name];
-        assert_eq!(d["path"], "<unresolved>", "{name}");
-        assert_eq!(d["source"], "unresolved", "{name}");
-        assert_eq!(d["exists"], false, "{name}");
+        assert_eq!(d["path"], shown, "{name}");
+        assert_eq!(d["source"], "default", "{name}");
     }
 }
 
@@ -1402,8 +1526,14 @@ fn directories_are_the_ones_the_shared_resolver_gives(#[case] relative_xdg: bool
         assert_eq!(got["source"], want.source, "{name}");
         assert_eq!(got["exists"], true, "{name}");
         assert_eq!(got["bytes"], 10 + i, "{name}");
-        let leaf = want.path.file_name().unwrap().to_str().unwrap();
-        assert_eq!(got["path"], format!("<external>/{leaf}"), "{name}");
+        // Each directory is spelled from its source, so the three no longer print alike.
+        let shown = match (want.source, *name) {
+            ("SLOPVAC_CACHE_DIR", _) => "$SLOPVAC_CACHE_DIR".to_owned(),
+            ("default", "data") => "~/.local/share/slopvac".to_owned(),
+            ("default", _) => "~/.local/state/slopvac".to_owned(),
+            (var, _) => format!("${var}/slopvac"),
+        };
+        assert_eq!(got["path"], shown, "{name}");
     }
 }
 
@@ -1426,7 +1556,7 @@ fn a_relative_xdg_value_falls_back_to_the_home_default(
     assert_eq!(got["source"], "default");
     assert_eq!(got["exists"], true);
     assert_eq!(got["bytes"], 7);
-    assert_eq!(got["path"], "<external>/slopvac");
+    assert_eq!(got["path"], format!("~/{home_default}/slopvac"));
 }
 
 mod compat {
@@ -1466,4 +1596,164 @@ mod compat {
             );
         }
     }
+}
+
+/// Install the slopvac reviewer agent of `harness` in the project, with `model` or none.
+fn install_reviewer(w: &World, harness: &str, model: Option<&str>) {
+    slopvac_agents::setup::execute(&slopvac_agents::setup::Options {
+        harness: Some(harness.into()),
+        list: false,
+        remove: false,
+        check: false,
+        root: w.project(),
+        block: slopvac_agents::content::BlockKind::Standard,
+        no_skill: true,
+        agent: true,
+        reviewer_model: model.map(Into::into),
+    })
+    .unwrap();
+}
+
+/// Each reviewer agent is listed with its model, and one without a model gets a warning that
+/// leaves `ok` and the exit code alone.
+#[test]
+fn reviewer_agents_are_listed_and_one_without_a_model_is_a_warning() {
+    let w = World::new();
+    install_reviewer(&w, "claude", Some("opus"));
+    install_reviewer(&w, "opencode", None);
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0);
+    assert_eq!(doc["ok"], true);
+    assert_eq!(
+        doc["reviewers"],
+        json!([
+            {"harness": "claude", "file": ".claude/agents/slopvac-reviewer.md", "model_set": true, "model": "opus"},
+            {"harness": "opencode", "file": ".opencode/agents/slopvac-reviewer.md", "model_set": false, "model": null},
+        ])
+    );
+    let warnings = doc["warnings"].as_array().unwrap();
+    let codes: Vec<&str> = warnings
+        .iter()
+        .map(|w| w["code"].as_str().unwrap())
+        .filter(|c| *c != "revocation-list-missing")
+        .collect();
+    assert_eq!(codes, ["doctor-reviewer-model-unset"]);
+}
+
+/// A reviewer agent path that doctor cannot read, here a link, gets its own warning, and a
+/// readable reviewer beside it keeps its entry and its warning.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_reviewer_agent_is_a_warning_and_hides_no_other_reviewer() {
+    let w = World::new();
+    install_reviewer(&w, "claude", Some("opus"));
+    install_reviewer(&w, "opencode", None);
+    let link = w.project().join(".claude/agents/slopvac-reviewer.md");
+    let target = w.project().join("elsewhere.md");
+    fs::rename(&link, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0, "{doc}");
+    assert_eq!(
+        doc["reviewers"],
+        json!([
+            {"harness": "opencode", "file": ".opencode/agents/slopvac-reviewer.md", "model_set": false, "model": null},
+        ])
+    );
+    let reviewer_warnings: Vec<(&str, &str)> = doc["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| (w["code"].as_str().unwrap(), w["message"].as_str().unwrap()))
+        .filter(|(c, _)| c.starts_with("doctor-reviewer"))
+        .collect();
+    assert_eq!(
+        reviewer_warnings,
+        [
+            (
+                "doctor-reviewer-model-unset",
+                "the opencode reviewer agent .opencode/agents/slopvac-reviewer.md sets no model, so the harness picks one",
+            ),
+            (
+                "doctor-reviewer-unreadable",
+                "the claude reviewer agent .claude/agents/slopvac-reviewer.md cannot be read, so doctor does not check its model",
+            ),
+        ]
+    );
+}
+
+/// A project with no reviewer agent has no reviewers section and no reviewer warning. This is a
+/// negative control beside the listing tests above, which prove the section itself.
+#[test]
+fn a_project_without_reviewer_agents_has_no_reviewers_or_reviewer_warning() {
+    let w = World::new();
+    let (_, doc) = w.json(&[], |_| {});
+    assert!(doc.get("reviewers").is_none(), "{doc}");
+    let reviewer_warnings = doc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["code"] == "doctor-reviewer-model-unset")
+        .count();
+    assert_eq!(reviewer_warnings, 0, "{doc}");
+}
+
+/// Doctor reports the revocation list cache in the state directory: no cache is `absent` with a
+/// warning, and a cache that does not verify is `invalid` and fails the check. That no fetch
+/// happens is shown by the code: the probe reads the cache only (`doctor::revocation`).
+#[test]
+fn the_revocation_list_cache_state_is_reported_from_the_state_directory() {
+    let w = World::new();
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 0);
+    assert_eq!(doc["revocations"]["status"], "absent");
+    assert_eq!(doc["warnings"][0]["code"], "revocation-list-missing");
+
+    fs::create_dir_all(w.state_root()).unwrap();
+    fs::write(
+        w.state_root().join("revocations.json"),
+        "{\"schema_version\":1}",
+    )
+    .unwrap();
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 2);
+    assert_eq!(doc["ok"], false);
+    assert_eq!(doc["revocations"]["status"], "invalid");
+    assert_eq!(doc["revocations"]["issued"], Value::Null);
+}
+
+/// A FIFO where the cache belongs is refused at the open, so doctor does not wait for a
+/// writer. A hang is caught by the nextest slow-timeout of the suite; the swap of the path
+/// after the open is covered in `doctor::revocation`.
+#[cfg(unix)]
+#[test]
+fn a_fifo_revocation_cache_does_not_hang_doctor() {
+    let w = World::new();
+    fs::create_dir_all(w.state_root()).unwrap();
+    fifo(&w.state_root().join("revocations.json"));
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 2);
+    assert_eq!(doc["revocations"]["status"], "invalid");
+}
+
+/// A budget that refuses a repeat of a file that already loaded keeps that file listed as
+/// `ok`: only a target the load never reached is left out.
+#[test]
+fn a_refused_repeat_of_a_loaded_file_keeps_that_file_listed() {
+    let w = World::new();
+    let entries = vec!["\"base.toml\""; slopvac_config::MAX_EXTENDS_FILES + 1].join(", ");
+    w.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{entries}]\n"),
+    );
+    w.write("base.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    let sources = doc["config"]["sources"].as_array().unwrap();
+    let shown: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|s| (s["file"].as_str().unwrap(), s["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(shown, [("slopvac.toml", "invalid"), ("base.toml", "ok")]);
+    assert_eq!(sources[0]["code"], "config-budget-exceeded");
 }

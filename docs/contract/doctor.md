@@ -29,13 +29,19 @@ The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like ev
 | `config` | Each configuration source with a status. |
 | `plugins` | The lockfile status, and each locked plugin with its state and whether it loads. |
 | `trust` | The trust store status, the number of plugin approvals and the pinned keys. |
+| `routes` | Each hook that the project config routes to a plugin, with its status. Absent when there is none. |
+| `reviewers` | Each reviewer agent file that `slopvac setup` manages, with its model. Absent when there is none. |
+| `revocations` | The cached revocation list: whether it verifies, when it was issued, fetched and expires. |
 | `directories` | The cache, data and state directories. |
+| `warnings` | Facts worth acting on that leave `ok` alone. Absent when there is none. |
 
 ### 2.1 Update state
 
 The `update.state` value comes from the cache file that the update check writes (policies.md, section 1.2). It is `available` when the cached release is newer than the running version, `current` when it is not, and `unknown` when no readable answer exists or the cached version is not a semantic version. Doctor does not print an answer it cannot compare. Versions compare as semantic versions, so `3.10.0` is newer than `3.9.0`.
 
 `update.checks` is `disabled` when something in section 1.3 of the policies turns the check off. `disabled_by` names the first reason in this order: `offline`, `ci`, `env` (`NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK` or `DO_NOT_TRACK`) and `config` (`[network] update_check = false`, or a configuration that does not resolve, so no check starts). A disabled check still shows the cached answer.
+
+The text report tells the cases apart that share a JSON value. A cached release older than the running version says that this build is newer, not that it is up to date. A configuration that does not resolve says so, and only `[network] update_check = false` shows as `config`.
 
 A newer release does not make `ok` false.
 
@@ -57,7 +63,7 @@ Each entry has a `layer`, a `file` and a `status`. The layer is `explicit` for t
 | `unreadable` | The path is not a regular file, is over 1 MiB, is not valid UTF-8, or cannot be read. |
 | `invalid` | The file is not valid TOML, has an unsupported `schema_version`, fails validation, or holds an `extends` entry that the resolution refuses. |
 
-Resolution stops at the first failure. The failing file is the last entry, and the files after it are not read or listed. Every entry before it is `ok`, because each file is checked before the files it extends are read. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
+Resolution stops at the first failure, and the files after it in the read order are not read or listed. Each entry keeps its place in the read order. The failing file is the one entry that is not `ok`. A file is checked before the files it extends are read, so every entry read before it is `ok`. A file whose later `extends` entry is refused has already loaded the files that its earlier entries name. Those files follow it in the list and are `ok`. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
 
 The `error` text is one of these fixed messages. It holds no file content. `<line>` is the one-based line of the first problem in the file.
 
@@ -77,7 +83,7 @@ The `error` text is one of these fixed messages. It holds no file content. `<lin
 | An `extends` budget is passed. | ``the `extends` chain is over its budget (line <line>)`` |
 | An `extends` entry names a plugin config that is not available. | ``an `extends` entry names a plugin config that is not available (line <line>)`` |
 
-A file that an `extends` entry names and that cannot be read for any reason but its size shows `cannot read the file`. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
+A file that an `extends` entry names and that cannot be read shows `file not found` when it does not exist, the size message when it is too large, and `cannot read the file` for any other cause. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. A report from an earlier 3.0 build can lack it, so the schema keeps it optional; this build gives it on every entry that is not `ok`. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
 
 ### 2.4 Plugins and trust
 
@@ -105,6 +111,8 @@ Doctor reads the trust file like every other project file: without blocking, onl
 - `refused`: a check refuses the route with a code that no other status names, such as `trust-env-invalid` for a malformed `SLOPVAC_TRUST`. `code` is the code a run reports for the refusal.
 - `ready`: every check passes, and the plugin may start.
 
+A run checks the limit on live plugin hosts (policies.md, section 1.9) before any route, so a config whose routes reach more code plugins than the limit allows stops every `lint` run with `config-budget-exceeded`. Doctor then reports each route that `lint` calls as `refused` with that code. A reporter route keeps its own status, because its host starts only when a run selects it.
+
 `code` is null for every status except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
 
 `ok` is false when any of these holds:
@@ -115,10 +123,17 @@ Doctor reads the trust file like every other project file: without blocking, onl
 - The load refuses a plugin for a cause other than awaiting trust.
 - The trust store is `unreadable`.
 - A route's status is other than `ready`, `untrusted` or `offline-refused`.
+- The revocation list cache is `invalid` (section 2.8).
 
 ### 2.5 Directories
 
-`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed. The working directory itself shows as `.`. A directory shows `<unresolved>` when the environment has no home to derive it from.
+`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed.
+
+The `path` holds no absolute path:
+
+- The working directory itself shows as `.`, and a directory below it shows relative to it. Below means where the directory resolves, links followed, as the size walk reads it. A directory whose place cannot be told for certain, such as one with `..` after a part that does not exist, counts as outside.
+- Any other directory shows its location as its source spells it: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`.
+- A directory shows `<unresolved>` when no home can be found to derive it from.
 
 The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise each location follows the XDG base directory specification. An `XDG_*` variable counts only when it holds an absolute path:
 
@@ -128,13 +143,50 @@ The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise eac
 | data | `$XDG_DATA_HOME/slopvac`, else `~/.local/share/slopvac` |
 | state | `$XDG_STATE_HOME/slopvac`, else `~/.local/state/slopvac` |
 
+`~` is `HOME`, or the home directory of the account when `HOME` is unset or empty. Doctor resolves each directory with the same function as the plugin commands, so it reports the stores and the revocation cache that those commands use.
+
 The same locations apply on macOS and under WSL. 3.0 has no native Windows build.
 
 The data directory is the plugin store, and the state directory holds the trust store.
 
+### 2.6 Reviewer agents
+
+`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed, and a file over 1 MiB is skipped unread. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none.
+
+When the agents library returns an error for the project root, such as an unsafe root, the list is empty. Doctor does not list a reviewer path that the library cannot read, such as a link or a file that is not regular. That path hides no other reviewer.
+
+Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model-unset`, and each path that cannot be read adds `doctor-reviewer-unreadable`. Neither makes `ok` false.
+
+### 2.7 Warnings
+
+`warnings` lists facts that need no repair for a run to work but that the user may want to act on. Each entry has a stable `code` and a `message` with no absolute path and no file content. The `ok` rule of section 2.4 names no warning, so a warning leaves `ok` and the exit code as they are. The text report prints each one as `warning[<code>]: <message>` before the verdict line. The set of codes can grow:
+
+| Code | Cause |
+|---|---|
+| `doctor-reviewer-model-unset` | A reviewer agent sets no model (section 2.6). |
+| `doctor-reviewer-unreadable` | A reviewer agent path cannot be read, so its model is not checked (section 2.6). |
+| `revocation-list-missing` | No revocation list has been fetched on this machine (section 2.8). |
+| `revocation-list-stale` | The cached revocation list is past its signed `expires`. |
+| `doctor-revocations-expiring` | The cached list expires in fewer than 7 days. |
+
+### 2.8 Revocation list
+
+`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. Doctor's own check opens the cache once, without blocking and without following a link, and reads the list from that open file, never from the path again. A path that is not a regular file, a symlink included, is `invalid` and does not hang that check. The load of each installed plugin (section 2.4) runs before it and reads the cache as a run does. A report from an earlier 3.0 build can lack the section, so the schema keeps it optional; this build always gives it, as an object.
+
+| Status | Meaning |
+|---|---|
+| `ok` | A list the release root signed, up to and including the instant of its signed `expires`. |
+| `expired` | Such a list after its `expires`. A run uses it and prints a notice. |
+| `absent` | No list was ever fetched, or no state directory can be derived. |
+| `invalid` | The cache does not hold a list the release root signed, or is not a regular file. It makes `ok` false. |
+
+Doctor's `invalid` covers two cases. A cache whose content the release root did not sign stops every plugin spawn and every offline sync with exit 2 until a verified online refresh replaces it. The refresh refuses a damaged cache whose rollback floor is unusable too; `revocation-cache-invalid` in policies.md, section 3.5, gives the recovery. The other case is a file type that only doctor refuses. The cache reader of a run follows a symlink and opens the file it names, so a symlink to a valid cache is `invalid` here while a run reads that list.
+
+`issued` and `expires` are the signed times of the list. `fetched_at` is the time of the fetch, which the cache keeps beside the list unsigned, for display only. `days_left` is the whole days from the run to `expires`, rounded down and negative once it has passed. All four are null without a list. `error` is a fixed message for `invalid` and null otherwise. The set of statuses can grow.
+
 ## 3. Redaction
 
-A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on every platform. Messages hold no absolute path and no file content. A per-user directory therefore shows as `<external>/slopvac`, and `source` says how the location was chosen.
+A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on every platform. Messages hold no absolute path and no file content. A per-user directory is the exception: it shows its location spelled from its source (section 2.5), because `<external>/slopvac` would print the same for all three. That spelling holds a variable name or `~`, never the value.
 
 ## 4. Build status
 

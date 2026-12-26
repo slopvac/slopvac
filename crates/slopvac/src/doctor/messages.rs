@@ -87,6 +87,13 @@ pub(super) enum Doctor {
         /// The cached latest version, which parsed as a semantic version.
         latest: String,
     },
+    /// The cached release is older than the running version, so the cache predates this build.
+    #[code("cli-doctor-line-update-older")]
+    #[text("update: this build is newer than the latest known release ({latest})")]
+    LineUpdateOlder {
+        /// The cached latest version, which parsed as a semantic version.
+        latest: String,
+    },
     /// No usable cached update check.
     #[code("cli-doctor-line-update-none")]
     #[text("update: no cached check")]
@@ -98,6 +105,11 @@ pub(super) enum Doctor {
         /// The id of the reason: `offline`, `ci`, `env` or `config`.
         reason: String,
     },
+    /// Update checks are off because the configuration does not resolve, not because it turns
+    /// them off.
+    #[code("cli-doctor-line-update-off-unresolved")]
+    #[text("update checks: off (the configuration does not resolve)")]
+    LineUpdateOffUnresolved,
     /// Offline mode is on.
     #[code("cli-doctor-line-offline")]
     #[text("offline: on ({sources})")]
@@ -122,7 +134,7 @@ pub(super) enum Doctor {
     },
     /// A config source with an error message.
     #[code("cli-doctor-line-config-source-error")]
-    #[text("config {layer}: {path} {status}: {error}")]
+    #[text("config {layer}: {path} {status}: {error} [{code}]")]
     LineConfigSourceError {
         /// The layer id: `explicit`, `project` or `extends`.
         layer: String,
@@ -132,6 +144,8 @@ pub(super) enum Doctor {
         status: String,
         /// The fixed message of the failure, which holds no file content.
         error: String,
+        /// The code a run reports for the failure, which names its cause.
+        code: String,
     },
     /// The lockfile line, with no error message.
     #[code("cli-doctor-line-plugins")]
@@ -296,6 +310,109 @@ pub(super) enum Doctor {
         /// The size counted before the walk stopped, in bytes.
         #[count]
         bytes: u64,
+    },
+    /// A reviewer agent file that sets a model.
+    #[code("cli-doctor-line-reviewer")]
+    #[text("reviewer {harness}: {path} (model {model})")]
+    LineReviewer {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+        /// The model, checked against the printable model pattern.
+        model: String,
+    },
+    /// A reviewer agent file that sets no model.
+    #[code("cli-doctor-line-reviewer-unset")]
+    #[text("reviewer {harness}: {path} (no model)")]
+    LineReviewerUnset {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
+    /// A reviewer agent file that sets a model whose value is not a printable model name.
+    #[code("cli-doctor-line-reviewer-hidden")]
+    #[text("reviewer {harness}: {path} (model not shown)")]
+    LineReviewerHidden {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
+    /// A warning of the report.
+    #[code("cli-doctor-line-warning")]
+    #[text("warning[{code}]: {message}")]
+    LineWarning {
+        /// The warning code.
+        code: String,
+        /// The warning message, which holds no absolute path.
+        message: String,
+    },
+    /// A reviewer agent that sets no model, so the harness picks one.
+    #[code("doctor-reviewer-model-unset")]
+    #[text("the {harness} reviewer agent {path} sets no model, so the harness picks one")]
+    ReviewerModelUnset {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
+    /// A managed reviewer agent path that doctor cannot read, so its model is not checked.
+    #[code("doctor-reviewer-unreadable")]
+    #[text(
+        "the {harness} reviewer agent {path} cannot be read, so doctor does not check its model"
+    )]
+    ReviewerUnreadable {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
+    /// The revocation list cache does not verify or is not a regular file.
+    #[code("cli-doctor-revocations-invalid")]
+    #[text(
+        "the cached revocation list does not verify: run `slopvac plugins sync` online, and see `revocation-cache-invalid` in the error codes if it refuses"
+    )]
+    RevocationsInvalid,
+    /// The revocation line with no list.
+    #[code("cli-doctor-line-revocations")]
+    #[text("revocations: {status}")]
+    LineRevocations {
+        /// The status id.
+        status: String,
+    },
+    /// The revocation line of a verified list.
+    #[code("cli-doctor-line-revocations-list")]
+    #[text("revocations: {status} (issued {issued}, expires {expires}, fetched {fetched})")]
+    LineRevocationsList {
+        /// The status id.
+        status: String,
+        /// The signed `issued` time.
+        issued: String,
+        /// The signed `expires` time.
+        expires: String,
+        /// The time the list was fetched.
+        fetched: String,
+    },
+    /// The revocation line with an error message.
+    #[code("cli-doctor-line-revocations-error")]
+    #[text("revocations: {status}: {error}")]
+    LineRevocationsError {
+        /// The status id.
+        status: String,
+        /// The fixed message of the failure.
+        error: String,
+    },
+    /// The cached revocation list expires within a week.
+    #[code("doctor-revocations-expiring")]
+    #[text(
+        "the cached revocation list expires in {days} days: run `slopvac plugins sync` online to refresh it"
+    )]
+    RevocationsExpiring {
+        /// Whole days until the signed `expires` time.
+        #[count]
+        days: u64,
     },
     /// Nothing needs attention.
     #[code("cli-doctor-line-ok")]
