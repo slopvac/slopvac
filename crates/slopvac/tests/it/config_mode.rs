@@ -374,8 +374,8 @@ fn explained_stdin_mode(root: &Path, args: &[&str], text: &str) -> (String, Stri
 /// `code-comments` sub config the Rust comment is linted and a run without `--language` is
 /// refused; under a `prose` sub config the text is Markdown, which the working directory's
 /// `code-comments` mode would refuse without `--language`.
-/// PR-justified: three runs of the binary per case: the explanation, the run and the run
-/// without `--language`.
+/// PR-justified: two or three runs of the binary per case: the explanation, the run and, in the
+/// code-comments case, the run without `--language`.
 #[rstest]
 #[case::comments_below_prose(PROSE, COMMENTS, "code-comments")]
 #[case::prose_below_comments(COMMENTS, PROSE, "prose")]
@@ -407,8 +407,9 @@ fn stdin_takes_the_mode_of_its_stdin_filename_config_against_the_working_directo
         .expect("findings")
         .len();
     assert!(findings > 0, "{:?}", got.report);
-    let bare = run(dir.path(), &named, Some(text));
+    // In the prose case `args` is `named`, so only the code-comments case has a bare run.
     if mode == "code-comments" {
+        let bare = run(dir.path(), &named, Some(text));
         assert_eq!(bare.code, Some(2), "{}", bare.stderr);
         assert_eq!(bare.report, Value::Null);
         assert!(
@@ -417,8 +418,6 @@ fn stdin_takes_the_mode_of_its_stdin_filename_config_against_the_working_directo
             "{}",
             bare.stderr
         );
-    } else {
-        assert_eq!(bare.report, got.report);
     }
 }
 
@@ -534,27 +533,32 @@ fn notice_codes(run: &Run) -> Vec<&str> {
 /// under `--mode code-comments`, but the guard still sees the inputs that the glob selected
 /// under the other configs. An `--out` that names one of them refuses the run and leaves the
 /// file as it was, as it did when only the root config set the mode. The prose directory sorts
-/// before and after the code-comments one, so the refused match comes first or last.
+/// before and after the code-comments one, so the refused match comes first or last. The
+/// refused match itself stays guarded too: an `--out` that names it leaves it as it was.
 #[rstest]
-#[case::refused_match_last("prose")]
-#[case::refused_match_first("zprose")]
-fn a_failed_glob_still_guards_the_inputs_it_selected(#[case] prose: &str) {
+#[case::refused_match_last("prose", "prose/report.md")]
+#[case::refused_match_first("zprose", "zprose/report.md")]
+#[case::out_names_the_refused_match("prose", "sub/notes.md")]
+fn a_failed_glob_still_guards_the_inputs_it_reached(#[case] prose: &str, #[case] out: &str) {
     let dir = project(BARE);
     write(dir.path(), &format!("{prose}/slopvac.toml"), PROSE);
     write(dir.path(), "sub/slopvac.toml", COMMENTS);
     write(dir.path(), "sub/notes.md", "# Notes\n\nA sentence.\n");
-    let out = format!("{prose}/report.md");
-    let sentinel = b"# Report\n\nA sentinel.\n";
-    fs::write(dir.path().join(&out), sentinel).expect("sentinel");
-    let got = run(dir.path(), &["*/*.md", "--out", &out], None);
+    if out != "sub/notes.md" {
+        write(dir.path(), out, "# Report\n\nA sentinel.\n");
+    }
+    let before = fs::read(dir.path().join(out)).expect("read");
+    let got = run(dir.path(), &["*/*.md", "--out", out], None);
     assert_eq!(got.code, Some(2), "{}", got.stderr);
-    assert_eq!(fs::read(dir.path().join(&out)).expect("read"), sentinel);
+    assert_eq!(fs::read(dir.path().join(out)).expect("read"), before);
     assert_eq!(notice_codes(&got), ["out-names-input"], "{}", got.report);
 }
 
 /// A walk of a code-comments root reports a nested config that does not load once, whichever
 /// mode that config would set: with a Rust file beside it, and with the config file alone,
-/// which a code-comments config reads. The root's files are still linted.
+/// which a code-comments config reads. The root's files are still linted, and the `--out`
+/// guard still sees the Rust file under the config that does not load.
+/// PR-justified: the Rust case runs the binary twice: the walk and the guarded walk.
 #[rstest]
 #[case::with_rust(true)]
 #[case::config_only(false)]
@@ -592,6 +596,22 @@ fn a_walk_reports_a_nested_config_that_does_not_load(#[case] rust: bool) {
     let mut paths = got.paths();
     paths.sort();
     assert_eq!(paths, ["a.rs", "slopvac.toml"], "{}", got.report);
+    if rust {
+        // The walk still reaches the Rust file under the config that does not load, so the
+        // guard refuses an `--out` that names it and leaves it as it was.
+        let before = fs::read(dir.path().join("child/x.rs")).expect("read");
+        let guarded = run(dir.path(), &[".", "--out", "child/x.rs"], None);
+        assert_eq!(guarded.code, Some(2), "{}", guarded.stderr);
+        assert!(
+            notice_codes(&guarded).contains(&"out-names-input"),
+            "{}",
+            guarded.report
+        );
+        assert_eq!(
+            fs::read(dir.path().join("child/x.rs")).expect("read"),
+            before
+        );
+    }
 }
 
 /// A named Markdown file under a code-comments config that excludes it is excluded, with the

@@ -1393,8 +1393,8 @@ fn discover_targets(
     (targets, reached)
 }
 
-/// A target that the mode of a config refused: the refusal, and the paths that the target
-/// selected otherwise.
+/// A target that the mode of a config refused: the refusal, and every path that the target
+/// reached, refused or selected.
 struct Refused {
     error: DiscoverError,
     reached: Vec<PathBuf>,
@@ -1447,7 +1447,8 @@ impl SuffixCache {
     ///
     /// # Errors
     /// The refusal of the first named file that a code-comments config does not read, with the
-    /// paths that the target selected otherwise, which the `--out` guard still checks.
+    /// paths that the target reached otherwise and every refused file, which the `--out` guard
+    /// still checks.
     fn select(
         &mut self,
         files: Vec<(DiscoveredFile, Resolved)>,
@@ -1459,13 +1460,16 @@ impl SuffixCache {
         let mut first: HashMap<PathBuf, usize> = HashMap::new();
         let mut unmapped = Vec::new();
         let mut refusal = None;
+        let mut refused = Vec::new();
         for (mut file, resolved) in files {
             // The other files of a refused operand are still selected, so the `--out` guard
-            // sees each input that the target reaches, in any order.
+            // sees each input that the target reaches, in any order. A refused file is not
+            // linted, but the guard still sees it.
             let selected = match self.selects(&mut file, &resolved.path, configs, root) {
                 Ok(selected) => selected,
                 Err(err) => {
                     refusal.get_or_insert(err);
+                    refused.push(resolved.path);
                     continue;
                 }
             };
@@ -1501,6 +1505,7 @@ impl SuffixCache {
                     .into_iter()
                     .map(|(_, resolved)| resolved.path)
                     .chain(skipped.drain(..).map(|(skipped, _)| skipped.path))
+                    .chain(refused)
                     .collect(),
             }),
         }
