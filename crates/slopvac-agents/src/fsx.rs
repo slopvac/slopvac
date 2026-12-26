@@ -138,6 +138,12 @@ pub(crate) fn retained_path_identity(root: &Path, rel: &Path) -> std::io::Result
     }
 }
 
+/// Whether `e` failed because a component of the path is a regular file, so the path names
+/// no file and holds no link after that component.
+pub(crate) fn under_a_file(e: &AgentsError) -> bool {
+    matches!(e, AgentsError::Io { source, .. } if source.kind() == ErrorKind::NotADirectory)
+}
+
 impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
@@ -208,6 +214,7 @@ impl Project {
         });
         match walked {
             Ok(_) | Err(AgentsError::UnsafeTarget(_)) => Ok(found),
+            Err(e) if under_a_file(&e) => Ok(found),
             Err(e) => Err(e),
         }
     }
