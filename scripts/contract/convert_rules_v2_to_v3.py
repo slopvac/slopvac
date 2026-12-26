@@ -521,7 +521,7 @@ FIX_OVERRIDES = {
     ),
     "ai-tells-structure.definitional-negation-pair": (
         "Keep the sentence that says what the thing is; delete the one that says what it is not, unless the negated half states an independent fact a reader would otherwise assume.",
-        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client speaks HTTP and HTTPS. For FTP, use the sync tool.`",
+        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client supports HTTP. For FTP, use the sync tool.`",
     ),
     "ai-tells-structure.staccato-negative-parallel-frames": (
         "Write one declarative sentence naming what the thing is.",

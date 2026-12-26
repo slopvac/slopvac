@@ -626,7 +626,7 @@ Cut a cross-sentence definitional contrast
 - **Scope.** paragraph
 - **What.** Flags a definition split into an "is" sentence and an "is not" sentence.
 - **Why.** The sentence that says what the thing isn't invents an opposing view, and the reader must discard it to keep the real fact.
-- **Fix.** Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client speaks HTTP and HTTPS. For FTP, use the sync tool.`
+- **Fix.** Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client supports HTTP. For FTP, use the sync tool.`
 - **Suppressible with.** `quotation`, `factual-correction`. Any other reason is reported, not honoured.
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
 - **AI register signal.** `weak` (catalog)
