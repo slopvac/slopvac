@@ -446,33 +446,22 @@ mod unix {
         )
     }
 
-    /// Whether `fd` carries the ACL. macOS hides its ACL attribute from the extended
-    /// attribute calls, and `acl_get_fd` is an `unsafe` foreign call that this workspace
-    /// forbids. So `ls -lde`, which prints the entries under the file, answers for the path
-    /// the descriptor names. An error fails the check instead of passing the file.
+    /// Whether `fd` carries the ACL. macOS hides its ACL from the extended attribute calls,
+    /// so the shared lookup in `slopvac_fs::acl` reads it through the descriptor. A failed
+    /// lookup fails the check with [`super::AclCheckFailed`] instead of passing the file.
     #[cfg(target_os = "macos")]
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-        let path = rustix::fs::getpath(fd)?;
-        // `ls` prints the name unescaped, so a newline in it would split the first line and
-        // could pass for an entry. Do not guess: treat the ACL as present.
-        if path.to_bytes().contains(&b'\n') {
-            return Ok(true);
-        }
-        let output = slopvac_fs::fork_fence::output(
-            std::process::Command::new("/bin/ls")
-                .env_clear()
-                .env("LC_ALL", "C")
-                .stdin(std::process::Stdio::null())
-                .arg("-lde")
-                .arg("--")
-                .arg(OsStr::from_bytes(path.to_bytes())),
-        )?;
-        if !output.status.success() {
-            return Err(std::io::Error::other(super::AclCheckFailed));
-        }
-        Ok(lists_acl(&String::from_utf8_lossy(&output.stdout), which))
+        slopvac_fs::acl::entries(fd)
+            .map(|entries| refuses(&entries, which))
+            .map_err(|e| check_failed(&e))
+    }
+
+    /// The error of a failed ACL lookup: [`super::AclCheckFailed`], which the CLI words
+    /// itself, with the kind of the lookup's own error, so a caller can still tell a refused
+    /// permission from a failed read. The lookup's error holds no path.
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn check_failed(cause: &std::io::Error) -> std::io::Error {
+        std::io::Error::new(cause.kind(), super::AclCheckFailed)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
@@ -484,87 +473,20 @@ mod unix {
         Ok(false)
     }
 
-    /// Whether `ls -lde` output lists an ACL entry (a line like `" 0: group:everyone allow
-    /// read"` under the file line). For [`Acl::Directory`] the whole listing must parse, and
-    /// only `deny` entries that new files do not inherit pass.
+    /// Whether macOS ACL entries refuse the write. For [`Acl::Access`] any entry does. For
+    /// [`Acl::Directory`] only `deny` entries that new files do not inherit pass.
     #[cfg_attr(
         all(not(target_os = "macos"), not(test)),
-        expect(dead_code, reason = "only the macOS ACL check parses `ls` output")
+        expect(dead_code, reason = "only the macOS ACL check reads entries")
     )]
-    pub(super) fn lists_acl(output: &str, which: Acl) -> bool {
-        /// Whether an entry, the text after `N: `, denies without new files inheriting it.
-        /// `ls` prints it as `<principal>[ inherited] <kind> <rights>`, with one space
-        /// before and one after the kind even when no rights follow, and the rights as a
-        /// comma-separated list of names without spaces (`printacl` in Apple's `file_cmds`
-        /// `ls/print.c`). A principal name can hold spaces or a kind word, so the parser
-        /// splits the rights off at the last space and the kind off the end of the rest.
-        /// An entry without a principal, or with a right it does not know, fails.
-        fn denies_without_file_inherit(entry: &str) -> bool {
-            /// The rights and flags `ls` prints for a directory.
-            const DIRECTORY_RIGHTS: [&str; 17] = [
-                "list",
-                "add_file",
-                "search",
-                "delete",
-                "add_subdirectory",
-                "delete_child",
-                "readattr",
-                "writeattr",
-                "readextattr",
-                "writeextattr",
-                "readsecurity",
-                "writesecurity",
-                "chown",
-                "file_inherit",
-                "directory_inherit",
-                "limit_inherit",
-                "only_inherit",
-            ];
-            let Some((head, rights)) = entry.rsplit_once(' ') else {
-                return false;
-            };
-            let Some(principal) = head.strip_suffix(" deny") else {
-                return false;
-            };
-            let principal = principal.strip_suffix(" inherited").unwrap_or(principal);
-            let rights_known =
-                rights.is_empty() || rights.split(',').all(|r| DIRECTORY_RIGHTS.contains(&r));
-            !principal.is_empty()
-                && principal.trim() == principal
-                && rights_known
-                && !rights.split(',').any(|r| r == "file_inherit")
+    pub(super) fn refuses(entries: &[slopvac_fs::acl::AclEntry], which: Acl) -> bool {
+        use slopvac_fs::acl::{Kind, Right};
+        match which {
+            Acl::Access => !entries.is_empty(),
+            Acl::Directory => entries
+                .iter()
+                .any(|e| e.kind == Kind::Allow || e.rights.contains(&Right::FileInherit)),
         }
-        /// Whether a directory listing passes: entry lines alone follow the header, numbered
-        /// from 0 without a gap, and each denies without new files inheriting it. `ls`
-        /// counts an entry it cannot read without printing it, so a gap hides an entry. A
-        /// header marked `+` (an ACL and no extended attributes) needs at least one entry.
-        fn directory_passes(output: &str) -> bool {
-            let mut lines = output.lines();
-            let Some(header) = lines.next() else {
-                return false;
-            };
-            let mut count = 0usize;
-            for line in lines {
-                let Some((index, entry)) = line.strip_prefix(' ').and_then(|l| l.split_once(": "))
-                else {
-                    return false;
-                };
-                if index != count.to_string() || !denies_without_file_inherit(entry) {
-                    return false;
-                }
-                count += 1;
-            }
-            count > 0 || header.as_bytes().get(10) != Some(&b'+')
-        }
-        if let Acl::Directory = which {
-            return !directory_passes(output);
-        }
-        output.lines().skip(1).any(|line| {
-            let Some((index, _)) = line.trim_start().split_once(": ") else {
-                return false;
-            };
-            !index.is_empty() && index.chars().all(|c| c.is_ascii_digit())
-        })
     }
 
     /// An open file with the directory it was found in.
@@ -784,8 +706,11 @@ mod unix {
 
         use std::path::Path;
 
-        use super::{Acl, acl_decision, directory_trusted, lists_acl, open, owner_trusted};
-        use crate::commit::{Refusal, seam};
+        use super::{
+            Acl, acl_decision, check_failed, directory_trusted, open, owner_trusted, refuses,
+        };
+        use crate::commit::{AclCheckFailed, Refusal, seam};
+        use slopvac_fs::acl::{AclEntry, Kind, Right};
 
         fn project(text: &str) -> tempfile::TempDir {
             let dir = tempfile::tempdir().unwrap();
@@ -888,95 +813,81 @@ mod unix {
             );
         }
 
-        #[test]
-        fn listed_entries_under_the_file_line_are_an_acl() {
-            let plain = "-rw-r--r--  1 u  staff  2 Nov 21 14:33 f\n";
-            let with_acl =
-                "-rw-r--r--+ 1 u  staff  2 Nov 21 14:33 f\n 0: group:everyone allow read\n";
-            let inheriting = "drwxr-xr-x+ 2 u  staff 64 Nov 21 14:33 d\n 0: group:everyone allow add_file,file_inherit\n";
-            assert!(!lists_acl(plain, Acl::Access));
-            assert!(lists_acl(with_acl, Acl::Access));
-            assert!(lists_acl(with_acl, Acl::Directory), "an allow entry");
-            assert!(lists_acl(inheriting, Acl::Directory));
-            // A name that looks like an entry is on the first line, which is skipped.
-            assert!(!lists_acl(" 0: x\n", Acl::Access));
+        fn entry(kind: Kind, rights: &[Right]) -> AclEntry {
+            AclEntry {
+                inherited: false,
+                kind,
+                rights: rights.to_vec(),
+            }
         }
 
-        /// `ls -lde` output for a directory with one entry.
-        fn directory_with(entry: &str) -> String {
-            format!("drwx------+ 2 u  staff 64 Nov 21 14:33 d\n 0: {entry}\n")
+        /// A failed lookup keeps the kind of its cause, so a refused permission stays apart
+        /// from a failed read, and keeps [`AclCheckFailed`] as its direct source, which is
+        /// what the CLI matches to word it as its registered ACL check reason.
+        #[test]
+        fn a_failed_lookup_keeps_its_kind_under_the_acl_check_error() {
+            use std::io::{Error, ErrorKind};
+            for kind in [
+                ErrorKind::PermissionDenied,
+                ErrorKind::Other,
+                ErrorKind::NotFound,
+            ] {
+                let cause = Error::new(kind, slopvac_fs::acl::Unreadable);
+                let got = check_failed(&cause);
+                assert_eq!(got.kind(), kind);
+                assert!(
+                    got.get_ref()
+                        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<AclCheckFailed>),
+                    "{kind:?}: {got:?}"
+                );
+                assert_eq!(got.to_string(), "the ACL check failed");
+            }
+        }
+
+        #[test]
+        fn any_entry_on_the_file_refuses() {
+            assert!(!refuses(&[], Acl::Access));
+            assert!(refuses(&[entry(Kind::Allow, &[Right::Read])], Acl::Access));
+            assert!(refuses(&[entry(Kind::Deny, &[Right::Delete])], Acl::Access));
         }
 
         #[test]
         fn a_directory_passes_only_with_no_entries_or_deny_entries_new_files_do_not_inherit() {
             let refused = [
                 (
-                    "group:everyone allow add_file,delete_child",
+                    entry(Kind::Allow, &[Right::AddFile, Right::DeleteChild]),
                     "an allow entry",
                 ),
-                ("user:u inherited allow list", "an inherited allow entry"),
+                (entry(Kind::Allow, &[]), "an allow entry without rights"),
                 (
-                    "group:everyone deny chown,file_inherit",
+                    AclEntry {
+                        inherited: true,
+                        ..entry(Kind::Allow, &[Right::List])
+                    },
+                    "an inherited allow entry",
+                ),
+                (
+                    entry(Kind::Deny, &[Right::Chown, Right::FileInherit]),
                     "a deny entry new files inherit",
                 ),
-                ("group:everyone allow", "an entry without permissions"),
-                ("group:everyone", "an entry without a kind"),
             ];
-            for (entry, why) in refused {
-                assert!(lists_acl(&directory_with(entry), Acl::Directory), "{why}");
+            for (e, why) in refused {
+                let mixed = [entry(Kind::Deny, &[Right::Chown]), e];
+                assert!(refuses(&mixed, Acl::Directory), "{why}");
             }
             let passed = [
-                ("group:everyone deny chown", "a deny entry"),
-                ("user:u inherited deny delete", "an inherited deny entry"),
-                ("group:allowed deny chown", "a principal named like a kind"),
-                (
-                    "group:everyone deny add_subdirectory,directory_inherit",
-                    "a deny entry only new directories inherit",
+                entry(Kind::Deny, &[Right::Chown]),
+                AclEntry {
+                    inherited: true,
+                    ..entry(Kind::Deny, &[Right::Delete])
+                },
+                entry(
+                    Kind::Deny,
+                    &[Right::AddSubdirectory, Right::DirectoryInherit],
                 ),
             ];
-            for (entry, why) in passed {
-                assert!(!lists_acl(&directory_with(entry), Acl::Directory), "{why}");
-            }
-            let plain = "drwx------  2 u  staff 64 Nov 21 14:33 d\n";
-            assert!(!lists_acl(plain, Acl::Directory), "no entries");
-        }
-
-        // `ls` prints an entry as ` N: <principal>[ inherited] <kind> <rights>`, with a
-        // space after the kind even when no rights follow (`printacl` in Apple's `file_cmds`
-        // `ls/print.c`).
-
-        #[test]
-        fn an_allow_entry_without_rights_for_a_principal_ending_in_deny_is_refused() {
-            let entry = "group:may deny allow ";
-            assert!(lists_acl(&directory_with(entry), Acl::Directory));
-        }
-
-        #[test]
-        fn an_entry_without_a_principal_is_refused() {
-            let entry = " deny chown";
-            assert!(lists_acl(&directory_with(entry), Acl::Directory));
-        }
-
-        // `ls` numbers the entries from 0 and counts one it cannot read without printing
-        // it. The header carries `+` after the mode when the file has an ACL and no
-        // extended attributes, and only entry lines follow it.
-        const HEADER: &str = "drwx------+ 2 u  staff 64 Nov 21 14:33 d\n";
-
-        #[test]
-        fn a_gap_in_the_entry_numbers_is_refused() {
-            let output = format!("{HEADER} 1: group:everyone deny chown\n");
-            assert!(lists_acl(&output, Acl::Directory));
-        }
-
-        #[test]
-        fn a_row_that_is_not_an_entry_is_refused() {
-            let output = format!("{HEADER} 0: group:everyone deny chown\nallow list\n");
-            assert!(lists_acl(&output, Acl::Directory));
-        }
-
-        #[test]
-        fn a_header_marked_with_an_acl_but_no_entries_is_refused() {
-            assert!(lists_acl(HEADER, Acl::Directory));
+            assert!(!refuses(&passed, Acl::Directory));
+            assert!(!refuses(&[], Acl::Directory), "no entries");
         }
     }
 }

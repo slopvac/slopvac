@@ -1,19 +1,23 @@
 //! Access control lists on an open file.
 //!
-//! macOS keeps its ACL out of reach of the extended attribute calls, and reading it with
-//! `acl_get_fd` is an `unsafe` foreign call that this workspace forbids. So [`entries`] asks
-//! `/bin/ls -lde` about the path that the descriptor names, and [`parse_ls`] turns its output
-//! into [`AclEntry`] values. The parser is pure and builds on every platform, so a Linux run
-//! tests it with captured `ls` text. On other platforms [`entries`] reports no entries.
+//! macOS keeps its ACL out of reach of the extended attribute calls, so [`entries`] reads it
+//! through the descriptor with `acl_get_fd_np`, and the lookup can never land on another
+//! object than the one the caller holds. Those calls are `unsafe` foreign functions and live
+//! in the private `ffi` module, the one exception to the workspace's ban on `unsafe` in this
+//! crate. On other platforms [`entries`] reports no entries.
 //!
-//! The parser fails closed: a line it cannot read, a gap in the numbering and a right it does
-//! not know are errors, never a pass.
+//! The lookup fails closed: a failed read, an entry kind, a right or a count it does not know
+//! are errors, never a pass. Only `ENOENT`, the answer for a file without an extended ACL,
+//! reads as no entry.
 //!
 //! Linux keeps a POSIX ACL in an extended attribute, so [`has_posix_acl`] reads it from the
 //! descriptor. It answers whether the ACL is there; each caller decides whether that refuses
 //! its write.
 
 use std::io;
+
+#[cfg(target_os = "macos")]
+mod ffi;
 
 /// Whether an entry grants or refuses its rights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +28,7 @@ pub enum Kind {
     Deny,
 }
 
-/// A right or inheritance flag that `ls -e` prints (`printacl` in Apple's `file_cmds`).
+/// A right or inheritance flag of a macOS ACL entry, named as `ls -e` prints it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Right {
@@ -62,6 +66,8 @@ pub enum Right {
     WriteSecurity,
     /// Change the owner.
     Chown,
+    /// Synchronise on the object.
+    Synchronize,
     /// New files inherit the entry.
     FileInherit,
     /// New directories inherit the entry.
@@ -73,37 +79,6 @@ pub enum Right {
 }
 
 impl Right {
-    /// Every right, with the name `ls` prints for it.
-    const NAMES: [(&'static str, Right); 21] = [
-        ("read", Right::Read),
-        ("write", Right::Write),
-        ("execute", Right::Execute),
-        ("append", Right::Append),
-        ("delete", Right::Delete),
-        ("list", Right::List),
-        ("search", Right::Search),
-        ("add_file", Right::AddFile),
-        ("add_subdirectory", Right::AddSubdirectory),
-        ("delete_child", Right::DeleteChild),
-        ("readattr", Right::ReadAttr),
-        ("writeattr", Right::WriteAttr),
-        ("readextattr", Right::ReadExtAttr),
-        ("writeextattr", Right::WriteExtAttr),
-        ("readsecurity", Right::ReadSecurity),
-        ("writesecurity", Right::WriteSecurity),
-        ("chown", Right::Chown),
-        ("file_inherit", Right::FileInherit),
-        ("directory_inherit", Right::DirectoryInherit),
-        ("limit_inherit", Right::LimitInherit),
-        ("only_inherit", Right::OnlyInherit),
-    ];
-
-    fn parse(name: &str) -> Option<Self> {
-        Self::NAMES
-            .iter()
-            .find_map(|(n, right)| (*n == name).then_some(*right))
-    }
-
     /// Whether holding this right lets a principal change the object, its entries, its
     /// attributes or its ACL.
     fn writes(self) -> bool {
@@ -123,135 +98,15 @@ impl Right {
     }
 }
 
-/// One entry of an ACL, as `ls -e` prints it.
+/// One entry of an ACL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AclEntry {
-    /// The principal, for example `group:everyone`.
-    pub principal: String,
     /// Whether the entry came from the parent directory.
     pub inherited: bool,
     /// Whether the entry allows or denies.
     pub kind: Kind,
-    /// The rights and inheritance flags, in the order `ls` printed them.
+    /// The rights, then the inheritance flags, each in the order of their bits.
     pub rights: Vec<Right>,
-}
-
-/// Why `ls` output did not parse. The text names no path and no output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum AclParseError {
-    /// The output had no file line.
-    #[error("the listing is empty")]
-    Empty,
-    /// A line after the file line is not a numbered entry.
-    #[error("an ACL line is not an entry")]
-    BadLine,
-    /// The entries are not numbered from 0 without a gap, so `ls` hid one.
-    #[error("the ACL entries are not numbered in order")]
-    Numbering,
-    /// An entry names a right that this parser does not know.
-    #[error("an ACL entry names an unknown right")]
-    UnknownRight,
-    /// The first line is not an `ls -l` entry line.
-    #[error("the listing does not start with a file line")]
-    BadHeader,
-    /// The file line carries the ACL marker `+` but the listing has no entry.
-    #[error("the listing marks an ACL and shows no entry")]
-    HiddenEntries,
-}
-
-/// The ACL entries of an `ls -lde` listing of one path.
-///
-/// # Errors
-/// [`AclParseError`] for any line it cannot read.
-pub fn parse_ls(output: &str) -> Result<Vec<AclEntry>, AclParseError> {
-    let mut lines = output.lines();
-    let header = lines.next().ok_or(AclParseError::Empty)?;
-    if !is_entry_line(header) {
-        return Err(AclParseError::BadHeader);
-    }
-    let mut entries = Vec::new();
-    for line in lines {
-        let (index, text) = line
-            .strip_prefix(' ')
-            .and_then(|l| l.split_once(": "))
-            .ok_or(AclParseError::BadLine)?;
-        if index != entries.len().to_string() {
-            return Err(AclParseError::Numbering);
-        }
-        entries.push(parse_entry(text)?);
-    }
-    // The tenth column of the mode field is `+` when an ACL is present and `@` for extended
-    // attributes alone. An ACL that `ls` counted and did not print would hide an entry.
-    if entries.is_empty() && header.as_bytes().get(10) == Some(&b'+') {
-        return Err(AclParseError::HiddenEntries);
-    }
-    Ok(entries)
-}
-
-/// Whether `line` is an `ls -l` entry line: a type letter, nine permission characters each
-/// from the set its position allows, an optional `@` or `+` marker (a space when absent),
-/// whitespace, a numeric link count, then owner, group, size, date and name.
-fn is_entry_line(line: &str) -> bool {
-    const SETS: [&[u8]; 9] = [
-        b"r-", b"w-", b"xsS-", b"r-", b"w-", b"xsS-", b"r-", b"w-", b"xtT-",
-    ];
-    let b = line.as_bytes();
-    if b.len() <= 11
-        || !b"-dlcbpsw".contains(&b[0])
-        || !SETS.iter().zip(&b[1..10]).all(|(set, c)| set.contains(c))
-        || !b" +@".contains(&b[10])
-    {
-        return false;
-    }
-    // Bytes 0..11 are ASCII here, so 11 is a character boundary. The marker column is a space
-    // when no marker prints, so whitespace follows it either way.
-    let rest = &line[11..];
-    let fields_follow = if b[10] == b' ' {
-        true
-    } else {
-        rest.starts_with(char::is_whitespace)
-    };
-    let mut fields = rest.split_whitespace();
-    fields_follow
-        && fields
-            .next()
-            .is_some_and(|n| n.bytes().all(|c| c.is_ascii_digit()))
-        && fields.count() >= 6
-}
-
-/// One entry, the text after `N: `: `<principal>[ inherited] <kind> <rights>`. A principal can
-/// hold spaces or a kind word, so the rights split off at the last space and the kind off the
-/// end of the rest.
-fn parse_entry(text: &str) -> Result<AclEntry, AclParseError> {
-    let (head, rights) = text.rsplit_once(' ').ok_or(AclParseError::BadLine)?;
-    let (rest, kind) = if let Some(rest) = head.strip_suffix(" allow") {
-        (rest, Kind::Allow)
-    } else if let Some(rest) = head.strip_suffix(" deny") {
-        (rest, Kind::Deny)
-    } else {
-        return Err(AclParseError::BadLine);
-    };
-    let (principal, inherited) = rest
-        .strip_suffix(" inherited")
-        .map_or((rest, false), |p| (p, true));
-    if principal.is_empty() || principal.trim() != principal {
-        return Err(AclParseError::BadLine);
-    }
-    let rights = if rights.is_empty() {
-        Vec::new()
-    } else {
-        rights
-            .split(',')
-            .map(|name| Right::parse(name).ok_or(AclParseError::UnknownRight))
-            .collect::<Result<_, _>>()?
-    };
-    Ok(AclEntry {
-        principal: principal.to_owned(),
-        inherited,
-        kind,
-        rights,
-    })
 }
 
 /// Whether the entry allows a right that changes the object, its entries, its attributes or
@@ -261,232 +116,202 @@ pub fn grants_write(entry: &AclEntry) -> bool {
     entry.kind == Kind::Allow && entry.rights.iter().any(|r| r.writes())
 }
 
-/// How long `ls` may run. One `ls -lde` of one file ends in milliseconds; a stalled network
-/// filesystem or directory-service lookup would not, and a caller can hold the trust-store
-/// lock while it waits, so a few seconds is the most any caller should lose.
-#[cfg(target_os = "macos")]
-const LS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// The most bytes of stdout, and of stderr, that `ls` may write. The listing of one file is a
-/// line plus a short line per entry, so 16 KiB is far above any real ACL.
-#[cfg(target_os = "macos")]
-const LS_OUTPUT_CAP: usize = 16 * 1024;
-
-/// How often the wait loop looks at the child and the clock.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-const POLL: std::time::Duration = std::time::Duration::from_millis(5);
-
-/// Why [`bounded`] refused a run. Internal: [`run_bounded`] folds each into [`Unreadable`], so
-/// the user-facing text stays one phrase, and a test can tell the causes apart.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-#[derive(Debug)]
-enum Refusal {
-    /// The child outlived the deadline.
-    Deadline,
-    /// Stdout held more than the cap.
-    StdoutCap,
-    /// Stderr held more than the cap.
-    StderrCap,
-    /// The child exited with a failure.
-    Exit,
-    /// A reader thread could not start or its answer did not arrive in time.
-    Setup,
-    /// The spawn, a wait or a read failed.
-    Io(io::Error),
-}
-
-/// Run `command` and return its stdout, refusing a child that outlives `deadline`, writes more
-/// than `cap` bytes to either stream, or exits with a failure. On a limit or a setup failure
-/// the child is killed and reaped through its own handle.
-///
-/// # Errors
-/// A [`Refusal`] naming the cause.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-fn bounded(
-    command: &mut std::process::Command,
-    deadline: std::time::Duration,
-    cap: usize,
-) -> Result<Vec<u8>, Refusal> {
-    use crossbeam_channel::{Receiver, bounded as channel};
-    use std::io::Read as _;
-    use std::process::{Child, Stdio};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Instant;
-
-    /// Read at most `cap + 1` bytes of `pipe` on a thread of its own. Never joined: a process
-    /// that keeps the pipe open must not hold the caller.
-    fn reader(
-        pipe: Option<impl std::io::Read + Send + 'static>,
-        cap: usize,
-        over: &Arc<AtomicBool>,
-    ) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
-        let (tx, rx) = channel(1);
-        let over = Arc::clone(over);
-        std::thread::Builder::new().spawn(move || {
-            let mut buf = Vec::new();
-            let read = match pipe {
-                Some(p) => p.take(cap as u64 + 1).read_to_end(&mut buf).map(|_| buf),
-                None => Ok(buf),
-            };
-            if read.as_ref().is_ok_and(|b| b.len() > cap) {
-                over.store(true, Ordering::Release);
-            }
-            let _ = tx.send(read); // The receiver is gone after a refusal.
-        })?;
-        Ok(rx)
-    }
-
-    fn stop(child: &mut Child) {
-        let _ = child.kill(); // Fails only when the child already ended.
-        let _ = child.wait(); // Reaps it; the error adds nothing.
-    }
-
-    let start = Instant::now();
-    // The fence wait spends the same budget: a writer that holds the fence past it refuses
-    // the lookup before the child starts.
-    let mut child = crate::fork_fence::spawn_by(
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-        start + deadline,
-    )
-    .map_err(spawn_refusal)?;
-    let out_over = Arc::new(AtomicBool::new(false));
-    let err_over = Arc::new(AtomicBool::new(false));
-    let readers = (
-        reader(child.stdout.take(), cap, &out_over),
-        reader(child.stderr.take(), cap, &err_over),
-    );
-    let (Ok(stdout_rx), Ok(stderr_rx)) = readers else {
-        stop(&mut child);
-        return Err(Refusal::Setup);
-    };
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if out_over.load(Ordering::Acquire) => {
-                stop(&mut child);
-                return Err(Refusal::StdoutCap);
-            }
-            Ok(None) if err_over.load(Ordering::Acquire) => {
-                stop(&mut child);
-                return Err(Refusal::StderrCap);
-            }
-            Ok(None) if start.elapsed() >= deadline => {
-                stop(&mut child);
-                return Err(Refusal::Deadline);
-            }
-            Ok(None) => std::thread::sleep(POLL),
-            Err(e) => {
-                stop(&mut child);
-                return Err(Refusal::Io(e));
-            }
-        }
-    };
-    let wait = |rx: &Receiver<io::Result<Vec<u8>>>| {
-        let left = deadline.saturating_sub(start.elapsed());
-        rx.recv_timeout(left)
-            .map_err(|_| Refusal::Deadline)?
-            .map_err(Refusal::Io)
-    };
-    let stdout = wait(&stdout_rx)?;
-    wait(&stderr_rx)?;
-    if out_over.load(Ordering::Acquire) {
-        return Err(Refusal::StdoutCap);
-    }
-    if err_over.load(Ordering::Acquire) {
-        return Err(Refusal::StderrCap);
-    }
-    if !status.success() {
-        return Err(Refusal::Exit);
-    }
-    Ok(stdout)
-}
-
-/// The refusal of a spawn that failed: the deadline when the fence was not free by then.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-fn spawn_refusal(e: io::Error) -> Refusal {
-    if e.kind() == io::ErrorKind::TimedOut {
-        Refusal::Deadline
-    } else {
-        Refusal::Io(e)
-    }
-}
-
-/// [`bounded`] with every refusal folded into [`Unreadable`]; a spawn or read error keeps its
-/// own [`io::Error`].
-///
-/// This leaf crate keeps its own runner: the workspace's other bounded runners live in crates
-/// that depend on this one and sit on their own errors.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-fn run_bounded(
-    command: &mut std::process::Command,
-    deadline: std::time::Duration,
-    cap: usize,
-) -> io::Result<Vec<u8>> {
-    bounded(command, deadline, cap).map_err(|r| match r {
-        Refusal::Io(e) => e,
-        _ => io::Error::other(Unreadable),
-    })
-}
-
-/// Whether two stats name one object: the same device and inode.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-fn same_object(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-/// Refuse unless `path`, stat without following a link, is the object `held` describes. A stat
-/// error refuses too.
-#[cfg(all(unix, any(target_os = "macos", test)))]
-fn require_same_object(path: &std::path::Path, held: &std::fs::Metadata) -> io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(named) if same_object(&named, held) => Ok(()),
-        _ => Err(io::Error::other(Unreadable)),
-    }
-}
-
 /// Why the entries of an open file could not be read.
 #[derive(Debug, thiserror::Error)]
 #[error("the access control list could not be read")]
 pub struct Unreadable;
 
-/// The ACL entries of the file that `fd` holds. Linux and other platforms report none: the
-/// caller's mode check stands for them.
+/// `ACL_EXTENDED_ALLOW` and `ACL_EXTENDED_DENY` (`<sys/acl.h>`).
+#[cfg(any(target_os = "macos", test))]
+const TAG_ALLOW: std::ffi::c_int = 1;
+#[cfg(any(target_os = "macos", test))]
+const TAG_DENY: std::ffi::c_int = 2;
+
+/// Each permission bit of `<sys/acl.h>` with its right on a file and on a directory, which
+/// share bits.
+#[cfg(any(target_os = "macos", test))]
+const PERM_BITS: [(u64, Right, Right); 14] = [
+    (1 << 1, Right::Read, Right::List),
+    (1 << 2, Right::Write, Right::AddFile),
+    (1 << 3, Right::Execute, Right::Search),
+    (1 << 4, Right::Delete, Right::Delete),
+    (1 << 5, Right::Append, Right::AddSubdirectory),
+    (1 << 6, Right::DeleteChild, Right::DeleteChild),
+    (1 << 7, Right::ReadAttr, Right::ReadAttr),
+    (1 << 8, Right::WriteAttr, Right::WriteAttr),
+    (1 << 9, Right::ReadExtAttr, Right::ReadExtAttr),
+    (1 << 10, Right::WriteExtAttr, Right::WriteExtAttr),
+    (1 << 11, Right::ReadSecurity, Right::ReadSecurity),
+    (1 << 12, Right::WriteSecurity, Right::WriteSecurity),
+    (1 << 13, Right::Chown, Right::Chown),
+    (1 << 20, Right::Synchronize, Right::Synchronize),
+];
+
+/// `ACL_ENTRY_INHERITED` (`<sys/acl.h>`).
+#[cfg(any(target_os = "macos", test))]
+const FLAG_INHERITED: u32 = 1 << 4;
+
+/// The inheritance flags of `<sys/acl.h>` with their rights.
+#[cfg(any(target_os = "macos", test))]
+const INHERIT_BITS: [(u32, Right); 4] = [
+    (1 << 5, Right::FileInherit),
+    (1 << 6, Right::DirectoryInherit),
+    (1 << 7, Right::LimitInherit),
+    (1 << 8, Right::OnlyInherit),
+];
+
+/// Every entry flag the lookup asks about.
+#[cfg(target_os = "macos")]
+const FLAG_BITS: [u32; 5] = [
+    FLAG_INHERITED,
+    INHERIT_BITS[0].0,
+    INHERIT_BITS[1].0,
+    INHERIT_BITS[2].0,
+    INHERIT_BITS[3].0,
+];
+
+/// The error of a lookup that failed: `Unreadable`, with the kind of `cause`.
+#[cfg(any(target_os = "macos", test))]
+fn refused(cause: &io::Error) -> io::Error {
+    io::Error::new(cause.kind(), Unreadable)
+}
+
+/// `ACL_FIRST_ENTRY` and `ACL_NEXT_ENTRY` (`<sys/acl.h>`), the selectors of `acl_get_entry`.
+#[cfg(any(target_os = "macos", test))]
+const ACL_FIRST_ENTRY: std::ffi::c_int = 0;
+#[cfg(any(target_os = "macos", test))]
+const ACL_NEXT_ENTRY: std::ffi::c_int = -1;
+/// `ACL_MAX_ENTRIES` (`<sys/acl.h>`): the most entries the system builds into one ACL.
+#[cfg(any(target_os = "macos", test))]
+const ACL_MAX_ENTRIES: usize = 128;
+/// `_FILESEC_REMOVE_ACL` from `<sys/fcntl.h>`, a marker address that is not an ACL.
+#[cfg(any(target_os = "macos", test))]
+const FILESEC_REMOVE_ACL: usize = 1;
+
+/// The ACL that `acl_get_fd_np` returned as `raw`, if it is one the caller may own. A null
+/// return fails with `cause`, the `errno` of the call, which [`absent_or_refused`] reads. The
+/// `_FILESEC_REMOVE_ACL` marker is not an ACL and not the caller's to free, so it refuses.
 ///
 /// # Errors
-/// An [`io::Error`] when the path of the descriptor or the `ls` run fails, or when its output
-/// does not parse. A caller treats an error as a refusal, never as an empty ACL.
-#[cfg(target_os = "macos")]
-pub fn entries(fd: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let held = std::fs::File::from(fd.as_fd().try_clone_to_owned()?).metadata()?;
-    let path = rustix::fs::getpath(fd.as_fd())?;
-    // `ls` prints the name unescaped, so a newline in it would split the file line and could
-    // pass for an entry. Do not guess: refuse.
-    if path.to_bytes().contains(&b'\n') {
+/// `cause()` for a null return, and an [`io::Error`] that holds [`Unreadable`] for the marker.
+#[cfg(any(target_os = "macos", test))]
+fn owned_acl<P>(
+    raw: *mut P,
+    cause: impl FnOnce() -> io::Error,
+) -> io::Result<std::ptr::NonNull<P>> {
+    let Some(acl) = std::ptr::NonNull::new(raw) else {
+        return Err(cause());
+    };
+    if acl.as_ptr().addr() == FILESEC_REMOVE_ACL {
         return Err(io::Error::other(Unreadable));
     }
-    let path = std::path::Path::new(OsStr::from_bytes(path.to_bytes()));
-    // The path names the object the descriptor holds when `ls` starts and when it ends, or the
-    // listing may describe another object than the file that the caller reads.
-    require_same_object(path, &held)?;
-    let output = run_bounded(
-        std::process::Command::new("/bin/ls")
-            .env_clear()
-            .env("LC_ALL", "C")
-            .arg("-lde")
-            .arg("--")
-            .arg(path),
-        LS_DEADLINE,
-        LS_OUTPUT_CAP,
-    )?;
-    require_same_object(path, &held)?;
-    parse_ls(&String::from_utf8_lossy(&output)).map_err(|_| io::Error::other(Unreadable))
+    Ok(acl)
+}
+
+/// Every entry of an ACL, in order. `get` makes one `acl_get_entry` call with the selector it
+/// is passed and returns the entry the call wrote, `None` for a null one, or the error of the
+/// call; `read` reads one entry.
+///
+/// `EINVAL` from `get` past the last entry is the end, which returns the entries read so far.
+/// Every other error refuses the whole ACL, never only its tail: a prefix can miss the entry
+/// that grants a write. So do a null entry and an entry past the 128th.
+///
+/// # Errors
+/// The error of `get` or `read`, or an [`io::Error`] that holds [`Unreadable`].
+#[cfg(any(target_os = "macos", test))]
+fn walk<T, E>(
+    mut get: impl FnMut(std::ffi::c_int) -> io::Result<Option<T>>,
+    mut read: impl FnMut(T) -> io::Result<E>,
+) -> io::Result<Vec<E>> {
+    let mut out = Vec::new();
+    let mut which = ACL_FIRST_ENTRY;
+    loop {
+        let entry = match get(which) {
+            Ok(entry) => entry,
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error()) => {
+                return Ok(out);
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(entry) = entry else {
+            return Err(io::Error::other(Unreadable));
+        };
+        if out.len() == ACL_MAX_ENTRIES {
+            return Err(io::Error::other(Unreadable));
+        }
+        out.push(read(entry)?);
+        which = ACL_NEXT_ENTRY;
+    }
+}
+
+/// The answer when `acl_get_fd_np` returned no ACL. `ENOENT` is a file without an extended
+/// ACL. Every other cause, an error without an `errno` included, refuses.
+///
+/// # Errors
+/// An [`io::Error`] that holds [`Unreadable`], for every cause but `ENOENT`.
+#[cfg(any(target_os = "macos", test))]
+fn absent_or_refused(cause: &io::Error) -> io::Result<Vec<AclEntry>> {
+    if cause.raw_os_error() == Some(rustix::io::Errno::NOENT.raw_os_error()) {
+        Ok(Vec::new())
+    } else {
+        Err(refused(cause))
+    }
+}
+
+/// One entry from its C tag, permission mask and set flags. A tag other than allow or deny,
+/// or a permission bit this table does not know, refuses.
+///
+/// # Errors
+/// An [`io::Error`] that holds [`Unreadable`].
+#[cfg(any(target_os = "macos", test))]
+fn decode(tag: std::ffi::c_int, perms: u64, flags: u32, directory: bool) -> io::Result<AclEntry> {
+    let kind = match tag {
+        TAG_ALLOW => Kind::Allow,
+        TAG_DENY => Kind::Deny,
+        _ => return Err(io::Error::other(Unreadable)),
+    };
+    let known = PERM_BITS.iter().fold(0, |all, (bit, _, _)| all | bit);
+    if perms & !known != 0 {
+        return Err(io::Error::other(Unreadable));
+    }
+    let rights = PERM_BITS
+        .iter()
+        .filter(|(bit, _, _)| perms & bit != 0)
+        .map(|&(_, file, dir)| if directory { dir } else { file })
+        .chain(
+            INHERIT_BITS
+                .iter()
+                .filter(|(bit, _)| flags & bit != 0)
+                .map(|&(_, right)| right),
+        )
+        .collect();
+    Ok(AclEntry {
+        inherited: flags & FLAG_INHERITED != 0,
+        kind,
+        rights,
+    })
+}
+
+/// The ACL entries of the file that `fd` holds, read through the descriptor. Linux and other
+/// platforms report none: the caller's mode check stands for them.
+///
+/// # Errors
+/// An [`io::Error`] that holds [`Unreadable`] when the ACL cannot be read or holds an entry
+/// that the lookup does not know. A caller treats an error as a refusal, never as an empty ACL.
+#[cfg(target_os = "macos")]
+pub fn entries(fd: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
+    let fd = fd.as_fd();
+    let stat = rustix::fs::fstat(fd).map_err(|e| refused(&e.into()))?;
+    let directory = rustix::fs::FileType::from_raw_mode(stat.st_mode).is_dir();
+    let mut acl = match ffi::Acl::get(fd) {
+        Ok(acl) => acl,
+        Err(cause) => return absent_or_refused(&cause),
+    };
+    acl.entries()
+        .map_err(|e| refused(&e))?
+        .iter()
+        .map(|raw| decode(raw.tag, raw.perms, raw.flags, directory))
+        .collect()
 }
 
 /// The ACL entries of the file that `fd` holds. Linux and other platforms report none: the
@@ -558,320 +383,359 @@ pub fn has_posix_acl(_: impl std::os::fd::AsFd, _: PosixAcl) -> io::Result<bool>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Write as _;
 
-    const FILE: &str = "-rw-------+ 1 u  staff  3 Jan  1 00:00 /tmp/k\n";
-
-    fn listing(entries: &[&str]) -> String {
-        let mut out = FILE.to_owned();
-        for (i, e) in entries.iter().enumerate() {
-            writeln!(out, " {i}: {e}").unwrap();
-        }
-        out
+    fn unreadable(result: &io::Result<Vec<AclEntry>>) -> bool {
+        result.as_ref().is_err_and(|e| {
+            e.get_ref()
+                .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Unreadable>)
+        })
     }
 
     #[test]
-    fn a_file_without_an_acl_has_no_entries() {
+    fn only_enoent_from_the_lookup_reads_as_no_acl() {
+        use rustix::io::Errno;
+        let none = io::Error::from_raw_os_error(Errno::NOENT.raw_os_error());
+        assert_eq!(absent_or_refused(&none).unwrap(), Vec::new());
+        for errno in [
+            Errno::ACCESS,
+            Errno::BADF,
+            Errno::IO,
+            Errno::NOMEM,
+            Errno::NOTSUP,
+            Errno::INVAL,
+            Errno::PERM,
+        ] {
+            let got = absent_or_refused(&io::Error::from_raw_os_error(errno.raw_os_error()));
+            assert!(unreadable(&got), "{errno:?} must refuse");
+        }
+        // A null return that set no errno reads as 0, which refuses.
+        assert!(unreadable(&absent_or_refused(
+            &io::Error::from_raw_os_error(0)
+        )));
+        // A failure without an errno, such as the filesec marker, refuses too.
+        assert!(unreadable(&absent_or_refused(&io::Error::other(
+            "no errno"
+        ))));
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_kind_of_its_cause() {
+        let cause = io::Error::from_raw_os_error(rustix::io::Errno::ACCESS.raw_os_error());
+        let err = absent_or_refused(&cause).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    fn errno(code: rustix::io::Errno) -> io::Error {
+        io::Error::from_raw_os_error(code.raw_os_error())
+    }
+
+    fn holds_unreadable(e: &io::Error) -> bool {
+        e.get_ref()
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Unreadable>)
+    }
+
+    /// A fake `acl_get_entry` over `count` entries: it hands out the index of each, then
+    /// answers `end`, and records each selector it was passed.
+    fn fake_acl(
+        count: usize,
+        end: io::Error,
+        selectors: &mut Vec<std::ffi::c_int>,
+    ) -> impl FnMut(std::ffi::c_int) -> io::Result<Option<usize>> + '_ {
+        let mut end = Some(end);
+        let mut next = 0;
+        move |which| {
+            selectors.push(which);
+            if next < count {
+                next += 1;
+                Ok(Some(next - 1))
+            } else {
+                Err(end
+                    .take()
+                    .unwrap_or_else(|| io::Error::other("called past the end")))
+            }
+        }
+    }
+
+    #[test]
+    fn the_walk_reads_every_entry_up_to_the_system_maximum() {
+        use rustix::io::Errno;
+        for count in [0, 1, 2, 128] {
+            let mut selectors = Vec::new();
+            let got = walk(fake_acl(count, errno(Errno::INVAL), &mut selectors), Ok).unwrap();
+            assert_eq!(got, (0..count).collect::<Vec<_>>());
+            let mut want = vec![0];
+            want.resize(count + 1, -1);
+            assert_eq!(selectors, want, "{count}");
+        }
+    }
+
+    #[test]
+    fn an_entry_past_the_system_maximum_refuses_the_acl() {
+        let mut selectors = Vec::new();
+        let mut read = 0;
+        let got = walk(
+            fake_acl(129, errno(rustix::io::Errno::INVAL), &mut selectors),
+            |entry| {
+                read += 1;
+                Ok(entry)
+            },
+        );
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+        assert_eq!(read, 128);
+    }
+
+    /// The error after a valid entry refuses the whole ACL: the tail it hides could hold the
+    /// entry that grants a write.
+    #[test]
+    fn an_iteration_error_after_a_valid_entry_refuses_rather_than_returning_the_prefix() {
+        use rustix::io::Errno;
+        for code in [Errno::IO, Errno::NOMEM, Errno::ACCESS, Errno::NOENT] {
+            let mut selectors = Vec::new();
+            let got = walk(fake_acl(1, errno(code), &mut selectors), Ok);
+            assert_eq!(
+                got.map_err(|e| e.raw_os_error()),
+                Err(Some(code.raw_os_error())),
+                "{code:?}"
+            );
+        }
+        // An error without an errno refuses too.
+        let mut selectors = Vec::new();
+        let got = walk(
+            fake_acl(1, io::Error::other("no errno"), &mut selectors),
+            Ok,
+        );
+        assert!(got.is_err());
+    }
+
+    #[test]
+    fn a_null_entry_from_a_successful_call_refuses_the_acl() {
+        let mut calls = 0;
+        let got = walk(
+            |_| {
+                calls += 1;
+                Ok(if calls == 1 { Some(()) } else { None })
+            },
+            |()| Ok(()),
+        );
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+    }
+
+    /// `EINVAL` ends the walk only as the answer of `acl_get_entry`, never from the read of an
+    /// entry, which would cut the ACL short.
+    #[test]
+    fn an_einval_from_reading_an_entry_refuses_rather_than_ending_the_walk() {
+        use rustix::io::Errno;
+        let mut selectors = Vec::new();
+        let got = walk(fake_acl(2, errno(Errno::INVAL), &mut selectors), |entry| {
+            if entry == 1 {
+                Err(errno(Errno::INVAL))
+            } else {
+                Ok(entry)
+            }
+        });
         assert_eq!(
-            parse_ls("-rw------- 1 u  staff  3 Jan  1 00:00 /tmp/k\n"),
-            Ok(Vec::new())
+            got.map_err(|e| e.raw_os_error()),
+            Err(Some(Errno::INVAL.raw_os_error()))
         );
     }
 
     #[test]
-    fn an_allow_entry_for_another_principal_is_one_entry() {
-        let got = parse_ls(&listing(&["user:other allow read"])).unwrap();
+    fn the_filesec_marker_refuses_and_a_null_return_keeps_its_errno() {
+        use rustix::io::Errno;
+        let marker = std::ptr::without_provenance_mut::<u8>(1);
+        let got = owned_acl(marker, || io::Error::other("the errno must not be read"));
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+
+        let got = owned_acl(std::ptr::null_mut::<u8>(), || errno(Errno::NOENT));
+        let cause = got.unwrap_err();
+        assert_eq!(cause.raw_os_error(), Some(Errno::NOENT.raw_os_error()));
+        assert_eq!(absent_or_refused(&cause).unwrap(), Vec::new());
+
+        let mut acl = 0u8;
+        let live = &raw mut acl;
+        let got = owned_acl(live, || io::Error::other("the errno must not be read"));
+        assert_eq!(got.unwrap().as_ptr(), live);
+    }
+
+    #[test]
+    fn an_entry_kind_other_than_allow_or_deny_refuses() {
+        for tag in [0, 3, -1] {
+            assert!(decode(tag, 1 << 1, 0, false).is_err(), "{tag}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_permission_bit_refuses() {
+        for bit in [1 << 0, 1 << 14, 1 << 19, 1 << 21, 1 << 63] {
+            assert!(
+                decode(TAG_ALLOW, (1 << 1) | bit, 0, true).is_err(),
+                "{bit:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bits_map_to_directory_rights_on_a_directory_and_file_rights_on_a_file() {
+        let perms = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5);
+        let dir = decode(TAG_ALLOW, perms, 0, true).unwrap();
+        assert_eq!(
+            dir.rights,
+            [
+                Right::List,
+                Right::AddFile,
+                Right::Search,
+                Right::AddSubdirectory
+            ]
+        );
+        let file = decode(TAG_ALLOW, perms, 0, false).unwrap();
+        assert_eq!(
+            file.rights,
+            [Right::Read, Right::Write, Right::Execute, Right::Append]
+        );
+    }
+
+    #[test]
+    fn the_flags_become_inherited_and_the_inheritance_rights() {
+        let flags = (1 << 4) | (1 << 5) | (1 << 8);
+        let got = decode(TAG_DENY, 1 << 13, flags, true).unwrap();
         assert_eq!(
             got,
-            [AclEntry {
-                principal: "user:other".into(),
-                inherited: false,
-                kind: Kind::Allow,
-                rights: vec![Right::Read],
-            }]
-        );
-        assert!(!grants_write(&got[0]));
-    }
-
-    #[test]
-    fn the_home_directory_default_is_a_deny_that_grants_nothing() {
-        let got = parse_ls(&listing(&["group:everyone deny delete"])).unwrap();
-        assert_eq!(got[0].kind, Kind::Deny);
-        assert!(!grants_write(&got[0]));
-    }
-
-    #[test]
-    fn an_inherited_entry_with_flags_is_read_in_order() {
-        let got = parse_ls(&listing(&[
-            "user:a b inherited allow add_file,delete_child,file_inherit",
-        ]))
-        .unwrap();
-        assert_eq!(got[0].principal, "user:a b");
-        assert!(got[0].inherited);
-        assert_eq!(
-            got[0].rights,
-            [Right::AddFile, Right::DeleteChild, Right::FileInherit]
-        );
-        assert!(grants_write(&got[0]));
-    }
-
-    #[test]
-    fn a_principal_may_hold_a_kind_word() {
-        let got = parse_ls(&listing(&["user:allow deny allow read"])).unwrap();
-        assert_eq!(got[0].principal, "user:allow deny");
-        assert_eq!(got[0].kind, Kind::Allow);
-    }
-
-    #[test]
-    fn an_unknown_right_fails() {
-        assert_eq!(
-            parse_ls(&listing(&["user:o allow read,teleport"])),
-            Err(AclParseError::UnknownRight)
-        );
-    }
-
-    #[test]
-    fn a_gap_in_the_numbering_fails() {
-        let text = format!("{FILE} 1: user:o allow read\n");
-        assert_eq!(parse_ls(&text), Err(AclParseError::Numbering));
-    }
-
-    #[test]
-    fn a_marked_listing_with_no_entry_fails() {
-        assert_eq!(parse_ls(FILE), Err(AclParseError::HiddenEntries));
-    }
-
-    #[test]
-    fn a_header_that_is_not_an_ls_entry_line_fails() {
-        for header in [
-            "junk",
-            "total 0",
-            "ls: /tmp/k: No such file or directory",
-            "-rw-------",
-            "-rw------- 1 u",
-            "xrw------- 1 u  staff  3 Jan  1 00:00 /tmp/k",
-            "-rw-r?----- 1 u  staff  3 Jan  1 00:00 /tmp/k",
-            // The reviewer's line: an impossible mode and a link count that is no number.
-            "-rrrrrrrrr nope u staff 3 Jan 1 00:00 key",
-            // One position class each: write in the read slot, read in the write slot, a
-            // setuid letter in the other-execute slot, a sticky letter in the user-execute slot.
-            "-wrx------ 1 u  staff  3 Jan  1 00:00 k",
-            "-rrx------ 1 u  staff  3 Jan  1 00:00 k",
-            "-rw-r-tr-- 1 u  staff  3 Jan  1 00:00 k",
-            "-rwt------ 1 u  staff  3 Jan  1 00:00 k",
-            "-rw-r--r-s 1 u  staff  3 Jan  1 00:00 k",
-            // No separator after the marker, a link count that is no number, a sign.
-            "-rw-------+1 u  staff  3 Jan  1 00:00 k",
-            "-rw------- x u  staff  3 Jan  1 00:00 k",
-            "-rw------- +1 u  staff  3 Jan  1 00:00 k",
-        ] {
-            assert_eq!(
-                parse_ls(&format!("{header}\n")),
-                Err(AclParseError::BadHeader),
-                "{header}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_header_with_every_legal_mode_shape_parses() {
-        for header in [
-            "-rw------- 1 u  staff  3 Jan  1 00:00 k",
-            "-rw-------@ 1 u  staff  3 Jan  1 00:00 k",
-            "-rwsr-sr-t 1 u  staff  3 Jan  1 00:00 k",
-            "drwxrwxrwT+ 12 u  staff  3 Jan  1 00:00 k",
-            "-rwSr-Sr-x  1 u  staff  3 Jan  1 00:00 k",
-        ] {
-            let got = parse_ls(&format!("{header}\n"));
-            // A `+` header with no entry is the one legal shape that still fails closed.
-            let want = if header.contains('+') {
-                Err(AclParseError::HiddenEntries)
-            } else {
-                Ok(Vec::new())
-            };
-            assert_eq!(got, want, "{header}");
-        }
-    }
-
-    #[test]
-    fn an_empty_listing_fails() {
-        assert_eq!(parse_ls(""), Err(AclParseError::Empty));
-    }
-
-    #[test]
-    fn a_line_that_is_not_an_entry_fails() {
-        for line in [
-            "junk",
-            " 0: nobody",
-            " 0: user:o maybe read",
-            " 0:  allow read",
-        ] {
-            let text = format!("{FILE}{line}\n");
-            assert!(parse_ls(&text).is_err(), "{line}");
-        }
-    }
-
-    #[cfg(unix)]
-    mod bounded {
-        use super::super::*;
-        use std::process::Command;
-        use std::time::Duration;
-
-        const SHORT: Duration = Duration::from_millis(150);
-        const CAP: usize = 64;
-
-        fn sh(script: &str) -> Command {
-            let mut c = Command::new("/bin/sh");
-            c.arg("-c").arg(script);
-            c
-        }
-
-        #[test]
-        fn a_quick_small_success_returns_its_stdout() {
-            let got = run_bounded(&mut sh("printf ok"), Duration::from_secs(30), CAP).unwrap();
-            assert_eq!(got, b"ok");
-        }
-
-        #[test]
-        fn a_child_past_the_deadline_is_refused() {
-            // `exec` keeps the shell's pid, so the kill reaches the sleeper itself.
-            assert_eq!(
-                refusal(&bounded(&mut sh("exec sleep 30"), SHORT, CAP)),
-                "deadline"
-            );
-        }
-
-        const LONG: Duration = Duration::from_secs(30);
-
-        /// A child that writes `n` bytes to `fd` and exits 0, so only the cap can refuse it.
-        fn writes(n: usize, fd: u8) -> Command {
-            sh(&format!("head -c {n} /dev/zero >&{fd}"))
-        }
-
-        fn refusal(result: &Result<Vec<u8>, Refusal>) -> &'static str {
-            match result {
-                Ok(_) => "ok",
-                Err(Refusal::Deadline) => "deadline",
-                Err(Refusal::StdoutCap) => "stdout cap",
-                Err(Refusal::StderrCap) => "stderr cap",
-                Err(Refusal::Exit) => "exit",
-                Err(Refusal::Setup) => "setup",
-                Err(Refusal::Io(_)) => "io",
+            AclEntry {
+                inherited: true,
+                kind: Kind::Deny,
+                rights: vec![Right::Chown, Right::FileInherit, Right::OnlyInherit],
             }
-        }
-
-        #[test]
-        fn exactly_the_cap_on_either_stream_passes() {
-            let got = bounded(&mut writes(CAP, 1), LONG, CAP).unwrap();
-            assert_eq!(got.len(), CAP);
-            assert_eq!(refusal(&bounded(&mut writes(CAP, 2), LONG, CAP)), "ok");
-        }
-
-        #[test]
-        fn one_byte_past_the_cap_on_stdout_is_refused_by_the_cap() {
-            assert_eq!(
-                refusal(&bounded(&mut writes(CAP + 1, 1), LONG, CAP)),
-                "stdout cap"
-            );
-        }
-
-        #[test]
-        fn one_byte_past_the_cap_on_stderr_is_refused_by_the_cap() {
-            assert_eq!(
-                refusal(&bounded(&mut writes(CAP + 1, 2), LONG, CAP)),
-                "stderr cap"
-            );
-        }
-
-        #[test]
-        fn the_refusals_fold_into_one_unreadable_error() {
-            let err = run_bounded(&mut writes(CAP + 1, 1), LONG, CAP).unwrap_err();
-            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
-        }
-
-        #[test]
-        fn a_failing_exit_is_refused() {
-            assert_eq!(refusal(&bounded(&mut sh("exit 3"), LONG, CAP)), "exit");
-        }
-
-        /// A fence held for writing does not stretch the budget. With the fence held and the
-        /// budget spent, the runner refuses at its deadline before the fence is released, and
-        /// the child never starts. A runner that waits on the fence shows as a waiting spawn and
-        /// fails the loop below; one that starts the child past the fence gives up on no fence.
-        #[test]
-        fn a_held_fence_and_a_spent_budget_refuse_without_starting_the_child() {
-            let dir = tempfile::tempdir().unwrap();
-            let marker = dir.path().join("started");
-            let mut cmd = sh(": > \"$1\"");
-            cmd.arg("sh").arg(&marker);
-            let before = crate::fork_fence::timed_out();
-            let writer = crate::fork_fence::writing();
-            let runner =
-                std::thread::spawn(move || refusal(&bounded(&mut cmd, Duration::ZERO, CAP)));
-            while !runner.is_finished() {
-                assert_eq!(
-                    crate::fork_fence::waiting(),
-                    0,
-                    "the runner waits on the held fence past its budget"
-                );
-                std::thread::yield_now();
-            }
-            let got = runner.join().unwrap();
-            drop(writer);
-            assert_eq!(got, "deadline");
-            assert_eq!(crate::fork_fence::timed_out() - before, 1);
-            assert!(!marker.exists(), "the child started");
-        }
-
-        #[test]
-        fn a_path_that_names_another_object_than_the_held_file_is_refused() {
-            let dir = tempfile::tempdir().unwrap();
-            let held_path = dir.path().join("held");
-            let other = dir.path().join("other");
-            std::fs::write(&held_path, b"a").unwrap();
-            std::fs::write(&other, b"b").unwrap();
-            let held = std::fs::File::open(&held_path).unwrap().metadata().unwrap();
-            assert!(require_same_object(&held_path, &held).is_ok());
-            let err = require_same_object(&other, &held).unwrap_err();
-            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
-            // A missing path is a stat error and refuses too.
-            assert!(require_same_object(&dir.path().join("gone"), &held).is_err());
-            // A symlink to the held file is a different object to a no-follow stat.
-            let link = dir.path().join("link");
-            std::os::unix::fs::symlink(&held_path, &link).unwrap();
-            assert!(require_same_object(&link, &held).is_err());
-        }
+        );
+        assert!(!decode(TAG_DENY, 0, 0, true).unwrap().inherited);
     }
 
     #[test]
     fn only_an_allow_with_a_write_like_right_grants_write() {
-        for right in [
-            "add_file",
-            "add_subdirectory",
-            "delete",
-            "delete_child",
-            "writeattr",
-            "writeextattr",
-            "writesecurity",
-            "chown",
-            "write",
-            "append",
-        ] {
-            let allow = parse_ls(&listing(&[&format!("user:o allow {right}")])).unwrap();
-            let deny = parse_ls(&listing(&[&format!("user:o deny {right}")])).unwrap();
-            assert!(grants_write(&allow[0]), "{right}");
-            assert!(!grants_write(&deny[0]), "{right}");
+        let writes = [
+            1 << 2,
+            1 << 4,
+            1 << 5,
+            1 << 6,
+            1 << 8,
+            1 << 10,
+            1 << 12,
+            1 << 13,
+        ];
+        for bit in writes {
+            for directory in [false, true] {
+                assert!(
+                    grants_write(&decode(TAG_ALLOW, bit, 0, directory).unwrap()),
+                    "{bit:#x}"
+                );
+                assert!(
+                    !grants_write(&decode(TAG_DENY, bit, 0, directory).unwrap()),
+                    "{bit:#x}"
+                );
+            }
         }
-        for right in [
-            "read",
-            "list",
-            "search",
-            "execute",
-            "readattr",
-            "file_inherit",
-        ] {
-            let allow = parse_ls(&listing(&[&format!("user:o allow {right}")])).unwrap();
-            assert!(!grants_write(&allow[0]), "{right}");
+        for bit in [1 << 1, 1 << 3, 1 << 7, 1 << 9, 1 << 11, 1 << 20] {
+            assert!(
+                !grants_write(&decode(TAG_ALLOW, bit, 1 << 5, true).unwrap()),
+                "{bit:#x}"
+            );
+        }
+    }
+
+    /// These read real ACLs through the descriptor, so they run on macOS only, where the
+    /// macOS CI leg runs them.
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use super::super::*;
+        use std::path::Path;
+
+        /// Add the ACL `entry` to `path` with `chmod +a`, or fail the test.
+        fn chmod_acl(entry: &str, path: &Path) {
+            let status = crate::fork_fence::status(
+                std::process::Command::new("/bin/chmod")
+                    .args(["+a", entry])
+                    .arg(path),
+            )
+            .unwrap();
+            assert!(status.success(), "chmod +a {entry}");
+        }
+
+        #[test]
+        fn a_directory_without_an_acl_has_no_entries() {
+            let dir = tempfile::tempdir().unwrap();
+            let held = std::fs::File::open(dir.path()).unwrap();
+            assert_eq!(entries(&held).unwrap(), Vec::new());
+        }
+
+        #[test]
+        fn a_hostile_allow_entry_on_a_directory_is_read_and_grants_write() {
+            let dir = tempfile::tempdir().unwrap();
+            chmod_acl("everyone allow add_file,delete_child", dir.path());
+            let held = std::fs::File::open(dir.path()).unwrap();
+            let got = entries(&held).unwrap();
+            assert_eq!(got.len(), 1, "{got:?}");
+            assert_eq!(got[0].kind, Kind::Allow);
+            assert!(got[0].rights.contains(&Right::AddFile), "{got:?}");
+            assert!(grants_write(&got[0]), "the hostile entry must refuse");
+        }
+
+        /// The lookup follows the descriptor, not a path. The held directory is renamed into
+        /// a parent that this user cannot search, and a clean directory takes its old name.
+        /// A lookup by the path the descriptor now resolves to cannot reach the held directory
+        /// and fails, and one by the old name finds the clean directory; only a lookup
+        /// through the descriptor still reads the hostile entry.
+        #[test]
+        fn a_held_directory_moved_out_of_reach_still_has_its_acl_read() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let root = tempfile::tempdir().unwrap();
+            let named = root.path().join("d");
+            let locked = root.path().join("locked");
+            std::fs::create_dir(&named).unwrap();
+            std::fs::create_dir(&locked).unwrap();
+            chmod_acl("everyone allow add_file", &named);
+            let held = std::fs::File::open(&named).unwrap();
+            std::fs::rename(&named, locked.join("away")).unwrap();
+            std::fs::create_dir(&named).unwrap();
+            let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
+            mode(0o000).unwrap();
+            let reached_by_path = std::fs::symlink_metadata(locked.join("away")).is_ok();
+            let got = entries(&held);
+            mode(0o700).unwrap();
+            // As root the path stays reachable and the test could not tell the two apart.
+            assert!(
+                !reached_by_path,
+                "the moved directory must be out of reach by path"
+            );
+            let got = got.unwrap();
+            assert!(got.iter().any(grants_write), "{got:?}");
+            let clean = std::fs::File::open(&named).unwrap();
+            assert_eq!(entries(&clean).unwrap(), Vec::new());
+        }
+
+        /// `chmod +a` puts a deny entry before an allow entry, so the hostile entry is the
+        /// second one the lookup walks.
+        #[test]
+        fn a_hostile_entry_after_a_harmless_one_is_read() {
+            let dir = tempfile::tempdir().unwrap();
+            chmod_acl("everyone allow add_file", dir.path());
+            chmod_acl("everyone deny delete", dir.path());
+            let got = entries(std::fs::File::open(dir.path()).unwrap()).unwrap();
+            assert_eq!(got.len(), 2, "{got:?}");
+            assert_eq!(got[0].kind, Kind::Deny);
+            assert!(!grants_write(&got[0]));
+            assert!(grants_write(&got[1]), "{got:?}");
+        }
+
+        #[test]
+        fn a_deny_entry_on_a_file_is_read_as_a_deny() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("k");
+            std::fs::write(&path, b"k").unwrap();
+            chmod_acl("everyone deny delete", &path);
+            let got = entries(std::fs::File::open(&path).unwrap()).unwrap();
+            assert_eq!(got.len(), 1, "{got:?}");
+            assert_eq!(got[0].kind, Kind::Deny);
+            assert_eq!(got[0].rights, [Right::Delete]);
+            assert!(!grants_write(&got[0]));
         }
     }
 }

@@ -441,9 +441,8 @@ fn acl_passes(entries: &io::Result<Vec<slopvac_fs::acl::AclEntry>>) -> bool {
 /// Refuse a directory above the run directory that another user could rename an entry in: one
 /// owned by a user other than root or the current one, or open to writes by group or others
 /// unless it is sticky and root owns it, or, on macOS, one whose ACL lookup fails or has an
-/// `allow` entry with a write-like right. A failed lookup reads as no ACL when Apple `ls` exits 0
-/// after its own lookup fails; see the approved departures in `docs/engineering.md`. Each call
-/// costs one `ls` on macOS.
+/// `allow` entry with a write-like right. The ACL is read through the held handle, so a rename
+/// of the ancestor cannot make the check read another directory.
 fn check_above(dir: &Dir) -> Result<(), CopyFailure> {
     let meta = dir
         .dir_metadata()
@@ -911,35 +910,56 @@ fn grant_owner(dir: &Dir, name: &OsStr, _: Unseal<'_>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::acl_passes;
-    use slopvac_fs::acl::parse_ls;
+    use slopvac_fs::acl::{AclEntry, Kind, Right};
     #[cfg(any(target_os = "linux", target_os = "android"))]
     use slopvac_fs::fork_fence::FencedCommand as _;
-    use std::fmt::Write as _;
     use std::io;
 
-    fn passes(entries: &[&str]) -> bool {
-        let plus = if entries.is_empty() { "" } else { "+" };
-        let mut text = format!("drwxr-xr-x{plus} 5 u  staff  160 Jan  1 00:00 /d\n");
-        for (i, e) in entries.iter().enumerate() {
-            writeln!(text, " {i}: {e}").expect("a string takes writes");
-        }
-        acl_passes(&Ok(parse_ls(&text).expect("the fixture parses")))
+    const fn entry(inherited: bool, kind: Kind, rights: &[Right]) -> (bool, Kind, &[Right]) {
+        (inherited, kind, rights)
     }
+
+    fn passes(entries: &[(bool, Kind, &[Right])]) -> bool {
+        let all = entries
+            .iter()
+            .map(|&(inherited, kind, rights)| AclEntry {
+                inherited,
+                kind,
+                rights: rights.to_vec(),
+            })
+            .collect();
+        acl_passes(&Ok(all))
+    }
+
+    const DENY_DELETE: (bool, Kind, &[Right]) = entry(false, Kind::Deny, &[Right::Delete]);
 
     #[rstest::rstest]
     #[case::none(&[], true)]
-    #[case::home_default_deny_delete(&["group:everyone deny delete"], true)]
-    #[case::deny_write(&["user:other deny write,add_file"], true)]
-    #[case::read_only_allow(&["user:other allow list,search,read"], true)]
-    #[case::allow_add_file_and_delete_child(&["group:everyone allow add_file,delete_child"], false)]
-    #[case::allow_delete_child(&["user:other allow delete_child"], false)]
-    #[case::inherited_write_allow(&["user:other inherited allow add_subdirectory"], false)]
+    #[case::home_default_deny_delete(&[DENY_DELETE], true)]
+    #[case::deny_write(&[entry(false, Kind::Deny, &[Right::Write, Right::AddFile])], true)]
+    #[case::read_only_allow(
+        &[entry(false, Kind::Allow, &[Right::List, Right::Search, Right::Read])],
+        true
+    )]
+    #[case::allow_add_file_and_delete_child(
+        &[entry(false, Kind::Allow, &[Right::AddFile, Right::DeleteChild])],
+        false
+    )]
+    #[case::allow_delete_child(&[entry(false, Kind::Allow, &[Right::DeleteChild])], false)]
+    #[case::inherited_write_allow(
+        &[entry(true, Kind::Allow, &[Right::AddSubdirectory])],
+        false
+    )]
     #[case::write_after_a_harmless_entry(
-        &["group:everyone deny delete", "user:other allow read", "user:o allow add_file"],
+        &[
+            DENY_DELETE,
+            entry(false, Kind::Allow, &[Right::Read]),
+            entry(false, Kind::Allow, &[Right::AddFile]),
+        ],
         false
     )]
     fn an_ancestor_acl_passes_unless_an_allow_entry_can_write(
-        #[case] entries: &[&str],
+        #[case] entries: &[(bool, Kind, &[Right])],
         #[case] want: bool,
     ) {
         assert_eq!(passes(entries), want);

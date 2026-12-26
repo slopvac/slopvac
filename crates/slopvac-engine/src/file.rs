@@ -27,12 +27,9 @@
 //! refused with [`Refusal::AclPresent`]. On macOS a directory with any `allow` entry is
 //! refused too, since it can let another user change the directory while the mode bits
 //! look safe; only `deny` entries that new files do not inherit pass. Linux reads the ACL
-//! attributes. macOS hides its ACL from the attribute calls and reading it takes an
-//! `unsafe` foreign call, so it asks `ls -lde` for the entries instead. A failure of that
-//! check fails the write. The one gap is that `ls` looks the target up again by path, so a
-//! swap between the descriptor's path and the `ls` call can hide an ACL. The write itself
-//! still goes through the held handle, and a path with a newline in it is refused as if it
-//! had an ACL.
+//! attributes. macOS hides its ACL from the attribute calls, so the shared lookup in
+//! `slopvac_fs::acl` reads the entries through the held descriptor with `acl_get_fd_np`.
+//! A failure of that check fails the write, and no path is looked up again.
 //!
 //! In-place writes exist on unix only. Elsewhere a dry run and a diff work, and a write is
 //! refused with [`Refusal::UnsupportedPlatform`] (bead slopvac-8l4.3.35 tracks a safe

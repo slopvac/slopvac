@@ -16,7 +16,6 @@ test-support = []
 [dependencies]
 cap-fs-ext.workspace = true
 cap-std.workspace = true
-crossbeam-channel.workspace = true
 etcetera.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
@@ -26,5 +25,44 @@ proptest.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
 
-[lints]
-workspace = true
+# The workspace sets `unsafe_code = "forbid"`, which no `allow` can override, so this
+# crate cannot inherit the table. It repeats the workspace lints with one change:
+# `deny` instead of `forbid`, so that only `src/acl/ffi.rs` (the macOS ACL read through
+# the descriptor) may opt in with `#![allow]`. Keep the other entries in step with the
+# root Cargo.toml.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_html_tags = "deny"
+bare_urls = "deny"
+missing_crate_level_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Restriction lint, off by default; the allow records the decision. Offsets are bounded by
+# the input caps in policies.md; contract-only subtractions use checked_sub; indexing_slicing
+# and string_slice still warn in span crates.
+arithmetic_side_effects = "allow"
+# Stricter than the workspace "warn".
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

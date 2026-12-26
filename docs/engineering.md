@@ -36,14 +36,14 @@ Each rule gives a source. A repository source is a link. A source written as ski
 - An integration-test binary under `crates/*/tests/` may keep a file-wide `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "...")]` only where one already exists; see the approved departures. A new integration-test file puts a scoped `#[expect(...)]` or `#[cfg(test)]` on the helpers that need those three lints instead. No lint enforces this rule, so reviewers check it.
 - Never discard a `#[must_use]` result with `.ok()`. Handle or propagate it. Where ignoring is right, write `let _ = ...` with a comment, or `#[expect(clippy::let_underscore_must_use, reason = "...")]` that names why failure is harmless. Use `map_err` in a way that keeps the source error. Narrow numbers with `try_from` and return an error, never with silent saturation. Use saturating helpers only for lossless widening. Writes into a `String` cannot fail, so route them through a small per-crate infallible helper with one scoped `#[expect(clippy::let_underscore_must_use, reason = "...")]`, never a file-wide or crate-wide expect. No workspace lint enforces this rule yet, so reviewers check it. Source: skill `lang-rust-quality`.
 - Set `[workspace.lints.clippy]` to `pedantic = warn`. CI denies warnings through `-D warnings`. Add these restriction and nursery lints at least: `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `allow_attributes_without_reason`, `undocumented_unsafe_blocks` and `clone_on_ref_ptr`. Add `print_stdout` and `print_stderr` for library crates, and `indexing_slicing` and `string_slice` for parser crates. Why: a reviewer cannot check by eye what a lint can check on every build. The root `Cargo.toml` sets all of these except the parser pair. The three binaries (`slopvac`, `slopvac-schemas` and the plugin launcher) opt out of the print lints with a reasoned allow, and each parser crate opts in from its `lib.rs`, because a crate that sets `workspace = true` cannot add lints. Existing violations carry a crate-level `TEMPORARY` allow that names the burn-down bead. Source: skill `lang-rust-quality`.
-- `unsafe` is forbidden. The workspace sets `unsafe_code = "forbid"`. Two crates are exceptions. `slopvac-pcre2` wraps the PCRE2 C library, and `slopvac-plugin-node` is the Node-API addon of the TypeScript SDK. Each sets `unsafe_code = "deny"`, and only its `src/ffi.rs` opts in. See the [approved departures](#approved-departures). Sources: [`Cargo.toml`](../Cargo.toml), [`slopvac-pcre2/Cargo.toml`](../crates/slopvac-pcre2/Cargo.toml), [`slopvac-plugin-node/Cargo.toml`](../crates/slopvac-plugin-node/Cargo.toml).
+- `unsafe` is forbidden. The workspace sets `unsafe_code = "forbid"`. Three crates are exceptions. `slopvac-pcre2` wraps the PCRE2 C library, and `slopvac-plugin-node` is the Node-API addon of the TypeScript SDK; each sets `unsafe_code = "deny"`, and only its `src/ffi.rs` opts in. `slopvac-fs` reads the macOS access control list through the open descriptor; it sets `unsafe_code = "deny"`, and only `src/acl/ffi.rs` opts in. See the [approved departures](#approved-departures). Sources: [`Cargo.toml`](../Cargo.toml), [`slopvac-pcre2/Cargo.toml`](../crates/slopvac-pcre2/Cargo.toml), [`slopvac-plugin-node/Cargo.toml`](../crates/slopvac-plugin-node/Cargo.toml), [`slopvac-fs/Cargo.toml`](../crates/slopvac-fs/Cargo.toml).
 - The plugin protocol core in `slopvac-plugin` has no `unsafe` and keeps the workspace `forbid`, with the `driver` feature on or off. The SDK bindings that wrap it (PyO3 for Python, napi-rs for TypeScript) are separate crates, and each one needs its own recorded departure and an audit of the generated code for each pinned version before it lands. No binding may move `unsafe` into the core. Source: [`slopvac-plugin/Cargo.toml`](../crates/slopvac-plugin/Cargo.toml).
 - Code builds clean under the workspace lints. `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
 
 ## Workspace and manifests
 
 - Declare every dependency version once under `[workspace.dependencies]` and use `dep.workspace = true` in the crate. This includes dev-dependencies, patch pins and feature sets. Target: after `slopvac-8l4.21.5`, because 15 dependency declarations are still inline in member manifests. Source: skill `lang-rust-packaging`.
-- Every crate except `slopvac-pcre2` and `slopvac-plugin-node` sets `[lints] workspace = true`. Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
+- Every crate except `slopvac-pcre2`, `slopvac-plugin-node` and `slopvac-fs` sets `[lints] workspace = true`. Each of the three repeats the workspace lints with `unsafe_code = "deny"`, so only its FFI module can opt in; the `slopvac-fs` exception, for `src/acl/ffi.rs`, is the one the owner approved on 2026-12-25 (see the approved departures). Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
 - Keep the toolchain pin and the `rust-version` floor. `rust-toolchain.toml` pins the dev toolchain. `mise.toml` repeats its version, components and profile, so a global mise config does not override it. A global override file still wins. Bump both together. The `Rust pins agree` step of the `Fast checks` job fails when they differ. `rust-version` in `Cargo.toml` trails stable by two minor releases. Raise it only with a recorded reason. Normal CI builds and tests use the pinned toolchain, and sanitizer fuzzing in `rust-fuzz.yml` uses a dated nightly. No CI job checks the `rust-version` floor. Source: [`Cargo.toml`](../Cargo.toml).
 - Pin a dependency only with a comment that gives the reason. Source: [`Cargo.toml`](../Cargo.toml) (`pcre2-sys`, `saphyr-parser`).
 - A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `task sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
@@ -507,7 +507,7 @@ The sync install works from a private copy of the cached archive. The copy is ma
 - Each spawn opens every directory from the root through its parent's handle without following a link.
 - It refuses an ancestor that belongs to a user other than root or the current user, or that a group or other user may write, unless root owns it and it is sticky.
 - On macOS it also reads each ancestor's access control list through `slopvac_fs::acl` and refuses an `allow` entry with a write-like right, or an ACL that cannot be read.
-- Each spawn therefore runs one `ls` per ancestor.
+- The lookup reads the ACL through the held directory handle.
 - A regular file, `.run-lock`, in the run directory holds the lock that orders the creation of copies and the sweep.
 - Slopvac opens it without following a link and creates it with mode 0600.
 - Each copy and the sweep of ended copies are removed through the run directory handle and a handle on the copy, never by path and never through a link.
@@ -523,7 +523,7 @@ The sync install works from a private copy of the cached archive. The copy is ma
 - A caller with a time budget spawns through `spawn_by` with that budget's deadline, so a held fence cannot stretch the budget.
 - The call then ends with its own timeout result and starts no child, even when the fence is free by then.
 - One such caller is the process-table walk of a teardown, which then reports the walk incomplete.
-- The others are the macOS ACL lookup, the installed-version probe, the RST probe and converter, the diff-scope git call, `gh`, and the Python environment's build steps.
+- The others are the installed-version probe, the RST probe and converter, the diff-scope git call, `gh`, and the Python environment's build steps.
 - The Windows `taskkill` of a plugin teardown and of an OCI credential helper's cleanup spawns outside the fence, with one documented exemption of the Clippy rule, and ends at its own deadline.
 - A cleanup that waited on the fence would give up while a writer held it and leave the tree running, with a reader of its output blocked.
 - The race the fence closes is the window between a Unix `fork` and its `exec`, and Windows starts a process without a `fork`.
@@ -997,22 +997,24 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason: A delegating variant must forward `source()` to the wrapped error's own source while all rendering goes through one function in `slopvac-messages`. The `source()` that `thiserror` generates cannot do both. Conditions that still hold: the types are `std::error::Error` with a working `source()` chain, and `#[source]` and `#[from]` compose with `?`. Revisit when the Fluent move happens.
 - Source: [Logging and output](#logging-and-output)
 
-### macOS ACL read through ls in slopvac-fs
+### unsafe ACL FFI in slopvac-fs
 
-- Departure: `slopvac_fs::acl` reads macOS access control lists by running `/bin/ls -lde` on the path of the open descriptor
-- Standard: A safe ACL API or a crate such as `exacl`
+- Departure: `slopvac-fs` allows `unsafe` in `src/acl/ffi.rs` under its own `[lints]`
+- Standard: Workspace `unsafe_code = "forbid"` and `lints.workspace = true`
 - Reason:
-  - The ACL calls (`acl_get_fd`) are `unsafe` foreign functions, which the workspace forbids, `rustix` has no ACL API, and `exacl` would add a dependency.
-  - `ls` runs with a cleared environment, `LC_ALL=C` and no standard input.
-  - A path that holds a newline is refused.
-  - The run has a five-second deadline and a 16 KiB cap on each stream, and the child is killed and reaped past either.
-  - A reader thread that cannot start kills and reaps it too, and the reader threads hand their output over a `crossbeam-channel`.
-  - A first line that is not an `ls -l` entry line is refused.
-  - The path must name the held descriptor's device and inode before and after the run.
-  - A failed run or an output that does not parse fails closed.
-  - The runner stands in this crate on purpose: the bounded runners in `slopvac-plugins` (`sync/git.rs`, `oci/auth.rs`) cannot move down without a dependency cycle, and the engine's `commit.rs` runner is unbounded.
-  - The engine keeps its own copy of the ACL lookup until a later change moves it here.
-- Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`key.rs`](../crates/slopvac-plugins/src/trust/key.rs), [`commit.rs`](../crates/slopvac-engine/src/commit.rs)
+  - The owner allowed this one FFI exception on 2026-12-25. The crate sets `unsafe_code = "deny"`, so only that module opts in.
+  - An ACL read by path can land on another object after a rename. The `/bin/ls -lde` lookup it replaces also read a failed lookup as no ACL, because Apple `ls` exits 0 after its own lookup fails.
+  - macOS hides its ACL from the extended attribute calls, and `rustix` has no ACL API.
+  - Alternatives considered: the crate `exacl` (MIT) reads an ACL by path only, so it would keep the race.
+  - The module declares the eight functions it calls itself, with no new dependency: `__error`, `acl_get_fd_np`, `acl_get_entry`, `acl_get_tag_type`, `acl_get_permset_mask_np`, `acl_get_flagset_np`, `acl_get_flag_np` and `acl_free`.
+  - `Acl` owns the `acl_t` and frees it once in `Drop`.
+  - Each `unsafe` block holds one operation, and each carries a `SAFETY` comment; `undocumented_unsafe_blocks` and `multiple_unsafe_ops_per_block` are `deny`.
+  - `errno` is cleared before the read, and only `ENOENT`, the answer for a file without an extended ACL, reads as no entry. Any other failure refuses. So do the `_FILESEC_REMOVE_ACL` marker, an entry tag other than allow or deny, an unknown permission bit and more than 128 entries.
+  - Scope: the macOS build of `slopvac_fs::acl::entries`. The engine's write check (`commit.rs`), the trust key check (`key.rs`) and the run-directory ancestor check (`run_copy.rs`) share it.
+  - Residual risk: the lint table can drift from the root. A person reads the declarations against `<sys/acl.h>`, and only the macOS CI leg runs the calls.
+  - The decisions around them (the end of the walk, a null entry, the 128-entry cap and the marker) sit in `walk` and `owned_acl` in `acl.rs`, which the tests run on every platform.
+  - Revisit if `rustix` or a vetted crate gains a descriptor-bound ACL read.
+- Source: [`ffi.rs`](../crates/slopvac-fs/src/acl/ffi.rs), [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`slopvac-fs/Cargo.toml`](../crates/slopvac-fs/Cargo.toml)
 
 ### ACL write-like rights beyond the rule text
 
@@ -1025,30 +1027,6 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Residual risk: a harmless `write` entry for another principal refuses an ancestor that is safe in practice.
   - Revisit if a user reports a false refusal.
 - Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`run_copy.rs`](../crates/slopvac-plugins/src/run_copy.rs)
-
-### A failed ACL lookup reads as no ACL
-
-- Departure: A failed ACL lookup in `slopvac_fs::acl` reads as no ACL, because Apple `ls` exits 0 when its own ACL lookup fails
-- Standard: A lookup that tells absence from failure
-- Reason:
-  - The `ls -lde` approach cannot see the failure: it prints no entry and no error.
-  - The path-and-descriptor identity check, the deadline and the output cap narrow the gap and do not close it.
-  - Residual risk: an ACL that the system cannot read passes as absent.
-  - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
-  - Revisit when the workspace allows that call behind a safe wrapper.
-- Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`key.rs`](../crates/slopvac-plugins/src/trust/key.rs)
-
-### Ancestor ACL check by path
-
-- Departure: The run-directory ancestor ACL check reads each ancestor's ACL by path (`slopvac_fs::acl::entries` runs `ls -lde` on the path of the held directory handle)
-- Standard: A lookup bound to the descriptor
-- Reason:
-  - The handle stays open, but `ls` names the path.
-  - The identity check of the `acl` row (device and inode before and after) bounds the window to a rename of an ancestor during one `ls`, which needs write access to that ancestor's parent.
-  - The Apple exception in the row on failed lookups applies too: a failed ACL lookup reads as no ACL because `ls` exits 0.
-  - Residual risk: a rename in that window makes the check read another directory.
-  - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
-- Source: [`run_copy.rs`](../crates/slopvac-plugins/src/run_copy.rs), [`acl.rs`](../crates/slopvac-fs/src/acl.rs)
 
 ### Plain SLOPVAC_LOG subscriber without OpenTelemetry
 
@@ -1463,27 +1441,6 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Scope: `RegistryError::Ambiguous`.
 - Source: [`messages.rs`](../crates/slopvac-plugin-loader/src/messages.rs), [`registry.rs`](../crates/slopvac-plugin-loader/tests/registry.rs)
 
-### Spawning ls to detect a macOS ACL in slopvac-engine
-
-- Departure: Spawning `/bin/ls -lde` to detect a macOS ACL in `slopvac-engine`
-- Standard: A listed practice: read the ACL through `acl_get_fd` from libc
-- Reason:
-  - `acl_get_fd` is an `unsafe` foreign call, and the workspace forbids `unsafe` outside `slopvac-pcre2`.
-  - No safe crate in the lock reads a macOS ACL. macOS hides its ACL attribute from the extended attribute calls, so `rustix::fs::fgetxattr` cannot see it.
-  - The check takes the path of the open descriptor from `rustix::fs::getpath`, runs `/bin/ls -lde` on it and reads the entry lines under the file line.
-  - An ACL entry refuses the write.
-  - On a directory, the write passes only when every entry is a `deny` entry that new files do not inherit: an `allow` entry, an entry that new files inherit, or a listing that does not parse refuses it.
-  - A failure of `ls` fails the write.
-  - Alternatives considered: (1) FFI to `acl_get_fd`, rejected because it needs `unsafe`.
-  - (2) The `xattr` crate, rejected because it is not in the lock and the attribute is hidden from it.
-  - (3) No check, rejected because `--fix` would replace an ACL-bearing file with one that has no ACL.
-  - Residual risk: the check goes by path, not by descriptor, so a rename between the path lookup and the `ls` call can make it read another file.
-  - The identity re-check before the rename narrows this.
-  - The window is open only to the directory owner or root.
-  - Scope: `has_acl` for macOS in `commit.rs`.
-  - Revisit when a safe ACL crate is vetted for the workspace, or when FFI like the `slopvac-pcre2` exception is approved for this crate.
-- Source: [`commit.rs`](../crates/slopvac-engine/src/commit.rs)
-
 ### Redacted failures in RunError::Failed and RunError::Store
 
 - Departure: `slopvac-plugins` `RunError::Failed` and `RunError::Store` keep a failure of a library operation as redacted text (`Reported`, `Redacted`), not as the `SyncError`, `UpdateError`, `RevocationError` or `TrustError`
@@ -1895,7 +1852,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - [ ] JSON output comes from a typed model, with a generated schema for slopvac's own formats. Any new `json!` is in a file on the `no-hand-json` allow list, under its category, and no output code fills a `Map` key by key (target).
 - [ ] No `unwrap()` in library code. Each `expect` guards a local invariant and has `#[expect(..., reason)]` (target).
 - [ ] Every `#[allow]` and `#[expect]` has a `reason`, and the workspace clippy lint set is in place (target).
-- [ ] No `unsafe` outside `src/ffi.rs` in `slopvac-pcre2` and `slopvac-plugin-node`.
+- [ ] No `unsafe` outside `src/ffi.rs` in `slopvac-pcre2` and `slopvac-plugin-node`, and `src/acl/ffi.rs` in `slopvac-fs`.
 - [ ] A module-level `#![allow(...)]` appears only in shared test-support modules and has a `reason` (target).
 - [ ] No `#[must_use]` result is discarded with `.ok()`, `map_err` keeps the source error, and narrowing conversions use `try_from` (target).
 - [ ] Dependencies are declared in `[workspace.dependencies]` (target).

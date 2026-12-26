@@ -6,6 +6,9 @@
 //! library, `cap-std`, `cap-fs-ext`, `etcetera`, `rustix` and `thiserror`. It targets Unix; 3.0
 //! has no Windows support.
 //!
+//! Its one `unsafe` module reads a macOS access control list through the open descriptor; see
+//! [`acl`].
+//!
 //! # Threat model
 //!
 //! Repository content is hostile. The confined readers and writers refuse symlinks, special
