@@ -331,11 +331,41 @@ fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
         "{message}"
     );
     let (_, fix) = what_and_fix("core:ai-tells-structure.contrastive-appositive");
+    // The fix offers a limit in more than one form, and it still asks to delete a negation
+    // that limits nothing.
+    for form in ["the scope (", "the outcome (", "the way around it ("] {
+        assert!(fix.contains(form), "{form:?} missing from {fix}");
+    }
+    assert!(fix.ends_with("Otherwise, delete it."), "{fix}");
+}
+
+/// A table cell that points below its table carries the `table-pointer` tag. The tag silences
+/// the directional finding, and the findings that other rules keep in that sentence list it in
+/// their contexts.
+#[test]
+fn a_finding_in_a_table_pointer_sentence_lists_the_tag() {
+    let doc = core_engine()
+        .lint(&Input::markdown(
+            "a.md",
+            "| Notice | Detail |\n| --- | --- |\n| Denial | See below for a very short overview. |\n",
+        ))
+        .unwrap();
+    let rules: Vec<&str> = doc.findings.iter().map(|f| f.rule_id().as_str()).collect();
     assert!(
-        fix.starts_with(
-            "If a reader would assume the negated thing, state the limit as its own sentence."
-        ),
-        "{fix}"
+        !rules.contains(&"core:prose-craft.directional-ref"),
+        "{rules:?}"
+    );
+    let kept = doc
+        .findings
+        .iter()
+        .find(|f| f.rule_id().as_str() == "core:prose-inflation.intensifier")
+        .unwrap_or_else(|| panic!("no intensifier finding: {rules:?}"));
+    assert!(
+        kept.contexts()
+            .iter()
+            .any(|c| c.as_str() == "table-pointer"),
+        "{:?}",
+        kept.contexts()
     );
 }
 

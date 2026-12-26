@@ -17,14 +17,16 @@ Not found, but the cache has a copy.
 <!-- silent: fp, a lone participle before but -->
 Not loaded, but cached.
 
-<!-- silent: known gap, a bare noun before but reads like a status fragment -->
+<!-- fires: tp, a bare noun from the closed list before but (owner 2026-12-24, slopvac-sc49.4) -->
+<!-- matches: Not speed, but -->
 Not speed, but determinism.
 
 <!-- fires: tp, a leading negation with a bare comma and a determiner on each side -->
 <!-- matches: Not a linter, a review partner -->
 Not a linter, a review partner.
 
-<!-- silent: known gap, a bare noun before a bare comma reads like a status fragment -->
+<!-- fires: tp, a bare noun from the closed list before a bare comma (slopvac-sc49.4) -->
+<!-- matches: Not speed, determinism -->
 Not speed, determinism.
 
 <!-- silent: fp, an irregular participle and a follow-up step after a bare comma -->
@@ -48,8 +50,57 @@ Not loaded, both ranges printed.
 <!-- matches: Not a linter. A review partner -->
 Not a linter. A review partner.
 
-<!-- silent: known gap, two one-word fragments read like a status and an instruction -->
+<!-- fires: tp, a bare noun from the closed list split into two fragments (slopvac-sc49.4) -->
+<!-- matches: Not speed. Determinism -->
 The design goal? Not speed. Determinism.
+
+<!-- silent: fp, a listed noun and an instruction in the next sentence (PR review r1) -->
+Not power. Try another cable.
+
+<!-- silent: fp, a listed noun and a one-word instruction -->
+Not power. Restart.
+
+<!-- silent: fp, a listed noun and a two-word instruction -->
+Not tooling. Run it.
+
+<!-- silent: fp, a listed noun and a three-word instruction -->
+Not hope. Replug the cable.
+
+<!-- silent: fp, a listed noun and a one-word imperative with an exclamation mark (PR review r2) -->
+Is it a power issue? Not power. Focus!
+
+<!-- silent: fp, a listed noun and an answer word that is also a verb -->
+Not tooling. Practice!
+
+<!-- silent: fp, a listed noun and a one-word imperative that is also a noun -->
+Not luck. Design.
+
+<!-- silent: fp, a listed noun and a one-word imperative -->
+Not hope. Trust.
+
+<!-- silent: fp, a listed noun and a noun used as a one-word instruction with an exclamation mark (PR review r3) -->
+Was it power? Not power. Patience! Wait for the startup trace before drawing a conclusion.
+
+<!-- silent: fp, a listed noun and an exhortation noun after a full stop -->
+Not speed. Patience.
+
+<!-- silent: fp, a listed noun and an exhortation noun after a bare comma -->
+Not speed, patience.
+
+<!-- silent: fp, a listed noun and an answer word that ends in an exclamation mark, an interjection -->
+Not tooling. Rigor!
+
+<!-- silent: fp, a listed noun and an answer word with an exclamation mark after a bare comma -->
+Not hope, consistency!
+
+<!-- silent: fp, a listed noun and an instruction after a bare comma (PR review r2) -->
+Not power, try another cable.
+
+<!-- silent: fp, a listed noun and a one-word imperative after a bare comma -->
+Not power, focus!
+
+<!-- silent: fp, a listed noun and a two-word instruction after a bare comma -->
+Not speed, process it.
 
 <!-- silent: fp, a status and an instruction (PR #1720 review) -->
 Not loaded. Retry.
@@ -82,3 +133,19 @@ The parser does not read YAML, but it reads JSON.
 
 <!-- silent: fp, a status word before a real alternative -->
 Not required, but recommended for large trees.
+
+<!-- fires: tp, another abstraction from the closed list, with a two-word answer -->
+<!-- matches: Not features, fewer surprises -->
+Not features, fewer surprises.
+
+<!-- silent: fp, a bare word outside the closed list before a bare comma -->
+Not cached, fetched again.
+
+<!-- silent: fp, a noun from the closed list used as a modifier -->
+Not performance tuned, so expect a slow first run.
+
+<!-- silent: fp, a full sentence follows the fragment of a listed noun -->
+Not luck. The retry loop handles a dropped connection.
+
+<!-- silent: fp, a hyphenated word that starts with a listed noun -->
+Not speed-tested, retry later.

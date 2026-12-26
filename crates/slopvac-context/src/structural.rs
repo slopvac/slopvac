@@ -14,6 +14,7 @@ use serde::Deserialize;
 use slopvac_model::x_extensions;
 use slopvac_rules::Pcre2Pattern;
 
+use crate::messages::ContextMessage;
 use crate::schema::{Extensions, present};
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, PatternBudget, Tag, TagSink, normalize_path,
@@ -314,10 +315,17 @@ impl StructuralTagger {
             kind: self.tag.clone(),
             span,
             confidence: self.confidence,
-            evidence: self
-                .evidence
-                .as_deref()
-                .map_or_else(|| format!("{}: {evidence}", self.id).into(), Arc::from),
+            evidence: self.evidence.as_deref().map_or_else(
+                || {
+                    ContextMessage::EvidenceStructural {
+                        tagger: self.id.clone(),
+                        scope: evidence.to_owned(),
+                    }
+                    .to_string()
+                    .into()
+                },
+                Arc::from,
+            ),
         }
     }
 }

@@ -278,6 +278,10 @@ pub(crate) enum ContextMessage {
     #[code("context-evidence-mechanism-clause")]
     #[text("enforced-invariant: mechanism clause `{clause}`")]
     EvidenceMechanismClause { clause: String },
+    /// The evidence of a structural tagger that declares none: the tagger and its scope.
+    #[code("context-evidence-structural")]
+    #[text("{tagger}: {scope}")]
+    EvidenceStructural { tagger: String, scope: String },
     /// Help for the genre command.
     #[code("context-genre-command-about")]
     #[text("Print the genre of each file, with scores and the reasons for the choice")]
@@ -541,6 +545,13 @@ mod tests {
             (
                 EvidenceMechanismClause { clause: "c".into() },
                 "enforced-invariant: mechanism clause `c`",
+            ),
+            (
+                EvidenceStructural {
+                    tagger: "t".into(),
+                    scope: "sentence".into(),
+                },
+                "t: sentence",
             ),
             (
                 GenreCommandAbout,

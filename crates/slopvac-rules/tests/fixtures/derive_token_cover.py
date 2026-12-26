@@ -17,7 +17,11 @@ deterministic:
    because the mark is its own code point and the byte conversion of a span next to it is a
    boundary case (`docs/contract/positions.md`). The greedy cover alone keeps such a text
    only while some rule pair needs it.
-4. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
+4. Every corpus text in `SEEDS` is added. A seed is a text that the greedy cover once kept
+   for a pair that a rule change removed, so the other rules' spans on it stay pinned. The
+   plain and CRLF forms of `Caching the manifest is an easy win.` keep their
+   `figurative-wins` spans after `gerund-heading` went silent on them (slopvac-8l4.24.93).
+5. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
    probe text, `Probe: <token>.`, so a dropped token changes the snapshot. A corpus text
    covers a token only when one of the rule's matched forms equals it under simple
    lowercasing (`str.lower`), not full case folding: PCRE2's caseless matching does not
@@ -43,6 +47,13 @@ ROOT = HERE.parents[3]
 PARITY = HERE / "pattern-parity.json"
 CORE = ROOT / "crates/slopvac-plugin-loader/core/categories"
 OUT = HERE / "token-cover.json"
+# Texts kept whatever the greedy cover picks; see step 4 of the module docstring.
+SEEDS = frozenset(
+    {
+        "Caching the manifest is an easy win.",
+        "Caching\r\nthe manifest is an easy win.\r\n",
+    }
+)
 
 
 def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
@@ -70,6 +81,7 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
         uncovered -= by_text[best]
     chosen |= {i for i, t in enumerate(texts) if "\u0130" in t or "\u0131" in t}
     chosen |= {i for i, t in enumerate(texts) if _mark_after_letter(t)}
+    chosen |= {i for i, t in enumerate(texts) if t in SEEDS}
     probes: list[str] = []
     declared: list[tuple[str, str, bool]] = []
     for path in sorted(CORE.glob("*.json")):

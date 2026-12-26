@@ -288,7 +288,7 @@
       "id": "directional-ref",
       "name": "Link the heading by name instead of by position",
       "message": "directional reference: {match} -- position breaks for screen readers and on reflow. Use \"{replacement}\", or link the heading by name.",
-      "what": "Flags a reference by position instead of by name.",
+      "what": "Flags a reference by position instead of by name. A sentence in a table cell that points above or below its table, and names no side, stays silent: the `table-pointer` tag covers it.",
       "why": "`Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.",
       "severity": "warning",
       "scope": "prose",
@@ -315,6 +315,10 @@
         {
           "name": "quotation",
           "detector": "quotation"
+        },
+        {
+          "name": "table-pointer",
+          "detector": "table-pointer"
         }
       ],
       "examples": [
@@ -341,7 +345,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/DirectionalRef.yml",
         "url": "https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics",
-        "note": "WCAG 2.2 SC 1.3.3: position breaks for every reader who zooms, reflows, uses a screen reader, or reads the source out of order, and for the reader of a single section extracted into search results or an AI summary. Modelled on Elastic's DirectionalLanguage rather than neighbor's: neighbor matches a bare `bar` via `(side)?bar`, which fired on the word \"bar\" in ordinary prose, so every entry here needs a directional word. Enforced at every tier because it is an accessibility defect, not a register preference. Overlaps the formatting catalog's \"Cross-reference signposting\" tell; that tell's remaining forms (\"as we'll see\", \"recall that\") are ai-tells-formatting.cross-reference-signposting."
+        "note": "WCAG 2.2 SC 1.3.3: position breaks for every reader who zooms, reflows, uses a screen reader, or reads the source out of order, and for the reader of a single section extracted into search results or an AI summary. Modelled on Elastic's DirectionalLanguage rather than neighbor's: neighbor matches a bare `bar` via `(side)?bar`, which fired on the word \"bar\" in ordinary prose, so every entry here needs a directional word. A sentence in a table cell that says `above` or `below` is excepted (table-pointer): a cell points at the text before or after its table, which often has no heading to name. Spatial words in a cell still fire, and a sentence that also names a side is not excepted, so both its findings stay. Enforced at every tier because it is an accessibility defect, not a register preference. Overlaps the formatting catalog's \"Cross-reference signposting\" tell; that tell's remaining forms (\"as we'll see\", \"recall that\") are ai-tells-formatting.cross-reference-signposting."
       }
     },
     {
@@ -440,7 +444,7 @@
       "scope": "heading",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\w+ing\\s+(?:a|an|the|your|this|these)\\s+\\w+",
+        "pattern": "^(?!(?:Logging|Caching|Testing|Linting|Versioning|Licensing|Tracing|Profiling|Debugging|Formatting|Packaging|Onboarding|Troubleshooting|String|Spring|Ring|Bring|Thing|Swing|Ping|King|Wing|Sting|Everything|Something|Nothing|Anything|During|Existing|Using)\\b)\\w+ing\\s+(?:a|an|the|your|this|these)\\s+\\w+",
         "ignore_case": false
       },
       "allowlist": [
@@ -493,13 +497,13 @@
           "good": "Write a custom rule"
         }
       ],
-      "fix": "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+      "fix": "Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Retired Vale style — prose-craft/GerundHeading.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/GerundHeading.yml",
-        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list is mapped to `allowlist` and not to `exceptions`: our schema's `exceptions` is a closed set of NAMED suppression reasons a writer may cite, while Vale's list is literal strings that never fire -- which is exactly our `allowlist`. Excluded at relaxed: heading mood is a house-style choice."
+        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list maps to `allowlist`, which compares the whole match. The match always holds the gerund, its determiner and its object, so the list alone never applied: `Testing the Rust workspace` fired although `Testing` was listed. The pattern therefore repeats the list as a negative lookahead on the first word, which keeps the topic gerunds (`Testing`, `Logging`, `Debugging`, ...) and the words that only end in -ing (`Bring`, `String`, `During`, ...) silent with any object after them. Excluded at relaxed: heading mood is a house-style choice."
       }
     },
     {

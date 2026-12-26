@@ -600,7 +600,7 @@ Check the negated half of an appositive contrast
 - **Contexts.** skip `requirement`
 - **What.** Flags a statement followed by a negation of an alternative.
 - **Why.** The negated half is often a real scope limit, and then it helps. When it names something nobody would assume, it spends the reader's attention on an alternative that never existed.
-- **Fix.** If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.
+- **Fix.** If a reader would assume the negated thing, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`) or the way around it (`For FTP, use the sync tool.`). Otherwise, delete it.
 - **Suppressible with.** `negated-antecedent`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 
@@ -613,7 +613,7 @@ Cut the strawman half of a contrastive frame
 - **Scope.** prose
 - **What.** Flags a sentence that denies a claim nobody made in order to state its real one.
 - **Why.** The negated half answers a claim nobody made, so the reader reads a strawman before the fact.
-- **Fix.** Delete the negated half and state what the thing is.
+- **Fix.** Delete the negated half and state what the thing is. If the negated half is a real limit, state it as a fact in the form that fits: `The parser reads JSON only.`, `YAML input fails with exit 2.` or `Convert YAML files to JSON before you run the parser.`
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
 - **AI register signal.** `strong` (measured)
 
@@ -626,7 +626,7 @@ Cut a cross-sentence definitional contrast
 - **Scope.** paragraph
 - **What.** Flags a definition split into an "is" sentence and an "is not" sentence.
 - **Why.** The sentence that says what the thing isn't invents an opposing view, and the reader must discard it to keep the real fact.
-- **Fix.** Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.
+- **Fix.** Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client supports HTTP. For FTP, use the sync tool.`
 - **Suppressible with.** `quotation`, `factual-correction`. Any other reason is reported, not honoured.
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
 - **AI register signal.** `weak` (catalog)
@@ -1130,10 +1130,10 @@ Link the heading by name instead of by position
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a reference by position instead of by name.
+- **What.** Flags a reference by position instead of by name. A sentence in a table cell that points above or below its table, and names no side, stays silent: the `table-pointer` tag covers it.
 - **Why.** `Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.
 - **Fix.** Name or link the target section, table or element.
-- **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `table-pointer`. Any other reason is reported, not honoured.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics>
 - **AI register signal.** `none` (unmeasured)
 
@@ -1171,7 +1171,7 @@ Use the imperative in a task heading
 - **Scope.** heading
 - **What.** Flags a task heading written as a gerund.
 - **Why.** A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.
-- **Fix.** Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.
+- **Fix.** Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.hyphens`
@@ -2872,7 +2872,7 @@ Judge whether a contrast names a real alternative
 - **Scope.** paragraph
 - **What.** Checks for a contrast against an alternative nobody proposed.
 - **Why.** A contrast with an alternative nobody proposed delays the statement of what the thing is, and it asks the reader to hold a position they never had.
-- **Fix.** Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does.
+- **Fix.** Decide whether a reader would assume the alternative. If so, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`), the way around it (`For FTP, use the sync tool.`) or the reason (`Use SHA-256, because MD5 is broken for signatures.`). If not, delete it and state what the thing is or does.
 - **Question.** Does this contrast either negate an alternative nobody proposed or add no information? Factual corrections and instructions that name a real alternative are not defects; preserve them. Flag only when removing the contrast preserves the same actionable meaning.
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
 - **AI register signal.** `strong` (measured)

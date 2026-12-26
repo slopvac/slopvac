@@ -223,9 +223,13 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 # stale text below is replaced at conversion, and any other fix fails the conversion, so an
 # entry that drifts from its source is found at once. Keyed by full rule id: (stale, new).
 FIX_OVERRIDES = {
+    "ai-tells-structure.contrastive-inversion-frames": (
+        "Delete the negated half and state what the thing is.",
+        "Delete the negated half and state what the thing is. If the negated half is a real limit, state it as a fact in the form that fits: `The parser reads JSON only.`, `YAML input fails with exit 2.` or `Convert YAML files to JSON before you run the parser.`",
+    ),
     "ai-tells-structure.contrastive-appositive": (
         "Delete the negated half unless it records a limit the reader needs.",
-        "If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.",
+        "If a reader would assume the negated thing, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`) or the way around it (`For FTP, use the sync tool.`). Otherwise, delete it.",
     ),
     "ai-tells-structure.negative-guarantee-core": (
         "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
@@ -513,11 +517,11 @@ FIX_OVERRIDES = {
     ),
     "ai-tells-structure.contrastive-inversion-remainder": (
         None,
-        "Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does.",
+        "Decide whether a reader would assume the alternative. If so, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`), the way around it (`For FTP, use the sync tool.`) or the reason (`Use SHA-256, because MD5 is broken for signatures.`). If not, delete it and state what the thing is or does.",
     ),
     "ai-tells-structure.definitional-negation-pair": (
         "Keep the sentence that says what the thing is; delete the one that says what it is not, unless the negated half states an independent fact a reader would otherwise assume.",
-        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.",
+        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client supports HTTP. For FTP, use the sync tool.`",
     ),
     "ai-tells-structure.staccato-negative-parallel-frames": (
         "Write one declarative sentence naming what the thing is.",
@@ -761,7 +765,7 @@ FIX_OVERRIDES = {
     ),
     "prose-craft.gerund-heading": (
         "Rewrite the heading in the imperative.",
-        "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+        "Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.",
     ),
     "prose-craft.latinisms": (
         "Write the English phrase.",

@@ -1,0 +1,19 @@
+schema_version: 3
+id: table-pointer
+description: A sentence in a table cell that points above or below the table and names no side.
+tag: table-pointer
+scope: sentence
+confidence: 1.0
+when:
+  block_kind: table-row
+  # A side phrase (`to the right`, `to the far right`, `at far left`, `right-hand`, `upper-left`,
+  # `rightmost`, `scroll left`) keeps the sentence untagged.
+  # `right` alone, as in `your right to appeal`, does not.
+  sentence: >-
+    (?x)^(?![^\n]*(?:\b(?:to|on|at|in)\s+the\s+(?:far[-\s]+)?(?:left|right)\b
+    |\bfar[-\s]+(?:left|right)\b
+    |\b(?:left|right)most\b
+    |\b(?:left|right)[-\s](?:hand|side)\b
+    |\b(?:upper|lower|top|bottom)[-\s](?:left|right)\b
+    |\bscroll\s+(?:left|right)\b))
+    [^\n]*\b(?:above|below)\b

@@ -70,5 +70,6 @@ taggers = [
   "taggers/generated-frontmatter.yaml",
   "taggers/generated-notice.yaml",
   "taggers/scope-heading.yaml",
+  "taggers/table-pointer.yaml",
   "taggers/change-note-version-sentence.yaml",
 ]
