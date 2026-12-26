@@ -2156,8 +2156,8 @@ mod conformance {
     }
 
     /// The lock pins the path of a code plugin, not its content, so a change after sync still
-    /// syncs. Trust covers the content: it records the hash of the changed tree as a second
-    /// record, and the first record is not reused for it.
+    /// syncs. Trust covers the content: the load's trust decision, as `plugins status` reports
+    /// it, refuses the changed tree until `plugins trust` runs again, and accepts it after.
     #[test]
     fn a_changed_code_path_plugin_needs_trust_again_and_still_syncs() {
         let sandbox = Sandbox::new();
@@ -2170,22 +2170,18 @@ mod conformance {
                 .assert()
                 .success();
         };
+        let status = || {
+            let out = sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "status"])
+                .output()
+                .unwrap();
+            (out.status.code(), String::from_utf8(out.stdout).unwrap())
+        };
         slopvac(&["plugins", "sync"]);
         slopvac(&["plugins", "trust", "fmt"]);
-        let hashes = || {
-            let mut hashes: Vec<String> = slopvac_plugins::trust::TrustStore::open(
-                sandbox.dir.path().join("home/state/slopvac"),
-            )
-            .records()
-            .unwrap()
-            .into_iter()
-            .map(|record| record.hash)
-            .collect();
-            hashes.sort();
-            hashes
-        };
-        let first = hashes();
-        assert_eq!(first.len(), 1);
+        let trusted = status();
+        assert!(!trusted.1.contains("not trusted"), "{}", trusted.1);
 
         let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
         let original = fs::read_to_string(&manifest).unwrap();
@@ -2195,11 +2191,15 @@ mod conformance {
         )
         .unwrap();
         slopvac(&["plugins", "sync"]);
-        assert_eq!(hashes(), first, "sync records no trust");
+        let changed = status();
+        assert!(
+            changed.1.contains("not trusted; run `slopvac plugins trust fmt`"),
+            "{}",
+            changed.1
+        );
+
         slopvac(&["plugins", "trust", "fmt"]);
-        let both = hashes();
-        assert_eq!(both.len(), 2, "{both:?}");
-        assert!(both.contains(&first[0]), "{both:?}");
+        assert_eq!(status(), trusted);
     }
 
     /// A manifest whose id, version or kind differs from the lock entry stops `plugins trust`

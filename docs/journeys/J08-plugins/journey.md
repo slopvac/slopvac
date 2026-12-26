@@ -308,7 +308,7 @@ sv_run "sync" s.json "$DENY" "$SLOPVAC" plugins sync --format json
 
 - **Expect:** `lint exit=2` with `error[plugin-untrusted]`. `sync exit=0`, and the notice codes include `plugins-sync-untrusted`: a listed data plugin needs its content hash trusted before its files load.
 - **Expect (negative):** the lint run lints no document with the untrusted rules.
-- **Trace:** `docs/contract/plugins.md` section 8 (lines 195-202: "A data plugin loads only after the user trusts its content hash"; `plugins sync` prints `plugins-sync-untrusted`), `docs/contract/config.md` section 1.3.4, `crates/slopvac-plugins/src/cli.rs:2675`. Behaviour of 3.0 after #1608.
+- **Trace:** `docs/contract/plugins.md` section 8 (lines 195-202: "A data plugin loads only after the user trusts it"; `plugins sync` prints `plugins-sync-untrusted`), `docs/contract/config.md` section 1.3.4, `crates/slopvac-plugins/src/cli.rs:2675`. Behaviour of 3.0 after #1608.
 
 ### S22 -- Trust the data plugin and lint with it {#S22}
 
