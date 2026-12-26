@@ -17,7 +17,7 @@ A user generates the rules reference and checks a committed copy against it. Don
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC` and `$VENV` from that recipe. The command reads no network.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `docs/reference/rules.md` is the committed copy that S5 checks. The block below makes the working directory `$JROOT/work/j17` and the capture directory `$JROOT/work/c17`, which sits outside it. `snap` prints the path and SHA-256 of every file, every link with its target and every directory under the working directory, so a file that slopvac writes there shows in a snapshot.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, whose `docs/reference/rules.md` is the committed copy that S5 checks. The block below sets the working directory to `$JROOT/work/j17` and the capture directory to `$JROOT/work/c17`, which sits outside it. `snap` prints the path and SHA-256 of every file, every link with its target and every directory under the working directory, so a file that slopvac writes there shows in a snapshot.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac

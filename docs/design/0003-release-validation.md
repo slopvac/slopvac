@@ -422,7 +422,7 @@ The campaign ends when all of these hold on one candidate:
 
 The last round runs on the candidate that becomes 3.0.0. In the promotion steps of [release candidates](../release/candidates.md#promote-to-stable), that is the candidate tagged from the head of the stable release PR, whose tree the stable tag keeps. If `main` moves and the promotion needs a new candidate number, the last round runs again on that candidate.
 
-The readiness gate gets one recorded approval, `release-validation`, in `MANDATORY_EVIDENCE` in `scripts/release_gate.py` and in the table of [Recorded approvals](../release/readiness-gate.md#recorded-approvals). A maintainer gives the approval.
+The readiness gate gets one recorded approval, `release-validation`, in `MANDATORY_EVIDENCE` in `scripts/release_gate.py` and in the table of [Recorded approvals](../release/readiness-gate.md#recorded-approvals). A maintainer approves.
 
 - Its evidence links point at the final round's issue and at its `rust-fuzz.yml` run.
 - Its record carries one more key, `candidate`, the full commit SHA of the final candidate. `release_gate.py` accepts that key for this item only.
