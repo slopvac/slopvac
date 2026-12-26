@@ -817,6 +817,7 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             "the system clock is before 1970, so the backup cannot be named",
         ),
         (P::IoHoldingReplaced, "a holding directory was replaced"),
+        (P::PlaceCacheDirectory, "cache directory"),
         (
             P::IoCreatedReplaced,
             "a directory this run created was replaced",

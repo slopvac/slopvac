@@ -52,7 +52,8 @@ pub use lint::{
     Configure, DocumentSettings, EngineLinter, ExcludeFn, RuleLoader, SettingsOf, TermsText,
 };
 pub use messages::{
-    config_symlink, error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries,
+    cache_directory_place, config_symlink, error_entries, io_failed, phrase_entries,
+    plugins_not_loaded, text_entries,
 };
 pub use plan::{
     BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_in_home, plan_with_limits, render_diff,

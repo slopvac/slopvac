@@ -5,6 +5,7 @@
 //! (`slopvac-8l4.2.14`) tagged 40% of security-doc sentences with a lexical tagger, which is
 //! too broad to infer from.
 
+use crate::messages::ContextMessage;
 use crate::{DocumentView, Error, GenreRegistry, GenreResult, Tag, Tagger};
 
 /// Tags the whole document with the contexts its genre declares.
@@ -85,7 +86,11 @@ impl Tagger for DeclaredContextTagger {
                 kind: kind.clone(),
                 span: 0..doc.source_len(),
                 confidence: 1.0,
-                evidence: format!("declared by genre `{genre}`").into(),
+                evidence: ContextMessage::EvidenceDeclared {
+                    genre: genre.clone(),
+                }
+                .to_string()
+                .into(),
             })
             .collect())
     }

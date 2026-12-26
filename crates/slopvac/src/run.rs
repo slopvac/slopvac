@@ -1446,7 +1446,7 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
 
 /// The error for a per-user cache directory that cannot be resolved.
 fn cache_dir_failed(reason: &str) -> CliError {
-    let (code, text) = slopvac_migrate::io_failed("cache directory", reason);
+    let (code, text) = slopvac_migrate::io_failed(slopvac_migrate::cache_directory_place(), reason);
     CliError::escaping(code, &text)
 }
 

@@ -20,6 +20,7 @@ use slopvac_model::{
 };
 
 use crate::ext::{Extensions, UniqueVec, ValueError, is_slug, present, text_newtype};
+use crate::messages::RulesMessage;
 use crate::schema::Kind;
 
 text_newtype!(
@@ -471,7 +472,7 @@ impl<'de> Deserialize<'de> for Substitutions {
             type Value = Substitutions;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a map from pattern to replacement")
+                f.write_str(&RulesMessage::SubstitutionsExpected.to_string())
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Substitutions, A::Error> {
@@ -479,15 +480,19 @@ impl<'de> Deserialize<'de> for Substitutions {
                 let mut seen: HashSet<Pcre2Pattern> = HashSet::new();
                 while let Some((k, v)) = map.next_entry::<Pcre2Pattern, String>()? {
                     if !seen.insert(k.clone()) {
-                        return Err(de::Error::custom(format!(
-                            "substitution key {:?} appears twice",
-                            k.as_str()
-                        )));
+                        return Err(de::Error::custom(
+                            RulesMessage::SubstitutionDuplicate {
+                                key: format!("{:?}", k.as_str()),
+                            }
+                            .to_string(),
+                        ));
                     }
                     entries.push((k, v));
                 }
                 if entries.is_empty() {
-                    return Err(de::Error::custom("substitutions must name at least one"));
+                    return Err(de::Error::custom(
+                        RulesMessage::SubstitutionsEmpty.to_string(),
+                    ));
                 }
                 Ok(Substitutions(entries))
             }

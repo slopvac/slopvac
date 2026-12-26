@@ -90,11 +90,6 @@ def test_a_literal_message_in_a_crate_test_directory_is_not_flagged(
             id="permanent-generated-page",
         ),
         pytest.param(
-            "crates/slopvac-rules/src/ext.rs",
-            "crates/slopvac-rules/src/a_new_module.rs",
-            id="temporary-exact-file",
-        ),
-        pytest.param(
             "crates/slopvac-plugin-loader/src/manifest.rs",
             "crates/slopvac-plugin-loader/src/a_new_module.rs",
             id="temporary-exact-file-in-packs",
@@ -103,16 +98,6 @@ def test_a_literal_message_in_a_crate_test_directory_is_not_flagged(
             "crates/slopvac-pcre2/src/ffi.rs",
             "crates/slopvac-pcre2/src/a_new_module.rs",
             id="temporary-exact-file-in-pcre2",
-        ),
-        pytest.param(
-            "crates/slopvac-context/src/declared.rs",
-            "crates/slopvac-context/src/a_new_module.rs",
-            id="temporary-exact-file-with-tag-evidence",
-        ),
-        pytest.param(
-            "crates/slopvac-context/src/builtin/sentence.rs",
-            "crates/slopvac-context/src/builtin/a_new_module.rs",
-            id="temporary-exact-file-with-tag-evidence-in-builtin",
         ),
         pytest.param(
             "crates/slopvac/src/report/fields.rs",

@@ -11,6 +11,7 @@ use crate::{
 };
 
 use super::text::clean;
+use crate::messages::ContextMessage;
 
 const NORMATIVE: &str = r"\b(?:must(?:\s+not)?|required|requires?|cannot|can['’]t|can\s+not|shall(?:\s+not)?|should\s+not)\b|(?<![\w-])only(?![\w-])|(?:^\W*|[.!?:;]\s+)never\s+(?=[a-z])";
 const NEGATED_IMPERATIVE: &str = r"^\W*(?:do not|don['’]t|avoid|never)\b";
@@ -79,8 +80,14 @@ fn heading_evidence(
     let Some(addresses) = reach.headings else {
         return Ok(None);
     };
-    Ok(section_evidence(heading.text, addresses, rest, rest_read)?
-        .map(|evidence| format!("{evidence} (first paragraph of the section)")))
+    Ok(
+        section_evidence(heading.text, addresses, rest, rest_read)?.map(|evidence| {
+            ContextMessage::EvidenceFirstParagraph {
+                evidence: evidence.clone(),
+            }
+            .to_string()
+        }),
+    )
 }
 
 /// The second tag kind when the block opens with the reach's label.
@@ -110,7 +117,12 @@ fn sentence_evidence(
     else {
         return Ok(None);
     };
-    Ok(addresses(this.sentences[n].text, next.text)?.then(|| format!("{found} (next sentence)")))
+    Ok(addresses(this.sentences[n].text, next.text)?.then(|| {
+        ContextMessage::EvidenceNextSentence {
+            found: found.clone(),
+        }
+        .to_string()
+    }))
 }
 
 fn sentence_tags(
@@ -142,7 +154,11 @@ fn sentence_tags(
                     kind: label_kind.to_string(),
                     span: s.span.clone(),
                     confidence,
-                    evidence: format!("{label_kind}: expectation label").into(),
+                    evidence: ContextMessage::EvidenceLabel {
+                        kind: label_kind.to_string(),
+                    }
+                    .to_string()
+                    .into(),
                 })?;
             }
             if let Some(evidence) = sentence_evidence(this, n, &reach)? {
@@ -291,15 +307,19 @@ impl Tagger for RequirementTagger {
                     let word = cleaned[m]
                         .trim_matches(|c: char| !c.is_alphanumeric())
                         .to_lowercase();
-                    return Ok(Some(format!("requirement: normative marker `{word}`")));
+                    return Ok(Some(
+                        ContextMessage::EvidenceNormativeMarker { word }.to_string(),
+                    ));
                 }
                 if self.negated_imperative.is_match(&cleaned)? {
-                    return Ok(Some("requirement: negated imperative".to_string()));
+                    return Ok(Some(ContextMessage::EvidenceNegatedImperative.to_string()));
                 }
-                Ok(self
-                    .negated_literal
-                    .find(s)?
-                    .map(|m| format!("requirement: negated literal `{}`", &s[m])))
+                Ok(self.negated_literal.find(s)?.map(|m| {
+                    ContextMessage::EvidenceNegatedLiteral {
+                        text: s[m].to_string(),
+                    }
+                    .to_string()
+                }))
             },
             sink,
         )
@@ -528,12 +548,16 @@ impl Tagger for EnforcedInvariantTagger {
             |s| {
                 let text = clean(s);
                 if let Some(v) = self.enforcement_verb(&text)? {
-                    return Ok(Some(format!("enforced-invariant: enforcement verb `{v}`")));
+                    return Ok(Some(
+                        ContextMessage::EvidenceEnforcementVerb { verb: v.clone() }.to_string(),
+                    ));
                 }
-                Ok(self
-                    .mechanism
-                    .find(s)?
-                    .map(|m| format!("enforced-invariant: mechanism clause `{}`", s[m].trim())))
+                Ok(self.mechanism.find(s)?.map(|m| {
+                    ContextMessage::EvidenceMechanismClause {
+                        clause: s[m].trim().to_string(),
+                    }
+                    .to_string()
+                }))
             },
             sink,
         )
