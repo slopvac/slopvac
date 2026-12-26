@@ -109,10 +109,29 @@ impl Launcher {
             Self::CurrentExe if !INSTALLED.load(Ordering::Acquire) => {
                 Err(LaunchError::NotInstalled)
             }
-            Self::CurrentExe => std::env::current_exe().map_err(LaunchError::CurrentExe),
+            Self::CurrentExe => current_exe(),
             Self::Program(p) => Ok(p.clone()),
         }
     }
+}
+
+/// The path that starts this process's own program again.
+///
+/// Linux: `/proc/self/exe`, which opens the running image even after an upgrade or a rebuild
+/// unlinked the file or put another file at its path, so a plugin or a git fetch starts the
+/// version that is running. Where `/proc` is not mounted, and on the other Unix systems, this
+/// is [`std::env::current_exe`], a pathname: once the file is unlinked the start fails, and
+/// once another file sits at that path the start runs that file, whichever build it is.
+/// Windows does not start a plugin or a git fetch through the launcher.
+fn current_exe() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let own = PathBuf::from("/proc/self/exe");
+        if own.exists() {
+            return Ok(own);
+        }
+    }
+    std::env::current_exe().map_err(LaunchError::CurrentExe)
 }
 
 /// The limits the launcher sets, from the host's [`RunCaps`](crate::RunCaps).

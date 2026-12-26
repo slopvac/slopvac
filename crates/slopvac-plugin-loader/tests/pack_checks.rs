@@ -146,25 +146,40 @@ fn a_diamond_of_parents_is_not_a_cycle() {
     assert_eq!(packs.genres().count(), 4);
 }
 
-#[test]
-fn a_genre_setting_keeps_the_line_and_column_of_its_key() {
-    let text = "schema_version: 3\nid: g\nprofile: strict\ncategories:\n  prose:\n    weight: 2\nrules:\n  acme:r: off\n";
-    let dir = pack("acme", "genres = [\"g.yaml\"]", &[("g.yaml", text)]);
+/// A genre setting keeps the line and column of its key. A bare category or rule key names the
+/// one of the pack that supplies the genre. The short form `prose: error` has no `weight` key,
+/// so its location is that of the deepest key the file has, `prose`.
+#[rstest]
+#[case::category_dial(
+    "categories:\n  prose:\n    weight: 2\n",
+    &[(&["categories", "acme:prose", "weight"][..], (6, 5))]
+)]
+#[case::category_short_form(
+    "categories:\n  prose: error\n",
+    &[(&["categories", "acme:prose", "severity"][..], (5, 3))]
+)]
+#[case::rule_level("rules:\n  acme:r: off\n", &[(&["rules", "acme:r"][..], (5, 3))])]
+#[case::category_then_rule(
+    "categories:\n  prose:\n    weight: 2\nrules:\n  acme:r: off\n",
+    &[
+        (&["categories", "acme:prose", "weight"][..], (6, 5)),
+        (&["rules", "acme:r"][..], (8, 3)),
+    ]
+)]
+fn a_genre_setting_keeps_the_line_and_column_of_its_key(
+    #[case] body: &str,
+    #[case] expected: &[(&[&str], (usize, usize))],
+) {
+    let text = format!("schema_version: 3\nid: g\nprofile: strict\n{body}");
+    let dir = pack(
+        "acme",
+        "genres = [\"g.yaml\"]",
+        &[("g.yaml", text.as_str())],
+    );
     let packs = Packs::new(vec![load(&dir, Source::Pack).unwrap()], &[]).unwrap();
 
     let chain = packs.genre_chain("g");
 
-    let at = |path: &[&str]| {
-        let s = chain
-            .iter()
-            .flatten()
-            .find(|s| s.path == path)
-            .unwrap_or_else(|| panic!("no setting {path:?}"));
-        (
-            s.source.line.map(NonZeroUsize::get),
-            s.source.column.map(NonZeroUsize::get),
-        )
-    };
     // A plugin genre's profile is a global setting, so the chain leaves it out.
     assert!(
         chain
@@ -173,10 +188,19 @@ fn a_genre_setting_keeps_the_line_and_column_of_its_key() {
             .all(|s| s.path.first().is_none_or(|h| h != "profile")),
         "{chain:?}"
     );
-    // A bare category key names the category of the pack that supplies the genre.
-    assert_eq!(
-        at(&["categories", "acme:prose", "weight"]),
-        (Some(6), Some(5))
-    );
-    assert_eq!(at(&["rules", "acme:r"]), (Some(8), Some(3)));
+    for &(path, (line, column)) in expected {
+        let s = chain
+            .iter()
+            .flatten()
+            .find(|s| s.path == path)
+            .unwrap_or_else(|| panic!("no setting {path:?} in {chain:?}"));
+        assert_eq!(
+            (
+                s.source.line.map(NonZeroUsize::get),
+                s.source.column.map(NonZeroUsize::get)
+            ),
+            (Some(line), Some(column)),
+            "{path:?}"
+        );
+    }
 }

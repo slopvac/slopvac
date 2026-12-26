@@ -320,6 +320,8 @@ _NO_RUST_GROUPS = {
         ("codspeed.yml", "plan"),
         # Python and git only: it classifies the changed files for the TypeScript SDK jobs.
         ("ts-sdk.yml", "changes"),
+        # pinact-action and the cache actions only: it saves aqua's registry on main.
+        ("aqua-registry-cache.yml", "warm-registry"),
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),
@@ -383,6 +385,20 @@ def _is_bootstrap(file: str, name: str, step: dict) -> bool:
     )
 
 
+# pinact's aqua registry cache in the Fast checks job, which restores before the pin check.
+AQUA_CACHE_JOB = ("test.yml", "fast-checks")
+AQUA_CACHE_ACTION = "actions/cache/restore"
+AQUA_CACHE_PATH = "~/.local/share/aquaproj-aqua/registries"
+
+
+def _is_aqua_cache(file: str, name: str, step: dict) -> bool:
+    return (
+        (file, name) == AQUA_CACHE_JOB
+        and step.get("uses", "").partition("@")[0] == AQUA_CACHE_ACTION
+        and step.get("with", {}).get("path") == AQUA_CACHE_PATH
+    )
+
+
 def _all_jobs() -> list[tuple[str, str, dict]]:
     found = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
@@ -417,6 +433,7 @@ def _problem(file: str, name: str, job: dict) -> str | None:
     while index < len(rest) and (
         rest[index].get("uses", "").startswith(RUNTIME_SETUP)
         or _is_isolated_scan(rest[index])
+        or _is_aqua_cache(file, name, rest[index])
         or _is_bootstrap(file, name, rest[index])
     ):
         index += 1
@@ -493,6 +510,22 @@ def test_bootstrap_step_is_allowed_only_in_the_dist_build_job() -> None:
 def test_bootstrap_step_must_stay_container_gated() -> None:
     ungated = {"name": BOOTSTRAP, "run": "x"}
     assert _problem(*BOOTSTRAP_JOB, _job(ungated, _HELPER_STEP)) is not None
+
+
+@pytest.mark.parametrize(
+    ("job_id", "path", "accepted"),
+    [
+        (AQUA_CACHE_JOB, AQUA_CACHE_PATH, True),
+        (AQUA_CACHE_JOB, "target", False),
+        (("test.yml", "build"), AQUA_CACHE_PATH, False),
+    ],
+    ids=["aqua-registry", "other-path", "other-job"],
+)
+def test_only_the_aqua_registry_cache_may_precede_the_helper(
+    job_id: tuple[str, str], path: str, accepted: bool
+) -> None:
+    cache = {"uses": f"{AQUA_CACHE_ACTION}@x", "with": {"path": path}}
+    assert (_problem(*job_id, _job(cache, _HELPER_STEP)) is None) is accepted
 
 
 def test_source_without_checkout_is_flagged_by_the_workflow_classifier() -> None:

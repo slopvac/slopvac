@@ -1,0 +1,67 @@
+name: Aqua registry cache
+# The trusted writer of the aqua registry that test.yml's `fast-checks` job restores before its
+# pinact pin check. pinact-action bootstraps aqua, which fetches that registry from
+# raw.githubusercontent.com. `fast-checks` skips pushes to main, and a pull request's or a
+# merge-queue entry's cache is scoped to its own ref, so both read only what main saved: this
+# workflow saves it on every push to main, and weekly so an evicted entry comes back. A pull
+# request and the queue only restore it. No step retries: a failed fetch fails this run, never
+# the gate. The key and path equal the restore's in test.yml (tests/test_aqua_registry_cache.py).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+# One writer at a time: a second push waits, then finds the key the first one saved.
+concurrency:
+  group: aqua-registry-cache
+  cancel-in-progress: false
+
+jobs:
+  warm-registry:
+    name: Warm the aqua registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Look the registry up
+        id: registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/aquaproj-aqua/registries
+          # Bump the registry version in this key when pinact's registry ref changes.
+          key: aqua-registry-${{ runner.os }}-v4.581.0
+          lookup-only: true
+      - name: Checkout
+        if: ${{ steps.registry.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same pin as `fast-checks`, so aqua fetches the registry version in the key.
+      - name: "pinact: fetch the registry"
+        if: ${{ steps.registry.outputs.cache-hit != 'true' }}
+        uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
+        with:
+          fix: "false"
+      # A pinact pin that reads another registry version fails here instead of saving a
+      # directory without the version in the key.
+      - name: Check the registry version
+        if: ${{ steps.registry.outputs.cache-hit != 'true' }}
+        run: test -d ~/.local/share/aquaproj-aqua/registries/github_content/github.com/aquaproj/aqua-registry/v4.581.0
+      - name: Save the registry
+        if: ${{ steps.registry.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/aquaproj-aqua/registries
+          key: aqua-registry-${{ runner.os }}-v4.581.0
+      # actions/cache/save can report success after a failed upload, so look the exact key up
+      # again and fail this run when it is missing.
+      - name: Confirm the saved registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/aquaproj-aqua/registries
+          key: aqua-registry-${{ runner.os }}-v4.581.0
+          lookup-only: true
+          fail-on-cache-miss: true

@@ -139,7 +139,15 @@ def test_the_audit_and_the_prose_gate_restore_the_key_that_the_writer_saves():
     saved = key(audit["warm-cache"], "actions/cache/save@")
     assert key(audit["warm-cache"], "actions/cache/restore@") == saved
     assert key(audit["inventory-and-audit"], "actions/cache/restore@") == saved
-    assert key(_load("test.yml")["jobs"]["fast-checks"], "actions/cache/restore@") == saved
+    # The job's other restore is pinact's aqua registry (tests/test_aqua_registry_cache.py).
+    fast = _load("test.yml")["jobs"]["fast-checks"]
+    (binary,) = [
+        s
+        for s in fast["steps"]
+        if str(s.get("uses", "")).startswith("actions/cache/restore@")
+        and "slopvac-bin" in s["with"]["path"]
+    ]
+    assert binary["with"]["key"] == saved
 
 
 # Budget: the Bash, jq and Python tests below run the real step scripts, about 140 to 270 ms
