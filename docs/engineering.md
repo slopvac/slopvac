@@ -1853,7 +1853,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason:
   - The plugin launch already had a non-Unix branch that cleared the environment.
   - The owner approved, on 2026-12-23, its narrowest form that keeps a child startable after the clear: `SystemRoot`, copied from the host, and `PATH` set to its `System32` directory. Without `SystemRoot` a Windows child cannot load its system libraries.
-  - The trust gate also refuses `SystemRoot` as a grant on Windows only.
+  - On Windows only, `is_host_set_env_name` also makes `plugins trust` refuse a grant of `SystemRoot`.
   - No CI lane builds or tests Windows, so nothing runs the branch or its test.
   - Target: removal with the other Windows code after `slopvac-8l4.21.5`.
 - Source: [`host.rs`](../crates/slopvac-plugins/src/host.rs), [`trust.rs`](../crates/slopvac-plugins/src/trust.rs)
