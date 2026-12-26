@@ -238,13 +238,6 @@ impl Project {
         let mut at = self.root.join(link);
         for _ in 0..=MAX_LINKS {
             match std::fs::symlink_metadata(&at) {
-                Ok(m) if m.file_type().is_symlink() => {
-                    let Ok(to) = std::fs::read_link(&at) else {
-                        return false;
-                    };
-                    at = at.parent().map_or_else(|| to.clone(), |dir| dir.join(&to));
-                }
-                Ok(_) => return false,
                 Err(e) if e.kind() == ErrorKind::NotFound => {
                     return at
                         .ancestors()
@@ -252,7 +245,14 @@ impl Project {
                         .find_map(|a| std::fs::canonicalize(a).ok())
                         .is_some_and(|a| a.starts_with(&root));
                 }
-                Err(_) => return false,
+                Ok(m) if m.file_type().is_symlink() => {
+                    let Ok(to) = std::fs::read_link(&at) else {
+                        return false;
+                    };
+                    at = at.parent().map_or_else(|| to.clone(), |dir| dir.join(&to));
+                }
+                // An existing file or directory, a target under a regular file, or a failure.
+                _ => return false,
             }
         }
         false
