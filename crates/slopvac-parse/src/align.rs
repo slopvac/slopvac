@@ -64,8 +64,13 @@ impl ProseBuilder {
         if *kind != TokenKind::Identity || !text.ends_with(' ') {
             return;
         }
+        // An identity run spans its own bytes, so a run that ends in a space has a shorter
+        // span; a run that does not is left as it is.
+        let Ok(shorter) = Span::new(src.start(), src.end().saturating_sub(1)) else {
+            return;
+        };
         text.pop();
-        *src = Span::new(src.start(), src.end() - 1).expect("a space ends the run");
+        *src = shorter;
         if text.is_empty() {
             self.texts.pop();
         }

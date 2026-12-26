@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import importlib.util
 import json
 import shlex
@@ -2262,3 +2263,56 @@ def test_differences_validates_the_deltas_once_per_comparison(monkeypatch):
     assert len(checked) == len(reviewed)
     # One probe per case delta, and one read of each case's golden file.
     assert len(probes) == len(case_deltas) + len(inputs)
+
+
+def test_derive_validates_the_reviewed_deltas_once_for_two_cases(monkeypatch):
+    """The policy and parity derivations read one validated selection per call."""
+    inputs = golden.load_inputs()
+    reviewed = golden.load_deltas()
+    first = next(d for d in reviewed if d["kind"] != "rule")["input"]
+    two = [e for e in inputs if e["id"] == first] + [
+        e for e in inputs if e["id"] != first
+    ][:1]
+    ids = {e["id"] for e in two}
+    reviewed = [d for d in reviewed if d["kind"] == "rule" or d["input"] in ids]
+    monkeypatch.setattr(golden, "load_inputs", lambda: two)
+    monkeypatch.setattr(golden, "deltas_for", REAL_DELTAS_FOR)
+    # A binary that answers what each mode expects, built before the counting starts.
+    answers = {
+        (mode, profile): (
+            {
+                e["id"]: golden.expected(mode, profile, e["id"], reviewed=reviewed)
+                for e in two
+            },
+            golden.expected_runs(mode, profile, reviewed=reviewed),
+        )
+        for mode in ("policy", "parity")
+        for profile in golden.PROFILES
+    }
+    monkeypatch.setattr(
+        golden, "run_binary", lambda _bin, mode, profile, _inputs: answers[mode, profile]
+    )
+    checked = []
+    real_check = golden.check_delta
+
+    def check_delta(delta, input_ids):
+        checked.append(delta)
+        return real_check(delta, input_ids)
+
+    monkeypatch.setattr(golden, "check_delta", check_delta)
+    policy = golden.mode_selections(reviewed)["policy"]
+    derived = golden.derived_deltas("x", reviewed)
+    assert derived, "two cases and their groups give derived entries"
+    for input_id, profile, delta in derived:
+        golden._derived_reason(profile, input_id, delta, reviewed, policy)
+    # One validation for the selections above and one inside `derived_deltas`.
+    assert len(checked) == 2 * len(reviewed)
+
+
+def test_a_toml_date_in_approved_by_is_refused_by_field(monkeypatch):
+    """An inactive delta with a date for ``approved_by`` raises a ValueError, not a TypeError."""
+    delta = _removed(rule_id="r", line=1, column=1, modes=["parity"])
+    delta["approved_by"] = datetime.date(2026, 12, 21)
+    _mode_deltas(monkeypatch, delta)
+    with pytest.raises(ValueError, match="approved_by"):
+        golden.deltas_for("policy", "3x")

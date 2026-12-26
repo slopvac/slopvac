@@ -611,7 +611,7 @@ The plugin protocol bead defines the message shapes.
 - Message text can change in any release. Codes, rule IDs, and exit codes form the interface.
 - A `fix` refusal carries its code through `Refusal::code`: `document-too-large`, `fix-outside-root`, `fix-symlink`, `fix-not-regular`, `fix-hardlinked`, `fix-not-owner`, `fix-unsafe-directory`, `fix-group-mismatch`, `fix-acl-present`, `fix-unsupported-platform` and `fix-changed`.
 
-A `fix` that fails for any other reason, such as an I/O error during the write, reports `fix-failed` and exits 2. The write is atomic (section 1.8), so the target keeps its old content. A staged temporary file may remain beside it.
+A `fix` that fails for any other reason, such as an I/O error during the write, reports `fix-failed` and exits 2. The reason names only the kind of an I/O error that slopvac does not recognise, such as `permission denied`, never the system's own text, which can hold a path. The write is atomic (section 1.8), so the target keeps its old content. A staged temporary file may remain beside it.
 
 A command that would start a plugin process, such as `review` for its `[review] provider`, reports `plugin-not-code` when the plugin it names is a data plugin. Plugin-protocol.md, section 10, lists it with the other plugin host codes.
 
