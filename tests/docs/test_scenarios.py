@@ -10,7 +10,8 @@ these same fixtures, so a PR that touches a rendered command or the docs pipelin
 fail here before merge, and no cheaper check proves that a rendered command still runs.
 The ``landing`` scenario is the exception: its plugin steps make it one of the two slowest
 (1.5 s locally, 2 to 3 s on a runner). A PR runs its two lint steps, the sentence and its
-rewrite; the whole scenario runs in the release gate (``landing_real`` in test_landing.py).
+rewrite; the release gate runs the whole scenario once, in the ``real`` fixture of
+test_landing.py (``landing_real``), which builds the landing page from it.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import egress
 import guide_pages
+import landing
 import scenarios
 from fake_firewall import FakeFirewall
 
@@ -42,9 +44,9 @@ def test_there_are_scenarios() -> None:
     assert {"quick-start", "agent-setup", "agent-integration"} <= ALL.keys()
 
 
-# Run in full by tests/docs/test_landing.py (landing_real), not on every pull request.
+# Run in full by the `real` fixture of tests/docs/test_landing.py (landing_real), not on
+# every pull request.
 RELEASE_GATE_ONLY = {"landing"}
-LANDING_LINT_STEPS = 2
 
 
 @pytest.mark.parametrize("name", sorted(ALL.keys() - RELEASE_GATE_ONLY))
@@ -56,7 +58,11 @@ def test_scenario_runs_as_recorded(name: str, slopvac_binary: Path, tmp_path: Pa
 
 def test_the_landing_sentence_and_its_rewrite_run_as_recorded(slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
     scenario = ALL["landing"]
-    lint_steps = replace(scenario, steps=scenario.steps[:LANDING_LINT_STEPS])
+    # By name, so a removed or reordered rewrite step fails here instead of running less.
+    wanted = [landing.STEP_BEFORE, landing.STEP_AFTER]
+    steps = [s for s in scenario.steps if s.name in wanted]
+    assert [s.name for s in steps] == wanted
+    lint_steps = replace(scenario, steps=steps)
     results = scenarios.run_scenario(lint_steps, slopvac_binary, tmp_path)
     assert scenarios.check_scenario(lint_steps, results) == []
 
