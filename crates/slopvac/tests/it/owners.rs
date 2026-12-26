@@ -889,7 +889,10 @@ fn genre_refuses_a_docx_that_lint_reads_through_its_extractor() {
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&lint.stdout).unwrap();
     assert_eq!(report["documents"][0]["path"], "synthetic.docx", "{report}");
-    assert!(report["documents"][0]["genre"]["id"].is_string(), "{report}");
+    assert!(
+        report["documents"][0]["genre"]["id"].is_string(),
+        "{report}"
+    );
     let genre = slopvac(work.path())
         .args(["genre", "synthetic.docx"])
         .output()
