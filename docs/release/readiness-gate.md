@@ -88,7 +88,7 @@ A module filter selects the tests whose name starts with a module path. The crat
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with the module filter for `migration_e2e::` | Runs the tests in `crates/slopvac/tests/it/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with the module filter for `perf_budget::` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/it/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary exits 2, which the gate reports as failed. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when the peak RSS, the output bytes or the binary size is over its budget. It also fails when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary exits 2, which the gate reports as failed. A budgets file that breaks the schema exits 2 as well. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. The times never fail it. See [Installed binary budgets](#installed-binary-budgets). |
 | `landing-real` | `python3 -m pytest -q -m landing_real tests/docs/test_landing.py` | Runs the three `landing_real` tests of `tests/docs/test_landing.py`. They share one module-scoped page that is built from the checkout's rule listing, the generated facts and one real replay of the `landing` scenario. They assert that the page's sentence and its rewrite are the scenario's text with exit codes 1 and 0. They assert that the tune section opens with the catalog's rule and category counts, and that the hero lede names the facts' language count. They also assert that the install line is `uv tool install slopvac`, rendered in the page's `install` element with its copy button. A plain `pytest` run leaves these tests out (`addopts` in `pyproject.toml`). The release-gate workflow runs this item on a release call and on a pull request that changes one of the files in the workflow's `paths` list, such as `scripts/release-gate.toml`. Other pull requests skip it. The site build on any pull request generates the page and stops when the run differs from its fixture. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
@@ -113,25 +113,34 @@ A missing or unreadable `pending.toml`, a top-level key other than `row` (a miss
 
 ## Installed binary budgets
 
-`scripts/perf/binary-budgets.toml` holds the bars that `perf-installed-binary` enforces.
+`scripts/perf/binary-budgets.toml` holds the bars that `perf-installed-binary` enforces. No bar reads a clock. A time limit on a shared runner fails when a neighbour is busy, on a change that does not touch the measured code. Each bar holds a value that the machine's load does not change.
 
-- **Reference platform:** Linux x86_64, on the runner of the release-gate job (`ubuntu-24.04`). The numbers come from a release build, 20 runs after 3 warm-up runs. Numbers from another machine do not set a budget, because time differs between machines, and peak RSS differs between Linux and macOS.
-- **Peak RSS** protects the fixed cost of starting a command: the binary code it touches and the rule set-up. In the measured scenarios that cost does not grow with the input. The README scenarios, the largest inputs, catch a cost that starts to grow with it.
-- **Median time** protects the latency of each scenario. **The p95 time** protects the slow tail, with more room for the noise of a shared runner.
+- **Peak RSS** protects the fixed cost of starting a command: the binary code it touches and the rule set-up. In the measured scenarios that cost does not grow with the input. The README scenarios, the largest inputs, catch a cost that starts to grow with it. Every scenario has a peak RSS budget.
+- **Output bytes** protect against a command that prints more: a diagnostic printed twice, a notice on every run, or a JSON listing that grew. The count is the bytes of the command's standard output and standard error in one more run of each scenario after the timed runs. The harness sends both streams to one temporary file and counts its bytes, so it holds none of the output in memory. That run does not go through `scripts/perf/maxrss.c`, which sends the output of the timed runs to `/dev/null`. An output budget is optional in the schema, and a test requires one for every shipped scenario.
 - **Binary size** protects the download, and the part of peak RSS that comes from the binary file.
 
-Each budget is the base times a fixed factor, or the floor when that is larger, rounded up to the multiple in the table. The base is the worse value of two measured runs, and the file names both runs:
+A `median_ms` or `p95_ms` key in the budgets file is an unknown key, so the item fails on it.
 
-| Metric | Factor | Floor | Rounded up to a multiple of |
-|---|---|---|---|
-| Peak RSS (KiB) | 1.25 | none | 1024 |
-| Binary size (bytes) | 1.25 | none | 1048576 |
-| Median time (milliseconds) | 1.5 | 50 | 25 |
-| p95 time (milliseconds) | 2 | 100 | 50 |
+| Metric | Base | Budget |
+|---|---|---|
+| Peak RSS (KiB) | the worse of two measured runs of 20 runs after 3 warm-up runs, on the runner of the release-gate job (`ubuntu-24.04`) | 1.25 times the base, rounded up to a multiple of 1024 |
+| Binary size (bytes) | the release build on that runner | 1.25 times the base, rounded up to a multiple of 1048576 |
+| Output bytes | one run of a release build on Linux x86_64 | 1.25 times the base, rounded up to a multiple of 64 |
 
-A budget may go down in any change. To raise one, measure again on the reference platform, apply the same factors and say in the pull request why the cost rose. The budgets hold the measured cost and do not approve it: a slow command stays a defect even when it is inside its budget.
+Peak RSS differs between Linux and macOS, so only the reference runner sets that base. The budgets file names the build, the run and the date of each base. The harness fixes what the output bytes depend on:
 
-The nightly `rust-perf.yml` workflow measures the release binary the same way. On `ubuntu-24.04` it passes `--budgets` and `--enforce`, so the nightly run fails on a value over its budget before a release tag. On the other platforms it only records the numbers.
+- Each measured command gets only `PATH` and `TMPDIR` from the harness's environment. Every other variable it sees is set by the harness: `HOME` and the four `XDG_*_HOME` directories in a scratch directory of the scenario, `LANG=C`, `NO_COLOR=1` and `SLOPVAC_NO_UPDATE_CHECK=1`. No other variable of the shell or the CI job reaches the command. `SLOPVAC_LOG`, `COLUMNS`, `GITHUB_ACTIONS` and the user's trust and cache settings then leave the count unchanged. So does `LD_DEBUG`, which makes the loader print to standard error before slopvac starts. `SLOPVAC_OFFLINE` stays unset, because `slopvac review` refuses to run offline; each setup step passes `--offline` itself.
+- A scenario runs in the repository root, or in its copied project. slopvac prints its input relative to that directory.
+
+The output of one binary on one input is then the same from run to run, from host to host, and from a shell to a CI job.
+
+A budget may go down in any change. To raise one, measure again, apply the same rules and say in the pull request why the cost rose. The budgets hold the measured cost and do not approve it: a command that uses more memory or prints more than it needs stays a defect even when it is inside its budget.
+
+The harness sets no time limit on a scenario's runs, its setup steps or the `cc` build of the shim. The job bounds a command that hangs: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`. A time limit inside the harness is bead `slopvac-8l4.23.177.95`.
+
+The harness checks the budgets file before it measures, with or without `--enforce`. A file that it cannot read or that breaks the schema exits 2. `--enforce` only decides whether a valid limit that a value exceeds fails the run.
+
+The times are a report only. Each run prints a table of the output bytes, the peak RSS, and the median and p95 time of each scenario on standard error. In a GitHub Actions job it adds the table to the job summary, and the JSON result keeps the times. The harness opens the summary path without blocking and writes only to a regular file. A path that it cannot open, or that is not a regular file, gets a note on standard error and does not change the exit code. A FIFO with no reader and a directory are such paths. The gate captures the item's output, so the table reaches the release-gate job through the job summary. The trend of the times lives in the artifacts of the nightly `rust-perf.yml` run, which measures the release binary the same way. On `ubuntu-24.04` that run passes `--budgets` and `--enforce`, so it fails on a value over its budget before a release tag. On the other platforms it only records the numbers.
 
 ## Performance budget tests
 
@@ -139,7 +148,7 @@ The `perf-budgets` item runs the tests in `mod perf_budget` of `crates/slopvac/t
 
 - Each test lints an input, then the same input repeated 8 times, in a fresh project. One test lints Markdown from `scripts/perf/fixtures/readme.md`, and one lints the comments of `scripts/perf/fixtures/comments/example.py` with `--mode code-comments`.
 - Each cost is the median of 3 runs after one warm-up run. The wall time of the large input is at most 16 times that of the small input. A cost that grows linearly with the input gives at most 8. Rust performance run 46698996168 measured 4.71 for Markdown and 5.79 for comments on `ubuntu-latest`. A lint whose cost grows with the square of the input would give about 34 and 44 on these inputs, so the test fails on it. The fixed start-up cost of each run lowers the ratio, so a small quadratic part next to a large linear part can stay under the bound. The peak RSS of the large input is at most 1.5 times that of the small input.
-- The tests run the debug binary that nextest builds. They compare two runs of the same binary and set no absolute number. The absolute numbers are in `scripts/perf/binary-budgets.toml`.
+- The tests run the debug binary that nextest builds. They compare two runs of the same binary and set no absolute number. The installed-binary budgets in `scripts/perf/binary-budgets.toml` set no time either.
 - Each run goes through the shim in `scripts/perf/maxrss.c`, so the tests need a C compiler on `PATH` as `cc`, on Linux and on macOS. Without `cc` they fail. The shim reads the peak RSS of the binary alone. `ru_maxrss` is in bytes on macOS and in KiB on Linux, and the tests convert it.
 - `.config/nextest.toml` runs the tests one at a time with all CPUs, in the default profile of the gate and in the `perf` profile of the nightly job. The `ci` profile of the pull request jobs leaves them out.
 - A lint that exits with a code other than 0 or 1 fails the test.

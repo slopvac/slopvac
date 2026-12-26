@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Measure an installed slopvac binary: startup, lint time, peak RSS, size.
+"""Measure an installed slopvac binary: peak RSS, output size, binary size, and time.
 
-Stdlib only, plus a C compiler (`cc`) on Linux, where each run goes through
-the small shim in maxrss.c so peak RSS excludes this interpreter. It reports;
-it does not gate unless --enforce is passed with a budgets file. Run
+Stdlib only, plus a C compiler (`cc`) on Linux, where each timed run goes through
+the small shim in maxrss.c so peak RSS excludes this interpreter. One more run per
+scenario sends the command's stdout and stderr to a file and counts their bytes. The
+budgets cover peak RSS, output bytes and binary size; the times are reported and never
+budgeted. It does not gate unless --enforce is passed with a budgets file. Run
 `binary_bench.py run --binary PATH`, then compare two JSON results with
 `binary_bench.py compare BASE HEAD`.
 """
@@ -17,6 +19,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -160,24 +163,31 @@ def run_launched(
     return elapsed_ns / 1_000_000, os.waitstatus_to_exitcode(status), rss_kb(raw)
 
 
-# Variables that would let the user's own setup reach a project scenario.
-PROJECT_ENV_REMOVED = ("SLOPVAC_TRUST", "SLOPVAC_OFFLINE", "SLOPVAC_CACHE_DIR", "CI")
+# The only variables of the bench's own environment that a measured command gets. Any
+# other can change what the binary prints: SLOPVAC_LOG adds log records, COLUMNS the
+# line width, GITHUB_ACTIONS the escape of stderr, and LD_DEBUG makes the loader print
+# to stderr before slopvac starts.
+PASSED_ENV = ("PATH", "TMPDIR")
 
 
-def project_env(scratch: Path) -> dict[str, str]:
-    """The environment of a project scenario: per-user directories of its own.
+def measured_env(scratch: Path) -> dict[str, str]:
+    """The environment of every measured command: PASSED_ENV, per-user directories in
+    scratch, the C locale, no colour and no update check.
 
-    The trust record that a setup step writes then lives in the scenario's
-    scratch directory, and no trust or plugin state of the user leaks in.
+    The trust record that a setup step writes then lives in scratch, and no trust,
+    cache or plugin state of the user leaks in. SLOPVAC_OFFLINE stays unset: `review`
+    refuses to run offline, and each setup step passes --offline itself.
     """
     home = scratch / "home"
-    env = {k: v for k, v in os.environ.items() if k not in PROJECT_ENV_REMOVED}
+    env = {name: os.environ[name] for name in PASSED_ENV if name in os.environ}
     env.update(
         HOME=str(home),
         XDG_CACHE_HOME=str(home / "cache"),
         XDG_CONFIG_HOME=str(home / "config"),
         XDG_DATA_HOME=str(home / "data"),
         XDG_STATE_HOME=str(home / "state"),
+        LANG="C",
+        NO_COLOR="1",
         SLOPVAC_NO_UPDATE_CHECK="1",
     )
     return env
@@ -201,15 +211,41 @@ def run_setup(
     return 0
 
 
+def count_output(
+    command: list[str], env: dict[str, str], cwd: Path | None = None
+) -> tuple[int, int]:
+    """Run once without the shim; return the exit code and the bytes of stdout and stderr.
+
+    Both streams go to one unnamed temporary file, so the count is what the command
+    printed, however busy the machine is, and the bench holds none of the bytes.
+    """
+    with tempfile.TemporaryFile() as sink:
+        # The command is built from the scenario file, not from untrusted input.
+        code = subprocess.run(
+            command,
+            stdout=sink,
+            stderr=subprocess.STDOUT,
+            env=env,
+            cwd=cwd,
+            check=False,
+        ).returncode
+        return code, os.fstat(sink.fileno()).st_size
+
+
 def measure(
     binary: Path, scenario: dict[str, Any], runs: int, warmup: int
 ) -> dict[str, Any]:
     """Measure one scenario.
 
-    A scenario with `project` runs in a copy of that directory (relative to
-    the repository root), with per-user directories of its own. Its `setup`
+    A scenario runs in the environment of `measured_env`. A scenario with `project`
+    runs in a copy of that directory (relative to the repository root). Its `setup`
     steps run once, unmeasured, before the warm-up runs. A setup step that
-    exits nonzero records the scenario as an error with that exit code.
+    exits nonzero records the scenario as an error with that exit code. Any other
+    scenario runs in the repository root: slopvac prints a path relative to the
+    working directory, so the output bytes do not depend on where the bench runs.
+
+    One run after the timed ones counts the output bytes (`count_output`); a cold
+    scenario gives it a fresh cache too.
     """
     accepted = set(scenario.get("accept_exits", [0]))
     args = [str(a).replace("{root}", str(ROOT)) for a in scenario.get("args", [])]
@@ -218,28 +254,39 @@ def measure(
     rss: list[int] = []
     with tempfile.TemporaryDirectory(prefix="slopvac-bench-") as scratch:
         launcher = build_launcher(Path(scratch))
-        cwd: Path | None = None
-        base_env = dict(os.environ)
+        cwd = ROOT
+        base_env = measured_env(Path(scratch))
         if "project" in scenario:
             cwd = Path(scratch) / "project"
             shutil.copytree(ROOT / scenario["project"], cwd, symlinks=True)
-            base_env = project_env(Path(scratch))
             code = run_setup(binary, scenario.get("setup", []), base_env, cwd)
             if code != 0:
                 return {"name": scenario["name"], "status": "error", "exit_code": code}
-        for index in range(warmup + runs):
+
+        def run_env(index: int) -> dict[str, str]:
             env = dict(base_env)
             if scenario.get("cold"):
                 cache = Path(scratch) / f"cache-{index}"
                 env["XDG_CACHE_HOME"] = str(cache)
                 env["SLOPVAC_CACHE_DIR"] = str(cache)
-            elapsed, code, peak = run_once(command, env, launcher, cwd)
+            return env
+
+        for index in range(warmup + runs):
+            elapsed, code, peak = run_once(command, run_env(index), launcher, cwd)
             if code not in accepted:
                 return {"name": scenario["name"], "status": "error", "exit_code": code}
             if index >= warmup:
                 times.append(elapsed)
                 rss.append(peak)
-    return {"name": scenario["name"], "status": "ok", **summarize(times, rss)}
+        code, output_bytes = count_output(command, run_env(warmup + runs), cwd)
+        if code not in accepted:
+            return {"name": scenario["name"], "status": "error", "exit_code": code}
+    return {
+        "name": scenario["name"],
+        "status": "ok",
+        "output_bytes": output_bytes,
+        **summarize(times, rss),
+    }
 
 
 def version_of(binary: Path) -> str:
@@ -256,7 +303,12 @@ def version_of(binary: Path) -> str:
     return out.stdout.strip() or "unknown"
 
 
-BUDGET_KEYS = ("median_ms", "p95_ms", "peak_rss_kb")
+# Budgeted values: a size or a peak that the machine's load does not move. Every scenario
+# budgets peak RSS; an output budget is optional. No time is a budget key, so a
+# `median_ms` or `p95_ms` entry is an unknown key: a wall-clock ceiling on a shared
+# runner fails on a busy neighbour. The times are reported only (`timing_report`).
+BUDGET_KEYS = ("peak_rss_kb",)
+OPTIONAL_BUDGET_KEYS = ("output_bytes",)
 BUDGET_FILE_KEYS = ("binary_size_bytes", "scenario")
 
 
@@ -276,9 +328,10 @@ def budget_errors(budgets: dict[str, Any]) -> list[str]:
     """Return one line per schema error of a budget file.
 
     The file holds `binary_size_bytes` and a `scenario` table, and nothing else. Each
-    scenario entry holds exactly the keys of BUDGET_KEYS. Every limit is a finite number
-    above zero. A missing `binary_size_bytes` is not a schema error: `check_budgets`
-    reports it as a missing budget.
+    scenario entry holds every key of BUDGET_KEYS, and may hold the keys of
+    OPTIONAL_BUDGET_KEYS. Every limit is a finite number above zero. A missing
+    `binary_size_bytes` is not a schema error: `check_budgets` reports it as a missing
+    budget.
     """
     errors = [f"unknown key {key}" for key in budgets if key not in BUDGET_FILE_KEYS]
     if "binary_size_bytes" in budgets:
@@ -289,21 +342,24 @@ def budget_errors(budgets: dict[str, Any]) -> list[str]:
     if not isinstance(scenarios, dict):
         return [*errors, "scenario is not a table"]
     for name, limits in scenarios.items():
-        if not isinstance(limits, dict):
-            errors.append(f"{name}: budget is not a table")
-            continue
-        errors.extend(
-            f"{name}: unknown budget key {key}"
-            for key in limits
-            if key not in BUDGET_KEYS
-        )
-        for key in BUDGET_KEYS:
-            if key not in limits:
-                errors.append(f"{name}: {key} has no budget")
-                continue
-            error = _limit_error(f"{name}: {key}", limits[key])
-            if error:
-                errors.append(error)
+        errors.extend(_scenario_budget_errors(name, limits))
+    return errors
+
+
+def _scenario_budget_errors(name: str, limits: Any) -> list[str]:
+    """The schema errors of the budget entry of one scenario."""
+    if not isinstance(limits, dict):
+        return [f"{name}: budget is not a table"]
+    errors = [
+        f"{name}: unknown budget key {key}"
+        for key in limits
+        if key not in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS)
+    ]
+    errors.extend(f"{name}: {key} has no budget" for key in BUDGET_KEYS if key not in limits)
+    for key in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS):
+        error = _limit_error(f"{name}: {key}", limits[key]) if key in limits else None
+        if error:
+            errors.append(error)
     return errors
 
 
@@ -354,13 +410,78 @@ def _scenario_violations(
         return [*over, f"{name}: no measurement (exit {found.get('exit_code')})"]
     if limits is None:
         return over
-    for key in BUDGET_KEYS:
+    for key in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS):
+        if key not in limits:
+            continue
         value = found.get(key)
         if value is None:
             over.append(f"{name}: {key} not measured")
         elif value > limits[key]:
             over.append(f"{name}: {key} {value} > {limits[key]}")
     return over
+
+
+def timing_report(result: dict[str, Any]) -> str:
+    """A Markdown table of every measured value, times included; it never fails a run."""
+    lines = [
+        "### Installed binary measurements",
+        "",
+        "Budgeted: output bytes, peak RSS and binary size. "
+        "The times are a report only: no budget reads them.",
+        "",
+        "| Scenario | Output bytes | Peak RSS KB | Median ms | p95 ms |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for found in result["scenarios"]:
+        if found.get("status") != "ok":
+            lines.append(f"| {found['name']} | exit {found.get('exit_code')} | | | |")
+            continue
+        keys = ("output_bytes", "peak_rss_kb", "median_ms", "p95_ms")
+        cells = [str(found.get(key, "n/a")) for key in keys]
+        lines.append(f"| {found['name']} | " + " | ".join(cells) + " |")
+    lines.append(f"\nBinary size: {result['binary_size_bytes']} bytes")
+    return "\n".join(lines) + "\n"
+
+
+def write_report(result: dict[str, Any]) -> None:
+    """Print the report on stderr, and add it to the job summary in GitHub Actions.
+
+    The job summary is a courtesy. The bench opens the path without blocking and writes
+    only to a regular file; a path that it cannot open, or that is no regular file (a
+    FIFO with no reader, a directory, a device), gets a note on stderr and does not
+    change the exit code.
+    """
+    report = timing_report(result)
+    sys.stderr.write(report)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary:
+        return
+    flags = os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        descriptor = os.open(summary, flags)
+    except OSError as error:
+        print(
+            f"note: cannot add the report to the job summary {summary}: {error}",
+            file=sys.stderr,
+        )
+        return
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            print(
+                f"note: cannot add the report to the job summary {summary}:"
+                " not a regular file",
+                file=sys.stderr,
+            )
+            return
+        with os.fdopen(descriptor, "a", encoding="utf-8", closefd=False) as handle:
+            handle.write(report)
+    except OSError as error:
+        print(
+            f"note: cannot add the report to the job summary {summary}: {error}",
+            file=sys.stderr,
+        )
+    finally:
+        os.close(descriptor)
 
 
 def regressed(base: float, head: float, max_ratio: float, min_delta: float) -> bool:
@@ -423,20 +544,10 @@ def _target_starts(binary: Path) -> bool:
     return True
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    binary = Path(args.binary).resolve()
-    if not binary.is_file():
-        print(f"binary not found: {binary}", file=sys.stderr)
-        return 2
-    if not os.access(binary, os.X_OK):
-        print(f"binary is not executable: {binary}", file=sys.stderr)
-        return 2
-    scenarios = load_scenarios(Path(args.scenarios))
-    if args.scenario:
-        scenarios = [s for s in scenarios if s["name"] == args.scenario]
-        if not scenarios:
-            print(f"unknown scenario: {args.scenario}", file=sys.stderr)
-            return 2
+def _measure_binary(
+    binary: Path, scenarios: list[dict[str, Any]], args: argparse.Namespace
+) -> dict[str, Any] | int:
+    """Measure every scenario; return the result, or the exit code of a run that failed."""
     try:
         measured = [measure(binary, s, args.runs, args.warmup) for s in scenarios]
     except ToolingError as error:
@@ -447,7 +558,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     except LauncherError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
         return 2
-    result = {
+    return {
         "schema": SCHEMA,
         "binary": str(binary),
         "version": version_of(binary),
@@ -456,22 +567,61 @@ def cmd_run(args: argparse.Namespace) -> int:
         "cpu_count": os.cpu_count(),
         "scenarios": measured,
     }
+
+
+def load_budgets(path: Path) -> dict[str, Any] | None:
+    """Read and schema-check a budget file; None, with each error on stderr, when it is bad.
+
+    A run checks the file before it measures, with or without --enforce.
+    """
+    try:
+        with path.open("rb") as handle:
+            budgets = tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"invalid budgets {path}: {error}", file=sys.stderr)
+        return None
+    errors = budget_errors(budgets)
+    for error in errors:
+        print(f"invalid budgets {path}: {error}", file=sys.stderr)
+    return None if errors else budgets
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    binary = Path(args.binary).resolve()
+    if not binary.is_file():
+        print(f"binary not found: {binary}", file=sys.stderr)
+        return 2
+    if not os.access(binary, os.X_OK):
+        print(f"binary is not executable: {binary}", file=sys.stderr)
+        return 2
+    budgets = None
+    if args.budgets:
+        budgets = load_budgets(Path(args.budgets))
+        if budgets is None:
+            return 2
+    scenarios = load_scenarios(Path(args.scenarios))
+    if args.scenario:
+        scenarios = [s for s in scenarios if s["name"] == args.scenario]
+        if not scenarios:
+            print(f"unknown scenario: {args.scenario}", file=sys.stderr)
+            return 2
+    result = _measure_binary(binary, scenarios, args)
+    if isinstance(result, int):
+        return result
     text = json.dumps(result, indent=2) + "\n"
     if args.output:
         Path(args.output).write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
+    write_report(result)
     for scenario in result["scenarios"]:
         if scenario["status"] != "ok":
             print(
                 f"note: {scenario['name']} exited {scenario['exit_code']}; not measured",
                 file=sys.stderr,
             )
-    if args.budgets:
-        with open(args.budgets, "rb") as handle:
-            over = check_budgets(
-                result, tomllib.load(handle), full_run=not args.scenario
-            )
+    if budgets is not None:
+        over = check_budgets(result, budgets, full_run=not args.scenario)
         for line in over:
             print(f"over budget: {line}", file=sys.stderr)
         if over and args.enforce:
