@@ -113,33 +113,90 @@ fn an_adr_path_outranks_internal_with_one_of_its_headings() {
     assert!((score(&r, "decision-record") - 5.0).abs() < f64::EPSILON);
 }
 
-/// A MADR document needs a record path or a numbered file name: headings alone never decide.
+/// A MADR or log4brains document is a decision record on a record path. Off those paths
+/// its headings and a numbered file name never decide: the headings weigh half the threshold,
+/// and the file name is no signal.
 #[test]
-fn a_madr_document_needs_a_record_path_or_a_numbered_file_name() {
-    for path in ["docs/decisions/use-postgres.md", "0007-use-postgres.md"] {
-        let r = resolve(path, MADR);
+fn a_madr_document_is_a_decision_record_only_on_a_record_path() {
+    for (path, src) in [
+        ("docs/decisions/use-postgres.md", MADR),
+        ("docs/adr/20201010-choice.md", LOG4BRAINS),
+        ("adrs/0007-use-postgres.md", MADR),
+    ] {
+        let r = resolve(path, src);
         assert_eq!(
             (r.id.as_str(), r.source),
             ("decision-record", GenreSource::Detected),
             "{path}"
         );
     }
-    let r = resolve("notes-on-db.md", MADR);
-    assert_ne!(r.id, "decision-record");
-    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
+    for (path, src) in [
+        ("0007-use-postgres.md", MADR),
+        ("20201010-choice.md", LOG4BRAINS),
+        ("notes-on-db.md", MADR),
+        ("choice.md", LOG4BRAINS),
+    ] {
+        let r = resolve(path, src);
+        assert_ne!(r.id, "decision-record", "{path}");
+        assert!(
+            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+            "{path}"
+        );
+    }
 }
 
+/// Known misses, kept on purpose: a record outside `adr/`, `adrs/`, `decisions/` and
+/// `decision-records/` is not detected, whatever its file name or headings. Each row names
+/// the genre it gets instead; front matter or a `[[genres]]` block picks the record genre.
 #[test]
-fn a_log4brains_document_is_a_decision_record() {
+fn a_record_outside_the_record_paths_is_a_known_miss() {
+    let status = "# T\n\n## Status\n\nAccepted.\n\n## Decision Outcome\n\nChosen.\n";
+    for (path, src) in [
+        ("docs/ADR-0003.MD", status),
+        ("docs/adr-0003.md", status),
+        ("0001_x.md", MADR),
+        ("2020-10-10-use-x.md", MADR),
+        ("docs/adr-notes/use-x.md", MADR),
+    ] {
+        let r = resolve(path, src);
+        assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
+        assert!(
+            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+            "{path}: {:?}",
+            r.scores
+        );
+    }
+}
+
+/// Numbered non-records with MADR headings keep their own genre: the release note stays a
+/// change communication, which keeps `internal-refs`, and none of them becomes a record.
+#[test]
+fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
+    let release = "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
+    let r = resolve("releases/20261226-v4.md", release);
     assert_eq!(
-        resolve("20201010-choice.md", LOG4BRAINS).id,
-        "decision-record"
+        (r.id.as_str(), r.source),
+        ("change-comms", GenreSource::Detected),
+        "{:?}",
+        r.scores
     );
-    assert_eq!(
-        resolve("docs/adr/20201010-choice.md", LOG4BRAINS).id,
-        "decision-record"
-    );
-    assert_ne!(resolve("choice.md", LOG4BRAINS).id, "decision-record");
+    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
+    for (path, headings) in [
+        ("pr/0007-drop-v1.md", ["Summary", "Decision Outcome"]),
+        ("rfcs/0021-switch.md", ["Motivation", "Decision Drivers"]),
+        ("docs/design/0081-cache.md", ["Quick Start", "Decision Outcome"]),
+        ("postmortems/20261225-db.md", ["Impact", "Decision Drivers"]),
+    ] {
+        let src: String = std::iter::once("# T\n\n".to_string())
+            .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
+            .collect();
+        let r = resolve(path, &src);
+        assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
+        assert!(
+            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+            "{path}"
+        );
+    }
 }
 
 /// A breaking-change PR write-up with every MADR heading but `Context and Problem Statement`
@@ -176,28 +233,25 @@ const MADR_HEADINGS: [&str; 7] = [
     "Negative Consequences",
 ];
 
-/// The MADR headings are one signal at half the threshold: any of them decides with a
-/// numbered file name, and none of them, or all of them together, decides alone.
+/// The MADR headings are one signal at half the threshold: one of them, all of them, or
+/// one with a numbered file name, never decides alone.
 #[test]
-fn a_madr_heading_decides_only_with_a_numbered_file_name() {
+fn a_madr_heading_never_decides_alone() {
     // One registry serves every case: building it parses each built-in genre file.
     let registry = builtin_genres().unwrap();
     for one in MADR_HEADINGS {
-        assert_eq!(
-            heading_score(&registry, "docs/0001-choice.md", &[one]),
-            ("decision-record".to_string(), 3.0),
-            "{one}"
-        );
-        let (id, got) = heading_score(&registry, "docs/guide.md", &[one]);
-        assert_ne!(id, "decision-record", "{one}");
-        assert!((got - 1.5).abs() < f64::EPSILON, "{one}: {got}");
+        for path in ["docs/guide.md", "docs/0001-choice.md"] {
+            let (id, got) = heading_score(&registry, path, &[one]);
+            assert_ne!(id, "decision-record", "{path}: {one}");
+            assert!((got - 1.5).abs() < f64::EPSILON, "{path}: {one}: {got}");
+        }
     }
-    let (id, got) = heading_score(&registry, "docs/guide.md", &MADR_HEADINGS);
+    let (id, got) = heading_score(&registry, "docs/0001-choice.md", &MADR_HEADINGS);
     assert_ne!(id, "decision-record");
     assert!((got - 1.5).abs() < f64::EPSILON, "all headings: {got}");
     let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[]);
     assert_ne!(id, "decision-record");
-    assert!((got - 1.5).abs() < f64::EPSILON, "file name alone: {got}");
+    assert!(got.abs() < f64::EPSILON, "file name alone: {got}");
 }
 
 #[test]
