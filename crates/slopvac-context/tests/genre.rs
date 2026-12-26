@@ -172,7 +172,8 @@ fn a_record_outside_the_record_paths_is_a_known_miss() {
 /// change communication, which keeps `internal-refs`, and none of them becomes a record.
 #[test]
 fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
-    let release = "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
+    let release =
+        "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
     let r = resolve("releases/20261226-v4.md", release);
     assert_eq!(
         (r.id.as_str(), r.source),
@@ -184,7 +185,10 @@ fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
     for (path, headings) in [
         ("pr/0007-drop-v1.md", ["Summary", "Decision Outcome"]),
         ("rfcs/0021-switch.md", ["Motivation", "Decision Drivers"]),
-        ("docs/design/0081-cache.md", ["Quick Start", "Decision Outcome"]),
+        (
+            "docs/design/0081-cache.md",
+            ["Quick Start", "Decision Outcome"],
+        ),
         ("postmortems/20261225-db.md", ["Impact", "Decision Drivers"]),
     ] {
         let src: String = std::iter::once("# T\n\n".to_string())

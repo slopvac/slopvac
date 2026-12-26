@@ -31,7 +31,8 @@ const PR_604: &str = "# Drop the v1 API\n\n## Summary\n\nSee specs/004 for it.\n
 
 /// A numbered release note with a MADR heading and a spec path: a change communication,
 /// which keeps `internal-refs`.
-const RELEASE: &str = "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
+const RELEASE: &str =
+    "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
 
 const ADR_PATH: &str = "docs/adr/0001.md";
 
@@ -227,17 +228,28 @@ fn front_matter_and_a_genres_block_beat_the_adr_path() {
 fn front_matter_picks_the_genre_for_a_record_outside_the_record_paths() {
     const PATH: &str = "docs/ADR-0003.MD";
     let front = format!("---\nslopvac:\n  v: 3\n  genre: decision-record\n---\n{STATUS_ADR}");
-    let docs = lint_tree("schema_version = 3\n", &[(PATH, &front), ("docs/ADR-0004.MD", STATUS_ADR)]);
+    let docs = lint_tree(
+        "schema_version = 3\n",
+        &[(PATH, &front), ("docs/ADR-0004.MD", STATUS_ADR)],
+    );
     assert_eq!(
         outcome(&docs[PATH]),
-        ("decision-record", "explicit", [vec![], vec![], vec![], vec![]]),
+        (
+            "decision-record",
+            "explicit",
+            [vec![], vec![], vec![], vec![]]
+        ),
         "{}",
         docs[PATH]
     );
     let missed = &docs["docs/ADR-0004.MD"];
     assert_eq!(
         outcome(missed),
-        ("internal", "detected", [vec![], vec![], vec!["error"], vec![]]),
+        (
+            "internal",
+            "detected",
+            [vec![], vec![], vec!["error"], vec![]]
+        ),
         "{missed}"
     );
 }
