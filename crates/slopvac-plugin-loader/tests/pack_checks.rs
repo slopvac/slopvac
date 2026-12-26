@@ -152,19 +152,23 @@ fn a_diamond_of_parents_is_not_a_cycle() {
 #[rstest]
 #[case::category_dial(
     "categories:\n  prose:\n    weight: 2\n",
-    &["categories", "acme:prose", "weight"],
-    (6, 5)
+    &[(&["categories", "acme:prose", "weight"][..], (6, 5))]
 )]
 #[case::category_short_form(
     "categories:\n  prose: error\n",
-    &["categories", "acme:prose", "severity"],
-    (5, 3)
+    &[(&["categories", "acme:prose", "severity"][..], (5, 3))]
 )]
-#[case::rule_level("rules:\n  acme:r: off\n", &["rules", "acme:r"], (5, 3))]
+#[case::rule_level("rules:\n  acme:r: off\n", &[(&["rules", "acme:r"][..], (5, 3))])]
+#[case::category_then_rule(
+    "categories:\n  prose:\n    weight: 2\nrules:\n  acme:r: off\n",
+    &[
+        (&["categories", "acme:prose", "weight"][..], (6, 5)),
+        (&["rules", "acme:r"][..], (8, 3)),
+    ]
+)]
 fn a_genre_setting_keeps_the_line_and_column_of_its_key(
     #[case] body: &str,
-    #[case] path: &[&str],
-    #[case] at: (usize, usize),
+    #[case] expected: &[(&[&str], (usize, usize))],
 ) {
     let text = format!("schema_version: 3\nid: g\nprofile: strict\n{body}");
     let dir = pack(
@@ -184,16 +188,19 @@ fn a_genre_setting_keeps_the_line_and_column_of_its_key(
             .all(|s| s.path.first().is_none_or(|h| h != "profile")),
         "{chain:?}"
     );
-    let s = chain
-        .iter()
-        .flatten()
-        .find(|s| s.path == path)
-        .unwrap_or_else(|| panic!("no setting {path:?} in {chain:?}"));
-    assert_eq!(
-        (
-            s.source.line.map(NonZeroUsize::get),
-            s.source.column.map(NonZeroUsize::get)
-        ),
-        (Some(at.0), Some(at.1))
-    );
+    for &(path, (line, column)) in expected {
+        let s = chain
+            .iter()
+            .flatten()
+            .find(|s| s.path == path)
+            .unwrap_or_else(|| panic!("no setting {path:?} in {chain:?}"));
+        assert_eq!(
+            (
+                s.source.line.map(NonZeroUsize::get),
+                s.source.column.map(NonZeroUsize::get)
+            ),
+            (Some(line), Some(column)),
+            "{path:?}"
+        );
+    }
 }
