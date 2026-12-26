@@ -63,6 +63,33 @@ fn run(
     fixes: &[PluginFix],
     tamper: Option<(Step, &str)>,
 ) -> Result<Outcome, Refusal> {
+    run_with(
+        &engine_with_both(),
+        text,
+        dry_run,
+        changed,
+        &|_| fixes.to_vec(),
+        tamper,
+    )
+}
+
+/// Fix `text` with `e`, where the callback plans its fixes from the findings it is sent.
+fn run_planned(
+    e: &Engine,
+    text: &str,
+    plan: &dyn Fn(&slopvac_model::Document) -> Vec<PluginFix>,
+) -> Outcome {
+    run_with(e, text, false, None, plan, None).unwrap()
+}
+
+fn run_with(
+    e: &Engine,
+    text: &str,
+    dry_run: bool,
+    changed: Option<&[std::ops::RangeInclusive<usize>]>,
+    plan: &dyn Fn(&slopvac_model::Document) -> Vec<PluginFix>,
+    tamper: Option<(Step, &str)>,
+) -> Result<Outcome, Refusal> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("doc.md");
     std::fs::write(&path, text).unwrap();
@@ -72,12 +99,12 @@ fn run(
         assert_eq!(input.source, text, "the callback sees the snapshot text");
         assert_ne!(doc.findings, []);
         PluginFixes {
-            fixes: fixes.to_vec(),
+            fixes: plan(doc),
             notices: Vec::new(),
         }
     };
     let out = fix_file_with(
-        &engine_with_both(),
+        e,
         &root,
         Path::new("doc.md"),
         &FileContext::new(Kind::Markdown),
@@ -219,13 +246,64 @@ fn a_fix_that_changes_a_protected_region_is_skipped() {
     assert_eq!(out.result.report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// slopvac-8l4.6.23: a plugin fix for the finding before an HTML comment must not delete the
-/// comment. The comment is masked out of the prose, so no edit may touch it.
+/// slopvac-8l4.6.23: an edit inside the finding envelope must still leave an HTML comment
+/// alone. In an HTML block the parser reports each line, and each half of a CRLF, on its
+/// own, so the comment's second line holds no `<!--`. The finding spans the comment, so the
+/// envelope (plugin-protocol.md section 5.2) admits an edit of its hidden tail, and only the
+/// protection can refuse it.
 #[rstest::rstest]
-#[case::mid_line("We say robust. <!-- a note --> Next.\n", 13, 31)]
-#[case::crlf("We say robust. <!-- a note --> Next.\r\nMore.\r\n", 13, 31)]
-#[case::line_start("<!-- a note --> We say robust. <!-- b --> Next.\n", 29, 42)]
-#[case::line_start_crlf("<!-- a note --> We say robust.\r\n", 0, 16)]
+#[case::crlf("<div>\r\nOne. <!-- a\r\nhidden --> Next\r\n</div>\r\n")]
+#[case::lf("<div>\nOne. <!-- a\nhidden --> Next\n</div>\n")]
+#[case::three_lines("<div>\r\nOne. <!-- a\r\nb\r\nhidden --> Next\r\n</div>\r\n")]
+fn an_edit_of_a_comment_line_in_an_html_block_is_protected(#[case] text: &str) {
+    let e = engine(&[rule(
+        "join",
+        &json!({"kind": "pattern", "pattern": r"One\. +Next"}),
+        &json!({}),
+    )]);
+    let out = run_planned(&e, text, &|doc| {
+        let [finding] = doc.findings.as_slice() else {
+            panic!("one finding: {:?}", doc.findings);
+        };
+        let span = finding.extent().unwrap().span;
+        let at = text.find("hidden").unwrap();
+        assert!(
+            span.start() <= at && at + 6 <= span.end(),
+            "the finding envelope admits the edit"
+        );
+        vec![fix(0, vec![edit(at, at + 6, "shown")])]
+    });
+    assert_eq!(out.on_disk, text);
+    assert_eq!(out.result.report.applied, 0);
+    let reasons: Vec<SkipReason> = out.result.report.skipped.iter().map(|s| s.reason).collect();
+    assert_eq!(reasons, [SkipReason::Protected]);
+}
+
+/// slopvac-8l4.6.23: `<!-->` and `<!--->` are whole, empty comments in HTML, so the prose
+/// after them on the line stays fixable.
+#[rstest::rstest]
+#[case::abrupt("<div>\r\nOne <!--> Next word\r\n</div>\r\n")]
+#[case::abrupt_dash("<div>\r\nOne <!---> Next word\r\n</div>\r\n")]
+#[case::inline("One <!--> Next word.\r\n")]
+fn prose_after_an_abruptly_closed_comment_is_fixable(#[case] text: &str) {
+    let e = engine(&[rule(
+        "next",
+        &json!({"kind": "tokens", "tokens": ["Next"]}),
+        &json!({}),
+    )]);
+    let out = run_planned(&e, text, &|doc| {
+        assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
+        let span = doc.findings[0].extent().unwrap().span;
+        assert_eq!(&text[span.start()..span.end()], "Next");
+        vec![fix(0, vec![edit(span.start(), span.end(), "Then")])]
+    });
+    assert_eq!(out.result.report.skipped, []);
+    assert_eq!(out.result.report.applied, 1);
+    assert_eq!(out.on_disk, text.replacen("Next", "Then", 1));
+}
+
+/// slopvac-8l4.6.23: a comment with a `>` in it ends at its `-->`, not at the `>`.
+#[rstest::rstest]
 #[case::inner_gt("We say robust. <!-- a > b --> Next.\n", 23, 30)]
 #[case::inner_gt_crlf("<!-- a -> b -->\r\nWe say robust.\r\n", 7, 15)]
 #[case::inner_gt_multibyte("We say robust. <!-- é > b --> Next.\n", 25, 31)]

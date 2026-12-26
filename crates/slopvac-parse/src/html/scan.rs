@@ -760,11 +760,12 @@ impl Emitter for Feeder<'_> {
     }
 
     fn emit_current_comment(&mut self) {
+        let range = self.tag_start..self.position.min(self.source.len());
+        self.dom.comments.borrow_mut().push(range.clone());
         if self.template_depth > 0 {
             self.after_markup();
             return;
         }
-        let range = self.tag_start..self.position.min(self.source.len());
         self.dom.tags.borrow_mut().push(TagTok {
             range: range.clone(),
             kind: Kind::Comment,

@@ -67,6 +67,8 @@ pub(crate) fn destinations_with(
         Parser::new_with_broken_link_callback(body, OPTIONS, Some(resolve)).into_offset_iter();
     // Open links: where the last child ends, so the rest of the node is the target part.
     let mut open: Vec<(LinkType, usize)> = Vec::new();
+    // The lines of the HTML block being read, in body bytes.
+    let mut block: Option<Vec<Range<usize>>> = None;
     for (event, range) in events.by_ref() {
         let shift = |r: &Range<usize>| r.start + body_start..r.end + body_start;
         match &event {
@@ -91,10 +93,11 @@ pub(crate) fn destinations_with(
                     }
                 }
             }
-            Event::Html(_) | Event::InlineHtml(_) => {
-                for tag in tags(&body[range.clone()]) {
-                    push(range.start + tag.start + body_start..range.start + tag.end + body_start);
-                }
+            Event::Start(Tag::HtmlBlock)
+            | Event::End(TagEnd::HtmlBlock)
+            | Event::Html(_)
+            | Event::InlineHtml(_) => {
+                html_event(&event, &range, (body, body_start), &mut block, &mut push);
             }
             _ => {}
         }
@@ -113,6 +116,90 @@ pub(crate) fn destinations_with(
         }
     }
     spans
+}
+
+/// Push the protected spans of one HTML event at `range` of `body`, which starts at `base` in
+/// the source. `block` holds the lines of the HTML block being read.
+fn html_event(
+    event: &Event<'_>,
+    range: &Range<usize>,
+    (body, base): (&str, usize),
+    block: &mut Option<Vec<Range<usize>>>,
+    push: &mut impl FnMut(Range<usize>),
+) {
+    match event {
+        Event::Start(Tag::HtmlBlock) => *block = Some(Vec::new()),
+        Event::End(TagEnd::HtmlBlock) => {
+            for comment in block_comments(body, &block.take().unwrap_or_default()) {
+                push(comment.start + base..comment.end + base);
+            }
+        }
+        Event::Html(_) => {
+            html_tags(push, body, range, base);
+            add_line(block.get_or_insert_with(Vec::new), body, range.clone());
+        }
+        // The parser reads an inline comment whole, `<!-->` included.
+        Event::InlineHtml(html) if html.starts_with("<!--") => {
+            push(range.start + base..range.end + base);
+        }
+        Event::InlineHtml(_) => html_tags(push, body, range, base),
+        _ => {}
+    }
+}
+
+/// Push the tags of the HTML at `range` of `body`.
+fn html_tags(push: &mut impl FnMut(Range<usize>), body: &str, range: &Range<usize>, base: usize) {
+    for tag in tags(&body[range.clone()]) {
+        push(range.start + tag.start + base..range.start + tag.end + base);
+    }
+}
+
+/// Add the line of an HTML block at `range` of `body` to `lines`, joined to the line before
+/// when it follows it. The parser reports the `\n` of a CRLF as its own event, without the
+/// `\r` before it, so a line that starts at that `\n` starts at the `\r`.
+fn add_line(lines: &mut Vec<Range<usize>>, body: &str, mut range: Range<usize>) {
+    if range.start > 0 && body[range.start - 1..].starts_with("\r\n") {
+        range.start -= 1;
+    }
+    match lines.last_mut() {
+        Some(last) if last.end >= range.start => last.end = last.end.max(range.end),
+        _ => lines.push(range),
+    }
+}
+
+/// The comments in the HTML block whose lines are `lines` of `body`, in body bytes. The
+/// HTML tokenizer reads the lines as one stream, so a comment may run over many of them; a
+/// comment across a container prefix covers that prefix too. When the tokenizer gives up,
+/// the whole block counts as comment, so the caller protects more, never less.
+fn block_comments(body: &str, lines: &[Range<usize>]) -> Vec<Range<usize>> {
+    let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+        return Vec::new();
+    };
+    let joined: String = lines.iter().map(|line| &body[line.clone()]).collect();
+    let Ok(comments) = slopvac_parse::html_comments(&joined) else {
+        return std::iter::once(first.start..last.end).collect();
+    };
+    // Each line's start in the joined stream, to map a stream offset back to `body`.
+    let mut starts = Vec::with_capacity(lines.len());
+    let mut at = 0;
+    for line in lines {
+        starts.push(at);
+        at += line.len();
+    }
+    let to_body = |offset: usize, end: bool| {
+        let i = if end {
+            starts.partition_point(|&s| s < offset)
+        } else {
+            starts.partition_point(|&s| s <= offset)
+        }
+        .saturating_sub(1);
+        lines[i].start + (offset - starts[i])
+    };
+    comments
+        .into_iter()
+        .filter(|c| c.start < c.end)
+        .map(|c| to_body(c.start, false)..to_body(c.end, true))
+        .collect()
 }
 
 /// Maximal runs of non-space text.
@@ -136,22 +223,13 @@ fn runs(source: &str) -> Vec<Range<usize>> {
 }
 
 /// Byte ranges of the tags in `html`, from `<` to the closing `>` with quoted values
-/// skipped over, so an attribute value is inside the range. A comment runs from `<!--` to
-/// its `-->`, or to the end of `html` when it is not closed, so a `>` in it ends nothing.
+/// skipped over, so an attribute value is inside the range. Comments are the caller's: a
+/// `>` in one ends the range here.
 fn tags(html: &str) -> Vec<Range<usize>> {
     let bytes = html.as_bytes();
     let mut found = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i..].starts_with(b"<!--") {
-            let end = bytes[i + 4..]
-                .windows(3)
-                .position(|w| w == b"-->")
-                .map_or(bytes.len(), |at| i + 4 + at + 3);
-            found.push(i..end);
-            i = end;
-            continue;
-        }
         let opens = bytes[i] == b'<'
             && bytes
                 .get(i + 1)

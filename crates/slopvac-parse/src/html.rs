@@ -217,6 +217,32 @@ pub fn parse_html_segments_stats(
     parse_stream(text, map, WORK_PER_BYTE, WORK_BASE)
 }
 
+/// The byte ranges of the comments in `html`, as the HTML tokenizer reads them: `<!-->` is a
+/// whole comment, a `>` inside one ends nothing, and a comment that does not close runs to
+/// the end. A `<!--` in raw text, such as a `<script>` body, is no comment. The size and
+/// work limits of [`parse_html`] apply.
+///
+/// # Errors
+/// Returns [`ParseError::TooLarge`] and [`ParseError::Budget`] as [`parse_html`] does, and
+/// [`ParseError::Parser`] when the parser panics.
+pub fn html_comments(html: &str) -> Result<Vec<std::ops::Range<usize>>, ParseError> {
+    contain(|| {
+        if html.len() > MAX_HTML_BYTES {
+            return Err(ParseError::TooLarge);
+        }
+        let dom = scan::build(
+            html,
+            WORK_PER_BYTE
+                .saturating_mul(html.len())
+                .saturating_add(WORK_BASE),
+        );
+        if dom.exhausted.get() {
+            return Err(ParseError::Budget);
+        }
+        Ok(dom.comments.take())
+    })
+}
+
 fn parse_stream(
     text: &str,
     map: Mapper,
