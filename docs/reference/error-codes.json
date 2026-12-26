@@ -1194,6 +1194,14 @@
       "summary": "A plugin directory holds an entry that an artifact cannot carry."
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-env-nested-ignored",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A nested config lists environment variables for its plugins, which only the run's root config grants."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-exited",
       "kind": "error",

@@ -4045,3 +4045,45 @@ from = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/dist/**",
 to = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/venv/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/target/**", "**/__pycache__/**", "**/CHANGELOG.md", "**/.git/**"]'
 reason = "The default annotation lists the built-in skip list that lint applies when a config sets no exclude. The list now holds the directories that a hard-coded skip list held before (venv, vendor, target, __pycache__), so it shows what the walk skips. It changes no instance's validity."
 approved_by = "lead (2026-12-25), per the owner's decision kjzt.11 (dogfood item 9: visible default excludes)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "plugins-output.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/19/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9.239)"

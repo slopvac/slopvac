@@ -1250,6 +1250,7 @@ plugin-destination-invalid error
 plugin-dir-exists error
 plugin-dir-unreadable error
 plugin-entry-refused error
+plugin-env-nested-ignored notice
 plugin-exited error
 plugin-file-link error
 plugin-file-not-loaded text
