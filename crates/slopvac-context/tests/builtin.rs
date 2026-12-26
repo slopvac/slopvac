@@ -458,8 +458,38 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     false
 )]
 #[case::previous_sentence_prevents_the_same_short_action_on_the_same_object(
+    "# T\n\nA policy prevents logging tokens. The agent never logs tokens.\n",
+    "The agent never logs tokens.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_quantifier_on_the_target_is_not_a_determiner(
     "# T\n\nA policy prevents logging any IP. The agent never logs an IP.\n",
     "The agent never logs an IP.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_coordinated_target_is_not_one_target(
+    "# T\n\nA hook rejects edits to the staging and release manifests. The agent never edits staging credentials.\n",
+    "The agent never edits staging credentials.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_names_the_same_target_explicitly(
+    "# T\n\nA hook rejects edits to staging credentials. The agent never edits staging credentials.\n",
+    "The agent never edits staging credentials.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_conditional_enforcement(
+    "# T\n\nA hook rejects edits to the release manifest if it is signed. The agent never edits the release manifest.\n",
+    "The agent never edits the release manifest.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_unconditional_enforcement(
+    "# T\n\nA hook rejects edits to the release manifest. The agent never edits the release manifest.\n",
+    "The agent never edits the release manifest.",
     "enforced-invariant",
     true
 )]
