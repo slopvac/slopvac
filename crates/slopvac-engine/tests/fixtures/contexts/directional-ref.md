@@ -5,6 +5,8 @@
 | --- | --- |
 | `plugin_frame` | One parser byte, then the parser's input. See below. |
 
+The first byte picks the parser, and the rest of the input goes to it.
+
 <!-- fires: tp, "see below" in a paragraph -->
 <!-- matches: See below -->
 See below.
@@ -30,6 +32,8 @@ The options listed below are required.
 | Theme | Open it in the left panel. |
 
 <!-- silent: fp, a table cell that points at the text before the table -->
+The `mode` key picks how the gate scores a file.
+
 | Field | Meaning |
 | --- | --- |
 | `mode` | The mode described above. |
@@ -45,3 +49,10 @@ The options listed below are required.
 | Step | Action |
 | --- | --- |
 | Save | See above or look to the right. |
+
+<!-- silent: fp, a table cell that points below and uses right as a noun, not a side -->
+| Notice | Detail |
+| --- | --- |
+| Denial | See below for your right to appeal. |
+
+You can appeal within 30 days of the decision.

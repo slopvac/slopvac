@@ -7,4 +7,10 @@ confidence: 1.0
 evidence: A table cell points at the text before or after its table.
 when:
   block_kind: table-row
-  sentence: '^(?![^\n]*\b(?:left|right)\b)[^\n]*\b(?:above|below)\b'
+  # A side phrase (`to the right`, `right-hand`, `upper-left`) keeps the sentence untagged.
+  # `right` alone, as in `your right to appeal`, does not.
+  sentence: >-
+    (?x)^(?![^\n]*(?:\b(?:to|on|at|in)\s+the\s+(?:left|right)\b
+    |\b(?:left|right)[-\s](?:hand|side)\b
+    |\b(?:upper|lower|top|bottom)[-\s](?:left|right)\b))
+    [^\n]*\b(?:above|below)\b
