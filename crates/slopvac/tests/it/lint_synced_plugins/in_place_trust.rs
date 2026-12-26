@@ -125,16 +125,13 @@ fn a_directory_plugin_trusted_in_one_project_is_untrusted_in_another() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let other = sandbox.dir.path().join("other");
-    Sandbox::place_dir(
-        &other,
-        &[("categories/c.json", category_with("c", "theirs"))],
-        None,
-    );
+    // The same bytes: only the location differs, so a key on the content would trust it.
+    Sandbox::place_dir(&other, &[("categories/c.json", category())], None);
 
     assert_acme_untrusted(&sandbox.lint_in(&other, None));
 
     sandbox.ok_in(&other, &["--offline", "plugins", "trust", "acme"]);
-    assert_acme_loaded(&sandbox.lint_in(&other, None), "theirs");
+    assert_acme_loaded(&sandbox.lint_in(&other, None), "hit");
     assert_acme_loaded(&sandbox.lint(), "hit");
 }
 
@@ -186,15 +183,69 @@ fn the_portable_env_hash_trusts_a_directory_plugin_wherever_it_is(#[case] digest
         &[("categories/c.json", category())],
         digest,
     );
-    let portable = slopvac_plugins::trust::data_trust_hash(
-        "acme",
-        slopvac_plugins::lock::Digest::of_path_source("plugins/acme").as_str(),
-    )
-    .to_string();
+    // Written out, not derived from the helpers the binary uses: the SHA-256 of the canonical
+    // JSON `{"kind":"data","name":"acme","tree":<sha256 of "slopvac-path-source:plugins/acme">,
+    // "v":3}`, computed apart from this crate.
+    let portable = "sha256:d9c05cd5b8ca9dbe37449af5e9d18bf35f6e98292026f026a009d75b6c121489";
 
-    assert_acme_loaded(&sandbox.lint_in(&sandbox.project(), Some(&portable)), "hit");
+    assert_acme_loaded(&sandbox.lint_in(&sandbox.project(), Some(portable)), "hit");
     if let Some(digest) = digest {
         let of_lock = slopvac_plugins::trust::data_trust_hash("acme", digest).to_string();
         assert_acme_untrusted(&sandbox.lint_in(&sandbox.project(), Some(&of_lock)));
     }
+}
+
+/// Every file under `dir` with its bytes, by path; empty when `dir` does not exist.
+fn files_under(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// The lock pins no content for a directory plugin, so `plugins trust` checks the directory as
+/// a load checks it before it records the location: a manifest that is missing, does not parse
+/// or no longer matches the lock after sync exits 2 and leaves the trust store as it was, byte
+/// for byte (cli.md, `plugins trust`).
+#[rstest]
+#[case::missing(None)]
+#[case::not_toml(Some("schema_version = [\n"))]
+#[case::other_version(Some(
+    "schema_version = 3\nid = \"acme\"\nversion = \"2.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n\
+     [provides]\ncategories = [\"categories/c.json\"]\n"
+))]
+fn trust_of_a_directory_plugin_whose_manifest_a_load_refuses_records_nothing(
+    #[case] manifest: Option<&str>,
+) {
+    let sandbox = Sandbox::new();
+    Sandbox::place_dir(&sandbox.project(), &[("categories/c.json", category())], None);
+    sandbox.ok_in(&sandbox.project(), &["--offline", "plugins", "sync"]);
+    let path = sandbox.project().join("plugins/acme/slopvac-plugin.toml");
+    match manifest {
+        Some(text) => fs::write(&path, text).unwrap(),
+        None => fs::remove_file(&path).unwrap(),
+    }
+    let state = sandbox.home().join("state/slopvac");
+    let before = files_under(&state);
+
+    let refused = sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .output()
+        .unwrap();
+
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert_eq!(files_under(&state), before);
 }

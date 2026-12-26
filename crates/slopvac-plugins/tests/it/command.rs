@@ -1119,6 +1119,38 @@ fn sync_installs_the_lock_and_tells_a_missing_revocation_list() {
     );
 }
 
+/// The revocation list matches the digest of an OCI, archive or git source only. A directory's
+/// lock digest is never read, so a list that names the digest an older lock still holds for it
+/// stops none of the three entry points: sync reaches its ignored-digest notice, `status` says
+/// nothing of a revocation, and the load's check passes (plugins.md, section 5).
+#[test]
+fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_status_nor_load() {
+    let f = Fixture::new();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    f.revoke(&[&digest]);
+
+    let synced = f.run(&["sync"], false, |s| s);
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    assert!(
+        synced
+            .out
+            .contains("notice[plugins-sync-path-digest-ignored]:"),
+        "{}",
+        synced.out
+    );
+
+    let status = f.run(&["status"], false, |s| s);
+    assert_eq!(
+        status.out,
+        "style 1.0.0 (data): installed; not trusted; run `slopvac plugins trust style`\n"
+    );
+
+    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
+    let loaded = slopvac_plugins::sync::refuse_revoked(&lock.packs()[0], &f.revocations());
+    assert!(loaded.is_ok(), "{loaded:?}");
+}
+
 #[test]
 fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
     use std::os::unix::fs::PermissionsExt;

@@ -2254,8 +2254,9 @@ mod data_key_tests {
         cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap()
     }
 
-    /// The store hash of a directory read in place names its canonical location, and the env
-    /// hash names the id and the path text: neither reads the lock's digest, and they differ.
+    /// The store hash of a directory read in place names its canonical location, never the
+    /// lock's digest, and differs from the env hash. The env hash is pinned against an
+    /// independent value by the CLI test of `SLOPVAC_TRUST` (`in_place_trust.rs`).
     #[test]
     fn an_in_place_key_hashes_the_location_for_the_store_and_the_path_text_for_the_env() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2276,13 +2277,6 @@ mod data_key_tests {
         assert_eq!(
             key.store_hash("acme").unwrap(),
             data_trust_hash_in_place("acme", &location)
-        );
-        assert_eq!(
-            key.env_hash("acme"),
-            data_trust_hash(
-                "acme",
-                crate::lock::Digest::of_path_source("plugins/acme").as_str()
-            )
         );
         assert_ne!(key.store_hash("acme").unwrap(), key.env_hash("acme"));
     }
