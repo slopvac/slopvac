@@ -17,14 +17,16 @@ use slopvac_rules::UniqueVec;
 use slopvac_text::escape;
 
 use crate::pattern::Unlimited;
-use crate::schema::{Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, present};
+use crate::schema::{
+    Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, plain_name_enum, present,
+};
 use crate::structural::{Scope, Settings, StructuralTagger, When};
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, PatternBudget, Tag, TagSink, Tagger,
 };
 
 /// The text unit that receives the tag. The span of a tag is the whole unit.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(inline)]
 pub enum Unit {
@@ -40,6 +42,8 @@ pub enum Unit {
     /// A table cell block.
     TableCell,
 }
+
+plain_name_enum!(Unit, [Sentence => "sentence", Paragraph => "paragraph", Heading => "heading", ListItem => "list-item", TableCell => "table-cell"]);
 
 impl Unit {
     fn as_str(self) -> &'static str {

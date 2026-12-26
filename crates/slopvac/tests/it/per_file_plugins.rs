@@ -337,8 +337,8 @@ fn explain_config_names_the_plugin_set_of_each_input() {
 
 /// `validate` checks each document's genre against the plugins of its own config: from a
 /// third directory, `a/x.md` and `b/y.md` each name a genre of their own plugin, and neither
-/// is refused. With `--config a/slopvac.toml`, `b/y.md` takes `a/`'s plugins, and its genre is
-/// unknown.
+/// is refused, and `lint` and `genre` read each as explicit. With `--config a/slopvac.toml`,
+/// `b/y.md` takes `a/`'s plugins, and its genre is unknown.
 #[test]
 fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_its_own_plugin() {
     let tree = Tree::new();
@@ -375,6 +375,41 @@ fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_i
     assert_eq!(own.code, Some(0), "{}", own.text);
     assert_eq!(forced.code, Some(1), "{}", forced.text);
     assert!(forced.text.contains("y.md"), "{}", forced.text);
+
+    // `lint` and `genre` read each document under its own config's plugins as `validate`
+    // does: both name the genre of their own plugin, and neither is refused.
+    let both = [
+        ("alpha:g".to_owned(), "explicit".to_owned()),
+        ("beta:g".to_owned(), "explicit".to_owned()),
+    ];
+    let lint = tree.lint("third", &["../a/x.md", "../b/y.md"]);
+    assert_eq!(lint.code, Some(0), "{}", lint.text);
+    let linted: Vec<(String, String)> = lint.report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let text = |key: &str| d["genre"][key].as_str().unwrap_or_default().to_owned();
+            (text("id"), text("source"))
+        })
+        .collect();
+    assert_eq!(linted, both, "{}", lint.report);
+    let genre = tree.run("third", &["genre", "../a/x.md", "../b/y.md"]);
+    assert_eq!(genre.code, Some(0), "{}", genre.text);
+    assert_eq!(genre_choices(&genre.text), both, "{}", genre.text);
+}
+
+/// The `(genre, source)` of each file in the text of `slopvac genre`, in output order: each
+/// file's line is `<path>: <genre> (<source>)`, and its detail lines are indented.
+fn genre_choices(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter(|l| !l.starts_with(' ') && l.ends_with(')'))
+        .filter_map(|l| {
+            let (_, choice) = l.rsplit_once(": ")?;
+            let (id, source) = choice.strip_suffix(')')?.split_once(" (")?;
+            Some((id.to_owned(), source.to_owned()))
+        })
+        .collect()
 }
 
 /// `validate` from a working directory whose config does not parse still checks a document's

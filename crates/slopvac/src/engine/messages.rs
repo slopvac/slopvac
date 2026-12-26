@@ -167,6 +167,10 @@ pub(crate) enum InputPhrase {
     #[code("cli-input-no-parser")]
     #[text("this language has no engine parser yet")]
     NoParser,
+    /// An input that `lint` reads through an extractor, which `slopvac genre` does not run.
+    #[code("cli-input-text-only")]
+    #[text("genre classifies plain-text files only, and lint reads this one through an extractor")]
+    TextOnly,
     /// The text of a failure notice whose own message is empty.
     #[code("cli-failure-notice-fallback")]
     #[text("lint failed")]

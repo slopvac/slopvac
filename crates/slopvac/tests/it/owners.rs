@@ -226,11 +226,16 @@ fn genre_refuses_an_unknown_front_matter_genre_without_its_value() {
     assert!(!stderr.contains("zz-secret-value"), "{stderr}");
 }
 
-/// A link resolves to the file that the config search starts from, as `lint` resolves it.
+/// A link resolves to the file that the config search starts from, as `lint` resolves it, and
+/// is shown as `lint` shows it: by the file it resolves to.
 #[rstest::rstest]
-#[case::nested_target("sub/real.md", "sub")]
-#[case::external_target("../outside/real.md", "../outside")]
-fn genre_finds_the_config_of_the_resolved_file(#[case] target: &str, #[case] config_dir: &str) {
+#[case::nested_target("sub/real.md", "sub", "sub/real.md")]
+#[case::external_target("../outside/real.md", "../outside", "<external>/real.md")]
+fn genre_finds_the_config_of_the_resolved_file(
+    #[case] target: &str,
+    #[case] config_dir: &str,
+    #[case] shown: &str,
+) {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");
     for dir in ["project/sub", "outside"] {
@@ -249,7 +254,9 @@ fn genre_finds_the_config_of_the_resolved_file(#[case] target: &str, #[case] con
         .args(["genre", "link.md"])
         .assert()
         .code(0)
-        .stdout(predicate::str::starts_with("link.md: consumer (default)\n"));
+        .stdout(predicate::str::starts_with(format!(
+            "{shown}: consumer (default)\n"
+        )));
 }
 
 #[test]
@@ -306,13 +313,20 @@ fn genre_refuses_a_block_that_lint_refuses() {
 }
 
 /// A config below the working directory matches its `[[genres]]` blocks against the path
-/// relative to its root, and `--assign` still matches the path as the command line gives it.
+/// relative to its root, and `--assign` still matches the path as the command line gives it:
+/// for a named link, the link's own path, while the report names the file it resolves to.
 #[rstest::rstest]
-#[case::assign_matches_the_command_line_path(&["--assign", "/sub/a.md=informal"][..], "informal")]
-#[case::config_block_matches_its_own_root(&[][..], "internal")]
+#[case::assign_matches_the_command_line_path(
+    "sub/a.md", &["--assign", "/sub/a.md=informal"][..], "sub/a.md: informal (explicit)"
+)]
+#[case::config_block_matches_its_own_root("sub/a.md", &[][..], "sub/a.md: internal (explicit)")]
+#[case::assign_matches_a_link_by_its_own_name(
+    "alias.md", &["--assign", "/alias.md=tutorial"][..], "actual.md: tutorial (explicit)"
+)]
 fn genre_matches_assign_and_config_blocks_against_their_own_paths(
+    #[case] operand: &str,
     #[case] args: &[&str],
-    #[case] genre: &str,
+    #[case] first: &str,
 ) {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("sub")).unwrap();
@@ -322,14 +336,24 @@ fn genre_matches_assign_and_config_blocks_against_their_own_paths(
     )
     .unwrap();
     fs::write(dir.path().join("sub/a.md"), "# Title\n").unwrap();
-    slopvac(dir.path())
-        .args(["genre", "sub/a.md"])
+    fs::write(dir.path().join("actual.md"), "# Title\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("actual.md", dir.path().join("alias.md")).unwrap();
+    #[cfg(not(unix))]
+    if operand == "alias.md" {
+        return;
+    }
+    let out = slopvac(dir.path())
+        .args(["genre", operand])
         .args(args)
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with(format!(
-            "sub/a.md: {genre} (explicit)\n"
-        )));
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        (out.status.code(), stdout.lines().next()),
+        (Some(0), Some(first)),
+        "{stdout}"
+    );
 }
 
 /// A link takes its kind from the name given, as `lint` does: a `.md` link to an `.html` file
@@ -745,7 +769,7 @@ fn genre_error_for_an_unreadable_external_file_hides_its_directories() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        err.starts_with("error[genre-failed]: <external>/gone.md: "),
+        err.starts_with("error[input-unreadable]: <external>/gone.md: not found"),
         "{err}"
     );
     assert_clean(&err, &outside);
@@ -799,7 +823,7 @@ fn genre_refuses_a_fifo_without_blocking() {
         .assert()
         .code(2)
         .stderr(predicate::str::starts_with(
-            "error[input-unreadable]: trap.md: cannot read",
+            "error[input-unreadable]: trap.md: not found",
         ));
 }
 
@@ -816,6 +840,74 @@ fn assert_one_clean_line(err: &str) {
     assert!(
         !err.chars().any(|c| c.is_control() && c != '\n') && !err.contains('\u{202e}'),
         "{err:?}"
+    );
+}
+
+/// The refusal of a container that `genre` does not read names the file escaped once, on one
+/// line, as `lint` escapes the names it refuses.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::newline(1)]
+#[case::bidi(2)]
+fn genre_escapes_a_hostile_name_in_the_container_refusal(#[case] which: usize) {
+    let (name, shown) = HOSTILE_NAMES[which];
+    let (name, shown) = (name.replace(".md", ".docx"), shown.replace(".md", ".docx"));
+    let work = tempfile::tempdir().unwrap();
+    let docx = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/docs/scenarios/fixtures/synthetic.docx");
+    fs::copy(docx, work.path().join(&name)).unwrap();
+    let out = slopvac(work.path())
+        .args(["genre", name.as_str()])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        (out.status.code(), err.as_ref()),
+        (
+            Some(2),
+            format!("error[input-unsupported]: {shown}: {TEXT_ONLY}\n").as_str()
+        )
+    );
+    assert_one_clean_line(&err);
+}
+
+/// Why `genre` refuses an input that `lint` reads through an extractor.
+const TEXT_ONLY: &str =
+    "genre classifies plain-text files only, and lint reads this one through an extractor";
+
+/// `lint` reads a DOCX through its extractor; `genre` classifies plain text only, so it refuses
+/// the file with `input-unsupported` and names why, rather than guess from no text.
+#[test]
+fn genre_refuses_a_docx_that_lint_reads_through_its_extractor() {
+    let work = tempfile::tempdir().unwrap();
+    let docx = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/docs/scenarios/fixtures/synthetic.docx");
+    fs::copy(docx, work.path().join("synthetic.docx")).unwrap();
+    let lint = slopvac(work.path())
+        .args(["lint", "synthetic.docx", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).unwrap();
+    assert_eq!(report["documents"][0]["path"], "synthetic.docx", "{report}");
+    assert!(
+        report["documents"][0]["genre"]["id"].is_string(),
+        "{report}"
+    );
+    let genre = slopvac(work.path())
+        .args(["genre", "synthetic.docx"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        (
+            genre.status.code(),
+            String::from_utf8_lossy(&genre.stdout).as_ref(),
+            String::from_utf8_lossy(&genre.stderr).as_ref()
+        ),
+        (
+            Some(2),
+            "",
+            format!("error[input-unsupported]: synthetic.docx: {TEXT_ONLY}\n").as_str()
+        )
     );
 }
 
@@ -859,7 +951,12 @@ fn genre_escapes_a_hostile_name_in_the_unreadable_refusal(#[case] which: usize) 
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         err,
-        format!("error[input-unreadable]: {shown}: cannot read\n")
+        // `lint` reads a name with `[` as a glob, and finds no file at a FIFO.
+        if which == 0 {
+            format!("error[input-unreadable]: invalid glob {shown}\n")
+        } else {
+            format!("error[input-unreadable]: {shown}: not found\n")
+        }
     );
     assert_one_clean_line(&err);
 }

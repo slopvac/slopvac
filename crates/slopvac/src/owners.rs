@@ -16,10 +16,11 @@ use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
 use crate::cli_messages::IoMessage;
+use crate::engine::plugin_sets::PluginSets;
 use crate::errors::CliError;
 use crate::lint_settings::{DocumentLayers, Overrides};
 use crate::report::unattended::Channel;
-use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::rule_catalog::RunPlugins;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -236,9 +237,19 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
 /// engine, with the scores of every genre.
-pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn genre(
+    m: &ArgMatches,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    // `genre` selects its inputs as a prose-mode `lint` run does. A root config in
+    // code-comments mode would give `lint` other inputs, so the run is refused, not classified
+    // from a different set.
+    if crate::lint_settings::RunMode::new(None, config).mode == slopvac_engine::Mode::CodeComments {
+        return Err(owned(&OwnersMessage::GenreCodeCommentsMode));
+    }
     let root = cwd();
-    let discovery = Discovery::new(crate::lint_settings::presets());
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
         .map_err(|e| genre_error(m, e))
         .and_then(|blocks| {
@@ -248,40 +259,54 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
                 .map(|(index, block)| Assigned::new(index + 1, block))
                 .collect::<Result<Vec<_>, _>>()
         })?;
-    // One plugin set for the run, from the nearest config of the working directory, as `lint`
-    // takes it.
-    let root_config = discovery
-        .nearest(&root)
-        .map_err(|err| engine::config_error(&err, &root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(
-        &plugins,
-        &crate::lint_settings::declared_contexts(),
-        Purpose::Match,
-    )?;
-    let files: Vec<String> = m
+    let files: Vec<PathBuf> = m
         .get_many::<String>("files")
         .into_iter()
         .flatten()
-        .cloned()
+        .map(PathBuf::from)
         .collect();
+    // The inputs are the ones `lint` selects, through the same discovery, kind table,
+    // exclusions and read; an input that `lint` refuses is refused here with lint's error.
+    // Each input keeps the config and the catalogue that selection read it under, so the
+    // run looks up no config of its own.
+    let selection = engine::select_inputs(&engine::LintRequest {
+        root: root.clone(),
+        targets: files,
+        ..engine::LintRequest::default()
+    })?;
     let run = GenreRun {
-        rules: &rules,
-        discovery: &discovery,
+        sets: &selection.sets,
         root: &root,
         extra: &extra,
-        roots: genre_roots(&root, &files),
+        roots: selection.roots,
     };
     let mut text = String::new();
-    let mut failures = Vec::new();
-    for path in &files {
-        let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
+    let mut failures = selection.refused;
+    let refused_codes: Vec<&str> = failures.iter().map(|f| f.code).collect();
+    // The notices `lint` gives with no error of their own, such as a named input that a config
+    // excludes, as the text format shows them.
+    let notes: Vec<String> = selection
+        .notices
+        .iter()
+        .filter(|n| !refused_codes.contains(&n.code.as_str()))
+        .map(slopvac_report::render_notice)
+        .collect();
+    for input in &selection.inputs {
+        // `genre` classifies plain text only: an input that `lint` reads through an extractor
+        // is refused, not classified from text that `lint` does not lint.
+        if input.read_by_extractor {
+            failures.push(text_only(&input.shown));
+            continue;
+        }
         // A refused file has no result; the others are still reported, as `lint` does.
-        if let Some(result) = genre_of(&run, path, &src, &mut failures)? {
-            text.push_str(&slopvac_context::render(path, &result));
+        if let Some(result) = genre_of(&run, input, &mut failures)? {
+            text.push_str(&slopvac_context::render(&input.shown, &result));
         }
     }
     write(out, &text)?;
+    for note in &notes {
+        let _ = writeln!(err_out, "{note}");
+    }
     // A block that fails validation, or a file that is refused, is an error every time, as in
     // `lint`.
     for failure in &failures {
@@ -296,30 +321,15 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
 
 /// What every file of one `slopvac genre` run shares.
 struct GenreRun<'a> {
-    rules: &'a Catalog,
-    discovery: &'a Discovery<'a>,
+    /// The catalogues of the run's selection, one for each config.
+    sets: &'a PluginSets,
     /// The working directory.
     root: &'a Path,
     /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
     extra: &'a [Assigned],
-    /// The directories no RST interpreter is taken from, for every input of the run.
+    /// The directories no RST interpreter is taken from, for every input of the run: the
+    /// roots that `lint` computes for the same selection.
     roots: Vec<PathBuf>,
-}
-
-/// The directories an RST interpreter is never taken from in a run over `files`, computed
-/// before any file is read, as `lint` computes them: `root`, the directory of each resolved
-/// file, and the repository root above each.
-fn genre_roots(root: &Path, files: &[String]) -> Vec<PathBuf> {
-    // An input that does not resolve contributes no start. `lint` instead keeps the original
-    // path of such a file and takes its parent once the read succeeds; here a file that
-    // cannot be resolved is refused when it is read, so no document of it is ever read and
-    // no directory of its path needs excluding.
-    let starts = files.iter().filter_map(|path| {
-        std::fs::canonicalize(root.join(path))
-            .ok()
-            .and_then(|resolved| resolved.parent().map(Path::to_path_buf))
-    });
-    engine::rst_roots(root, starts)
 }
 
 /// One `--assign` block, compiled once for the run.
@@ -366,6 +376,16 @@ fn assigned_for(extra: &[Assigned], cli_path: &str) -> Vec<slopvac_context::Genr
         .collect()
 }
 
+/// The path of `input` that `--assign` patterns match: the path discovery found it by, as the
+/// command line gives it, so a named link matches by its own name and not by the file it
+/// resolves to. Standard input has none, and matches by its shown name.
+fn assigned_name(input: &engine::SelectedInput) -> String {
+    input.operand.as_deref().map_or_else(
+        || input.shown.clone(),
+        |operand| operand.to_string_lossy().into_owned(),
+    )
+}
+
 /// The path that `--assign` patterns match, as the command line gives the file: relative to the
 /// working directory, else the path as typed when it is relative, else the file name.
 fn assign_path(path: &str, root: &Path) -> String {
@@ -380,51 +400,42 @@ fn assign_path(path: &str, root: &Path) -> String {
     engine::rel_text(&relative)
 }
 
-/// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
-/// chooses it. The front matter is read under the project's policy: the nearest config of the
-/// directory of the resolved file. Its block errors are added to `failures`, and so is the
-/// refusal of a block or a genre that `lint` refuses, which gives `None`.
+/// The genre of `input`, from the probe engine of its config, as `lint` chooses it. The front
+/// matter is read under the config and the catalogue that `lint` selected the file under. Its
+/// block errors are added to `failures`, and so is the refusal of a block or a genre that `lint`
+/// refuses, which gives `None`.
 fn genre_of(
     run: &GenreRun<'_>,
-    path: &str,
-    src: &str,
+    input: &engine::SelectedInput,
     failures: &mut Vec<CliError>,
 ) -> Result<Option<slopvac_context::GenreResult>, CliError> {
     let GenreRun {
-        rules,
-        discovery,
+        sets,
         root,
         extra,
         roots,
     } = run;
-    let (rules, root) = (*rules, *root);
-    let absolute = root.join(path);
-    // The file was read, so it resolves. Should it stop resolving since, the path keeps its
-    // form, as `lint` keeps a path that does not resolve.
-    let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
-    // A path has a parent once joined to the working directory; `root` is lint's fallback too.
-    let dir = resolved.parent().unwrap_or(root);
-    // The config is the one of the resolved file, as `lint` finds it.
-    let config = discovery
-        .nearest(dir)
-        .map_err(|err| engine::config_error(&err, root))?;
-    let shown = shown(path);
-    // The kind comes from the name given, not the file a link resolves to, as in `lint`.
-    let kind = slopvac_lsp::buffer_kind(path);
-    let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
+    let root = *root;
+    let (src, kind, shown) = (input.text.as_str(), input.kind, input.shown.clone());
+    let config = input.config.as_ref().map(|(config, _)| config.as_ref());
+    // Selection reads no input whose config's catalogue failed; one that has none is refused
+    // rather than classified under another config's rules.
+    let rules = match sets.of(config) {
+        Ok((_, rules)) => rules,
+        Err(refused) => {
+            failures.push(refused);
+            return Ok(None);
+        }
+    };
+    let blocks = engine::read_block_under(src, &shown, kind, config);
     failures.extend(
         engine::block_errors(&shown, src, &blocks)
             .iter()
             .map(|e| CliError::new(e.code, &e.escaped)),
     );
     let none = LoadedConfig::without_files(root.to_path_buf());
-    let (loaded, rel) = match &config {
-        Some(config) => (
-            config.as_ref(),
-            resolved
-                .strip_prefix(&config.root)
-                .map_or_else(|_| resolved.clone(), Path::to_path_buf),
-        ),
+    let (loaded, rel) = match &input.config {
+        Some((config, rel)) => (config.as_ref(), rel.clone()),
         None => (&none, PathBuf::from(&shown)),
     };
     // A block that lint refuses is refused first, then a genre that no registry holds, at
@@ -447,7 +458,10 @@ fn genre_of(
     settings
         .genre_assignments
         .get_or_insert_default()
-        .extend(assigned_for(extra, &assign_path(path, root)));
+        .extend(assigned_for(
+            extra,
+            &assign_path(&assigned_name(input), root),
+        ));
     let fixed = settings.genre.clone();
     // The engine refuses a document it cannot take (a table over the tag build budget, say).
     // That refuses this file only, named by its shown path, and the run goes on, as `lint`
@@ -463,7 +477,7 @@ fn genre_of(
     };
     // The engine input is the one `lint` builds: the config's blocks match the path relative
     // to the config root, and without a config the engine reads the shown path.
-    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let relative = input.config.as_ref().map(|_| engine::rel_text(&rel));
     let mut input = Input::new(&shown, src).with_kind(kind);
     if let Some(relative) = &relative {
         input = input.with_relative_path(relative);
@@ -511,6 +525,19 @@ fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
     owned(&OwnersMessage::GenreFailed {
         detail: detail.to_string(),
     })
+}
+
+/// The `input-unsupported` refusal of an input that `lint` reads through an extractor, which
+/// `genre` does not run. The shown name may be hostile, so the message is escaped once, as
+/// `lint` escapes the inputs it skips.
+fn text_only(shown: &str) -> CliError {
+    let message = engine::messages::EngineMessage::InputUnsupported {
+        shown: shown.to_owned(),
+        reason: engine::messages::InputPhrase::TextOnly
+            .as_static()
+            .to_owned(),
+    };
+    CliError::escaping(message.code(), &slopvac_messages::render(&message))
 }
 
 /// The error of a context failure, with each file argument as `lint` shows it.
@@ -765,24 +792,24 @@ mod tests {
         let file = dir.path().join("a.mdx");
         let src = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
         std::fs::write(&file, src).unwrap();
-        let path = file.to_string_lossy().into_owned();
-        let discovery = Discovery::new(crate::lint_settings::presets());
-        let plugins = RunPlugins::of(None).unwrap();
-        let rules = Catalog::load_with(
-            &plugins,
-            &crate::lint_settings::declared_contexts(),
-            Purpose::Match,
-        )
+        let selection = engine::select_inputs(&engine::LintRequest {
+            root: dir.path().to_path_buf(),
+            targets: vec![file],
+            ..engine::LintRequest::default()
+        })
         .unwrap();
+        let [input] = selection.inputs.as_slice() else {
+            panic!("one input is selected");
+        };
+        assert_eq!(input.text, src);
         let run = GenreRun {
-            rules: &rules,
-            discovery: &discovery,
+            sets: &selection.sets,
             root: dir.path(),
             extra: &[],
-            roots: genre_roots(dir.path(), std::slice::from_ref(&path)),
+            roots: selection.roots.clone(),
         };
         let mut failures = Vec::new();
-        let chosen = genre_of(&run, &path, src, &mut failures).unwrap();
+        let chosen = genre_of(&run, input, &mut failures).unwrap();
         assert!(chosen.is_none());
         let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
         assert_eq!(codes, ["genre-failed"]);
@@ -792,23 +819,32 @@ mod tests {
         );
     }
 
-    /// Every probe of a run excludes the directory of every input, as `lint` does, not only
-    /// the directory of the file it reads.
+    /// Every probe of a run excludes the directory of every input and every named directory,
+    /// as `lint` does, not only the directory of the file it reads.
     #[test]
     fn the_rst_roots_of_a_run_cover_every_input() {
         let one = tempfile::tempdir().unwrap();
         let two = tempfile::tempdir().unwrap();
+        let three = tempfile::tempdir().unwrap();
         let a = one.path().join("a.rst");
         let b = two.path().join("b.rst");
         std::fs::write(&a, "T\n").unwrap();
         std::fs::write(&b, "T\n").unwrap();
+        // A named directory whose only RST file sits in a folder below it: `lint` excludes the
+        // named directory itself as well as the folder.
+        let nested = three.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("a.rst"), "T\n").unwrap();
         let cwd = std::env::temp_dir();
-        let files = [
-            a.to_string_lossy().into_owned(),
-            b.to_string_lossy().into_owned(),
-        ];
-        let roots = genre_roots(&cwd, &files);
-        for dir in [one.path(), two.path()] {
+        let selection = engine::select_inputs(&engine::LintRequest {
+            root: cwd.clone(),
+            targets: vec![a, b, three.path().to_path_buf()],
+            ..engine::LintRequest::default()
+        })
+        .unwrap();
+        assert_eq!(selection.inputs.len(), 3);
+        let roots = &selection.roots;
+        for dir in [one.path(), two.path(), three.path(), &nested] {
             let dir = std::fs::canonicalize(dir).unwrap();
             assert!(roots.contains(&dir), "{dir:?} not in {roots:?}");
         }

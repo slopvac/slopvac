@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_sanitize::line;
 
+use crate::messages::ContextPhrase;
 use crate::{Error, GenreAssignment, GenreResult, GenreSource};
 
 /// The `genre` subcommand.
@@ -20,7 +21,8 @@ pub fn command() -> Command {
             Arg::new("files")
                 .num_args(1..)
                 .required(true)
-                .value_name("FILE"),
+                .value_name("FILE")
+                .help(ContextPhrase::FilesHelp.as_static()),
         )
         .arg(
             Arg::new("assign")

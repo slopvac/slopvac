@@ -11,6 +11,7 @@ use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
     CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
+    quote_stream,
 };
 
 /// One sentence of a block of text.
@@ -98,14 +99,18 @@ fn is_closer(c: char) -> bool {
 
 fn protected_ranges(text: &str) -> Result<Vec<(usize, usize)>, TextError> {
     let mut ranges = Vec::new();
-    for pattern in [
-        &*CODE_SPAN,
-        &*QUOTED_SPAN,
-        &*PAREN_SPAN,
-        &*URL_OR_PATH,
-        &*IDENTIFIER,
-    ] {
+    for pattern in [&*CODE_SPAN, &*PAREN_SPAN, &*URL_OR_PATH, &*IDENTIFIER] {
         ranges.extend(find_all(pattern, text)?);
+    }
+    // Quotes are read on the stream the count reads them in, so a cut never falls inside a
+    // quote the count sees as one, and a quote the count does not see is not protected.
+    // A text with no quote delimiter has no quoted span, so the stream is never built.
+    if let Some(quotes) = quote_stream(text)? {
+        ranges.extend(
+            find_all(&QUOTED_SPAN, &quotes.stream)?
+                .into_iter()
+                .map(|(start, end)| (quotes.source(start), quotes.source(end))),
+        );
     }
     ranges.sort_unstable();
     Ok(ranges)
@@ -969,26 +974,84 @@ mod tests {
     }
 
     #[test]
-    fn a_quote_the_word_count_finds_across_a_code_span_cut_counts_one_word_more() {
-        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'` that
-        // the splitter, reading the raw text, does not protect. The cut splits that quote.
-        assert_eq!(texts("'a. \0'a1"), ["'a.", "\0'a1"]);
-        assert_eq!(
-            (words("'a. \0'a1", true), words("'a. \0'a1", false)),
-            (3, 2)
-        );
+    fn a_quote_the_word_count_finds_next_to_a_collapsed_span_is_not_cut() {
+        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'`. The
+        // splitter reads quotes through the same collapse, so no cut falls inside it and the
+        // word total is the same with the code-span opener on or off (slopvac-8l4.5.62).
+        for text in ["'a. \0'a1", "'a. B'a1", "'a. \0'a1 a a'"] {
+            assert_eq!(words(text, true), words(text, false), "{text:?}");
+            assert_eq!(words(text, true), count_words(text).unwrap(), "{text:?}");
+        }
+        assert_eq!(texts("'a. \0'a1"), ["'a. \0'a1"]);
+        assert_eq!(words("'a. \0'a1", true), 2);
     }
 
+    /// A quote that is 200 characters long to a reader of the raw text but 201 to the count,
+    /// because the count replaces `a1` with three characters, is no quote to either: the cut
+    /// after `"Stop.` stands (slopvac-8l4.5.62).
     #[test]
-    fn a_quote_the_word_count_pairs_differently_across_a_cut_is_a_known_mismatch() {
-        // Opener on, the last two quotes pair (3 words); off, the first two pair (4 words)
-        // (slopvac-8l4.5.62).
+    fn a_quote_the_count_reads_as_too_long_is_cut() {
+        let text = format!("\"Stop. After {}a1\"a1 left.", "x ".repeat(93));
+        let found = texts(&text);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0], "\"Stop.");
+        assert_eq!(found[1], format!("After {}a1\"a1 left.", "x ".repeat(93)));
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
+    /// One char shorter, the count reads a 200-character quote, and no cut falls inside it.
+    #[test]
+    fn a_quote_the_count_reads_at_the_limit_is_not_cut() {
+        let text = format!("\"Stop. After {}a\"a1 left.", "x ".repeat(93));
+        assert_eq!(texts(&text), std::slice::from_ref(&text));
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
+    /// The count also collapses `no. 5` before quoted spans, so a quote of 202 characters in
+    /// the raw text is 200 to the count and is one quote to both: no cut falls after `"Stop.`.
+    #[test]
+    fn a_quote_the_count_shortens_at_an_abbreviated_number_is_not_cut() {
+        let text = format!("\"Stop. See no. 5 {}ab\" left.", "x ".repeat(92));
+        assert_eq!(texts(&text), std::slice::from_ref(&text));
+        let found = split_sentences_within(&text, 100).unwrap().unwrap();
+        assert_eq!(found.iter().map(|s| s.word_count).collect::<Vec<_>>(), [2]);
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
+    /// Quote shapes: each splits into the sentences listed, and the word total is the same
+    /// summed over the sentences, with the code-span opener on or off, and over the whole text.
+    #[rstest::rstest]
+    #[case::straight_double("He said \"stop. Go.\" Then left.", &["He said \"stop. Go.\"", "Then left."])]
+    #[case::straight_single("He said 'stop. Go.' Then left.", &["He said 'stop. Go.'", "Then left."])]
+    #[case::curly_double("He said “stop. Go.” Then left.", &["He said “stop. Go.”", "Then left."])]
+    #[case::curly_single("He said ‘stop. Go.’ Then left.", &["He said ‘stop. Go.’", "Then left."])]
+    #[case::nested("He said \"she wrote 'no. Yes.' once.\" Then left.", &["He said \"she wrote 'no. Yes.' once.\"", "Then left."])]
+    #[case::apostrophe("It's late. Don't go.", &["It's late.", "Don't go."])]
+    #[case::apostrophes_around_a_cut("It's late. Bob's car left.", &["It's late.", "Bob's car left."])]
+    #[case::unbalanced_open("He said \"stop. Then he left.", &["He said \"stop.", "Then he left."])]
+    #[case::unbalanced_close("He stopped. Then left.\" Done.", &["He stopped.", "Then left.\"", "Done."])]
+    #[case::quote_ends_the_sentence("He said \"stop.\" Then left.", &["He said \"stop.\"", "Then left."])]
+    #[case::quote_across_a_sentence_end("\"Stop. Go.\" He left.", &["\"Stop. Go.\"", "He left."])]
+    #[case::quote_in_a_code_span("Run `say \"a. B\"` now. Then stop.", &["Run `say \"a. B\"` now.", "Then stop."])]
+    #[case::code_span_in_a_quote("He said \"run `a. B` now.\" Then left.", &["He said \"run `a. B` now.\"", "Then left."])]
+    #[case::quote_next_to_a_code_span("'a. B'`x` ok. Then stop.", &["'a. B'`x` ok.", "Then stop."])]
+    #[case::quote_next_to_an_identifier("'a. B'a1 ok. Then stop.", &["'a. B'a1 ok.", "Then stop."])]
+    #[case::abbreviation_in_a_quote("He said \"e.g. this. And that.\" Then left.", &["He said \"e.g. this. And that.\"", "Then left."])]
+    #[case::abbreviation_outside("See e.g. the docs. \"Then. Go.\"", &["See e.g. the docs. \"Then. Go.\""])]
+    #[case::two_quotes("\"A. B.\" and \"C. D.\" Done.", &["\"A. B.\" and \"C. D.\"", "Done."])]
+    #[case::quote_over_a_line("He said \"stop.\nGo.\" Then left.", &["He said \"stop.", "Go.\"", "Then left."])]
+    #[case::empty_quotes("He said \"\". Then left.", &["He said \"\".", "Then left."])]
+    #[case::url_in_a_quote("See \"https://a.b/c. D\" now. Then stop.", &["See \"https://a.b/c. D\" now.", "Then stop."])]
+    #[case::no_quotes("The tool stops. A user reads it.", &["The tool stops.", "A user reads it."])]
+    #[case::no_quotes_with_a_code_span("Run `a. B` now. Then stop.", &["Run `a. B` now.", "Then stop."])]
+    #[case::no_quotes_with_an_identifier("Set a1. Then b2. Done.", &["Set a1.", "Then b2.", "Done."])]
+    fn a_quote_splits_as_the_count_reads_it(#[case] text: &str, #[case] want: &[&str]) {
+        assert_eq!(texts(text), want, "{text:?}");
+        let total = count_words(text).unwrap();
         assert_eq!(
-            (
-                words("'a. \0'a1 a a'", true),
-                words("'a. \0'a1 a a'", false)
-            ),
-            (3, 4)
+            (words(text, true), words(text, false)),
+            (total, total),
+            "{text:?}"
         );
     }
 

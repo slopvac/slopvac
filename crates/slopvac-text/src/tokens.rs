@@ -111,6 +111,19 @@ static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
         r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?!\w)"
     ))
 });
+/// The patterns the count collapses, in this order, before it reads quoted spans. An
+/// abbreviated number such as `no. 5` is among them, so a quote is as long to the splitter
+/// as to the count.
+fn collapsed_before_quotes() -> [&'static Regex; 6] {
+    [
+        &CODE_SPAN,
+        &URL_OR_PATH,
+        &FLAG_OR_ENV,
+        &IDENTIFIER,
+        &MIXED_IDENTIFIER,
+        &ABBREVIATION_NUMBER,
+    ]
+}
 pub(crate) static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| {
     re(concat!(
         r#"(?<![\w'])"[^"\n]{1,200}"(?!\w)|"#,
@@ -171,6 +184,90 @@ fn collapse(text: &str, patterns: &[&Regex]) -> Result<String, TextError> {
     Ok(text)
 }
 
+/// The characters a quoted span of [`QUOTED_SPAN`] opens with.
+const QUOTE_OPENERS: [char; 4] = ['"', '\'', '“', '‘'];
+
+/// The stream the count reads quoted spans in: `text` with [`collapsed_before_quotes`]
+/// collapsed exactly as [`collapse`] collapses it, with the spans each pass collapsed, so a
+/// boundary of the stream maps back to the byte offset in `text` it stands for (see
+/// [`QuoteStream::source`]). The map holds one entry for each collapsed span, not one for
+/// each byte.
+pub(crate) struct QuoteStream {
+    pub(crate) stream: String,
+    /// For each pass, in order, the spans it collapsed, by start in its output.
+    passes: Vec<Vec<Collapsed>>,
+}
+
+/// One span a pass collapsed: where its replacement starts in the pass's output, and the span
+/// it replaced in the pass's input.
+struct Collapsed {
+    at: usize,
+    from: usize,
+    to: usize,
+}
+
+/// The length of the replacement [`collapse`] writes for a span.
+const REPLACEMENT_LEN: usize = 2 + SENTINEL.len_utf8();
+
+impl QuoteStream {
+    /// The byte offset in the original text that boundary `offset` of the stream stands for.
+    /// A boundary inside a replacement maps to the start of the replaced span when it is the
+    /// replacement's first byte and to its end otherwise, so a quote that closes before a
+    /// replacement or opens after one maps to its own offsets.
+    pub(crate) fn source(&self, offset: usize) -> usize {
+        self.passes.iter().rev().fold(offset, |offset, spans| {
+            let before = spans.partition_point(|span| span.at <= offset);
+            match before.checked_sub(1).map(|i| &spans[i]) {
+                None => offset,
+                Some(span) if offset == span.at => span.from,
+                Some(span) if offset < span.at + REPLACEMENT_LEN => span.to,
+                Some(span) => span.to + (offset - span.at - REPLACEMENT_LEN),
+            }
+        })
+    }
+
+    /// How many offset entries the map holds.
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> usize {
+        self.passes.iter().map(Vec::len).sum()
+    }
+}
+
+/// The [`QuoteStream`] of `text`, or `None` when `text` holds no quote delimiter: then no
+/// quoted span is found in it, and nothing is collapsed or mapped.
+pub(crate) fn quote_stream(text: &str) -> Result<Option<QuoteStream>, TextError> {
+    if !text.contains(QUOTE_OPENERS) {
+        return Ok(None);
+    }
+    let mut stream = text.to_owned();
+    let mut passes = Vec::new();
+    let replacement = format!(" {SENTINEL} ");
+    debug_assert_eq!(replacement.len(), REPLACEMENT_LEN);
+    for pattern in collapsed_before_quotes() {
+        let found = find_all(pattern, &stream)?;
+        if found.is_empty() {
+            continue;
+        }
+        let mut next = String::with_capacity(stream.len());
+        let mut spans = Vec::with_capacity(found.len());
+        let mut last = 0;
+        for (start, end) in found {
+            next.push_str(&stream[last..start]);
+            spans.push(Collapsed {
+                at: next.len(),
+                from: start,
+                to: end,
+            });
+            next.push_str(&replacement);
+            last = end;
+        }
+        next.push_str(&stream[last..]);
+        stream = next;
+        passes.push(spans);
+    }
+    Ok(Some(QuoteStream { stream, passes }))
+}
+
 /// Phase 4: a run of two or more capitalised tokens is one word. The first two
 /// capitalised tokens of the text are not a name, because sentence case explains them.
 fn collapse_proper_names(text: &str) -> Result<String, TextError> {
@@ -207,17 +304,8 @@ pub fn tokens(text: &str) -> Result<Vec<String>, TextError> {
 }
 
 pub(crate) fn stepless_tokens(text: &str) -> Result<Vec<String>, TextError> {
-    let text = collapse(
-        text,
-        &[
-            &CODE_SPAN,
-            &URL_OR_PATH,
-            &FLAG_OR_ENV,
-            &IDENTIFIER,
-            &MIXED_IDENTIFIER,
-        ],
-    )?;
-    let text = collapse(&text, &[&ABBREVIATION_NUMBER, &QUOTED_SPAN])?;
+    let text = collapse(text, &collapsed_before_quotes())?;
+    let text = collapse(&text, &[&QUOTED_SPAN])?;
     let text = collapse_proper_names(&text)?;
     let text = collapse(&text, &[&PAREN_SPAN])?;
     let text = collapse(&text, &[&NUMBER_WITH_UNIT, &ABBREVIATION])?;
@@ -298,6 +386,31 @@ mod tests {
 
     fn matched<'a>(text: &'a str, ranges: &[(usize, usize)]) -> Vec<&'a str> {
         ranges.iter().map(|&(s, e)| &text[s..e]).collect()
+    }
+
+    /// A text with no quote delimiter has no quoted span, so no stream and no offset map is
+    /// built for it, though it has spans that a stream would collapse.
+    #[test]
+    fn a_quote_free_text_builds_no_offset_map() -> TestResult {
+        let text = "Run the `tool` at /usr/bin now, no. 5 first.";
+        assert!(super::quote_stream(text)?.is_none());
+        Ok(())
+    }
+
+    /// The offset map of a quoted text holds one entry for each collapsed span, not one for
+    /// each byte, and still maps each quote to its own offsets in the text.
+    #[test]
+    fn a_quoted_text_maps_its_collapsed_spans_only() -> TestResult {
+        let text = "say \"take `x` and no. 5 now\" ok, 'two words' done";
+        let quotes = super::quote_stream(text)?.ok_or("a quoted text has a stream")?;
+        // `x`, `no. 5`: two collapsed spans.
+        assert_eq!(quotes.entries(), 2);
+        let spans: Vec<&str> = find_all(&super::QUOTED_SPAN, &quotes.stream)?
+            .into_iter()
+            .map(|(s, e)| &text[quotes.source(s)..quotes.source(e)])
+            .collect();
+        assert_eq!(spans, ["\"take `x` and no. 5 now\"", "'two words'"]);
+        Ok(())
     }
 
     #[rstest]

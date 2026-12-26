@@ -175,6 +175,7 @@ cli-init-wrote text
 cli-input-changed text
 cli-input-no-parser text
 cli-input-not-utf8 text
+cli-input-text-only text
 cli-inspect-explain-configured text
 cli-inspect-explain-examples text
 cli-inspect-explain-exceptions text
@@ -551,6 +552,7 @@ context-data-invalid text
 context-declared-genre-unknown text
 context-file-too-large text
 context-file-unreadable text
+context-genre-files-help text
 context-genre-schema-definition-invalid error
 context-genre-schema-definition-missing error
 context-genre-schema-invalid error
@@ -861,6 +863,7 @@ fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
 genre-assign-glob-invalid text
+genre-code-comments-mode text
 genre-failed error
 hook-not-allowed error
 hook-reporter-failed text

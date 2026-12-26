@@ -40,7 +40,7 @@ use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod plugin_sets;
 use messages::{EngineMessage, InputPhrase};
 pub use messages::{message_entries, phrase_entries};
@@ -185,6 +185,9 @@ struct Item {
     dir: Option<PathBuf>,
     /// The file, canonical. Not set for standard input. `--fix` writes here.
     path: Option<PathBuf>,
+    /// The path discovery found the file by, as built from the target and not canonical: for
+    /// a named link, the link. Not set for standard input.
+    operand: Option<PathBuf>,
     /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
     /// container has no text of its own to read, fix or show.
     container: Option<Container>,
@@ -444,7 +447,7 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
 }
 
 /// [`kind_of_file`] for the file at `path`, which names the dialect.
-fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
+pub(crate) fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
     kind_of_file(kind, &file_name(path))
 }
 
@@ -922,6 +925,64 @@ fn prepare(
     run.notices.extend(notices);
     let items = collect(request, &targets, &configs, &sets, run)?;
     Ok((sets, items))
+}
+
+/// One input that `lint` selects and reads, as another command reads it.
+pub(crate) struct SelectedInput {
+    /// The path as `lint` shows it.
+    pub(crate) shown: String,
+    /// The text, read and checked as UTF-8 as `lint` reads it. Empty for a container.
+    pub(crate) text: String,
+    /// The engine kind `lint` gives the file.
+    pub(crate) kind: Kind,
+    /// The path discovery found the file by, before it resolves: for a named link, the link.
+    pub(crate) operand: Option<PathBuf>,
+    /// Whether `lint` reads the input through a reader of its own: a binary container's
+    /// extractor, or the extractor hook of a mapped suffix. `text` is then not what it lints.
+    pub(crate) read_by_extractor: bool,
+    /// The config `lint` read the file under, and the file's path relative to the config
+    /// root, as the one lookup of the run found them. `None` under no config.
+    pub(crate) config: Option<(Arc<LoadedConfig>, PathBuf)>,
+}
+
+/// What `lint` selects for a request: the inputs it reads, the errors of the inputs it
+/// refuses, the notices of the run, in run order, and the catalogue of each input's config.
+pub(crate) struct SelectedInputs {
+    pub(crate) inputs: Vec<SelectedInput>,
+    pub(crate) refused: Vec<CliError>,
+    pub(crate) notices: Vec<Notice>,
+    /// The catalogues the run built: [`PluginSets::of`] the config of an input gives the
+    /// catalogue `lint` reads it with.
+    pub(crate) sets: PluginSets,
+    /// The directories no RST interpreter is taken from in the run, as `lint` computes them:
+    /// [`project_roots`], which also covers each named directory.
+    pub(crate) roots: Vec<PathBuf>,
+}
+
+/// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
+/// each operand, the kind table, config exclusions and the UTF-8 read, before any command
+/// reads a document of its own.
+pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, CliError> {
+    let mut run = Run::default();
+    let (sets, items) = prepare(request, &mut run, Purpose::Match)?;
+    let roots = project_roots(request, &items);
+    Ok(SelectedInputs {
+        inputs: items
+            .into_iter()
+            .map(|item| SelectedInput {
+                shown: item.shown,
+                text: item.text,
+                kind: item.kind,
+                operand: item.operand,
+                read_by_extractor: item.container.is_some() || item.extracted.is_some(),
+                config: item.config,
+            })
+            .collect(),
+        refused: run.incomplete,
+        notices: run.notices,
+        sets,
+        roots,
+    })
 }
 
 /// The config lookup of a run: the `--config` file, or discovery.
@@ -1454,6 +1515,7 @@ fn collect_stdin(
                 config,
                 dir: None,
                 path: None,
+                operand: None,
                 container: None,
                 extracted: None,
             });
@@ -1756,6 +1818,7 @@ fn binary_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: Some(Container {
             name: file_name(&file.path),
             named: file.named,
@@ -1801,6 +1864,7 @@ fn text_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: None,
         extracted,
     })
@@ -4095,6 +4159,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(path),
+            operand: None,
             container: None,
             extracted: None,
         }];

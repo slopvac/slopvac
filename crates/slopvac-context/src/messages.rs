@@ -58,7 +58,10 @@ pub(crate) enum ContextMessage {
         #[display_path]
         path: String,
     },
-    /// A YAML data file did not parse. The reason is the parser's own message.
+    /// A YAML data file did not parse, or a value does not fit its field: a unit-enum field
+    /// refuses any node but a plain, quoted or `!!str` name. The reason is the parser's own
+    /// message, and the error carries the line of the value it refuses. Its column is the
+    /// parser's: a place on that line, often its start, not the column of the value.
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
     YamlInvalid { reason: String },
@@ -122,6 +125,17 @@ pub(crate) enum ContextMessage {
     },
 }
 
+/// The fixed help text of `slopvac genre`. Each reads as a `&'static str` for clap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
+pub(crate) enum ContextPhrase {
+    /// Help for the `FILE` operands of `genre`, which classifies plain text only.
+    #[code("context-genre-files-help")]
+    #[text(
+        "Plain-text files and directories, selected as lint selects them in prose mode. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A root config in code-comments mode is refused with genre-code-comments-mode"
+    )]
+    FilesHelp,
+}
+
 /// Why the genre schema could not be generated.
 #[derive(Debug, Catalog)]
 #[non_exhaustive]
@@ -157,5 +171,12 @@ pub enum GenreSchemaError {
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
-    ENTRIES.get_or_init(|| [ContextMessage::entries(), GenreSchemaError::entries()].concat())
+    ENTRIES.get_or_init(|| {
+        [
+            ContextMessage::entries(),
+            ContextPhrase::entries(),
+            GenreSchemaError::entries(),
+        ]
+        .concat()
+    })
 }
