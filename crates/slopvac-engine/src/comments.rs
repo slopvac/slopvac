@@ -419,31 +419,38 @@ impl Heads {
             if line_edits.iter().all(|e| e.span.start() >= head + reach) {
                 continue;
             }
-            let mut new = String::with_capacity(HEAD_WINDOW);
-            let mut cut = false;
-            let mut from = head;
-            for e in line_edits {
-                let before = source.get(from..e.span.start()).unwrap_or_default();
-                if push_within(&mut new, before) || push_within(&mut new, &e.text) {
-                    cut = true;
-                    break;
-                }
-                from = e.span.end();
-            }
-            if !cut {
-                cut = push_within(
-                    &mut new,
-                    source.get(from..end.max(from)).unwrap_or_default(),
-                );
-            }
-            #[cfg(test)]
-            crate::fix::head_bytes(new.len());
+            let (new, cut) = edited_head(source, head..end, line_edits);
             if known_reach(&new, cut).is_none() || (tool_line(&new) && !tool_line(old)) {
                 return true;
             }
         }
         false
     }
+}
+
+/// The first [`HEAD_WINDOW`] bytes of the comment line `line` of `source` with `edits`, the
+/// edits on it in order, applied, and whether any bytes were cut.
+fn edited_head(source: &str, line: Range<usize>, edits: &[&slopvac_model::Edit]) -> (String, bool) {
+    let mut new = String::with_capacity(HEAD_WINDOW);
+    let mut from = line.start;
+    let mut cut = false;
+    for e in edits {
+        let before = source.get(from..e.span.start()).unwrap_or_default();
+        if push_within(&mut new, before) || push_within(&mut new, &e.text) {
+            cut = true;
+            break;
+        }
+        from = e.span.end();
+    }
+    if !cut {
+        cut = push_within(
+            &mut new,
+            source.get(from..line.end.max(from)).unwrap_or_default(),
+        );
+    }
+    #[cfg(test)]
+    crate::fix::head_bytes(new.len());
+    (new, cut)
 }
 
 /// The most bytes of the head of a comment line that the check of one fix reads
