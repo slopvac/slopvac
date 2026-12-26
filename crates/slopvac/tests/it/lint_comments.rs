@@ -363,10 +363,8 @@ fn the_expected_output_of_a_go_example_keeps_every_byte() {
 }
 
 /// A version fix in a Go comment keeps an "or": "older or newer than go1.22" names both
-/// sides, and "and later" would say something else. It waits for the fix of the shipped
-/// `versions` data (slopvac-sc49.36).
+/// sides, and "and later" would say something else.
 #[test]
-#[ignore = "slopvac-sc49.36"]
 fn a_version_fix_keeps_the_disjunction_of_a_go_comment() {
     let source = "package a\n\n// Report whether older or newer than go1.22.\nfunc F() {}\n";
     let (code, report, fixed) = fix_file("a.go", source);
