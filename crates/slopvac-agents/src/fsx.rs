@@ -198,21 +198,26 @@ impl Project {
     pub(crate) fn dangling_link(&self, rel: &Path) -> Result<Option<PathBuf>, AgentsError> {
         let mut found = None;
         let walked = self.walk(rel, &mut |link| {
-            if found.is_none() {
-                match self.dir.metadata(link) {
-                    Err(e)
-                        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-                    {
-                        found = Some(link.to_owned());
-                    }
-                    _ => {}
-                }
+            let missing = self.dir.metadata(link).err().is_some_and(|e| {
+                matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+            });
+            if missing && found.is_none() {
+                found = Some(link.to_owned());
             }
             Ok(())
         });
         match walked {
             Ok(_) | Err(AgentsError::UnsafeTarget(_)) => Ok(found),
             Err(e) => Err(e),
+        }
+    }
+
+    /// Whether `candidate`, a path with no link before its last component, is a symlink.
+    fn is_link(&self, candidate: &Path) -> Result<bool, AgentsError> {
+        match self.dir.symlink_metadata(candidate) {
+            Ok(m) => Ok(m.file_type().is_symlink()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(Self::map(candidate, e)),
         }
     }
 
@@ -243,12 +248,7 @@ impl Project {
                 return Err(bad());
             }
             let candidate = done.join(&name);
-            let is_link = match self.dir.symlink_metadata(&candidate) {
-                Ok(m) => m.file_type().is_symlink(),
-                Err(e) if e.kind() == ErrorKind::NotFound => false,
-                Err(e) => return Err(Self::map(&candidate, e)),
-            };
-            if !is_link {
+            if !self.is_link(&candidate)? {
                 done = candidate;
                 continue;
             }
