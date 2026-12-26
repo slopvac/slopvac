@@ -131,6 +131,7 @@ mod lint_outside_root;
 mod lint_parser_panic;
 mod lint_refusal_escape;
 mod lint_renamed_rule;
+mod lint_repo_terms;
 mod lint_rule_kinds;
 mod lint_settings_layers;
 mod lint_style_conflict;

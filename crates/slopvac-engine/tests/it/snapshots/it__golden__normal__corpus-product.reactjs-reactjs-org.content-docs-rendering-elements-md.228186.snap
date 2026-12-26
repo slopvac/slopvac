@@ -45,20 +45,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 111,
-      "end_column": 128,
-      "end_line": 23,
-      "fix": null,
-      "line": 23,
-      "matched_text": "the next section",
-      "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion",
-      "span": {
-        "end": 669,
-        "start": 652
-      }
-    },
-    {
       "column": 212,
       "end_column": 215,
       "end_line": 23,
@@ -70,20 +56,6 @@ expression: project(&doc)
       "span": {
         "end": 756,
         "start": 753
-      }
-    },
-    {
-      "column": 237,
-      "end_column": 249,
-      "end_line": 23,
-      "fix": null,
-      "line": 23,
-      "matched_text": "this section",
-      "rule_id": "core:prose-craft.self-reference",
-      "severity": "suggestion",
-      "span": {
-        "end": 790,
-        "start": 778
       }
     },
     {
@@ -453,10 +425,10 @@ expression: project(&doc)
     "reason_count": 1
   },
   "paragraphs": 20,
-  "score": 73.7,
+  "score": 75.0,
   "sentences": 33,
-  "suggestions": 23,
-  "total_findings": 31,
+  "suggestions": 21,
+  "total_findings": 29,
   "warnings": 7,
   "words": 390
 }

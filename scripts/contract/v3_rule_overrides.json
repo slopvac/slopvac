@@ -384,7 +384,7 @@
   "prose-craft.negative-requirement": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern keeps a clause boundary between the negation and its exception word. The owner's rule review (2026-12-24, rule 178) sets the rule text.",
     "source_pattern_sha256": "9913e28dcfce89b630f30588629ce1ad109b4030c43459d245c79cbb2a4aba21",
-    "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
+    "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bplease\\s|\\bjust\\s|\\bmust\\s|\\bshould\\s|\\bshall\\s|\\bmay\\s|\\bcan\\s|\\bto\\s|\\byou\\s))never\\b|(?<=\\band\\s|\\bbut\\s|\\bor\\s|\\bthen\\s|\\balso\\s|\\bso\\s|\\balways\\s|,\\s)never\\b(?!\\s+(?:\\w+ly\\s+)*\\w*[a-rtv-z]s\\b)|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -737,7 +737,7 @@
           "\\btouch base\\b": "speak",
           "\\bdouble(?:s|d)? down on\\b": "commit to",
           "\\blean(?:s|ing)? into\\b": "prioritize",
-          "\\blevel(?:s|ling|ing)? up\\b": "improve",
+          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?<!\\b(?:two|six|ten|few|all)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
           "\\bwind(?:s|ing)? down\\b": "stop",
           "\\bsun ?set(?:s|ting)?\\b": "withdraw",
           "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
@@ -929,7 +929,7 @@
   "prose-inflation.vague-quantifier": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a quantifier inside a conditional or after a preposition. The owner's rule review (2026-12-24, rule 77) sets the rule text.",
     "source_pattern_sha256": "f0f28e5546dae8c8a1734c99b88600d140a57e5ed91679cb3de9be46006fc811",
-    "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b",
+    "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|(?<!\\bor\\s)numerous|(?<=\\bor\\s)numerous(?!\\s+(?:[\\w-]+\\s+){0,2}?(?:elements?|inputs?|files?|payloads?|documents?|docs|strings?|values?|messages?|buffers?|records?|lines?|rows?|requests?|responses?|blobs?|objects?|images?|tokens?|chunks?|pages?|trees?|arrays?|lists?|maps?|fields?|nodes?|keys?|entries|entry|items?|bod(?:y|ies)|texts?|numbers?|integers?|bytes?|characters?|chars?|packets?|frames?|blocks?|segments?|archives?|attachments?|uploads?|batch(?:es)?|queries|query|paths?|names?|commits?|diffs?|patches?|logs?|tables?|columns?|cells?|graphs?|datasets?|repos?|repositories|projects?|manifests?)\\b)|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|(?<!\\bof\\s)\\b(?:huge|vast|tiny|massive|enormous)\\b|(?<=\\bof\\s)\\b(?:huge|vast|tiny|massive|enormous)\\b(?!\\s+(?:[\\w-]+\\s+){0,2}?(?:elements?|inputs?|files?|payloads?|documents?|docs|strings?|values?|messages?|buffers?|records?|lines?|rows?|requests?|responses?|blobs?|objects?|images?|tokens?|chunks?|pages?|trees?|arrays?|lists?|maps?|fields?|nodes?|keys?|entries|entry|items?|bod(?:y|ies)|texts?|numbers?|integers?|bytes?|characters?|chars?|packets?|frames?|blocks?|segments?|archives?|attachments?|uploads?|batch(?:es)?|queries|query|paths?|names?|commits?|diffs?|patches?|logs?|tables?|columns?|cells?|graphs?|datasets?|repos?|repositories|projects?|manifests?)\\b)",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -7230,7 +7230,9 @@
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "db29ee3e5b4d015e745521d04ca943a102a25874b068cbfe44b2e7c04688ca4d",
+    "pattern": "(?:^|(?<=[.!?\\n])|(?<=[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]))[^\\p{L}\\p{N}.!?\\n]{0,8}\\K(?:(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|in the (?:sections?|chapters?) that follows?\\b)"
   },
   "prose-craft.sentence-length": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 185) sets the rule text, which the frozen 2.x YAML does not carry.",
