@@ -181,8 +181,9 @@ struct Ready {
     probes: Box<Bounded<ProbeKey, Arc<EngineLinter>>>,
     /// The warnings shown so far, so a config that several directories share warns once.
     notified: HashSet<(String, String)>,
-    /// Warnings from configs that linting found, not yet handed to the server.
-    pending: Vec<Notice>,
+    /// Warnings from configs that linting found, not yet handed to the server, each with the
+    /// config whose catalogue gave it and the key it is marked under in `notified`.
+    pending: Vec<(ConfigKey, Keyed)>,
     /// Failures of catalogues that linting built, not yet handed to the server.
     failures: Vec<ConfigFailure>,
 }
@@ -225,39 +226,64 @@ impl Ready {
     /// Start a reload after the files `changed` changed: drop what they invalidate, every
     /// catalogue that failed, and every directory's config. `trust` holds the names of the
     /// trust record. With no file named, nothing built is kept but the core catalogue.
+    ///
+    /// A warning not handed to the server yet stays queued while its catalogue stays. One
+    /// whose catalogue goes is dropped with its mark, so the catalogue built again warns
+    /// again when the warning still holds, and never twice.
     fn reset(&mut self, changed: &[PathBuf], trust: &BTreeSet<PathBuf>) {
-        // The hooks notice shows once for each config in the whole session, so its history
-        // outlives the reload; every other warning shows again.
+        let stale: BTreeSet<ConfigKey> = if changed.is_empty() {
+            self.catalogs.iter().map(|(key, _)| key.clone()).collect()
+        } else {
+            let mut names = BTreeSet::new();
+            watch_all(&mut names, changed);
+            let names: BTreeSet<PathBuf> = names
+                .into_iter()
+                .map(|name| slopvac_fs::lexical_normalize(&name))
+                .collect();
+            let trust_changed = trust.iter().any(|n| names.contains(n));
+            self.catalogs
+                .iter()
+                .filter(|(_, built)| {
+                    built.catalog.is_err()
+                        || (built.plugins && trust_changed)
+                        || built.watched.iter().any(|file| names.contains(file))
+                })
+                .map(|(key, _)| key.clone())
+                .collect()
+        };
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|(key, _)| changed.is_empty() || stale.contains(key));
+        let dropped: HashSet<&(String, String)> =
+            dropped.iter().map(|(_, (shown, _))| shown).collect();
+        let queued: HashSet<&(String, String)> = kept.iter().map(|(_, (shown, _))| shown).collect();
+        // The hooks notice shows once for each config in the whole session, so the mark of
+        // one handed to the server outlives the reload; every other warning shows again.
         let hooks = hooks_notice_code();
-        let mut notified = std::mem::take(&mut self.notified);
-        notified.retain(|(code, _)| Some(code) == hooks.as_ref());
+        let notified: HashSet<(String, String)> = std::mem::take(&mut self.notified)
+            .into_iter()
+            .filter(|shown| {
+                queued.contains(shown)
+                    || (Some(&shown.0) == hooks.as_ref() && !dropped.contains(shown))
+            })
+            .collect();
         if changed.is_empty() {
             *self = Self::new(Arc::clone(&self.core));
-            self.notified = notified;
-            return;
+        } else {
+            self.forget(&stale);
+            self.configs = Bounded::new(MAX_CONFIGS);
+            self.failures.clear();
         }
-        let mut names = BTreeSet::new();
-        watch_all(&mut names, changed);
-        let names: BTreeSet<PathBuf> = names
-            .into_iter()
-            .map(|name| slopvac_fs::lexical_normalize(&name))
-            .collect();
-        let trust_changed = trust.iter().any(|n| names.contains(n));
-        let stale: BTreeSet<ConfigKey> = self
-            .catalogs
-            .iter()
-            .filter(|(_, built)| {
-                built.catalog.is_err()
-                    || (built.plugins && trust_changed)
-                    || built.watched.iter().any(|file| names.contains(file))
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
-        self.forget(&stale);
-        self.configs = Bounded::new(MAX_CONFIGS);
         self.notified = notified;
-        self.pending.clear();
-        self.failures.clear();
+        self.pending = kept;
+    }
+
+    /// The warnings not handed to the server yet, which are handed to it now.
+    fn take_pending(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.pending)
+            .into_iter()
+            .map(|(_, (_, notice))| notice)
+            .collect()
     }
 }
 
@@ -424,18 +450,31 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
     }
 }
 
-/// The names of `file`: the one given, the file a link there points to, and the file of that
-/// name in the directory the parent's links lead to, so a record under a linked state
+/// The names of `file`: the one given, each file a link there points to, also once that file
+/// is gone, so recreating it is still a change of the record, and the file of each of those
+/// names in the directory the parent's links lead to, so a record under a linked state
 /// directory is known by its real path too, also before it exists.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
-    let mut names = BTreeSet::from([file.to_path_buf()]);
+    // As many links as a path lookup follows, so a loop of links ends.
+    const MAX_LINKS: usize = 40;
+    let mut names = BTreeSet::new();
+    let mut next = Some(file.to_path_buf());
+    for _ in 0..MAX_LINKS {
+        let Some(name) = next.take() else { break };
+        if !names.insert(name.clone()) {
+            break;
+        }
+        if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
+            && let Ok(real) = std::fs::canonicalize(parent)
+        {
+            names.insert(real.join(base));
+        }
+        next = std::fs::read_link(&name).ok().map(|target| {
+            slopvac_fs::lexical_normalize(&name.parent().unwrap_or(Path::new("")).join(target))
+        });
+    }
     if let Ok(real) = std::fs::canonicalize(file) {
         names.insert(real);
-    }
-    if let (Some(parent), Some(name)) = (file.parent(), file.file_name())
-        && let Ok(real) = std::fs::canonicalize(parent)
-    {
-        names.insert(real.join(name));
     }
     names
 }
@@ -538,22 +577,23 @@ impl Project {
         let needs_core = !matches!(self.loaded().state, State::Ready(_));
         let core = needs_core.then(|| Catalog::load_for(Purpose::Match));
         let epoch = self.begin(changed, core);
+        // One discovery for the whole reload: folders that share a config read it once, and
+        // a failure shows once for each file, kept before its text is copied.
+        let discovery = Discovery::new(lint_settings::presets());
         let mut failures = Vec::new();
         for dir in &active {
-            if let Err(failure) = self.load_dir(epoch, dir) {
-                failures.push(failure);
-            }
+            self.load_dir(epoch, dir, &discovery, &mut failures);
         }
         let mut loaded = self.loaded();
         match &mut loaded.state {
             State::Ready(ready) => {
                 // A lint under this epoch may have built a catalogue that failed too.
                 for failure in ready.failures.drain(..) {
-                    if !failures.contains(&failure) {
+                    if !failures.iter().any(|f| f.path == failure.path) {
                         failures.push(failure);
                     }
                 }
-                (epoch, std::mem::take(&mut ready.pending), failures)
+                (epoch, ready.take_pending(), failures)
             }
             State::Failed(_) => (epoch, Vec::new(), failures),
         }
@@ -600,28 +640,39 @@ impl Project {
         loaded.epoch
     }
 
-    /// Read the config of `dir` under `epoch` and build its catalogue: the failure of either
-    /// to show, else nothing. A folder that is gone, with whatever was open in it, is no
-    /// failure, unless it is the one the server runs in.
-    fn load_dir(&self, epoch: u64, dir: &Path) -> Result<(), ConfigFailure> {
-        let found = match nearest(dir) {
+    /// Read the config of `dir` under `epoch` through `discovery` and build its catalogue,
+    /// and add the failure of either to `failures`, unless one for the same file is there. A
+    /// folder that is gone, with whatever was open in it, is no failure, unless it is the one
+    /// the server runs in.
+    fn load_dir(
+        &self,
+        epoch: u64,
+        dir: &Path,
+        discovery: &Discovery<'_>,
+        failures: &mut Vec<ConfigFailure>,
+    ) {
+        let known =
+            |failures: &[ConfigFailure], path: &Path| failures.iter().any(|f| f.path == path);
+        let found = match discovery.nearest(dir) {
             Ok(found) => found,
-            Err(ConfigError::Io { file: None, .. }) if dir != self.root => return Ok(()),
+            Err(ConfigError::Io { file: None, .. }) if dir != self.root => return,
             Err(error) => {
                 self.remember(epoch, dir, Err(&error));
-                return Err(self.failure_of(&error).shown());
+                if !known(failures, &self.failure_path(&error)) {
+                    failures.push(self.failure_of(&error).shown());
+                }
+                return;
             }
         };
         self.remember(epoch, dir, Ok(found.as_ref()));
         // The failure is returned here as well as queued for the server, so a drain of the
         // queue while the reload runs cannot take it from the reload.
-        match self.catalog(epoch, found.as_deref()) {
-            Ok((_, built)) => match &built.catalog {
-                Ok(_) => Ok(()),
-                Err(failure) => Err(failure.shown()),
-            },
-            // The built-in rules did not load, which the state reports.
-            Err(_) => Ok(()),
+        // The built-in rules may not have loaded, which the state reports.
+        if let Ok((_, built)) = self.catalog(epoch, found.as_deref())
+            && let Err(failure) = &built.catalog
+            && !known(failures, &failure.path)
+        {
+            failures.push(failure.shown());
         }
     }
 
@@ -692,8 +743,8 @@ impl Project {
         }
         loaded.dependencies.extend(built.watched.iter().cloned());
         for (shown, notice) in notices {
-            if ready.notified.insert(shown) {
-                ready.pending.push(notice);
+            if ready.notified.insert(shown.clone()) {
+                ready.pending.push((key.clone(), (shown, notice)));
             }
         }
         if let Err(failure) = &built.catalog {
@@ -841,11 +892,15 @@ impl Project {
         };
         LoadFailure {
             error: config_error(err, &self.root),
-            path: err
-                .source_file()
-                .map_or_else(|| self.root.join("slopvac.toml"), Path::to_path_buf),
+            path: self.failure_path(err),
             position,
         }
+    }
+
+    /// The file a config error shows on.
+    fn failure_path(&self, err: &ConfigError) -> PathBuf {
+        err.source_file()
+            .map_or_else(|| self.root.join("slopvac.toml"), Path::to_path_buf)
     }
 
     /// The config that applies to the files in `dir`: the nearest one, else none, so a buffer
@@ -870,6 +925,12 @@ impl Project {
     /// blocks: the search then starts in the nearest directory above it that exists. Outside
     /// any existing directory, the project root stands in.
     fn locate(&self, path: &Path) -> (PathBuf, PathBuf) {
+        // The server names a local file by its absolute path, and any other buffer by its
+        // uri, such as `untitled:/draft.md`: that is no path on disk, and a folder named like
+        // its scheme must not give it a config.
+        if !path.is_absolute() {
+            return (path.to_path_buf(), self.root.clone());
+        }
         // `slopvac lint` resolves a file that exists before it looks for its config, so a
         // link takes the settings of the file it points to.
         if let Ok(real) = std::fs::canonicalize(path)
@@ -1151,7 +1212,7 @@ impl Linter for ProjectLinter {
 
     fn take_notices(&self) -> Vec<Notice> {
         match &mut self.project.loaded().state {
-            State::Ready(ready) => std::mem::take(&mut ready.pending),
+            State::Ready(ready) => ready.take_pending(),
             State::Failed(_) => Vec::new(),
         }
     }
@@ -1926,5 +1987,98 @@ mod tests {
                 "the hot engine was rebuilt after miss {n}"
             );
         }
+    }
+
+    const HOOKS_CONFIG: &str = "schema_version = 3\n\n[hooks]\ntaggers = [\"acme:sentinel\"]\n";
+
+    /// The hooks notices among `notices`.
+    fn hooks_notices(notices: &[Notice]) -> usize {
+        let code = hooks_notice_code().expect("the hooks notice");
+        notices
+            .iter()
+            .filter(|n| n.code.to_string() == code)
+            .count()
+    }
+
+    /// A hooks notice that a lint queued and the server has not taken yet shows once, whether
+    /// the reload that runs first drops the catalogue that gave it or keeps it: the notice is
+    /// neither lost with the queue nor shown again by the catalogue built anew.
+    #[rstest::rstest]
+    #[case::its_config_saved("sub/slopvac.toml")]
+    #[case::another_file_saved("other.toml")]
+    fn a_hooks_notice_queued_before_a_reload_shows_once(#[case] saved: &str) {
+        let (_dir, root, server) = configs_project(&["sub"]);
+        std::fs::write(root.join("sub/slopvac.toml"), HOOKS_CONFIG).expect("hooks");
+        let linter = &server.linter;
+        let document = root.join("sub/a.md");
+        assert!(lexicon_found(linter, &document), "a linted document");
+        // The worker would take the notice now; the reload runs first.
+        let reloaded = linter.reload(&[root.join(saved)], &[document.display().to_string()]);
+        let taken = linter.take_notices();
+        assert_eq!(
+            (hooks_notices(&reloaded.notices), hooks_notices(&taken)),
+            (1, 0),
+            "{:?} {taken:?}",
+            reloaded.notices
+        );
+        // Delivered, it never shows again in the session.
+        let again = linter.reload(
+            &[root.join("sub/slopvac.toml")],
+            &[document.display().to_string()],
+        );
+        assert_eq!(hooks_notices(&again.notices), 0, "{:?}", again.notices);
+        assert_eq!(hooks_notices(&linter.take_notices()), 0);
+    }
+
+    /// A config whose validation fails at a key, shared by the folder the server runs in and
+    /// two open folders below it, gives a reload one failure with its position: the text of a
+    /// config of near the size cap is kept once, not once for each folder.
+    #[test]
+    fn a_failure_of_a_config_that_several_folders_share_is_kept_once() {
+        let (_dir, root, server) = configs_project(&[]);
+        let head = "schema_version = 3\nstyles = [\"no-such-style\"]\n# ";
+        let cap = usize::try_from(slopvac_config::MAX_CONFIG_BYTES).expect("a size");
+        let padding = "x".repeat(cap - head.len() - 64);
+        let config = root.join("slopvac.toml");
+        std::fs::write(&config, format!("{head}{padding}\n")).expect("config");
+        let open: Vec<String> = ["a", "b"]
+            .iter()
+            .map(|sub| {
+                std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+                root.join(sub).join("doc.md").display().to_string()
+            })
+            .collect();
+        let reloaded = server.linter.reload(std::slice::from_ref(&config), &open);
+        let shown: Vec<(&str, &Path, Option<usize>)> = reloaded
+            .failures
+            .iter()
+            .map(|f| {
+                (
+                    f.code.as_str(),
+                    f.path.as_path(),
+                    f.position.as_ref().map(|p| p.1),
+                )
+            })
+            .collect();
+        assert_eq!(shown, [("unknown-style", config.as_path(), Some(19))]);
+    }
+
+    /// A trust record that links to a file keeps the name of that file while the file is gone,
+    /// so recreating it is a change of the record.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_trust_record_keeps_the_name_of_its_deleted_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        std::fs::create_dir_all(root.join("state")).expect("mkdir");
+        let target = root.join("elsewhere.json");
+        std::fs::write(&target, "{}").expect("target");
+        let record = root.join("state/trust.json");
+        std::os::unix::fs::symlink("../elsewhere.json", &record).expect("link");
+        assert!(names_of(&record).contains(&target));
+        std::fs::remove_file(&target).expect("delete");
+        let names = names_of(&record);
+        assert!(names.contains(&target), "{names:?}");
+        assert!(names.contains(&record), "{names:?}");
     }
 }

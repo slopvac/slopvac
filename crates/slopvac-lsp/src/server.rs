@@ -9,7 +9,7 @@
 //! holds. Positions are derived from that text with the negotiated encoding every time they
 //! are needed and are never stored across versions (`docs/contract/positions.md`).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -294,8 +294,8 @@ struct Shared {
 /// one taken after is shown: no lock is held across a call to the linter.
 #[derive(Default)]
 struct ConfigShown {
-    /// The uris that carry a config failure diagnostic, while one is shown.
-    uris: BTreeSet<String>,
+    /// The uris that carry a config failure diagnostic, while one is shown, with it.
+    uris: BTreeMap<String, Diagnostic>,
     /// The load of the last reload that replaced the failures shown, once one did.
     applied: Option<u64>,
     /// Whether a reload runs whose failures are not shown yet.
@@ -647,34 +647,53 @@ fn show_config_failures(
             }
         }
     }
-    let mut now = BTreeSet::new();
-    for failure in failures {
+    publish_failures(shown, &failures, how, shared.encoding, out);
+}
+
+/// Publish `failures` on their files and record them in `shown`, as `how` says: see
+/// [`show_config_failures`].
+fn publish_failures(
+    shown: &mut ConfigShown,
+    failures: &[&ConfigFailure],
+    how: Shown,
+    encoding: PositionEncoding,
+    out: &Sender<Message>,
+) {
+    let mut now = BTreeMap::new();
+    for &failure in failures {
         let uri = file_uri(&failure.path);
-        if !now.insert(uri.clone()) {
+        if now.contains_key(&uri) {
             continue;
         }
-        let at = failure_position(failure, shared.encoding);
-        publish(
-            out,
-            &uri,
-            None,
-            vec![Diagnostic {
-                range: Range::new(at, at),
-                severity: Some(DiagnosticSeverity::ERROR),
-                code: Some(NumberOrString::String(failure.code.clone())),
-                source: Some("slopvac".to_owned()),
-                message: failure.message.clone(),
-                ..Diagnostic::default()
-            }],
-        );
+        let diagnostic = failure_diagnostic(failure, encoding);
+        // A catalogue that the worker builds again under the same load fails the same way:
+        // a joining failure that is shown already is not shown twice.
+        let repeat = matches!(how, Shown::Join(_)) && shown.uris.get(&uri) == Some(&diagnostic);
+        if !repeat {
+            publish(out, &uri, None, vec![diagnostic.clone()]);
+        }
+        now.insert(uri, diagnostic);
     }
     if matches!(how, Shown::Replace(_)) {
-        for old in shown.uris.iter().filter(|old| !now.contains(*old)) {
+        for old in shown.uris.keys().filter(|old| !now.contains_key(*old)) {
             publish(out, old, None, Vec::new());
         }
         shown.uris = now;
     } else {
         shown.uris.extend(now);
+    }
+}
+
+/// The diagnostic that shows `failure` on its file.
+fn failure_diagnostic(failure: &ConfigFailure, encoding: PositionEncoding) -> Diagnostic {
+    let at = failure_position(failure, encoding);
+    Diagnostic {
+        range: Range::new(at, at),
+        severity: Some(DiagnosticSeverity::ERROR),
+        code: Some(NumberOrString::String(failure.code.clone())),
+        source: Some("slopvac".to_owned()),
+        message: failure.message.clone(),
+        ..Diagnostic::default()
     }
 }
 

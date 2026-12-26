@@ -632,6 +632,7 @@ fn a_deleted_target_of_a_linked_trust_record_reloads() {
     let before = session.diagnostics(&doc);
     assert!(codes(&before).contains(&"rulepack:c.hit"), "{before:?}");
 
+    let saved = fs::read(&target).unwrap();
     fs::remove_file(&target).unwrap();
     session.notify(
         "workspace/didChangeWatchedFiles",
@@ -651,6 +652,26 @@ fn a_deleted_target_of_a_linked_trust_record_reloads() {
     assert_eq!(
         on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
         [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+
+    // Restoring the file, reported by its creation alone, reloads too: the server still
+    // watches the name the link points to while the link dangles.
+    fs::write(&target, saved).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", target.display()), "type": 1}]}),
+    );
+    let third = sandbox.uri("third.md");
+    session.open(&third, DOC);
+    let published = session.published_until(&third);
+    let last = published
+        .iter()
+        .rev()
+        .find(|(uri, _)| *uri == doc)
+        .map(|(_, d)| d);
+    assert!(
+        last.is_some_and(|d| codes(d).contains(&"rulepack:c.hit")),
         "{published:?}"
     );
     session.finish();

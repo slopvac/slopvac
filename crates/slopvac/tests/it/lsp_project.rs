@@ -378,6 +378,31 @@ fn a_buffer_outside_the_project_with_no_config_on_its_path_gets_the_core_default
     Ok(())
 }
 
+/// A buffer with no local path takes the config of the folder the server runs in, even when
+/// that folder holds a directory named like the buffer's uri scheme with a config of its own:
+/// `untitled:/draft.md` is no path below the folder.
+#[test]
+fn a_buffer_with_no_local_path_ignores_a_folder_named_like_its_uri() -> TestResult {
+    let dir = project(
+        "schema_version = 3\n",
+        &[("untitled:/slopvac.toml", LEXICON_OFF)],
+    )?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    let uri = "untitled:/draft.md";
+    session.notify(
+        "textDocument/didOpen",
+        &json!({"textDocument": {"uri": uri, "languageId": "markdown", "version": 1, "text": SLOPPY}}),
+    )?;
+    let published = session.wait_for(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+    })?;
+    let codes = codes_of(&published["params"]["diagnostics"])?;
+    assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
+    session.finish()?;
+    Ok(())
+}
+
 #[test]
 fn a_config_that_fails_in_an_extended_file_recovers_when_only_that_file_is_fixed() -> TestResult {
     let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;

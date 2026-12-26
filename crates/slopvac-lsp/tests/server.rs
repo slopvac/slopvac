@@ -2639,12 +2639,15 @@ fn a_config_failure_found_after_a_reload_is_shown_when_the_drain_began_before_it
     );
     release.send(()).unwrap();
     // A later document marks the end: the worker handles it after the drain it waited in.
+    // A document opened once it shows marks the drain of its batch, which follows its
+    // publication, so a second publication of the failure would come before that one.
     let last = "file:///work/last.md";
+    let after = "file:///work/after.md";
     client.open_at(last, "Plain.\n");
     let mut config = Vec::new();
     let mut document = None;
-    let mut seen_last = false;
-    while !seen_last || document.is_none() {
+    let mut seen_after = false;
+    while !seen_after || document.is_none() {
         let published = client.diagnostics();
         let uri = published["uri"].as_str().unwrap().to_owned();
         let codes: Vec<String> = published["diagnostics"]
@@ -2656,12 +2659,88 @@ fn a_config_failure_found_after_a_reload_is_shown_when_the_drain_began_before_it
         match uri.as_str() {
             "file:///work/b/slopvac.toml" => config.push(codes),
             "file:///work/b/doc.md" => document = Some(codes),
-            "file:///work/last.md" => seen_last = true,
+            "file:///work/last.md" => client.open_at(after, "Plain.\n"),
+            "file:///work/after.md" => seen_after = true,
             _ => {}
         }
     }
     assert_eq!(config, [vec!["config-invalid".to_owned()]]);
     assert_eq!(document, Some(vec!["lsp-lint-incomplete".to_owned()]));
+    client.finish().unwrap();
+}
+
+/// A linter whose reload reports a config failure and queues the same failure again under
+/// the same load, as a catalogue that the worker builds again after an eviction does.
+struct FailsAgainUnderTheSameLoad {
+    queued: Mutex<Vec<ConfigFailure>>,
+    load: AtomicU64,
+}
+
+fn invalid_profile() -> ConfigFailure {
+    ConfigFailure::new("config-invalid", "bad value for `profile`", BROKEN_CONFIG)
+}
+
+impl Linter for FailsAgainUnderTheSameLoad {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        let mut queued = self.queued.lock().unwrap();
+        *queued = vec![invalid_profile()];
+        let load = self.load.fetch_add(1, Ordering::SeqCst) + 1;
+        Reloaded::new(Vec::new(), vec![invalid_profile()]).at_load(load)
+    }
+
+    fn take_failures(&self) -> Drained {
+        let mut queued = self.queued.lock().unwrap();
+        Drained::new(
+            self.load.load(Ordering::SeqCst),
+            std::mem::take(&mut *queued),
+        )
+    }
+}
+
+/// A failure that a reload shows, and that the worker drains again under the same load, is
+/// published once: the client sees no repeat of a diagnostic it shows already.
+#[test]
+fn a_config_failure_drained_again_under_the_load_that_showed_it_is_not_shown_twice() {
+    let linter = FailsAgainUnderTheSameLoad {
+        queued: Mutex::new(Vec::new()),
+        load: AtomicU64::new(0),
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    // The batch of a document that shows after the first one has drained the first one's.
+    let marker = "file:///work/marker.md";
+    client.open_at(URI, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], URI);
+    client.open_at(marker, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], marker);
+    save(&client, CONFIG_URI);
+    let after = "file:///work/after.md";
+    let mut config = Vec::new();
+    let mut relinted = std::collections::BTreeSet::new();
+    let mut seen_after = false;
+    while !seen_after {
+        let published = client.diagnostics();
+        let uri = published["uri"].as_str().unwrap().to_owned();
+        match uri.as_str() {
+            "file:///work/b/slopvac.toml" => config.push(published["diagnostics"].clone()),
+            "file:///work/after.md" => seen_after = true,
+            _ => {
+                // Once both documents are linted again, their drains are done.
+                if relinted.insert(uri) && relinted.len() == 2 {
+                    client.open_at(after, "Plain.\n");
+                }
+            }
+        }
+    }
+    assert_eq!(config.len(), 1, "{config:?}");
+    assert_eq!(config[0][0]["code"], "config-invalid");
     client.finish().unwrap();
 }
 
