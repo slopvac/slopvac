@@ -235,7 +235,7 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 /// working directory under no config, and, for `add`, `remove` and `import`, under a config
 /// whose override scopes `terms.files`; it writes nothing. `suggest --accept` without `--files`
 /// also stops when a file it reads does not read that default file, before it takes the lock.
-/// Every write goes through [`terms_write::Confined`].
+/// Every write goes through `terms_write::Confined`.
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
     let explicit = terms_config_flag(m);

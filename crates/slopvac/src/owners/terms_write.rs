@@ -174,7 +174,7 @@ impl Save for Confined {
     }
 }
 
-/// Why [`write`] wrote nothing.
+/// Why [`write()`] wrote nothing.
 enum Failure {
     Problem(WriteProblem),
     /// The text of the I/O error, which names no path.
