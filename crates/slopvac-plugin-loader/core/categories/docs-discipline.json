@@ -59,13 +59,13 @@
       "id": "history-narration",
       "name": "Keep deltas out of a doc body",
       "message": "history narration: {match} -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta.",
-      "what": "Flags a sentence that narrates a change from an earlier version: previously, originally, used to, was renamed, back in 2.4, in earlier versions and similar.",
+      "what": "Flags a sentence that narrates a change from an earlier version.",
       "why": "A delta in a doc body describes the past, and the reader came for the current behavior.",
       "severity": "error",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|originally(?=,)|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v\\d+(?:\\.\\d+)*|(?:version|release) \\d+(?:\\.\\d+)*|\\d+\\.\\d+\\.\\d+)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b",
+        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old)\\b",
         "ignore_case": true
       },
       "contexts": {
@@ -98,22 +98,6 @@
         {
           "bad": "The flag was renamed from --fast to --quick.",
           "good": "The flag is `--quick`."
-        },
-        {
-          "bad": "Originally, the loader read every file.",
-          "good": "The loader reads the files that changed."
-        },
-        {
-          "bad": "Back in 2.4, the gate had no score.",
-          "good": "The gate reports a score from 0 to 100."
-        },
-        {
-          "bad": "In earlier versions the cache sat in the home directory.",
-          "good": "The cache sits in the project directory."
-        },
-        {
-          "bad": "Until version 3, the flag took a path.",
-          "good": "The flag takes a glob."
         }
       ],
       "fix": "Delete the delta. A changelog or release note carries it.",
@@ -230,7 +214,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:commit|cherry-picked from|reverted in|fixed in|introduced in)\\s+[0-9a-f]{7,40}\\b|\\b(?:PRs?|MRs?|pull requests?)\\s+#?\\d+\\b|\\bissues?\\s+#\\d+\\b|\\b(?i:see|per|closes|closed|fixes|fixed|resolves|resolved|in)\\s+issues?\\s+\\d+\\b|\\(#\\d+\\)|\\b(?!(?:UTF|SHA|ISO|AES|RSA|MD|RFC|CVE|CWE|GPU|GPT|TLS|SSL|HTTP|IPV|ECDSA|CRC|BLAKE|OWASP|NIST|ASVS)[0-9]*-)[A-Z][A-Z0-9]{2,9}-\\d{2,6}\\b|\\b[Ww]e (?:refactored|reworked|rewrote|cleaned up|reorgani[sz]ed)\\b|\\b[a-z][a-z0-9]*-(?!(?:v|rc|dev|alpha|beta|pre|post|r)\\d+\\.)(?!(?:x86|x64|i[3-6]86|amd64|arm64|aarch64|armv\\d+[a-z]*|ppc64(?:le)?|s390x|riscv64)(?![a-z0-9]))(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{3,8}(?:\\.\\d+)+\\b|\\b(?:[Bb]eads?|[Tt]ickets?|[Ii]ssues?|[Tt]asks?|[Ee]pics?|[Bb]ugs?)\\s+[a-z][a-z0-9]*-[a-z0-9]+(?:\\.\\d+)+\\b|\\b(?:[Gg]it blame|[Gg]it log shows)\\b|\\b[Ll]anded in(?!\\s+(?:(?:the|a)\\s+)?(?:commit\\s+[0-9a-f]{7,40}|(?:PRs?|MRs?|pull requests?)\\s+#?\\d+)\\b)(?=\\s+(?:(?:the|a)\\s+(?:[\\w-]+\\s+){0,2}?(?:release|release candidate|version|branch|merge|commit|patch|PR|pull request)s?\\b|(?:commit|release|version|PR|MR|main|master|trunk)\\b|v?\\d+\\.\\d|#\\d))|\\b[Tt]he commit that(?=\\s+(?:first\\s+)?(?:added|introduced|removed|changed|fixed|broke|landed|moved|renamed|reverted|dropped|made|caused|replaced)\\b)",
+        "pattern": "\\b(?:commit|cherry-picked from|reverted in|fixed in|introduced in)\\s+[0-9a-f]{7,40}\\b|\\b(?:PRs?|MRs?|pull requests?)\\s+#?\\d+\\b|\\bissues?\\s+#\\d+\\b|\\b(?i:see|per|closes|closed|fixes|fixed|resolves|resolved|in)\\s+issues?\\s+\\d+\\b|\\(#\\d+\\)|\\b(?!(?:UTF|SHA|ISO|AES|RSA|MD|RFC|CVE|CWE|GPU|GPT|TLS|SSL|HTTP|IPV|ECDSA|CRC|BLAKE|OWASP|NIST|ASVS)[0-9]*-)[A-Z][A-Z0-9]{2,9}-\\d{2,6}\\b|\\b[Ww]e (?:refactored|reworked|rewrote|cleaned up|reorgani[sz]ed)\\b|\\b[a-z][a-z0-9]*-(?!(?:v|rc|dev|alpha|beta|pre|post|r)\\d+\\.)(?!(?:x86|x64|i[3-6]86|amd64|arm64|aarch64|armv\\d+[a-z]*|ppc64(?:le)?|s390x|riscv64)(?![a-z0-9]))(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{3,8}(?:\\.\\d+)+\\b|\\b(?:[Bb]eads?|[Tt]ickets?|[Ii]ssues?|[Tt]asks?|[Ee]pics?|[Bb]ugs?)\\s+[a-z][a-z0-9]*-[a-z0-9]+(?:\\.\\d+)+\\b|\\b(?:[Gg]it blame|[Gg]it log shows)\\b|\\b[Ll]anded in(?!\\s+(?:(?:the|a)\\s+)?(?:commit\\s+[0-9a-f]{7,40}|(?:PRs?|MRs?|pull requests?)\\s+#?\\d+)\\b)(?=\\s+(?:(?:(?:the|a)\\s+(?:[\\w.-]+\\s+){0,2}?(?:release candidate|release|version|merge commit|commit)|(?:main|master|trunk)(?:\\s+branch)?)(?=\\s*(?:[.,;:!?)]|$))|(?:release|version)\\s+v?\\d+(?:\\.\\d+)*\\b|v?\\d+(?:\\.\\d+)+(?=\\s*(?:[.,;:!?)]|$))|#\\d))|\\b[Tt]he commit that(?=\\s+(?:first\\s+)?(?:added|introduced|removed|changed|fixed|broke|landed|moved|renamed|reverted|dropped|made|caused|replaced)\\b)",
         "ignore_case": false,
         "match_all_caps": true
       },
@@ -279,20 +263,20 @@
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "3.0 rule accuracy programme (slopvac-8l4.5.10)",
-        "note": "Commit SHAs, PR and issue numbers, ticket ids and \"we refactored\" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document's own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching. A lowercase tracker id needs a dotted child and a hash segment of three to eight characters that holds a letter and a digit (slopvac-8l4.13.153), so a package version such as lxml-4.4.1 or node-v20.1 stays silent. After a tracker noun (bead, issue, ticket, task, epic, bug) any dotted id matches (issue abc-12.3). An architecture tag such as linux-x86.64 is not a tracker id. landed in needs a release, branch, commit or version after it, and the commit that needs a change verb, so the first packet landed in the queue and the commit that HEAD points to stay silent."
+        "note": "Commit SHAs, PR and issue numbers, ticket ids and \"we refactored\" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document's own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching. A lowercase tracker id needs a dotted child and a hash segment of three to eight characters that holds a letter and a digit (slopvac-8l4.13.153), so a package version such as lxml-4.4.1 or node-v20.1 stays silent. After a tracker noun (bead, issue, ticket, task, epic, bug) any dotted id matches (issue abc-12.3). An architecture tag such as linux-x86.64 is not a tracker id. landed in needs a release, commit or version that ends the clause (landed in the third release.), a marked or dotted version number, or main, master or trunk, and the commit that needs a change verb, so the first packet landed in the queue, landed in the release queue and the commit that HEAD points to stay silent."
       }
     },
     {
       "id": "superseded-document-reference",
       "name": "Keep pointers to superseded documents out of a doc body",
       "message": "superseded document: {match} -- the reader has the current docs only and cannot check the old ones. State the current fact, and delete the pointer.",
-      "what": "Flags a pointer to an old, previous, archived or past-release version of a document, such as the old README or the 2.x docs.",
+      "what": "Flags a pointer to an old, previous, outdated or past-release version of a document, such as the old README or the 2.x docs.",
       "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
       "severity": "warning",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\bthe (?:old|previous|archived|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|archived|outdated) (?:pages?|guides?)\\b|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b",
+        "pattern": "\\bthe (?:old|previous|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|outdated) (?:pages?|guides?)\\b|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b",
         "ignore_case": true
       },
       "contexts": {
@@ -323,7 +307,7 @@
           "good": "The installer runs on Windows and Linux."
         },
         {
-          "bad": "The archived design doc explains the cache layout.",
+          "bad": "The outdated manual lists a different port.",
           "good": "The cache stores one file per path."
         },
         {
@@ -336,7 +320,7 @@
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
-        "note": "Mechanised half. The pattern needs an age word before a document noun, so `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version, so the v2 docs still reports."
+        "note": "Mechanised half. The pattern needs an age word before a document noun, so `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. An archived document is one the reader can still open, so archived is not an age word: `Download the archived manual from the Support tab` stays silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version, so the v2 docs still reports."
       }
     },
     {
