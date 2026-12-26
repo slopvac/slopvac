@@ -369,6 +369,18 @@ pub fn suggest(
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
+    suggest_each(inputs, &vec![known; inputs.len()], min)
+}
+
+/// [`suggest`] with the known spellings of each input: `known[n]` for `inputs[n]`, so a word
+/// counts only in the inputs whose dictionary does not know it. An input without a set knows
+/// no word.
+#[must_use]
+pub(crate) fn suggest_each(
+    inputs: &[SuggestInput<'_>],
+    known: &[&BTreeSet<String>],
+    min: usize,
+) -> Vec<Suggestion> {
     let blanked: Vec<String> = inputs.iter().map(SuggestInput::candidates).collect();
     let mut counts = Counts::default();
     for (input, text) in inputs.iter().zip(&blanked) {
@@ -390,7 +402,10 @@ pub fn suggest(
         spans.sort_by_key(|r| r.start);
         for r in spans {
             let word = &text[r.clone()];
-            if known.contains(&word.to_lowercase()) {
+            if known
+                .get(n)
+                .is_some_and(|k| k.contains(&word.to_lowercase()))
+            {
                 continue;
             }
             let (line, col) = location(original, r.start);

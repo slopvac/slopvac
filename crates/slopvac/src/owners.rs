@@ -226,27 +226,32 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 
 /// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
 ///
-/// Without `--files`, the command takes the terms files that `lint` reads for a file of the
-/// working directory (config.md, section 1.2): `.slopvac/terms.toml` at the root of the working
-/// directory's config, or of the `--config` file, or the files its `terms.files` lists. A
-/// command that changes a file needs one default file, so it stops with a usage error under a
-/// config that lists files and in a working directory under no config, and writes nothing.
-/// `suggest --accept` without `--files` also stops when a file it reads does not read that
-/// default file. Every write goes through [`terms_write::Confined`].
+/// Without `--files`, `check` and `suggest` read, for each document, the terms files that `lint`
+/// reads for it (config.md, section 1.2): those of its nearest config, or of the `--config` file
+/// for every document, with the `[[overrides]]` blocks that match it. `list` and `search` read
+/// the files of the config of the working directory, or of the `--config` file, outside every
+/// override. A command that changes a file needs one default file, `.slopvac/terms.toml` at the
+/// root of that config, so it stops with a usage error under a config that lists files, in a
+/// working directory under no config, and, for `add`, `remove` and `import`, under a config
+/// whose override scopes `terms.files`; it writes nothing. `suggest --accept` without `--files`
+/// also stops when a file it reads does not read that default file, before it takes the lock.
+/// Every write goes through [`terms_write::Confined`].
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
     let explicit = terms_config_flag(m);
-    let target = terms_project(m, &root, explicit.as_deref(), upgrade)?;
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
-    let mut walk = terms_paths::Walk::new(&root, discovery);
+    let config = match explicit.as_deref() {
+        Some(given) => discovery.explicit_in(&root, given).map(Some),
+        None => discovery.nearest(&root),
+    }
+    .map_err(|e| engine::config_error(&e, &root))?;
+    let target = terms_project(m, &root, config.as_deref())?;
+    // Under `--config`, every walked file takes that config, as in `lint --config`.
+    let mut walk = terms_paths::Walk::new(&root, discovery, config.filter(|_| explicit.is_some()));
     // An implicit accept writes the default file, so every file it reads must read that file.
-    if explicit.is_none()
-        && let Some(("suggest", sub)) = m.subcommand()
-        && slopvac_terms::cli::writes("suggest", sub)
-        && sub.get_many::<String>("files").is_none()
-        && let Some((file, _)) = &target.default
-    {
-        walk = walk.accepting_into(file.clone());
+    if let Some(file) = implicit_accept(m, &target) {
+        walk = walk.accepting_into(file);
+        accept_check(m, &walk, upgrade)?;
     }
     let named = m
         .subcommand()
@@ -258,29 +263,15 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
         }
         None => terms_write::WriteTarget::None,
     });
-    // The lock of the file the command changes is taken before the command reads it, and a
-    // default file that leads outside its root is refused before it is read, whatever it holds.
-    if let Some((name, sub)) = m.subcommand()
-        && slopvac_terms::cli::writes(name, sub)
-    {
-        let first = sub
-            .try_get_many::<String>("files")
-            .ok()
-            .flatten()
-            .and_then(|mut v| v.next())
-            .map(|given| root.join(given));
-        if let Some(file) = first.or_else(|| target.default.as_ref().map(|(f, _)| f.clone())) {
-            saver
-                .hold(&file, &slopvac_fs::display_under_root(&file, &root))
-                .map_err(|e| terms_error(&e, upgrade))?;
-        }
-    }
+    hold_target(m, &root, &target, &saver).map_err(|e| terms_error(&e, upgrade))?;
     let result = {
         let expand = |path: &str| walk.expand(path);
+        let dictionary = |path: &Path| walk.dictionary_of(path);
         let source = slopvac_terms::cli::SuggestSource::new(
             &expand,
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
-        );
+        )
+        .with_dictionary(&dictionary);
         slopvac_terms::cli::run_in_project(m, &root, &target.project, &saver, out, &source)
     };
     // A config that stopped the walk, or a file of another dictionary, is reported in place of
@@ -289,6 +280,78 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
         return Err(failure);
     }
     result.map(exit_code).map_err(|e| terms_error(&e, upgrade))
+}
+
+/// The default file that `suggest --accept` without `--files` changes, when the command is one.
+fn implicit_accept(m: &ArgMatches, target: &TermsTarget) -> Option<PathBuf> {
+    match m.subcommand() {
+        Some(("suggest", sub))
+            if slopvac_terms::cli::writes("suggest", sub)
+                && sub.get_many::<String>("files").is_none() =>
+        {
+            target.default.as_ref().map(|(file, _)| file.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Check the files an accept reads before the lock is taken, so a refusal leaves no lock file;
+/// the walk keeps them for the run.
+fn accept_check(
+    m: &ArgMatches,
+    walk: &terms_paths::Walk<'_>,
+    upgrade: &UpgradeHelp,
+) -> Result<(), CliError> {
+    let operands = m
+        .subcommand()
+        .and_then(|(_, sub)| sub.get_many::<String>("paths"));
+    for operand in operands.into_iter().flatten() {
+        if let Err(e) = walk.expand(operand) {
+            return Err(walk
+                .take_failure()
+                .unwrap_or_else(|| terms_error(&e, upgrade)));
+        }
+    }
+    Ok(())
+}
+
+/// Take the lock of the file the command changes before the command reads it: the first
+/// `--files` file, else the default file. A default file that leads outside its root is refused
+/// here, before it is read, whatever it holds.
+fn hold_target(
+    m: &ArgMatches,
+    root: &Path,
+    target: &TermsTarget,
+    saver: &terms_write::Confined,
+) -> Result<(), TermsError> {
+    let Some((name, sub)) = m.subcommand() else {
+        return Ok(());
+    };
+    if !slopvac_terms::cli::writes(name, sub) {
+        return Ok(());
+    }
+    let first = sub
+        .try_get_many::<String>("files")
+        .ok()
+        .flatten()
+        .and_then(|mut v| v.next())
+        .map(|given| {
+            let file = root.join(given);
+            // A URL shows as its redacted form, before the path form folds its `://`.
+            let shown = crate::lint_terms::url_label(Path::new(given))
+                .unwrap_or_else(|| slopvac_fs::display_under_root(&file, root));
+            (file, shown)
+        });
+    let default = || {
+        target
+            .default
+            .as_ref()
+            .map(|(f, _)| (f.clone(), slopvac_fs::display_under_root(f, root)))
+    };
+    match first.or_else(default) {
+        Some((file, shown)) => saver.hold(&file, &shown),
+        None => Ok(()),
+    }
 }
 
 /// The `--config` of a `terms` command, given before or after its subcommand.
@@ -308,21 +371,14 @@ struct TermsTarget {
     default: Option<(PathBuf, PathBuf)>,
 }
 
-/// The terms files of `terms` without `--files`, from `explicit`, the `--config` file, else the
-/// config of the working directory `root`: what `lint` reads for a file there, and the default
-/// file a change writes.
+/// The terms files of `terms` without `--files` under `config`, the `--config` file or the
+/// config of the working directory `root`: what `lint` reads outside every override, and the
+/// default file a change writes.
 fn terms_project(
     m: &ArgMatches,
     root: &Path,
-    explicit: Option<&Path>,
-    upgrade: &UpgradeHelp,
+    config: Option<&LoadedConfig>,
 ) -> Result<TermsTarget, CliError> {
-    let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
-    let config = match explicit {
-        Some(given) => discovery.explicit_in(root, given).map(Some),
-        None => discovery.nearest(root),
-    }
-    .map_err(|e| engine::config_error(&e, root))?;
     let Some(config) = config else {
         let refusal = IoMessage::usage(&IoMessage::TermsNoConfig);
         let project = slopvac_terms::cli::Project::new(m, (Vec::new(), true), Err(refusal))?;
@@ -331,26 +387,32 @@ fn terms_project(
             default: None,
         });
     };
+    let shown = |path: &Path| redact::shown_path(path, root);
     let resolved = crate::lint_settings::resolve(
-        &config,
+        config,
         Path::new("."),
         &DocumentLayers::default(),
         crate::lint_settings::presets(),
     );
     if resolved.get(&["terms", "files"]).is_none() {
         let file = config.root.join(slopvac_terms::cli::DEFAULT_FILE);
-        let project = slopvac_terms::cli::Project::new::<CliError>(
-            m,
-            (vec![file.clone()], false),
-            Ok(file.clone()),
-        )?;
-        return Ok(TermsTarget {
-            project,
-            default: Some((file, config.root.clone())),
-        });
+        // A change without a document has no one dictionary when an override scopes one.
+        let documentless = matches!(m.subcommand(), Some(("add" | "remove" | "import", _)));
+        let write = match terms_paths::scoped_dictionary(config) {
+            Some((source, files)) if documentless => {
+                Err(IoMessage::usage(&IoMessage::TermsFilesScoped {
+                    config: source
+                        .map_or_else(|| shown(&config.root.join("slopvac.toml")), |p| shown(&p)),
+                    files,
+                }))
+            }
+            _ => Ok(file.clone()),
+        };
+        let default = write.is_ok().then(|| (file.clone(), config.root.clone()));
+        let project = slopvac_terms::cli::Project::new(m, (vec![file], false), write)?;
+        return Ok(TermsTarget { project, default });
     }
     let read = crate::lint_terms::inputs(&resolved, config.project_root()).files;
-    let shown = |path: &Path| redact::shown_path(path, root);
     let file = config
         .dependencies()
         .first()

@@ -47,7 +47,8 @@ pub(crate) enum OwnersMessage {
         /// The owner's text, with its path shown.
         detail: String,
     },
-    /// A changed terms file was not written, because it changed since it was read.
+    /// A changed terms file was not written, because another command holds its lock or it
+    /// changed since it was read.
     #[code("terms-write-conflict")]
     #[message("{detail}")]
     TermsWriteConflict {

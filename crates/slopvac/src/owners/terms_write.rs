@@ -12,7 +12,10 @@
 //!
 //! The read, the edit, the compare and the rename run under an exclusive OS lock (`flock`) on
 //! the lock file `.<name>.lock` beside the file, opened without following a link: the command
-//! takes it with [`Confined::hold`] before it reads the file. A writer that finds the
+//! takes it with [`Confined::hold`] before it reads the file. A file that does not exist yet is
+//! locked at its save instead, so a command that stops before then leaves no lock file and no
+//! directory; the lock file of an existing file appears with the first command that may change
+//! it, even one that then changes nothing, such as a `remove` of a missing term. A writer that finds the
 //! lock held is refused with `terms-write-conflict`, since the file is being changed under it; a
 //! file that changed since it was read is refused the same way. The OS drops the lock when its
 //! holder exits, so a lock file that a dead process left behind blocks nothing. A lock that
@@ -60,13 +63,22 @@ impl Confined {
     /// Take the lock of `path`, the file the command changes, before the command reads it, and
     /// keep it until the writer is dropped, so the read, the edit, the compare and the rename
     /// all run under it. A default file that leads outside its root is refused here, before
-    /// anything reads it, so the refusal does not depend on what the file holds.
+    /// anything reads it, so the refusal does not depend on what the file holds. A file that is
+    /// not there is not locked here: its save locks it.
     ///
     /// # Errors
     /// [`TermsError::Write`] with [`WriteProblem::Conflict`] when another writer holds the
     /// lock, or [`WriteProblem::Unsafe`]; [`TermsError::Io`] when the lock cannot be taken.
     pub(super) fn hold(&self, path: &Path, shown: &str) -> Result<(), TermsError> {
         let (root, rel) = self.locate(path, shown)?;
+        // A file that is not there yet has no text to snapshot: the save takes the lock, and its
+        // compare refuses a file that appeared meanwhile. So a hold creates no directory and no
+        // lock file for it.
+        if std::fs::symlink_metadata(root.join(&rel))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Ok(());
+        }
         let dir = cap_std::fs::Dir::open_ambient_dir(&root, cap_std::ambient_authority())
             .map_err(|e| io_error(shown, scrub(&e)))?;
         let file = lock(&dir, &rel).map_err(|e| failed(shown, e))?;
@@ -396,5 +408,45 @@ mod tests {
         );
         assert!(!other.exists());
         assert!(!file.exists());
+    }
+
+    /// The lock that a real first writer takes with [`Confined::hold`] lasts while that writer
+    /// lives: a second writer that read its snapshot meanwhile is refused at its save and its
+    /// own hold, and the first writer still commits. Once the first is dropped, the second's
+    /// stale snapshot is refused by the compare.
+    #[test]
+    fn the_hold_of_a_first_writer_refuses_a_second_until_it_is_dropped() {
+        let (_guard, file, first) = fresh();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "base\n").unwrap();
+        let root = file.parent().unwrap().parent().unwrap().to_path_buf();
+        let second = Confined::new(WriteTarget::default_in(file.clone(), &root));
+
+        first.hold(&file, SHOWN).unwrap();
+        // The second writer's snapshot, read while the first holds the lock.
+        let snapshot = std::fs::read_to_string(&file).unwrap();
+        let saved = second.save(&file, SHOWN, Some(&snapshot), "second\n");
+        let held = second.hold(&file, SHOWN);
+        first.save(&file, SHOWN, Some("base\n"), "first\n").unwrap();
+        drop(first);
+        let stale = second.save(&file, SHOWN, Some(&snapshot), "second\n");
+
+        assert_eq!(saved, refused(WriteProblem::Conflict));
+        assert_eq!(held, refused(WriteProblem::Conflict));
+        assert_eq!(stale, refused(WriteProblem::Conflict));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "first\n");
+    }
+
+    /// A hold of a file that does not exist yet creates nothing: no directory and no lock file.
+    /// The save takes the lock, and its compare refuses a file that appeared meanwhile.
+    #[test]
+    fn a_hold_of_an_absent_file_creates_nothing() {
+        let (_guard, file, saver) = fresh();
+
+        saver.hold(&file, SHOWN).unwrap();
+
+        assert!(!file.parent().unwrap().exists());
+        saver.save(&file, SHOWN, None, "x\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "x\n");
     }
 }

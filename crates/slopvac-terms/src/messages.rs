@@ -20,9 +20,12 @@ pub(crate) enum TermsMessage {
         path: String,
         message: String,
     },
-    /// A changed terms file was not written, because it changed since the command read it.
+    /// A changed terms file was not written, because another command holds its lock or it
+    /// changed since the command read it.
     #[code("terms-error-write-conflict")]
-    #[text("{path} changed after slopvac read it, so nothing was written. Run the command again.")]
+    #[text(
+        "{path} is being changed by another command, or changed after slopvac read it, so nothing was written. Run the command again."
+    )]
     WriteConflict {
         #[display_path]
         path: String,
@@ -403,7 +406,9 @@ pub(crate) enum TermsPhrase {
     ImportAbout,
     /// Help for the `--files` option.
     #[code("terms-files-help")]
-    #[text("Terms file (default: .slopvac/terms.toml)")]
+    #[text(
+        "Terms file (default: the files lint reads for each document, or .slopvac/terms.toml of the config for a change)"
+    )]
     FilesHelp,
     /// Help for the `--builtin` flag.
     #[code("terms-builtin-help")]
@@ -426,7 +431,8 @@ pub(crate) enum TermsPhrase {
     #[code("terms-suggest-paths-help")]
     #[text(
         "Files or directories to read. A directory is walked as lint walks it, with the exclude \
-         lists of each file's config and of the configs that enclose it. The walk takes only Markdown, MDX, HTML, reStructuredText and \
+         lists of each file's config and of the configs that enclose it, or of the --config file \
+         alone when it is given. The walk takes only Markdown, MDX, HTML, reStructuredText and \
          plain text, not the binary containers or configured extensions that lint also reads"
     )]
     SuggestPathsHelp,

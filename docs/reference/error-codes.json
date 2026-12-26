@@ -2716,7 +2716,7 @@
       "kind": "error",
       "retired": false,
       "source": "OwnersMessage",
-      "summary": "A changed terms file was not written, because it changed since it was read."
+      "summary": "A changed terms file was not written, because another command holds its lock or it changed since it was read."
     },
     {
       "catalog": "owners",

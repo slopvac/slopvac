@@ -361,6 +361,7 @@ cli-terms-entry-numbered text
 cli-terms-entry-unnumbered text
 cli-terms-files-empty text
 cli-terms-files-listed text
+cli-terms-files-scoped text
 cli-terms-load-blocklist text
 cli-terms-load-terms-file text
 cli-terms-malformed text
