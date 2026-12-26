@@ -35,7 +35,8 @@ schema_version = 3
 # severity shift; while it is unset, each file's genre selects its own tier.
 # profile = "normal"
 
-# Spelling target.
+# Deprecated, no effect: 3.0 has no spelling rule, so no setting reads the
+# locale.
 # locale = "en-US"
 
 # Document-level gates, evaluated after every finding is collected.

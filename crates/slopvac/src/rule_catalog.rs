@@ -1,12 +1,11 @@
-//! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram,
-//! spelling and synced-plugin rules that a run adds beside them.
+//! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram
+//! and synced-plugin rules that a run adds beside them.
 
 use std::collections::{BTreeSet, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
-use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
@@ -14,10 +13,8 @@ use slopvac_model::{CategoryName, PackId};
 use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
-use crate::bounded::Bounded;
 use crate::errors::CliError;
 use crate::lint_settings::ShippedPresets;
-use crate::spelling::Spelling;
 
 mod formats;
 pub(crate) use formats::ExtractorRoute;
@@ -110,51 +107,10 @@ fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
     })
 }
 
-/// The generated spelling rule of `choice`, built over `core` for `purpose`, or `None` for
-/// `und` or a choice whose exemptions leave no substitution.
-fn spelling_set(
-    core: &RuleSet,
-    choice: &Spelling,
-    purpose: Purpose,
-) -> Result<Option<RuleSet>, CliError> {
-    spelling_rules(
-        core.pack(),
-        core,
-        choice.tag(),
-        choice.allow(),
-        &purpose.options(),
-    )
-    .map_err(|err| {
-        RuleCatalogError::RulesUnavailable {
-            detail: err.to_string(),
-        }
-        .into()
-    })
-}
-
-/// How many spelling choices the catalogue keeps a built rule set for besides its own. A
-/// long-running server meets a new choice with each edit of a terms file, so the map is
-/// bounded: a choice it dropped is built again on its next use.
-const MAX_BUILT_SPELLINGS: usize = 16;
-
-/// Where the catalogue holds the spelling rule, which choice it was built for, and the sets
-/// built for the other choices of the run, at most [`MAX_BUILT_SPELLINGS`] of them. The
-/// catalogues of one run's configs share the built sets, so the bound holds for the run.
-#[derive(Debug, Clone)]
-struct SpellingSlot {
-    at: usize,
-    choice: Spelling,
-    purpose: Purpose,
-    built: Arc<Mutex<Bounded<Spelling, Arc<RuleSet>>>>,
-}
-
 /// Every rule set a run knows: the core rules, the term-casing rules, the experimental
-/// diagram rules, the spelling rule of the default locale and the rules of the synced plugins
-/// the run's config lists. Config
+/// diagram rules and the rules of the synced plugins the run's config lists. Config
 /// validation, the effective-severity commands and the engine all read the same catalogue,
-/// and every engine of a run shares its sets. An engine whose documents use another locale or
-/// other `terms.allow` words gets that spelling rule in place of the default one
-/// (`Catalog::sets_for`).
+/// and every engine of a run shares its sets.
 #[derive(Debug)]
 pub struct Catalog {
     sets: Vec<Arc<RuleSet>>,
@@ -170,7 +126,6 @@ pub struct Catalog {
     /// The genres and taggers of the synced plugins, after the core's. `None` when no plugin
     /// loaded, so the engines use their built-in ones.
     context: Option<RunContext>,
-    spelling: Option<Box<SpellingSlot>>,
     off_by_default: BTreeSet<CategoryName>,
 }
 
@@ -300,19 +255,17 @@ pub(crate) fn engine(
 }
 
 impl Catalog {
-    /// Load the core and term-casing rules, the experimental diagram rules and the spelling
-    /// rule of the default locale, for a command that describes rules
-    /// ([`Purpose::Describe`]). The diagram rules and the spelling rule ship off.
+    /// Load the core and term-casing rules and the experimental diagram rules, for a command
+    /// that describes rules ([`Purpose::Describe`]). The diagram rules ship off.
     ///
     /// # Errors
-    /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
+    /// `rules-unavailable` when an embedded file or the diagram pack fails
     /// to load, and `engine-unavailable` when the term-casing pack does not.
     pub fn load() -> Result<Self, CliError> {
         Self::load_for(Purpose::Describe)
     }
 
-    /// Load the core and term-casing rules and the spelling rule of the default locale, for
-    /// `purpose`.
+    /// Load the core and term-casing rules, for `purpose`.
     ///
     /// # Errors
     /// As [`Catalog::load`].
@@ -320,38 +273,20 @@ impl Catalog {
         #[cfg(test)]
         loads::count();
         let core = core(purpose)?;
-        let choice = Spelling::default();
-        let spelling = spelling_set(&core, &choice, purpose)?;
         let diagrams = diagrams(core.pack())?;
-        // The diagram rules and the spelling rule ship off: a `rules` or `categories` entry
-        // turns them on.
+        // The diagram rules ship off: a `rules` or `categories` entry turns them on.
         let off_by_default = diagrams
             .categories()
             .iter()
             .map(|c| CategoryName::of(diagrams.pack(), c.id()))
-            .chain(spelling.iter().flat_map(|set| {
-                set.categories()
-                    .iter()
-                    .map(|c| CategoryName::of(set.pack(), c.id()))
-            }))
             .collect();
-        let mut sets = vec![
+        let sets = vec![
             Arc::new(core),
             Arc::new(crate::lint_terms::casing_rule_set()?),
             Arc::new(diagrams),
         ];
-        let spelling = spelling.map(|set| {
-            sets.push(Arc::new(set));
-            Box::new(SpellingSlot {
-                at: sets.len() - 1,
-                choice,
-                purpose,
-                built: Arc::new(Mutex::new(Bounded::new(MAX_BUILT_SPELLINGS))),
-            })
-        });
         Ok(Self {
             sets,
-            spelling,
             off_by_default,
             content_not_applied: Vec::new(),
             plugin_terms: crate::lint_terms::PluginTerms::default(),
@@ -419,7 +354,7 @@ impl Catalog {
     }
 
     /// A catalogue of the built-in rules of this one, which holds no plugin: the same rule
-    /// sets, behind the same `Arc`s, and the same cache of built spelling sets. The catalogues
+    /// sets, behind the same `Arc`s. The catalogues
     /// of a run's configs each start from one, so the run builds the core rules once.
     pub(crate) fn share_core(&self) -> Self {
         debug_assert!(self.context.is_none(), "the core catalogue holds no plugin");
@@ -429,7 +364,6 @@ impl Catalog {
             plugin_terms: crate::lint_terms::PluginTerms::default(),
             settings_ignored: Vec::new(),
             context: None,
-            spelling: self.spelling.clone(),
             off_by_default: self.off_by_default.clone(),
         }
     }
@@ -456,13 +390,11 @@ impl Catalog {
             .map(drop)
     }
 
-    /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,
-    /// and every rule ships at the level of its definition.
+    /// A catalogue over `sets`, the first being the core rules. Every rule ships at the level of its definition.
     #[must_use]
     pub fn from_sets<S: Into<Arc<RuleSet>>>(sets: Vec<S>) -> Self {
         Self {
             sets: sets.into_iter().map(Into::into).collect(),
-            spelling: None,
             off_by_default: BTreeSet::new(),
             content_not_applied: Vec::new(),
             plugin_terms: crate::lint_terms::PluginTerms::default(),
@@ -484,69 +416,6 @@ impl Catalog {
     #[must_use]
     pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {
         &self.off_by_default
-    }
-
-    /// How many built spelling sets the catalogue holds for choices other than its own.
-    #[cfg(test)]
-    pub(crate) fn built_spellings(&self) -> usize {
-        self.spelling
-            .as_ref()
-            .map_or(0, |slot| slot.built.lock().map_or(0, |built| built.len()))
-    }
-
-    /// The rule sets for an engine whose documents use `choice`: the shared sets, with the
-    /// spelling rule of `choice` in place of the default one. Each choice is built once and
-    /// then shared. `und` keeps the default rule, and the settings turn it off.
-    ///
-    /// # Errors
-    /// `rules-unavailable` when the spelling rule of `choice` fails to load.
-    pub(crate) fn sets_for(&self, choice: &Spelling) -> Result<Vec<Arc<RuleSet>>, CliError> {
-        let mut sets = self.sets.clone();
-        let Some(slot) = &self.spelling else {
-            return Ok(sets);
-        };
-        if choice.is_off() || *choice == slot.choice {
-            return Ok(sets);
-        }
-        // A poisoned map still holds only finished sets, so it stays usable.
-        let mut built = slot.built.lock().unwrap_or_else(PoisonError::into_inner);
-        let set = if let Some(set) = built.get(choice) {
-            Arc::clone(set)
-        } else {
-            // A choice whose exemptions leave no substitution builds no spelling rule: its
-            // slot holds a set without one, so the default rule is not run or described.
-            let set = match spelling_set(&self.sets[0], choice, slot.purpose)? {
-                Some(set) => set,
-                None => RuleSet::from_categories(
-                    self.sets[0].pack(),
-                    std::iter::empty(),
-                    &slot.purpose.options(),
-                )
-                .map_err(|err| RuleCatalogError::RulesUnavailable {
-                    detail: err.to_string(),
-                })?,
-            };
-            let set = Arc::new(set);
-            built.insert(choice.clone(), Arc::clone(&set));
-            set
-        };
-        sets[slot.at] = set;
-        Ok(sets)
-    }
-
-    /// This catalogue with the spelling rule of `choice` in place of the default one, for a
-    /// command that describes the rules of one config.
-    ///
-    /// # Errors
-    /// As [`Catalog::sets_for`].
-    pub(crate) fn with_spelling(mut self, choice: &Spelling) -> Result<Self, CliError> {
-        self.sets = self.sets_for(choice)?;
-        if let Some(slot) = &mut self.spelling
-            && !choice.is_off()
-        {
-            slot.choice = choice.clone();
-        }
-        Ok(self)
     }
 
     /// The listed synced plugins whose files of some kinds the run does not apply, in the
@@ -620,25 +489,18 @@ impl Catalog {
         }
     }
 
-    /// The engine for a group of documents: the sets for `spelling`, `settings`, the terms
+    /// The engine for a group of documents: the sets, `settings`, the terms
     /// and blocklists of `terms`, and this catalogue's genres and taggers.
     ///
     /// # Errors
-    /// As [`Catalog::sets_for`] and [`crate::lint_terms::build_with_entries`].
+    /// As [`crate::lint_terms::build_with_entries`].
     pub(crate) fn engine_for(
         &self,
-        spelling: &Spelling,
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
     ) -> Result<Engine, CliError> {
-        self.engine_reading(
-            spelling,
-            settings,
-            terms,
-            cwd,
-            &slopvac_terms::TermsFile::load,
-        )
+        self.engine_reading(settings, terms, cwd, &slopvac_terms::TermsFile::load)
     }
 
     /// [`Catalog::engine_for`] with the terms files read through `read_terms`, so a test can
@@ -648,16 +510,13 @@ impl Catalog {
     /// As [`Catalog::engine_for`].
     pub(crate) fn engine_reading(
         &self,
-        spelling: &Spelling,
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
     ) -> Result<Engine, CliError> {
-        // The terms are read first: the declared single-word spellings join the spelling rule.
-        let (spelling, entries) =
-            crate::lint_terms::spelling_with_terms(spelling, terms, cwd, read_terms)?;
-        let sets = self.sets_for(&spelling)?;
+        let entries = crate::lint_terms::read_entries(terms, cwd, read_terms)?;
+        let sets = self.shared_sets();
         crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }
 
@@ -680,7 +539,7 @@ impl Catalog {
     }
 
     /// Every category with its plugin, core first. A category that two sets of one plugin
-    /// hold, such as `ste-words` and the generated spelling rule, is listed once.
+    /// hold, such as `ste-words`, is listed once.
     pub fn plugin_categories(&self) -> impl Iterator<Item = (&PackId, &LoadedCategory)> {
         let mut seen: HashSet<(&str, &str)> = HashSet::new();
         self.sets
@@ -741,15 +600,26 @@ impl Catalog {
 
     /// The rules a config or command-line key names. A qualified key names one rule. A bare
     /// key names every rule with that local id, so two plugins that ship the same id make it
-    /// ambiguous.
+    /// ambiguous. A bare key that names a core rule 3.0 removed (`REMOVED_CORE_LOCAL_IDS`)
+    /// names no rule, as it did when the core rule shadowed it, so an old setting stays an
+    /// unknown rule id and never moves a plugin rule of that local id; the qualified
+    /// `<plugin>:<id>` still names the plugin rule.
     #[must_use]
     pub fn rules_named(&self, key: &str) -> Vec<&LoadedRule> {
         if key.contains(':') {
             return self.rules().filter(|r| r.id().as_str() == key).collect();
         }
+        if REMOVED_CORE_LOCAL_IDS.contains(&key) {
+            return Vec::new();
+        }
         self.rules().filter(|r| r.id().local() == key).collect()
     }
 }
+
+/// The bare local ids of the core rule 3.0 removed, rule 134: `spelling.locale-variant` and
+/// its 2.x id `ste-words.spelling` (docs/contract/config.md, section 4).
+pub(crate) const REMOVED_CORE_LOCAL_IDS: [&str; 2] =
+    ["spelling.locale-variant", "ste-words.spelling"];
 
 /// A catalogue with one category file for each `(plugin, category)` pair. Each category
 /// has one rule, `hit`.
@@ -807,7 +677,7 @@ mod tests {
     use rstest::rstest;
     use slopvac_plugin_loader::Packs;
 
-    use super::{Catalog, MAX_BUILT_SPELLINGS, Purpose};
+    use super::{Catalog, Purpose};
 
     /// Each rule of `set` as its category, its id and the file it was read from, in order.
     fn rule_rows(set: &slopvac_rules::RuleSet) -> Vec<(String, String, std::path::PathBuf)> {
@@ -819,47 +689,6 @@ mod tests {
                     .map(move |r| (c.id().to_string(), r.id().to_string(), r.file().to_owned()))
             })
             .collect()
-    }
-
-    /// A spelling choice that exempts the single word `word`.
-    fn allowing(word: &str) -> crate::spelling::Spelling {
-        let entry = slopvac_terms::TermEntry {
-            term: word.to_owned(),
-            variants: Vec::new(),
-            kind: None,
-            ignore_case: true,
-            case_sensitive: false,
-        };
-        crate::spelling::Spelling::default().with_terms(&slopvac_terms::TermSet::new([entry]))
-    }
-
-    /// Under cache pressure, a hot choice that is touched between cold misses is built once.
-    #[test]
-    fn a_hot_spelling_choice_is_not_rebuilt_after_cold_misses() {
-        let catalog = Catalog::load_for(Purpose::Match).expect("the rules load");
-        let hot = allowing("hotword");
-        let built_of = |sets: Vec<std::sync::Arc<slopvac_rules::RuleSet>>| {
-            sets.into_iter()
-                .find(|set| {
-                    !catalog
-                        .sets()
-                        .iter()
-                        .any(|own| std::sync::Arc::ptr_eq(set, own))
-                })
-                .expect("a built set")
-        };
-        // Holding the first `Arc` keeps its address from being reused by a rebuild.
-        let built = built_of(catalog.sets_for(&hot).expect("hot"));
-        for n in 0..(MAX_BUILT_SPELLINGS * 3) {
-            catalog
-                .sets_for(&allowing(&format!("cold{n}")))
-                .expect("cold");
-            let again = built_of(catalog.sets_for(&hot).expect("hot"));
-            assert!(
-                std::sync::Arc::ptr_eq(&again, &built),
-                "the hot set was rebuilt after miss {n}"
-            );
-        }
     }
 
     /// The catalogue's core rules are the loader's: the same categories and rules, in the same

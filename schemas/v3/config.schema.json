@@ -394,7 +394,8 @@
     },
     "Locale": {
       "default": "en-US",
-      "description": "Spelling target. `und` disables the spelling check.",
+      "deprecated": true,
+      "description": "Deprecated, no effect: 3.0 has no spelling rule, so no setting reads the locale. The values stay valid so an existing config loads; a later major version removes the key.",
       "enum": [
         "en-US",
         "en-GB",

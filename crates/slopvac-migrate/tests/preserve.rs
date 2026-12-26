@@ -317,21 +317,18 @@ fn globs_outside_the_grammar_stop_with_the_overlap_code_and_name_the_block() {
 }
 
 #[test]
-fn a_migrated_ste_words_category_copies_its_dials_to_spelling() {
-    // 2.x turned the generated spelling rule off with `ste-words`; 3.0 moved the rule
-    // into its own category, so the preserved config must say the same for `spelling`.
+fn a_migrated_ste_words_category_keeps_its_dials() {
     let rw =
         preserve("[categories.ste-words]\nseverity = \"off\"\nmax_per_100_words = 2.5\n").unwrap();
     let doc = as_json(&rw.text);
     let cats = &doc["categories"];
-    for name in ["core:ste-words", "core:spelling"] {
-        let table = cats
-            .get(name)
-            .or_else(|| cats.get(name.trim_start_matches("core:")))
-            .unwrap_or_else(|| panic!("no `{name}` entry in {}", rw.text));
-        assert_eq!(table["severity"], "off", "{name}: {}", rw.text);
-        assert_eq!(table["max_per_100_words"], 2.5, "{name}: {}", rw.text);
-    }
+    let name = "core:ste-words";
+    let table = cats
+        .get(name)
+        .or_else(|| cats.get(name.trim_start_matches("core:")))
+        .unwrap_or_else(|| panic!("no `{name}` entry in {}", rw.text));
+    assert_eq!(table["severity"], "off", "{name}: {}", rw.text);
+    assert_eq!(table["max_per_100_words"], 2.5, "{name}: {}", rw.text);
 }
 
 #[test]

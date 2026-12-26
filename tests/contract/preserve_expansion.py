@@ -221,24 +221,6 @@ def expand(config2: dict, ruleset) -> dict:
     for rule in ruleset.all_rules:
         by_category.setdefault(rule.category, []).append(rule)
     tier = {r.qualified_id: r for r in ruleset.all_rules}
-    # 3.0 names the generated spelling rule by its own id, and 2.x gave it the dials of
-    # `ste-words`: an authored `ste-words` entry also reaches `spelling`.
-    tier[mapping.SPELLING_3X] = tier[mapping.SPELLING_2X]
-    for table in (states, defaults):
-        for per_profile in table.values():
-            if mapping.SPELLING_2X in per_profile:
-                per_profile[mapping.SPELLING_3X] = per_profile[mapping.SPELLING_2X]
-
-    def with_spelling(cats: dict) -> dict:
-        if mapping.SPELLING_CATEGORY_2X not in cats:
-            return cats
-        return {
-            **cats,
-            mapping.SPELLING_CATEGORY_3X: copy.deepcopy(
-                cats[mapping.SPELLING_CATEGORY_2X]
-            ),
-        }
-
     budgeted = {
         name
         for st in styles.values()
@@ -254,7 +236,7 @@ def expand(config2: dict, ruleset) -> dict:
 
     def authored(cats: dict, profile: str) -> dict:
         out = {}
-        for name, value in with_spelling(cats).items():
+        for name, value in cats.items():
             if name not in styles[profile]["categories"]:
                 continue  # no rule belongs to it, so 2.x never read it
             d = dials(value)
@@ -283,11 +265,9 @@ def expand(config2: dict, ruleset) -> dict:
     scopes = [scope for scope, _ in regions]
     region_files = dict(regions)
 
-    top_real = {
-        k: dials(v) for k, v in with_spelling(config2.get("categories", {})).items()
-    }
+    top_real = {k: dials(v) for k, v in config2.get("categories", {}).items()}
     block_real = [
-        {k: dials(v) for k, v in with_spelling(b.get("categories", {})).items()}
+        {k: dials(v) for k, v in b.get("categories", {}).items()}
         for b in overrides
     ]
 
@@ -349,10 +329,6 @@ def expand(config2: dict, ruleset) -> dict:
 
     globs = [parse_glob(b["files"]) for b in overrides]
     weights = dict(ruleset.weights)
-    # 3.0 gives the `spelling` category the weight of `ste-words`.
-    weights[mapping.SPELLING_CATEGORY_3X] = weights.get(
-        mapping.SPELLING_CATEGORY_2X, 1.0
-    )
 
     def under(j: int, profile: str) -> dict:
         """Block j for files where 2.x applied ``profile``: E5, E2 and E4 under it."""

@@ -129,14 +129,14 @@ fn every_core_category_file_validates_against_both_schemas() {
         assert!(generated.is_valid(&value), "generated: {}", path.display());
         n += 1;
     }
-    assert_eq!(n, 27);
+    assert_eq!(n, 26);
 }
 
 /// Reads the 2.x rule YAML, so it runs once before 3.0 (the `pre30_2x_` prefix).
 #[test]
 fn pre30_2x_the_core_pack_loads_every_category_and_rule() {
     let set = core();
-    assert_eq!(set.categories().len(), 27);
+    assert_eq!(set.categories().len(), 26);
     let (rules, judgement) = yaml_counts();
     assert!(rules > 0, "the YAML files must be found");
     assert_eq!(set.len(), rules);

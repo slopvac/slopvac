@@ -158,15 +158,13 @@ mod tests {
 
     #[test]
     fn names_2x_knew_without_a_rule_file_have_entries() {
-        // The generated locale rule and the directive finding keep their names in
-        // the 3.0 engine; `meta` is the category of that finding.
+        // The directive finding keeps its name in the 3.0 engine; `meta` is the category
+        // of that finding.
         let t = RenameTable::bundled();
-        for (old, new) in [
-            ("ste-words.spelling", "core:spelling.locale-variant"),
-            ("meta.invalid-suppression", "core:meta.invalid-suppression"),
-        ] {
-            assert_eq!(t.rule(old).as_deref(), Some(new), "{old}");
-        }
+        assert_eq!(
+            t.rule("meta.invalid-suppression").as_deref(),
+            Some("core:meta.invalid-suppression")
+        );
         assert!(t.is_removed_category("meta"));
         assert_eq!(t.category("meta"), None);
     }

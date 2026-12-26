@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -54,30 +54,6 @@ expression: project(&doc)
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
       "span": null
-    },
-    {
-      "column": 130,
-      "end_column": 142,
-      "end_line": 13,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 351,
-              "start": 339
-            },
-            "text": "organization"
-          }
-        ]
-      },
-      "line": 13,
-      "matched_text": "organisation",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 351,
-        "start": 339
-      }
     },
     {
       "column": 162,
@@ -572,30 +548,6 @@ expression: project(&doc)
         "end": 3109,
         "start": 3099
       }
-    },
-    {
-      "column": 142,
-      "end_column": 148,
-      "end_line": 35,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 3119,
-              "start": 3113
-            },
-            "text": "favor"
-          }
-        ]
-      },
-      "line": 35,
-      "matched_text": "favour",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 3119,
-        "start": 3113
-      }
     }
   ],
   "gate": {
@@ -603,10 +555,10 @@ expression: project(&doc)
     "reason_count": 2
   },
   "paragraphs": 14,
-  "score": 60.9,
+  "score": 63.3,
   "sentences": 26,
   "suggestions": 19,
-  "total_findings": 39,
-  "warnings": 17,
+  "total_findings": 37,
+  "warnings": 15,
   "words": 416
 }

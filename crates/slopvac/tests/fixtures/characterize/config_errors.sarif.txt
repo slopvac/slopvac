@@ -43,7 +43,7 @@ exit: Some(2)
               },
               "level": "warning",
               "message": {
-                "text": "g1c.md:4:3: /slopvac"
+                "text": "g2/b.md:4:3: /slopvac"
               }
             },
             {
@@ -52,7 +52,7 @@ exit: Some(2)
               },
               "level": "warning",
               "message": {
-                "text": "g2/b.md:4:3: /slopvac"
+                "text": "g1c.md:4:3: /slopvac"
               }
             }
           ]
@@ -77,5 +77,5 @@ error[config-parse]: not valid TOML: unclosed table, expected `]`
 error[config-parse]: not valid TOML: unclosed table, expected `]`
  --> s1/slopvac.toml:2:7
 error[config-unknown-key]: g1a.md:4:3: /slopvac
-error[config-unknown-key]: g1c.md:4:3: /slopvac
 error[config-unknown-key]: g2/b.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac

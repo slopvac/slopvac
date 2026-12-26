@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -56,30 +56,6 @@ expression: project(&doc)
       "span": {
         "end": 363,
         "start": 354
-      }
-    },
-    {
-      "column": 29,
-      "end_column": 39,
-      "end_line": 15,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 392,
-              "start": 382
-            },
-            "text": "behaviors"
-          }
-        ]
-      },
-      "line": 15,
-      "matched_text": "behaviours",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 392,
-        "start": 382
       }
     },
     {
@@ -601,14 +577,14 @@ expression: project(&doc)
     }
   ],
   "gate": {
-    "passed": false,
-    "reason_count": 1
+    "passed": true,
+    "reason_count": 0
   },
   "paragraphs": 8,
-  "score": 69.2,
+  "score": 70.9,
   "sentences": 25,
   "suggestions": 26,
-  "total_findings": 35,
-  "warnings": 9,
+  "total_findings": 34,
+  "warnings": 8,
   "words": 284
 }

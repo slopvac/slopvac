@@ -46,14 +46,11 @@ impl Effective {
 /// Resolved settings, ready to answer per rule.
 pub struct Severities {
     resolved: Resolved,
-    /// The directory of the config the settings came from, which its terms paths are relative
-    /// to. Empty when no config was found.
-    root: Option<std::path::PathBuf>,
-    /// The directory the command ran in, which diagnostics show paths relative to.
-    cwd: std::path::PathBuf,
-    /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
-    /// config key for such a name names none of them.
+    /// Category ids that more than one plugin ships. A bare config key for such an id names
+    /// none of them.
     shared: HashSet<String>,
+    /// Local rule ids that a bare config key does not name (`lint_settings::bare_rule_key`).
+    unnamed_rules: HashSet<String>,
     /// Categories whose rules ship off, as a report names them.
     off_by_default: BTreeSet<CategoryName>,
 }
@@ -93,7 +90,7 @@ impl Severities {
             Purpose::Describe,
         )?;
         let Some(config) = config else {
-            return Ok((Self::unconfigured().with_cwd(cwd), catalog));
+            return Ok((Self::unconfigured(), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
         lint_settings::check_style_names(&config, &catalog)?;
@@ -122,10 +119,7 @@ impl Severities {
                 })
             })?;
         }
-        Ok((
-            Self::from_config(&config, catalog.presets()).with_cwd(cwd),
-            catalog,
-        ))
+        Ok((Self::from_config(&config, catalog.presets()), catalog))
     }
 
     /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
@@ -142,14 +136,13 @@ impl Severities {
         };
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
-            root: Some(config.root.clone()),
-            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
+            unnamed_rules: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
     }
 
-    /// `name` when a bare config key may name it: no other plugin shares it.
+    /// Category id `name` when a bare config key may name it: no other plugin shares it.
     fn bare<'n>(&self, name: &'n str) -> Option<&'n str> {
         (!self.shared.contains(name)).then_some(name)
     }
@@ -159,51 +152,27 @@ impl Severities {
     pub fn unconfigured() -> Self {
         Self {
             resolved: Resolved::default(),
-            root: None,
-            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
+            unnamed_rules: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
     }
 
-    /// The resolved config these severities answer from.
-    #[must_use]
-    pub(crate) fn resolved(&self) -> &Resolved {
-        &self.resolved
-    }
-
-    /// This with the directory the command ran in.
-    fn with_cwd(mut self, cwd: std::path::PathBuf) -> Self {
-        self.cwd = cwd;
-        self
-    }
-
-    /// The directory the command ran in.
-    #[must_use]
-    pub(crate) fn cwd(&self) -> &Path {
-        &self.cwd
-    }
-
-    /// The directory of the config, which its terms paths are relative to; `None` with no config.
-    #[must_use]
-    pub(crate) fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
-    }
-
-    /// Note which bare names more than one plugin of `rules` ships, so that a bare config
-    /// key does not reach the rules of every plugin that shares the name.
+    /// Note which bare names of `rules` a bare config key does not name, as lint decides it:
+    /// a category id that more than one plugin ships, and a local rule id that
+    /// `lint_settings::bare_rule_key` refuses.
     #[must_use]
     pub fn for_catalog(mut self, rules: &Catalog) -> Self {
         self.shared = rules
             .categories()
             .map(|c| c.id().as_str())
             .filter(|name| rules.categories_named(name).len() > 1)
-            .chain(
-                rules
-                    .rules()
-                    .map(|r| r.id().local())
-                    .filter(|local| rules.rules_named(local).len() > 1),
-            )
+            .map(str::to_owned)
+            .collect();
+        self.unnamed_rules = rules
+            .rules()
+            .map(|r| r.id().local())
+            .filter(|local| !lint_settings::bare_rule_key(rules, local))
             .map(str::to_owned)
             .collect();
         self.off_by_default.clone_from(rules.off_by_default());
@@ -225,11 +194,10 @@ impl Severities {
             qualified: &qualified,
             bare: self.bare(category),
             off_by_default: self.off_by_default.contains(&reported),
-            style_enables: lint_settings::style_enables(&reported),
         };
         let shift = lint_settings::severity_shift(&self.resolved);
         let floor = lint_settings::category_floor(&self.resolved, &key);
-        let bare_rule = self.bare(rule.id().local()).is_some();
+        let bare_rule = !self.unnamed_rules.contains(rule.id().local());
         let layered =
             lint_settings::layered_level(&self.resolved, rule, &key, bare_rule, shift, floor);
         if let Some(layered) = layered

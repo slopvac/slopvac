@@ -36,7 +36,6 @@ use crate::plugin_fixers::Fixers;
 use crate::redact;
 use crate::rule_catalog::{Catalog, ExtractorRoute, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
-use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
@@ -2072,11 +2071,10 @@ pub(crate) fn rel_text(rel: &Path) -> String {
         .join("/")
 }
 
-/// Settings, term inputs and spelling choice, and the indexes of the items that share them.
+/// Settings and term inputs, and the indexes of the items that share them.
 /// The settings groups of a run, by settings key and then by the index of their catalogue in
 /// the run's [`PluginSets`]: a run with one catalogue walks the groups in settings-key order.
-type Groups =
-    BTreeMap<(String, usize), (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
+type Groups = BTreeMap<(String, usize), (slopvac_engine::Settings, TermInputs, Vec<usize>)>;
 
 /// The engine settings of the file at `rel`, relative to the root of `config`, and the
 /// resolved config they came from. `slopvac lint` and the before and after sides of
@@ -2112,12 +2110,6 @@ fn settings_of(
         overrides,
     )?;
     settings.genre_assignments = Some(lint_settings::genre_assignments(config));
-    // `und` turns the spelling check off, whatever level a layer gives the rule.
-    if Spelling::of(&resolved, overrides.locale.as_deref()).is_off() {
-        settings
-            .rule_levels
-            .insert(spelling::rule_id(), slopvac_engine::Level::Off);
-    }
     Ok((settings, resolved))
 }
 
@@ -2420,18 +2412,18 @@ fn group_by_settings(
             run.refuse(&item.shown, err);
             continue;
         }
-        let (settings, terms, spelling, key) =
+        let (settings, terms, key) =
             settings_for_resolved(rules, config, resolved, &overrides, &layers)?;
         groups
             .entry((key, catalog))
-            .or_insert_with(|| (settings, terms, spelling, Vec::new()))
-            .3
+            .or_insert_with(|| (settings, terms, Vec::new()))
+            .2
             .push(index);
     }
     Ok((groups, reads))
 }
 
-/// The engine settings, term inputs and spelling choice for the file at `rel` under `config`,
+/// The engine settings and term inputs for the file at `rel` under `config`,
 /// and the key that two files share exactly when one engine serves both. `slopvac lint` and
 /// the language server both resolve a file's settings here.
 pub(crate) fn settings_for(
@@ -2440,7 +2432,7 @@ pub(crate) fn settings_for(
     rel: &Path,
     cli: &Overrides,
     layers: &DocumentLayers,
-) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+) -> Result<(slopvac_engine::Settings, TermInputs, String), CliError> {
     let resolved = lint_settings::resolve(config, rel, layers, rules.presets());
     settings_for_resolved(rules, config, resolved, cli, layers)
 }
@@ -2452,13 +2444,12 @@ fn settings_for_resolved(
     resolved: slopvac_config::Resolved,
     cli: &Overrides,
     layers: &DocumentLayers,
-) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+) -> Result<(slopvac_engine::Settings, TermInputs, String), CliError> {
     let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
     let terms = lint_terms::inputs(&resolved, config.project_root())
         .with_plugins(rules.plugin_terms().clone());
-    let spelling = Spelling::of(&resolved, cli.locale.as_deref());
-    let key = format!("{settings:?}{terms:?}{spelling:?}");
-    Ok((settings, terms, spelling, key))
+    let key = format!("{settings:?}{terms:?}");
+    Ok((settings, terms, key))
 }
 
 /// The directories an RST interpreter is never taken from: the working directory, the
@@ -2715,9 +2706,9 @@ fn lint_items(
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
     let mut refused_terms = std::collections::BTreeSet::new();
-    for ((_, catalog), (settings, terms, spelling, indexes)) in groups {
+    for ((_, catalog), (settings, terms, indexes)) in groups {
         let rules = sets.get(catalog);
-        let engine = match pass.engine_of_group(rules, &items, settings, terms, &spelling) {
+        let engine = match pass.engine_of_group(rules, &items, settings, terms) {
             Ok(engine) => engine,
             Err(err) => return failed(request, run, &err),
         };
@@ -2750,18 +2741,16 @@ struct LintPass<'a> {
 
 impl LintPass<'_> {
     /// The engine of one settings group. Every group's engine shares the run's one
-    /// catalogue, with the spelling rule of the group's locale and `terms.allow` words, and
-    /// the genres and taggers of its plugins.
+    /// catalogue, with the genres and taggers of its plugins.
     fn engine_of_group(
         &self,
         rules: &Catalog,
         items: &[Item],
         settings: slopvac_engine::Settings,
         terms: TermInputs,
-        spelling: &Spelling,
     ) -> Result<Engine, CliError> {
         let terms = terms.with_upgrade(self.request.upgrade.clone());
-        let engine = rules.engine_for(spelling, settings, &terms, &self.request.root)?;
+        let engine = rules.engine_for(settings, &terms, &self.request.root)?;
         Ok(engine.with_project_roots(project_roots(self.request, items)))
     }
 

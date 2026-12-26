@@ -6,7 +6,6 @@ import copy
 import importlib.util
 import json
 import shlex
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -416,9 +415,9 @@ def test_a_3x_candidate_runs_the_default_styles_in_policy_mode(captured):
         assert "--profile" not in call["argv"]
 
 
-def test_a_2x_reference_gets_a_profile_flag_and_an_empty_config(captured):
+def test_a_2x_reference_gets_a_profile_flag_and_a_config_with_spelling_off(captured):
     for call in captured("parity", "2x", "strict"):
-        assert call["config"] == ""
+        assert tomllib.loads(call["config"]) == {"rules": {"ste-words.spelling": "off"}}
         assert call["argv"][call["argv"].index("--profile") + 1] == "strict"
 
 
@@ -852,19 +851,12 @@ def test_categories_that_only_3x_reports_are_outside_the_projection():
     two = golden.project_report(
         _report(1, {**_doc_2x(), "categories": shared}), 0, {"a.md": SOURCE}
     )
-    spelling = next(
-        c for c in two["documents"][0]["categories"] if c["category"] == "spelling"
-    )
     v3 = _doc_3(
-        categories=shared + only_3x + [spelling],
+        categories=shared + only_3x,
         unchecked=[{"level": "info", "message": "note"}],
     )
     report = _report(3, v3)
-    report["summary"]["categories"] = [
-        two["summary"]["categories"][0],
-        *shared,
-        *only_3x,
-    ]
+    report["summary"]["categories"] = [*shared, *only_3x]
     assert golden.project_report(report, 0, {"a.md": SOURCE}) == two
 
 
@@ -1472,7 +1464,6 @@ def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
         return [("issue-254", "normal", {"document": {"score": 1.0}})]
 
     monkeypatch.setattr(golden, "derived_deltas", derived)
-    monkeypatch.setattr(golden, "spelling_deltas", lambda candidate, reviewed: [])
     assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
     assert seen == [tomllib.loads(head)["delta"]]
     text = path.read_text(encoding="utf-8")
@@ -1485,6 +1476,90 @@ def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
     )
     assert last["document"] == {"score": 1.0}
     assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
+
+
+def _derive_with(monkeypatch, tmp_path, derived_rows):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    base = tomllib.loads(path.read_text(encoding="utf-8"))["delta"]
+    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: derived_rows)
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    return base, tomllib.loads(path.read_text(encoding="utf-8"))["delta"]
+
+
+def test_derive_cites_no_ruling_for_an_unrelated_score_or_gate_change(monkeypatch, tmp_path):
+    # A score and a gate change that no reviewed delta supports: derive cannot approve them.
+    rows = [
+        ("issue-254", "normal", {"document": {"score": 12.5}}),
+        ("issue-254", "strict", {"document": {"gate": {"passed": False, "reasons": ["x"]}}}),
+    ]
+    base, head = _derive_with(monkeypatch, tmp_path, rows)
+    missing = golden.uncited_deltas(base, head)
+    assert [(d["input"], d["profile"], d["document"]) for d in missing] == [
+        (input_id, profile, delta["document"]) for input_id, profile, delta in rows
+    ]
+
+
+def _derive_from(monkeypatch, baseline: float, candidate: float) -> list[dict]:
+    """Run ``cmd_derive`` over one document whose reviewed score and candidate score vary.
+
+    The candidate run and the reviewed expectation are the two independent inputs of a
+    derived delta, so the fixture sets each one alone.
+    """
+    want = {"document": {"score": baseline}, "exit_code": 0}
+    got = {"document": {"score": candidate}, "exit_code": 0}
+    monkeypatch.setattr(golden, "PROFILES", ("normal",))
+    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "issue-254", "surface": "s", "language": "l"}])
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(want)))
+    monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
+    monkeypatch.setattr(
+        golden, "run_binary", lambda *a: ({"issue-254": json.loads(json.dumps(got))}, {})
+    )
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    return tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+
+
+def _cite_last_derived(reason: str) -> None:
+    text = golden.DELTAS_TOML.read_text(encoding="utf-8")
+    golden.DELTAS_TOML.write_text(
+        text.replace(golden.toml_value(golden.DERIVED_REASON), golden.toml_value(reason)),
+        encoding="utf-8",
+    )
+
+
+def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypatch, tmp_path):
+    # A reviewer writes the ruling into a derived delta's reason. The ruling approves one
+    # transition: a rerun keeps it only while both the reviewed value and the candidate
+    # value stay the same.
+    _deltas_copy(monkeypatch, tmp_path)
+    first = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    assert (first[-1]["input"], first[-1]["document"]) == ("issue-254", {"score": 80.0})
+    reviewed = "Reviewed move (lead ruling 2026-12-25)."
+    _cite_last_derived(reviewed)
+    cited = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+
+    kept = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    assert kept[-1]["reason"] == reviewed
+    assert golden.uncited_deltas(cited, kept) == []
+
+    # Only the reviewed baseline moves (90 to 70); the candidate stays 80. The approved
+    # transition was 90 to 80, so the 70 to 80 one is new and needs its own ruling.
+    rebased = _derive_from(monkeypatch, baseline=70.0, candidate=80.0)
+    assert rebased[-1]["document"] == {"score": 80.0}
+    assert rebased[-1]["reason"] == golden.DERIVED_REASON
+    assert [(d["input"], d["document"]) for d in golden.uncited_deltas(cited, rebased)] == [
+        ("issue-254", {"score": 80.0})
+    ]
+
+    # Only the candidate moves (80 to 85) under the approved baseline: also uncited.
+    _ = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    _cite_last_derived(reviewed)
+    cited = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    moved = _derive_from(monkeypatch, baseline=90.0, candidate=85.0)
+    assert moved[-1]["reason"] == golden.DERIVED_REASON
+    assert [(d["input"], d["document"]) for d in golden.uncited_deltas(cited, moved)] == [
+        ("issue-254", {"score": 85.0})
+    ]
+    assert golden.RULING_CITATION not in golden.DERIVED_REASON
 
 
 # --- flavor isolation through compare ---------------------------------------
@@ -1826,252 +1901,200 @@ def test_a_new_or_changed_delta_without_the_citation_is_reported():
     assert golden.uncited_deltas([kept], [cited], "lead ruling 2026-12-13") == [cited]
 
 
-def _deltas_of_origin_main() -> list[dict] | None:
-    """The deltas of origin/main, or None when no such ref is present (a shallow clone)."""
-    path = golden.DELTAS_TOML.relative_to(ROOT).as_posix()
-    done = subprocess.run(
-        ["git", "show", f"origin/main:{path}"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+def test_the_stored_baseline_of_each_derived_delta_is_the_one_the_goldens_give():
+    # Needs no base revision: each stored digest is checked against this tree's goldens.
+    assert golden.stale_baselines(golden.DELTAS_TOML.read_text(encoding="utf-8")) == []
+
+
+def _derived_text(baseline: str, values: str) -> str:
+    """A deltas.toml with one derived delta of input ``a`` under ``strict``."""
+    return (
+        f"\n{golden.DERIVED_MARKER}\n\n[[delta]]\n"
+        'input = "a"\nprofile = "strict"\nkind = "document"\nreason = "moved"\n'
+        f'approved_by = "lead"\nbaseline = "{baseline}"\n{values}\n'
     )
-    return tomllib.loads(done.stdout)["delta"] if done.returncode == 0 else None
 
 
-def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
-    base = _deltas_of_origin_main()
-    if base is None:
-        pytest.skip("origin/main is not present, so there is nothing to compare with")
-    head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
-    missing = golden.uncited_deltas(base, head)
-    assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]
+def test_a_baseline_only_golden_edit_makes_the_stored_digest_stale(monkeypatch, tmp_path, capsys):
+    # The reviewed score moves from 90 to 70 while the delta still moves it to 80 under
+    # the digest of 90: the approval names another transition, and check rejects it
+    # without a derive run.
+    reviewed = {"document": {"score": 90.0}, "exit_code": 0}
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(reviewed)))
+    digest = golden.baseline_digest({"document": {"score": 90.0}})
+    deltas = tmp_path / "deltas.toml"
+    deltas.write_text(_derived_text(digest, "document = { score = 80.0 }"), encoding="utf-8")
+    monkeypatch.setattr(golden, "DELTAS_TOML", deltas)
+    assert golden.stale_baselines(deltas.read_text(encoding="utf-8")) == []
+    reviewed["document"]["score"] = 70.0
+    moved = golden.baseline_digest({"document": {"score": 70.0}})
+    stale = [f"stale baseline strict/a: stored {digest}, the goldens give {moved}"]
+    assert golden.stale_baselines(deltas.read_text(encoding="utf-8")) == stale
+    monkeypatch.setattr(golden, "residue_for", lambda *a: {})
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    args = golden.argparse.Namespace(mode="policy", candidate="unused", flavor="3x")
+    assert golden.cmd_check(args) == 1
+    assert capsys.readouterr().err.splitlines()[0] == stale[0]
 
 
-def _spelling_document(gate_reasons, categories, score=50.0, findings=()):
-    return {
-        "findings": [{"category": c, "severity": "error"} for c in findings],
-        "categories": categories,
-        "score": score,
-        "gate": {"passed": not gate_reasons, "reasons": gate_reasons},
+_MARKER_EDITS = {
+    "edited": lambda m: m.replace("rewritten", "regenerated"),
+    "deleted": lambda m: "",
+    "repeated": lambda m: f"{m}\n{m}",
+}
+
+
+@pytest.mark.parametrize("edit", sorted(_MARKER_EDITS))
+def test_an_edited_marker_fails_check_and_the_audit_on_a_stale_digest(
+    edit, monkeypatch, tmp_path, capsys
+):
+    # The 90 to 70 fixture above with only its marker edited: the derived part must not
+    # read as empty, so neither entry point accepts a selection of no deltas.
+    reviewed = {"document": {"score": 70.0}, "exit_code": 0}
+    stale_digest = golden.baseline_digest({"document": {"score": 90.0}})
+    text = _derived_text(stale_digest, "document = { score = 80.0 }")
+    marker = golden.DERIVED_MARKER
+    text = text.replace(marker, _MARKER_EDITS[edit](marker))
+    deltas = tmp_path / "deltas.toml"
+    deltas.write_text(text, encoding="utf-8")
+    found = {"edited": 0, "deleted": 0, "repeated": 2}[edit]
+    error = f"deltas.toml holds the derived marker {found} times, not once: {marker!r}"
+    monkeypatch.setitem(sys.modules, "golden", golden)
+    spec = importlib.util.spec_from_file_location(
+        "audit_ruling_citations", golden.ROOT / "scripts" / "contract" / "audit_ruling_citations.py"
+    )
+    assert spec is not None and spec.loader is not None
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    for module in (golden, audit.golden):
+        monkeypatch.setattr(module, "expected", lambda *a, **k: json.loads(json.dumps(reviewed)))
+        monkeypatch.setattr(module, "DELTAS_TOML", deltas)
+    monkeypatch.setattr(golden, "residue_for", lambda *a: {})
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    args = golden.argparse.Namespace(mode="policy", candidate="unused", flavor="3x")
+    assert golden.cmd_check(args) == 1
+    assert capsys.readouterr().err.splitlines()[0] == error
+    monkeypatch.setattr(audit, "base_transitions", lambda base: {})
+    monkeypatch.setattr(sys, "argv", ["audit_ruling_citations.py"])
+    assert audit.main() == 1
+    assert capsys.readouterr().err.splitlines() == [error]
+
+
+def test_a_derived_delta_above_the_marker_fails_the_split():
+    # The marker moved below the derived delta: the delta would read as a reviewed one.
+    marker = golden.DERIVED_MARKER
+    text = _derived_text("0" * 64, "document = { score = 80.0 }").replace(f"\n{marker}\n", "\n")
+    with pytest.raises(ValueError) as raised:
+        golden.split_derived(f"{text}\n{marker}\n")
+    assert str(raised.value) == "deltas.toml holds derived delta strict/a above the derived marker"
+
+
+def test_a_signed_zero_is_the_same_transition():
+    # A rate that serializes as -0.0 in one run and 0.0 in another moves nothing: the
+    # transition keeps its identity, and a ruling it acquires is reported.
+    zero, signed = {"document": {"gating_per_100_words": 0.0}}, {
+        "document": {"gating_per_100_words": -0.0}
     }
-
-
-def _row(name, findings):
-    return {"category": name, "findings": findings, "errors": findings}
-
-
-def test_the_spelling_deltas_take_only_the_spelling_budget_reasons_and_rows(monkeypatch):
-    # 2.x: `ste-words` held the spelling findings, 79 errors, and a `ste-descriptive` budget.
-    # The candidate differs in the errors, the score and the descriptive budget (residue), and
-    # in the spelling move itself: `spelling` holds the findings and `ste-words` is under budget.
-    want = _spelling_document(
-        [
-            "79 error(s), limit 0",
-            "score 48.4, minimum 85.0",
-            "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
-            "ste-words at 0.90 severity-weighted findings per 100 words, budget 0.5",
-        ],
-        [_row("ste-words", 8)],
-        score=48.4,
-        findings=["spelling"] * 3,
+    assert golden.baseline_digest(signed) == golden.baseline_digest(zero)
+    archived = _reasoned_delta(
+        "old (lead ruling 2026-12-12)", baseline=golden.baseline_digest(zero), **zero
     )
-    got = _spelling_document(
-        [
-            "74 error(s), limit 0",
-            "score 50.4, minimum 85.0",
-            "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-        ],
-        [_row("spelling", 3), _row("ste-words", 5)],
-        score=50.4,
-        findings=["spelling"],
+    current = archived | {"baseline": golden.baseline_digest(signed)} | signed
+    assert golden._derived_key("a", "strict", current) == golden._derived_key(
+        "a", "strict", archived
     )
-    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "doc", "surface": "prose", "language": "markdown"}])
+    plain = {"reason": "old"}
+    assert golden.uncited_deltas([archived | plain], [current | plain]) == []
+    assert golden.misattributed_rulings([archived], [current]) == []
+    cited = current | {"reason": f"{archived['reason']} (rule 134, lead ruling 2026-12-25)"}
+    assert golden.misattributed_rulings([archived], [cited]) == [cited]
+
+
+def test_an_exit_only_delta_keeps_its_digest_when_reloaded(monkeypatch):
+    # derive drops an empty `document`, so the digest it writes must not hash one.
+    want = {"document": {"score": 50.0}, "exit_code": 0}
+    monkeypatch.setattr(golden, "PROFILES", ("strict",))
+    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "a"}])
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(want)))
     monkeypatch.setattr(
-        golden, "run_binary", lambda *a: ({"doc": {"document": got, "exit_code": 1}}, {})
+        golden, "run_binary", lambda *a, **k: ({"a": want | {"exit_code": 1}}, {})
     )
-    monkeypatch.setattr(
-        golden,
-        "expected",
-        lambda *a, **k: {"document": want, "exit_code": 1},
-    )
-    monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
-    derived = golden.spelling_deltas("candidate", [])
-    assert {profile for _, profile, _ in derived} == {"strict", "normal", "relaxed"}
-    for _, _, delta in derived:
-        values = delta["document"]
-        assert set(values) == {"categories", "gate"}, "no score, no other key"
-        assert set(values["categories"]) == {"spelling", "ste-words"}
-        assert values["gate"] == {
-            "passed": False,
-            "reasons": [
-                "79 error(s), limit 0",
-                "score 48.4, minimum 85.0",
-                "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-                "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
-            ],
-        }
-
-
-def test_a_gate_without_a_spelling_budget_reason_is_left_as_it_is():
-    gate = {"passed": False, "reasons": ["74 error(s), limit 0"]}
-    assert golden._spelling_gate(gate, {"passed": False, "reasons": ["3 error(s)"]}) == gate
-
-
-def _spelling_move_fixtures(monkeypatch, want, got):
-    """Patch the binary run so that ``want`` is the expectation and ``got`` the candidate."""
-    entry = {"id": "doc", "surface": "prose", "language": "markdown"}
-    key = golden.group_key(entry)
-    monkeypatch.setattr(golden, "load_inputs", lambda: [entry])
-    monkeypatch.setattr(
-        golden,
-        "run_binary",
-        lambda *a: (
-            {"doc": {"document": got, "exit_code": 1}},
-            {key: {"summary": got, "exit_code": 1}},
-        ),
-    )
-    monkeypatch.setattr(
-        golden, "expected", lambda *a, **k: {"document": want, "exit_code": 1}
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected_runs",
-        lambda *a, **k: {key: {"summary": want, "exit_code": 1}},
-    )
-
-
-_SAFETY = _row("ste-safety", 2)
-
-
-def test_a_candidate_with_only_the_spelling_move_gets_exactly_the_two_keyed_rows(
-    monkeypatch,
-):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    derived = golden.spelling_deltas("candidate", [])
-    assert len(derived) == 6, "a document delta and a run delta per profile"
-    for _, _, delta in derived:
-        values = delta.get("document") or delta["run"]["summary"]
-        assert values["categories"] == {
-            "spelling": {"findings": 3, "errors": 3},
-            "ste-words": {"findings": 5, "errors": 5},
-        }
-
-
-@pytest.mark.parametrize("renamed", [False, True])
-def test_a_candidate_that_drops_another_category_gets_no_delta(monkeypatch, renamed):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    kept = [_row("ste-safety-x", 2)] if renamed else []
-    got = _spelling_document(
-        [], kept + [_row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    with pytest.raises(golden.SpellingMoveError, match="drops or renames"):
-        golden.spelling_deltas("candidate", [])
-
-
-def test_a_candidate_that_drops_another_category_in_a_run_summary_only_gets_no_delta(
-    monkeypatch,
-):
-    want = _spelling_document([], [_SAFETY, _row("ste-words", 8)])
-    got = _spelling_document([], [_row("ste-words", 5)], findings=[])
-    _spelling_move_fixtures(monkeypatch, want, got)
-    # No finding is a spelling one, so the document path emits nothing; the run path decides.
-    with pytest.raises(golden.SpellingMoveError, match="drops or renames"):
-        golden.spelling_deltas("candidate", [])
-
-
-def test_a_ste_words_score_change_in_a_group_without_spelling_findings_gets_no_patch(
-    monkeypatch,
-):
-    # The relaxed JavaScript example: only the `ste-words` score moves, and 2.x held no
-    # spelling finding, so the move cannot explain it. The check line must keep failing.
-    want = _spelling_document([], [_SAFETY, {**_row("ste-words", 0), "score": 100.0}])
-    got = _spelling_document([], [_SAFETY, {**_row("ste-words", 0), "score": 12.3}])
-    _spelling_move_fixtures(monkeypatch, want, got)
-    assert golden.spelling_deltas("candidate", []) == []
-
-
-def test_a_spelling_move_with_the_wrong_counts_raises(monkeypatch):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 6)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    with pytest.raises(golden.SpellingMoveError, match="`findings`"):
-        golden.spelling_deltas("candidate", [])
-
-
-def _two_document_group(monkeypatch, got_other_ste_words, got_ste_words):
-    """A group of a spelling document and a clean one; the clean one's candidate may differ."""
-    entries = [
-        {"id": "spell", "surface": "prose", "language": "markdown"},
-        {"id": "clean", "surface": "prose", "language": "markdown"},
+    monkeypatch.setattr(golden, "_run_group_deltas", lambda *a, **k: [])
+    digest = golden.baseline_digest({"exit_code": 0})
+    assert golden.derived_deltas("unused", []) == [
+        ("a", "strict", {"exit_code": 1, "baseline": digest})
     ]
-    key = golden.group_key(entries[0])
-    spell_want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    clean_want = _spelling_document([], [_SAFETY, _row("ste-words", 2)])
-    spell_got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    clean_got = _spelling_document(
-        [], [_SAFETY, _row("ste-words", got_other_ste_words)]
-    )
-    wants = {"spell": spell_want, "clean": clean_want}
-    gots = {"spell": spell_got, "clean": clean_got}
-    group_want = _spelling_document([], [_SAFETY, _row("ste-words", 10)])
-    group_got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", got_ste_words)]
-    )
-    monkeypatch.setattr(golden, "load_inputs", lambda: entries)
-    monkeypatch.setattr(
-        golden,
-        "run_binary",
-        lambda *a: (
-            {i: {"document": g, "exit_code": 1} for i, g in gots.items()},
-            {key: {"summary": group_got, "exit_code": 1}},
-        ),
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected",
-        lambda mode, profile, i, **k: {"document": wants[i], "exit_code": 1},
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected_runs",
-        lambda *a, **k: {key: {"summary": group_want, "exit_code": 1}},
-    )
+    assert golden.stale_baselines(_derived_text(digest, "exit_code = 1")) == []
 
 
-def test_a_group_carries_the_ste_words_change_of_a_document_without_spelling(
-    monkeypatch,
-):
-    # The clean document lost one `ste-words` finding (residue): 10 - 3 - 1 = 6.
-    _two_document_group(monkeypatch, got_other_ste_words=1, got_ste_words=6)
-    derived = golden.spelling_deltas("candidate", [])
-    runs = [d for _, _, d in derived if "run" in d]
-    assert len(runs) == 3
-    assert runs[0]["run"]["summary"]["categories"]["ste-words"] == {
-        "findings": 6,
-        "errors": 6,
+# The strict run of the JavaScript comment group, which held no spelling finding: the
+# removal of the locale spelling rule moves none of its values.
+_STRICT_JAVASCRIPT_RUN: dict = {
+    "input": "format-javascript-comments",
+    "profile": "strict",
+    "kind": "document",
+    "approved_by": "lead",
+    "run": {
+        "group": "code-comments:javascript",
+        "summary": {"categories": {"ste-practices": {"findings": 0, "score": 100.0}}},
+    },
+}
+
+
+def test_an_unchanged_derived_delta_that_acquires_the_rule_134_ruling_is_reported():
+    reason = "Ste-practices row (lead ruling 2026-12-12)."
+    old = _STRICT_JAVASCRIPT_RUN | {"reason": reason}
+    spelling = "Locale spelling removed (rule 134, lead ruling 2026-12-25)."
+    retold = old | {"reason": f"{reason} {spelling}"}
+    assert golden.misattributed_rulings([old], [retold]) == [retold]
+    assert golden.misattributed_rulings([old], [old]) == []
+    # The same row with a baseline digest, against a base that predates the digest.
+    digested = retold | {"baseline": "sha256:0123456789abcdef"}
+    assert golden.misattributed_rulings([old], [digested]) == [digested]
+    # A delta the change moves may cite the ruling that approves the move.
+    moved = retold | {"run": _STRICT_JAVASCRIPT_RUN["run"] | {"exit_code": 1}}
+    assert golden.misattributed_rulings([old], [moved]) == []
+    # Once the base carries digests, a new baseline is a new transition, not a retelling.
+    based = old | {"baseline": "sha256:aaaaaaaaaaaaaaaa"}
+    rebased = retold | {"baseline": "sha256:bbbbbbbbbbbbbbbb"}
+    assert golden.misattributed_rulings([based], [rebased]) == []
+    assert golden.misattributed_rulings([based], [retold | {"baseline": based["baseline"]}]) == [
+        retold | {"baseline": based["baseline"]}
+    ]
+
+
+def test_the_baseline_of_a_category_patch_reads_only_the_categories_it_moves():
+    # Another category of the reviewed document, here one a removed rule leaves, does not
+    # move the baseline of a delta that patches `ste-practices`.
+    practices = {"category": "ste-practices", "findings": 1, "score": 90.0}
+    spelling = {"category": "spelling", "findings": 2, "score": 80.0}
+    moved = {"document": {"categories": {"ste-practices": {"findings": 0}}}}
+    with_spelling = {"document": {"categories": [practices, spelling]}}
+    without = {"document": {"categories": [practices]}}
+    assert golden._moved_from(with_spelling, moved) == {
+        "document": {"categories": {"ste-practices": {"findings": 1}}}
+    }
+    assert golden._moved_from(with_spelling, moved) == golden._moved_from(without, moved)
+    rescored = {"document": {"categories": [practices | {"findings": 3}]}}
+    assert golden.baseline_digest(golden._moved_from(rescored, moved)) != golden.baseline_digest(
+        golden._moved_from(without, moved)
+    )
+    cleared = {"document": {"categories": {"ste-practices": {"clear": ["score"]}}}}
+    assert golden._moved_from(without, cleared) == {
+        "document": {"categories": {"ste-practices": {"clear": {"score": 90.0}}}}
     }
 
 
-def test_a_group_with_an_unexplained_ste_words_change_raises(monkeypatch):
-    _two_document_group(monkeypatch, got_other_ste_words=1, got_ste_words=5)
-    with pytest.raises(golden.SpellingMoveError, match="strict/prose:markdown"):
-        golden.spelling_deltas("candidate", [])
-
+def test_a_base_with_baseline_digests_binds_each_ruling_to_its_transition():
+    old = _reasoned_delta("moved (lead ruling 2026-12-12)", document={"score": 80.0})
+    head = old | {"baseline": "sha256:0000000000000000"}
+    # A base that predates the digest holds the same transition without it.
+    assert golden.uncited_deltas([old | {"reason": "moved"}], [head | {"reason": "moved"}]) == []
+    based = head | {"reason": "moved"}
+    rebased = based | {"baseline": "sha256:1111111111111111"}
+    assert golden.uncited_deltas([based], [based]) == []
+    assert golden.uncited_deltas([based], [rebased]) == [rebased]
+    # A committed approval without a digest, rerun after only the baseline moved: derive
+    # drops its reason, so the legacy comparison still reports the new transition.
+    rerun = head | {"reason": golden.DERIVED_REASON, "baseline": "sha256:2222222222222222"}
+    assert golden.uncited_deltas([old], [rerun]) == [rerun]

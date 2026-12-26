@@ -334,6 +334,43 @@ fn the_term_casing_rule_can_be_turned_off_by_its_id() {
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
 
+/// A malformed default terms file fails `lint`, but `rules` and `explain` read no terms file,
+/// because no rule they list depends on its terms (docs/contract/config.md, section 1.2).
+#[test]
+fn a_malformed_default_terms_file_fails_lint_but_not_rules_or_explain() {
+    let (dir, path) = project(
+        "schema_version = 3\n",
+        &[(
+            ".slopvac/terms.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = 1\n",
+        )],
+        MISCASED,
+    );
+    let lint = slopvac().arg("lint").arg(&path).output().expect("run");
+    assert_eq!(lint.status.code(), Some(2));
+    assert_eq!(
+        error_code(&lint.stderr).as_deref(),
+        Some("terms-invalid"),
+        "{}",
+        String::from_utf8_lossy(&lint.stderr)
+    );
+    for args in [&["rules"][..], &["explain", "core:terms.casing"][..]] {
+        let out = slopvac()
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run");
+        assert_eq!(
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).into_owned()
+            ),
+            (Some(0), String::new()),
+            "{args:?}"
+        );
+    }
+}
+
 fn frame(body: &str) -> String {
     format!("Content-Length: {}\r\n\r\n{body}", body.len())
 }

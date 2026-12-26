@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 5,
-        "gating_per_100_words": 0.361,
+        "findings": 3,
+        "gating_per_100_words": 0.12,
         "over_budget": false,
-        "per_100_words": 1.202,
-        "score": 91.6,
+        "per_100_words": 0.721,
+        "score": 96.4,
         "suggestions": 2,
-        "warnings": 3
+        "warnings": 1
       }
     ],
     "errors": 3,
@@ -396,23 +396,6 @@
         "span": {
           "end": 213,
           "start": 210
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 130,
-        "end_column": 142,
-        "end_line": 13,
-        "line": 13,
-        "matched_text": "organisation",
-        "message": "Use the en-US spelling \"organization\".",
-        "replacement": "organization",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 351,
-          "start": 339
         }
       },
       {
@@ -975,48 +958,31 @@
           "end": 3109,
           "start": 3099
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 142,
-        "end_column": 148,
-        "end_line": 35,
-        "line": 35,
-        "matched_text": "favour",
-        "message": "Use the en-US spelling \"favor\".",
-        "replacement": "favor",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 3119,
-          "start": 3113
-        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
         "3 error(s), limit 0",
-        "score 60.9, minimum 70.0"
+        "score 63.3, minimum 70.0"
       ]
     },
     "paragraphs": 14,
     "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
-    "per_100_words": 9.375,
+    "per_100_words": 8.894,
     "profile": "normal",
     "prose": {
       "errors": 2,
-      "findings": 38,
-      "per_100_words": 9.135,
-      "warnings": 17
+      "findings": 36,
+      "per_100_words": 8.654,
+      "warnings": 15
     },
-    "score": 60.9,
+    "score": 63.3,
     "sentences": 26,
     "suggestions": 19,
-    "total_findings": 39,
+    "total_findings": 37,
     "unchecked": [],
-    "warnings": 17,
+    "warnings": 15,
     "words": 416
   },
   "exit_code": 1

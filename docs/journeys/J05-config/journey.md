@@ -94,18 +94,17 @@ sv_run "legacy" rc.out "$SLOPVAC" lint a.md; "$VENV/bin/python" "$JREP" codes rc
 
 ### S4 -- Read front matter and inline directives {#S4}
 
-- **Do:** explain a file whose front matter sets the locale and genre, and lint it with the spelling rule turned on. Then set a field that the project does not allow, allow it, turn front matter off, and use an inline directive.
+- **Do:** explain a file whose front matter sets the locale and genre. Then set a field that the project does not allow, allow it, turn front matter off, and use an inline directive.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j05"; rm -rf fm; mkdir fm; cd fm
-printf 'schema_version = 3\n\n[rules]\n"core:spelling.locale-variant" = "warning"\n' > slopvac.toml
+printf 'schema_version = 3\n' > slopvac.toml
 printf -- '---\nslopvac:\n  v: 3\n  locale: en-GB\n  genre: tutorial\n---\n# T\n\nThe behavior here.\n' > ok.md
 printf -- '---\nslopvac:\n  v: 3\n  profile: relaxed\n---\n# T\n\nText here.\n' > denied.md
 printf '# T\n\n<!-- slopvac: locale=en-GB -->\n\nThe behavior here.\n' > dir.md
 "$SLOPVAC" lint ok.md dir.md --explain-config --format json > e.json
 "$VENV/bin/python" "$JREP" explain e.json | grep -E '^I | (genre|locale) '
-rc=0; "$SLOPVAC" lint ok.md --category spelling --json > l.json || rc=$?; echo "spelling exit=$rc $("$VENV/bin/python" "$JREP" lint l.json | grep -c '^F ok.md 9 core:spelling.locale-variant' || true)"
 sv_run "denied" rc.out "$SLOPVAC" lint denied.md; "$VENV/bin/python" "$JREP" codes rc.out
 printf 'schema_version = 3\n\n[frontmatter]\nallow = ["profile", "genre", "locale", "terms"]\n' > slopvac.toml
 "$SLOPVAC" lint denied.md --explain-config --format json > e2.json; "$VENV/bin/python" "$JREP" explain e2.json | grep 'profile\.name'
@@ -114,7 +113,7 @@ printf -- '---\nslopvac:\n  v: 3\n  bogus: 1\n---\n# T\n\nText here.\n' > plain.
 sv_run "disabled" rc.out "$SLOPVAC" lint plain.md; "$VENV/bin/python" "$JREP" codes rc.out | wc -l | tr -d ' '
 ```
 
-- **Expect:** `ok.md` has `genre=tutorial/explicit`, `V ok.md genre "tutorial" front-matter ok.md:5:3` and `V ok.md locale "en-GB" front-matter ok.md:4:3`. `dir.md` has `V dir.md locale "en-GB" directive dir.md:3:15`. The spelling run prints `spelling exit=0 1`: one en-GB spelling finding on line 9, for `behavior`. `denied.md` prints `denied exit=2` and the code `config-frontmatter-field-denied`. After `profile` joins `allow`, the explanation gives `profile.name "relaxed"` from `front-matter denied.md:4:3`. With `enabled = false`, the file that holds an unknown front matter key prints `disabled exit=0` and `0` codes.
+- **Expect:** `ok.md` has `genre=tutorial/explicit`, `V ok.md genre "tutorial" front-matter ok.md:5:3` and `V ok.md locale "en-GB" front-matter ok.md:4:3`. `dir.md` has `V dir.md locale "en-GB" directive dir.md:3:15`. `denied.md` prints `denied exit=2` and the code `config-frontmatter-field-denied`. After `profile` joins `allow`, the explanation gives `profile.name "relaxed"` from `front-matter denied.md:4:3`. With `enabled = false`, the file that holds an unknown front matter key prints `disabled exit=0` and `0` codes.
 - **Expect (negative):** with `enabled = false`, no code names the unknown key `bogus`.
 - **Trace:** `docs/contract/config.md` sections 1.1.1, 1.4 and 3.
 

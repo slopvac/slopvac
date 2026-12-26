@@ -211,21 +211,6 @@ mod tests {
         ));
     }
 
-    /// A genre of the core pack that names the old spelling rule id reads as the new id.
-    #[test]
-    fn a_core_genre_with_the_qualified_old_rule_id_resolves_to_the_new_id() {
-        let text = "- {schema_version: 3, id: g, rules: {\"core:ste-words.spelling\": off}}\n";
-        let spec = parse_genres(text).unwrap().remove(0);
-        let file = GenreFile::new(spec, text.to_owned(), parse_yaml(text).unwrap());
-        let found = settings(&PackId::new("core").unwrap(), "genres/g.yaml", &file);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].path, ["rules", "core:spelling.locale-variant"]);
-        assert_eq!(
-            found[0].renamed.as_ref().map(|r| r.from.as_str()),
-            Some("core:ste-words.spelling")
-        );
-    }
-
     /// A plugin's bare key stays that plugin's own key, whatever its spelling.
     #[test]
     fn a_plugin_genre_keeps_its_own_bare_key_with_the_old_spelling() {

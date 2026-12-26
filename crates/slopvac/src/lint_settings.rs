@@ -29,7 +29,7 @@ use slopvac_config::{
     unknown_rules,
 };
 use slopvac_context::GenreAssignment;
-use slopvac_engine::{CORE_PACK, CategoryDials, Kind, Level, Settings};
+use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
@@ -59,8 +59,6 @@ pub struct Overrides {
     pub only_categories: Vec<String>,
     /// `--disable`: categories and rule ids that do not run.
     pub disable: Vec<String>,
-    /// `--locale`: the spelling locale, above every layer.
-    pub locale: Option<String>,
     /// The mode of the run: `--mode`, else the `mode` of the root config, else prose. One value
     /// for every file, so a nested config's `mode` is not read.
     pub mode: Option<slopvac_engine::Mode>,
@@ -1599,21 +1597,8 @@ pub(crate) struct CategoryKey<'a> {
     /// The category id, when a bare key may name it.
     pub(crate) bare: Option<&'a str>,
     /// The rules of the category ship off. Only a config `rules` or `categories` entry turns
-    /// one on. A genre level does not, and a style level does only when `style_enables`.
+    /// one on. A genre or style level does not.
     pub(crate) off_by_default: bool,
-    /// A style level turns the category on. The `core:legacy-*` styles state the 2.x levels of
-    /// the spelling rule, so a project on one of them keeps the check it had.
-    pub(crate) style_enables: bool,
-}
-
-/// Whether a style level turns on `category`, which ships off: only the spelling category.
-pub(crate) fn style_enables(category: &CategoryName) -> bool {
-    // A core category is named bare or qualified.
-    let name = category.as_str();
-    let name = name
-        .strip_prefix(CORE_PACK)
-        .map_or(name, |rest| rest.trim_start_matches(':'));
-    name == slopvac_engine::locale::CATEGORY
 }
 
 /// The level that a layer gives one rule, as lint applies it.
@@ -1673,8 +1658,7 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
-    let style_on = category.style_enables && named.source.layer == ConfigLayer::Style;
-    if inherited && category.off_by_default && !style_on {
+    if inherited && category.off_by_default {
         return None;
     }
     let by_category = named.from == LevelFrom::Category;
@@ -1781,6 +1765,13 @@ struct RuleLevel {
     source: Option<ConfigSource>,
 }
 
+/// Whether a bare config key `local` names the rule of that local id: exactly one rule has
+/// it. Lint and rule inspection both decide a bare rule key with this, so the two agree on a
+/// shared id and on a removed core id, which names no rule (`Catalog::rules_named`).
+pub(crate) fn bare_rule_key(rules: &Catalog, local: &str) -> bool {
+    rules.rules_named(local).len() == 1
+}
+
 /// The level that the config gives one rule, and whether a config `rules` entry named it.
 ///
 /// Only a `rules` entry from a config layer counts as naming the rule: a category entry, a
@@ -1793,7 +1784,7 @@ fn rule_level(
     shift: i64,
     floor: Option<&str>,
 ) -> RuleLevel {
-    let bare_rule = rules.rules_named(rule.id().local()).len() == 1;
+    let bare_rule = bare_rule_key(rules, rule.id().local());
     let Some(LayeredLevel { level, named, .. }) =
         layered_level(resolved, rule, category, bare_rule, shift, floor)
     else {
@@ -1925,7 +1916,6 @@ fn build_keyed(
             qualified: &qualified,
             bare: bare_category.then_some(name),
             off_by_default: settings.off_by_default.contains(&reported),
-            style_enables: style_enables(&reported),
         };
         let floor = category_floor(resolved, &key);
         // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
@@ -2490,6 +2480,44 @@ pub(crate) mod tests {
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
     }
 
+    /// A bare key that names the removed core rule 134 (`ste-words.spelling` or
+    /// `spelling.locale-variant`) stays an unknown rule id when one or two plugins ship a rule
+    /// of that local id: the run goes on, the plugin rules keep their levels, and the
+    /// qualified id still sets one.
+    #[rstest]
+    #[case::the_2x_id_one_plugin("ste-words", "spelling", &["alpha"])]
+    #[case::the_2x_id_two_plugins("ste-words", "spelling", &["alpha", "beta"])]
+    #[case::the_3x_id_one_plugin("spelling", "locale-variant", &["alpha"])]
+    #[case::the_3x_id_two_plugins("spelling", "locale-variant", &["alpha", "beta"])]
+    fn a_bare_removed_core_id_names_no_plugin_rule(
+        #[case] category: &str,
+        #[case] rule: &str,
+        #[case] plugins: &[&str],
+    ) {
+        let triples: Vec<(&str, &str, &str)> =
+            plugins.iter().map(|p| (*p, category, rule)).collect();
+        let rules = catalog_with_rules(&triples);
+        let bare = format!("{category}.{rule}");
+        let config = format!("{HEAD}[rules]\n\"{bare}\" = \"off\"\n");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, &config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        let notices = validate(&loaded, &rules).expect("the config validates");
+        let codes: Vec<&str> = notices.iter().map(|n| n.code.as_str()).collect();
+        assert_eq!(codes, ["config-unknown-rule"]);
+        let untouched = settings_over(&rules, HEAD).expect("the defaults build");
+        let s = settings_over(&rules, &config).expect("the settings build");
+        for plugin in plugins {
+            let id = format!("{plugin}:{bare}");
+            assert_eq!(level(&s, &id), level(&untouched, &id), "{id}");
+            assert_ne!(level(&s, &id), Some(Level::Off), "{id}");
+        }
+        let qualified = format!("{HEAD}[rules]\n\"alpha:{bare}\" = \"off\"\n");
+        let s = settings_over(&rules, &qualified).expect("the settings build");
+        assert_eq!(level(&s, &format!("alpha:{bare}")), Some(Level::Off));
+    }
+
     /// `a.b` as an unknown rule at `slopvac.toml:4:1` in `layer`.
     fn unknown_in(layer: ConfigLayer) -> Vec<UnknownRule> {
         let mut setting = Setting::bare(layer, &["rules", "a.b"], Json::from("off"));
@@ -2783,7 +2811,6 @@ pub(crate) mod tests {
         &["core:ste-words.approved-word-substitution", "orwell"],
         &["orwell", "ste-words"]
     )]
-    #[case::the_spelling_rule(&["core:spelling.locale-variant"], &["spelling"])]
     fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
         #[case] names: &[&str],
         #[case] kept: &[&str],

@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 1,
+        "findings": 0,
         "gating_per_100_words": 0.0,
         "over_budget": false,
         "per_100_words": 0.0,
-        "score": 90.0,
+        "score": 100.0,
         "suggestions": 0,
-        "warnings": 1
+        "warnings": 0
       }
     ],
     "errors": 3,
@@ -380,30 +380,13 @@
           "end": 118,
           "start": 103
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 43,
-        "end_column": 52,
-        "end_line": 7,
-        "line": 7,
-        "matched_text": "behaviour",
-        "message": "Use the en-US spelling \"behavior\".",
-        "replacement": "behavior",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 185,
-          "start": 176
-        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
         "3 error(s), limit 0",
-        "score 30.0, minimum 70.0"
+        "score 40.0, minimum 70.0"
       ]
     },
     "paragraphs": 4,
@@ -412,16 +395,16 @@
     "profile": "normal",
     "prose": {
       "errors": 3,
-      "findings": 4,
+      "findings": 3,
       "per_100_words": 0.0,
-      "warnings": 1
+      "warnings": 0
     },
-    "score": 30.0,
+    "score": 40.0,
     "sentences": 4,
     "suggestions": 0,
-    "total_findings": 4,
+    "total_findings": 3,
     "unchecked": [],
-    "warnings": 1,
+    "warnings": 0,
     "words": 29
   },
   "exit_code": 1

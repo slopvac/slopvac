@@ -187,15 +187,6 @@ exit: Some(0)
         "score": 100.0
       },
       {
-        "category": "spelling",
-        "findings": 0,
-        "errors": 0,
-        "warnings": 0,
-        "suggestions": 0,
-        "per_100_words": 0.0,
-        "score": 100.0
-      },
-      {
         "category": "ste-descriptive",
         "findings": 0,
         "errors": 0,
@@ -561,18 +552,6 @@ exit: Some(0)
           "per_100_words": 0.0,
           "gating_per_100_words": 0.0,
           "budget": null,
-          "score": 100.0,
-          "over_budget": false
-        },
-        {
-          "category": "spelling",
-          "findings": 0,
-          "errors": 0,
-          "warnings": 0,
-          "suggestions": 0,
-          "per_100_words": 0.0,
-          "gating_per_100_words": 0.0,
-          "budget": 1.5,
           "score": 100.0,
           "over_budget": false
         },
@@ -993,18 +972,6 @@ exit: Some(0)
           "over_budget": false
         },
         {
-          "category": "spelling",
-          "findings": 0,
-          "errors": 0,
-          "warnings": 0,
-          "suggestions": 0,
-          "per_100_words": 0.0,
-          "gating_per_100_words": 0.0,
-          "budget": 1.5,
-          "score": 100.0,
-          "over_budget": false
-        },
-        {
           "category": "ste-descriptive",
           "findings": 0,
           "errors": 0,
@@ -1421,18 +1388,6 @@ exit: Some(0)
           "over_budget": false
         },
         {
-          "category": "spelling",
-          "findings": 0,
-          "errors": 0,
-          "warnings": 0,
-          "suggestions": 0,
-          "per_100_words": 0.0,
-          "gating_per_100_words": 0.0,
-          "budget": 1.5,
-          "score": 100.0,
-          "over_budget": false
-        },
-        {
           "category": "ste-descriptive",
           "findings": 0,
           "errors": 0,
@@ -1845,18 +1800,6 @@ exit: Some(0)
           "per_100_words": 0.0,
           "gating_per_100_words": 0.0,
           "budget": null,
-          "score": 100.0,
-          "over_budget": false
-        },
-        {
-          "category": "spelling",
-          "findings": 0,
-          "errors": 0,
-          "warnings": 0,
-          "suggestions": 0,
-          "per_100_words": 0.0,
-          "gating_per_100_words": 0.0,
-          "budget": 1.5,
           "score": 100.0,
           "over_budget": false
         },

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -587,30 +587,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 30,
-      "end_column": 39,
-      "end_line": 351,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 16778,
-              "start": 16769
-            },
-            "text": "canceled"
-          }
-        ]
-      },
-      "line": 351,
-      "matched_text": "cancelled",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 16778,
-        "start": 16769
-      }
-    },
-    {
       "column": 24,
       "end_column": 36,
       "end_line": 355,
@@ -930,10 +906,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 83,
-  "score": 93.1,
+  "score": 93.2,
   "sentences": 351,
   "suggestions": 39,
-  "total_findings": 68,
-  "warnings": 29,
+  "total_findings": 67,
+  "warnings": 28,
   "words": 3514
 }

@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 8,
-        "gating_per_100_words": 0.528,
+        "findings": 7,
+        "gating_per_100_words": 0.352,
         "over_budget": false,
-        "per_100_words": 2.817,
-        "score": 85.0,
+        "per_100_words": 2.465,
+        "score": 88.6,
         "suggestions": 5,
-        "warnings": 3
+        "warnings": 2
       }
     ],
     "errors": 0,
@@ -396,23 +396,6 @@
         "span": {
           "end": 363,
           "start": 354
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 29,
-        "end_column": 39,
-        "end_line": 15,
-        "line": 15,
-        "matched_text": "behaviours",
-        "message": "Use the en-US spelling \"behaviors\".",
-        "replacement": "behaviors",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 392,
-          "start": 382
         }
       },
       {
@@ -946,25 +929,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "score 67.4, minimum 70.0"
+        "score 69.2, minimum 70.0"
       ]
     },
     "paragraphs": 8,
     "path": "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7.md",
-    "per_100_words": 12.676,
+    "per_100_words": 12.324,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 35,
-      "per_100_words": 12.324,
-      "warnings": 10
+      "findings": 34,
+      "per_100_words": 11.972,
+      "warnings": 9
     },
-    "score": 67.4,
+    "score": 69.2,
     "sentences": 24,
     "suggestions": 26,
-    "total_findings": 36,
+    "total_findings": 35,
     "unchecked": [],
-    "warnings": 10,
+    "warnings": 9,
     "words": 284
   },
   "exit_code": 1

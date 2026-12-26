@@ -17,7 +17,7 @@ const CATEGORIES: FileTable = embed!(
     "ai-residue", "ai-tells-agentic", "ai-tells-content-shape", "ai-tells-figurative",
     "ai-tells-formatting", "ai-tells-register", "ai-tells-structure", "docs-discipline",
     "orwell", "prose-agency", "prose-craft", "prose-discipline", "prose-format",
-    "prose-inclusive", "prose-inflation", "prose-promotion", "prose-scope", "spelling", "ste-descriptive",
+    "prose-inclusive", "prose-inflation", "prose-promotion", "prose-scope", "ste-descriptive",
     "ste-nouns", "ste-practices", "ste-procedural", "ste-punctuation", "ste-safety",
     "ste-sentences", "ste-verbs", "ste-words",
 );

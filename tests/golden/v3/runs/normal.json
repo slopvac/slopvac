@@ -171,15 +171,6 @@
           "warnings": 0
         },
         {
-          "category": "spelling",
-          "errors": 0,
-          "findings": 0,
-          "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
-        },
-        {
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 0,
@@ -450,15 +441,6 @@
           "warnings": 0
         },
         {
-          "category": "spelling",
-          "errors": 0,
-          "findings": 0,
-          "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
-        },
-        {
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 0,
@@ -721,15 +703,6 @@
         },
         {
           "category": "prose-scope",
-          "errors": 0,
-          "findings": 0,
-          "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
-        },
-        {
-          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,
@@ -1082,27 +1055,27 @@
         {
           "category": "ste-words",
           "errors": 0,
-          "findings": 56,
-          "per_100_words": 0.361,
-          "score": 96.7,
+          "findings": 42,
+          "per_100_words": 0.271,
+          "score": 97.9,
           "suggestions": 15,
-          "warnings": 41
+          "warnings": 27
         }
       ],
       "documents": 47,
       "errors": 131,
-      "findings": 969,
+      "findings": 955,
       "passed": false,
-      "per_100_words": 6.245,
+      "per_100_words": 6.155,
       "prose": {
         "errors": 87,
-        "findings": 826,
-        "per_100_words": 5.324,
-        "warnings": 269
+        "findings": 812,
+        "per_100_words": 5.233,
+        "warnings": 255
       },
-      "score": 75.4,
+      "score": 75.8,
       "suggestions": 514,
-      "warnings": 324,
+      "warnings": 310,
       "words": 15516
     }
   },
@@ -1270,15 +1243,6 @@
         },
         {
           "category": "prose-scope",
-          "errors": 0,
-          "findings": 0,
-          "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
-        },
-        {
-          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,
@@ -1549,15 +1513,6 @@
         },
         {
           "category": "prose-scope",
-          "errors": 0,
-          "findings": 0,
-          "per_100_words": 0.0,
-          "score": 100.0,
-          "suggestions": 0,
-          "warnings": 0
-        },
-        {
-          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,

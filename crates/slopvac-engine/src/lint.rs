@@ -1048,8 +1048,8 @@ impl Engine {
     /// Decide which rules run: level, `applies_to`, and whether the engine runs the kind.
     #[allow(clippy::too_many_lines)]
     fn resolve(&mut self) {
-        // A rule id defined by several sets belongs to the last one: a set added later, such as
-        // the generated locale rule, replaces the same id in an earlier set.
+        // A rule id defined by several sets belongs to the last one: a set added later
+        // replaces the same id in an earlier set.
         let mut owner: HashMap<&RuleId, usize> = HashMap::new();
         for (s, set) in self.sets.iter().enumerate() {
             for rule in set.rules() {

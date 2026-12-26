@@ -162,14 +162,13 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     categories_with_rules = {rule.category for rule in ruleset.all_rules}
     # No category without rules, and none of the categories with rules left out. The
     # categories that 3.0 added come on top, set off.
-    assert set(style["categories"]) == (
-        categories_with_rules | set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
-    )
+    assert set(style["categories"]) == categories_with_rules | set(mapping.ADDED_IN_3)
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
-    # A rule entry names a 2.x rule, or the 3.0 id of the spelling rule.
-    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X}
-    # The generated spelling rule is part of the catalogue, resolved like any rule.
+    # A rule entry names a 2.x rule.
+    assert set(style["rules"]) <= rule_ids
+    # The generated spelling rule is part of the 2.x catalogue, but 3.0 removed it.
     assert "ste-words.spelling" in rule_ids
+    assert "ste-words.spelling" not in style["rules"]
 
 
 @pytest.mark.parametrize(
@@ -209,19 +208,6 @@ def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
     assert {qid: entries.get(qid) for qid in vocabulary} == dict.fromkeys(
         vocabulary, "off"
     )
-
-
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize(
-    ("profile", "level"), [("strict", None), ("normal", None), ("relaxed", "off")]
-)
-def test_spelling_follows_the_2x_tier(profile, level):
-    # 2.x tiers `spelling` enforced at strict and normal and excluded at relaxed.
-    entries = _style(profile)["rules"]
-    states = mapping.engine_states(profile)[2]
-    assert entries.get(mapping.SPELLING_3X) == level
-    assert "ste-words.spelling" not in entries
-    assert (states["ste-words.spelling"][1] == "off") is (profile == "relaxed")
 
 
 def test_per_rule_default_under_an_error_category_keeps_its_warning():

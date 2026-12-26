@@ -6,13 +6,13 @@ exit: Some(1)
 @@ -1 +1 @@
 -We will utilize the colour tool in order to leverage it.
 +We will use the colour tool to leverage it.
---- a/c.md
-+++ b/c.md
+--- a/g2/b.md
++++ b/g2/b.md
 @@ -1 +1 @@
 -We will utilize the colour tool in order to leverage it.
 +We will use the colour tool to leverage it.
---- a/g2/b.md
-+++ b/g2/b.md
+--- a/c.md
++++ b/c.md
 @@ -1 +1 @@
 -We will utilize the colour tool in order to leverage it.
 +We will use the colour tool to leverage it.

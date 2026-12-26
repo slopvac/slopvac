@@ -132,142 +132,22 @@ mod tests {
         )
     }
 
-    const NEW: &str = "core:spelling.locale-variant";
-
+    /// The spelling rule left in 3.0, so its old ids are not renamed: a key stays as written
+    /// and is an unknown rule id.
     #[test]
-    fn a_renamed_key_moves_to_the_new_id_and_is_reported_with_its_place() {
-        let settings = read(
-            "[rules]\n\"core:ste-words.spelling\" = \"off\"\n",
-            ConfigLayer::Project,
-        );
-        assert_eq!(settings[0].path, ["rules", NEW]);
-        assert_eq!(settings[0].value, json!("off"));
-        let found = renamed_rules(&settings);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].rule(), "core:ste-words.spelling");
-        assert_eq!(found[0].renamed_to(), NEW);
-        assert_eq!(found[0].code(), "config-renamed-rule");
-        assert_eq!(
-            found[0].message(),
-            format!(
-                "project slopvac.toml:2:1: rule \"core:ste-words.spelling\" was renamed to {NEW}; the new id is used"
-            )
-        );
-    }
-
-    #[test]
-    fn the_bare_key_moves_too() {
-        let settings = read(
-            "[rules]\n\"ste-words.spelling\" = \"off\"\n",
-            ConfigLayer::Project,
-        );
-        assert_eq!(settings[0].path, ["rules", NEW]);
-        assert_eq!(renamed_rules(&settings)[0].rule(), "ste-words.spelling");
-    }
-
-    #[test]
-    fn a_bare_key_in_a_style_layer_names_the_rule_of_its_plugin() {
-        let settings = read(
-            "[rules]\n\"ste-words.spelling\" = \"off\"\n",
-            ConfigLayer::Style,
-        );
-        assert_eq!(settings[0].path, ["rules", "ste-words.spelling"]);
-        assert_eq!(renamed_rules(&settings).len(), 0);
-    }
-
-    fn lost(text: &str) -> Vec<(String, Vec<String>, bool)> {
-        read(text, ConfigLayer::Project)
-            .iter()
-            .map(|s| {
-                (
-                    s.path[1].clone(),
-                    s.renamed.iter().map(|r| r.from.clone()).collect(),
-                    s.renamed.as_ref().is_some_and(|r| r.lost_to.is_some()),
-                )
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_new_id_wins_over_the_old_ones_in_the_same_table() {
-        for new in [NEW, "spelling.locale-variant"] {
-            let text = format!(
-                "[rules]\n\"core:ste-words.spelling\" = \"off\"\n\"ste-words.spelling\" = \"off\"\n\"{new}\" = \"error\"\n"
-            );
-            let settings = read(&text, ConfigLayer::Project);
-            let found = renamed_rules(&settings);
-            assert_eq!(found.len(), 2, "{new}");
-            for note in &found {
-                assert_eq!(
-                    note.message().split("; ").nth(1),
-                    Some(
-                        format!("the entry was not applied because \"{new}\" is also set").as_str()
-                    ),
-                    "{new}"
-                );
-            }
-            // Neither loser moved, and the resolver skips both.
-            assert_eq!(settings[0].path[1], "core:ste-words.spelling");
-            assert_eq!(settings[1].path[1], "ste-words.spelling");
-        }
-    }
-
-    #[test]
-    fn the_qualified_old_id_beats_the_bare_one_when_the_new_id_is_absent() {
-        let text =
-            "[rules]\n\"ste-words.spelling\" = \"off\"\n\"core:ste-words.spelling\" = \"error\"\n";
-        let settings = read(text, ConfigLayer::Project);
-        assert_eq!(settings[1].path[1], NEW);
-        assert_eq!(settings[0].path[1], "ste-words.spelling");
-        let found = renamed_rules(&settings);
-        assert_eq!(found.len(), 2);
-        assert!(found[0].message().ends_with(
-            "the entry was not applied because \"core:ste-words.spelling\" is also set"
-        ));
-        assert!(found[1].message().ends_with("the new id is used"));
-        assert_eq!(lost(text).iter().filter(|(_, _, l)| *l).count(), 1);
-    }
-
-    /// The loser names the key that the user wrote, whatever the input order and whether or
-    /// not the winner moved to the new id.
-    #[test]
-    fn a_loser_names_the_winner_as_written_in_either_order() {
-        let q = "\"core:ste-words.spelling\" = \"error\"\n";
-        let b = "\"ste-words.spelling\" = \"off\"\n";
-        for (rules, winner) in [
-            (format!("{q}{b}"), "core:ste-words.spelling"),
-            (format!("{b}{q}"), "core:ste-words.spelling"),
+    fn the_removed_spelling_ids_stay_as_written() {
+        for key in [
+            "core:ste-words.spelling",
+            "ste-words.spelling",
+            "core:spelling.locale-variant",
         ] {
-            let found = renamed_rules(&read(&format!("[rules]\n{rules}"), ConfigLayer::Project));
-            let losers: Vec<_> = found
-                .iter()
-                .filter(|n| n.message().contains("not applied"))
-                .collect();
-            assert_eq!(losers.len(), 1);
-            let loser = losers[0];
-            assert!(
-                loser
-                    .message()
-                    .ends_with(&format!("because \"{winner}\" is also set")),
-                "{}",
-                loser.message()
-            );
-        }
-        // With the new id present, every old spelling names it.
-        for rules in [format!("{q}{b}"), format!("{b}{q}")] {
-            let found = renamed_rules(&read(
-                &format!("[rules]\n{rules}\"{NEW}\" = \"error\"\n"),
+            let settings = read(
+                &format!("[rules]\n\"{key}\" = \"off\"\n"),
                 ConfigLayer::Project,
-            ));
-            assert_eq!(found.len(), 2);
-            for n in &found {
-                assert!(
-                    n.message()
-                        .ends_with(&format!("because \"{NEW}\" is also set")),
-                    "{}",
-                    n.message()
-                );
-            }
+            );
+            assert_eq!(settings[0].path, ["rules", key], "{key}");
+            assert_eq!(settings[0].value, json!("off"));
+            assert!(renamed_rules(&settings).is_empty(), "{key}");
         }
     }
 }

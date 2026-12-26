@@ -126,9 +126,13 @@ pub(crate) struct RuleLevel;
 #[schemars(with = "String", extend("pattern" = RULE_KEY_PATTERN))]
 pub(crate) struct RuleKey;
 
-/// Spelling target. `und` disables the spelling check.
+/// Deprecated, no effect: 3.0 has no spelling rule, so no setting reads the locale. The values
+/// stay valid so an existing config loads; a later major version removes the key.
 #[derive(JsonSchema)]
-#[schemars(with = "String", extend("enum" = LOCALES, "default" = DEFAULT_LOCALE))]
+#[schemars(
+    with = "String",
+    extend("enum" = LOCALES, "default" = DEFAULT_LOCALE, "deprecated" = true)
+)]
 pub(crate) struct Locale;
 
 /// Document-level gates, evaluated after every finding is collected.

@@ -1829,10 +1829,9 @@ fn a_refused_extended_file_is_the_source_file_and_a_dependency() {
     assert_eq!(err.dependencies(), [project, base]);
 }
 
-/// STE stays out of the default behavior: the core layer sets each STE category off and keeps
-/// the spelling category, which is no STE category, alone.
+/// STE stays out of the default behavior: the core layer sets each STE category off.
 #[test]
-fn core_defaults_turn_the_ste_categories_off_and_leave_spelling_alone() {
+fn core_defaults_turn_the_ste_categories_off() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
     let r = load_at(&fx, "slopvac.toml").resolve(Path::new("a.md"), &inputs(&NoPresets));
@@ -1843,8 +1842,6 @@ fn core_defaults_turn_the_ste_categories_off_and_leave_spelling_alone() {
             "{category}"
         );
     }
-    assert_eq!(r.get(&["categories", "core:spelling"]), None);
-    assert_eq!(r.get(&["rules", "core:spelling.locale-variant"]), None);
 }
 
 #[cfg(unix)]
