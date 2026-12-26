@@ -159,6 +159,9 @@ Three consequences follow:
 - **A match across a soft wrap includes the line terminator.** For `foo⏎bar` a match on
   `foo bar` spans all seven bytes, or eight with CRLF. A match that ends at the synthetic
   space ends at the real text before it.
+- **A comment between two spaces keeps the later space.** In `a <!-- c --> b` with two
+  ASCII spaces around an inline comment, the projected text holds one space, and it maps to
+  the source byte of the later space. A match that ends on that space can span the comment.
 - **Markup between matched characters falls inside the span.** A match on `a b` in
   `a <em>b</em>` spans through the tag.
 

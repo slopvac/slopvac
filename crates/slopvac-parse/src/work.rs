@@ -9,6 +9,8 @@ thread_local! {
     pub(crate) static FRAME_OPS: Cell<usize> = const { Cell::new(0) };
     /// Characters stepped by the MDX expression checker.
     pub(crate) static CHECKER_STEPS: Cell<usize> = const { Cell::new(0) };
+    /// Prose builder tokens read while looking for the last projected text.
+    pub(crate) static TOKEN_VISITS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Add `n` to a counter.

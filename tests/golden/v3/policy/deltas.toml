@@ -36,6 +36,10 @@
 # and an upgrade section no longer report. The 2.x reference has no context taggers.
 # Document and run values come from the 2.x reference linted on copies of the two inputs
 # with each removed word replaced by a word of the same length, so only these findings move.
+#
+# lead ruling 2026-12-26: a finding that a later delta removes takes no "changed" delta; the removal
+# (8l4.24.89, #1749) supersedes the rule-184 message change for that finding, and the message change
+# still applies to every other finding of the rule.
 
 [[delta]]
 input = "stacklok-before"
@@ -27434,54 +27438,6 @@ reason = "Message text from the owner rule review 2026-12-24 (rule 183), by lead
 approved_by = "owner rule review 2026-12-24 (rule 183)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "relative date: next release -- it goes wrong the day after it is written. Give the absolute date or version." }
-
-[[delta]]
-input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
-profile = "normal"
-kind = "changed"
-rule_id = "core:prose-craft.self-reference"
-line = 23
-column = 111
-reason = "Message text from the owner rule review 2026-12-24 (rule 184), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 184)"
-modes = ["parity", "preserve", "policy"]
-set = { message = "self-reference: the next section -- the heading already says this. Start with the first new fact." }
-
-[[delta]]
-input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
-profile = "normal"
-kind = "changed"
-rule_id = "core:prose-craft.self-reference"
-line = 23
-column = 237
-reason = "Message text from the owner rule review 2026-12-24 (rule 184), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 184)"
-modes = ["parity", "preserve", "policy"]
-set = { message = "self-reference: this section -- the heading already says this. Start with the first new fact." }
-
-[[delta]]
-input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
-profile = "strict"
-kind = "changed"
-rule_id = "core:prose-craft.self-reference"
-line = 23
-column = 111
-reason = "Message text from the owner rule review 2026-12-24 (rule 184), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 184)"
-modes = ["parity", "preserve", "policy"]
-set = { message = "self-reference: the next section -- the heading already says this. Start with the first new fact." }
-
-[[delta]]
-input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
-profile = "strict"
-kind = "changed"
-rule_id = "core:prose-craft.self-reference"
-line = 23
-column = 237
-reason = "Message text from the owner rule review 2026-12-24 (rule 184), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 184)"
-modes = ["parity", "preserve", "policy"]
-set = { message = "self-reference: this section -- the heading already says this. Start with the first new fact." }
 
 [[delta]]
 input = "rule-examples-prose-craft"

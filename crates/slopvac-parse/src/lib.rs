@@ -51,7 +51,7 @@ pub use document::{
     Admonition, AdmonitionSyntax, Block, BlockKind, Container, Document, HtmlBlock, ParseError,
 };
 pub use fence::split_fences;
-pub use html::{HtmlView, TextPiece, parse_html, parse_html_segments};
+pub use html::{HtmlView, TextPiece, html_comments, parse_html, parse_html_segments};
 #[doc(hidden)]
 pub use html::{
     MAX_HTML_BYTES, Stats, WORK_BASE, WORK_PER_BYTE, parse_html_budget, parse_html_segments_stats,

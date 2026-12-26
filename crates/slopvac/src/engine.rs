@@ -2555,7 +2555,8 @@ fn retain<T: Clone>(values: &[T], keep: &[bool]) -> Vec<T> {
 }
 
 /// The reason for an I/O error: the typed causes the engine raises get their catalog text,
-/// anything else the system's own wording.
+/// anything else the name of its kind, never the error's own text, which can hold an engine
+/// literal or a path.
 fn io_reason(source: &std::io::Error) -> LintFixReason {
     let cause = source.get_ref();
     if cause.is_some_and(<dyn std::error::Error + Send + Sync>::is::<AclCheckFailed>) {
@@ -2564,7 +2565,7 @@ fn io_reason(source: &std::io::Error) -> LintFixReason {
         LintFixReason::RootChanged
     } else {
         LintFixReason::Io {
-            detail: source.to_string(),
+            detail: source.kind().to_string(),
         }
     }
 }
@@ -4170,6 +4171,15 @@ mod fix_tests {
             ))),
             "permission denied"
         );
+    }
+
+    #[test]
+    fn an_unrecognised_io_error_gives_its_kind_and_none_of_its_text() {
+        let reason = fix_failure_reason(FixError::Io {
+            path: "a.md".to_owned(),
+            source: std::io::Error::other("no free temporary name for /secret/dir"),
+        });
+        assert_eq!(reason, "other error");
     }
 }
 

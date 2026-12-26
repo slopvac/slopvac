@@ -1447,7 +1447,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - No safe crate in the lock reads a macOS ACL. macOS hides its ACL attribute from the extended attribute calls, so `rustix::fs::fgetxattr` cannot see it.
   - The check takes the path of the open descriptor from `rustix::fs::getpath`, runs `/bin/ls -lde` on it and reads the entry lines under the file line.
   - An ACL entry refuses the write.
-  - On a directory, only an entry with `file_inherit` refuses it.
+  - On a directory, the write passes only when every entry is a `deny` entry that new files do not inherit: an `allow` entry, an entry that new files inherit, or a listing that does not parse refuses it.
   - A failure of `ls` fails the write.
   - Alternatives considered: (1) FFI to `acl_get_fd`, rejected because it needs `unsafe`.
   - (2) The `xattr` crate, rejected because it is not in the lock and the attribute is hidden from it.

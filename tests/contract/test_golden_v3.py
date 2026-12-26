@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import importlib.util
 import json
 import shlex
@@ -25,6 +26,8 @@ _spec.loader.exec_module(golden)
 REFERENCE = str(Path(sys.executable).parent / "slopvac")
 INPUTS = golden.load_inputs()
 IDS = [i["id"] for i in INPUTS]
+# The real ``deltas_for``, which the autouse fixture below wraps in a per-test cache.
+REAL_DELTAS_FOR = golden.deltas_for
 
 
 @pytest.fixture(autouse=True)
@@ -1035,6 +1038,7 @@ def _delta(**kw):
         "line": 3,
         "column": 1,
         "kind": "removed",
+        "reason": "r",
         **kw,
     }
 
@@ -1171,7 +1175,13 @@ def test_a_run_delta_patches_the_run_summary_and_exit_status():
 
 
 def _document_delta(**kw):
-    return {"input": "x", "profile": "normal", "kind": "document", **kw}
+    return {
+        "input": "x",
+        "profile": "normal",
+        "kind": "document",
+        "reason": "r",
+        **kw,
+    }
 
 
 def test_a_document_delta_moves_document_values_and_names_no_finding():
@@ -2075,3 +2085,234 @@ def test_a_group_with_an_unexplained_ste_words_change_raises(monkeypatch):
     with pytest.raises(golden.SpellingMoveError, match="strict/prose:markdown"):
         golden.spelling_deltas("candidate", [])
 
+
+
+# --- malformed delta sets (slopvac-8l4.3.v3-golden-parity.1) -----------------
+
+
+def _removed(**kw):
+    return _delta(input="issue-254", **kw)
+
+
+def _case_document_delta(**kw):
+    return {
+        "input": "issue-254",
+        "profile": "normal",
+        "kind": "document",
+        "reason": "r",
+        "exit_code": 1,
+        **kw,
+    }
+
+
+@pytest.mark.parametrize(
+    ("deltas", "error"),
+    [
+        pytest.param([_removed(reason="")], "empty reason", id="empty-reason"),
+        pytest.param([_removed(reason="  ")], "empty reason", id="blank-reason"),
+        pytest.param(
+            [{k: v for k, v in _removed().items() if k != "reason"}],
+            "empty reason",
+            id="no-reason",
+        ),
+        pytest.param([_removed(), _removed()], "duplicate", id="duplicate"),
+        pytest.param(
+            [_removed(), _removed(kind="changed", set={"severity": "error"})],
+            "conflicting",
+            id="removed-and-changed",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_id="a", set={"severity": "error"}),
+                _rule_delta(rule_id="a", set={"severity": "warning"}),
+            ],
+            "conflicting",
+            id="two-severities-for-one-rule",
+        ),
+        pytest.param(
+            [_case_document_delta(), _case_document_delta()],
+            "duplicate",
+            id="duplicate-document",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_id="core:a.b", set={"severity": "error"}),
+                _rule_delta(rule_prefix="core:a.", set={"severity": "warning"}),
+            ],
+            "conflicting",
+            id="rule-id-inside-a-prefix",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_prefix="core:a.", removed=True),
+                _rule_delta(rule_prefix="core:a", removed=True),
+            ],
+            "conflicting",
+            id="prefix-inside-a-prefix",
+        ),
+        pytest.param([_removed(modes=[["policy"]])], "modes", id="nested-modes"),
+        pytest.param([_removed(modes="policy")], "modes", id="modes-a-string"),
+        pytest.param([_removed(modes=["nope"])], "modes", id="unknown-mode"),
+        pytest.param([_removed(modes=[])], "modes", id="no-modes"),
+    ],
+)
+def test_deltas_for_refuses_a_malformed_delta_set(monkeypatch, deltas, error):
+    _mode_deltas(monkeypatch, *deltas)
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
+
+
+def test_deltas_for_refuses_a_delta_for_a_case_with_no_golden_file(monkeypatch):
+    monkeypatch.setattr(golden, "golden_path", lambda profile, input_id: Path("/nope"))
+    _mode_deltas(monkeypatch, _removed())
+    with pytest.raises(ValueError, match="missing golden case"):
+        golden.deltas_for("policy", "3x")
+
+
+def test_deltas_for_accepts_deltas_that_share_no_mode_or_move_one_rule_two_ways(
+    monkeypatch,
+):
+    kept = [
+        _removed(kind="changed", set={"severity": "error"}, modes=["policy"]),
+        _rule_delta(rule_id="a", set={"severity": "error"}),
+        _rule_delta(rule_id="a", removed=True),
+    ]
+    _mode_deltas(monkeypatch, _removed(modes=["parity"]), *kept)
+    assert golden.deltas_for("policy", "3x") == kept
+
+
+def test_deltas_for_accepts_a_rule_id_and_a_prefix_over_it_in_disjoint_modes(
+    monkeypatch,
+):
+    prefix = _rule_delta(rule_prefix="core:a.", set={"severity": "warning"})
+    _mode_deltas(
+        monkeypatch,
+        _rule_delta(rule_id="core:a.b", set={"severity": "error"}, modes=["parity"]),
+        prefix,
+        _rule_delta(rule_id="core:ab", set={"severity": "error"}),
+        _case_document_delta(),
+        _case_document_delta(exit_code=0, modes=["parity"]),
+    )
+    assert golden.deltas_for("policy", "3x") == [
+        prefix,
+        _rule_delta(rule_id="core:ab", set={"severity": "error"}),
+        _case_document_delta(),
+    ]
+
+
+# A case delta that names its finding badly, and the field its refusal names.
+BAD_FINDING_NAMES = [
+    pytest.param({"line": [3]}, "`line`", id="line-a-list"),
+    pytest.param({"line": True}, "`line`", id="line-a-bool"),
+    pytest.param({"line": "3"}, "`line`", id="line-a-string"),
+    pytest.param({"line": 0}, "`line`", id="line-zero"),
+    pytest.param({"line": None}, "`line`", id="no-line"),
+    pytest.param({"column": [1]}, "`column`", id="column-a-list"),
+    pytest.param({"column": False}, "`column`", id="column-a-bool"),
+    pytest.param({"column": 1.0}, "`column`", id="column-a-float"),
+    pytest.param({"column": None}, "`column`", id="no-column"),
+    pytest.param({"rule_id": ""}, "`rule_id`", id="rule-id-empty"),
+    pytest.param({"rule_id": ["core:a.b"]}, "`rule_id`", id="rule-id-a-list"),
+    pytest.param({"rule_id": None}, "`rule_id`", id="no-rule-id"),
+]
+
+
+@pytest.mark.parametrize("kind", ["removed", "changed"])
+@pytest.mark.parametrize(("fields", "error"), BAD_FINDING_NAMES)
+def test_deltas_for_refuses_a_badly_named_finding_in_an_inactive_mode(
+    monkeypatch, kind, fields, error
+):
+    """The finding a delta names becomes a set key, so a list there raised a TypeError."""
+    delta = _removed(kind=kind, modes=["parity"], **fields)
+    if kind == "changed":
+        delta["set"] = {"severity": "error"}
+    delta = {k: v for k, v in delta.items() if v is not None}
+    _mode_deltas(monkeypatch, delta)
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
+
+
+def test_differences_validates_the_deltas_once_per_comparison(monkeypatch):
+    """Every case and run expectation of a comparison reads one validated selection."""
+    profile = golden.PROFILES[0]
+    inputs = golden.load_inputs()
+    # A binary that answers what the policy expects, built before the counting starts.
+    answers = (
+        {e["id"]: golden.expected("policy", profile, e["id"]) for e in inputs},
+        golden.expected_runs("policy", profile),
+    )
+    monkeypatch.setattr(golden, "run_binary", lambda *a: answers)
+    monkeypatch.setattr(golden, "deltas_for", REAL_DELTAS_FOR)
+    checked, probes = [], []
+    real_check, real_path = golden.check_delta, golden.golden_path
+
+    def check_delta(delta, input_ids):
+        checked.append(delta)
+        return real_check(delta, input_ids)
+
+    def golden_path(profile, input_id):
+        probes.append((profile, input_id))
+        return real_path(profile, input_id)
+
+    monkeypatch.setattr(golden, "check_delta", check_delta)
+    monkeypatch.setattr(golden, "golden_path", golden_path)
+    reviewed = golden.load_deltas()
+    case_deltas = [d for d in reviewed if d["kind"] != "rule"]
+    assert case_deltas, "deltas.toml holds case deltas"
+    assert golden.differences("policy", "x", only_profile=profile) == []
+    assert len(checked) == len(reviewed)
+    # One probe per case delta, and one read of each case's golden file.
+    assert len(probes) == len(case_deltas) + len(inputs)
+
+
+def test_derive_validates_the_reviewed_deltas_once_for_two_cases(monkeypatch):
+    """The policy and parity derivations read one validated selection per call."""
+    inputs = golden.load_inputs()
+    reviewed = golden.load_deltas()
+    first = next(d for d in reviewed if d["kind"] != "rule")["input"]
+    two = [e for e in inputs if e["id"] == first] + [
+        e for e in inputs if e["id"] != first
+    ][:1]
+    ids = {e["id"] for e in two}
+    reviewed = [d for d in reviewed if d["kind"] == "rule" or d["input"] in ids]
+    monkeypatch.setattr(golden, "load_inputs", lambda: two)
+    monkeypatch.setattr(golden, "deltas_for", REAL_DELTAS_FOR)
+    # A binary that answers what each mode expects, built before the counting starts.
+    answers = {
+        (mode, profile): (
+            {
+                e["id"]: golden.expected(mode, profile, e["id"], reviewed=reviewed)
+                for e in two
+            },
+            golden.expected_runs(mode, profile, reviewed=reviewed),
+        )
+        for mode in ("policy", "parity")
+        for profile in golden.PROFILES
+    }
+    monkeypatch.setattr(
+        golden, "run_binary", lambda _bin, mode, profile, _inputs: answers[mode, profile]
+    )
+    checked = []
+    real_check = golden.check_delta
+
+    def check_delta(delta, input_ids):
+        checked.append(delta)
+        return real_check(delta, input_ids)
+
+    monkeypatch.setattr(golden, "check_delta", check_delta)
+    policy = golden.mode_selections(reviewed)["policy"]
+    derived = golden.derived_deltas("x", reviewed)
+    assert derived, "two cases and their groups give derived entries"
+    for input_id, profile, delta in derived:
+        golden._derived_reason(profile, input_id, delta, reviewed, policy)
+    # One validation for the selections above and one inside `derived_deltas`.
+    assert len(checked) == 2 * len(reviewed)
+
+
+def test_a_toml_date_in_approved_by_is_refused_by_field(monkeypatch):
+    """An inactive delta with a date for ``approved_by`` raises a ValueError, not a TypeError."""
+    delta = _removed(rule_id="r", line=1, column=1, modes=["parity"])
+    delta["approved_by"] = datetime.date(2026, 12, 21)
+    _mode_deltas(monkeypatch, delta)
+    with pytest.raises(ValueError, match="approved_by"):
+        golden.deltas_for("policy", "3x")

@@ -912,3 +912,67 @@ fn an_extracted_finding_carries_its_rules_why(
         .collect();
     assert_eq!(found, [(2, why)]);
 }
+
+/// The source span of each finding of `rule`, as `(start, end)`.
+fn spans_of(doc: &slopvac_model::Document, rule: &str) -> Vec<(usize, usize)> {
+    doc.findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == rule)
+        .map(|f| {
+            let span = f.extent().unwrap().span;
+            (span.start(), span.end())
+        })
+        .collect()
+}
+
+/// A paragraph with a comment between two spaces. `One.` is 0..4, the comment 5..20, the
+/// space after it 20 and `Next` 21..25.
+const SPACED_COMMENT: &str = "One. <!-- a note --> Next sentence.\n";
+
+/// slopvac-8l4.6.23: the space after a comment stays in the prose, so a match on it reads
+/// the source byte it read before the double space went, and a match before the comment
+/// keeps its place.
+#[test]
+fn a_comment_between_two_spaces_keeps_the_span_of_the_space_after_it() {
+    let e = engine(&[
+        rule(
+            "space",
+            &json!({"kind": "pattern", "pattern": " (?=Next)"}),
+            &json!({}),
+        ),
+        tokens("one", "One", &json!({})),
+        tokens("next", "Next", &json!({})),
+    ]);
+    let doc = lint(&e, SPACED_COMMENT);
+    assert_eq!(spans_of(&doc, "core:cat.space"), [(20, 21)]);
+    assert_eq!(spans_of(&doc, "core:cat.one"), [(0, 3)]);
+    assert_eq!(spans_of(&doc, "core:cat.next"), [(21, 25)]);
+}
+
+/// The cost of keeping the space after the comment: a match that ends on the space before
+/// it now ends on the space after it, so its span covers the comment.
+#[test]
+fn a_match_on_the_space_before_a_comment_spans_the_comment() {
+    let e = engine(&[rule(
+        "stop",
+        &json!({"kind": "pattern", "pattern": r"\. "}),
+        &json!({}),
+    )]);
+    assert_eq!(
+        spans_of(&lint(&e, SPACED_COMMENT), "core:cat.stop"),
+        [(3, 21)]
+    );
+}
+
+/// The core spacing rule sees one space where the source has one on each side of a
+/// comment, and still sees two the author typed.
+#[rstest]
+#[case::spaced_comment(SPACED_COMMENT, &[])]
+#[case::double_space("One.  Next sentence.\n", &[(2, 7)])]
+fn the_spacing_rule_reads_a_comment_between_two_spaces_as_one(
+    #[case] source: &str,
+    #[case] expected: &[(usize, usize)],
+) {
+    let doc = lint(&common::legacy_engine("strict"), source);
+    assert_eq!(spans_of(&doc, "core:prose-craft.spacing"), expected);
+}

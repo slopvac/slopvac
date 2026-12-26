@@ -607,3 +607,102 @@ fn a_large_data_expression_does_not_disturb_earlier_expressions() {
         &text[0][..20.min(text[0].len())]
     );
 }
+
+/// slopvac-8l4.6.22: a comment between two spaces left a double space in the prose that the
+/// source does not have, so `core:prose-craft.spacing` fired.
+#[test]
+fn a_comment_between_two_spaces_leaves_one_space_in_the_prose() {
+    let source = "One sentence. <!-- a note --> Next sentence.\n";
+    let doc = md(source);
+    assert_eq!(prose(&doc), ["One sentence. Next sentence."]);
+}
+
+/// A double space the author wrote stays, with no comment to blame.
+#[test]
+fn a_double_space_with_no_comment_stays_in_the_prose() {
+    let doc = md("One sentence.  Next sentence.\n");
+    assert_eq!(prose(&doc), ["One sentence.  Next sentence."]);
+}
+
+/// The source byte the projected character at byte `at` of the one prose block reads.
+fn source_of(doc: &Document, at: usize) -> Span {
+    let projection = doc
+        .blocks
+        .iter()
+        .find_map(|b| b.projection.as_ref())
+        .unwrap();
+    let width = projection.text()[at..].chars().next().unwrap().len_utf8();
+    projection.span_for_bytes(at, at + width)
+}
+
+/// slopvac-8l4.6.23: where a comment sits next to whitespace, the prose of each block and
+/// the source byte of the whitespace before `Next`. A comment between two spaces keeps
+/// only the space after it. A tab, a non-ASCII space or a line break next to the comment
+/// is not a doubled space, so the prose keeps what the source has.
+#[test]
+fn a_comment_next_to_whitespace_projects_the_whitespace_the_source_has() {
+    let cases: &[(&str, &[&str], &str)] = &[
+        // (source, prose, the source text just before the whitespace byte and `Next`)
+        ("One. <!-- a -->\tNext\n", &["One. \tNext"], "<!-- a -->"),
+        ("One.\t<!-- a --> Next\n", &["One.\t Next"], "<!-- a -->"),
+        (
+            "One.\u{a0}<!-- a --> Next\n",
+            &["One.\u{a0} Next"],
+            "<!-- a -->",
+        ),
+        (
+            "One. <!-- a -->\u{a0}Next\n",
+            &["One. \u{a0}Next"],
+            "<!-- a -->",
+        ),
+        (
+            "One. <!-- a --> Next\r\nMore.\r\n",
+            &["One. Next More."],
+            "<!-- a -->",
+        ),
+        ("One. <!-- a -->\nNext\n", &["One. Next"], "One."),
+        ("One. <!-- a -->\r\nNext\r\n", &["One. Next"], "One."),
+        (
+            "One. <!-- a --><!-- b --> Next\n",
+            &["One. Next"],
+            "<!-- b -->",
+        ),
+        (
+            "One. <!-- a --> <!-- b --> Next\n",
+            &["One. Next"],
+            "<!-- b -->",
+        ),
+        ("[One. <!-- a --> Next](u)\n", &["One. Next"], "<!-- a -->"),
+        ("One. <!-- a --> [Next](u)\n", &["One. Next"], "<!-- a -->"),
+    ];
+    for &(source, expected, before) in cases {
+        let doc = md(source);
+        assert_eq!(prose(&doc), expected, "{source:?}");
+        let at = prose(&doc)[0].find("Next").unwrap() - 1;
+        let at = prose(&doc)[0][..=at].char_indices().last().unwrap().0;
+        let byte = source.find(before).unwrap() + before.len();
+        let width = prose(&doc)[0][at..].chars().next().unwrap().len_utf8();
+        assert_eq!(
+            source_of(&doc, at),
+            Span::new(byte, byte + width).unwrap(),
+            "{source:?}"
+        );
+    }
+}
+
+/// A comment at the start of a line opens an HTML block, so the spaces around it never
+/// meet in the prose.
+#[test]
+fn a_comment_at_the_start_of_a_line_ends_the_paragraph() {
+    for source in ["One.\n<!-- a --> Next\n", "One.\r\n<!-- a --> Next\r\n"] {
+        assert_eq!(prose(&md(source)), ["One."], "{source:?}");
+    }
+}
+
+/// A comment inside a code span is code, so the spaces around it are not prose.
+#[test]
+fn a_comment_inside_a_code_span_is_not_read_as_a_comment() {
+    let doc = md("One `a <!-- b --> c` two.\n");
+    assert_eq!(doc.code_spans.len(), 1);
+    assert!(!prose(&doc)[0].contains("  "), "{:?}", prose(&doc));
+}

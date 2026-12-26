@@ -195,11 +195,12 @@ pub enum LintFixReason {
     #[code("lint-fix-reason-root-changed")]
     #[text("the project root was replaced while it was opened")]
     RootChanged,
-    /// A read or write failed, with the system's own wording.
+    /// A read or write failed. The detail names only the kind of the error, such as
+    /// `permission denied`, never the system's own text, which can hold a path.
     #[code("lint-fix-reason-io")]
     #[text("{detail}")]
     Io {
-        /// The system's description of the failure, without the path.
+        /// The kind of the failure, without the path.
         detail: String,
     },
 }

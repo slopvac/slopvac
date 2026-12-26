@@ -674,8 +674,137 @@ def rule_matches(delta: dict, finding: dict) -> bool:
     return finding["rule_id"].startswith(delta["rule_prefix"])
 
 
+def check_reason(delta: dict) -> None:
+    """Refuse a delta with no reason, or one that is blank."""
+    reason = delta.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError(f"delta has an empty reason: {delta}")
+
+
+def check_approved_by(delta: dict) -> None:
+    """Refuse an ``approved_by`` that is not a nonempty string, such as a TOML date."""
+    if "approved_by" not in delta:
+        return
+    approver = delta["approved_by"]
+    if not isinstance(approver, str) or not approver.strip():
+        raise ValueError(f"delta `approved_by` is not a nonempty string: {delta}")
+
+
+def _targets(delta: dict) -> list[tuple]:
+    """The finding of one case a case delta moves, which no other delta may also move.
+
+    Rule deltas have their own check (``_check_rule_overlaps``). Document and run values
+    are not targets: each removal carries the document values it moves, and the deltas
+    of one case stack on them in file order.
+    """
+    if delta["kind"] in ("rule", "document"):
+        return []
+    case = ("case", delta["input"], delta["profile"])
+    if delta["kind"] == "added":
+        return [(*case, "added", json.dumps(delta["finding"], sort_keys=True))]
+    return [(*case, delta["rule_id"], delta.get("line"), delta.get("column"))]
+
+
+def _modes(delta: dict) -> set[str]:
+    return set(delta.get("modes", DEFAULT_DELTA_MODES))
+
+
+def _rule_selectors_overlap(a: dict, b: dict) -> bool:
+    """Whether some rule ID matches the selectors of both rule deltas.
+
+    Two rule IDs overlap when they are equal, a rule ID and a prefix when the prefix
+    starts the ID, and two prefixes when one starts the other.
+    """
+    first, second = (d["rule_id"] if "rule_id" in d else d["rule_prefix"] for d in (a, b))
+    if "rule_id" in a and "rule_id" in b:
+        return first == second
+    if "rule_id" in a:
+        return first.startswith(second)
+    if "rule_id" in b:
+        return second.startswith(first)
+    return first.startswith(second) or second.startswith(first)
+
+
+def _check_repeats(deltas: list[dict]) -> None:
+    seen: set[str] = set()
+    for delta in deltas:
+        # ``default=repr`` keeps a TOML date or time in a payload from raising.
+        key = json.dumps(delta, sort_keys=True, default=repr)
+        if key in seen:
+            raise ValueError(f"duplicate delta: {delta}")
+        seen.add(key)
+
+
+def _check_case_conflicts(deltas: list[dict]) -> None:
+    seen: dict[tuple, list[dict]] = {}
+    for delta in deltas:
+        for target in _targets(delta):
+            for other in seen.get(target, []):
+                if _modes(delta) & _modes(other):
+                    raise ValueError(f"conflicting deltas: {other} and {delta}")
+            seen.setdefault(target, []).append(delta)
+
+
+def _check_rule_overlaps(deltas: list[dict]) -> None:
+    groups: dict[tuple, list[dict]] = {}
+    for delta in (d for d in deltas if d["kind"] == "rule"):
+        action = "removed" if "removed" in delta else "set"
+        group = groups.setdefault((delta["profile"], action), [])
+        for other in group:
+            if _modes(delta) & _modes(other) and _rule_selectors_overlap(delta, other):
+                raise ValueError(f"conflicting deltas: {other} and {delta}")
+        group.append(delta)
+
+
+def check_delta_set(deltas: list[dict]) -> None:
+    """Refuse two deltas that repeat each other or fight over one target.
+
+    A repeat is the same delta twice, of any kind. A conflict is two different deltas
+    that apply in a common mode to one finding of one case, or that take one action
+    in one profile with rule selectors that match a common rule ID. Each reads as
+    valid alone and one of them silently wins.
+    """
+    _check_repeats(deltas)
+    _check_case_conflicts(deltas)
+    _check_rule_overlaps(deltas)
+
+
+def check_modes(delta: dict) -> None:
+    """Refuse a `modes` that is not a nonempty list of known mode names."""
+    if "modes" not in delta:
+        return
+    modes = delta["modes"]
+    if (
+        not isinstance(modes, list)
+        or not modes
+        or not all(isinstance(m, str) and m in MODES for m in modes)
+    ):
+        raise ValueError(f"delta `modes` is not a nonempty list of {MODES}: {delta}")
+
+
+def check_finding_name(delta: dict) -> None:
+    """Refuse a removed or changed delta whose finding name is not a nonempty rule ID and
+    positive coordinates.
+
+    The name is a set key and is compared with recorded findings, so a list or a boolean
+    there would raise a ``TypeError`` or match the wrong finding.
+    """
+    if delta.get("kind") not in ("removed", "changed"):
+        return
+    rule_id = delta.get("rule_id")
+    if not isinstance(rule_id, str) or not rule_id:
+        raise ValueError(f"delta `rule_id` is not a nonempty string: {delta}")
+    for key in ("line", "column"):
+        value = delta.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"delta `{key}` is not a positive integer: {delta}")
+
+
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
+    check_reason(delta)
+    check_approved_by(delta)
+    check_modes(delta)
     kind = delta.get("kind")
     if kind == "rule":
         return check_rule_delta(delta)
@@ -690,6 +819,7 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
         raise ValueError(
             f"delta names unknown profile {delta.get('profile')!r}: {delta}"
         )
+    check_finding_name(delta)
     clear = delta.get("clear", [])
     if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
         raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
@@ -784,10 +914,29 @@ def deltas_for(
     if flavor == "2x":
         return []
     deltas = load_deltas() if reviewed is None else reviewed
+    return select_deltas(mode, check_deltas(deltas))
+
+
+def check_deltas(deltas: list[dict]) -> list[dict]:
+    """Check every delta and the set, once, and return them."""
     input_ids = {e["id"] for e in load_inputs()}
     for d in deltas:
         check_delta(d, input_ids)
-    return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
+        if d["kind"] != "rule" and not golden_path(d["profile"], d["input"]).is_file():
+            raise ValueError(f"delta names a missing golden case: {d}")
+    check_delta_set(deltas)
+    return deltas
+
+
+def select_deltas(mode: str, checked: list[dict]) -> list[dict]:
+    """The deltas of ``checked`` that apply in ``mode``."""
+    return [d for d in checked if mode in d.get("modes", DEFAULT_DELTA_MODES)]
+
+
+def mode_selections(reviewed: list[dict]) -> dict[str, list[dict]]:
+    """The checked ``reviewed`` deltas of each mode, from one validation."""
+    checked = check_deltas(reviewed)
+    return {mode: select_deltas(mode, checked) for mode in MODES}
 
 
 def expected(
@@ -796,9 +945,21 @@ def expected(
     input_id: str,
     flavor: str = "3x",
     reviewed: list[dict] | None = None,
+    selected: list[dict] | None = None,
 ) -> dict:
+    """The expectation of one case.
+
+    ``selected`` holds deltas already checked and selected for ``mode`` (``mode_selections``),
+    so a caller that reads many cases validates once; it replaces ``reviewed``.
+    """
+    if selected is None:
+        selected = deltas_for(mode, flavor, reviewed)
+    return expected_with(profile, input_id, flavor, selected)
+
+
+def expected_with(profile: str, input_id: str, flavor: str, deltas: list[dict]) -> dict:
+    """``expected`` with ``deltas`` already checked and selected by ``deltas_for``."""
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    deltas = deltas_for(mode, flavor, reviewed)
     result = apply_deltas(base, profile, input_id, deltas)
     if flavor == "3x":
         recase_replacements(result)
@@ -849,10 +1010,22 @@ def recase_replacements(result: dict) -> None:
 
 
 def expected_runs(
-    mode: str, profile: str, flavor: str = "3x", reviewed: list[dict] | None = None
+    mode: str,
+    profile: str,
+    flavor: str = "3x",
+    reviewed: list[dict] | None = None,
+    selected: list[dict] | None = None,
 ) -> dict:
+    """The run expectation of one profile; ``selected`` is as for ``expected``."""
+    if selected is None:
+        selected = deltas_for(mode, flavor, reviewed)
+    return expected_runs_with(profile, selected)
+
+
+def expected_runs_with(profile: str, deltas: list[dict]) -> dict:
+    """``expected_runs`` with ``deltas`` already checked and selected by ``deltas_for``."""
     base = json.loads(runs_path(profile).read_text(encoding="utf-8"))
-    return apply_run_deltas(base, profile, deltas_for(mode, flavor, reviewed))
+    return apply_run_deltas(base, profile, deltas)
 
 
 def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) -> dict:
@@ -1191,13 +1364,15 @@ def differences(
 ) -> list[tuple[str, str]]:
     """Each check line with the fingerprint of the full difference it describes."""
     inputs = load_inputs()
+    # Checked and selected once: every case and run of the comparison reads the same set.
+    deltas = deltas_for(mode, flavor)
     problems: list[tuple[str, str]] = []
     for profile in PROFILES:
         if only_profile and profile != only_profile:
             continue
         results, runs = run_binary(command, mode, profile, inputs, flavor)
         for entry in inputs:
-            want = expected(mode, profile, entry["id"], flavor)
+            want = expected_with(profile, entry["id"], flavor, deltas)
             got = mask_unverified(want, results.get(entry["id"]))
             if got != want:
                 problems.append(
@@ -1207,7 +1382,7 @@ def differences(
                     )
                 )
         problems += run_differences(
-            f"{mode}/{profile}", expected_runs(mode, profile, flavor), runs
+            f"{mode}/{profile}", expected_runs_with(profile, deltas), runs
         )
     return problems
 
@@ -1428,7 +1603,7 @@ def _spelling_removed(profile: str, reviewed: list[dict]) -> bool:
     )
 
 
-def _had_spelling(profile: str, input_id: str, reviewed: list[dict]) -> bool:
+def _had_spelling(profile: str, input_id: str, policy: list[dict]) -> bool:
     """Whether the expected policy document, without the spelling removal, has a spelling finding.
 
     That is the 2.x golden with the reviewed deltas applied, so it holds the spelling findings
@@ -1439,19 +1614,21 @@ def _had_spelling(profile: str, input_id: str, reviewed: list[dict]) -> bool:
     rule = V3_RENAMED["ste-words.spelling"][0]
     kept = [
         d
-        for d in reviewed
+        for d in policy
         if not (d.get("kind") == "rule" and d.get("rule_id") == rule and d.get("removed"))
     ]
-    doc = expected("policy", profile, input_id, reviewed=kept)["document"]
+    doc = expected("policy", profile, input_id, selected=kept)["document"]
     return any(f.get("rule_id") == rule for f in doc.get("findings", []))
 
 
-def _derived_reason(profile: str, input_id: str, delta: dict, reviewed: list[dict]) -> str:
+def _derived_reason(
+    profile: str, input_id: str, delta: dict, reviewed: list[dict], policy: list[dict]
+) -> str:
     """The reason of a derived `policy` delta: the ruling that moves it, when one does."""
     if _names_spelling(delta):
         return SPELLING_REASON
     if _spelling_removed(profile, reviewed) and (
-        "run" in delta or _had_spelling(profile, input_id, reviewed)
+        "run" in delta or _had_spelling(profile, input_id, policy)
     ):
         return SPELLING_OFF_REASON
     return DERIVED_REASON
@@ -1515,18 +1692,19 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
     The expectation applies only the ``reviewed`` deltas, never the derived ones.
     """
     inputs = load_inputs()
+    policy = mode_selections(reviewed)["policy"]
     out = []
     for profile in PROFILES:
         results, runs = run_binary(candidate, "policy", profile, inputs)
         for entry in inputs:
-            want = expected("policy", profile, entry["id"], reviewed=reviewed)
+            want = expected("policy", profile, entry["id"], selected=policy)
             got = results[entry["id"]]
             delta = {"document": changed_values(want["document"], got["document"])}
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
             out.append((entry["id"], profile, delta))
         out += _run_group_deltas(
-            "policy", profile, runs, results, reviewed, DOCUMENT_KEYS
+            "policy", profile, runs, results, policy, DOCUMENT_KEYS
         )
     return out
 
@@ -1536,17 +1714,20 @@ def _run_group_deltas(
     profile: str,
     runs: dict,
     results: dict,
-    reviewed: list[dict],
+    selected: list[dict],
     keys: frozenset,
 ) -> list[tuple[str, str, dict]]:
-    """The run-summary deltas of one profile, each on the first input of its group."""
+    """The run-summary deltas of one profile, each on the first input of its group.
+
+    ``selected`` holds the checked deltas of ``mode``.
+    """
     first = {}
     ids: dict[str, list[str]] = {}
     for entry in load_inputs():
         first.setdefault(group_key(entry), entry["id"])
         ids.setdefault(group_key(entry), []).append(entry["id"])
     out = []
-    for key, want in expected_runs(mode, profile, reviewed=reviewed).items():
+    for key, want in expected_runs(mode, profile, selected=selected).items():
         summary = want["summary"]
         got = runs[key]["summary"]
         run = {
@@ -1563,7 +1744,7 @@ def _run_group_deltas(
                 got,
                 [
                     (
-                        expected(mode, profile, i, reviewed=reviewed)["document"],
+                        expected(mode, profile, i, selected=selected)["document"],
                         results[i]["document"],
                     )
                     for i in ids[key]
@@ -1725,11 +1906,12 @@ def spelling_deltas(
     score, stays a finding of the check (residue).
     """
     inputs = load_inputs()
+    parity = mode_selections(reviewed)["parity"]
     out = []
     for profile in PROFILES:
         results, runs = run_binary(candidate, "parity", profile, inputs)
         for entry in inputs:
-            want = expected("parity", profile, entry["id"], reviewed=reviewed)
+            want = expected("parity", profile, entry["id"], selected=parity)
             got = results[entry["id"]]
             moved = _spelling_moved(want["document"]["findings"])
             if not moved["findings"]:
@@ -1750,7 +1932,7 @@ def spelling_deltas(
             if values:
                 out.append((entry["id"], profile, {"document": values}))
         out += _run_group_deltas(
-            "parity", profile, runs, results, reviewed, SPELLING_MOVE_KEYS
+            "parity", profile, runs, results, parity, SPELLING_MOVE_KEYS
         )
     return out
 
@@ -1774,11 +1956,12 @@ def cmd_derive(args: argparse.Namespace) -> int:
     head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
     reviewed = tomllib.loads(head).get("delta", [])
     lines = [head.rstrip("\n"), "", DERIVED_MARKER]
+    policy = mode_selections(reviewed)["policy"]
     derived = [
         (i, p, d, SPELLING_REASON, ["parity", "preserve"])
         for i, p, d in spelling_deltas(args.candidate, reviewed)
     ] + [
-        (i, p, d, _derived_reason(p, i, d, reviewed), None)
+        (i, p, d, _derived_reason(p, i, d, reviewed, policy), None)
         for i, p, d in derived_deltas(args.candidate, reviewed)
     ]
     for input_id, profile, delta, reason, modes in derived:

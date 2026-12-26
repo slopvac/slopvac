@@ -211,6 +211,9 @@ pub(super) struct Dom {
     /// Every tag, comment and doctype in the source, in order. Nothing in the tree says
     /// where an element's end tag was, so the walk reads it from here.
     pub(super) tags: RefCell<Vec<TagTok>>,
+    /// The source range of every comment, in order, also the ones in a `<template>`, which
+    /// `tags` leaves out.
+    pub(super) comments: RefCell<Vec<Range<usize>>>,
     /// The content of every CDATA section in SVG or `MathML`, in order. HTML shows a
     /// character reference there as written. A section the source never closes ends at
     /// [`usize::MAX`].
@@ -253,6 +256,7 @@ impl Dom {
             current: RefCell::new((0..0, None)),
             stats: Cell::new(Stats::default()),
             tags: RefCell::new(Vec::new()),
+            comments: RefCell::new(Vec::new()),
             cdata: RefCell::new(Vec::new()),
             table_text: RefCell::new(Vec::new()),
             fostering: Cell::new(false),
