@@ -230,7 +230,11 @@ fn trust_of_a_directory_plugin_whose_manifest_a_load_refuses_records_nothing(
     #[case] manifest: Option<&str>,
 ) {
     let sandbox = Sandbox::new();
-    Sandbox::place_dir(&sandbox.project(), &[("categories/c.json", category())], None);
+    Sandbox::place_dir(
+        &sandbox.project(),
+        &[("categories/c.json", category())],
+        None,
+    );
     sandbox.ok_in(&sandbox.project(), &["--offline", "plugins", "sync"]);
     let path = sandbox.project().join("plugins/acme/slopvac-plugin.toml");
     match manifest {

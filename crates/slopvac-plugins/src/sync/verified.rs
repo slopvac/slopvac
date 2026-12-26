@@ -72,7 +72,9 @@ impl VerifiedTree {
     /// hash derived from the lock, or any hash for a directory read in place.
     #[must_use]
     pub fn holds(&self, computed: &TreeHash) -> bool {
-        self.hash.as_ref().is_none_or(|expected| expected == computed)
+        self.hash
+            .as_ref()
+            .is_none_or(|expected| expected == computed)
     }
     /// The tree hash and the bytes of the file `name` at its root, from one pass, as
     /// [`tree_hash_capturing_as`] reads them. The pass starts from [`VerifiedTree::opened`] when

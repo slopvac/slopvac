@@ -2193,7 +2193,9 @@ mod conformance {
         slopvac(&["plugins", "sync"]);
         let changed = status();
         assert!(
-            changed.1.contains("not trusted; run `slopvac plugins trust fmt`"),
+            changed
+                .1
+                .contains("not trusted; run `slopvac plugins trust fmt`"),
             "{}",
             changed.1
         );
