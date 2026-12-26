@@ -145,7 +145,7 @@ Open a pull request with a concise description and a list of checks you ran. CI 
 - Review rounds happen on the local commit. Push only a reviewed head that is ready for the merge queue, so that each review cycle costs one PR CI run.
 - Bundle related changes into one pull request before its first review. Never combine pull requests that are already approved, because the combination is a new head that nobody reviewed.
 - While a merge-group run waits for a runner, hold review pushes.
-- Re-run a cancelled required check once before you enqueue. A flaky test never gets a job-level retry, and a manual re-run needs a bead.
+- Re-run a cancelled required check once before you enqueue. Fix a flaky test at its cause: a job-level retry is not allowed, and a manual re-run needs a bead.
 
 ## Report a problem or propose a rule
 
