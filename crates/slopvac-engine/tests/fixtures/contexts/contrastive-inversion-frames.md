@@ -78,6 +78,21 @@ Not luck. Design.
 <!-- silent: fp, a listed noun and a one-word imperative -->
 Not hope. Trust.
 
+<!-- silent: fp, a listed noun and a noun used as a one-word instruction with an exclamation mark (PR review r3) -->
+Was it power? Not power. Patience! Wait for the startup trace before drawing a conclusion.
+
+<!-- silent: fp, a listed noun and an exhortation noun after a full stop -->
+Not speed. Patience.
+
+<!-- silent: fp, a listed noun and an exhortation noun after a bare comma -->
+Not speed, patience.
+
+<!-- silent: fp, a listed noun and an answer word that ends in an exclamation mark, an interjection -->
+Not tooling. Rigor!
+
+<!-- silent: fp, a listed noun and an answer word with an exclamation mark after a bare comma -->
+Not hope, consistency!
+
 <!-- silent: fp, a listed noun and an instruction after a bare comma (PR review r2) -->
 Not power, try another cable.
 
