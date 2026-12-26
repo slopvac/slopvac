@@ -674,8 +674,54 @@ def rule_matches(delta: dict, finding: dict) -> bool:
     return finding["rule_id"].startswith(delta["rule_prefix"])
 
 
+def check_reason(delta: dict) -> None:
+    """Refuse a delta with no reason, or one that is blank."""
+    reason = delta.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError(f"delta has an empty reason: {delta}")
+
+
+def _targets(delta: dict) -> list[tuple]:
+    """What a delta moves that no other delta may also move.
+
+    A rule selector in one profile, or one finding of one case. Document and run values
+    are not targets: each removal carries the document values it moves, and the deltas
+    of one case stack on them in file order.
+    """
+    if delta["kind"] == "rule":
+        selector = "rule_id" if "rule_id" in delta else "rule_prefix"
+        action = "removed" if "removed" in delta else "set"
+        return [("rule", delta["profile"], selector, delta[selector], action)]
+    case = ("case", delta["input"], delta["profile"])
+    if delta["kind"] == "added":
+        return [(*case, "added", json.dumps(delta["finding"], sort_keys=True))]
+    if delta["kind"] == "document":
+        return []
+    return [(*case, delta["rule_id"], delta.get("line"), delta.get("column"))]
+
+
+def check_delta_set(deltas: list[dict]) -> None:
+    """Refuse two deltas that repeat each other or fight over one target.
+
+    A repeat is the same delta twice. A conflict is two different deltas on one target
+    (one finding of one case, or one action on one rule selector in one profile)
+    that apply in a common mode. Each reads as valid alone and one of them silently wins.
+    """
+    seen: dict[tuple, list[dict]] = {}
+    for delta in deltas:
+        modes = set(delta.get("modes", DEFAULT_DELTA_MODES))
+        for target in _targets(delta):
+            for other in seen.get(target, []):
+                if delta == other:
+                    raise ValueError(f"duplicate delta: {delta}")
+                if modes & set(other.get("modes", DEFAULT_DELTA_MODES)):
+                    raise ValueError(f"conflicting deltas: {other} and {delta}")
+            seen.setdefault(target, []).append(delta)
+
+
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
+    check_reason(delta)
     kind = delta.get("kind")
     if kind == "rule":
         return check_rule_delta(delta)
@@ -787,6 +833,9 @@ def deltas_for(
     input_ids = {e["id"] for e in load_inputs()}
     for d in deltas:
         check_delta(d, input_ids)
+        if d["kind"] != "rule" and not golden_path(d["profile"], d["input"]).is_file():
+            raise ValueError(f"delta names a missing golden case: {d}")
+    check_delta_set(deltas)
     return [d for d in deltas if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 

@@ -1035,6 +1035,7 @@ def _delta(**kw):
         "line": 3,
         "column": 1,
         "kind": "removed",
+        "reason": "r",
         **kw,
     }
 
@@ -1171,7 +1172,13 @@ def test_a_run_delta_patches_the_run_summary_and_exit_status():
 
 
 def _document_delta(**kw):
-    return {"input": "x", "profile": "normal", "kind": "document", **kw}
+    return {
+        "input": "x",
+        "profile": "normal",
+        "kind": "document",
+        "reason": "r",
+        **kw,
+    }
 
 
 def test_a_document_delta_moves_document_values_and_names_no_finding():
@@ -2075,3 +2082,62 @@ def test_a_group_with_an_unexplained_ste_words_change_raises(monkeypatch):
     with pytest.raises(golden.SpellingMoveError, match="strict/prose:markdown"):
         golden.spelling_deltas("candidate", [])
 
+
+
+# --- malformed delta sets (slopvac-8l4.3.v3-golden-parity.1) -----------------
+
+
+def _removed(**kw):
+    return _delta(input="issue-254", **kw)
+
+
+@pytest.mark.parametrize(
+    ("deltas", "error"),
+    [
+        pytest.param([_removed(reason="")], "empty reason", id="empty-reason"),
+        pytest.param([_removed(reason="  ")], "empty reason", id="blank-reason"),
+        pytest.param(
+            [{k: v for k, v in _removed().items() if k != "reason"}],
+            "empty reason",
+            id="no-reason",
+        ),
+        pytest.param([_removed(), _removed()], "duplicate", id="duplicate"),
+        pytest.param(
+            [_removed(), _removed(kind="changed", set={"severity": "error"})],
+            "conflicting",
+            id="removed-and-changed",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_id="a", set={"severity": "error"}),
+                _rule_delta(rule_id="a", set={"severity": "warning"}),
+            ],
+            "conflicting",
+            id="two-severities-for-one-rule",
+        ),
+    ],
+)
+def test_deltas_for_refuses_a_malformed_delta_set(monkeypatch, deltas, error):
+    _mode_deltas(monkeypatch, *deltas)
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
+
+
+def test_deltas_for_refuses_a_delta_for_a_case_with_no_golden_file(monkeypatch):
+    monkeypatch.setattr(golden, "golden_path", lambda profile, input_id: Path("/nope"))
+    _mode_deltas(monkeypatch, _removed())
+    with pytest.raises(ValueError, match="missing golden case"):
+        golden.deltas_for("policy", "3x")
+
+
+def test_deltas_for_accepts_deltas_that_share_no_mode_or_move_one_rule_two_ways(
+    monkeypatch,
+):
+    _mode_deltas(
+        monkeypatch,
+        _removed(modes=["parity"]),
+        _removed(kind="changed", set={"severity": "error"}, modes=["policy"]),
+        _rule_delta(rule_id="a", set={"severity": "error"}),
+        _rule_delta(rule_id="a", removed=True),
+    )
+    assert len(golden.deltas_for("policy", "3x")) == 3
