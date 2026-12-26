@@ -1285,7 +1285,12 @@ impl Engine {
         // Each finding with its place in the text the scorers read.
         let mut findings: Vec<(usize, Finding, Finding)> = Vec::new();
         let mut scoring = crate::hooks::SegmentScoring::default();
-        let mut counts = Counts::default();
+        // The ceiling counts the dashes in the segments' text as the text path does, not the
+        // findings of the dash rule, so it holds when the rule is off.
+        let mut counts = Counts {
+            unicode_dashes: Some(0),
+            ..Counts::default()
+        };
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut unchecked = NoticeSet::default();
         let mut notices = NoticeSet::default();
@@ -1302,6 +1307,9 @@ impl Engine {
             scoring.push(segment.text());
             let linted = self.lint_outcome(&text)?;
             let document = linted.document;
+            if let Some(dashes) = counts.unicode_dashes.as_mut() {
+                *dashes += crate::lint::count_unicode_dashes(segment.text(), None);
+            }
             counts.words += document.words;
             counts.sentences += document.sentences;
             counts.paragraphs += document.paragraphs;

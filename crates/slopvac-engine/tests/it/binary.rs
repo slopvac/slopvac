@@ -562,6 +562,30 @@ fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
 }
 
 #[test]
+fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings() {
+    // No rule is loaded, so there are no findings: only the count can trip the ceiling.
+    let mut per_document = settings();
+    per_document.thresholds.max_unicode_dashes = Some(1);
+    let engine = Engine::new(Vec::new(), per_document)
+        .unwrap()
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            Box::new(Stub {
+                formats: vec![BinaryFormat::Docx],
+                reply: extracted(vec![
+                    segment("p[1]", "One \u{2014} two."),
+                    segment("p[2]", "Three \u{2014} four \u{2013} five."),
+                ]),
+            }),
+        )
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
+    let doc = engine.lint_binary(&input).unwrap().0;
+    assert!(doc.findings.is_empty());
+    assert_eq!(doc.gate.reasons(), ["3 Unicode dash(es), limit 1"]);
+}
+
+#[test]
 fn a_segment_context_lets_a_rule_gated_on_it_fire_in_that_segment_only() {
     let only = json!({"contexts": {"only": ["security"]}});
     let doc = lint_gated(
