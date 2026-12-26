@@ -2069,27 +2069,87 @@ pub(crate) mod tests {
         }
     }
 
-    /// Every level the config declares parses at lint time, round-trips, and ranks strongest
-    /// first, so a spelling change in `slopvac_config::Level` cannot drop a floor.
+    /// Each config spelling names one engine level, written out here and not derived from the
+    /// conversion functions, so swapping two of them in both directions turns this red.
+    const SPELLINGS: [(&str, Level); 4] = [
+        ("error", Level::On(Severity::Error)),
+        ("warning", Level::On(Severity::Warning)),
+        ("suggestion", Level::On(Severity::Suggestion)),
+        ("off", Level::Off),
+    ];
+
+    /// Every spelling the config declares maps to its engine level and back, and no other
+    /// spelling is a level.
     #[test]
-    fn every_config_level_parses_ranks_and_floors_at_lint_time() {
-        let mut ranks = Vec::new();
-        for level in WordLevel::ALL {
-            let engine = level_of(level.as_str())
-                .unwrap_or_else(|| panic!("lint time lost the level {}", level.as_str()));
-            assert_eq!(level_word(engine), level.as_str());
-            ranks.push(rank(level));
-            if matches!(level, WordLevel::Error | WordLevel::Warning) {
-                let low = Level::On(Severity::Suggestion);
-                assert_eq!(floored(low, Some(level.as_str())), engine);
-            } else {
-                assert_eq!(
-                    floored(Level::On(Severity::Warning), Some(level.as_str())),
-                    Level::On(Severity::Warning)
-                );
-            }
+    fn every_config_level_spelling_maps_to_its_engine_level_both_ways() {
+        let declared: Vec<&str> = WordLevel::ALL.iter().map(|l| l.as_str()).collect();
+        let written: Vec<&str> = SPELLINGS.iter().map(|(w, _)| *w).collect();
+        assert_eq!(declared, written);
+        for (word, level) in SPELLINGS {
+            assert_eq!(level_of(word), Some(level), "{word} to engine");
+            assert_eq!(level_word(level), word, "engine to {word}");
         }
-        assert_eq!(ranks, vec![3, 2, 1, 0]);
+        for unknown in ["", "Error", "fatal", "info", "warn", "error "] {
+            assert_eq!(level_of(unknown), None, "{unknown:?} is no level");
+        }
+    }
+
+    /// A floor of `error` or `warning` raises a weaker level to itself and leaves a stronger
+    /// one; `suggestion`, `off` and a missing floor change nothing; an `off` level stays off.
+    #[rstest::rstest]
+    #[case::suggestion_to_error(
+        Level::On(Severity::Suggestion),
+        Some("error"),
+        Level::On(Severity::Error)
+    )]
+    #[case::warning_to_error(
+        Level::On(Severity::Warning),
+        Some("error"),
+        Level::On(Severity::Error)
+    )]
+    #[case::error_stays_under_error(
+        Level::On(Severity::Error),
+        Some("error"),
+        Level::On(Severity::Error)
+    )]
+    #[case::suggestion_to_warning(
+        Level::On(Severity::Suggestion),
+        Some("warning"),
+        Level::On(Severity::Warning)
+    )]
+    #[case::warning_stays_under_warning(
+        Level::On(Severity::Warning),
+        Some("warning"),
+        Level::On(Severity::Warning)
+    )]
+    #[case::error_stays_under_warning(
+        Level::On(Severity::Error),
+        Some("warning"),
+        Level::On(Severity::Error)
+    )]
+    #[case::suggestion_floor_sets_none(
+        Level::On(Severity::Warning),
+        Some("suggestion"),
+        Level::On(Severity::Warning)
+    )]
+    #[case::off_floor_sets_none(
+        Level::On(Severity::Warning),
+        Some("off"),
+        Level::On(Severity::Warning)
+    )]
+    #[case::unknown_floor_sets_none(
+        Level::On(Severity::Suggestion),
+        Some("fatal"),
+        Level::On(Severity::Suggestion)
+    )]
+    #[case::no_floor(Level::On(Severity::Suggestion), None, Level::On(Severity::Suggestion))]
+    #[case::off_stays_off(Level::Off, Some("error"), Level::Off)]
+    fn a_floor_raises_only_a_weaker_level(
+        #[case] level: Level,
+        #[case] floor: Option<&str>,
+        #[case] expected: Level,
+    ) {
+        assert_eq!(floored(level, floor), expected);
     }
 
     #[test]
