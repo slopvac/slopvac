@@ -237,7 +237,18 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
 /// engine, with the scores of every genre.
-pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn genre(
+    m: &ArgMatches,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    // `genre` selects its inputs as a prose-mode `lint` run does. A root config in
+    // code-comments mode would give `lint` other inputs, so the run is refused, not classified
+    // from a different set.
+    if crate::lint_settings::RunMode::new(None, config).mode == slopvac_engine::Mode::CodeComments {
+        return Err(owned(&OwnersMessage::GenreCodeCommentsMode));
+    }
     let root = cwd();
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
         .map_err(|e| genre_error(m, e))
@@ -267,7 +278,7 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         sets: &selection.sets,
         root: &root,
         extra: &extra,
-        roots: genre_roots(&root, &selection.inputs),
+        roots: selection.roots,
     };
     let mut text = String::new();
     let mut failures = selection.refused;
@@ -316,17 +327,9 @@ struct GenreRun<'a> {
     root: &'a Path,
     /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
     extra: &'a [Assigned],
-    /// The directories no RST interpreter is taken from, for every input of the run.
+    /// The directories no RST interpreter is taken from, for every input of the run: the
+    /// roots that `lint` computes for the same selection.
     roots: Vec<PathBuf>,
-}
-
-/// The directories an RST interpreter is never taken from in a run over `inputs`, as `lint`
-/// computes them: `root`, the directory of each input, and the repository root above each.
-fn genre_roots(root: &Path, inputs: &[engine::SelectedInput]) -> Vec<PathBuf> {
-    let starts = inputs
-        .iter()
-        .filter_map(|input| input.path.as_deref()?.parent().map(Path::to_path_buf));
-    engine::rst_roots(root, starts)
 }
 
 /// One `--assign` block, compiled once for the run.
@@ -803,7 +806,7 @@ mod tests {
             sets: &selection.sets,
             root: dir.path(),
             extra: &[],
-            roots: genre_roots(dir.path(), std::slice::from_ref(input)),
+            roots: selection.roots.clone(),
         };
         let mut failures = Vec::new();
         let chosen = genre_of(&run, input, &mut failures).unwrap();
@@ -816,26 +819,32 @@ mod tests {
         );
     }
 
-    /// Every probe of a run excludes the directory of every input, as `lint` does, not only
-    /// the directory of the file it reads.
+    /// Every probe of a run excludes the directory of every input and every named directory,
+    /// as `lint` does, not only the directory of the file it reads.
     #[test]
     fn the_rst_roots_of_a_run_cover_every_input() {
         let one = tempfile::tempdir().unwrap();
         let two = tempfile::tempdir().unwrap();
+        let three = tempfile::tempdir().unwrap();
         let a = one.path().join("a.rst");
         let b = two.path().join("b.rst");
         std::fs::write(&a, "T\n").unwrap();
         std::fs::write(&b, "T\n").unwrap();
+        // A named directory whose only RST file sits in a folder below it: `lint` excludes the
+        // named directory itself as well as the folder.
+        let nested = three.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("a.rst"), "T\n").unwrap();
         let cwd = std::env::temp_dir();
         let selection = engine::select_inputs(&engine::LintRequest {
             root: cwd.clone(),
-            targets: vec![a, b],
+            targets: vec![a, b, three.path().to_path_buf()],
             ..engine::LintRequest::default()
         })
         .unwrap();
-        assert_eq!(selection.inputs.len(), 2);
-        let roots = genre_roots(&cwd, &selection.inputs);
-        for dir in [one.path(), two.path()] {
+        assert_eq!(selection.inputs.len(), 3);
+        let roots = &selection.roots;
+        for dir in [one.path(), two.path(), three.path(), &nested] {
             let dir = std::fs::canonicalize(dir).unwrap();
             assert!(roots.contains(&dir), "{dir:?} not in {roots:?}");
         }

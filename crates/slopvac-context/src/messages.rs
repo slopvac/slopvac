@@ -131,7 +131,7 @@ pub(crate) enum ContextPhrase {
     /// Help for the `FILE` operands of `genre`, which classifies plain text only.
     #[code("context-genre-files-help")]
     #[text(
-        "Plain-text files. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported"
+        "Plain-text files and directories, selected as lint selects them in prose mode. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A root config in code-comments mode is refused with genre-code-comments-mode"
     )]
     FilesHelp,
 }

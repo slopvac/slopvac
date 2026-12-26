@@ -323,7 +323,7 @@ Print the genre of each file, with scores and the reasons for the choice
 
 | Argument | Description |
 | --- | --- |
-| `<FILES>` | Plain-text files. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported |
+| `<FILES>` | Plain-text files and directories, selected as lint selects them in prose mode. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A root config in code-comments mode is refused with genre-code-comments-mode |
 | `--assign` | Assign a genre to files that match a glob, as a `[[genres]]` block would |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |

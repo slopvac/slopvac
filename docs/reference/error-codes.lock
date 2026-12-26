@@ -863,6 +863,7 @@ fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
 genre-assign-glob-invalid text
+genre-code-comments-mode text
 genre-failed error
 hook-not-allowed error
 hook-reporter-failed text

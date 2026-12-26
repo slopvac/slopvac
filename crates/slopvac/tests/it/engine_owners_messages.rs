@@ -349,9 +349,11 @@ fn genre_outcome(dir: &Path, args: &[&str]) -> Outcome {
 
 const CLEAN: &str = "# B\n\nText here.\n";
 
-/// `genre` selects its inputs as `lint` does, through lint's own selection: on identical
-/// inputs both give the same exit code, report on the same inputs and give the same notice
-/// and refusal codes. Each case also pins what `lint` does, so a change to both is seen.
+const COMMENTED: &str = "# A comment here.\nx = 1\n";
+
+/// `genre` selects its inputs as `lint` does in prose mode, through lint's own selection: on
+/// identical inputs both give the same exit code, report on the same inputs and give the same
+/// notice and refusal codes. Each case also pins what `lint` does, so a change to both is seen.
 #[rstest::rstest]
 #[case::invalid_utf8_unknown_suffix_then_markdown(
     &[("b.md", CLEAN)], &[("a.nonesuch", b"\xff".as_slice())], &[], &["a.nonesuch", "b.md"],
@@ -372,6 +374,10 @@ const CLEAN: &str = "# B\n\nText here.\n";
 #[case::directory(
     &[("d/a.md", CLEAN), ("d/e/c.md", CLEAN), ("d/x.nonesuch", "x\n")], &[], &[], &["d"],
     Outcome { code: 0, inputs: vec!["d/a.md".into(), "d/e/c.md".into()], codes: vec![] },
+)]
+#[case::prose_directory_with_source(
+    &[("d/README.md", CLEAN), ("d/source.py", COMMENTED)], &[], &[], &["d"],
+    Outcome { code: 0, inputs: vec!["d/README.md".into()], codes: vec![] },
 )]
 #[case::configured_exclusion(
     &[("slopvac.toml", "schema_version = 3\nexclude = [\"x.md\"]\n"), ("x.md", CLEAN), ("b.md", CLEAN)],
@@ -399,6 +405,45 @@ fn genre_selects_its_inputs_as_lint_does(
     }
     assert_eq!(lint_outcome(&dir, args), lint, "lint");
     assert_eq!(genre_outcome(&dir, args), lint, "genre");
+}
+
+/// `genre` selects its inputs in prose mode only. Under a root config that sets
+/// `mode = "code-comments"`, where `lint` reads the comments of a directory's source files,
+/// `genre` refuses the run with `genre-code-comments-mode` and classifies nothing, rather than
+/// classify a different set of inputs.
+#[test]
+fn genre_refuses_a_root_config_in_code_comments_mode() {
+    let project = Project::new();
+    let dir = project.case(
+        "comments",
+        &[
+            (
+                "slopvac.toml",
+                "schema_version = 3\nmode = \"code-comments\"\n",
+            ),
+            ("d/README.md", CLEAN),
+            ("d/source.py", COMMENTED),
+        ],
+    );
+    assert_eq!(
+        lint_outcome(&dir, &["d"]),
+        Outcome {
+            code: 0,
+            inputs: vec!["d/source.py".into()],
+            codes: vec![]
+        },
+        "lint"
+    );
+    let (code, stdout, stderr) = run(&dir, &["genre", "d"]);
+    assert_eq!(
+        (code, stdout.as_str(), stderr.as_str()),
+        (
+            2,
+            "",
+            "error[genre-code-comments-mode]: genre selects its inputs in prose mode only, and the \
+             root config sets mode = \"code-comments\"\n"
+        )
+    );
 }
 
 #[test]

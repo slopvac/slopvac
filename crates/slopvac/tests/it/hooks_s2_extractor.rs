@@ -52,37 +52,10 @@ fn segments(world: &World, segments: &[Value]) {
 /// `".adoc" = "acme:asciidoc"`. Mapped suffixes join `select`: a walked `.adoc` file is read.
 ///
 /// **Input and spans.** The host sends the whole UTF-8 file.
+///
 /// **Genre.** `genre` classifies plain text only. A mapped file, which `lint` reads through its
 /// hook, is refused with `input-unsupported` and sent to no hook, rather than classified from
-/// text that `lint` does not lint.
-#[test]
-fn genre_refuses_a_mapped_file_that_lint_reads_through_its_hook() {
-    let world = world();
-    let source = format!("= Title\n\nPara {FREE}.\n");
-    world.write("guide.adoc", &source);
-    segments(&world, &[seg(span_of(&source, "Para quuxblat."), "prose")]);
-    let lint = world.lint(&["guide.adoc"]);
-    assert_eq!(
-        lint.doc("guide.adoc")["path"],
-        "guide.adoc",
-        "{}",
-        lint.report
-    );
-    let before = world.requests("extractor/extract").len();
-
-    let genre = world.run(&["genre", "guide.adoc"]);
-
-    assert_eq!(
-        (genre.code, genre.stderr.as_str()),
-        (
-            Some(2),
-            "error[input-unsupported]: guide.adoc: genre classifies plain-text files only, \
-             and lint reads this one through an extractor\n"
-        )
-    );
-    assert_eq!(world.requests("extractor/extract").len(), before);
-}
-
+/// text that `lint` does not lint. The refusal reuses this world and its one lint run.
 #[test]
 fn a_mapped_suffix_sends_the_whole_file_to_the_hook() {
     let world = world();
@@ -99,6 +72,18 @@ fn a_mapped_suffix_sends_the_whole_file_to_the_hook() {
         world.requests("extractor/extract")[0]["extractor"],
         "asciidoc"
     );
+
+    let genre = world.run(&["genre", "guide.adoc"]);
+
+    assert_eq!(
+        (genre.code, genre.stderr.as_str()),
+        (
+            Some(2),
+            "error[input-unsupported]: guide.adoc: genre classifies plain-text files only, \
+             and lint reads this one through an extractor\n"
+        )
+    );
+    assert_eq!(world.requests("extractor/extract").len(), 1);
 }
 
 /// **Mapping back.** Each segment is its own text run. A finding in a segment without
