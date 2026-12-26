@@ -108,6 +108,7 @@ impl TrustKey {
     }
 }
 
+#[expect(clippy::expect_used, reason = "HMAC accepts any key length")]
 fn mac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     let mut m = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
     for part in parts {

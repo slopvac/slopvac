@@ -181,7 +181,10 @@ pub(crate) enum Current {
 }
 
 #[cfg(unix)]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature matches the non-Unix fallback"
+)]
 fn link_count(_: &cap_std::fs::File, m: &cap_std::fs::Metadata) -> std::io::Result<u64> {
     use cap_std::fs::MetadataExt;
     Ok(m.nlink())

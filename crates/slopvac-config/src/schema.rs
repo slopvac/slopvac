@@ -1102,7 +1102,10 @@ fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
     }
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "schema numbers are far below 2^53"
+)]
 fn as_f64(i: i64) -> f64 {
     i as f64
 }

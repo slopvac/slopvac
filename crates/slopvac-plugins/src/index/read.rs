@@ -143,7 +143,11 @@ impl<'de> Deserialize<'de> for Whole {
                     .map_err(|_| E::custom(PyenvPhrase::NegativeNumber.as_static()))
             }
 
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the range check above bounds the value to exact u64s"
+            )]
             fn visit_f64<E: de::Error>(self, v: f64) -> Result<Whole, E> {
                 // 2^53 is the largest bound below which every whole f64 is exact.
                 if v.fract() == 0.0 && (0.0..=9_007_199_254_740_992.0).contains(&v) {

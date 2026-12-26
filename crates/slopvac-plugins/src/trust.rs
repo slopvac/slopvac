@@ -431,6 +431,7 @@ pub struct TrustInputs<'a> {
 /// # Panics
 /// Never: the hash input always serialises.
 #[must_use]
+#[expect(clippy::expect_used, reason = "a declaration always serialises")]
 pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
     let mut env: Vec<[String; 2]> = i
         .env

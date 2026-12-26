@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use pulldown_cmark::{Event, Options, Parser, Tag};
+use slopvac_model::{BomMode, SourceIndex};
 
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
@@ -177,11 +178,12 @@ fn io_err(e: &std::io::Error) -> TermsError {
     }
 }
 
-fn line_col(text: &str, at: usize) -> (usize, usize) {
-    let before = &text[..at];
-    let line = before.matches('\n').count() + 1;
-    let col = before.rfind('\n').map_or(before, |i| &before[i + 1..]);
-    (line, col.chars().count() + 1)
+/// One-based line and code-point column of byte `at`, or `(1, 1)` when `at` is
+/// not a valid position (a casing match always starts on a character boundary).
+fn line_col(index: &SourceIndex<'_>, at: usize) -> (usize, usize) {
+    index
+        .line_col(at)
+        .map_or((1, 1), |pos| (pos.line(), pos.column()))
 }
 
 /// Byte ranges of fenced and indented code blocks and inline code spans in
@@ -250,16 +252,32 @@ fn cmd_list(
     Ok(0)
 }
 
+/// A required string argument; clap rejects the command line before this runs
+/// when it is missing.
+#[expect(clippy::expect_used, reason = "clap enforces `required(true)` first")]
+fn required<'a>(m: &'a ArgMatches, name: &str) -> &'a String {
+    m.get_one::<String>(name).expect("required")
+}
+
+/// The values of a required multi-value argument.
+#[expect(clippy::expect_used, reason = "clap enforces `required(true)` first")]
+fn required_many<'a>(m: &'a ArgMatches, name: &str) -> clap::parser::ValuesRef<'a, String> {
+    m.get_many::<String>(name).expect("required")
+}
+
+/// An argument that has a clap default, so it is always present.
+#[expect(clippy::expect_used, reason = "clap fills the default")]
+fn defaulted<'a, T: Clone + Send + Sync + 'static>(m: &'a ArgMatches, name: &str) -> &'a T {
+    m.get_one::<T>(name).expect("has a default")
+}
+
 fn cmd_search(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
-    let q = m
-        .get_one::<String>("query")
-        .expect("required")
-        .to_lowercase();
+    let q = required(m, "query").to_lowercase();
     let mut hits = 0;
     for (t, src) in rows(&load_project(paths, cwd)?, true) {
         let hit = std::iter::once(&t.term)
@@ -279,7 +297,7 @@ fn cmd_add(
     paths: &[PathBuf],
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
-    let term = m.get_one::<String>("term").expect("required").clone();
+    let term = required(m, "term").clone();
     let case_sensitive = m.get_flag("case-sensitive");
     let ignore_case = if m.get_flag("ignore-case") {
         true
@@ -322,7 +340,7 @@ fn cmd_remove(
     paths: &[PathBuf],
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
-    let term = m.get_one::<String>("term").expect("required");
+    let term = required(m, "term");
     let file = &paths[0];
     let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     if doc.remove(term) {
@@ -352,10 +370,11 @@ fn cmd_check(
     entries.extend(project);
     let set = TermSet::new(entries);
     let mut found = 0;
-    for p in m.get_many::<String>("paths").expect("required") {
+    for p in required_many(m, "paths") {
         let text = read_input(cwd, p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
+        let index = SourceIndex::new(&text, BomMode::Disk);
         for f in set.check_casing(&text, &markdown_code_ranges(&text)) {
-            let (line, col) = line_col(&text, f.span.start);
+            let (line, col) = line_col(&index, f.span.start);
             let finding = TermsText::CheckFinding {
                 file: p.clone(),
                 line,
@@ -399,7 +418,7 @@ fn read_suggest_inputs(
     // What is left of the input budget. Each read is capped at it, so the text kept stays
     // within the budget whatever the operands reach.
     let mut left = source.budget;
-    for given in m.get_many::<String>("paths").expect("required") {
+    for given in required_many(m, "paths") {
         for file in (source.expand)(given)? {
             let path = cwd.join(&file.path);
             if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
@@ -440,7 +459,7 @@ fn cmd_suggest(
             )
         })
         .collect();
-    let min = *m.get_one::<usize>("min").expect("has a default");
+    let min = *defaulted::<usize>(m, "min");
     let found = crate::suggest::suggest(&inputs, &known, min);
     let accept: Vec<&String> = m
         .get_many::<String>("accept")
@@ -484,15 +503,19 @@ fn cmd_suggest(
     Ok(0)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the clap value_parser restricts `--from`"
+)]
 fn cmd_import(
     m: &ArgMatches,
     cwd: &Path,
     paths: &[PathBuf],
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
-    let from = m.get_one::<String>("from").expect("required");
+    let from = required(m, "from");
     let source = Source::parse(from).expect("clap value_parser restricts values");
-    let file = m.get_one::<String>("file").expect("required");
+    let file = required(m, "file");
     let text = read_input(cwd, file, crate::MAX_TERMS_FILE_BYTES)?;
     let imported = import::parse(&label(cwd, &cwd.join(file)), source, &text)?;
     let target = &paths[0];
