@@ -9,7 +9,7 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 use slopvac_model::Span;
-use slopvac_parse::{BlockKind, Document as Parsed, TokenKind};
+use slopvac_parse::{BlockKind, Document as Parsed, Projection, TokenKind};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
     TextError, TextType, bold_label_end, bold_spans, clause_boundaries, coordinated_items,
@@ -109,6 +109,28 @@ const fn float(count: usize) -> f64 {
     count as f64
 }
 
+/// The offset in the projected text where the source from `end` on starts. A token that
+/// straddles `end`, as `: text` after the label `**Note**` does, is cut inside when it copies
+/// its source; any other straddling token goes whole.
+fn projected_offset(projection: &Projection, end: usize) -> usize {
+    let mut cut = 0;
+    for t in projection.tokens() {
+        if t.src.end() <= end {
+            cut += t.text.len();
+        } else {
+            if t.src.start() < end {
+                cut += if t.kind == TokenKind::Identity {
+                    end - t.src.start()
+                } else {
+                    t.text.len()
+                };
+            }
+            break;
+        }
+    }
+    cut
+}
+
 /// A parsed document as the metrics read it.
 pub(crate) struct Subject<'a> {
     prepared: &'a Prepared<'a>,
@@ -169,23 +191,8 @@ impl<'a> Subject<'a> {
                 None
             };
             texts.push(match label_end {
-                // The prose starts at the label's source end. A token that straddles it,
-                // as `: text` after `**Note**` does, is cut inside.
                 Some(end) => {
-                    let end = b.span().start() + end;
-                    let mut cut = 0;
-                    for t in b.projection.tokens() {
-                        if t.src.end() <= end {
-                            cut += t.text.len();
-                            continue;
-                        }
-                        if t.src.start() < end && t.kind == TokenKind::Identity {
-                            cut += end - t.src.start();
-                        } else if t.src.start() < end {
-                            cut += t.text.len();
-                        }
-                        break;
-                    }
+                    let cut = projected_offset(b.projection, b.span().start() + end);
                     text.get(cut..).unwrap_or_default()
                 }
                 None => text,
