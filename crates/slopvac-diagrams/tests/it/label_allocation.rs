@@ -6,8 +6,12 @@
 //!
 //! This measures allocation directly, not through a `test-counters` counter, because the
 //! property is the bytes allocated, whatever code allocates them. A counter on `words()` would
-//! miss a new `Vec` elsewhere on the path. This binary holds one test, so no sibling test
-//! perturbs the count.
+//! miss a new `Vec` elsewhere on the path.
+//!
+//! The `it` binary holds 12 sibling modules, and this counting allocator is global to the
+//! process. Nextest runs each test in its own process, so no sibling test changes the count.
+//! Run this test under nextest: `cargo test` runs the binary's tests in parallel threads that
+//! share its allocator, and an allocation in a sibling test then counts against this one.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::alloc::System;

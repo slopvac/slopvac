@@ -556,11 +556,12 @@ The `slopvac-plugins` crate takes `slopvac-engine` and `zip` as dev-dependencies
 - `slopvac-diagrams` depends on `thiserror` for the `DecodeError` of its PNG chunk walker, which decodes the source chunk of a draw.io, Excalidraw or `PlantUML` PNG.
 - It depends on `quick-xml` (default features off) for the scan that counts the attributes of each element before the draw.io XML parse.
 - It takes `proptest` as a dev-dependency for the walker's property tests.
-- It also takes `cap` as a dev-dependency, for `tests/label_allocation.rs`, which counts the bytes that `check_labels` allocates.
+- It also takes `cap` as a dev-dependency, for `tests/it/label_allocation.rs`, which counts the bytes that `check_labels` allocates.
 - `cap` is a workspace dependency that `slopvac-office` and `slopvac-report` already use.
 - The test measures allocation directly and not through a `test-counters` counter.
 - The property is the bytes that any code on the path allocates, and a counter on one function would miss a new allocation elsewhere.
-- The test binary holds one test, so no sibling test changes the count.
+- The test shares the `it` binary with 12 sibling modules, and its counting allocator is global to the process.
+- Nextest runs each test in its own process, so no sibling test changes the count. Run the test under nextest. `cargo test` runs the tests of the binary in parallel threads that share its allocator, and an allocation in a sibling test then counts against this one.
 - These edges point downward or to external crates and add no cycle.
 - Sources: [`png.rs`](../crates/slopvac-diagrams/src/png.rs), [`drawio.rs`](../crates/slopvac-diagrams/src/drawio.rs), [`label_allocation.rs`](../crates/slopvac-diagrams/tests/it/label_allocation.rs).
 
