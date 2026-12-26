@@ -689,10 +689,16 @@ fn a_nested_config_that_breaks_stops_only_its_documents_and_a_fix_restores_them(
 
 /// A nested config that fails to parse when the first document under it is linted shows its
 /// error on the config file at once, the same diagnostic that a reload shows for it, and the
-/// document reads as not linted (config.md, section 2.2).
-#[test]
-fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document_lints()
--> TestResult {
+/// document reads as not linted (config.md, section 2.2). The diagnostic is zero-width, at the
+/// end of the line where the array is left open. Once the file is fixed on disk, an edit of
+/// the document, with no change reported, reads the config again: the document is linted, and
+/// the server clears the diagnostic on the config, also after a reload showed it.
+#[rstest::rstest]
+#[case::lint_only(false)]
+#[case::after_a_reload(true)]
+fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document_lints(
+    #[case] reload_first: bool,
+) -> TestResult {
     let dir = project("schema_version = 3\n", &[])?;
     let root = dir.path().canonicalize().expect("canonical");
     fs::create_dir_all(root.join("sub")).expect("mkdir");
@@ -708,15 +714,32 @@ fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document
     let published = diagnostics_on(&session, &doc)?;
     assert_eq!(codes_of(&published)?, ["lsp-lint-incomplete"]);
     let first = diagnostics_on(&session, &config)?;
-    assert_eq!(first.as_array().map(Vec::len), Some(1), "{first}");
-    assert!(
-        first[0]["code"]
-            .as_str()
-            .is_some_and(|c| c.starts_with("config-")),
+    assert_eq!(codes_of(&first)?, ["config-parse"], "{first}");
+    assert_eq!(
+        first[0]["range"],
+        json!({"start": {"line": 1, "character": 11}, "end": {"line": 1, "character": 11}}),
         "{first}"
     );
-    changed(&mut session, &config)?;
-    assert_eq!(diagnostics_on(&session, &config)?, first);
+    if reload_first {
+        changed(&mut session, &config)?;
+        assert_eq!(diagnostics_on(&session, &config)?, first);
+        assert_eq!(
+            codes_of(&diagnostics_on(&session, &doc)?)?,
+            ["lsp-lint-incomplete"]
+        );
+    }
+
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("fixed");
+    session.notify(
+        "textDocument/didChange",
+        &json!({"textDocument": {"uri": doc, "version": 2}, "contentChanges": [{"text": SLOPPY}]}),
+    )?;
+    let relinted = diagnostics_on(&session, &doc)?;
+    assert!(
+        codes_of(&relinted)?.iter().any(|c| c == LEXICON),
+        "{relinted}"
+    );
+    assert_eq!(diagnostics_on(&session, &config)?, json!([]));
     session.finish()?;
     Ok(())
 }

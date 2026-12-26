@@ -30,6 +30,10 @@
 //! next lint tries it again, and it looks up the nearest config of each folder again. The
 //! other catalogues stay.
 //!
+//! A catalogue also keeps a stamp of each file it read ([`crate::lsp_stamp`]). A change made
+//! before the client took the watch of a file sends no event, so once the client acknowledges
+//! a watch registration, the server reloads for each file whose stamp differs from the disk.
+//!
 //! Every reload counts an epoch. Work that began under an earlier epoch (a config read, a
 //! catalogue or an engine build) may finish after a reload, and its result must not enter the
 //! caches of the new one, so each insert names the epoch it began under and is dropped when
@@ -42,7 +46,7 @@
 //! goes in, and a dropped catalogue takes its engines and probes with it. Every entry can be
 //! built again from disk, and a lint that holds an engine keeps it alive through its `Arc`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -64,6 +68,7 @@ use crate::engine::{
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
+use crate::lsp_stamp::{self, Stamp};
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use slopvac_terms::TermsFile;
 
@@ -162,6 +167,11 @@ struct Built {
     watched: BTreeSet<PathBuf>,
     /// Whether the config lists a plugin, so a change of the plugin state drops it.
     plugins: bool,
+    /// What each file the build read held when it began: the files in `watched` and, for a
+    /// config that lists a plugin, each name of the plugin state. A file that differs once
+    /// the client's watch covers it changed unreported, and drops the catalogue
+    /// ([`Linter::reconcile`]).
+    inputs: BTreeMap<PathBuf, Option<Stamp>>,
 }
 
 impl Built {
@@ -172,6 +182,7 @@ impl Built {
             set: None,
             watched: BTreeSet::new(),
             plugins: false,
+            inputs: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +209,12 @@ struct Ready {
     /// Failures of catalogues that linting built, not yet handed to the server, one for each
     /// file that failed.
     failures: Vec<ConfigFailure>,
+    /// The file that the failed config read of each directory shows its failure on, since the
+    /// last reload began.
+    read_failed: BTreeMap<PathBuf, PathBuf>,
+    /// The files whose read failure a later read of the same directory's config no longer
+    /// finds, and no other directory's failed read still shows, not yet handed to the server.
+    cleared: Vec<PathBuf>,
 }
 
 impl Ready {
@@ -212,6 +229,8 @@ impl Ready {
             notified: HashSet::new(),
             pending: Vec::new(),
             failures: Vec::new(),
+            read_failed: BTreeMap::new(),
+            cleared: Vec::new(),
         }
     }
 
@@ -264,7 +283,11 @@ impl Ready {
         let stale: BTreeSet<ConfigKey> = self
             .catalogs
             .iter()
-            .filter(|(_, built)| built.catalog.is_err() || touched(&built.watched, built.plugins))
+            .filter(|(_, built)| {
+                built.catalog.is_err()
+                    || touched(&built.watched, built.plugins)
+                    || built.inputs.keys().any(|file| names.contains(file))
+            })
             .map(|(key, _)| key.clone())
             .collect();
         let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
@@ -288,6 +311,9 @@ impl Ready {
             self.forget(&stale);
             self.configs = Bounded::new(MAX_CONFIGS);
             self.failures.clear();
+            // The reload reads the config of each folder again and shows what fails.
+            self.read_failed.clear();
+            self.cleared.clear();
         }
         self.notified = notified;
         self.pending = kept;
@@ -474,11 +500,12 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
     }
 }
 
-/// The names of `file`: the one given, each file a link there points to, also once that file
-/// is gone, so recreating it is still a change of the record, each link that the target of
-/// such a link goes through, and the file of each of those names in the directory the
-/// parent's links lead to, so a record under a linked state directory is known by its real
-/// path too, also before it exists. A relative link points from the directory it is in on
+/// The names of `file`: the one given, each link on the way to it, each file a link there
+/// points to, also once that file is gone, so recreating it is still a change of the record,
+/// each link that the target of such a link goes through, and the file of each of those names
+/// in the directory the parent's links lead to, so a record under a linked state directory is
+/// known by its real path too, also before it exists. A relative link points from the
+/// directory it is in on
 /// disk.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
     // As many links as a path lookup follows, so a loop of links ends.
@@ -489,6 +516,14 @@ fn names_of(file: &Path) -> BTreeSet<PathBuf> {
         let Some(name) = next.take() else { break };
         if !names.insert(name.clone()) {
             break;
+        }
+        // Each link on the way to the name is a name too: a state directory that is a link,
+        // pointed elsewhere, changes the file the record is, though the record itself is no
+        // link.
+        if name.is_absolute()
+            && let Ok(stepwise) = slopvac_fs::resolve_stepwise(Path::new("/"), &name)
+        {
+            names.extend(stepwise.followed);
         }
         if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
             && let Ok(real) = std::fs::canonicalize(parent)
@@ -717,7 +752,9 @@ impl Project {
 
     /// Keep what reading the config of `dir` found, unless a reload ran since `epoch`: the
     /// config in the cache and its files on the watch list, or, for a read that failed, the
-    /// files it read.
+    /// files it read and the file its failure shows on. A read that succeeds after one that
+    /// failed queues that file to be cleared, unless the failed read of another folder still
+    /// shows on it, and drops its failure from the queue (config.md, section 2.2).
     fn remember(
         &self,
         epoch: u64,
@@ -735,9 +772,25 @@ impl Project {
                 }
                 if let State::Ready(ready) = &mut loaded.state {
                     ready.configs.insert(dir.to_path_buf(), config.cloned());
+                    if let Some(file) = ready.read_failed.remove(dir)
+                        && !ready.read_failed.values().any(|other| *other == file)
+                    {
+                        ready.failures.retain(|failure| failure.path != file);
+                        ready.cleared.push(file);
+                    }
                 }
             }
-            Err(error) => watch_all(&mut loaded.dependencies, error.dependencies()),
+            Err(error) => {
+                watch_all(&mut loaded.dependencies, error.dependencies());
+                let gone = matches!(error, ConfigError::Io { file: None, .. }) && dir != self.root;
+                if let State::Ready(ready) = &mut loaded.state
+                    && !gone
+                {
+                    ready
+                        .read_failed
+                        .insert(dir.to_path_buf(), self.failure_path(error));
+                }
+            }
         }
     }
 
@@ -820,11 +873,17 @@ impl Project {
                 .plugins_root()
                 .join(slopvac_plugins::update::LOCK_PATH)],
         );
-        let watched = watched
+        let watched: BTreeSet<PathBuf> = watched
             .iter()
             .map(|file| slopvac_fs::lexical_normalize(file))
             .collect();
         let plugins = RunPlugins::of(Some(config), None).is_ok_and(|plugins| !plugins.is_empty());
+        // Stamped before the load reads them, so a change from here on differs from the stamp.
+        let mut read = watched.clone();
+        if plugins {
+            read.extend(self.plugin_state.iter().flat_map(|file| names_of(file)));
+        }
+        let inputs = lsp_stamp::stamps(&read);
         match self.load_catalog(core, config) {
             Ok((catalog, set, notices)) => (
                 Built {
@@ -832,6 +891,7 @@ impl Project {
                     set,
                     watched,
                     plugins,
+                    inputs,
                 },
                 notices,
             ),
@@ -841,6 +901,7 @@ impl Project {
                     set: None,
                     watched,
                     plugins,
+                    inputs,
                 },
                 Vec::new(),
             ),
@@ -1291,11 +1352,25 @@ impl Linter for ProjectLinter {
         }
     }
 
+    fn reconcile(&self) -> Vec<PathBuf> {
+        // Compared without the lock, so a lint goes on meanwhile.
+        let builds: Vec<Arc<Built>> = match &self.project.loaded().state {
+            State::Ready(ready) => ready.catalogs.iter().map(|(_, b)| Arc::clone(b)).collect(),
+            State::Failed(_) => Vec::new(),
+        };
+        let changed: BTreeSet<PathBuf> = builds
+            .iter()
+            .flat_map(|built| lsp_stamp::changed(&built.inputs))
+            .collect();
+        changed.into_iter().collect()
+    }
+
     fn take_failures(&self) -> Drained {
         let mut loaded = self.project.loaded();
         let loaded = &mut *loaded;
         match &mut loaded.state {
-            State::Ready(ready) => Drained::new(loaded.epoch, std::mem::take(&mut ready.failures)),
+            State::Ready(ready) => Drained::new(loaded.epoch, std::mem::take(&mut ready.failures))
+                .with_cleared(std::mem::take(&mut ready.cleared)),
             State::Failed(_) => Drained::new(loaded.epoch, Vec::new()),
         }
     }

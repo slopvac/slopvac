@@ -238,8 +238,35 @@ impl Session {
         }
     }
 
+    /// A running `slopvac lsp` in the project, started by a client that can register file
+    /// watchers, and the first registration it asks for, which the client has not answered.
+    fn watching(sandbox: &Sandbox) -> (Self, Value) {
+        let session = Self::start_with(
+            sandbox,
+            &sandbox.project(),
+            &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+        );
+        let registration = session.wait_for(|m| m["method"] == "client/registerCapability");
+        (session, registration)
+    }
+
     fn notify(&mut self, method: &str, params: &Value) {
         self.server.notify(method, params).unwrap();
+    }
+
+    /// Answer the server's request `request`, as a client that took it.
+    fn respond(&mut self, request: &Value) {
+        self.server.respond(request).unwrap();
+    }
+
+    /// Every frame up to and including the next `publishDiagnostics` for `uri`.
+    fn frames_until(&self, uri: &str) -> Vec<Value> {
+        let seen = std::cell::RefCell::new(Vec::new());
+        self.wait_for(|m| {
+            seen.borrow_mut().push(m.clone());
+            m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+        });
+        seen.into_inner()
     }
 
     /// The next frame that satisfies `pred`; earlier frames are dropped.
@@ -302,6 +329,125 @@ fn watches(request: &Value, path: &str) -> bool {
         .filter_map(|r| r["registerOptions"]["watchers"].as_array())
         .flatten()
         .any(|w| w["globPattern"] == path)
+}
+
+/// The `publishDiagnostics` among `frames`, as the URI and the diagnostics of each.
+fn publications(frames: &[Value]) -> Vec<(String, Vec<Value>)> {
+    frames
+        .iter()
+        .filter(|m| m["method"] == "textDocument/publishDiagnostics")
+        .map(|m| {
+            (
+                m["params"]["uri"].as_str().unwrap_or_default().to_owned(),
+                m["params"]["diagnostics"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// The requests among `frames` with `method`.
+fn requests<'a>(frames: &'a [Value], method: &str) -> Vec<&'a Value> {
+    frames.iter().filter(|m| m["method"] == method).collect()
+}
+
+/// The codes of each publication on `uri` among `published`, in order.
+fn codes_on<'a>(published: &'a [(String, Vec<Value>)], uri: &str) -> Vec<Vec<&'a str>> {
+    published
+        .iter()
+        .filter(|(on, _)| on == uri)
+        .map(|(_, d)| codes(d))
+        .collect()
+}
+
+/// A provenance floor that a verified sync of `acme` from a signed OCI source recorded for
+/// the sandbox's project, which the path source of its lock is below.
+fn acme_floor(sandbox: &Sandbox) -> String {
+    json!({
+        "schema_version": 1,
+        "floors": [{
+            "project": sandbox.project().display().to_string(),
+            "id": "acme",
+            "source_kind": "oci",
+            "registry": "registry.example",
+            "namespace": "acme",
+            "key_id": "RWQ0000000000000",
+        }],
+    })
+    .to_string()
+}
+
+/// Write `text` to `file` by a rename over it, as a tool that updates a record atomically does.
+fn replace(file: &Path, text: &str) {
+    let next = file.with_extension("next");
+    fs::write(&next, text).unwrap();
+    fs::rename(&next, file).unwrap();
+}
+
+/// Copy the tree `from` to `to`, which does not exist yet.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Assert that the requests among `frames` replace the registration `first` with ones that
+/// watch `new` and not `old`: each new registration comes before the removal of the one it
+/// replaces, and the first removal is that of `first`. A lint after the reload can add a file
+/// to watch, so more than one replacement can come.
+fn assert_replaced(frames: &[Value], first: &Value, new: &str, old: &str) {
+    let changes: Vec<&Value> = frames
+        .iter()
+        .filter(|m| {
+            m["method"] == "client/registerCapability"
+                || m["method"] == "client/unregisterCapability"
+        })
+        .collect();
+    assert!(!changes.is_empty(), "{frames:?}");
+    let registered = requests(frames, "client/registerCapability");
+    assert!(
+        registered
+            .iter()
+            .all(|r| watches(r, new) && !watches(r, old)),
+        "{registered:?}"
+    );
+    let watchers = |r: &Value| r["params"]["registrations"][0]["registerOptions"].clone();
+    let mut held = first["params"]["registrations"][0]["id"].clone();
+    let mut watched = watchers(first);
+    for pair in changes.chunks(2) {
+        let [register, unregister] = pair else {
+            panic!("a registration without its removal: {changes:?}");
+        };
+        assert_eq!(
+            register["method"], "client/registerCapability",
+            "{changes:?}"
+        );
+        // Each replacement has an id of its own and watches another list of files.
+        assert_ne!(
+            register["params"]["registrations"][0]["id"], held,
+            "{changes:?}"
+        );
+        assert_ne!(watchers(register), watched, "{changes:?}");
+        watched = watchers(register);
+        assert_eq!(
+            unregister["params"],
+            json!({"unregisterations": [{
+                "id": held,
+                "method": "workspace/didChangeWatchedFiles",
+            }]}),
+            "{changes:?}"
+        );
+        held = register["params"]["registrations"][0]["id"].clone();
+    }
 }
 
 /// The URIs, in order, of the published diagnostics that carry `code`.
@@ -461,36 +607,26 @@ fn a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint
 ) {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
-    let mut session = Session::start(&sandbox);
-    let doc = sandbox.uri("doc.md");
-    session.open(&doc, DOC);
-    let before = session.diagnostics(&doc);
-    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
-
+    let (mut session, registration) = Session::watching(&sandbox);
     let state = sandbox.home().join("state/slopvac");
-    fs::create_dir_all(&state).unwrap();
     let (file, text) = match change {
         StateChange::Revocations => (
             state.join("revocations.json"),
             r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#
                 .to_owned(),
         ),
-        StateChange::Floor => (
-            state.join("provenance.json"),
-            json!({
-                "schema_version": 1,
-                "floors": [{
-                    "project": sandbox.project().display().to_string(),
-                    "id": "acme",
-                    "source_kind": "oci",
-                    "registry": "registry.example",
-                    "namespace": "acme",
-                    "key_id": "RWQ0000000000000",
-                }],
-            })
-            .to_string(),
-        ),
+        StateChange::Floor => (state.join("provenance.json"), acme_floor(&sandbox)),
     };
+    // The server asks to watch the file before it exists, so the client reports its creation.
+    assert!(
+        watches(&registration, &file.display().to_string()),
+        "{registration}"
+    );
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
+
     fs::write(&file, text).unwrap();
     session.notify(
         "workspace/didChangeWatchedFiles",
@@ -817,9 +953,11 @@ fn a_deleted_target_of_a_linked_trust_record_reloads(
 }
 
 /// With the trust record a relative link through a link in its own directory
-/// (`trust.json -> dirlink/../pins.json`), pointing that inner link at another directory
-/// changes the record, and a change the client reports under the inner link reloads: the
-/// record that `dirlink` leads to now holds no pin, so the open document reads as not linted.
+/// (`trust.json -> dirlink/../pins.json`), the server asks to watch the inner link and the
+/// file it leads to. Pointing that inner link at another directory changes the record, and a
+/// change the client reports under the inner link reloads: the record that `dirlink` leads to
+/// now holds no pin, so the open document reads as not linted, and the new registration
+/// watches the file the record now names in place of the old one.
 #[test]
 fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
     let sandbox = Sandbox::new();
@@ -836,7 +974,19 @@ fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
     .unwrap();
     std::os::unix::fs::symlink("dirlink/../pins.json", state.join("trust.json")).unwrap();
     assert!(state.join("trust.json").is_file(), "the link resolves");
-    let mut session = Session::start(&sandbox);
+    let old = sandbox
+        .base
+        .join("elsewhere/pins.json")
+        .display()
+        .to_string();
+    let new = sandbox.base.join("other/pins.json").display().to_string();
+    let (mut session, registration) = Session::watching(&sandbox);
+    assert!(
+        watches(&registration, &dirlink.display().to_string()),
+        "{registration}"
+    );
+    assert!(watches(&registration, &old), "{registration}");
+    assert!(!watches(&registration, &new), "{registration}");
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
@@ -850,19 +1000,104 @@ fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
         &json!({"changes": [{"uri": format!("file://{}", dirlink.display()), "type": 2}]}),
     );
     // A document opened after the change is linted after the reload, so every publication
-    // of the reload comes before its own.
+    // and request of the reload comes before its own.
     let second = sandbox.uri("second.md");
     session.open(&second, DOC);
-    let published = session.published_until(&second);
+    let frames = session.frames_until(&second);
+    let published = publications(&frames);
 
-    let on_doc: Vec<&Vec<Value>> = published
-        .iter()
-        .filter(|(uri, _)| *uri == doc)
-        .map(|(_, d)| d)
-        .collect();
     assert_eq!(
-        on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
+        codes_on(&published, &doc),
         [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_replaced(&frames, &registration, &new, &old);
+    session.finish();
+}
+
+/// With the per-user state directory itself a link and the records under it plain files, the
+/// server asks to watch that link. Pointing it, by one rename, at a state directory whose
+/// provenance floor refuses the plugin, and reporting only the change of the link, reloads:
+/// the open document reads as not linted, the refusal shows on the config, and the new
+/// registration watches the records of the new directory in place of the old ones.
+#[test]
+fn retargeting_a_linked_state_directory_reloads_under_the_new_records() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let state = sandbox.home().join("state/slopvac");
+    let one = sandbox.base.join("state-one");
+    let two = sandbox.base.join("state-two");
+    fs::rename(&state, &one).unwrap();
+    copy_tree(&one, &two);
+    fs::write(two.join("provenance.json"), acme_floor(&sandbox)).unwrap();
+    std::os::unix::fs::symlink(&one, &state).unwrap();
+    let old = one.join("provenance.json").display().to_string();
+    let new = two.join("provenance.json").display().to_string();
+    let (mut session, registration) = Session::watching(&sandbox);
+    assert!(
+        watches(&registration, &state.display().to_string()),
+        "{registration}"
+    );
+    assert!(watches(&registration, &old), "{registration}");
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
+
+    let next = sandbox.home().join("state/slopvac.next");
+    std::os::unix::fs::symlink(&two, &next).unwrap();
+    fs::rename(&next, &state).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", state.display()), "type": 2}]}),
+    );
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let frames = session.frames_until(&second);
+    let published = publications(&frames);
+
+    assert_eq!(
+        codes_on(&published, &doc),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_eq!(
+        uris_with(&published, "lock-provenance-downgrade"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    assert_replaced(&frames, &registration, &new, &old);
+    session.finish();
+}
+
+/// A registration covers a change only once the client took it. A provenance floor recorded
+/// after startup loaded the plugin, and before the client answered the registration, sends no
+/// event; the answer alone makes the server check what the cached catalogue read, so the
+/// first lint refuses the plugin.
+#[test]
+fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_first_lint() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let (mut session, registration) = Session::watching(&sandbox);
+    let floor = sandbox.home().join("state/slopvac/provenance.json");
+    assert!(
+        watches(&registration, &floor.display().to_string()),
+        "{registration}"
+    );
+    replace(&floor, &acme_floor(&sandbox));
+    session.respond(&registration);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+
+    assert_eq!(
+        codes_on(&published, &doc),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_eq!(
+        uris_with(&published, "lock-provenance-downgrade"),
+        [sandbox.uri("slopvac.toml")],
         "{published:?}"
     );
     session.finish();

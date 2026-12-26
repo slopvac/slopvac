@@ -2222,13 +2222,9 @@ fn growing(on_reload: Option<&str>, on_lint: Option<&str>) -> Growing {
     }
 }
 
+/// The next two requests replace the registration `first`: the new one comes before the
+/// removal of the old one, so the old one watches until the client holds the new one.
 fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
-    let unregister = next_request(conn);
-    assert_eq!(unregister.method, "client/unregisterCapability");
-    assert_eq!(
-        unregister.params["unregisterations"][0]["id"],
-        first.params["registrations"][0]["id"]
-    );
     let register = next_request(conn);
     assert_eq!(register.method, "client/registerCapability");
     assert_ne!(
@@ -2238,6 +2234,12 @@ fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
     assert_eq!(
         globs_of(&register),
         ["**/slopvac.toml", "/work/slopvac.toml", extra]
+    );
+    let unregister = next_request(conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(
+        unregister.params["unregisterations"][0]["id"],
+        first.params["registrations"][0]["id"]
     );
 }
 
@@ -2266,21 +2268,6 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
             json!({"textDocument": {"uri": CONFIG_URI}}),
         )))
         .unwrap();
-    let unregister = next_request(&conn);
-    assert_eq!(
-        unregister.id,
-        RequestId::from("slopvac-unwatch-config-1".to_owned())
-    );
-    assert_eq!(unregister.method, "client/unregisterCapability");
-    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
-    // `unregisterations` is the spelling the protocol itself uses.
-    assert_eq!(
-        unregister.params,
-        json!({"unregisterations": [{
-            "id": "slopvac-watch-config-1",
-            "method": "workspace/didChangeWatchedFiles",
-        }]})
-    );
     let register = next_request(&conn);
     assert_eq!(
         register.id,
@@ -2300,7 +2287,99 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
             ]},
         }]})
     );
+    let unregister = next_request(&conn);
+    assert_eq!(
+        unregister.id,
+        RequestId::from("slopvac-unwatch-config-1".to_owned())
+    );
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
+    // `unregisterations` is the spelling the protocol itself uses.
+    assert_eq!(
+        unregister.params,
+        json!({"unregisterations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+        }]})
+    );
     end_session(&conn, handle);
+}
+
+/// A linter whose files changed before the client's watch covered them: its check of the
+/// cached builds names `drifted` once, and each reload records what it was told changed and
+/// watches one more file, so the reload shows as a new registration.
+struct Drifting {
+    drifted: Mutex<Option<PathBuf>>,
+    reloads: Arc<Mutex<Vec<Vec<PathBuf>>>>,
+}
+
+impl Linter for Drifting {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        self.reloads.lock().unwrap().push(changed.to_vec());
+        Reloaded::default()
+    }
+
+    fn watched(&self) -> Vec<PathBuf> {
+        let reloads = self.reloads.lock().unwrap().len();
+        (0..=reloads)
+            .map(|n| PathBuf::from(format!("/work/{n}.toml")))
+            .collect()
+    }
+
+    fn reconcile(&self) -> Vec<PathBuf> {
+        self.drifted.lock().unwrap().take().into_iter().collect()
+    }
+}
+
+fn respond(conn: &Connection, request: &Request) {
+    conn.sender
+        .send(Message::Response(lsp_server::Response::new_ok(
+            request.id.clone(),
+            Value::Null,
+        )))
+        .unwrap();
+}
+
+/// A registration covers changes only once the client acknowledged it: the acknowledgement
+/// of the one the client holds checks what the cached builds read, and a file that changed
+/// meanwhile reloads, though no event reported it. The acknowledgement of a registration that
+/// was replaced checks nothing.
+#[test]
+fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
+    let reloads = Arc::new(Mutex::new(Vec::new()));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Mutex::new(Some(PathBuf::from("/state/provenance.json"))),
+        reloads: Arc::clone(&reloads),
+    });
+    let first = next_request(&conn);
+    assert_eq!(first.method, "client/registerCapability");
+    assert!(
+        reloads.lock().unwrap().is_empty(),
+        "no reload before the ack"
+    );
+    respond(&conn, &first);
+    let second = next_request(&conn);
+    assert_eq!(second.method, "client/registerCapability");
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [vec![PathBuf::from("/state/provenance.json")]]
+    );
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    // The first registration is replaced, so its late acknowledgement starts no check; the
+    // shutdown answer after it is the barrier.
+    *reloads.lock().unwrap() = Vec::new();
+    respond(&conn, &first);
+    end_session(&conn, handle);
+    assert!(reloads.lock().unwrap().is_empty());
 }
 
 fn config_failure_published(path: &str, offered: &str, text: &str, offset: usize) -> Value {

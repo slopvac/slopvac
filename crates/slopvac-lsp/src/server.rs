@@ -201,6 +201,7 @@ impl Server {
         show_config_failures(
             &shared,
             &self.startup_failures,
+            &[],
             Shown::Replace(None),
             &queue_tx,
         );
@@ -300,9 +301,18 @@ struct ConfigShown {
     applied: Option<u64>,
     /// Whether a reload runs whose failures are not shown yet.
     reloading: bool,
-    /// Failures drained while a reload ran, with the load each was drained under. The reload
-    /// shows those of its own load beside its own failures, and drops the rest as stale.
-    held: Vec<(u64, ConfigFailure)>,
+    /// Failures drained while a reload ran, and the files a read cleared meanwhile, with the
+    /// load each was drained under, in the order drained. The reload shows those of its own
+    /// load beside its own failures, and drops the rest as stale.
+    held: Vec<(u64, Held)>,
+}
+
+/// What a drain found while a reload ran.
+enum Held {
+    /// A config failure.
+    Failure(ConfigFailure),
+    /// A config file read without a failure since one showed on it.
+    Cleared(PathBuf),
 }
 
 /// The file watchers registered with the client.
@@ -483,19 +493,9 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
     else {
         return;
     };
-    if watch.globs.take().is_some() {
-        let request = Request::new(
-            RequestId::from(format!("slopvac-unwatch-config-{}", watch.registrations)),
-            "client/unregisterCapability".to_owned(),
-            UnregistrationParams {
-                unregisterations: vec![Unregistration {
-                    id: watch_id(watch.registrations),
-                    method: WATCH_METHOD.to_owned(),
-                }],
-            },
-        );
-        let _ = out.send(Message::Request(request));
-    }
+    // The new registration goes first, so no change falls between the two: until the client
+    // takes the new one, the old one still watches.
+    let replaced = watch.globs.take().map(|_| watch.registrations);
     watch.registrations += 1;
     let request = Request::new(
         RequestId::from(watch_id(watch.registrations)),
@@ -509,7 +509,36 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
         },
     );
     let _ = out.send(Message::Request(request));
+    if let Some(old) = replaced {
+        let request = Request::new(
+            RequestId::from(format!("slopvac-unwatch-config-{old}")),
+            "client/unregisterCapability".to_owned(),
+            UnregistrationParams {
+                unregisterations: vec![Unregistration {
+                    id: watch_id(old),
+                    method: WATCH_METHOD.to_owned(),
+                }],
+            },
+        );
+        let _ = out.send(Message::Request(request));
+    }
     watch.globs = Some(globs);
+}
+
+/// Whether `id` is the id of the watcher registration the client holds now.
+fn is_current_watch(shared: &Shared, id: &RequestId) -> bool {
+    let watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
+    watch.globs.is_some() && *id == RequestId::from(watch_id(watch.registrations))
+}
+
+/// Reload for the files that changed before the client's watch covered them: a registration
+/// is coverage only once the client acknowledged it, and a change before that sends no event.
+/// The linter compares what each cached build read with the disk ([`Linter::reconcile`]).
+fn reconcile(shared: &Shared, jobs: &Sender<String>, out: &Sender<Message>) {
+    let changed = shared.linter.reconcile();
+    if !changed.is_empty() {
+        reload(shared, &changed, jobs, out);
+    }
 }
 
 /// `path` as a glob that matches that path only. The glob syntax of the protocol reads `*`,
@@ -563,6 +592,7 @@ fn reload(shared: &Shared, changed: &[PathBuf], jobs: &Sender<String>, out: &Sen
     show_config_failures(
         shared,
         &reloaded.failures,
+        &[],
         Shown::Replace(Some(reloaded.load)),
         out,
     );
@@ -606,12 +636,14 @@ enum Shown {
 }
 
 /// Publish each config failure on the file that failed, the first one for each file, as
-/// `how` says. The publication is one step under the lock of the failures shown, which a
+/// `how` says, after clearing the files in `cleared`, which a later read found without a
+/// failure. The publication is one step under the lock of the failures shown, which a
 /// reload takes to mark that it runs and to replace them, so a stale failure never follows
 /// the reload's, and a fresh one never goes before the reload's and is cleared by it.
 fn show_config_failures(
     shared: &Shared,
     failures: &[ConfigFailure],
+    cleared: &[PathBuf],
     how: Shown,
     out: &Sender<Message>,
 ) {
@@ -626,21 +658,30 @@ fn show_config_failures(
         Shown::Join(load) => {
             shown.held = held;
             if shown.reloading {
+                let cleared = cleared.iter().cloned().map(Held::Cleared);
+                let failed = failures.into_iter().cloned().map(Held::Failure);
                 shown
                     .held
-                    .extend(failures.into_iter().map(|f| (load, f.clone())));
+                    .extend(cleared.chain(failed).map(|held| (load, held)));
                 return;
             }
             if shown.applied.is_some_and(|applied| load < applied) {
                 return;
             }
+            for path in cleared {
+                let uri = file_uri(path);
+                if shown.uris.remove(&uri).is_some() {
+                    publish(out, &uri, None, Vec::new());
+                }
+            }
         }
         Shown::Replace(load) => {
-            failures.extend(
-                held.iter()
-                    .filter(|(at, _)| Some(*at) == load)
-                    .map(|(_, f)| f),
-            );
+            for (_, held) in held.iter().filter(|(at, _)| Some(*at) == load) {
+                match held {
+                    Held::Failure(failure) => failures.push(failure),
+                    Held::Cleared(path) => failures.retain(|f| f.path != *path),
+                }
+            }
             if load.is_some() {
                 shown.applied = load;
                 shown.reloading = false;
@@ -771,8 +812,14 @@ fn show_found(shared: &Shared, out: &Sender<Message>) {
         show_warning(out, &notice);
     }
     let drained = shared.linter.take_failures();
-    if !drained.failures.is_empty() {
-        show_config_failures(shared, &drained.failures, Shown::Join(drained.load), out);
+    if !drained.failures.is_empty() || !drained.cleared.is_empty() {
+        show_config_failures(
+            shared,
+            &drained.failures,
+            &drained.cleared,
+            Shown::Join(drained.load),
+            out,
+        );
     }
     sync_watch(shared, out);
 }
@@ -814,7 +861,13 @@ fn main_loop(
             Message::Notification(note) => {
                 handle_notification(shared, note, jobs, queue);
             }
-            Message::Response(_) => {}
+            Message::Response(response) => {
+                // A client that refused the registration watches nothing, and the check
+                // still finds what changed meanwhile.
+                if is_current_watch(shared, &response.id) {
+                    reconcile(shared, jobs, queue);
+                }
+            }
         }
     }
     Ok(Exit::WithoutShutdown)
