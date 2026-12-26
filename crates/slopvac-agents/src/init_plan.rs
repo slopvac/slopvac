@@ -69,6 +69,9 @@ pub struct Destination {
     /// Whether init writes the file. A skill that `--no-skills` keeps is not written, but it
     /// is still compared with the files that are.
     pub written: bool,
+    /// Whether no file is at `resolved` now. Only a kept skill reads it: a missing one may lie
+    /// under another destination, since neither init nor setup needs that one as a directory.
+    pub missing: bool,
 }
 
 /// Why the files of an init run cannot all be written.
@@ -154,10 +157,9 @@ fn resolved(project: Option<&Project>, rel: &Path) -> Result<PathBuf, AgentsErro
     project.map_or_else(|| Ok(rel.to_owned()), |p| p.resolve(rel))
 }
 
-/// The first pair of `all` that cannot both be written, as [`PlanError`] describes. A kept
-/// skill that lies under another destination is no conflict: it is not written, so it does
-/// not need that destination as a directory, and when it exists the write to that
-/// destination fails on the directory as it does without the plan.
+/// The first pair of `all` that cannot both be written, as [`PlanError`] describes. A missing
+/// kept skill under another destination is no conflict: nothing writes it, so nothing needs
+/// that destination as a directory.
 fn conflict(all: &[Destination]) -> Option<PlanError> {
     let keys: Vec<_> = all.iter().map(|d| folded(&d.resolved)).collect();
     for (i, a) in keys.iter().enumerate() {
@@ -169,12 +171,12 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
                 {
                     return Some(PlanError::Same { first, second });
                 }
-            } else if b.starts_with(a) && second.written {
+            } else if b.starts_with(a) && !(all[j].missing && !all[j].written) {
                 return Some(PlanError::Under {
                     file: first,
                     inside: second,
                 });
-            } else if a.starts_with(b) && first.written {
+            } else if a.starts_with(b) && !(all[i].missing && !all[i].written) {
                 return Some(PlanError::Under {
                     file: second,
                     inside: first,
@@ -279,6 +281,7 @@ fn harness_plan(
             path: path.clone(),
             resolved: to.clone(),
             written: true,
+            missing: false,
         });
         resolved_paths.push((path, to));
     }
@@ -290,6 +293,11 @@ fn harness_plan(
                 harness: Some(harness.name),
                 role: Role::Skill,
                 path: kept.clone(),
+                missing: match project {
+                    // A path that cannot be examined, such as a loop, counts as present.
+                    Some(p) => p.retained_identity(&to).is_ok_and(|id| id.is_none()),
+                    None => true,
+                },
                 resolved: to,
                 written: false,
             }),
@@ -347,6 +355,7 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
         path: config.name.to_owned(),
         resolved: config.name.to_owned(),
         written: true,
+        missing: false,
     }];
     if harnesses.iter().any(|o| o.list || o.remove || o.check) {
         return Err(
@@ -447,6 +456,7 @@ mod tests {
                 path: PathBuf::from(f),
                 resolved: PathBuf::from(f),
                 written: true,
+                missing: false,
             })
             .collect()
     }
@@ -500,6 +510,29 @@ mod tests {
                 panic!("{path}: no Same conflict");
             };
             assert_eq!((first.role, second.role), (Role::Steering, role));
+        }
+    }
+
+    /// A kept skill is not written: a missing one may lie under the config, an existing one
+    /// may not, since the config would then have to replace a directory.
+    #[test]
+    fn only_a_missing_kept_skill_may_lie_under_another_destination() {
+        for (missing, conflicts) in [(true, false), (false, true)] {
+            let mut all = destinations(&[
+                (None, Role::Config, ".agents"),
+                (
+                    Some("agents"),
+                    Role::Skill,
+                    ".agents/skills/slopvac-prose/SKILL.md",
+                ),
+            ]);
+            all[1].written = false;
+            all[1].missing = missing;
+            assert_eq!(
+                matches!(conflict(&all), Some(PlanError::Under { .. })),
+                conflicts,
+                "missing: {missing}"
+            );
         }
     }
 
