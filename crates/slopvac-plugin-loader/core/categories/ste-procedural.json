@@ -62,15 +62,15 @@
     {
       "id": "multiple-instructions-per-sentence",
       "name": "Write one instruction per sentence",
-      "message": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\".",
-      "what": "Flags a step that gives more than one instruction in one sentence, except two joined in order by a comma plus \"then\".",
+      "message": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "what": "Flags a step that gives two instructions in one sentence.",
       "why": "A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.",
       "severity": "warning",
       "scope": "sentence",
       "text_type": "procedural",
       "match": {
         "kind": "pattern",
-        "pattern": "^(?!\\s*(?:(?:If|When|Once|After|Before|Unless|Until|While)\\b(?:(?!(?&sv54b))[^,;()])*,\\s+)?(?&sv54v)(?&sv54s),\\s+then\\s+(?&sv54v)(?&sv54s)(?:,\\s*)?(?:[.!?](?=\\s|$)|\\s*$))(?:\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,?\\s+(?:and\\s+then|then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|\\s*(?:(?:If|When|Once|After|Before|Unless|Until|While)\\b(?:(?!(?&sv54b))[^,;()])*,\\s+|(?!(?:If|When|Once|After|Before|Unless|Until|While)\\b))[A-Za-z][a-z]+\\b(?![^:]*:)(?&sv54s),\\s+(?:also\\s+)?(?=[a-z])(?&sv54v)\\s+(?&sv54o)(?&sv54s)(?&sv54b))(?(DEFINE)(?<sv54v>(?i:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write|accept|approve|ask|call|collapse|deny|do|drop|expand|filter|find|follow|get|give|go|grant|inspect|keep|list|lock|log|make|navigate|pass|pause|print|put|refresh|reject|rerun|resume|retry|review|schedule|scroll|search|show|sign|sort|switch|take|toggle|unlock|wait)\\b)(?<sv54lv>(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b)(?<sv54iv>(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|leave|return|finish|begin|relaunch|reconnect|connect|disconnect|logout|login|resume|refresh|abort|accept|decline|agree|stay|rest|sleep|stop|start|go|log|sign|try|retry|undo|redo)\\b)(?<sv54o>(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both|my)\\b|[A-Z0-9\\\"'`“‘*_<\\[(\\x00]))(?<sv54e>(?=\\s*(?:[,.;:!?)]|$)))(?<sv54a>(?:\\s+(?:briefly|again|now|later|immediately|manually|automatically|carefully|quickly|in|out|back|once|twice)\\b)?)(?<sv54c>(?=[a-z])(?:(?&sv54v)\\s+(?&sv54o)|(?:(?&sv54v)|(?&sv54iv))(?&sv54a)(?&sv54e)))(?<sv54b>(?i:\\bthen\\b)|\\band\\s+(?:also\\s+)?(?&sv54lv)|(?:\\band|,)\\s+(?:and\\s+)?(?:also\\s+)?(?&sv54c))(?<sv54p>\\((?:(?&sv54p)|(?&sv54k)|(?&sv54q)|(?!(?&sv54b))[^()\\[\\]\\\"“”])*\\))(?<sv54k>\\[(?:(?&sv54p)|(?&sv54k)|(?&sv54q)|(?!(?&sv54b))[^()\\[\\]\\\"“”])*\\])(?<sv54q>\\\"[^\\\"]*\\\"|“[^“”]*”)(?<sv54s>(?:(?&sv54p)|(?&sv54k)|(?&sv54q)|(?!(?&sv54b))(?:[^,;()\\[\\].!?\\\"“”]|[.!?](?=\\S)|,))*))",
+        "pattern": "^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,?\\s+(?:and\\s+then|then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b",
         "ignore_case": false
       },
       "exceptions": [
@@ -88,28 +88,24 @@
       "examples": [
         {
           "bad": "Delete the stale branch and then push the new tag.",
-          "good": "Delete the stale branch, then push the new tag."
+          "good": "Delete the stale branch. Then push the new tag."
         },
         {
           "bad": "Edit the manifest and restart the worker.",
           "good": "1. Edit the manifest.\n2. Restart the worker."
         },
         {
-          "bad": "Open the dialog, select Save, then close it.",
-          "good": "Open the dialog, then select Save. Close the dialog."
-        },
-        {
           "bad": "Stop the service and copy the data directory.",
           "good": "Stop the service. When the service stops, copy the data directory."
         }
       ],
-      "fix": "Give each instruction its own sentence or step, or join two in order with \", then\".",
+      "fix": "Give each instruction its own sentence or step.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.2",
-        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. Exactly two commands joined by a comma plus \"then\" are allowed. The sentence is exempt only when it reads, on the projected text (inline code is one mask character), as an optional leading condition (If, When, After ...), a listed imperative verb and its words, \", then\", a second listed imperative verb and its words, and the sentence end, with no command boundary in either part. The boundary list is closed: a command boundary is \"then\" or a semicolon; \"and\" plus a verb 2.x reports after \"and\", whatever follows it; and \"and\" or a comma plus a listed verb that takes an object (the, a, it, a name, a quote or code), or plus a listed verb that ends the clause, alone or with one listed adverb or particle (briefly, again, later, in, out, back ...). A word that is not on a list is never a boundary, so a participle (\"revised the night before\") is no command. A parenthetical counts whole, nested to any depth, and a boundary inside it still counts; a double-quoted string counts whole and its words are no boundary. So \"Open the dialog, then select Save.\" and \"Open the dialog, then check the certificate and key.\" do not match, while \"Open the vault, then check ownership and update permissions.\", \"Restart the worker, then check the logs and wait briefly.\" and \"Open the dialog, select Save, then close it.\" do. A sentence whose verb is not on the list (\"Open the vault, then archive the logs.\") is not certainly two commands, so it matches as on 2.x. The rule also fires on three commands joined by commas when the second one starts with a listed verb that takes an object; it reads the sentence with the same boundaries, so a quoted string or parenthetical counts whole there too, and it does not read past a colon. A clause-ending verb from a second closed list (leave, return, finish, wait ...) is a boundary too, so \"Open the vault, then check ownership and leave.\" matches. A third command whose verb is on neither list is missed, with or without an object (\"Open the console, then check the file and archive the logs.\"), because an unlisted word may be a noun or a participle, as in \"the certificate and key\"."
+        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. Tested: both bad examples match; both good examples do not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list."
       }
     },
     {

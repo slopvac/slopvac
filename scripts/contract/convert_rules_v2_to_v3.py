@@ -425,7 +425,7 @@ FIX_OVERRIDES = {
     ),
     "ste-procedural.multiple-instructions-per-sentence": (
         "Split the step so each sentence gives one instruction.",
-        "Give each instruction its own sentence or step, or join two in order with \", then\".",
+        "Give each instruction its own sentence or step.",
     ),
     "ste-procedural.note-gives-instruction": (
         "Move the instruction into a numbered step and leave only information in the note.",

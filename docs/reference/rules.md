@@ -2072,9 +2072,9 @@ Write one instruction per sentence
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
-- **What.** Flags a step that gives more than one instruction in one sentence, except two joined in order by a comma plus "then".
+- **What.** Flags a step that gives two instructions in one sentence.
 - **Why.** A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.
-- **Fix.** Give each instruction its own sentence or step, or join two in order with ", then".
+- **Fix.** Give each instruction its own sentence or step.
 - **Suppressible with.** `quotation`, `code-span`, `simultaneous-actions`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.2
 - **AI register signal.** `none` (unmeasured)
