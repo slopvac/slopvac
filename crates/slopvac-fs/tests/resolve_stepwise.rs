@@ -23,6 +23,7 @@ fn dot_dot_after_a_link_leaves_the_link_target() {
     let work = base.join("work");
     let got = resolve_stepwise(&work, Path::new("link/../rules.md")).unwrap();
     assert_eq!(got.path, base.join("elsewhere/rules.md"));
+    assert_eq!(got.followed, vec![work.join("link")]);
     assert_eq!(got.links, vec![work]);
 }
 
@@ -31,6 +32,7 @@ fn a_relative_link_target_applies_in_the_link_directory() {
     let (_t, base) = tree();
     let got = resolve_stepwise(&base.join("work"), &base.join("rel/x.md")).unwrap();
     assert_eq!(got.path, base.join("elsewhere/dir/x.md"));
+    assert_eq!(got.followed, vec![base.join("rel")]);
     assert_eq!(got.links, vec![base]);
 }
 

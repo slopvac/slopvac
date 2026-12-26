@@ -732,6 +732,58 @@ fn a_deleted_target_of_a_linked_trust_record_reloads(
     session.finish();
 }
 
+/// With the trust record a relative link through a link in its own directory
+/// (`trust.json -> dirlink/../pins.json`), pointing that inner link at another directory
+/// changes the record, and a change the client reports under the inner link reloads: the
+/// record that `dirlink` leads to now holds no pin, so the open document reads as not linted.
+#[test]
+fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
+    let sandbox = Sandbox::new();
+    install_rulepack(&sandbox);
+    let state = sandbox.home().join("state/slopvac");
+    fs::create_dir_all(sandbox.base.join("elsewhere/sub")).unwrap();
+    fs::create_dir_all(sandbox.base.join("other/sub")).unwrap();
+    let dirlink = state.join("dirlink");
+    std::os::unix::fs::symlink(sandbox.base.join("elsewhere/sub"), &dirlink).unwrap();
+    fs::rename(
+        state.join("trust.json"),
+        sandbox.base.join("elsewhere/pins.json"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("dirlink/../pins.json", state.join("trust.json")).unwrap();
+    assert!(state.join("trust.json").is_file(), "the link resolves");
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"rulepack:c.hit"), "{before:?}");
+
+    // `other` holds no `pins.json`, so the record is gone once `dirlink` leads there.
+    fs::remove_file(&dirlink).unwrap();
+    std::os::unix::fs::symlink(sandbox.base.join("other/sub"), &dirlink).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", dirlink.display()), "type": 2}]}),
+    );
+    // A document opened after the change is linted after the reload, so every publication
+    // of the reload comes before its own.
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+
+    let on_doc: Vec<&Vec<Value>> = published
+        .iter()
+        .filter(|(uri, _)| *uri == doc)
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// Publish data plugin `rulepack`, signed with the primary key for namespace `acme`, into the
 /// sandbox's store, pin that key, sync, list the plugin in the config and write `doc.md`. Its
 /// rule `rulepack:c.hit` matches [`WORD`].
