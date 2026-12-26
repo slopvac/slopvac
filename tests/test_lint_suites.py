@@ -22,7 +22,7 @@ TEST = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "test.yml
 STEPS = yaml.safe_load(TEST.read_text(encoding="utf-8"))["jobs"]["fast-checks"]["steps"]
 INPUTS = ("docs", "ci", "shell", "complexity", "action")
 # The `changes` outputs that the other parts of the job read; the suites must not depend on them.
-OTHER_CLASSES = ("generated", "plugins", "fuzz-locks")
+OTHER_CLASSES = ("generated", "plugins", "fuzz-locks", "fuzz-crate")
 
 
 def find(*fragments: str) -> int:

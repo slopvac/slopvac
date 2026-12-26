@@ -93,7 +93,8 @@ pub(crate) fn with_html_prose(
 /// The visible text of each source line is one paragraph of the kind `Paragraph`, whatever
 /// elements it came from, so a heading, list item or table cell is a paragraph too, and a
 /// sentence never runs over a line end. The text of all the elements on one line joins into
-/// that line's paragraph. Inline code (`<code>`, `<kbd>`, `<samp>`) joins the code spans and is
+/// that line's paragraph, except that each table cell is a paragraph of its own, so a sentence
+/// never runs over a cell boundary. Inline code (`<code>`, `<kbd>`, `<samp>`) joins the code spans and is
 /// left out of the prose, `<pre>` stays a code block, and the hidden elements of
 /// [`parse_html`] give nothing. A Markdown fence in the file is plain text. A line ends at LF,
 /// CRLF or a lone CR, as everywhere else in the engine.
@@ -107,12 +108,21 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     let mut cursor = LineCursor::new(&lines);
     let openers = TagOpeners::new(source);
     let mut pieces = Vec::new();
+    let cells = std::mem::take(&mut doc.html_cells);
+    let mut finder = CellFinder::new(&cells);
     let mut blocks = Vec::new();
     let mut unindexed_code = Vec::new();
     for mut block in std::mem::take(&mut doc.blocks) {
         match &block.projection {
             Some(projection) if !projection.text().is_empty() => {
-                line_pieces(source, &openers, &mut cursor, projection, &mut pieces);
+                let mut on_lines = Vec::new();
+                line_pieces(source, &openers, &mut cursor, projection, &mut on_lines);
+                let cell = finder.cell_of(block.span);
+                pieces.extend(
+                    on_lines
+                        .into_iter()
+                        .map(|(line, piece)| ((line, cell), piece)),
+                );
             }
             _ => {
                 block.containers.clear();
@@ -124,32 +134,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     // The blocks come in source order, so the lines of their pieces ascend. Only text that
     // the tree builder moves, such as text fostered out of a table, needs the sort, and a line
     // with such text has its tokens merged back into source order.
-    if !pieces.is_sorted_by_key(|(line, _)| *line) {
-        pieces.sort_by_key(|(line, _)| *line);
-    }
-    for group in pieces.chunk_by(|(a, _), (b, _)| a == b) {
-        let projection = if in_source_order(group) {
-            join(group.iter().map(|(_, piece)| piece))
-        } else {
-            merge_in_source_order(&openers, group)
-        };
-        let extents = projection.extents();
-        let (Some(first), Some(last)) = (
-            extents.iter().map(Span::start).min(),
-            extents.iter().map(Span::end).max(),
-        ) else {
-            continue;
-        };
-        let Ok(span) = Span::new(first, last) else {
-            continue;
-        };
-        blocks.push(Block {
-            kind: BlockKind::Paragraph,
-            span,
-            projection: Some(projection),
-            containers: Vec::new(),
-        });
-    }
+    blocks.extend(paragraphs(pieces, &cells, &openers));
     blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.blocks = blocks;
     unindexed_code.sort_by_key(Span::start);
@@ -189,8 +174,138 @@ impl<'l, 'a> LineCursor<'l, 'a> {
     }
 }
 
+/// Where a piece of standalone HTML text belongs: its source line and, inside a table, the
+/// index of its innermost cell in [`Document::html_cells`]. The text of one line and one cell
+/// is one paragraph, so a sentence never crosses a cell as it never crosses one in Markdown.
+/// The index tells apart cells that share a row and column, such as those of nested tables,
+/// and it holds for a cell whose text is a heading.
+type PieceKey = (usize, Option<usize>);
+
+/// The innermost cell that holds each block, for blocks taken in source order.
+///
+/// The cells come sorted by start and nest, so the cells open at a block form a stack. Each
+/// cell is pushed and popped once, so a document of n cells costs O(n) in all.
+struct CellFinder<'c> {
+    cells: &'c [Span],
+    /// The first cell not pushed yet.
+    next: usize,
+    /// The cells that may still hold a later block, outermost first.
+    open: Vec<usize>,
+}
+
+impl<'c> CellFinder<'c> {
+    const fn new(cells: &'c [Span]) -> Self {
+        Self {
+            cells,
+            next: 0,
+            open: Vec::new(),
+        }
+    }
+
+    /// The index of the innermost cell that holds all of `span`, or `None` when no cell
+    /// does, as for text the tree builder fosters out of a table. `span` starts at or after
+    /// the start of the span of the call before.
+    fn cell_of(&mut self, span: Span) -> Option<usize> {
+        while let Some(cell) = self.cells.get(self.next)
+            && cell.start() <= span.start()
+        {
+            self.close_before(cell.start());
+            self.open.push(self.next);
+            self.next += 1;
+        }
+        self.close_before(span.start());
+        let &top = self.open.last()?;
+        (self.cells[top].end() >= span.end()).then_some(top)
+    }
+
+    /// Pop the open cells that end at or before `at`.
+    fn close_before(&mut self, at: usize) {
+        while self.open.last().is_some_and(|&i| self.cells[i].end() <= at) {
+            self.open.pop();
+        }
+    }
+}
+
+/// The paragraphs of the text pieces of a standalone HTML file: one for each source line and
+/// table cell, cut again where a cell sits in the source between two words.
+fn paragraphs(
+    mut pieces: Vec<(PieceKey, Projection)>,
+    cells: &[Span],
+    openers: &TagOpeners,
+) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    if !pieces.is_sorted_by_key(|(key, _)| key.0) {
+        pieces.sort_by_key(|(key, _)| key.0);
+    }
+    for group in pieces.chunk_by(|(a, _), (b, _)| a == b) {
+        let projection = if in_source_order(group) {
+            join(group.iter().map(|(_, piece)| piece))
+        } else {
+            merge_in_source_order(openers, group)
+        };
+        for projection in split_at_cells(projection, cells) {
+            let extents = projection.extents();
+            let (Some(first), Some(last)) = (
+                extents.iter().map(Span::start).min(),
+                extents.iter().map(Span::end).max(),
+            ) else {
+                continue;
+            };
+            let Ok(span) = Span::new(first, last) else {
+                continue;
+            };
+            blocks.push(Block {
+                kind: BlockKind::Paragraph,
+                span,
+                projection: Some(projection),
+                containers: Vec::new(),
+            });
+        }
+    }
+    blocks
+}
+
+/// `projection` cut wherever a table cell (`cells`, sorted by start) sits in the source between
+/// two of its words. The tree builder moves text that sits in a table in front of it, so the
+/// text on both sides of a cell can arrive in one piece, and a sentence must not run over the
+/// cell. A projection that no cell cuts comes back as it is.
+fn split_at_cells(projection: Projection, cells: &[Span]) -> Vec<Projection> {
+    if cells.is_empty() {
+        return vec![projection];
+    }
+    let cuts = |end: usize, next: usize| {
+        cells
+            .get(cells.partition_point(|c| c.start() < end))
+            .is_some_and(|c| c.end() <= next)
+    };
+    let mut parts = vec![Projection::new()];
+    let mut pending: Vec<&Token> = Vec::new();
+    let mut last_end = None;
+    for token in projection.tokens() {
+        if !token.kind.is_real() {
+            pending.push(token);
+            continue;
+        }
+        let cut = last_end.is_some_and(|end| cuts(end, token.src.start()));
+        if cut {
+            pending.clear();
+            parts.push(Projection::new());
+        }
+        let current = parts.last_mut().expect("a part exists");
+        for held in pending.drain(..) {
+            current.push_unordered(held.kind, &held.text, held.src);
+        }
+        current.push_unordered(token.kind, &token.text, token.src);
+        last_end = Some(token.src.end());
+    }
+    if parts.len() == 1 {
+        return vec![projection];
+    }
+    parts
+}
+
 /// Whether the real tokens of a line's pieces, read piece by piece, ascend in the source.
-fn in_source_order(group: &[(usize, Projection)]) -> bool {
+fn in_source_order(group: &[(PieceKey, Projection)]) -> bool {
     let mut end = 0;
     for token in group
         .iter()
@@ -211,7 +326,7 @@ fn in_source_order(group: &[(usize, Projection)]) -> bool {
 /// overlap in the source. The merge drops the synthetic spaces, sorts the tokens by source
 /// offset and adds a space again wherever a tag or comment sits between two words. A space
 /// between tokens of two different pieces bridges the source between them.
-fn merge_in_source_order(openers: &TagOpeners, group: &[(usize, Projection)]) -> Projection {
+fn merge_in_source_order(openers: &TagOpeners, group: &[(PieceKey, Projection)]) -> Projection {
     let mut tokens: Vec<(usize, &Token)> = group
         .iter()
         .enumerate()
@@ -1160,6 +1275,7 @@ mod tests {
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
+            html_cells: Vec::new(),
         }
     }
 

@@ -682,20 +682,36 @@ fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_cell_at_its_exact_position
     assert_eq!(f.matched_text(), "Then wait");
 }
 
-/// Pins today's behaviour of standalone HTML, which the table-cell sentence promise leaves
-/// out (bead slopvac-8l4.24.68): `lint` joins the text of a source line into one paragraph, so
-/// a sentence runs across adjacent cells. Markdown and MDX cells are split apart; see the
-/// MDX case above. When the bead lands, this must flip to one finding at `Next one`.
-#[test]
-fn standalone_html_cells_on_one_line_still_share_a_sentence() {
+/// Each cell of a standalone HTML table is a sentence unit, as a Markdown or MDX cell is
+/// (bead slopvac-8l4.24.68): a sentence never runs across adjacent cells on one line, whatever
+/// the cells hold and however deep the table sits.
+#[rstest]
+#[case::text_cells("<table><tr><td>No period</td><td>Next one.</td></tr></table>\n")]
+#[case::heading_cells(
+    "<table><tr><td><h2>No period</h2></td><td><h2>Next one.</h2></td></tr></table>\n"
+)]
+// The inner cell is row 0, column 0, as the outer one is.
+#[case::nested_cell(
+    "<table><tr><td>No period<table><tr><td>Next one.</td></tr></table></td></tr></table>\n"
+)]
+#[case::nested_cells_side_by_side(
+    "<table><tr><td><table><tr><td>No period</td></tr></table></td>\
+     <td><table><tr><td>Next one.</td></tr></table></td></tr></table>\n"
+)]
+fn standalone_html_cells_on_one_line_are_separate_sentences(#[case] source: &str) {
     let e = engine(&[rule(
         "second",
         &json!({"kind": "pattern", "pattern": r"^Next one"}),
         &json!({"scope": "sentence"}),
     )]);
-    let source = "<table><tr><td>No period</td><td>Next one.</td></tr></table>\n";
     let doc = e.lint(&Input::html("a.html", source)).unwrap();
-    assert!(doc.findings.is_empty(), "{:?}", doc.findings);
+    let at = source.find("Next one").unwrap();
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .filter_map(|f| f.extent().map(|x| (x.span.start(), x.span.end())))
+        .collect();
+    assert_eq!(found, [(at, at + "Next one".len())]);
 }
 
 #[test]
@@ -975,4 +991,35 @@ fn the_spacing_rule_reads_a_comment_between_two_spaces_as_one(
 ) {
     let doc = lint(&common::legacy_engine("strict"), source);
     assert_eq!(spans_of(&doc, "core:prose-craft.spacing"), expected);
+}
+
+/// `max_unicode_dashes` counts the dashes in an extracted file, not the findings of the dash
+/// rule: no rule is loaded here, so there are no findings and the count is all that gates. Line
+/// 2 holds one dash and line 3 two. A count at the limit passes, and a changed-line scope counts
+/// only the dashes on its lines, as the text path does.
+#[rstest]
+#[case::over_the_limit(1, None, &["3 Unicode dash(es), limit 1"])]
+#[case::at_the_limit(3, None, &[])]
+#[case::changed_line_within_the_limit(1, Some(2..=2), &[])]
+#[case::changed_line_over_the_limit(1, Some(3..=3), &["2 Unicode dash(es), limit 1"])]
+fn an_extracted_file_counts_its_dashes_against_the_ceiling(
+    #[case] limit: usize,
+    #[case] changed: Option<std::ops::RangeInclusive<u32>>,
+    #[case] reasons: &[&str],
+) {
+    let mut settings = crate::common::settings();
+    settings.thresholds.max_unicode_dashes = Some(limit);
+    let e = slopvac_engine::Engine::new(Vec::new(), settings).unwrap();
+    let source = "== Title\nOne \u{2014} two.\nThree \u{2014} four \u{2013} five.\n";
+    let lines: Option<Vec<_>> = changed.map(|r| vec![r]);
+    let input = slopvac_engine::ExtractedInput::new("doc.adoc", source, "acme:asciidoc")
+        .with_changed_lines(lines.as_deref());
+    let segment = slopvac_engine::ExtractedSegment {
+        span: 9..source.len(),
+        context: "prose".to_owned(),
+        text: None,
+    };
+    let doc = e.lint_extracted(&input, Ok(vec![segment])).unwrap().0;
+    assert!(doc.findings.is_empty());
+    assert_eq!(doc.gate.reasons(), reasons);
 }

@@ -43,10 +43,20 @@ repos:
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
           tests/test_ci_routing.py -k "carry or gate_jobs or metadata or scans_leave_the_schedule
-          or nightly_scanners_are_one or github_template_inputs"
+          or nightly_scanners_are_one or github_template_inputs or fuzz_crate"
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/(test|nightly)\.yml|\.github/ci-paths\.yml|tests/(test_ci_routing|workflow_expr|workflow_files)\.py)$
+      # The hook contract of the fuzz crate: a change that drops or rewires its hooks fails here
+      # before the push. It reads the parsed config only.
+      - id: precommit-fuzz-hooks
+        name: fuzz crate hook contract
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
+          tests/test_precommit_fuzz_hooks.py
+        language: system
+        pass_filenames: false
+        files: ^(\.pre-commit-config\.yaml|tests/test_precommit_fuzz_hooks\.py)$
       # The offline trust-pin refresh assertions of release-please.yml: the selection, the isolated
       # build and the head-bound publish. They read parsed YAML and drive the script with a fake
       # API, so no network or build runs.
@@ -144,6 +154,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^(crates/.*\.rs|Cargo\.toml|rustfmt\.toml)$
+      # The fuzz crate sits outside the workspace, so `cargo fmt --all` leaves it out. CI checks
+      # it in fast-checks; this catches it before the push.
+      - id: cargo-fmt-fuzz
+        name: cargo fmt (fuzz crate)
+        entry: cargo fmt --manifest-path fuzz/Cargo.toml --check
+        language: system
+        pass_filenames: false
+        files: ^(fuzz/(src|fuzz_targets)/.*\.rs|fuzz/Cargo\.toml|rustfmt\.toml)$
       - id: cargo-sort
         name: cargo sort
         entry: scripts/rust-hook.sh cargo-sort --workspace --check

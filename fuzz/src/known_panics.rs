@@ -103,6 +103,7 @@ pub fn install() {
 
 #[cfg(test)]
 mod tests {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::process::ExitStatusExt as _;
     use std::panic::{catch_unwind, set_hook};
     use std::process::{Command, ExitStatus, abort};
@@ -238,7 +239,7 @@ mod tests {
             .args(["--exact", CHILD, "--nocapture", "--test-threads=1"])
             .env(SCENARIO, scenario)
             .env("RUST_BACKTRACE", "0")
-            .output()
+            .output_fenced()
             .expect("the child process runs")
             .status
     }

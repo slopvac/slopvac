@@ -374,17 +374,25 @@ pub(crate) enum Line {
         #[display_path]
         path: String,
     },
-    /// The header of one document in the pretty format: its path, its finding count, its
-    /// verdict and its score.
+    /// The header of one document in the pretty format: its verdict, its path and its counts of
+    /// errors, warnings, suggestions, notices and words.
     #[code("report-pretty-document")]
-    #[text("{path}  {findings}: {verdict}, score {score}")]
+    #[text("{verdict}  {path}: {errors}, {warnings}, {suggestions}, {notices}, {words}")]
     PrettyDocument {
+        verdict: String,
         #[display_path]
         path: String,
-        findings: String,
-        verdict: String,
-        score: String,
+        errors: String,
+        warnings: String,
+        suggestions: String,
+        notices: String,
+        words: String,
     },
+    /// The second line of a document header and of the totals in the pretty format: the score
+    /// and the density.
+    #[code("report-pretty-score")]
+    #[text("score {score}, {density}")]
+    PrettyScore { score: String, density: String },
     /// One row of a document's category table, listed by `--verbose` in the pretty format.
     #[code("report-pretty-category")]
     #[text("{category} {findings}, {errors}, {warnings}, {density}, score {score}")]
@@ -422,17 +430,15 @@ pub(crate) enum Line {
     PrettyStacked { location: String, severity: String },
     /// The totals line of the pretty format. Each count is one of the counted phrases below.
     #[code("report-pretty-summary")]
-    #[text(
-        "{documents}, {findings} ({errors}, {warnings}, {suggestions}), score {score}: {verdict}"
-    )]
+    #[text("{verdict}  {documents}: {errors}, {warnings}, {suggestions}, {notices}, {words}")]
     PrettySummary {
+        verdict: String,
         documents: String,
-        findings: String,
         errors: String,
         warnings: String,
         suggestions: String,
-        score: String,
-        verdict: String,
+        notices: String,
+        words: String,
     },
     /// One document, counted.
     #[code("report-pretty-documents-one")]
@@ -501,6 +507,34 @@ pub(crate) enum Line {
     #[code("report-pretty-suggestions-other")]
     #[text("{count} suggestions")]
     PrettySuggestionsOther {
+        #[count]
+        count: usize,
+    },
+    /// One notice, counted.
+    #[code("report-pretty-notices-one")]
+    #[text("{count} notice")]
+    PrettyNoticesOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of notices, counted.
+    #[code("report-pretty-notices-other")]
+    #[text("{count} notices")]
+    PrettyNoticesOther {
+        #[count]
+        count: usize,
+    },
+    /// One word, counted.
+    #[code("report-pretty-words-one")]
+    #[text("{count} word")]
+    PrettyWordsOne {
+        #[count]
+        count: usize,
+    },
+    /// Any other number of words, counted.
+    #[code("report-pretty-words-other")]
+    #[text("{count} words")]
+    PrettyWordsOther {
         #[count]
         count: usize,
     },

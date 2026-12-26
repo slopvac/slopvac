@@ -163,10 +163,15 @@ fn crowded_rows_fit_the_width(
         );
     }
     let plain: String = without_sgr(&rendered).unwrap().split_whitespace().collect();
+    // The counts above the findings name warnings too: look from the first finding on.
+    let first = plain
+        .find("1:1")
+        .unwrap_or_else(|| panic!("1:1 in {rendered}"));
     let at = |needle: &str| {
-        plain
-            .find(needle)
-            .unwrap_or_else(|| panic!("{needle} in {rendered}"))
+        first
+            + plain[first..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("{needle} in {rendered}"))
     };
     assert!(at("1:1") < at("warning"), "{rendered}");
     assert!(at("warning") < at("Replacethisword"), "{rendered}");
@@ -293,18 +298,30 @@ fn counts_are_pluralised() {
     let mut value = serde_json::to_value(report_with("m")).unwrap();
     let summary = &mut value["summary"];
     summary["documents"] = json!(1);
-    summary["findings"] = json!(1);
     summary["errors"] = json!(0);
     summary["warnings"] = json!(1);
     summary["suggestions"] = json!(2);
+    let document = &mut value["documents"][0];
+    document["errors"] = json!(1);
+    document["warnings"] = json!(0);
+    document["suggestions"] = json!(1);
+    document["words"] = json!(1);
     let report: Report = serde_json::from_value(value).unwrap();
 
     let rendered = pretty(&report, false, false, 80);
 
-    assert!(rendered.contains("  1 finding: FAIL, score "), "{rendered}");
-    let summary = rendered.lines().last().unwrap();
+    let summary = rendered.lines().next().unwrap();
     assert!(
-        summary.starts_with("1 document, 1 finding (0 errors, 1 warning, 2 suggestions), score "),
+        summary.starts_with("FAIL  1 document: 0 errors, 1 warning, 2 suggestions, "),
         "{summary}"
     );
+    let header = rendered
+        .lines()
+        .find(|l| l.contains("1 word"))
+        .unwrap_or_else(|| panic!("{rendered}"));
+    assert!(
+        header.contains(": 1 error, 0 warnings, 1 suggestion, "),
+        "{header}"
+    );
+    assert!(header.ends_with(", 1 word"), "{header}");
 }

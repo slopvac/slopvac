@@ -606,6 +606,7 @@ mod tests {
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
+            html_cells: Vec::new(),
         }
     }
 

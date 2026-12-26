@@ -383,6 +383,39 @@ fn table_cells_know_their_row_and_column() {
     );
 }
 
+/// The source of each cell, from its start tag to the end of its end tag, as text.
+fn cell_sources<'a>(source: &'a str, doc: &Document) -> Vec<&'a str> {
+    doc.html_cells
+        .iter()
+        .map(|s| &source[s.start()..s.end()])
+        .collect()
+}
+
+#[rstest::rstest]
+#[case::text_and_heading_cells(
+    "<table><tr><th>H</th><td><h2>x</h2></td></tr></table>",
+    &["<th>H</th>", "<td><h2>x</h2></td>"],
+)]
+#[case::empty_cells("<table><tr><td></td><td> </td></tr></table>", &["<td></td>", "<td> </td>"])]
+// An implied end tag ends the cell where its content does.
+#[case::implied_end("<table><tr><td>a<td></tr></table>", &["<td>a", "<td>"])]
+#[case::nested(
+    "<table><tr><td>a<table><tr><td>b</td></tr></table></td></tr></table>",
+    &["<td>a<table><tr><td>b</td></tr></table></td>", "<td>b</td>"],
+)]
+#[case::script_only(
+    "<table><tr><td><script>let x = 1</script></td></tr></table>",
+    &["<td><script>let x = 1</script></td>"],
+)]
+#[case::text_then_style(
+    "<table><tr><td>a<style>p{}</style></td></tr></table>",
+    &["<td>a<style>p{}</style></td>"],
+)]
+#[case::no_table("<p>a</p>", &[])]
+fn every_cell_has_its_source_whatever_it_holds(#[case] source: &str, #[case] want: &[&str]) {
+    assert_eq!(cell_sources(source, &parse(source)), want);
+}
+
 #[test]
 fn a_nested_table_does_not_disturb_the_outer_counters() {
     let doc =

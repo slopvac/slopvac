@@ -105,6 +105,8 @@ py-tools:
   - 'scripts/**'
   - 'tests/*.py'
   - 'tests/fixtures/**'
+  # tests/test_precommit_fuzz_hooks.py reads the hook definitions.
+  - '.pre-commit-config.yaml'
   - 'tests/a11y/**'
   - 'fuzz/**'
   - 'action.yml'
@@ -298,6 +300,17 @@ fuzz-locks:
   - 'fuzz/**'
   - 'crates/*/fuzz/**'
   - 'scripts/ci/check_fuzz_locks.py'
+
+# The fuzz crate (fuzz/Cargo.toml, outside the workspace) gets its fmt, clippy and unit tests in
+# fast-checks, which the other jobs never run on a pull request. Its sources and manifests only:
+# a seed or a budgets change builds nothing, and `fuzz/**` stays out of `rust` (a cargo-delta
+# trip wire). A change to a workspace crate that breaks the fuzz crate is caught by the nightly
+# fuzz run, not here, so the pull-request time of every other change stays flat.
+fuzz-crate:
+  - 'fuzz/Cargo.toml'
+  - 'fuzz/Cargo.lock'
+  - 'fuzz/src/**'
+  - 'fuzz/fuzz_targets/**'
 
 # Committed generated files. `python3 scripts/generated.py` regenerates each one and fails on a
 # git difference. This class is the union of the inputs and outputs of every `recurring` entry in

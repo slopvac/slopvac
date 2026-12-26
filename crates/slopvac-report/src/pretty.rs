@@ -158,6 +158,8 @@ enum Noun {
     Error,
     Warning,
     Suggestion,
+    Notice,
+    Word,
 }
 
 /// `count` with its noun, singular for one.
@@ -174,6 +176,10 @@ fn counted(noun: Noun, count: usize) -> String {
         (Noun::Warning, false) => Line::PrettyWarningsOther { count },
         (Noun::Suggestion, true) => Line::PrettySuggestionsOne { count },
         (Noun::Suggestion, false) => Line::PrettySuggestionsOther { count },
+        (Noun::Notice, true) => Line::PrettyNoticesOne { count },
+        (Noun::Notice, false) => Line::PrettyNoticesOther { count },
+        (Noun::Word, true) => Line::PrettyWordsOne { count },
+        (Noun::Word, false) => Line::PrettyWordsOther { count },
     }
     .to_string()
 }
@@ -194,6 +200,7 @@ pub(crate) type Body<'a> = dyn FnMut(&mut String, &Document, Look) + 'a;
 pub(crate) fn render_by(report: &Report, style: HumanStyle, body: &mut Body<'_>) -> String {
     let look = Look::new(style);
     let mut out = String::new();
+    totals(&mut out, report, look);
     for doc in &report.documents {
         document(&mut out, doc, look, body);
     }
@@ -201,18 +208,34 @@ pub(crate) fn render_by(report: &Report, style: HumanStyle, body: &mut Body<'_>)
         let notice = look.fit(&notice_line(notice), 0);
         look.block(&mut out, &notice, 0, Some(HINT));
     }
+    out
+}
+
+/// The run's lead: the verdict and the counts of the run, then its score and density. Every
+/// notice counts, the ones of a document and the ones of the run, whatever its level.
+fn totals(out: &mut String, report: &Report, look: Look) {
     let s = &report.summary;
+    let notices = report.notices.len()
+        + report
+            .documents
+            .iter()
+            .map(|d| d.unchecked.len())
+            .sum::<usize>();
     let summary = Line::PrettySummary {
+        verdict: look.paint(verdict_style(s.passed), verdict_word(s.passed)),
         documents: counted(Noun::Document, s.documents),
-        findings: counted(Noun::Finding, s.findings),
         errors: counted(Noun::Error, s.errors),
         warnings: counted(Noun::Warning, s.warnings),
         suggestions: counted(Noun::Suggestion, s.suggestions),
-        score: score_text(s.score),
-        verdict: look.paint(verdict_style(s.passed), verdict_word(s.passed)),
+        notices: counted(Noun::Notice, notices),
+        words: counted(Noun::Word, s.words),
     };
-    look.block(&mut out, &look.paint(STRONG, &summary.to_string()), 0, None);
-    out
+    look.block(out, &look.paint(STRONG, &summary.to_string()), 0, None);
+    let score = Line::PrettyScore {
+        score: score_text(s.score),
+        density: density_text(s.per_100_words, s.words),
+    };
+    look.block(out, &score.to_string(), 2, None);
 }
 
 /// The cells of one finding row, each sanitized and not yet painted.
@@ -248,12 +271,20 @@ fn document(out: &mut String, doc: &Document, look: Look, body: &mut Body<'_>) {
     let path = line(doc.path.as_str());
     let passed = doc.gate.is_passed();
     let header = Line::PrettyDocument {
-        path: look.paint(STRONG, &look.fit(&path, 0)),
-        findings: counted(Noun::Finding, doc.total_findings),
         verdict: look.paint(verdict_style(passed), verdict_word(passed)),
-        score: score_text(doc.score),
+        path: look.paint(STRONG, &look.fit(&path, 0)),
+        errors: counted(Noun::Error, doc.errors),
+        warnings: counted(Noun::Warning, doc.warnings),
+        suggestions: counted(Noun::Suggestion, doc.suggestions),
+        notices: counted(Noun::Notice, doc.unchecked.len()),
+        words: counted(Noun::Word, doc.words),
     };
     look.block(out, &header.to_string(), 0, None);
+    let score = Line::PrettyScore {
+        score: score_text(doc.score),
+        density: density_text(doc.per_100_words, doc.words),
+    };
+    look.block(out, &score.to_string(), 2, None);
     body(out, doc, look);
     for n in &doc.unchecked {
         let unchecked = Line::TextUnchecked {

@@ -362,6 +362,16 @@ struct Table {
     cell: Option<(usize, usize)>,
 }
 
+/// A table cell whose end the walk has not reached yet.
+struct OpenCell {
+    /// `td` or `th`.
+    name: &'static str,
+    /// Where its start tag starts.
+    start: usize,
+    /// The furthest its content reaches so far: text and start tags.
+    content: usize,
+}
+
 enum Step {
     Enter(usize),
     Exit(usize),
@@ -382,6 +392,10 @@ struct Walker<'a> {
     containers: Vec<Container>,
     /// Container copies made for blocks since the work budget was last charged.
     copied: usize,
+    /// The table cells read so far, as body ranges.
+    cells: Vec<std::ops::Range<usize>>,
+    /// The cells open around the walk, outermost first.
+    open_cells: Vec<OpenCell>,
 }
 
 impl<'a> Walker<'a> {
@@ -396,6 +410,8 @@ impl<'a> Walker<'a> {
             lists: Vec::new(),
             containers: Vec::new(),
             copied: 0,
+            cells: Vec::new(),
+            open_cells: Vec::new(),
             map,
         }
     }
@@ -419,6 +435,12 @@ impl<'a> Walker<'a> {
             dom.charge(self.map.take_visits() + std::mem::take(&mut self.copied));
         }
         self.flush();
+        let mut html_cells: Vec<Span> = self
+            .cells
+            .iter()
+            .map(|r| self.span(r.start, r.end))
+            .collect();
+        html_cells.sort_by_key(Span::start);
         let Self {
             mut blocks,
             mut code_spans,
@@ -431,6 +453,7 @@ impl<'a> Walker<'a> {
             code_spans,
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
+            html_cells,
         }
     }
 
@@ -465,14 +488,19 @@ impl<'a> Walker<'a> {
             Self::push_children(dom, id, stack);
             return;
         };
+        self.reach(start.end);
         let html = name.ns == ns!(html);
         let local: &str = &name.local;
         if HIDDEN.contains(&local) && (html || matches!(local, "script" | "style" | "title")) {
+            // The walk skips the body, but a cell around it still holds it.
+            let (end, _) = self.extent(dom, id, &start);
+            self.reach(end);
             return;
         }
         if html && local == "pre" {
             self.flush();
             let (end, body_end) = self.extent(dom, id, &start);
+            self.reach(end);
             let kind = BlockKind::CodeBlock {
                 lang: None,
                 info: None,
@@ -490,6 +518,7 @@ impl<'a> Walker<'a> {
         }
         if html && matches!(local, "code" | "kbd" | "samp") {
             let (end, _) = self.extent(dom, id, &start);
+            self.reach(end);
             self.code_spans.push(self.span(start.start, end));
             self.reorder_check(start.start);
             self.prose
@@ -498,6 +527,13 @@ impl<'a> Walker<'a> {
         }
         if html {
             self.open(local);
+            if let Some(name) = cell_name(local) {
+                self.open_cells.push(OpenCell {
+                    name,
+                    start: start.start,
+                    content: start.end,
+                });
+            }
         }
         stack.push(Step::Exit(id));
         Self::push_children(dom, id, stack);
@@ -533,12 +569,24 @@ impl<'a> Walker<'a> {
                 if let Some(table) = self.tables.last_mut() {
                     table.cell = None;
                 }
+                if let Some(cell) = self.open_cells.pop() {
+                    let (end, _) = self.end_tag(dom, cell.name, cell.content);
+                    self.cells.push(cell.start..end);
+                    self.reach(end);
+                }
             }
             _ => {
                 if heading_level(local).is_some() {
                     self.headings.pop();
                 }
             }
+        }
+    }
+
+    /// The innermost open cell reaches at least to `end` of the body text.
+    fn reach(&mut self, end: usize) {
+        if let Some(cell) = self.open_cells.last_mut() {
+            cell.content = cell.content.max(end);
         }
     }
 
@@ -615,7 +663,13 @@ impl<'a> Walker<'a> {
         let Kind::Element(e) = &dom.nodes.borrow()[id].kind else {
             return (content, content);
         };
-        let local: &str = &e.name.local;
+        self.end_tag(dom, &e.name.local, content)
+    }
+
+    /// The end tag named `local` that follows content ending at `content`: the end of that
+    /// tag and its start. Only end tags, comments and white space may sit between them. When
+    /// there is none, the element ended by implication at `content`.
+    fn end_tag(&self, dom: &Dom, local: &str, content: usize) -> (usize, usize) {
         let tags = dom.tags.borrow();
         let first = tags.partition_point(|t| t.range.start < content);
         let mut at = content;
@@ -652,6 +706,7 @@ impl<'a> Walker<'a> {
             return;
         }
         let (start, end) = (seg.src.start, seg.src.end);
+        self.reach(end);
         self.reorder_check(start);
         if seg.kind == PieceKind::Plain {
             let slice = &self.text[start..end];
@@ -713,6 +768,15 @@ impl<'a> Walker<'a> {
                 containers,
             });
         }
+    }
+}
+
+/// The name of a table cell element, `td` or `th`.
+fn cell_name(local: &str) -> Option<&'static str> {
+    match local {
+        "td" => Some("td"),
+        "th" => Some("th"),
+        _ => None,
     }
 }
 

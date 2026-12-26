@@ -131,6 +131,11 @@ pub struct Document {
     /// code, and their source can hold elements that the HTML parser skips. In source order.
     /// The HTML and reStructuredText paths fill this.
     pub unindexed_code: Vec<Span>,
+    /// The source of each HTML table cell (`<td>`, `<th>`), empty ones included: from its start
+    /// tag to the end of its end tag, or to the end of its content when the end tag is implied.
+    /// The cells of a nested table sit inside their outer cell. In source order. Only the HTML
+    /// parser fills this; a block's kind names a cell only when the block is no heading.
+    pub html_cells: Vec<Span>,
 }
 
 fn body_text(source: &PositionError) -> String {

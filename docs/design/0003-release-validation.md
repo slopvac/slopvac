@@ -303,7 +303,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 
 `run` in `crates/slopvac-lsp/src/lib.rs` serves `Connection::stdio()`. Its reader thread calls `slopvac_lsp::frame::read_message` on standard input, which parses the headers and `Content-Length` and reads the body. `slopvac lsp` does not read standard input through the reader of `lsp-server`, because that reader's `read_line` and `resize` are unbounded. `Connection::memory` passes messages that are already decoded, so `lsp_session` never reaches that parser, and `lsp_wire` covers it.
 
-`lsp_wire` asserts that a `Content-Length` above the 64 MiB document cap never allocates its size, and `-malloc_limit_mb=2048` reports a larger allocation as OOM. Each round also pipes every input of the minimised `lsp_wire` corpus into the installed `slopvac lsp` binary. The binary must exit 0, 1 or 2 within 10 seconds for each input, with no panic or signal ([policies](../contract/policies.md), the `lsp` command).
+`lsp_wire` asserts two bounds. The protocol bound: `read_message` refuses a `Content-Length` above the 65 MiB frame cap, which is the 64 MiB document cap plus a 1 MiB envelope, before it allocates. The allocation bound: no read allocates more than that frame cap plus 64 KiB of allowance for the headers, the parsed message and the allocator's rounding. `-malloc_limit_mb=2048` reports a larger allocation as OOM. Each round also pipes every input of the minimised `lsp_wire` corpus into the installed `slopvac lsp` binary. The binary must exit 0, 1 or 2 within 10 seconds for each input, with no panic or signal ([policies](../contract/policies.md), the `lsp` command).
 
 #### Properties and differential checks
 

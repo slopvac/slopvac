@@ -71,11 +71,11 @@ fn is_text(out: &str) -> bool {
         .any(|l| l.contains(&format!(":1:4 error {RULE} ")))
 }
 
-/// The `pretty` document header: the path, then the counted findings and the verdict.
+/// The `pretty` document header: the verdict, the path, then the counts.
 fn is_pretty(out: &str) -> bool {
     out.lines()
         .map(plain)
-        .any(|l| l.contains("doc.md") && l.contains("  2 findings: FAIL, score "))
+        .any(|l| l.starts_with("FAIL  ") && l.contains("doc.md: "))
 }
 
 /// `line` without the SGR sequences of the styles.
@@ -149,7 +149,7 @@ fn force_color_styles_pretty(#[case] tty: bool, #[case] args: &[&str]) {
     let env = MapEnv::new(&[("FORCE_COLOR", "1")], tty);
     let out = lint(&p.doc, args, &env);
     assert!(out.contains("\u{1b}[1m\u{1b}[31merror\u{1b}[0m"), "{out:?}");
-    assert!(out.contains("2 findings: "), "{out:?}");
+    assert!(is_pretty(&out), "{out:?}");
 }
 
 #[test]

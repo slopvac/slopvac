@@ -25,6 +25,22 @@ threads-required = "num-cpus"
 [test-groups]
 perf-serial = { max-threads = 1 }
 
+# Every test process, and each binary it spawns, runs with the update check off, so no test
+# reaches the update fetcher (bead slopvac-8l4.13.87). A value the shell sets wins. The variable
+# is a user setting, so it is set here and not in Cargo's `[env]`, which also reaches
+# `cargo run -p slopvac -- doctor`. The update-notice and doctor update tests remove it to opt in.
+# tests/test_nextest_update_check_env.py runs the script.
+[scripts.setup.offline-update-check]
+command = [
+  "bash",
+  "-c",
+  '[ -n "${SLOPVAC_NO_UPDATE_CHECK+set}" ] || echo SLOPVAC_NO_UPDATE_CHECK=1 >> "$NEXTEST_ENV"',
+]
+
+[[profile.default.scripts]]
+filter = "all()"
+setup = "offline-update-check"
+
 # The TypeScript SDK's examples, compiled with `bun build --compile`, once per run before the
 # first test of slopvac-plugin-node::conformance, which only reads them. The rule sits in the
 # default profile, so a local run builds them too, and every profile inherits it. The `ci`

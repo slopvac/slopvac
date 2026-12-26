@@ -2,7 +2,10 @@
 source: crates/slopvac/tests/it/conformance_output.rs
 expression: stripped
 ---
-doc.md  4 findings: FAIL, score 47.5
+FAIL  1 document: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
+  score 47.5, -
+FAIL  doc.md: 2 errors, 1 warning, 1 suggestion, 0 notices, 15 words
+  score 47.5, -
 suggestion[core:prose-craft.first-person-plural]: first-person plural: We  --
 the reader cannot tell whether the tool or a person acts. Name the artifact.
  --> doc.md:3:1
@@ -35,4 +38,3 @@ behind it
 
 doc.md: 2 error(s), limit 0
 doc.md: score 47.5, minimum 70.0
-1 document, 4 findings (2 errors, 1 warning, 1 suggestion), score 47.5: FAIL

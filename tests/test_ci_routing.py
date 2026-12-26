@@ -712,6 +712,41 @@ def test_the_fuzz_lock_step_runs_exactly_when_routed(true_outputs, runs):
     )
 
 
+@pytest.mark.parametrize(
+    ("true_outputs", "runs"),
+    [
+        (set(), False),
+        ({"force_all"}, False),
+        ({"fuzz-locks"}, False),
+        ({"code", "rust", "docs"}, False),
+        ({"fuzz-crate"}, True),
+    ],
+)
+def test_the_fuzz_crate_step_runs_only_for_the_fuzz_crate_class(true_outputs, runs):
+    assert part_runs("fast-checks", "Fuzz crate fmt, clippy and unit tests", true_outputs) is runs
+
+
+@pytest.mark.parametrize(
+    ("path", "routed"),
+    [
+        ("fuzz/src/lsp.rs", True),
+        ("fuzz/fuzz_targets/lsp.rs", True),
+        ("fuzz/Cargo.toml", True),
+        ("fuzz/Cargo.lock", True),
+        ("fuzz/seeds/config_load/rv-panic-x", False),
+        ("fuzz/budgets.toml", False),
+        ("crates/slopvac-engine/src/lint.rs", False),
+    ],
+)
+def test_only_the_fuzz_crate_sources_route_to_the_fuzz_crate_class(path, routed):
+    assert ("fuzz-crate" in classes_of([path])) is routed
+
+
+def test_a_change_to_the_prek_config_alone_runs_the_tools_lane():
+    # tests/test_precommit_fuzz_hooks.py reads the config, so the config must reach its lane.
+    assert "py-tools" in classes_of([".pre-commit-config.yaml"])
+
+
 PLUGIN_ROUTED = (
     "Plugins: Refuse a releasing title on a plugin directory change",
     "Plugins: Select the changed plugins",
@@ -4338,3 +4373,32 @@ def test_a_nextest_config_change_runs_the_tier_tests_in_both_lanes():
     # tests/test_nextest_tiers.py reads the tiers in the tools lane;
     # tests/contract/test_nextest_tier_membership.py lists them with nextest in the contracts lane.
     assert {"py-tools", "py-contracts"} <= classes_of([".config/nextest.toml"])
+
+
+@pytest.mark.parametrize(
+    ("report", "code"),
+    [
+        ("test result: ok. 3 passed; 0 failed; 0 ignored", 0),
+        ("test result: ok. 0 passed; 0 failed; 0 ignored", 1),
+        ("", 1),
+    ],
+    ids=["tests-ran", "no-test-ran", "no-report"],
+)
+def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code):
+    # `cargo test` passes on a crate with no test, so the step itself must fail then, as
+    # nextest's `--no-tests=fail` does. A fake cargo prints `report` for the test command.
+    fake = tmp_path / "cargo"
+    fake.write_text(
+        f'#!/bin/sh\n[ "$1" = test ] && printf "%s\\n" "{report}"\nexit 0\n', encoding="utf-8"
+    )
+    fake.chmod(0o755)
+    script = job_step("fast-checks", "Fuzz crate fmt, clippy and unit tests")["run"]
+    done = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode != 0) == bool(code)
