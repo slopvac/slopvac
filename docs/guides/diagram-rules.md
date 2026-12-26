@@ -26,7 +26,7 @@ A word is a run of text between whitespace, `<` and `>`. A token with no letter 
 Details that change the count:
 
 - A code token holds `` ` ``, `()` or `::`, or has `/`, `_` or `.` between two parts that each hold a letter or digit. A node, edge, group or note label with a code token is skipped by the label checks. A gathered multi-line block, such as a note over several lines, is the exception. In such a block, the words between the two line breaks around the token are not counted, and the title-plus-gloss check does not run.
-- The title-plus-gloss separators are a line break, `:`, `-` with a space on each side, an en dash with a space on each side, `/` with a space on each side or `(`. The earliest one wins. A line break counts only when the second line is not all capitalised words, so a stacked list of component names is not a gloss. Edge labels are not read by this rule.
+- The title-plus-gloss separators are a line break, `:`, `-` with a space on each side, an en dash with a space on each side, `/` with a space on each side or `(`. The earliest one wins. A line break counts only when the text after the first break is not all capitalised words, so a stacked list of component names is not a gloss. Any lowercase word after the break, on any line, makes it a gloss. Edge labels are not read by this rule.
 - A meta reference needs a complete phrase. The nouns are diagram, flowchart, figure, chart and graph. The phrases are:
   - "the" or "this", a noun, then above, below, shows, illustrates or depicts;
   - "see", "the" or "this", then a noun that ends the phrase;

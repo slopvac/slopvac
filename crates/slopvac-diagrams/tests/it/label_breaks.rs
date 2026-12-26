@@ -97,6 +97,9 @@ fn a_br_tag_and_a_newline_in_a_joined_block_report_alike(
 // A tag inside the opener: stripping `<b>` must not join `<br ` and `>` into a break. The `br`
 // of the opener is a word, so the converted label has seven words; the raw label also counts `b`.
 #[case::tag_inside_opener("one two three{b}four five six", "<br <b>>", &[Signal::LabelRunOn])]
+// A dash before the opener: the converted label must not read `-` and the opener's `br` as a
+// spaced separator that the raw label lacks. Five words, no separator, in both forms.
+#[case::dash_before_opener("Name -{b} four five six", "<br", &[])]
 fn a_malformed_br_opener_is_text_in_every_form(
     #[case] template: &str,
     #[case] tag_text: &str,

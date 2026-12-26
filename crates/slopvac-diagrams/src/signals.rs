@@ -1216,7 +1216,7 @@ A line break separates two words and counts as none: a newline, an HTML `<br>` t
 Details that change the count:
 
 - A code token holds {marks}, or has {joiners} between two parts that each hold a letter or digit. A node, edge, group or note label with a code token is skipped by the label checks. A gathered multi-line block, such as a note over several lines, is the exception. In such a block, the words between the two line breaks around the token are not counted, and the title-plus-gloss check does not run.
-- The title-plus-gloss separators are a line break, {separators}. The earliest one wins. A line break counts only when the second line is not all capitalised words, so a stacked list of component names is not a gloss. Edge labels are not read by this rule.
+- The title-plus-gloss separators are a line break, {separators}. The earliest one wins. A line break counts only when the text after the first break is not all capitalised words, so a stacked list of component names is not a gloss. Any lowercase word after the break, on any line, makes it a gloss. Edge labels are not read by this rule.
 - A meta reference needs a complete phrase. The nouns are {nouns}. The phrases are:
   - {demonstratives}, a noun, then {verbs};
   - \"see\", {demonstratives}, then a noun that ends the phrase;
@@ -1231,10 +1231,11 @@ Details that change the count:
     /// threshold or a word list that leaves the guide behind fails here.
     #[test]
     fn the_thresholds_guide_matches_the_rule_data() {
-        const GUIDE: &str = include_str!("../../../docs/guides/diagram-rules.md");
-        let block = GUIDE.find(GUIDE_BEGIN).and_then(|start| {
-            let end = GUIDE[start..].find(GUIDE_END)? + start + GUIDE_END.len();
-            GUIDE.get(start..end)
+        // A Windows checkout may convert the committed guide to CRLF.
+        let guide = include_str!("../../../docs/guides/diagram-rules.md").replace("\r\n", "\n");
+        let block = guide.find(GUIDE_BEGIN).and_then(|start| {
+            let end = guide[start..].find(GUIDE_END)? + start + GUIDE_END.len();
+            guide.get(start..end)
         });
         let want = thresholds_block();
         assert_eq!(
