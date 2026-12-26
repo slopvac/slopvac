@@ -263,7 +263,7 @@ fn invariant(dirs: &[PathBuf]) -> Result<Checked, Vec<String>> {
     // Each fix costs a fix run, so a corpus is checked on several threads.
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let chunk = files.len().div_ceil(threads).max(1);
-    let (mut fixes, mut failed) = ([0, 0], Vec::new());
+    let (mut counts, mut failed) = ([0, 0], Vec::new());
     std::thread::scope(|scope| {
         let runs: Vec<_> = files
             .chunks(chunk)
@@ -273,23 +273,15 @@ fn invariant(dirs: &[PathBuf]) -> Result<Checked, Vec<String>> {
             let (c, f) = run
                 .join()
                 .unwrap_or_else(|_| ([0, 0], vec!["a check panicked".into()]));
-            fixes[0] += c[0];
-            fixes[1] += c[1];
+            counts[0] += c[0];
+            counts[1] += c[1];
             failed.extend(f);
         }
     });
-    eprintln!(
-        "comment fix invariant: {} files, offered fixes checked: {} of the versions rule, {} \
-         of the plugin rule; {} failed",
-        files.len(),
-        fixes[0],
-        fixes[1],
-        failed.len()
-    );
     if failed.is_empty() {
         Ok(Checked {
             files: files.len(),
-            fixes,
+            fixes: counts,
         })
     } else {
         Err(failed)
@@ -303,6 +295,11 @@ fn every_offered_comment_fix_applies_alone() {
     let mut dirs = vec![fixtures];
     dirs.extend(std::env::var_os("SLOPVAC_COMMENT_FIX_INVARIANT_DIR").map(PathBuf::from));
     let checked = invariant(&dirs).unwrap_or_else(|failed| panic!("{failed:#?}"));
+    eprintln!(
+        "comment fix invariant: {} files, offered fixes checked: {} of the versions rule, {} \
+         of the plugin rule; none failed",
+        checked.files, checked.fixes[0], checked.fixes[1]
+    );
     assert!(
         checked.files >= 3,
         "the fixtures are read: {}",
