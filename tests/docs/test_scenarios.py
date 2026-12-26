@@ -4,10 +4,13 @@ The scenarios are argv fixtures under ``tests/docs/scenarios``. Each runs in a f
 directory with an isolated home and an allowlisted environment. The tests assert exit
 codes, parsed report fields and file inventories, never CLI text.
 
-Runtime: each scenario takes about 0.5 to 2.5 s with the debug binary, because every step
+Runtime: each scenario takes about 0.4 to 1.5 s with the debug binary, because every step
 starts a real process under an empty network namespace. PR-justified: the guides render
 these same fixtures, so a PR that touches a rendered command or the docs pipeline must
 fail here before merge, and no cheaper check proves that a rendered command still runs.
+The ``landing`` scenario is the exception: its plugin steps make it one of the two slowest
+(1.5 s locally, 2 to 3 s on a runner). A PR runs its two lint steps, the sentence and its
+rewrite; the whole scenario runs in the release gate (``landing_real`` in test_landing.py).
 """
 
 from __future__ import annotations
@@ -39,11 +42,23 @@ def test_there_are_scenarios() -> None:
     assert {"quick-start", "agent-setup", "agent-integration"} <= ALL.keys()
 
 
-@pytest.mark.parametrize("name", sorted(ALL))
+# Run in full by tests/docs/test_landing.py (landing_real), not on every pull request.
+RELEASE_GATE_ONLY = {"landing"}
+LANDING_LINT_STEPS = 2
+
+
+@pytest.mark.parametrize("name", sorted(ALL.keys() - RELEASE_GATE_ONLY))
 def test_scenario_runs_as_recorded(name: str, slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
     scenario = ALL[name]
     results = scenarios.run_scenario(scenario, slopvac_binary, tmp_path)
     assert scenarios.check_scenario(scenario, results) == []
+
+
+def test_the_landing_sentence_and_its_rewrite_run_as_recorded(slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
+    scenario = ALL["landing"]
+    lint_steps = replace(scenario, steps=scenario.steps[:LANDING_LINT_STEPS])
+    results = scenarios.run_scenario(lint_steps, slopvac_binary, tmp_path)
+    assert scenarios.check_scenario(lint_steps, results) == []
 
 
 def test_a_wrong_expectation_is_reported() -> None:

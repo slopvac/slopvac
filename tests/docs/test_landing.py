@@ -32,6 +32,8 @@ import landing
 import scenarios
 import starlight
 
+from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
+
 PAGES = {p: "# P\n" for p in ("index.md", "guides/a.md", "guides/b.md", "guides/index.md",
                                "rules/index.md", "cli/index.md")}
 SECTIONS = {
@@ -607,6 +609,13 @@ def test_the_sentence_and_its_rewrite_are_the_scenario_s(real) -> None:
     assert real.runs.before.text == scenario.files["note.md"].rstrip("\n")
     assert real.runs.after.text == fixed.write["note.md"].rstrip("\n")
     assert real.runs.before.exit == 1 and real.runs.after.exit == 0
+
+
+@pytest.mark.landing_real
+def test_the_whole_landing_scenario_runs_as_recorded(slopvac_binary: Path, tmp_path: Path) -> None:  # noqa: F811
+    scenario = scenarios.load_all()[landing.SCENARIO]
+    results = scenarios.run_scenario(scenario, slopvac_binary, tmp_path)
+    assert scenarios.check_scenario(scenario, results) == []
 
 
 @pytest.mark.landing_real
