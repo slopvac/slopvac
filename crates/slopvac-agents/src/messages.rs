@@ -777,6 +777,10 @@ pub(crate) enum AgentsPhrase {
     #[code("recipe-why-duplicate")]
     #[text("another entry of the plan names the same file")]
     RecipeWhyDuplicate,
+    /// Why a recipe path is refused: it holds the value of a variable granted to a plugin.
+    #[code("recipe-why-granted")]
+    #[text("the path holds the value of an environment variable granted to a plugin")]
+    RecipeWhyGranted,
     /// Why the setup journal is refused: the journal or its lock is not a regular file.
     #[code("recipe-journal-why-not-regular")]
     #[text("the journal or its lock is not a regular file")]

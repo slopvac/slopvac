@@ -2382,6 +2382,7 @@ recipe-target-changed error
 recipe-target-exists error
 recipe-why-denied text
 recipe-why-duplicate text
+recipe-why-granted text
 recipe-why-hard-linked text
 recipe-why-link text
 recipe-why-needs-allow text

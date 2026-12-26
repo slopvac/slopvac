@@ -31,6 +31,9 @@ pub(crate) enum Refusal {
     NeedsAllow,
     /// Rule 7: the project config or a file it extends.
     Protected,
+    /// The path holds the exact value of a variable granted to a plugin of this run
+    /// (config.md, section 1.3.1): it is refused before setup reports, journals or writes it.
+    Granted,
 }
 
 impl Refusal {
@@ -46,6 +49,7 @@ impl Refusal {
             Self::Denied => AgentsPhrase::RecipeWhyDenied,
             Self::NeedsAllow => AgentsPhrase::RecipeWhyNeedsAllow,
             Self::Protected => AgentsPhrase::RecipeWhyProtected,
+            Self::Granted => AgentsPhrase::RecipeWhyGranted,
         }
         .as_static()
     }

@@ -352,8 +352,15 @@ impl Recipe {
         }
     }
 
-    /// Rules 2 to 7 for one path, without the duplicate check.
+    /// Rules 2 to 7 for one path, without the duplicate check, after the granted-value check: a
+    /// path that holds the exact value of a variable granted to a plugin of this process is
+    /// refused before any rule reads the tree, so no plan line, row, `--diff` header, journal
+    /// entry or file carries it (config.md, section 1.3.1). Only exact values of 8 bytes or
+    /// more are found ([`slopvac_plugins::granted`]).
     fn check_path(&self, path: &str) -> Result<(Place, Current), AgentsError> {
+        if slopvac_plugins::granted::name_in(path).is_some() {
+            return Err(refused(path, Refusal::Granted));
+        }
         policy::lexical(path, &self.policy.allow).map_err(|w| refused(path, w))?;
         let place = self.walk(path)?;
         let current = self.inspect(path, &place)?;

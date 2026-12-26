@@ -579,10 +579,10 @@ fn entry(action: &str, path: &str) -> Value {
 }
 
 /// A plugin that receives environment variables chooses each recipe path, and a path can quote a
-/// granted value (config.md, section 1.3.1). A path that setup refuses is not written, so it is no
-/// result the user asked for: the refusal keeps its code and withholds the path and the detail.
-/// The ungranted control plans the same path with the value written out, and its refusal names
-/// it.
+/// granted value (config.md, section 1.3.1). A path that holds the value is refused by the
+/// granted-value rule before any other rule, with `recipe-path-refused`, and the refusal withholds
+/// the path and the detail. The ungranted control plans the same path with the value written
+/// out, and its refusal names it with the code of the rule that refused it.
 #[rstest]
 #[case::denied("write", ".env.{env:TOKEN}", false, &["--apply"][..], DENIED)]
 #[case::denied_plan("write", ".env.{env:TOKEN}", false, &[][..], DENIED)]
@@ -620,7 +620,8 @@ fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
                 (run.code, lines),
                 (
                     Some(2),
-                    vec![format!("error[{code}]: {RECIPE_WITHHELD}").as_str()]
+                    // The granted-value rule runs before every other rule.
+                    vec![format!("error[{POLICY}]: {RECIPE_WITHHELD}").as_str()]
                 ),
                 "{}",
                 run.stderr
@@ -640,4 +641,56 @@ fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
             assert_eq!(world.read(&literal), "theirs\n");
         }
     }
+}
+
+/// A path that setup would accept, but that holds the exact value of a variable granted to the
+/// plugin, is refused before setup reports, journals or writes it (config.md, section 1.3.1):
+/// the plan, its JSON rows, `--diff` and `--apply` show only the withheld refusal, and nothing
+/// is written or journalled. The ungranted control plans and writes the same path, named.
+#[rstest]
+#[case::plan(&[][..])]
+#[case::json(&["--format", "json"][..])]
+#[case::diff(&["--diff"][..])]
+#[case::apply(&["--apply"][..])]
+#[case::apply_json(&["--apply", "--format", "json"][..])]
+fn a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(#[case] args: &[&str]) {
+    let path = "docs/{env:TOKEN}.md";
+    let literal = path.replace("{env:TOKEN}", GRANTED);
+    let world = World::granted(GRANTED);
+    world.plan(&[write(path, "x\n")]);
+    let before = (world.tree(), tree(&world.outside()));
+    let run = world.setup(args);
+    let lines: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter(|l| l.starts_with("error["))
+        .collect();
+    assert_eq!(
+        (run.code, lines),
+        (
+            Some(2),
+            vec![format!("error[{POLICY}]: {RECIPE_WITHHELD}").as_str()]
+        ),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !format!("{}{}", run.stdout, run.stderr).contains(GRANTED),
+        "the granted value is shown: {}{}",
+        run.stdout,
+        run.stderr
+    );
+    assert_eq!(
+        (world.tree(), tree(&world.outside())),
+        before,
+        "the tree changed"
+    );
+    assert!(world.journal().is_empty(), "{:?}", world.journal());
+
+    let control = World::new();
+    control.plan(&[write(&literal, "x\n")]);
+    let run = control.setup(args);
+    run.assert_ok();
+    assert!(run.stdout.contains(&literal), "{}", run.stdout);
+    assert_eq!(control.exists(&literal), args.contains(&"--apply"));
 }
