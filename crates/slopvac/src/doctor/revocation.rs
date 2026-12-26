@@ -17,7 +17,7 @@ pub type Opener = fn(&Path) -> Result<Option<std::fs::File>, ()>;
 
 /// Reads the revocation list cache of the per-user state directory at the time `now`.
 ///
-/// `O` opens the cache file; [`CachedRevocations::at`] uses [`open_regular`].
+/// `O` opens the cache file; [`CachedRevocations::at`] uses `open_regular`.
 #[derive(Debug, Clone)]
 pub struct CachedRevocations<O = Opener> {
     /// The time of the run, as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -60,7 +60,7 @@ impl<O: Fn(&Path) -> Result<Option<std::fs::File>, ()>> CachedRevocations<O> {
         self.read_opened(&revocations, file)
     }
 
-    /// The facts of the cache file `file`, which [`open_regular`] opened.
+    /// The facts of the cache file `file`, which `open_regular` opened.
     fn read_opened(&self, revocations: &Revocations, file: std::fs::File) -> RevocationFacts {
         let Ok(current) = revocations.cached_from(file) else {
             return RevocationFacts::invalid();
