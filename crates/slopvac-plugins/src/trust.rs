@@ -428,6 +428,15 @@ struct DataTrustDoc<'a> {
     tree: &'a str,
 }
 
+/// The canonical input of the trust hash of a data plugin read in place.
+#[derive(Serialize)]
+struct DataInPlaceTrustDoc<'a> {
+    v: u8,
+    kind: &'a str,
+    name: &'a str,
+    location: &'a str,
+}
+
 /// The trust hash of a plugin.
 ///
 /// The hash is the SHA-256 of the canonical JSON (keys sorted by byte, no white space) of one
@@ -510,13 +519,13 @@ pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
 /// (plugins.md, section 5).
 #[must_use]
 pub fn data_trust_hash_in_place(name: &str, location: &str) -> Digest {
-    let doc = json!({
-        "v": 3,
-        "kind": "data",
-        "name": name,
-        "location": location,
-    });
-    Digest::of(&canonical_json(&doc))
+    let doc = DataInPlaceTrustDoc {
+        v: 3,
+        kind: "data",
+        name,
+        location,
+    };
+    Digest::of(&canonical_json_of(&doc))
 }
 
 /// What the trust hash of a data plugin covers.
