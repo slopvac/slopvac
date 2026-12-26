@@ -180,13 +180,26 @@ mod compat {
     }
 }
 
-/// A comment-mode finding is reported with no fix: the JSON report carries none, and the
-/// Reviewdog stream carries no suggestion for it. The same text in a Markdown file does.
+/// A comment-mode finding in a language that is not fix-safe is reported with no fix: the JSON
+/// report carries none, and the Reviewdog stream carries no suggestion for it. The same text
+/// in a Markdown file does.
 #[rstest]
 #[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::c("a.c", "// We utilize it.\nint main(void) {}\n")]
 #[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
 fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
     let (_, report) = lint(CONFIG, file, source);
+    let found = wordiness(&report);
+    assert!(found.get("fix").is_none_or(Value::is_null), "{found:?}");
+
+    let out = run_lint(CONFIG, file, source, "rdjsonl");
+    let stream = String::from_utf8(out.stdout).expect("utf-8");
+    assert!(stream.contains("wordiness"), "{stream}");
+    assert!(!stream.contains("suggestions"), "{stream}");
+}
+
+/// The one `wordiness` finding of the first document of `report`.
+fn wordiness(report: &Value) -> Value {
     let findings = report["documents"][0]["findings"]
         .as_array()
         .expect("findings");
@@ -199,16 +212,198 @@ fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] so
         })
         .collect();
     assert_eq!(found.len(), 1, "{findings:?}");
-    assert!(
-        found[0].get("fix").is_none_or(Value::is_null),
-        "{:?}",
-        found[0]
-    );
+    found[0].clone()
+}
 
-    let out = run_lint(CONFIG, file, source, "rdjsonl");
-    let stream = String::from_utf8(out.stdout).expect("utf-8");
-    assert!(stream.contains("wordiness"), "{stream}");
-    assert!(!stream.contains("suggestions"), "{stream}");
+/// Run `lint --mode code-comments --fix --format json` on `file` holding `source` in a fresh
+/// project; return the exit code, the report and the file as `--fix` left it.
+fn fix_file(file: &str, source: &str) -> (Option<i32>, Value, String) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("write config");
+    let path = dir.path().join(file);
+    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    fs::write(&path, source).expect("write source");
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args([
+            "lint",
+            "--mode",
+            "code-comments",
+            "--fix",
+            "--format",
+            "json",
+            file,
+        ])
+        .output()
+        .expect("run");
+    let report = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
+    let fixed = fs::read_to_string(&path).expect("read");
+    (out.status.code(), report, fixed)
+}
+
+/// The rule ids of the findings of the first document of `report`, each with whether it
+/// carries a fix, and the codes of its notices.
+fn findings_and_notices(report: &Value) -> (Vec<(String, bool)>, Vec<String>) {
+    let findings = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| {
+            (
+                f["rule_id"].as_str().expect("rule id").to_owned(),
+                !f["fix"].is_null(),
+            )
+        })
+        .collect();
+    let notices = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| n["code"].as_str().expect("code").to_owned())
+        .collect();
+    (findings, notices)
+}
+
+/// The exit code of a complete run with `report`: 0 when its gate passed, 1 when it failed.
+/// A run that exits 2 fails this.
+fn gate_code(report: &Value) -> i32 {
+    i32::from(report["summary"]["passed"] != json!(true))
+}
+
+/// `--fix` writes the fix of a listed core rule into a Go comment and changes nothing else,
+/// then reports the fixed file: the version finding is gone.
+#[test]
+fn a_listed_core_fix_is_written_to_a_go_comment() {
+    let source = "package a\n\n// Read the older version.\nfunc F() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
+    assert_eq!(fixed, source.replace("older", "earlier"));
+    let (findings, notices) = findings_and_notices(&report);
+    assert!(
+        !findings
+            .iter()
+            .any(|(id, _)| id == "core:prose-craft.versions"),
+        "{findings:?}"
+    );
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)), "{findings:?}");
+}
+
+/// A Rust comment gets no fix, not even from a listed core rule: the version finding
+/// reports with no fix, the file keeps every byte under `--fix`, and the run is complete.
+/// The check that reads a fixed file again uses the same lexer, which is not total for Rust
+/// (slopvac-suh3.1).
+#[test]
+fn a_rust_comment_keeps_every_byte_under_fix() {
+    let source = "// Read the older version.\nfn main() {}\n";
+    let (code, report, fixed) = fix_file("src/a.rs", source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert_eq!(findings, [("core:prose-craft.versions".to_owned(), false)]);
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// The fix of an unlisted core rule stays out of a comment: the finding reports with no fix,
+/// the file keeps every byte, and the run is complete.
+#[rstest]
+#[case::rust("src/a.rs", "// Utilize it.\nfn main() {}\n")]
+#[case::go("a.go", "package a\n\n// Utilize it.\nfunc F() {}\n")]
+fn an_unlisted_core_fix_is_not_written(#[case] file: &str, #[case] source: &str) {
+    let (code, report, fixed) = fix_file(file, source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert_eq!(findings, [("core:prose-craft.wordiness".to_owned(), false)]);
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// A Go file with a lone CR keeps every byte under `--fix`, and the report says why with
+/// `fix-comment-unverified`: `go` reads the `/*` after the CR as comment text.
+#[test]
+fn a_file_that_does_not_read_cleanly_keeps_every_byte() {
+    let source =
+        "package a\n\n// note\r/*\nfunc F() {}\n// */\n// Read the older version.\nfunc G() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert!(
+        findings.contains(&("core:prose-craft.versions".to_owned(), false)),
+        "{findings:?}"
+    );
+    assert_eq!(notices, ["fix-comment-unverified"]);
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// The output that `go test` expects of an example is not prose: `--fix` leaves both forms of
+/// it, on the `Output:` line and below it, and their findings carry no fix, while the doc
+/// comment of each example is fixed. The example prints `newer version`, so a fix of the
+/// expectation would fail it.
+#[test]
+fn the_expected_output_of_a_go_example_keeps_every_byte() {
+    let source = "package a\n\nimport \"fmt\"\n\n\
+        // ExampleF reads the older version.\nfunc ExampleF() {\n\
+        \tfmt.Println(\"newer version\")\n\t// Output: newer version\n}\n\n\
+        // ExampleG reads the older version.\nfunc ExampleG() {\n\
+        \tfmt.Println(\"newer version\")\n\t// Output:\n\t// newer version\n}\n";
+    let (code, report, fixed) = fix_file("a/example_test.go", source);
+    assert_eq!(
+        fixed,
+        source.replace("reads the older", "reads the earlier")
+    );
+    let (findings, notices) = findings_and_notices(&report);
+    let version = ("core:prose-craft.versions".to_owned(), false);
+    let versions: Vec<_> = findings.iter().filter(|(id, _)| *id == version.0).collect();
+    assert_eq!(versions, [&version, &version], "{findings:?}");
+    assert!(findings.iter().all(|(_, fix)| !fix), "{findings:?}");
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// A version fix in a Go comment keeps an "or": "older or newer than go1.22" names both
+/// sides, and "and later" would say something else.
+#[test]
+fn a_version_fix_keeps_the_disjunction_of_a_go_comment() {
+    let source = "package a\n\n// Report whether older or newer than go1.22.\nfunc F() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
+    let comment = fixed.lines().nth(2).unwrap_or_default();
+    assert!(
+        comment.starts_with("// Report whether ") && comment.contains(" or "),
+        "{fixed:?}"
+    );
+    assert!(!comment.contains(" and "), "{fixed:?}");
+    assert_eq!(
+        fixed.lines().filter(|l| *l != comment).collect::<Vec<_>>(),
+        ["package a", "", "func F() {}"]
+    );
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// A version fix in a Go comment never turns an "or newer" or "or older" into an "and"
+/// range: a digit before it need not be a version, and "shard 2 and earlier backups" says
+/// something else. The finding reports with no fix, and `--fix` leaves every byte.
+#[rstest]
+#[case::numbered(
+    "package a\n\n// On a cache miss, read from shard 2 or older backups.\nfunc F() {}\n"
+)]
+#[case::version("package a\n\n// Needs Node 18 or newer.\nfunc F() {}\n")]
+fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] source: &str) {
+    let (_, report) = lint(CONFIG, "a.go", source);
+    let (findings, _) = findings_and_notices(&report);
+    let versions: Vec<_> = findings
+        .iter()
+        .filter(|(id, _)| id == "core:prose-craft.versions")
+        .collect();
+    assert_eq!(
+        versions,
+        [&("core:prose-craft.versions".to_owned(), false)],
+        "{findings:?}"
+    );
+    let (code, report, fixed) = fix_file("a.go", source);
+    assert_eq!(fixed, source);
+    assert_eq!(code, Some(gate_code(&report)));
 }
 
 /// The contrast: a Markdown file with the same prose still carries a suggestion.

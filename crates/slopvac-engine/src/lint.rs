@@ -718,13 +718,18 @@ pub(crate) struct Linted<'a> {
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
     pub(crate) withheld_fixes: usize,
+    /// How many reported findings in a source file had a comment fix that the run dropped
+    /// because it could not show that the fix keeps the code as it was. A fix run reports
+    /// `fix-comment-unverified` when this, or the count of its own fix pass, is not zero.
+    pub(crate) unverified_fixes: usize,
     /// The line index of the source the run built, so a caller that maps a line back to an
     /// offset does not scan the source again.
     pub(crate) lines: Lines<'a>,
 }
 
 /// Drop the fix of every finding that must not carry one, and return how many fixes it
-/// dropped because the input is a standalone HTML file.
+/// dropped because the input is a standalone HTML file, and how many comment fixes it dropped
+/// because it could not check them.
 ///
 /// Three rules drop a fix, and they live only here, so the fix run, every report format and
 /// the language server's quick fixes all see no edit for such a finding:
@@ -733,12 +738,24 @@ pub(crate) struct Linted<'a> {
 ///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
 /// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
 ///   the `fix-html-unavailable` count names fixes that another file kind keeps.
-/// - A source file read in code-comment mode keeps no fix, in any language: a comment reader
-///   can take code for a comment. This drop is silent, with no notice and no count.
+/// - A source file read in code-comment mode keeps no fix in a language that is not
+///   [`slopvac_comments::Language::fix_safe`]: its comment reader can take code for a comment.
+///   In a language that is, a fix that a fix run would refuse on its own is dropped: one that
+///   edits a link, an address, code or a comment a tool reads, or changes the file beyond
+///   its comment text. That drop is silent. A fix that the run cannot check, because the
+///   file does not read cleanly or the checks ran past their budget, is dropped and counted,
+///   and a fix run reports `fix-comment-unverified` for it.
 ///
 /// It runs on the findings the report keeps, after suppressions and genre settings, so the
 /// count covers only findings the user sees.
-fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit while the comments are read.
+fn withhold_fixes(
+    input: &Input<'_>,
+    findings: &mut [Finding],
+) -> Result<(usize, usize), EngineError> {
+    let kind = input.kind;
     for finding in findings.iter_mut() {
         if finding
             .fix()
@@ -747,20 +764,34 @@ fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
             finding.clear_fix();
         }
     }
-    if matches!(kind, Kind::Comments(_)) {
-        for finding in findings.iter_mut() {
-            finding.clear_fix();
-        }
-    }
+    let unverified = match kind {
+        Kind::Comments(language) => withhold_comment_fixes(input.source, language, findings)?,
+        _ => 0,
+    };
     if kind != Kind::Html {
-        return 0;
+        return Ok((0, unverified));
     }
     let mut withheld = 0;
     for finding in findings.iter_mut().filter(|f| f.fix().is_some()) {
         finding.clear_fix();
         withheld += 1;
     }
-    withheld
+    Ok((withheld, unverified))
+}
+
+/// Drop the fixes of the comment findings of `source` that a fix run would refuse: every fix
+/// in a language that is not [`slopvac_comments::Language::fix_safe`], and in one that is,
+/// each fix that `fix_document` would refuse on its own.
+fn withhold_comment_fixes(
+    source: &str,
+    language: slopvac_comments::Language,
+    findings: &mut [Finding],
+) -> Result<usize, EngineError> {
+    if !language.fix_safe() {
+        findings.iter_mut().for_each(Finding::clear_fix);
+        return Ok(0);
+    }
+    crate::fix::withhold_unsafe_comment_fixes(source, language, findings)
 }
 
 /// A notice for a typed code. The code comes from `data`, which only a constructor of one
@@ -1481,7 +1512,7 @@ impl Engine {
         if let Some(ranges) = input.changed_lines {
             crate::diff_scope::retain_in_scope(&mut findings, ranges);
         }
-        let withheld_fixes = withhold_fixes(input.kind, &mut findings);
+        let (withheld_fixes, unverified_fixes) = withhold_fixes(input, &mut findings)?;
         // Notices about rules that cannot run come first, then the ones the parse raised.
         // Code-comment mode lists every rule it cannot read in one notice of its own.
         let mut notices = if matches!(input.kind, Kind::Comments(_)) {
@@ -1497,6 +1528,7 @@ impl Engine {
             diagrams_read,
             diagrams_dispatched,
             withheld_fixes,
+            unverified_fixes,
             lines,
         })
     }

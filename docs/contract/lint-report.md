@@ -77,6 +77,56 @@ An integer field of a report, such as a line, a column or a count, follows the [
   the project root, stays unchanged and does not appear in `documents`. The report
   carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
   file's path, and the run exits 2.
+- In code-comments mode, `--fix` edits comment text only, and only in Go when the build
+  links the Go grammar. A comment in any other language gets no fix, Rust included:
+  slopvac checks a fixed file by reading it again with the same lexer, so a lexer that is
+  not total cannot catch its own errors, and the Rust lexer is not total. A Go comment fix
+  applies only when each of its edits:
+  - stays inside one run of comment text and writes some text: a deletion is never
+    offered or applied;
+  - does not start at the first character of a comment's text, or of a paragraph of a
+    group of `//` lines, so the first word of a comment keeps its form;
+  - writes no line break, `/*` or `*/`, and makes or removes no `/*` or `*/` with the
+    character on each side of the edit;
+  - has no quote character (`'`, `"` or a backtick) right before or right after it,
+    because a comment can quote text that the code beside it matches: `'newer version'`
+    keeps its words. A quote further from the edit does not hold it back;
+  - writes over no `or newer` or `or older`, in any case, because a number before it need
+    not be a version: `shard 2 or older backups` keeps its words. A fix of `newer` or
+    `older` alone still applies;
+  - leaves alone inline code, code blocks, links, Go toolchain directives, every comment
+    group with an example output line (`Output:` or `Unordered output:`, in any case),
+    every comment before the last `"C"` in Go code, which can hold a cgo preamble, and
+    every comment with a generated-file marker, a line that matches
+    `^// Code generated .* DO NOT EDIT\.$` as `ast.IsGenerated` reads it;
+  - edits no comment line that starts with `// Code generated` and a space, before or after the fix,
+    so a fix neither changes nor makes a generated-file marker.
+
+  A fix that would make a directive or an example output line on its own is dropped, even
+  when another fix on the same line would hide it. Slopvac reads the start of each comment
+  line for that check from its first 256 bytes. When those bytes cannot settle where the
+  line starts, as with a first word of 300 characters, every fix on that line is dropped
+  with no notice. The other lines of the file keep their fixes.
+  Slopvac reads the fixed file again and checks that the comments keep their places and
+  shape, that the code bytes match, and that no directive, example output line or
+  generated-file marker is new or changed. A fix that fails is dropped. When a file holds
+  a NUL or a carriage return outside a CRLF, when the Go grammar finds an error in it,
+  such as an unclosed string, or when the checks pass their budget, no comment fix of the
+  file applies and the file keeps every byte. `--fix` then reports one
+  `fix-comment-unverified` notice at level `info` for it. The Go grammar is looser than
+  the compiler: it accepts a statement at the top level, and reads an unclosed `/*` after
+  an operand as a division, so a file that does not compile but parses still gets its
+  fixes.
+- A report carries only fixes that `--fix` would apply one at a time. Each reported fix
+  is eligible on its own, not a promise that all of them apply together: when the edits
+  of two reported fixes overlap, `--fix` applies the first one in report order and skips
+  the other.
+- In code-comments mode, a core rule keeps its fix only when this list names it. Every
+  other core finding reports with no fix, because its replacement can change what a
+  comment says about code. A fix from a plugin pack applies.
+  <!-- comment-fix-allowlist -->
+  - `core:prose-craft.versions`
+  - `core:terms.casing`
 - `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
   place.
 - `--out` must name a file apart from every lint input. When `--out` names a file that a

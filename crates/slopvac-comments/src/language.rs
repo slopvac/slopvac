@@ -204,16 +204,26 @@ impl Language {
 
     /// Whether a fix may edit the comments of this language in this build: the reader knows
     /// every literal form of the language, so no code or string text reads as a comment, and
-    /// the toolchain reads no comment as code.
+    /// the toolchain reads no comment as code, except where the engine holds the comment back.
     ///
-    /// No language qualifies in slopvac 3.0. Each one misses a form or treats some comments
-    /// as code:
+    /// Go qualifies in a build with its tree-sitter grammar (`lang-go`):
     ///
-    /// - Rust: `#!` followed only by whitespace and non-doc comments, then `[`, is an inner
-    ///   attribute, not a shebang line.
+    /// - Go: the engine refuses an edit in a toolchain directive, such as `//go:`, and in
+    ///   the cgo preamble, every comment before the last `"C"` in the code. Without the
+    ///   grammar, the fallback lexer reads a backslash in a raw string as an escape.
+    ///
+    /// The engine also leaves a file alone when [`crate::reads_cleanly`] is false.
+    ///
+    /// No other language qualifies in slopvac 3.0. Each one misses a form or treats some
+    /// comments as code:
+    ///
+    /// - Rust: the check that re-reads an edited file uses the same lexer, so a lexer that
+    ///   is not total cannot catch its own errors, and the Rust lexer is not total. It
+    ///   misses a raw string after a non-ASCII byte, reads a shebang line as a comment, and
+    ///   reads each doc comment alone where rustdoc joins adjacent doc attributes into one
+    ///   doctest (slopvac-suh3.1).
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
-    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
     ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading
     ///   later string text as a comment. The check that re-reads an edited file uses the same
@@ -222,8 +232,16 @@ impl Language {
     ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
-    pub fn fix_safe(self) -> bool {
-        false
+    pub const fn fix_safe(self) -> bool {
+        match self {
+            // The lexer that reads Go without the grammar takes a backslash in a raw string
+            // for an escape, so only a build with the grammar fixes Go comments.
+            Self::Go => cfg!(feature = "lang-go"),
+            // Rust falls here too: the check that re-reads an edited file uses the same
+            // lexer, so a lexer that is not total cannot catch its own errors, and the Rust
+            // lexer is not total (slopvac-suh3.1).
+            _ => false,
+        }
     }
 
     /// The tree-sitter grammar, when the build links one.

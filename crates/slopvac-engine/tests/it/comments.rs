@@ -493,13 +493,11 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
 }
 
 /// The review cases of the languages that get no comment fixes: the reader takes code for a
-/// comment, or the toolchain reads the comment. Each finding still reports, and no fix
-/// applies.
+/// comment. Each finding still reports, and no fix applies. The Go cases, where the toolchain
+/// reads a comment, are in `comment_fixes.rs`.
 #[rstest]
 #[case::java_unicode_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
 #[case::c_splice(Language::C, "// leverage it \\\nint leverage = 1;\n")]
-#[case::go_directive(Language::Go, "package p\n\n//go:embed leverage.txt\nvar f string\n")]
-#[case::go_cgo_preamble(Language::Go, "package p\n\n// int leverage(void);\nimport \"C\"\n")]
 fn a_fix_in_a_language_without_fix_safe_is_not_applied(
     #[case] language: Language,
     #[case] source: &str,

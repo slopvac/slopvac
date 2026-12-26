@@ -101,6 +101,10 @@ setup = "stage-validation-plugins-ts"
 # sandbox and runs lint and `plugins sync`. Pull requests still check the lock root they
 # exercise through slopvac-config::plugins_root and the publish boundary unit test of
 # crates/slopvac/src/plugin_author/publish.rs, which take under 0.2 s.
+# Nightly-only by cost: comment_fixes::twenty_thousand_independent_fixes_all_apply (38.4 s on
+# the fleet host). Pull requests run the same check on 100 and 200 lines in
+# comment_fixes::many_independent_fixes_all_apply, and the counted-work tests of
+# crates/slopvac-engine/src/fix.rs bound how the work grows.
 default-filter = '''
 not test(/^([a-z0-9_]+::)?perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
@@ -159,6 +163,7 @@ not (
     test(=cases::the_core_rules_without_an_executable_check_are_listed) |
     test(=cases::every_core_case_and_example_passes_but_the_known_failures)
   )) |
+  (binary_id(slopvac-engine::it) & test(=comment_fixes::twenty_thousand_independent_fixes_all_apply)) |
   (binary_id(slopvac-engine::it) & (
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_1_lexical_findings) |
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_2_diagram_findings)
@@ -858,6 +863,7 @@ not
     test(=cases::the_core_rules_without_an_executable_check_are_listed) |
     test(=cases::every_core_case_and_example_passes_but_the_known_failures)
   )) |
+  (binary_id(slopvac-engine::it) & test(=comment_fixes::twenty_thousand_independent_fixes_all_apply)) |
   (binary_id(slopvac-engine::it) & (
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_1_lexical_findings) |
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_2_diagram_findings)
@@ -1349,6 +1355,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=cases::the_core_rules_without_an_executable_check_are_listed) |
     test(=cases::every_core_case_and_example_passes_but_the_known_failures)
   )) |
+  (binary_id(slopvac-engine::it) & test(=comment_fixes::twenty_thousand_independent_fixes_all_apply)) |
   (binary_id(slopvac-engine::it) & (
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_1_lexical_findings) |
     test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_2_diagram_findings)

@@ -904,6 +904,7 @@ extract-output-invalid notice
 extract-unsupported notice
 fix-acl-present error
 fix-changed error
+fix-comment-unverified notice
 fix-extracted-unavailable notice
 fix-failed error
 fix-group-mismatch error

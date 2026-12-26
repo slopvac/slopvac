@@ -33,6 +33,9 @@ pub(crate) struct Scan {
     /// syntax reads some strings as documentation (`Syntax::docstrings`). Empty otherwise.
     pub(crate) strings: Vec<Range<usize>>,
     pub(crate) steps: usize,
+    /// The scan met a comment or string that does not close: it ended inside one, or a
+    /// string that may not span lines met a line end.
+    pub(crate) open: bool,
 }
 
 /// An open `${`: the template's quote and start, and the count of open `{` inside it.
@@ -188,6 +191,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let mut heredocs = Pending::default();
     let mut at = 0;
     let mut steps = 0;
+    let mut open = false;
     while at < bytes.len() {
         steps += 1;
         if steps > max_steps {
@@ -284,7 +288,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                 bytes,
                 &mut at,
                 (quote, start),
-                collect.then_some(&mut strings),
+                (collect.then_some(&mut strings), &mut open),
             ),
             State::Long { close, escape } => {
                 let here = bytes.get(at..).unwrap_or_default();
@@ -333,6 +337,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
             }
         };
     }
+    open |= unclosed(&state, &templates, &heredocs);
     if let State::Block { start, .. } = state {
         comments.push(start..bytes.len());
     }
@@ -340,6 +345,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         comments,
         strings,
         steps,
+        open,
     })
 }
 
@@ -447,13 +453,20 @@ fn interpolation_brace(templates: &mut Vec<Interpolation>, open: bool) -> State 
     State::Code
 }
 
+/// Whether a scan that ended in `state`, with `templates` and `heredocs` open, ended inside a
+/// comment, a string, a template or a heredoc.
+fn unclosed(state: &State, templates: &[Interpolation], heredocs: &Pending<'_>) -> bool {
+    !matches!(state, State::Code) || !templates.is_empty() || !heredocs.docs.is_empty()
+}
+
 /// One step inside a string that opened at `start`. Returns the state after it and moves
-/// `at` forward. A string that closes is recorded in `strings`, when given.
+/// `at` forward. A string that closes is recorded in `strings`, when given. A string that may
+/// not span lines and meets a line end sets `broken`.
 fn in_quote(
     bytes: &[u8],
     at: &mut usize,
     (quote, start): (Quote, usize),
-    strings: Option<&mut Vec<Range<usize>>>,
+    (strings, broken): (Option<&mut Vec<Range<usize>>>, &mut bool),
 ) -> State {
     let here = &bytes[*at..];
     if !quote.raw && bytes[*at] == b'\\' {
@@ -477,6 +490,7 @@ fn in_quote(
         State::Code
     } else if matches!(bytes[*at], b'\n' | b'\r') && !quote.multiline {
         *at += 1;
+        *broken = true;
         State::Code
     } else {
         *at += 1;

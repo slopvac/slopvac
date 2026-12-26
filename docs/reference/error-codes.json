@@ -540,6 +540,14 @@
     },
     {
       "catalog": "slopvac-engine-notices",
+      "code": "fix-comment-unverified",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "`--fix` left the comment fixes of a source file alone because slopvac could not show that they keep the code as it was: the file does not read cleanly, or the checks ran past their budget."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
       "code": "fix-extracted-unavailable",
       "kind": "notice",
       "retired": false,

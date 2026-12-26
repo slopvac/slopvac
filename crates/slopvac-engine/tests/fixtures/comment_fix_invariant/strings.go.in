@@ -1,0 +1,15 @@
+package p
+
+
+// Go 1.21 or newer, very old: an older version of it.
+var s = "// older version" // and a newer one
+var r = `/* older */` /* newer and older */
+
+/*
+ * Older code read this line.
+ * Newer code writes it, very rarely.
+ */
+func F() {}
+
+//go:noinline
+func G() {} // older

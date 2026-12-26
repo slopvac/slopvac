@@ -342,9 +342,9 @@ pub fn buffer_kind(path: &str) -> Kind {
     }
 }
 
-/// Whether the buffer at `path` is a source or TOML file, whose comments the engine reads in
-/// code-comment mode and never fixes. The server reads such a buffer as Markdown, so it
-/// drops the fixes of its findings (the diagnostics stay).
+/// Whether the buffer at `path` is a source or TOML file, whose comments the CLI reads in
+/// code-comment mode. The server reads such a buffer as Markdown, so a fix could edit code:
+/// it drops the fixes of its findings (the diagnostics stay).
 fn comment_only(path: &str) -> bool {
     let name = Path::new(path)
         .file_name()
