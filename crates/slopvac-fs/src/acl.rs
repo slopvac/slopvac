@@ -796,30 +796,33 @@ mod tests {
 
         /// A fence held for writing does not stretch the budget. With the fence held and the
         /// budget spent, the runner refuses at its deadline before the fence is released, and
-        /// the child never starts. A runner that waits on the fence shows as a waiting spawn and
-        /// fails the loop below; one that starts the child past the fence gives up on no fence.
+        /// the child never starts. A runner that waits on the fence shows as a waiting spawn of
+        /// its thread and fails the loop below; one that starts the child past the fence gives
+        /// up on no fence on its thread. Both looks are at the runner's own thread, so spawns of
+        /// other tests in the same process do not count.
         #[test]
         fn a_held_fence_and_a_spent_budget_refuse_without_starting_the_child() {
             let dir = tempfile::tempdir().unwrap();
             let marker = dir.path().join("started");
             let mut cmd = sh(": > \"$1\"");
             cmd.arg("sh").arg(&marker);
-            let before = crate::fork_fence::timed_out();
             let writer = crate::fork_fence::writing();
-            let runner =
-                std::thread::spawn(move || refusal(&bounded(&mut cmd, Duration::ZERO, CAP)));
+            let runner = std::thread::spawn(move || {
+                let got = refusal(&bounded(&mut cmd, Duration::ZERO, CAP));
+                (got, crate::fork_fence::timed_out_here())
+            });
+            let id = runner.thread().id();
             while !runner.is_finished() {
-                assert_eq!(
-                    crate::fork_fence::waiting(),
-                    0,
+                assert!(
+                    !crate::fork_fence::is_waiting(id),
                     "the runner waits on the held fence past its budget"
                 );
                 std::thread::yield_now();
             }
-            let got = runner.join().unwrap();
+            let (got, timed_out) = runner.join().unwrap();
             drop(writer);
             assert_eq!(got, "deadline");
-            assert_eq!(crate::fork_fence::timed_out() - before, 1);
+            assert_eq!(timed_out, 1, "the runner did not give up on the fence");
             assert!(!marker.exists(), "the child started");
         }
 
