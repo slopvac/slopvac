@@ -13,7 +13,7 @@ Slopvac ships support for the harnesses below. The table comes from `slopvac set
 
 <!-- embed: harness-table -->
 
-The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skills`, so the built-in `pi` writes the same files as `agents`. `codex` writes them too, except that it targets a non-empty `AGENTS.override.md` when the project has one. A listed recipe that claims `pi` takes precedence: the bare `slopvac setup pi` then plans through the recipe and writes nothing by default. Run `slopvac setup agents` to select the built-in files explicitly.
+The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skills`, so the built-in `pi` writes the same files as `agents`. `codex` writes them too, except that it targets a non-empty `AGENTS.override.md` when the project has one. A listed recipe that claims `pi` wins: the bare `slopvac setup pi` then plans through the recipe and writes nothing by default. Run `slopvac setup agents` to select the built-in files explicitly.
 
 ## Install, check and remove
 

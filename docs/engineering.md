@@ -331,7 +331,7 @@ The command preflight in the `slopvac` crate resolves the configuration once for
 
 #### slopvac-terms to slopvac-parse
 
-`slopvac-terms` depends on `slopvac-parse` so `terms suggest` takes evidence from HTML the way a reader sees it. `slopvac_parse::HtmlView::editable` says which element text is visible, so a comment, an attribute, a `script` or `style` body and a `pre` or `code` body give no evidence. A second HTML reader with its own rules is not needed. `slopvac-parse` depends only on `slopvac-messages` and `slopvac-model`, and never on `slopvac-terms`, so the edge points downward and adds no cycle. The fuzz lockfile carries the edge too, since the locked fuzz build refuses a stale lock. Source: [`suggest.rs`](../crates/slopvac-terms/src/suggest.rs), [`Cargo.toml`](../crates/slopvac-terms/Cargo.toml), [`fuzz/Cargo.lock`](../fuzz/Cargo.lock).
+`slopvac-terms` depends on `slopvac-parse` so `terms suggest` reads evidence from HTML the way a reader sees it. `slopvac_parse::HtmlView::editable` says which element text is visible, so a comment, an attribute, a `script` or `style` body and a `pre` or `code` body give no evidence. A second HTML reader with its own rules is not needed. `slopvac-parse` depends only on `slopvac-messages` and `slopvac-model`, and never on `slopvac-terms`, so the edge points downward and adds no cycle. The fuzz lockfile carries the edge too, since the locked fuzz build refuses a stale lock. Source: [`suggest.rs`](../crates/slopvac-terms/src/suggest.rs), [`Cargo.toml`](../crates/slopvac-terms/Cargo.toml), [`fuzz/Cargo.lock`](../fuzz/Cargo.lock).
 
 #### slopvac-rules to frontmatter-spans
 
@@ -358,7 +358,7 @@ The command preflight in the `slopvac` crate resolves the configuration once for
 - The crate `slopvac-context` keeps `CategorySettings` as its own domain type and re-exports the `Level` enum of `slopvac-config` as `RuleLevel`, and `wire.rs` holds the schema-only copies of both.
 - The style preset shares four values with `slopvac-styles`, which reads them from `slopvac-config`: the levels, the budget sentinel (`BUDGET_NONE`), the budget minimum (`BUDGET_MINIMUM`) and the `genre_settings` default (`DEFAULT_GENRE_SETTINGS`).
 - The `Level` enum in `slopvac-config` is the one declaration of the levels.
-- `Level::as_str` gives the spelling, `Level::ALL` is the ordered list, and `RULE_LEVELS` is the list of spellings that the reader and the schema read.
+- `Level::as_str` returns the spelling, `Level::ALL` is the ordered list, and `RULE_LEVELS` is the list of spellings that the reader and the schema read.
 - `slopvac-styles` re-exports `Level` and declares no level of its own.
 - The resolver decodes and prints levels through `Level` as well, so `ConfigLevel` holds no spelling, and tests in `slopvac-styles/tests/stack.rs` resolve a style's rule level, category level and floor for every value of `Level::ALL`.
 - The two budget values are documented `pub const` items in `lib.rs` over the internal constants in `schema.rs`.
@@ -538,7 +538,7 @@ The sync install works from a private copy of the cached archive. The copy is ma
 - For such a fork, the launcher starts a busy plugin file at most six times.
 - It doubles a short wait between tries and does not wait after the last; [`launch.rs`](../crates/slopvac-plugins/src/launch.rs) sets the waits.
 - The retries are silent: the launcher's only way to the host's log is the plugin's standard error, which the host charges to the plugin's budget and shows in a failed start's error.
-- Windows takes the fence too for every other spawn, although no Windows rule needs it.
+- Windows applies the fence too for every other spawn, although no Windows rule needs it.
 
 #### slopvac and thiserror
 
@@ -1111,7 +1111,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Residual risk: the token is not limited to that package.
   - It can push to any package on which this repository has the write or admin role.
   - It can delete versions of any package on which it has the admin role, such as `slopvac-revocations` (threat model R12).
-  - It can do nothing else.
+  - It has no other permission.
   - General access: any step or action in a job can read the token through the `github.token` context, even when the workflow does not pass it.
   - The GitHub Docs page [Use GITHUB_TOKEN for authentication in workflows](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token) says so.
   - So no list of actions is complete, and every action in these jobs is pinned by commit SHA.

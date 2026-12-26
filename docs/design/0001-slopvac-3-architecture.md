@@ -225,7 +225,7 @@ Markdown uses `pulldown-cmark` and MDX uses `markdown-rs`. HTML uses `html5ever`
 - Reason: a scanner is hand-written C that keeps its own state in raw memory. Review found hangs and memory corruption in the F#, Kotlin and Swift scanners on hostile input. The Dart scanner also crashed on a multi-byte character at a read edge. Rust safety rules and parse budgets cannot contain C code.
 - Checks: the lexer is linear. The crate has a fuzz target, and a test fails if a linked grammar gains a scanner.
 - Rejected: tree-sitter with every grammar. It added 60 MiB to a release binary and put unaudited C scanners on the path of every source file.
-- Cost: the lexer reads docstrings lexically, without a parser. It extracts three forms. In Python, it takes the string that opens a module, class or function body. In Elixir, it takes the `@moduledoc`, `@doc` and `@typedoc` string values. In Julia, it takes a string on the line right before a top-level or module-level definition. A docstring form outside these rules stays a string, for example Elixir `@doc("...")` or a Julia docstring separated from its definition by a blank line.
+- Cost: the lexer reads docstrings lexically, without a parser. It extracts three forms. In Python, it reads the string that opens a module, class or function body. In Elixir, it reads the `@moduledoc`, `@doc` and `@typedoc` string values. In Julia, it reads a string on the line right before a top-level or module-level definition. A docstring form outside these rules stays a string, for example Elixir `@doc("...")` or a Julia docstring separated from its definition by a blank line.
 
 ### 23. Agent review
 
