@@ -1566,7 +1566,7 @@ impl SuffixCache {
             .entry(config_dir(root, target))
             .or_insert_with_key(|dir| match configs.of(dir) {
                 Ok(Some(config)) => DirSelection {
-                    suffixes: RunPlugins::of(Some(&config))
+                    suffixes: RunPlugins::of(Some(&config), None)
                         .ok()
                         .map(|plugins| plugins.extractor_suffixes()),
                     mode: Some(lint_settings::config_mode(&config)),
