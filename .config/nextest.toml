@@ -124,6 +124,7 @@ not (
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
@@ -824,6 +825,7 @@ not
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
@@ -1293,6 +1295,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |

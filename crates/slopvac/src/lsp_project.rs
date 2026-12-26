@@ -47,7 +47,8 @@ use slopvac_config::frontmatter::Policy;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::{Input, Preparsed};
 use slopvac_lsp::{
-    Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, Server,
+    Check, ConfigFailure, Drained, EngineLinter, LintError, Linted, Linter, Problem, Reloaded,
+    Server,
 };
 use slopvac_model::{BomMode, ConfigSource, GenreResult, Notice, RuleId};
 
@@ -222,9 +223,9 @@ impl Ready {
     }
 
     /// Start a reload after the files `changed` changed: drop what they invalidate, every
-    /// catalogue that failed, and every directory's config. `trust` is the trust record.
-    /// With no file named, nothing built is kept but the core catalogue.
-    fn reset(&mut self, changed: &[PathBuf], trust: Option<&Path>) {
+    /// catalogue that failed, and every directory's config. `trust` holds the names of the
+    /// trust record. With no file named, nothing built is kept but the core catalogue.
+    fn reset(&mut self, changed: &[PathBuf], trust: &BTreeSet<PathBuf>) {
         // The hooks notice shows once for each config in the whole session, so its history
         // outlives the reload; every other warning shows again.
         let hooks = hooks_notice_code();
@@ -241,8 +242,7 @@ impl Ready {
             .into_iter()
             .map(|name| slopvac_fs::lexical_normalize(&name))
             .collect();
-        let trust_changed =
-            trust.is_some_and(|trust| names_of(trust).iter().any(|n| names.contains(n)));
+        let trust_changed = trust.iter().any(|n| names.contains(n));
         let stale: BTreeSet<ConfigKey> = self
             .catalogs
             .iter()
@@ -275,6 +275,8 @@ struct Loaded {
     /// Every config file the configs in use read or tried to read, the plugin lock under each
     /// of their roots, and the trust record, absolute and normalised: the files to watch.
     dependencies: BTreeSet<PathBuf>,
+    /// The names of the trust record that the files to watch hold, from the last load.
+    trust_names: BTreeSet<PathBuf>,
     state: State,
 }
 
@@ -361,6 +363,7 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
+            trust_names: BTreeSet::new(),
             // Replaced by the load below.
             state: State::Failed(String::new()),
         }),
@@ -369,7 +372,7 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         #[cfg(test)]
         rst: Mutex::new(None),
     });
-    let (notices, failures) = project.load(&[], &[]);
+    let (_, notices, failures) = project.load(&[], &[]);
     ProjectServer {
         linter: ProjectLinter {
             project: Arc::clone(&project),
@@ -526,7 +529,7 @@ impl Project {
     /// folders come from the open documents each time, so a full cache forgets none, and a
     /// closed document leaves none behind. It returns the warnings about those configs and
     /// each one that fails.
-    fn load(&self, changed: &[PathBuf], open: &[String]) -> (Vec<Notice>, Vec<ConfigFailure>) {
+    fn load(&self, changed: &[PathBuf], open: &[String]) -> (u64, Vec<Notice>, Vec<ConfigFailure>) {
         let mut active: BTreeSet<PathBuf> = open
             .iter()
             .map(|path| self.locate(Path::new(path)).1)
@@ -550,9 +553,9 @@ impl Project {
                         failures.push(failure);
                     }
                 }
-                (std::mem::take(&mut ready.pending), failures)
+                (epoch, std::mem::take(&mut ready.pending), failures)
             }
-            State::Failed(_) => (Vec::new(), failures),
+            State::Failed(_) => (epoch, Vec::new(), failures),
         }
     }
 
@@ -562,10 +565,22 @@ impl Project {
         let mut loaded = self.loaded();
         let loaded = &mut *loaded;
         loaded.epoch += 1;
+        // A client can name the trust record by the real path of a linked state directory, or
+        // of the file it links to.
+        let trust_names: BTreeSet<PathBuf> = self
+            .trust
+            .iter()
+            .flat_map(|trust| names_of(trust))
+            .collect();
         let previous = std::mem::replace(&mut loaded.state, State::Failed(String::new()));
         loaded.state = match (previous, core) {
             (State::Ready(mut ready), _) => {
-                ready.reset(changed, self.trust.as_deref());
+                // The names watched until now count too: once the file the record links to is
+                // gone, its name resolves no more, and a change under it still concerns the
+                // record.
+                let mut aliases = std::mem::take(&mut loaded.trust_names);
+                aliases.extend(trust_names.iter().cloned());
+                ready.reset(changed, &aliases);
                 State::Ready(ready)
             }
             (State::Failed(_), Some(Ok(core))) => {
@@ -574,12 +589,8 @@ impl Project {
             (State::Failed(_), Some(Err(error))) => State::Failed(error.message),
             (State::Failed(why), None) => State::Failed(why),
         };
-        // A client can name the trust record by the real path of a linked state directory.
-        let mut dependencies: BTreeSet<PathBuf> = self
-            .trust
-            .iter()
-            .flat_map(|trust| names_of(trust))
-            .collect();
+        let mut dependencies = trust_names.clone();
+        loaded.trust_names = trust_names;
         if let State::Ready(ready) = &loaded.state {
             for (_, built) in ready.catalogs.iter() {
                 dependencies.extend(built.watched.iter().cloned());
@@ -1124,8 +1135,8 @@ impl Linter for ProjectLinter {
     }
 
     fn reload(&self, changed: &[PathBuf], open: &[String]) -> Reloaded {
-        let (notices, failures) = self.project.load(changed, open);
-        Reloaded::new(notices, failures)
+        let (load, notices, failures) = self.project.load(changed, open);
+        Reloaded::new(notices, failures).at_load(load)
     }
 
     fn watched(&self) -> Vec<PathBuf> {
@@ -1145,10 +1156,12 @@ impl Linter for ProjectLinter {
         }
     }
 
-    fn take_failures(&self) -> Vec<ConfigFailure> {
-        match &mut self.project.loaded().state {
-            State::Ready(ready) => std::mem::take(&mut ready.failures),
-            State::Failed(_) => Vec::new(),
+    fn take_failures(&self) -> Drained {
+        let mut loaded = self.project.loaded();
+        let loaded = &mut *loaded;
+        match &mut loaded.state {
+            State::Ready(ready) => Drained::new(loaded.epoch, std::mem::take(&mut ready.failures)),
+            State::Failed(_) => Drained::new(loaded.epoch, Vec::new()),
         }
     }
 }
@@ -1591,6 +1604,30 @@ mod tests {
         assert_eq!(flagged(&server.linter, &root), [word(3, "behaviour")]);
     }
 
+    /// A buffer with no local path, such as an editor's unsaved `untitled:` buffer, takes the
+    /// config of the folder the server runs in: its rule setting and its terms apply.
+    #[test]
+    fn a_buffer_with_no_local_path_takes_the_config_of_the_server_folder() {
+        let (_dir, _root, server) = terms_project(FIXTURE_TERMS);
+        let linted = server
+            .linter
+            .lint("untitled:Untitled-1", SPELLED)
+            .expect("linted");
+        let flagged: Vec<(usize, usize, String)> = linted
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().to_string() == SPELLING)
+            .map(|f| {
+                (
+                    f.start().line(),
+                    f.start().column(),
+                    f.matched_text().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(flagged, [word(3, "behaviour")]);
+    }
+
     #[test]
     fn a_case_sensitive_term_is_still_flagged_as_a_spelling() {
         let (_dir, root, server) = terms_project(CASE_SENSITIVE);
@@ -1773,6 +1810,11 @@ mod tests {
             proceed.send(()).unwrap();
             assert!(!history(early.join().unwrap()), "`change-comms` holds");
         });
+        // Neither the probe nor the engine that lint built from the dropped catalogue stays.
+        let a = config_key(&root, "a");
+        let (_, engines, probes) = cached_configs(&project);
+        assert!(!engines.contains(&a), "{engines:?}");
+        assert!(!probes.contains(&a), "{probes:?}");
         *project.pause.lock().unwrap() = None;
         // The edit takes the assignment out, so the genre comes from the buffer's signals.
         std::fs::write(&config, "schema_version = 3\n").expect("config");
@@ -1853,7 +1895,7 @@ mod tests {
             let State::Ready(ready) = &mut loaded.state else {
                 panic!("the project is ready");
             };
-            ready.reset(&[changed.to_path_buf()], Some(&trust));
+            ready.reset(&[changed.to_path_buf()], &names_of(&trust));
         };
         ready_reset(&root.join("unrelated.toml"));
         let (catalogs, ..) = cached_configs(project);

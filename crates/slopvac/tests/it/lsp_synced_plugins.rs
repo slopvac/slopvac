@@ -614,6 +614,48 @@ fn a_trust_record_change_under_its_real_path_reloads() {
     session.finish();
 }
 
+/// With the trust record itself a link to a file elsewhere, deleting that file, reported under
+/// its real path, reloads: the server watched that name, and the open document reads as not
+/// linted, with no config saved.
+#[test]
+fn a_deleted_target_of_a_linked_trust_record_reloads() {
+    let sandbox = Sandbox::new();
+    install_rulepack(&sandbox);
+    let record = sandbox.home().join("state/slopvac/trust.json");
+    let target = sandbox.base.join("elsewhere/trust.json");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::rename(&record, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &record).unwrap();
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"rulepack:c.hit"), "{before:?}");
+
+    fs::remove_file(&target).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", target.display()), "type": 3}]}),
+    );
+    // A document opened after the change is linted after the reload, so every publication
+    // of the reload comes before its own.
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+
+    let on_doc: Vec<&Vec<Value>> = published
+        .iter()
+        .filter(|(uri, _)| *uri == doc)
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// Publish data plugin `rulepack`, signed with the primary key for namespace `acme`, into the
 /// sandbox's store, pin that key, sync, list the plugin in the config and write `doc.md`. Its
 /// rule `rulepack:c.hit` matches [`WORD`].

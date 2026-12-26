@@ -155,7 +155,7 @@ impl Server {
             docs: Mutex::new(HashMap::new()),
             next_generation: AtomicU64::new(1),
             hook: self.hook,
-            config_shown: Mutex::new(BTreeSet::new()),
+            config_shown: Mutex::new(ConfigShown::default()),
             epoch: AtomicU64::new(0),
             can_watch,
             watch: Mutex::new(Watch::default()),
@@ -198,7 +198,12 @@ impl Server {
         for notice in &self.startup {
             show_warning(&queue_tx, notice);
         }
-        show_config_failures(&shared, &self.startup_failures, Shown::Replace, &queue_tx);
+        show_config_failures(
+            &shared,
+            &self.startup_failures,
+            Shown::Replace(None),
+            &queue_tx,
+        );
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
@@ -270,8 +275,8 @@ struct Shared {
     docs: Mutex<HashMap<String, Doc>>,
     next_generation: AtomicU64,
     hook: Option<PublishHook>,
-    /// The uris that carry a config failure diagnostic, while one is shown.
-    config_shown: Mutex<BTreeSet<String>>,
+    /// The config failures shown, and the reload that replaces them.
+    config_shown: Mutex<ConfigShown>,
     /// Counts config reloads. It is odd while a reload runs and even otherwise. An analysis
     /// is kept and published only when the epoch it began under is even and still current,
     /// so a lint never straddles a reload: one that began before the reload, or while it
@@ -281,6 +286,23 @@ struct Shared {
     can_watch: bool,
     /// The watcher registration the client holds.
     watch: Mutex<Watch>,
+}
+
+/// The config failures shown, and how a failure that the worker drained joins them. A
+/// failure carries the load of the linter it was drained under (see [`crate::Reloaded::load`]), so
+/// whatever the worker and a reload interleave, one taken before a reload began is dropped and
+/// one taken after is shown: no lock is held across a call to the linter.
+#[derive(Default)]
+struct ConfigShown {
+    /// The uris that carry a config failure diagnostic, while one is shown.
+    uris: BTreeSet<String>,
+    /// The load of the last reload that replaced the failures shown, once one did.
+    applied: Option<u64>,
+    /// Whether a reload runs whose failures are not shown yet.
+    reloading: bool,
+    /// Failures drained while a reload ran, with the load each was drained under. The reload
+    /// shows those of its own load beside its own failures, and drops the rest as stale.
+    held: Vec<(u64, ConfigFailure)>,
 }
 
 /// The file watchers registered with the client.
@@ -523,6 +545,13 @@ fn watch_id(n: u64) -> String {
 /// Read the config again after the files `changed` changed, show what that found, and lint
 /// every open document again.
 fn reload(shared: &Shared, changed: &[PathBuf], jobs: &Sender<String>, out: &Sender<Message>) {
+    // Before the linter begins its new load, so a failure drained under that load is held for
+    // this reload to show.
+    shared
+        .config_shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .reloading = true;
     shared.begin_reload();
     let open = shared.open_paths();
     let reloaded = shared.linter.reload(changed, &open);
@@ -531,7 +560,12 @@ fn reload(shared: &Shared, changed: &[PathBuf], jobs: &Sender<String>, out: &Sen
     for notice in &reloaded.notices {
         show_warning(out, notice);
     }
-    show_config_failures(shared, &reloaded.failures, Shown::Replace, out);
+    show_config_failures(
+        shared,
+        &reloaded.failures,
+        Shown::Replace(Some(reloaded.load)),
+        out,
+    );
     sync_watch(shared, out);
     for uri in open {
         let _ = jobs.send(uri);
@@ -563,16 +597,18 @@ fn show_warning(out: &Sender<Message>, notice: &Notice) {
 #[derive(Clone, Copy)]
 enum Shown {
     /// They are all there are: a file that showed one before and has none now is cleared.
-    Replace,
-    /// They join the ones shown, if no reload began since the epoch they were taken under.
-    /// A reload replaces every failure, so one taken before it is stale.
+    /// They are the failures of the reload that began the load it names, or of the startup.
+    Replace(Option<u64>),
+    /// They join the ones shown. They were drained under the load it names: one drained
+    /// before the last reload began is stale, and one drained while a reload runs waits for
+    /// that reload.
     Join(u64),
 }
 
 /// Publish each config failure on the file that failed, the first one for each file, as
-/// `how` says. The check of the epoch and the publication are one step under the lock of the
-/// failures shown, which a reload takes to replace them after its epoch began, so a stale
-/// failure never follows the reload's.
+/// `how` says. The publication is one step under the lock of the failures shown, which a
+/// reload takes to mark that it runs and to replace them, so a stale failure never follows
+/// the reload's, and a fresh one never goes before the reload's and is cleared by it.
 fn show_config_failures(
     shared: &Shared,
     failures: &[ConfigFailure],
@@ -583,10 +619,33 @@ fn show_config_failures(
         .config_shown
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if let Shown::Join(epoch) = how
-        && !shared.settled(epoch)
-    {
-        return;
+    let shown = &mut *shown;
+    let mut failures: Vec<&ConfigFailure> = failures.iter().collect();
+    let held = std::mem::take(&mut shown.held);
+    match how {
+        Shown::Join(load) => {
+            shown.held = held;
+            if shown.reloading {
+                shown
+                    .held
+                    .extend(failures.into_iter().map(|f| (load, f.clone())));
+                return;
+            }
+            if shown.applied.is_some_and(|applied| load < applied) {
+                return;
+            }
+        }
+        Shown::Replace(load) => {
+            failures.extend(
+                held.iter()
+                    .filter(|(at, _)| Some(*at) == load)
+                    .map(|(_, f)| f),
+            );
+            if load.is_some() {
+                shown.applied = load;
+                shown.reloading = false;
+            }
+        }
     }
     let mut now = BTreeSet::new();
     for failure in failures {
@@ -609,13 +668,13 @@ fn show_config_failures(
             }],
         );
     }
-    if matches!(how, Shown::Replace) {
-        for old in shown.iter().filter(|old| !now.contains(*old)) {
+    if matches!(how, Shown::Replace(_)) {
+        for old in shown.uris.iter().filter(|old| !now.contains(*old)) {
             publish(out, old, None, Vec::new());
         }
-        *shown = now;
+        shown.uris = now;
     } else {
-        shown.extend(now);
+        shown.uris.extend(now);
     }
 }
 
@@ -695,13 +754,9 @@ fn show_found(shared: &Shared, out: &Sender<Message>) {
     for notice in shared.linter.take_notices() {
         show_warning(out, &notice);
     }
-    // While a reload runs, its own result carries the failures, so none is taken here.
-    let epoch = shared.epoch();
-    if epoch.is_multiple_of(2) {
-        let failures = shared.linter.take_failures();
-        if !failures.is_empty() {
-            show_config_failures(shared, &failures, Shown::Join(epoch), out);
-        }
+    let drained = shared.linter.take_failures();
+    if !drained.failures.is_empty() {
+        show_config_failures(shared, &drained.failures, Shown::Join(drained.load), out);
     }
     sync_watch(shared, out);
 }

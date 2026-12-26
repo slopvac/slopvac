@@ -76,11 +76,11 @@ pub trait Linter: Send + Sync {
     }
 
     /// Config failures found since the last call, about configs the linter loaded while it
-    /// linted, such as a nested config whose plugins do not load. The server shows each on the
-    /// file that failed, beside the failures of the last reload, until the next reload. The
-    /// default has none.
-    fn take_failures(&self) -> Vec<ConfigFailure> {
-        Vec::new()
+    /// linted, such as a nested config whose plugins do not load, with the load they belong
+    /// to (see [`Reloaded::load`]). The server shows each on the file that failed, beside the
+    /// failures of the last reload, until the next reload. The default has none.
+    fn take_failures(&self) -> Drained {
+        Drained::default()
     }
 
     /// Whether a change to the file at `path`, an absolute path as the client names it,
@@ -141,14 +141,48 @@ pub struct Reloaded {
     /// Each config that could not be read. Until a later reload reads it, the linter reports
     /// the buffers under it as not linted.
     pub failures: Vec<ConfigFailure>,
+    /// The load this reload began, which counts the loads of the linter. Each
+    /// [`Linter::take_failures`] names the load it drained under, and a failure drained under
+    /// an earlier load than the last reload is stale. Zero for a linter that does not count.
+    pub load: u64,
 }
 
 impl Reloaded {
     /// What a reload found: the config `notices`, and the `failures` of the configs that
-    /// could not be read.
+    /// could not be read, at load zero.
     #[must_use]
     pub fn new(notices: Vec<Notice>, failures: Vec<ConfigFailure>) -> Self {
-        Self { notices, failures }
+        Self {
+            notices,
+            failures,
+            load: 0,
+        }
+    }
+
+    /// The same result, of the reload that began `load`.
+    #[must_use]
+    pub const fn at_load(mut self, load: u64) -> Self {
+        self.load = load;
+        self
+    }
+}
+
+/// What a [`Linter::take_failures`] took: the config `failures` found since the last call, and
+/// the `load` of the linter they were taken under (see [`Reloaded::load`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Drained {
+    /// The load the failures were taken under.
+    pub load: u64,
+    /// The failures, about configs the linter loaded while it linted.
+    pub failures: Vec<ConfigFailure>,
+}
+
+impl Drained {
+    /// The `failures` taken under `load`.
+    #[must_use]
+    pub const fn new(load: u64, failures: Vec<ConfigFailure>) -> Self {
+        Self { load, failures }
     }
 }
 
