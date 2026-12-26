@@ -420,6 +420,15 @@ thread_local! {
     /// The spans visited on this thread while a comment fix is checked against other spans,
     /// for the test that bounds them.
     pub(crate) static SPAN_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The bytes of comment lines read or copied on this thread while a fix is checked for a
+    /// line a tool reads, for the test that bounds them.
+    pub(crate) static HEAD_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` bytes read or copied by the head check for the test that bounds them.
+#[cfg(test)]
+pub(crate) fn head_bytes(n: usize) {
+    HEAD_BYTES.with(|c| c.set(c.get() + n));
 }
 
 /// Count `n` span visits for the test that bounds them.
@@ -1173,6 +1182,26 @@ mod tests {
         }
         assert!(work[0] > 0, "{work:?}");
         assert!(work[1] * 10 <= work[0] * 25, "{work:?}");
+        // Disjoint fixes in the first word of one long comment line: the check that each fix
+        // makes no line a tool reads reads and copies a bounded head of the line per fix, not
+        // the word or the line, so twice the fixes cost under three times the bytes.
+        let mut bytes = Vec::new();
+        for n in [100, 200] {
+            let first = "a".repeat(4 * n);
+            let source = format!(
+                "package p\n\n// {first} {}\nfunc F() {{}}\n",
+                "b ".repeat(8 * n)
+            );
+            let start = source.find('a').ok_or("the source holds the word")?;
+            let mut findings = (0..n)
+                .map(|i| planted(start + 4 * i, start + 4 * i + 1, "c"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let before = HEAD_BYTES.with(std::cell::Cell::get);
+            withhold_comment_fixes_with(&source, Language::Go, &mut findings, &[])?;
+            bytes.push(HEAD_BYTES.with(std::cell::Cell::get) - before);
+        }
+        assert!(bytes[0] > 0, "{bytes:?}");
+        assert!(bytes[1] < bytes[0] * 3, "{bytes:?}");
         Ok(())
     }
 

@@ -311,6 +311,12 @@ fn a_fix_that_crosses_a_comment_boundary_is_refused(
     "package p\n\nfunc ExampleF() {\n\t// Unordered output:\n\t// a\n\t// leverage\n}\n"
 )]
 #[case::example_output_block("package p\n\nfunc ExampleF() {\n\t/*\nOutput: leverage\n*/\n}\n")]
+#[case::example_output_after_an_empty_block(
+    "package p\n\nfunc ExampleF() {\n\t// Output:\n\t/**/\n\t// leverage\n}\n"
+)]
+#[case::example_output_after_an_empty_line_comment(
+    "package p\n\nfunc ExampleF() {\n\t// Output:\n\t//\n\t/* */ //\n\t// leverage\n}\n"
+)]
 fn a_go_comment_the_toolchain_reads_is_not_fixed(#[case] source: &str) {
     reported_with_no_fix(&swaps(), Language::Go, source);
     let at = source.find("leverage").unwrap();
@@ -466,6 +472,49 @@ fn versions() -> Engine {
             r
         }],
     )
+}
+
+/// The shipped `core:prose-craft.versions` rule in an engine of the core pack.
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+fn shipped_versions() -> Engine {
+    let doc = common::read_json(
+        &common::root().join("crates/slopvac-plugin-loader/core/categories/prose-craft.json"),
+    );
+    let rule = doc["rules"]
+        .as_array()
+        .expect("prose-craft.json lists rules")
+        .iter()
+        .find(|r| r["id"] == "versions")
+        .expect("prose-craft.json has the versions rule")
+        .clone();
+    pack_engine("core", "prose-craft", &[rule])
+}
+
+/// A Go `Example` output group that holds an empty block comment is one group for `go test`,
+/// so its expected output `Node 18 or newer` is held: the shipped rule reports it with no fix
+/// and a fix run leaves the file byte for byte. With a blank line in place of `/**/`, Go
+/// reads two groups, and the same rule fixes the line that is no longer output.
+#[rstest]
+#[case::one_group("\t/**/\n", "Node 18 or newer")]
+#[case::two_groups("\n", "Node 18 and later")]
+fn a_go_example_output_after_an_empty_block_comment_is_not_fixed(
+    #[case] between: &str,
+    #[case] want: &str,
+) {
+    let source = format!(
+        "package p\n\nimport \"fmt\"\n\nfunc ExampleF() {{\n\tfmt.Println(\"x\")\n\t// Output:\n{between}\t// Node 18 or newer\n}}\n"
+    );
+    let (text, applied, offered, found) = fix_with(&shipped_versions(), Language::Go, &source);
+    assert_eq!(found, 1);
+    let fixed = want != "Node 18 or newer";
+    assert_eq!(
+        (text, applied, offered),
+        (
+            source.replace("Node 18 or newer", want),
+            usize::from(fixed),
+            usize::from(fixed)
+        )
+    );
 }
 
 /// A Rust comment lints but gets no fix: the check that reads a fixed file again uses the

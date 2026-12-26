@@ -80,6 +80,9 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::the_same_or_newer("Use the same or newer.", "Use the same or newer.", &[])]
 #[case::old_or_newer_files("It reads old or newer files.", "It reads old or newer files.", &[])]
 #[case::go_or_newer("Use Go or newer.", "Use Go or newer.", &[])]
+// Known recall gap: the digit guard is a fixed-length lookbehind, so it takes one space
+// between the version and `or`, and two spaces read as no range.
+#[case::two_spaces_before_or("Node 18  or newer works.", "Node 18  or newer works.", &[])]
 #[case::and_older("Go 1.21 and older lack it.", "Go 1.21 and earlier lack it.", &["and older"])]
 #[case::range_and_plural(
     "It runs on 2.0 or newer and on newer versions of Linux.",

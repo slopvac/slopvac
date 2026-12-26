@@ -220,7 +220,8 @@ pub(crate) fn held(
 /// For each comment of `shapes`, whether its comment group holds an example output line
 /// ([`output_line`]). A group is a run of comments with only blanks and at most one line end
 /// between each two, as `go/parser` groups them, joined wider: a comment after code on its
-/// line joins the group below it too.
+/// line joins the group below it too. A comment with no text, such as `/**/` or `//`, has no
+/// shape, but it is a comment of the group all the same ([`joins_group`]).
 fn output_groups(source: &str, shapes: &[Shape]) -> Vec<bool> {
     let mut marks = vec![false; shapes.len()];
     let mut first = 0;
@@ -230,11 +231,7 @@ fn output_groups(source: &str, shapes: &[Shape]) -> Vec<bool> {
             && shapes.get(at - 1).is_some_and(|prev| {
                 source
                     .get(prev.span.end..shape.span.start)
-                    .is_some_and(|gap| {
-                        gap.bytes()
-                            .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
-                            && gap.bytes().filter(|b| *b == b'\n').count() <= 1
-                    })
+                    .is_some_and(joins_group)
             });
         if !joined {
             marks
@@ -253,6 +250,39 @@ fn output_groups(source: &str, shapes: &[Shape]) -> Vec<bool> {
         .flatten()
         .for_each(|m| *m = found);
     marks
+}
+
+/// Whether `gap`, the bytes between the ends of two comments of a Go file, keeps the two in
+/// one comment group: only blanks and comments, with at most one line end in each run of
+/// blanks, as `go/parser` takes each comment within one line of the last. The comments in the
+/// gap are the ones with no text, which have no shape. The gap starts at the end of a comment
+/// and is read from there, so each `//` or `/*` met past blanks opens a comment.
+fn joins_group(gap: &str) -> bool {
+    let blank = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
+    let mut rest = gap;
+    loop {
+        let tail = rest.trim_start_matches(blank);
+        let run = rest.get(..rest.len() - tail.len()).unwrap_or_default();
+        if run.bytes().filter(|b| *b == b'\n').count() > 1 {
+            return false;
+        }
+        if tail.is_empty() {
+            return true;
+        }
+        rest = if let Some(after) = tail.strip_prefix("//") {
+            after
+                .find('\n')
+                .and_then(|at| after.get(at..))
+                .unwrap_or_default()
+        } else if let Some(after) = tail.strip_prefix("/*") {
+            match after.find("*/").and_then(|at| after.get(at + 2..)) {
+                Some(after) => after,
+                None => return false,
+            }
+        } else {
+            return false;
+        };
+    }
 }
 
 /// Whether a line of a Go comment reads as the start of an example output, as `go/doc` matches
@@ -360,7 +390,10 @@ impl Heads {
 
     /// Whether `edits`, the edits of one fix applied on their own, make a line of a Go comment
     /// that a tool reads ([`tool_line`]) where there was none. An edit past the head of its line
-    /// ([`head_reach`]) cannot, so only a line with an edit near its head is read whole.
+    /// ([`head_reach`]) cannot, so only a line with an edit near its head is read, and only its
+    /// first [`HEAD_WINDOW`] bytes before and after the edits: the check of one fix costs a
+    /// bounded read, however long the line. A line whose head runs past the window, a first
+    /// word of hundreds of bytes, is read as made into one, so a fix on it is refused.
     pub(crate) fn makes_tool_line(&self, source: &str, edits: &[slopvac_model::Edit]) -> bool {
         if !self.go {
             return false;
@@ -378,25 +411,76 @@ impl Heads {
                 .count();
             let line_edits = edits.get(at..at + on_line).unwrap_or_default();
             at += on_line.max(1);
-            let old = source.get(head..end).unwrap_or_default();
-            let reach = head + head_reach(old);
-            if line_edits.iter().all(|e| e.span.start() >= reach) {
+            let full = source.get(head..end).unwrap_or_default();
+            let (old, cut) = window(full);
+            let Some(reach) = known_reach(old, cut) else {
+                return true;
+            };
+            if line_edits.iter().all(|e| e.span.start() >= head + reach) {
                 continue;
             }
-            let mut new = String::with_capacity(old.len());
+            let mut new = String::with_capacity(HEAD_WINDOW);
+            let mut cut = false;
             let mut from = head;
             for e in line_edits {
-                new.push_str(source.get(from..e.span.start()).unwrap_or_default());
-                new.push_str(&e.text);
+                let before = source.get(from..e.span.start()).unwrap_or_default();
+                if push_within(&mut new, before) || push_within(&mut new, &e.text) {
+                    cut = true;
+                    break;
+                }
                 from = e.span.end();
             }
-            new.push_str(source.get(from..end.max(from)).unwrap_or_default());
-            if tool_line(&new) && !tool_line(old) {
+            if !cut {
+                cut = push_within(
+                    &mut new,
+                    source.get(from..end.max(from)).unwrap_or_default(),
+                );
+            }
+            #[cfg(test)]
+            crate::fix::head_bytes(new.len());
+            if known_reach(&new, cut).is_none() || (tool_line(&new) && !tool_line(old)) {
                 return true;
             }
         }
         false
     }
+}
+
+/// The most bytes of the head of a comment line that the check of one fix reads
+/// ([`Heads::makes_tool_line`]).
+const HEAD_WINDOW: usize = 256;
+
+/// The first [`HEAD_WINDOW`] bytes of `text`, cut at a character boundary, and whether
+/// any were cut.
+fn window(text: &str) -> (&str, bool) {
+    let at = floor_boundary(text, HEAD_WINDOW);
+    (text.get(..at).unwrap_or_default(), at < text.len())
+}
+
+/// Append to `new` what fits of `piece` within [`HEAD_WINDOW`] bytes; whether any was left.
+fn push_within(new: &mut String, piece: &str) -> bool {
+    let room = floor_boundary(piece, HEAD_WINDOW.saturating_sub(new.len()));
+    new.push_str(piece.get(..room).unwrap_or_default());
+    room < piece.len()
+}
+
+/// The largest character boundary of `text` at or below `at`.
+fn floor_boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// The head reach ([`head_reach`]) of `text`, the first bytes of a line, when those bytes
+/// settle it: always when the line was not `cut`, and otherwise when the reach ends within
+/// them. `None` when the head runs past them.
+fn known_reach(text: &str, cut: bool) -> Option<usize> {
+    let reach = head_reach(text);
+    #[cfg(test)]
+    crate::fix::head_bytes(reach.min(text.len()));
+    (!cut || reach <= text.len()).then_some(reach)
 }
 
 /// The end of the last `"C"` in the code of a Go file: outside every comment of `shapes`,
