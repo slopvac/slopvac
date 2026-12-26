@@ -27,11 +27,6 @@ const NOW: &str = "2026-11-22T00:00:00Z";
 /// The code of a start that the gate released because another start's setup failed.
 const SIBLING_FAILED: &str = "another start's setup failed";
 
-/// The code that `Runner::start` reports for a plugin whose `initialize` answers `numeric`.
-fn start_code(numeric: i64, label: &str) -> String {
-    start_failure(numeric, label, None).0
-}
-
 /// The code and the message of the failure that `Runner::start` reports for a plugin whose
 /// `initialize` answers `numeric`. With `ready`, the start waits there once the plugin's tree
 /// is written, so the starts of a round all run at once. A start that the gate opened on a
@@ -316,5 +311,6 @@ mod stress {
 #[case::document_invalid(-32006, "document-invalid")]
 fn a_failed_initialize_keeps_its_rpc_code_through_start(#[case] numeric: i64, #[case] want: &str) {
     // The label the plugin sends is its own and never decides the reported code.
-    assert_eq!(start_code(numeric, "my-own-label"), want);
+    let (code, message) = start_failure(numeric, "my-own-label", None);
+    assert_eq!(code, want, "{message}");
 }
