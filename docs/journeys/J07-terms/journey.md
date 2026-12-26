@@ -1,7 +1,7 @@
 ---
 id: J07
 title: Manage project terms
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -383,6 +383,24 @@ for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' 
 - **Expect (negative):** no refusal quotes the duplicate term, the key or the text of the line.
 - **Trace:** `docs/contract/policies.md` section 1.7 (a message names the file and the place, not its text), `docs/engineering.md` (Logging and output), PR #1704.
 
+### S18 -- A term inside a hyphenated name is not a whole word {#S18}
+
+- **Do:** add the term `SARIF`, then lint a sentence that holds `upload-sarif`, `sarif-based` and a standalone `sarif`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j07" && rm -rf hy && mkdir hy && cd hy && git init -q || exit 1
+printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
+"$SLOPVAC" terms add SARIF > /dev/null
+printf 'Run the upload-sarif step, the sarif-based tool and sarif now.\n' > h.md
+rc=0; "$SLOPVAC" lint h.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
+"$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted((f["rule_id"], f["matched_text"], f["line"], f["column"]) for f in d["documents"][0]["findings"] if f["rule_id"] == "core:terms.casing"))'
+```
+
+- **Expect:** `lint exit=0` and one finding, `[('core:terms.casing', 'sarif', 1, 53)]`: the standalone `sarif` is the only match. `upload-sarif` and `sarif-based` give none.
+- **Expect (negative):** a hyphen between word characters does not split a name into words, so no finding names `upload-sarif` or `sarif-based`.
+- **Trace:** `docs/contract/plugins.md` section 6 (the casing check matches a term only as a whole word, and a hyphen between word characters is part of the word), PR #1731.
+
 ## Success criteria
 
 - SC1: Steps S2 to S12 and S14 each change the terms file, or leave it byte-identical, as the Expect says. Every refused call (S3, S7 missing term, S9 bad accept, S10 errors, S12) leaves 0 bytes changed.
@@ -394,6 +412,7 @@ for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' 
 - SC7: In S14 `b.toml` stays byte-identical through `remove`, `suggest --accept` and `import` with two files named. In S15 the slop-lexicon finding for `Seamless` disappears only with the case-sensitive multi-word term `Seamless Pay`, and stays in the wrong-case and single-word lower-case controls.
 - SC8: In S16 the nested repository without a `slopvac.toml` gets 0 findings from the outer terms file, from either working directory, while the document under the config gets 1.
 - SC9: Step S17 refuses 3 of 3 bad terms files with exit 2 and their codes, and 0 of the 3 distinctive words reach the output.
+- SC10: Step S18 gives 1 casing finding, for the standalone `sarif`, and 0 for the 2 hyphenated names.
 
 ## Known gaps
 
@@ -410,6 +429,9 @@ for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' 
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ5** 2026-12-25 · +S18 · behavior-change
+  A term inside a hyphenated name is not a whole word, so the casing check does not flag `upload-sarif` for the term `SARIF`.
+  Evidence: PR #1731, `docs/contract/plugins.md` section 6 · by: journey sweep
 - **Δ4** 2026-12-24 · +S17 · behavior-change
   A refused terms file or blocklist is named by its file and the place of the fault. The refusal no longer quotes a term, a key or a line of the file.
   Evidence: PR #1704, `docs/contract/policies.md` section 1.7 · by: journey-scribe (intent-gated)
