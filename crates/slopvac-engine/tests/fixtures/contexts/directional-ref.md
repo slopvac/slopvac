@@ -50,6 +50,12 @@ The `mode` key picks how the gate scores a file.
 | --- | --- |
 | Save | See above or look to the right. |
 
+<!-- fires: tp, a scroll direction in the same cell sentence as a pointer below keeps both findings (PR review r2) -->
+<!-- matches: See below | scroll left -->
+| Step | Action |
+| --- | --- |
+| Save | See below or scroll left. |
+
 <!-- silent: fp, a table cell that points below and uses right as a noun, not a side -->
 | Notice | Detail |
 | --- | --- |
