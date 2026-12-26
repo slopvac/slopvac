@@ -435,6 +435,11 @@
           "$ref": "#/$defs/Fix",
           "description": "Suggested fix."
         },
+        "help_url": {
+          "description": "The rule's documentation page, the address SARIF reports as `helpUri`. Present for a rule of the built-in plugin `core`, and absent for a rule of another plugin.",
+          "minLength": 1,
+          "type": "string"
+        },
         "line": {
           "description": "Start line.",
           "minimum": 1,

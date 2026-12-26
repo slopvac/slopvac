@@ -106,6 +106,10 @@ These keys have no 2.x counterpart.
   the optional `origin` (see [Finding origin](#finding-origin)) and the optional `why`,
   which repeats the rule's `why` ([rules.md](rules.md#what-and-why)) and is absent when
   the rule states none.
+- Finding `help_url`, optional: the rule's documentation page, the address that SARIF
+  reports as `helpUri`. A finding of a rule in the built-in plugin `core` carries it. A
+  finding of another plugin's rule does not, and a build with no docs address omits it.
+  Adding it is an additive change within schema 3.
 
 ## Notice data
 

@@ -301,6 +301,27 @@ pub fn render_with(
     render_human(format, report, sources, options, HumanStyle::default())
 }
 
+/// `report` with the `help_url` of each finding of a rule that has a page, as SARIF's
+/// `helpUri` names it. Without a docs address the report is unchanged.
+fn with_help_urls(report: &Report, options: &RenderOptions) -> Report {
+    let mut report = report.clone();
+    if options.docs_base.is_none() {
+        return report;
+    }
+    for document in &mut report.documents {
+        document.findings = std::mem::take(&mut document.findings)
+            .into_iter()
+            .map(|f| {
+                let url = options
+                    .rule_page(f.rule_id(), f.category().as_str())
+                    .and_then(|u| slopvac_model::NonEmptyString::new(u).ok());
+                f.with_help_url(url)
+            })
+            .collect();
+    }
+    report
+}
+
 /// Render `report` in `format`, with `style` for a human format that lays text out for a
 /// person. Every other format renders as [`render_with`] does.
 pub fn render_human(
@@ -314,9 +335,8 @@ pub fn render_human(
         Format::Text => text::render(report, style),
         Format::Pretty => pretty::render(report, style),
         Format::Full => full::render(report, style, sources),
-        Format::Json => {
-            serde_json::to_string_pretty(report).map(slopvac_sanitize::json_document)?
-        }
+        Format::Json => serde_json::to_string_pretty(&with_help_urls(report, options))
+            .map(slopvac_sanitize::json_document)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,
         Format::Rdjsonl => rdjsonl::render(report, sources, options)?,

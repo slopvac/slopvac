@@ -81,3 +81,5 @@
 "notice-data-review-item-line-zero.json" = "/notices/0/data/items/0/line"
 "finding-why-null.json" = "/documents/0/findings/0/why"
 "finding-why-empty.json" = "/documents/0/findings/0/why"
+"finding-help-url-null.json" = "/documents/0/findings/0/help_url"
+"finding-help-url-empty.json" = "/documents/0/findings/0/help_url"

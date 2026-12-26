@@ -548,7 +548,20 @@ mod conformance {
         let rd = render_with(Format::Rdjsonl, &report(), &sources(), &options).unwrap();
         let first: Value = serde_json::from_str(rd.lines().next().unwrap()).unwrap();
         assert_eq!(first["code"]["url"], want);
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report(), &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["documents"][0]["findings"][0]["help_url"], want);
         let none = RenderOptions { docs_base: None };
+        let plain_json: Value =
+            serde_json::from_str(&render_with(Format::Json, &report(), &sources(), &none).unwrap())
+                .unwrap();
+        assert!(
+            plain_json["documents"][0]["findings"][0]
+                .get("help_url")
+                .is_none()
+        );
         let plain: Value = serde_json::from_str(
             &render_with(Format::Sarif, &report(), &sources(), &none).unwrap(),
         )

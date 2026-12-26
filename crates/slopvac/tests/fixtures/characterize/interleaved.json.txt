@@ -742,6 +742,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
           "why": "In product documentation `we` hides which artifact or team acts. The reader cannot tell whether the tool does it or a person does.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-craft/first-person-plural/",
           "span": {
             "start": 0,
             "end": 3
@@ -764,6 +765,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
           "why": "A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-craft/future-tense/",
           "span": {
             "start": 3,
             "end": 8
@@ -786,6 +788,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
           "why": "The long phrase says what the short word says, so the reader spends words for no meaning.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-craft/wordiness/",
           "span": {
             "start": 8,
             "end": 15
@@ -819,6 +822,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning",
           "why": "\"prior to\" and \"in order to\" take two or three words to do what one does. Orwell names them as padding that pushes out the simple connective.",
+          "help_url": "https://slopvac.dev/v3/rules/orwell/compound-preposition/",
           "span": {
             "start": 32,
             "end": 43
@@ -852,6 +856,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "wordy: in order to -- the short word carries the same meaning. Use \"to\".",
           "why": "The long phrase says what the short word says, so the reader spends words for no meaning.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-craft/wordiness/",
           "span": {
             "start": 32,
             "end": 43
@@ -885,6 +890,7 @@ exit: Some(2)
           "severity": "error",
           "message": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it",
           "why": "Words like \"robust\" and \"comprehensive\" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/",
           "span": {
             "start": 44,
             "end": 52
@@ -1731,6 +1737,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning",
           "why": "\"prior to\" and \"in order to\" take two or three words to do what one does. Orwell names them as padding that pushes out the simple connective.",
+          "help_url": "https://slopvac.dev/v3/rules/orwell/compound-preposition/",
           "span": {
             "start": 12,
             "end": 23
@@ -1764,6 +1771,7 @@ exit: Some(2)
           "severity": "warning",
           "message": "wordy: in order to -- the short word carries the same meaning. Use \"to\".",
           "why": "The long phrase says what the short word says, so the reader spends words for no meaning.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-craft/wordiness/",
           "span": {
             "start": 12,
             "end": 23
@@ -1797,6 +1805,7 @@ exit: Some(2)
           "severity": "error",
           "message": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it",
           "why": "Words like \"robust\" and \"comprehensive\" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them.",
+          "help_url": "https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/",
           "span": {
             "start": 24,
             "end": 32
