@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "commit": "9e7b9a23e939611a288052c233da0f5c35079676",
-  "manifest_sha256": "b6f5450e4a569f257a9d11343071b4d0be303f9317e7aa2d98094b9307f40596",
+  "commit": "1e1d4d8261fe5658193356d8959bab68851a9faf",
+  "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
     "core:ai-residue.chat-leakage": {
@@ -523,18 +523,10 @@
     },
     "core:orwell.unsupported-evaluative": {
       "recall": {
-        "hits": 6,
-        "n": 6
-      },
-      "control_fpr": {
         "hits": 0,
-        "n": 2
-      },
-      "precision": {
-        "hits": 4,
         "n": 4
       },
-      "human_findings": 40
+      "human_findings": 0
     },
     "core:prose-agency.agentless-passive": {
       "recall": {
@@ -640,7 +632,7 @@
       "human_findings": 1148
     },
     "core:prose-craft.gerund-heading": {
-      "human_findings": 74
+      "human_findings": 65
     },
     "core:prose-craft.hyphens": {
       "human_findings": 19
@@ -919,16 +911,16 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 31
+      "human_findings": 147
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
-        "hits": 12,
-        "n": 12
+        "hits": 14,
+        "n": 14
       },
       "control_fpr": {
         "hits": 0,
-        "n": 1
+        "n": 3
       },
       "precision": {
         "hits": 11,
@@ -1180,9 +1172,6 @@
     },
     "core:ste-verbs.complex-tense": {
       "human_findings": 776
-    },
-    "core:ste-verbs.nominalized-action": {
-      "human_findings": 106
     },
     "core:ste-verbs.passive-voice": {
       "human_findings": 3201
