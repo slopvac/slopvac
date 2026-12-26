@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# One writer at a time: a second push waits, then finds the key the first one saved.
+concurrency:
+  group: aqua-registry-cache
+  cancel-in-progress: false
+
 jobs:
   warm-registry:
     name: Warm the aqua registry

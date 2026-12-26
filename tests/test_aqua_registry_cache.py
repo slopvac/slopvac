@@ -5,7 +5,7 @@ raw.githubusercontent.com. test.yml's `fast-checks` job restores the registry be
 check, but that job skips pushes to main, and a pull request's or a merge-queue entry's cache
 is scoped to its own ref: both read only what main saved. aqua-registry-cache.yml is that
 writer. These checks keep its key and path equal to the restore's, its save confirmed by an
-exact-key lookup, its rights read-only and its runs free of a retry.
+exact-key lookup, its rights read-only, its runs serialized and free of a retry.
 """
 
 from __future__ import annotations
@@ -57,6 +57,13 @@ def test_the_writer_runs_on_pushes_to_main_and_weekly():
     minute, hour, day_of_month, month, day_of_week = schedule["cron"].split()
     assert (day_of_month, month) == ("*", "*")
     assert day_of_week.isdigit()
+
+
+def test_the_writer_runs_are_serialized_and_never_canceled():
+    assert _writer()["concurrency"] == {
+        "group": "aqua-registry-cache",
+        "cancel-in-progress": "false",
+    }
 
 
 def test_the_writer_saves_the_key_and_path_that_fast_checks_restores():
