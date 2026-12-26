@@ -257,6 +257,10 @@ fn a_document_metric_reports_on_the_first_line() {
 #[case::bold_phrase_in_a_sentence("**Beautiful migration** is careful.\n", "2.00")]
 #[case::colon_with_no_bold("- The migration is beautiful: careful.\n", "2.00")]
 #[case::label_in_mid_sentence("The migration is **Careful:** beautiful.\n", "2.00")]
+#[case::mismatched_label_delimiters(
+    "**Beautiful migration, beautiful validation, beautiful connection:__ The migration runs.\n",
+    "0.75"
+)]
 fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &str) {
     let doc = lint(&adjectives_rule(), text);
     assert_eq!(hits(&doc), [(1, format!("Got {value} over 0.50."))]);
@@ -279,6 +283,9 @@ fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &st
 #[case::underscore_label("- __Beautiful:__ the migration.\n")]
 #[case::colon_inside_the_label(
     "**Build: Beautiful migration, beautiful validation, beautiful connection:** The migration runs.\n"
+)]
+#[case::emphasis_nested_in_the_label(
+    "**Build: _Beautiful_ migration, beautiful validation, beautiful connection:** The migration runs.\n"
 )]
 #[case::plain_nouns("The migration and the validation.\n")]
 #[case::every_label_kind(

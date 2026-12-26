@@ -8,17 +8,60 @@
 use std::cell::OnceCell;
 use std::ops::Range;
 
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use slopvac_model::Span;
 use slopvac_parse::{BlockKind, Document as Parsed, Projection, TokenKind};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
-    TextError, TextType, bold_label_end, bold_spans, clause_boundaries, coordinated_items,
-    count_words, dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, plain_words,
-    suffix_counts, without_code_and_comments,
+    TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
+    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, plain_words, suffix_counts,
+    without_code_and_comments,
 };
 
 use crate::directives::Lines;
 use crate::prepare::Prepared;
+
+/// Where the bold label and its colon that open a paragraph end, as `**Expect:**` ends before
+/// ` text` in `**Expect:** text`. The label is the paragraph's first inline, a strong span
+/// whose text ends with a colon before it closes or that a colon follows. The parser finds
+/// the span, so mismatched delimiters open none and emphasis nested inside it stays part of
+/// it. `None` when the paragraph opens with no label.
+fn bold_label_end(markup: &str) -> Option<usize> {
+    let mut events = Parser::new(markup).into_offset_iter().filter(|(event, _)| {
+        !matches!(
+            event,
+            Event::Start(Tag::Paragraph | Tag::List(_) | Tag::Item)
+        )
+    });
+    let (Event::Start(Tag::Strong), strong) = events.next()? else {
+        return None;
+    };
+    let (mut depth, mut colon_inside) = (1_usize, false);
+    for (event, _) in events.by_ref() {
+        match event {
+            Event::Start(Tag::Strong) => depth += 1,
+            Event::End(TagEnd::Strong) => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        colon_inside = matches!(&event, Event::Text(text) if text.ends_with(':'))
+            || (colon_inside && matches!(event, Event::End(_)));
+    }
+    if colon_inside {
+        return Some(strong.end);
+    }
+    match events.next()? {
+        (Event::Text(text), after) if after.start == strong.end => {
+            let gap = text.len() - text.trim_start().len();
+            text[gap..].starts_with(':').then_some(strong.end + gap + 1)
+        }
+        _ => None,
+    }
+}
 
 /// The sentence or paragraph that a hit measured.
 #[derive(Debug, PartialEq)]
@@ -186,7 +229,7 @@ impl<'a> Subject<'a> {
             }
             let text = b.projection.text();
             let label_end = if matches!(b.kind, BlockKind::Paragraph) {
-                bold_label_end(&source[b.span().start()..b.span().end()])?
+                bold_label_end(&source[b.span().start()..b.span().end()])
             } else {
                 None
             };
@@ -446,6 +489,42 @@ impl<'a> Subject<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bold_label_is_the_strong_span_that_opens_the_paragraph() {
+        let got: Vec<(&str, Option<usize>)> = [
+            "**Expect:** text",
+            "- **Expect (negative):** text",
+            "__Note__: text",
+            "1. **Step**: text",
+            "**Build: a, b:** text",
+            "**Build: _a_ b:** text",
+            "**Build _b:_** text",
+            "**a:__ text",
+            "**bold** text: more",
+            "Text **Expect:** more",
+            "Expect: text",
+        ]
+        .into_iter()
+        .map(|markup| (markup, bold_label_end(markup)))
+        .collect();
+        assert_eq!(
+            got,
+            [
+                ("**Expect:** text", Some(11)),
+                ("- **Expect (negative):** text", Some(24)),
+                ("__Note__: text", Some(9)),
+                ("1. **Step**: text", Some(12)),
+                ("**Build: a, b:** text", Some(16)),
+                ("**Build: _a_ b:** text", Some(17)),
+                ("**Build _b:_** text", Some(14)),
+                ("**a:__ text", None),
+                ("**bold** text: more", None),
+                ("Text **Expect:** more", None),
+                ("Expect: text", None),
+            ]
+        );
+    }
 
     #[test]
     fn every_unit_of_a_block_reads_the_one_text_of_that_block() {

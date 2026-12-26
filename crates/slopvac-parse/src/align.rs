@@ -18,20 +18,26 @@ pub(crate) struct ProseBuilder {
     /// A text event that is only that space adds no token, so this keeps a second event,
     /// such as a decoded `&#32;`, from being taken as the same gap.
     gap_taken_at: Option<usize>,
+    /// The index of the last token with projected text, so a run of empty comment tokens
+    /// is not scanned again on every separator.
+    last_text_at: Option<usize>,
 }
 
 impl ProseBuilder {
     pub(crate) fn push(&mut self, kind: TokenKind, text: &str, src: Span) {
+        if !text.is_empty() {
+            self.last_text_at = Some(self.tokens.len());
+        }
         self.tokens.push((kind, text.to_owned(), src));
     }
 
     /// The last non-empty projected text. Masked comments have none.
     fn last_text(&self) -> Option<&str> {
-        self.tokens
-            .iter()
-            .rev()
+        #[cfg(test)]
+        crate::work::add(&crate::work::TOKEN_SCANS, 1);
+        self.last_text_at
+            .and_then(|at| self.tokens.get(at))
             .map(|(_, text, _)| text.as_str())
-            .find(|text| !text.is_empty())
     }
 
     /// A synthetic space after the last token. Skipped when no text came before it and
@@ -44,8 +50,7 @@ impl ProseBuilder {
             return;
         }
         let at = self.tokens.last().map_or(0, |(_, _, src)| src.end());
-        self.tokens
-            .push((TokenKind::Wrap, " ".to_owned(), Span::empty(at)));
+        self.push(TokenKind::Wrap, " ", Span::empty(at));
     }
 
     /// Take the space after a comment as the comment's own gap, once: when the last token is
@@ -334,7 +339,8 @@ fn decode_entity(reference: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{Raw, walk};
-    use crate::work::{ENTITY_BYTES, take};
+    use crate::work::{ENTITY_BYTES, TOKEN_SCANS, take};
+    use slopvac_model::Span;
 
     /// Bytes examined for references while aligning `n` ampersands.
     fn entity_work(n: usize) -> usize {
@@ -369,5 +375,31 @@ mod tests {
         take(&ENTITY_BYTES);
         let _ = walk(&text, 0, &text);
         assert!(take(&ENTITY_BYTES) <= 40);
+    }
+
+    /// Prose tokens read for `A. `, `n` comments each followed by a space, and `B.`.
+    fn comment_run_scans(n: usize) -> usize {
+        let source = format!("A. {}B.", "<!-- c --> ".repeat(n));
+        take(&TOKEN_SCANS);
+        let document = crate::parse_markdown(&source, Span::new(0, source.len()).expect("span"))
+            .expect("parsed");
+        let scans = take(&TOKEN_SCANS);
+        let text = document.blocks[0]
+            .projection
+            .as_ref()
+            .map(|p| p.text().to_owned());
+        assert_eq!(text.as_deref(), Some("A. B."), "{n} comments");
+        scans
+    }
+
+    #[test]
+    fn a_run_of_comments_reads_each_token_a_bounded_number_of_times() {
+        // A backward scan over the empty comment tokens on each separator would cost n * n / 2.
+        let (small, big) = (comment_run_scans(1_000), comment_run_scans(2_000));
+        assert!(small <= 8 * 1_000, "{small} token reads for 1000 comments");
+        assert!(
+            big <= 2 * small + 16,
+            "{big} token reads for 2000, {small} for 1000"
+        );
     }
 }

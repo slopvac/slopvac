@@ -698,6 +698,55 @@ fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
     assert_eq!(got, want);
 }
 
+/// A space entity right after a comment is not the comment's gap: the gap is a literal
+/// source space. The entity keeps its decoded text and its whole source range.
+#[test]
+fn a_space_entity_right_after_a_comment_stays_a_whole_entity() {
+    let got: Vec<(&str, String, Vec<(TokenKind, &str, &str)>)> = ["&#32;", "&#x20;", "&nbsp;"]
+        .into_iter()
+        .map(|entity| {
+            let source = format!("Run the job. <!-- note -->{entity}Then check the log.");
+            let projection = md(&source).blocks[0].projection.clone().unwrap();
+            let entities = projection
+                .tokens()
+                .iter()
+                .filter(|t| t.kind == TokenKind::Entity)
+                .map(|t| {
+                    let text = if t.text == " " { " " } else { "\u{a0}" };
+                    let at = source.find(entity).unwrap_or_default();
+                    let src = if (t.src.start(), t.src.end()) == (at, at + entity.len()) {
+                        entity
+                    } else {
+                        "partial"
+                    };
+                    (t.kind, text, src)
+                })
+                .collect();
+            (entity, projection.text().to_owned(), entities)
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "&#32;",
+                "Run the job.  Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, " ", "&#32;")]
+            ),
+            (
+                "&#x20;",
+                "Run the job.  Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, " ", "&#x20;")]
+            ),
+            (
+                "&nbsp;",
+                "Run the job. \u{a0}Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, "\u{a0}", "&nbsp;")]
+            ),
+        ]
+    );
+}
+
 #[test]
 fn blocks_come_in_source_order_with_containers_first() {
     let source = "# H\n\n::: note\npara\n:::\n\n| a |\n|---|\n";

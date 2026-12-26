@@ -21,3 +21,12 @@ Then check the log.
 
 <!-- fires: tp, two spaces before the comment -->
 Run the job.  <!-- note --> Then check the log.
+
+<!-- fires: tp, a space entity right after a comment is a second space, not the comment's gap -->
+Run the job. <!-- note -->&#32;Then check the log.
+
+<!-- fires: tp, a hex space entity right after a comment is a second space -->
+Run the job. <!-- note -->&#x20;Then check the log.
+
+<!-- silent: fp, a no-break space entity is not an ASCII space -->
+Run the job. <!-- note -->&nbsp;Then check the log.

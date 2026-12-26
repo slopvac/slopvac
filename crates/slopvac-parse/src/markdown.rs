@@ -244,9 +244,13 @@ impl<'a> Collector<'a> {
         // it. Those two are one separator, so the space after goes; any further space is
         // surplus in the source and stays.
         // A text event that is only that space adds no token, so the gap is taken once and
-        // a decoded `&#32;` after it stays.
+        // a decoded `&#32;` after it stays. The gap is a literal space in the source; a
+        // space entity right after the comment decodes to a space too, and stays whole.
+        let literal_space = self.masked.text.as_bytes().get(start) == Some(&b' ');
         let (start, text) = match text.strip_prefix(' ') {
-            Some(kept) if self.prose().prose.take_comment_gap() => (start + 1, kept),
+            Some(kept) if literal_space && self.prose().prose.take_comment_gap() => {
+                (start + 1, kept)
+            }
             _ => (start, text),
         };
         self.inline_range(&(start..range.end));

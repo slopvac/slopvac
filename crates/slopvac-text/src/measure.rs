@@ -53,15 +53,6 @@ static BOLD_COLON_BULLET: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// Markup that opens with a bold label and its colon, such as `**Expect:**`, after an optional
-/// list marker.
-static BOLD_LABEL: LazyLock<Regex> = LazyLock::new(|| {
-    re(concat!(
-        r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*|__)[^*_\n]+?",
-        r"(?::(?:\*\*|__)|(?:\*\*|__)\s*:)"
-    ))
-});
-
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[\w'\x00-]+"));
 
 /// How many times the sentence starts a new independent idea.
@@ -545,16 +536,6 @@ pub fn without_code_and_comments(markup: &str) -> Result<String, TextError> {
     Ok(blanked)
 }
 
-/// Where the bold label and its colon that open markup end, as `**Expect:**` ends before
-/// ` text` in `**Expect:** text`. A colon inside the label, as in `**Build: a, b:**`, is
-/// part of the label. `None` when the markup opens with no label.
-pub fn bold_label_end(markup: &str) -> Result<Option<usize>, TextError> {
-    Ok(find_all(&BOLD_LABEL, markup)?
-        .first()
-        .filter(|&&(start, _)| start == 0)
-        .map(|&(_, end)| end))
-}
-
 /// Whether a raw line is a bullet that opens with a bold run and a colon.
 pub fn is_bold_colon_bullet(line: &str) -> Result<bool, TextError> {
     matches_start(&BOLD_COLON_BULLET, line)
@@ -660,36 +641,6 @@ mod tests {
         assert_eq!(
             suffix_counts("Beautiful migration. Beautiful validation.").unwrap(),
             (2, 2)
-        );
-    }
-
-    #[test]
-    fn a_bold_label_opens_with_bold_text_and_a_colon() {
-        let got: Vec<(&str, Option<usize>)> = [
-            "**Expect:** text",
-            "- **Expect (negative):** text",
-            "__Note__: text",
-            "1. **Step**: text",
-            "**Build: a, b:** text",
-            "**bold** text: more",
-            "Text **Expect:** more",
-            "Expect: text",
-        ]
-        .into_iter()
-        .map(|markup| (markup, bold_label_end(markup).unwrap()))
-        .collect();
-        assert_eq!(
-            got,
-            [
-                ("**Expect:** text", Some(11)),
-                ("- **Expect (negative):** text", Some(24)),
-                ("__Note__: text", Some(9)),
-                ("1. **Step**: text", Some(12)),
-                ("**Build: a, b:** text", Some(16)),
-                ("**bold** text: more", None),
-                ("Text **Expect:** more", None),
-                ("Expect: text", None),
-            ]
         );
     }
 
