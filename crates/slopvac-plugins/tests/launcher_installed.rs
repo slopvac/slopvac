@@ -3,8 +3,8 @@
 //! test binary has its own `main` so that it can be the launcher: the child
 //! it starts is this binary again, started with the launcher flag.
 //!
-//! Without the registration in `intercept`, both checks fail with
-//! `launcher-not-installed`.
+//! Without the registration in `intercept`, the plugin start and the sync
+//! fail with `launcher-not-installed`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -48,6 +48,7 @@ const CHECKS: &[(&str, fn())] = &[
         "plugin_starts_through_the_current_executable",
         plugin_starts_through_the_current_executable,
     ),
+    #[cfg(target_os = "linux")]
     (
         "plugin_starts_after_the_binary_is_replaced_mid_run",
         plugin_starts_after_the_binary_is_replaced_mid_run,
@@ -56,11 +57,16 @@ const CHECKS: &[(&str, fn())] = &[
         "git_source_syncs_through_the_current_executable",
         git_source_syncs_through_the_current_executable,
     ),
+    (
+        "a_selection_that_matches_no_check_fails",
+        a_selection_that_matches_no_check_fails,
+    ),
 ];
 
 /// A minimal stand-in for the libtest harness, enough for `cargo test` and
 /// nextest: `--list` names the checks, and the free arguments select which
-/// run (all when none is given). A failed check panics and fails the binary.
+/// run (all when none is given). A failed check, or a selection that matches no check,
+/// panics and fails the binary.
 fn main() {
     slopvac_plugins::launch::intercept();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -73,12 +79,23 @@ fn main() {
         return;
     }
     let wanted: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let mut ran = false;
     for (name, check) in CHECKS {
         if wanted.is_empty() || wanted.iter().any(|w| w == name) {
             check();
             println!("test {name} ... ok");
+            ran = true;
         }
     }
+    assert!(ran, "no check matches {wanted:?}");
+}
+
+fn a_selection_that_matches_no_check_fails() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["no_such_check", "--exact"])
+        .output_fenced()
+        .expect("the harness runs");
+    assert_eq!(out.status.code(), Some(101));
 }
 
 /// Set in the child of the replaced-binary check: unlink the running image, then run the
@@ -105,9 +122,6 @@ fn plugin_starts_after_the_binary_is_replaced_mid_run() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
-
-#[cfg(not(target_os = "linux"))]
-fn plugin_starts_after_the_binary_is_replaced_mid_run() {}
 
 fn plugin_starts_through_the_current_executable() {
     if std::env::var_os(UNLINK_SELF).is_some() {
