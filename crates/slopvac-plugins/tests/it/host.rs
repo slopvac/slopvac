@@ -30,7 +30,8 @@ use slopvac_plugins::{
 
 #[test]
 fn a_well_behaved_plugin_tags_documents_and_shuts_down_cleanly() {
-    let p = start("ok");
+    // With no variable granted the host keeps the name the plugin reports.
+    let p = start_bare("ok");
     assert_eq!(p.negotiated().info.name, "fake");
     let out = p.tag("main", &docs(2)).unwrap();
     assert_eq!(out.len(), 2);
@@ -1474,6 +1475,87 @@ fn an_error_of_a_plugin_that_receives_a_variable_withholds_the_plugin_text(
         .filter(|shown| shown.contains(SECRET))
         .collect();
     assert_eq!(leaked, Vec::<&String>::new());
+}
+
+/// The marker that stands in place of text that a plugin which receives a variable wrote.
+const WITHHELD: &str =
+    "withheld, because the plugin receives environment variables that can hold a secret";
+
+/// A plugin that receives a variable can quote its value in the name and the version of a
+/// successful `initialize` reply. The host keeps the negotiated limits and hooks and stores the
+/// withholding marker in place of both, so neither `Debug` form shows the value. A plugin that
+/// receives none keeps the identity it reported (config.md, section 1.3.1).
+#[test]
+fn the_reported_identity_of_a_plugin_that_receives_a_variable_is_withheld() {
+    const SECRET: &str = "synthetic-identity-4c2f80";
+    let mut granted = spec("info-token");
+    granted.env = vec![("TOKEN".into(), SECRET.into())];
+    let p = Plugin::start(&granted, &cfg(), &Allow).unwrap();
+    let control = Plugin::start(&bare(spec("info-token")), &cfg(), &Allow).unwrap();
+    let (n, c) = (p.negotiated(), control.negotiated());
+    assert_eq!(
+        (n.info.name.as_str(), n.info.version.as_str()),
+        (WITHHELD, WITHHELD)
+    );
+    assert_eq!(
+        (c.info.name.as_str(), c.info.version.as_str()),
+        ("fake-", "0.1-")
+    );
+    assert_eq!(
+        (
+            n.max_message_bytes,
+            n.max_batch_documents,
+            n.max_in_flight,
+            &n.hooks,
+            n.document_path
+        ),
+        (
+            c.max_message_bytes,
+            c.max_batch_documents,
+            c.max_in_flight,
+            &c.hooks,
+            c.document_path
+        ),
+    );
+    assert_ne!(n.hooks.len(), 0);
+    let shown: Vec<String> = vec![format!("{p:?}"), format!("{n:?}"), format!("{p:#?}")];
+    let leaked: Vec<&String> = shown.iter().filter(|s| s.contains(SECRET)).collect();
+    assert_eq!(leaked, Vec::<&String>::new());
+    assert!(format!("{control:?}").contains("fake-"), "{control:?}");
+    assert!(p.shutdown().acknowledged);
+    assert!(control.shutdown().acknowledged);
+}
+
+/// The shutdown report of a plugin that receives a variable and wrote a frame the strict reader
+/// refuses names the same registered marker as its failure, not the reason of a plugin that
+/// receives none, which says the output was withheld because it can quote the document.
+#[test]
+fn the_shutdown_violation_of_a_plugin_that_receives_a_variable_is_the_marker() {
+    const SECRET: &str = "synthetic-violation-91e0a2";
+    let violation_of = |granted: bool| {
+        let mut s = bare(spec("dup-key-token"));
+        if granted {
+            s.env = vec![("TOKEN".into(), SECRET.into())];
+        }
+        let p = Plugin::start(&s, &cfg(), &Allow).unwrap();
+        assert_eq!(code(&p.tag("main", &docs(1))), "plugin-protocol-violation");
+        let failure = match p.failure() {
+            Some(PluginError::ProtocolViolation(r)) => r.reason,
+            other => panic!("{other:?}"),
+        };
+        (failure, p.shutdown().violation)
+    };
+    let (failure, violation) = violation_of(true);
+    assert_eq!(failure, format!("fake: {WITHHELD}"));
+    assert_eq!(violation, Some(failure));
+    let (_, control) = violation_of(false);
+    assert_eq!(
+        control.as_deref(),
+        Some(
+            "fake: its output breaks the protocol; the output is withheld because it \
+             can quote the document"
+        )
+    );
 }
 
 /// The start of `spec` under a subscriber at `level` and `cfg`: its error and the messages of

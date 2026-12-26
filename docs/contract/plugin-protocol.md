@@ -666,7 +666,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H12 | Per-document `error` in a batch of three. | The other two stand. The run exits 2. |
 | H13 | Plugin takes longer than the hook timeout, then ignores `$/cancelRequest`. | Cancel sent, kill after the 2 s grace, `plugin-timeout`, plugin not reused, run exits 2. |
 | H14 | The host cancels a request for a reason other than a deadline, and the plugin answers `request-cancelled`. Then repeat with a request past its deadline, answered with `request-cancelled` after the cancel. | The first answer is discarded with no diagnostic. In the second case the answer suppresses only the extra cancellation diagnostic. `plugin-timeout` stands and the run exits 2. |
-| H15 | Plugin exits mid-request. | Pending requests fail with `plugin-exited`. The exit status and stderr tail are shown. For a plugin that receives an environment variable, a withholding marker stands in place of the stderr tail (config.md, section 1.3.1). No restart. |
+| H15 | Plugin exits mid-request. | Pending requests fail with `plugin-exited`. The exit status and stderr tail are shown. For a plugin that receives an environment variable, a withholding marker stands in place of the stderr tail when the plugin wrote to standard error, and no stderr line follows the status when it wrote nothing (config.md, section 1.3.1). No restart. |
 | H16 | Plugin writes 10 MiB to standard error. | The host keeps reading. Only the last 64 KiB is kept. |
 | H17 | Plugin ignores `shutdown`. | `exit` after 3 s, kill 2 s later, the process group is gone. |
 | H18 | The run is interrupted by a signal. | Process groups are killed. |

@@ -498,6 +498,14 @@ while True:
                 start_new_session=True,
             ).pid
             write_pids(pidfile, [stray])
+        if mode == "info-token":
+            # A successful initialize whose pluginInfo quotes the value of a variable it
+            # received, in its name and in its version.
+            token = os.environ.get("TOKEN", "")
+            reply = init_result()
+            reply["pluginInfo"] = {"name": f"fake-{token}", "version": f"0.1-{token}"}
+            raw_result(id_, reply)
+            continue
         if init_sized:
             send_sized({"jsonrpc": "2.0", "id": id_, "result": init_result()}, init_sized)
             continue

@@ -609,8 +609,9 @@ impl Shared {
 
     /// `fail` with `err`, whose reason quotes the plugin's output when `quotes_output` is set.
     fn fail_as(&self, err: PluginError, quotes_output: bool) -> PluginError {
-        // A reason that quotes the output of a plugin that receives variables is withheld when
-        // it is recorded, so neither a waiting caller nor `failure` sees it.
+        // For a plugin that receives variables the end is recorded withheld, so no waiting
+        // caller, no `failure` and no shutdown report holds what the plugin wrote. A reason
+        // that quotes its output becomes the marker under the plugin's name.
         let err = match err {
             PluginError::ProtocolViolation(_) if quotes_output && self.stderr_withheld => {
                 PluginError::ProtocolViolation(Refusal::new(messages::named(
@@ -618,6 +619,7 @@ impl Shared {
                     &messages::plugin_text_withheld(),
                 )))
             }
+            other if self.stderr_withheld => other.withheld(),
             other => other,
         };
         let first = {
@@ -636,6 +638,27 @@ impl Shared {
             call.deliver(Err(first.clone()));
         }
         first
+    }
+
+    /// The protocol violation that ended the plugin, for the shutdown report. A refusal of the
+    /// plugin's own output is named without its reason, which can quote the document; the
+    /// host's own reasons, such as a crossed cap, are shown. For a plugin that receives
+    /// variables the recorded reason is already the registered marker.
+    fn ended_by_violation(&self) -> Option<String> {
+        match lock(&self.dead).as_ref()? {
+            Ended {
+                error: PluginError::ProtocolViolation(r),
+                quotes_output,
+            } if !quotes_output || self.stderr_withheld => Some(r.reason.clone()),
+            Ended {
+                error: PluginError::ProtocolViolation(_),
+                ..
+            } => Some(messages::named(
+                &self.name,
+                HostPhrase::OutputWithheld.as_static(),
+            )),
+            _ => None,
+        }
     }
 
     /// Keep `bytes` of standard error in the ring for the exit message. For a plugin that
@@ -1615,7 +1638,9 @@ pub struct Negotiated {
     pub hooks: Vec<HookDecl>,
     /// Whether `document-path` was granted.
     pub document_path: bool,
-    /// Plugin name and version as reported.
+    /// Plugin name and version as reported. For a plugin that receives environment variables
+    /// both are the withholding marker: the reply is unchecked text that can quote a value
+    /// (config.md, section 1.3.1).
     pub info: NameVersion,
 }
 
@@ -1798,7 +1823,16 @@ fn check_reply(
         max_in_flight: max_flight,
         hooks,
         document_path,
-        info: reply.plugin_info.clone(),
+        // A granted plugin's identity is kept as the marker, so no `Debug` form of `Plugin` or
+        // `Negotiated` carries what it wrote; the limits and hooks are checked above.
+        info: if spec.env.is_empty() {
+            reply.plugin_info.clone()
+        } else {
+            NameVersion {
+                name: messages::plugin_text_withheld(),
+                version: messages::plugin_text_withheld(),
+            }
+        },
     })
 }
 
@@ -2170,22 +2204,7 @@ impl Plugin {
             shared.stderr_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
-        // A refusal of the plugin's own output is named without its reason, which can quote
-        // the document; the host's own reasons, such as a crossed cap, are shown.
-        let violation = match lock(&shared.dead).as_ref() {
-            Some(Ended {
-                error: PluginError::ProtocolViolation(_),
-                quotes_output: true,
-            }) => Some(messages::named(
-                &shared.name,
-                HostPhrase::OutputWithheld.as_static(),
-            )),
-            Some(Ended {
-                error: PluginError::ProtocolViolation(r),
-                quotes_output: false,
-            }) => Some(r.reason.clone()),
-            _ => None,
-        };
+        let violation = shared.ended_by_violation();
         if left_unanswered {
             refused = Some(PluginError::Exited {
                 plugin: shared.name.clone(),

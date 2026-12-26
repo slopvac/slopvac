@@ -2031,6 +2031,86 @@ mod unix_only {
         gate(s, vp).with_external_programs([python()])
     }
 
+    #[cfg(target_os = "linux")]
+    const LOW_STACK_CHILD: &str = "SLOPVAC_TEST_LOW_STACK_CHILD";
+
+    /// On Linux one `execve` passes its arguments and environment within a quarter of the
+    /// soft stack limit, and at least 128 KiB. Under a 512 KiB limit that is 128 KiB, so a grant
+    /// of 128 KiB, within both fixed caps, leaves no room for the launcher's arguments and
+    /// baseline: trust refuses it, and the largest grant that trust admits starts. The child
+    /// lowers its own limit before it builds the grants; this process keeps its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn under_a_low_stack_limit_trust_admits_only_a_grant_that_starts() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "trust::unix_only::low_stack_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(LOW_STACK_CHILD, "1")
+            .output_fenced()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(
+            shown.contains("LOW_STACK_STARTED"),
+            "the child ran no check: {shown}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn low_stack_child() {
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+        if std::env::var_os(LOW_STACK_CHILD).is_none() {
+            return;
+        }
+        let hard = getrlimit(Resource::Stack).maximum;
+        setrlimit(
+            Resource::Stack,
+            Rlimit {
+                current: Some(512 << 10),
+                maximum: hard,
+            },
+        )
+        .unwrap();
+        let s = Scratch::new("low-stack");
+        let vp = install(&s, "1.0.0", "");
+        let g = spawn_gate(&s, &vp);
+        let with = |bytes: usize| PluginSpec {
+            env: vec![("BIG".into(), value_taking("BIG", bytes).into())],
+            ..spawn_spec(&vp)
+        };
+        let admitted = |bytes: usize| match g.state(&vp, &with(bytes)) {
+            Ok(_) => true,
+            Err(TrustError::Environment(_)) => false,
+            Err(e) => panic!("{e:?}"),
+        };
+        assert!(!admitted(128 << 10), "a 128 KiB grant passed trust");
+        // The largest admitted grant: `low` is admitted, `high` is not.
+        let (mut low, mut high) = (encoded("BIG", 1), 128 << 10);
+        assert!(admitted(low));
+        while high - low > 1 {
+            let mid = low + (high - low) / 2;
+            if admitted(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let spec = with(low);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert!(p.shutdown().acknowledged);
+        println!("LOW_STACK_STARTED {low}");
+    }
+
     /// The snapshot that a spawn takes of a plugin read in place resolves the project directory
     /// again from the project root through handles, as sync does. An ancestor swapped after the
     /// load for a link to an identical tree outside the project is refused at the snapshot, so

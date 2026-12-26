@@ -1578,9 +1578,12 @@ pub const MAX_PLUGIN_ENV_BYTES: usize = 256 << 10;
 /// Why the variables of `spec` may not reach the plugin, or `None` when they may: a bad,
 /// forbidden or repeated name, one variable longer than one environment string holds, or more
 /// than [`MAX_PLUGIN_ENV_BYTES`] together. Each variable counts the bytes the launcher passes,
-/// prefix, `=` and terminator included. The trust gate and the spawn both ask it.
+/// prefix, `=` and terminator included. On Linux the cap is also what one `execve` of the
+/// launcher leaves under the host's soft stack limit once its own arguments, the baseline and
+/// every pointer are counted, so a grant that this admits starts. The trust gate asks it at
+/// trust and again before every spawn, in the process that spawns.
 pub(crate) fn env_refusal(spec: &PluginSpec) -> Option<String> {
-    use crate::launch::{MAX_ENV_STRING_BYTES, encoded_env_len};
+    use crate::launch::{MAX_ENV_STRING_BYTES, encoded_env_len, exec_budget, launch_overhead};
     let mut seen = HashSet::new();
     let mut bytes = 0usize;
     for (k, v) in &spec.env {
@@ -1602,7 +1605,12 @@ pub(crate) fn env_refusal(spec: &PluginSpec) -> Option<String> {
         }
         bytes = bytes.saturating_add(len);
     }
-    (bytes > MAX_PLUGIN_ENV_BYTES).then(|| messages::env_too_large(MAX_PLUGIN_ENV_BYTES))
+    let cap = exec_budget().map_or(MAX_PLUGIN_ENV_BYTES, |budget| {
+        budget
+            .saturating_sub(launch_overhead(&spec.args, &spec.path_env, spec.env.len()))
+            .min(MAX_PLUGIN_ENV_BYTES)
+    });
+    (bytes > cap).then(|| messages::env_too_large(cap))
 }
 
 fn check_environment(spec: &PluginSpec) -> Result<(), TrustError> {
