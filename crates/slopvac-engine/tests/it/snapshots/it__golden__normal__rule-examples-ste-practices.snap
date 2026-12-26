@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/it/golden.rs
+source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
