@@ -16544,29 +16544,6 @@ approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Open an SSH session and run -- the reader can miss one or swap the order. Give one instruction per sentence" }
 
-[[delta]]
-input = "rule-examples-ste-practices"
-profile = "normal"
-kind = "changed"
-rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
-line = 25
-column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 54)"
-modes = ["parity", "preserve"]
-set = { message = "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give one instruction per sentence" }
-
-[[delta]]
-input = "rule-examples-ste-practices"
-profile = "strict"
-kind = "changed"
-rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
-line = 25
-column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
-approved_by = "owner rule review 2026-12-24 (rule 54)"
-modes = ["parity", "preserve"]
-set = { message = "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give one instruction per sentence" }
 
 [[delta]]
 input = "rule-examples-ste-procedural"
@@ -31618,6 +31595,41 @@ reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): 
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
 set = { message = "negative guarantee: Later chat assent never starts -- the clause states an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
+
+# --- slopvac-sc49.12
+# Rule 54 allows one ", then" join of two instructions, so the 2.x finding on the one such
+# rule example goes. The default policy runs no STE, so only parity and preserve move.
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
+line = 25
+column = 1
+reason = "lead ruling 2026-12-28 (sc49.12: rule 54 allows one ', then' join of two instructions, owner decision rule 54)"
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { total_findings = 21, warnings = 1, per_100_words = 5.966, score = 82.2, categories = { ste-procedural = { findings = 6, warnings = 0, per_100_words = 1.705, gating_per_100_words = 0.0, score = 95.7 } }, prose = { errors = 1, findings = 21, per_100_words = 5.966, warnings = 1 } }
+run = { group = "prose:markdown", summary = { findings = 958, warnings = 319, per_100_words = 6.18, score = 75.7, categories = { ste-procedural = { findings = 59, warnings = 24, per_100_words = 0.38, score = 97.4 } }, prose = { findings = 812, errors = 87, warnings = 264, per_100_words = 5.238 } } }
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
+line = 25
+column = 1
+reason = "lead ruling 2026-12-28 (sc49.12: rule 54 allows one ', then' join of two instructions, owner decision rule 54)"
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { total_findings = 23, errors = 1, per_100_words = 6.534, score = 55.3, gate = { passed = false, reasons = [
+  "1 error(s), limit 0",
+  "1.99 severity-weighted findings per 100 words, budget 1.5",
+  "score 55.3, minimum 85.0",
+  "ste-practices at 1.42 severity-weighted findings per 100 words, budget 0.5",
+] }, categories = { ste-procedural = { findings = 6, errors = 0, per_100_words = 1.705, gating_per_100_words = 0.0, score = 95.7 } }, prose = { errors = 1, findings = 23, per_100_words = 6.534, warnings = 12 } }
+run = { group = "prose:markdown", summary = { findings = 972, errors = 573, per_100_words = 6.27, score = 35.9, categories = { ste-procedural = { findings = 59, errors = 24, per_100_words = 0.38, score = 92.4 } }, prose = { findings = 826, errors = 514, warnings = 260, per_100_words = 5.328 } } }
 
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
