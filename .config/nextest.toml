@@ -956,6 +956,8 @@ not (
     test(=core_rules::rules_are_counted_by_kind)
   )) |
   (binary_id(slopvac::it) & (
+    test(=golden::golden::corpus_documents::config_1___legacy__::profile_1___strict__) |
+    test(=golden::golden::corpus_documents::config_1___legacy__::profile_2___normal__) |
     test(=hooks_s3_reporter::a_built_in_format_name_still_parses_and_starts_no_plugin) |
     test(=hooks_s3_reporter::a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_missing) |
     test(=hooks_s3_reporter::a_malformed_live_reply_exits_2_and_keeps_the_out_file) |
@@ -2891,6 +2893,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=core_rules::rules_are_counted_by_kind)
   )) |
   (binary_id(slopvac::it) & (
+    test(=golden::golden::corpus_documents::config_1___legacy__::profile_1___strict__) |
+    test(=golden::golden::corpus_documents::config_1___legacy__::profile_2___normal__) |
     test(=hooks_s3_reporter::a_built_in_format_name_still_parses_and_starts_no_plugin) |
     test(=hooks_s3_reporter::a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_missing) |
     test(=hooks_s3_reporter::a_malformed_live_reply_exits_2_and_keeps_the_out_file) |

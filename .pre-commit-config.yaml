@@ -58,6 +58,18 @@ repos:
             (crates|test-support)/.+\.rs|
             tests/(test_ci_routing|workflow_expr|workflow_files|ci_plan_runner)\.py
           )$
+      # The offline routing matrices of the OS-surface legs: the legs a pull request and a merge
+      # group run for a change. The rest of tests/test_ci_os_surface.py reads the workspace with
+      # cargo and runs in CI.
+      - id: os-surface-routing
+        name: os-surface leg routing
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_ci_os_surface.py
+          -k "runs_the_linux_legs_whose_surface or runs_every_leg_whose_surface"
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/test\.yml|scripts/ci/os_surface\.py|tests/test_ci_os_surface\.py)$
       # The hook contract of the fuzz crate: a change that drops or rewires its hooks fails here
       # before the push. It reads the parsed config only.
       - id: precommit-fuzz-hooks

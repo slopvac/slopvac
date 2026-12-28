@@ -16,7 +16,8 @@
 //! `cargo insta review`.
 //!
 //! The rule examples, issue samples and format samples are the pull request tier. The stacklok
-//! pages, the human corpus documents and the run over every Markdown input run nightly
+//! pages, the human corpus documents and the run over every Markdown input run nightly, except
+//! the `legacy` corpus documents at `strict` and `normal`, which run in the merge queue
 //! (`.config/nextest.toml`).
 #![allow(
     clippy::expect_used,
@@ -132,20 +133,22 @@ fn inputs() -> Vec<Entry> {
         .collect()
 }
 
-/// Whether the binary can lint reStructuredText here. CI sets `SLOPVAC_RST_LIVE`, so a missing
-/// docutils fails there instead of skipping the sample.
-fn rst_available(project: &Path) -> bool {
-    let mut options = RstOptions::default();
+/// The interpreter that reads the RST sample, or `None` without a usable docutils. It reads
+/// `SLOPVAC_RST_CONVERTER` as the binary does, and a run passes the path back to the binary in
+/// that variable, so the probe and the run use one converter. CI sets `SLOPVAC_RST_LIVE`, so a
+/// missing docutils fails there instead of skipping the sample.
+fn rst_converter(project: &Path) -> Option<PathBuf> {
+    let mut options = RstOptions::from_env();
     options.project_roots = vec![project.to_path_buf()];
     match RstAdapter::new(options).interpreter() {
-        Ok(_) => true,
+        Ok(path) => Some(path.to_owned()),
         Err(error) => {
             assert!(
                 std::env::var_os("SLOPVAC_RST_LIVE").is_none(),
                 "SLOPVAC_RST_LIVE is set but there is no usable docutils: {error}"
             );
             eprintln!("skipped the RST sample: {error}");
-            false
+            None
         }
     }
 }
@@ -195,9 +198,14 @@ fn project(document: &Value) -> Value {
     kept
 }
 
-/// Lint `entries` (one group) at `profile` in `config`. Returns the process exit status, the
-/// run summary and each document by input id.
-fn run(entries: &[&Entry], config: &str, profile: &str) -> (i32, Value, Vec<(String, Value)>) {
+/// Lint `entries` (one group) at `profile` in `config`, reading RST with `converter`. Returns
+/// the process exit status, the run summary and each document by input id.
+fn run(
+    entries: &[&Entry],
+    config: &str,
+    profile: &str,
+    converter: Option<&Path>,
+) -> (i32, Value, Vec<(String, Value)>) {
     let home = TestHome::new().unwrap();
     let scratch = home.path().join("project");
     std::fs::create_dir(&scratch).unwrap();
@@ -220,6 +228,7 @@ fn run(entries: &[&Entry], config: &str, profile: &str) -> (i32, Value, Vec<(Str
         .current_dir(&scratch)
         .envs(home.vars())
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .envs(converter.map(|path| ("SLOPVAC_RST_CONVERTER", path)))
         .arg("lint")
         .args(&names)
         .args(["--config", "golden.toml", "--format", "json", "--mode"])
@@ -264,13 +273,18 @@ fn documents_by_input(documents: &[Value], entries: &[&Entry]) -> Vec<(String, V
     by_input
 }
 
-/// The entries of `selected`, grouped as the runs lint them, with the RST sample left out when
-/// docutils is missing. Only a selection with an RST input probes for docutils.
-fn groups(selected: Vec<Entry>) -> Vec<(String, Vec<Entry>)> {
-    let rst = !selected.iter().any(|e| e.language == "rst") || rst_available(&root());
+/// The entries of `selected`, grouped as the runs lint them, and the converter for the RST
+/// sample, which is left out when docutils is missing. Only a selection with an RST input probes
+/// for docutils.
+fn groups(selected: Vec<Entry>) -> (Option<PathBuf>, Vec<(String, Vec<Entry>)>) {
+    let converter = if selected.iter().any(|e| e.language == "rst") {
+        rst_converter(&root())
+    } else {
+        None
+    };
     let mut groups: Vec<(String, Vec<Entry>)> = Vec::new();
     for entry in selected {
-        if entry.language == "rst" && !rst {
+        if entry.language == "rst" && converter.is_none() {
             continue;
         }
         let key = entry.group();
@@ -280,7 +294,7 @@ fn groups(selected: Vec<Entry>) -> Vec<(String, Vec<Entry>)> {
         }
     }
     groups.sort_by(|a, b| a.0.cmp(&b.0));
-    groups
+    (converter, groups)
 }
 
 fn run_record(code: i32, summary: &Value) -> Value {
@@ -300,9 +314,10 @@ fn snapshot_tier(tier: &str, config: &str, profile: &str) {
     let selected: Vec<Entry> = inputs().into_iter().filter(|e| e.tier == tier).collect();
     assert!(!selected.is_empty(), "no golden input has the tier {tier}");
     settings().bind(|| {
-        for (group, members) in groups(selected) {
+        let (converter, groups) = groups(selected);
+        for (group, members) in groups {
             let members: Vec<&Entry> = members.iter().collect();
-            let (code, summary, documents) = run(&members, config, profile);
+            let (code, summary, documents) = run(&members, config, profile, converter.as_deref());
             for (id, document) in documents {
                 insta::assert_json_snapshot!(format!("{config}__{profile}__{id}"), document);
             }
@@ -324,7 +339,7 @@ fn snapshot_markdown_run(config: &str, profile: &str) {
         .filter(|e| e.group() == "prose:markdown")
         .collect();
     let members: Vec<&Entry> = selected.iter().collect();
-    let (code, summary, _) = run(&members, config, profile);
+    let (code, summary, _) = run(&members, config, profile, None);
     settings().bind(|| {
         insta::assert_json_snapshot!(
             format!("{config}__{profile}__run__all__prose-markdown"),

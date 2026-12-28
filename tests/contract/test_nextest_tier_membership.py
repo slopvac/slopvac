@@ -31,6 +31,12 @@ STRESS = "runner_start::stress::plugins_started_at_once_reach_initialize_in_ever
 PERF_BUDGET = (
     "claims::perf_budget::comparing_a_long_repetitive_text_takes_linear_time::case_1_letter"
 )
+# The corpus goldens of the 2.x-equivalent rule set that the merge queue runs. They are named
+# here and not read from the queue list, so deleting their entries there fails.
+QUEUE_CORPUS_GOLDENS = (
+    "golden::golden::corpus_documents::config_1___legacy__::profile_1___strict__",
+    "golden::golden::corpus_documents::config_1___legacy__::profile_2___normal__",
+)
 
 
 def _has_nextest() -> bool:
@@ -74,6 +80,12 @@ def test_the_queue_tests_run_in_ci_and_in_no_other_tier() -> None:
     got = {name: membership(name, QUEUE_BINARY) for name in names}
     want = {name: {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"} for name in names}
     assert got == want
+
+
+def test_the_strict_and_normal_corpus_goldens_run_in_ci_and_in_no_other_tier() -> None:
+    got = {name: membership(name, QUEUE_BINARY) for name in QUEUE_CORPUS_GOLDENS}
+    want = {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"}
+    assert got == {name: want for name in QUEUE_CORPUS_GOLDENS}
 
 
 def test_a_nested_perf_budget_test_runs_in_the_perf_profile_only() -> None:
