@@ -809,11 +809,11 @@ fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
     assert_eq!(world.spawns(), 0, "a refused reporter started");
     snapbox::assert_data_eq!(
         run.stderr.as_str(),
-        snapbox::IntoData::raw(snapbox::str![[r#"
+        snapbox::IntoData::raw(snapbox::str![[r"
 error[plugin-untrusted]: plugin acme is not trusted; run `slopvac plugins trust acme`
 warning: `su\\b/slopvac.toml` lists environment variables for plugin `acme`, but only the run's root config grants them, so these entries were ignored and any launch of the plugin uses the baseline environment; run slopvac from that directory or pass `--config` to grant them
 
-"#]])
+"]])
     );
     assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
 }
