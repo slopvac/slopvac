@@ -5,7 +5,10 @@ Stdlib only, plus a C compiler (`cc`) on Linux, where each timed run goes throug
 the small shim in maxrss.c so peak RSS excludes this interpreter. One more run per
 scenario sends the command's stdout and stderr to a file and counts their bytes. The
 budgets cover peak RSS, output bytes and binary size; the times are reported and never
-budgeted. It does not gate unless --enforce is passed with a budgets file. Run
+budgeted. On Linux, one more run per scenario reports the bytes the command read and wrote
+(the shim's own /proc/self/io, with the children it waited for): no ptrace, no budget, and a
+failed I/O run only marks those counts unavailable. It does not gate unless --enforce is
+passed with a budgets file. Run
 `binary_bench.py run --binary PATH`, then compare two JSON results with
 `binary_bench.py compare BASE HEAD`.
 """
@@ -232,6 +235,60 @@ def count_output(
         return code, os.fstat(sink.fileno()).st_size
 
 
+IO_RECORD = re.compile(rb"^io (-?\d+) (-?\d+)\n", re.MULTILINE)
+
+
+def count_io(
+    launcher: Path, command: list[str], env: dict[str, str], cwd: Path | None = None
+) -> tuple[int, int, int]:
+    """Run once through `maxrss --io`; return the exit code and the bytes read and written.
+
+    The counts cover the command and the children it waited for, as read and write calls
+    saw them (page cache included), so they do not move with the disk or the neighbours.
+    """
+    try:
+        out = subprocess.run(
+            [str(launcher), "--io", *command],
+            capture_output=True,
+            env=env,
+            cwd=cwd,
+            check=False,
+        )
+    except OSError as error:
+        raise ToolingError(f"cannot start the measuring shim: {error}") from error
+    record = RECORD.match(out.stdout)
+    io = IO_RECORD.search(out.stdout)
+    if out.returncode != 0 or record is None or io is None:
+        raise LauncherError(
+            f"the shim gave no I/O record: exit {out.returncode}, {out.stderr[:200]!r}"
+        )
+    code = os.waitstatus_to_exitcode(int(record.group(2)))
+    return code, int(io.group(1)), int(io.group(2))
+
+
+def measure_io(
+    command: list[str],
+    accepted: set[int],
+    launcher: Path | None,
+    env: dict[str, str],
+    cwd: Path,
+) -> dict[str, Any]:
+    """The I/O report of one scenario; empty off Linux.
+
+    The report is never budgeted, so a failed I/O run fails nothing: it returns only
+    `io_unavailable`, the reason, and the budgeted measurements stand.
+    """
+    if launcher is None:
+        return {}
+    try:
+        code, read, written = count_io(launcher, command, env, cwd)
+    except LauncherError as error:
+        return {"io_unavailable": str(error)}
+    if code not in accepted:
+        return {"io_unavailable": f"the I/O run exited {code}"}
+    return {"io_read_bytes": read, "io_write_bytes": written}
+
+
 def measure(
     binary: Path, scenario: dict[str, Any], runs: int, warmup: int
 ) -> dict[str, Any]:
@@ -245,7 +302,8 @@ def measure(
     working directory, so the output bytes do not depend on where the bench runs.
 
     One run after the timed ones counts the output bytes (`count_output`); a cold
-    scenario gives it a fresh cache too.
+    scenario gives it a fresh cache too. On Linux one more run reports the bytes read and
+    written (`measure_io`), which no budget reads.
     """
     accepted = set(scenario.get("accept_exits", [0]))
     args = [str(a).replace("{root}", str(ROOT)) for a in scenario.get("args", [])]
@@ -281,10 +339,12 @@ def measure(
         code, output_bytes = count_output(command, run_env(warmup + runs), cwd)
         if code not in accepted:
             return {"name": scenario["name"], "status": "error", "exit_code": code}
+        work = measure_io(command, accepted, launcher, run_env(warmup + runs + 1), cwd)
     return {
         "name": scenario["name"],
         "status": "ok",
         "output_bytes": output_bytes,
+        **work,
         **summarize(times, rss),
     }
 
@@ -427,16 +487,24 @@ def timing_report(result: dict[str, Any]) -> str:
         "### Installed binary measurements",
         "",
         "Budgeted: output bytes, peak RSS and binary size. "
-        "The times are a report only: no budget reads them.",
+        "The times and the bytes read and written are a report only: no budget reads them. "
+        "The bytes are Linux only, and n/a elsewhere or when the I/O run failed.",
         "",
-        "| Scenario | Output bytes | Peak RSS KB | Median ms | p95 ms |",
-        "|---|---:|---:|---:|---:|",
+        "| Scenario | Output bytes | Peak RSS KB | Median ms | p95 ms | Read bytes | Written bytes |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for found in result["scenarios"]:
         if found.get("status") != "ok":
-            lines.append(f"| {found['name']} | exit {found.get('exit_code')} | | | |")
+            lines.append(f"| {found['name']} | exit {found.get('exit_code')} | | | | | |")
             continue
-        keys = ("output_bytes", "peak_rss_kb", "median_ms", "p95_ms")
+        keys = (
+            "output_bytes",
+            "peak_rss_kb",
+            "median_ms",
+            "p95_ms",
+            "io_read_bytes",
+            "io_write_bytes",
+        )
         cells = [str(found.get(key, "n/a")) for key in keys]
         lines.append(f"| {found['name']} | " + " | ".join(cells) + " |")
     lines.append(f"\nBinary size: {result['binary_size_bytes']} bytes")
@@ -586,6 +654,21 @@ def load_budgets(path: Path) -> dict[str, Any] | None:
     return None if errors else budgets
 
 
+def print_notes(result: dict[str, Any]) -> None:
+    """A note on stderr for each scenario that was not measured or has no I/O counts."""
+    for scenario in result["scenarios"]:
+        if scenario["status"] != "ok":
+            print(
+                f"note: {scenario['name']} exited {scenario['exit_code']}; not measured",
+                file=sys.stderr,
+            )
+        elif "io_unavailable" in scenario:
+            print(
+                f"note: {scenario['name']}: no I/O counts: {scenario['io_unavailable']}",
+                file=sys.stderr,
+            )
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     binary = Path(args.binary).resolve()
     if not binary.is_file():
@@ -614,12 +697,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(text)
     write_report(result)
-    for scenario in result["scenarios"]:
-        if scenario["status"] != "ok":
-            print(
-                f"note: {scenario['name']} exited {scenario['exit_code']}; not measured",
-                file=sys.stderr,
-            )
+    print_notes(result)
     if budgets is not None:
         over = check_budgets(result, budgets, full_run=not args.scenario)
         for line in over:

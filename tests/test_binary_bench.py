@@ -321,7 +321,7 @@ def enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_limit_kb):
     return bb.main(argv)
 
 
-SLOW_ROW = "| slow | 40 | 900 | 10000.0 | 12000.0 |"
+SLOW_ROW = "| slow | 40 | 900 | 10000.0 | 12000.0 | n/a | n/a |"
 
 
 def test_times_are_reported_and_never_fail_an_enforced_run(
@@ -992,3 +992,162 @@ def test_every_project_scenario_reads_a_3_0_config_in_its_fixture():
         assert "--config" not in scenario["args"], scenario["name"]
         with (project / "slopvac.toml").open("rb") as handle:
             assert tomllib.load(handle)["schema_version"] == 3, scenario["name"]
+
+
+# --- the I/O report: Linux only, no ptrace, never budgeted ------------------------------
+
+# Reads the file argv[1] to its end and writes argv[2] bytes to stdout, with read and
+# write only, so its counts are exact.
+IO_FIXTURE = r"""
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    char buf[4096] = {0};
+    int fd = open(argv[1], O_RDONLY);
+    if (fd < 0) return 3;
+    while (read(fd, buf, sizeof buf) > 0) {}
+    long left = strtol(argv[2], NULL, 10);
+    while (left > 0) {
+        ssize_t n = write(1, buf, left < (long)sizeof buf ? (size_t)left : sizeof buf);
+        if (n <= 0) return 4;
+        left -= n;
+    }
+    return argc > 3 ? atoi(argv[3]) : 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def io_tools(tmp_path_factory):
+    """One compiled shim and one compiled fixture program for the I/O tests."""
+    directory = tmp_path_factory.mktemp("io-tools")
+    launcher = bb.build_launcher(directory)
+    assert launcher is not None
+    source = directory / "io_fixture.c"
+    source.write_text(IO_FIXTURE)
+    program = directory / "io_fixture"
+    subprocess.run(["cc", "-O2", "-o", str(program), str(source)], check=True)
+    return launcher, program
+
+
+@linux_only
+def test_the_io_report_counts_exactly_the_bytes_a_command_reads_and_writes(io_tools, tmp_path):
+    launcher, program = io_tools
+    empty = tmp_path / "empty"
+    empty.touch()
+    data = tmp_path / "data"
+    data.write_bytes(b"y" * 30000)
+    _, read_nothing, _ = bb.count_io(launcher, [str(program), str(empty), "0"], {})
+    code, read, written = bb.count_io(launcher, [str(program), str(data), "200000"], {})
+    assert code == 0
+    assert written == 200000
+    # The loader's reads are the same in both runs; the file's 30000 bytes are the change.
+    assert read - read_nothing == 30000
+
+
+@linux_only
+def test_the_io_report_keeps_the_exit_code_of_the_command(io_tools, tmp_path):
+    launcher, program = io_tools
+    empty = tmp_path / "empty"
+    empty.touch()
+    code, _, _ = bb.count_io(launcher, [str(program), str(empty), "0", "7"], {})
+    assert code == 7
+
+
+def _msan_cc(tmp_path: Path) -> str | None:
+    """A clang that builds and runs a MemorySanitizer program here, or None."""
+    clang = shutil.which("clang")
+    if clang is None or sys.platform != "linux":
+        return None
+    source = tmp_path / "probe.c"
+    source.write_text("int main(void) { return 0; }\n")
+    probe = tmp_path / "probe"
+    built = subprocess.run(
+        [clang, "-fsanitize=memory", "-o", str(probe), str(source)],
+        capture_output=True,
+        check=False,
+    )
+    if built.returncode != 0 or subprocess.run([str(probe)], check=False).returncode != 0:
+        return None
+    return clang
+
+
+def test_the_shim_reads_no_uninitialized_value_when_the_exec_succeeds(tmp_path):
+    clang = _msan_cc(tmp_path)
+    if clang is None:
+        pytest.skip("needs a clang with MemorySanitizer on Linux")
+        return
+    shim = tmp_path / "maxrss"
+    # The parameter check reports an uninitialized value passed to a function, not only one
+    # that a branch reads.
+    flags = ["-fsanitize=memory", "-fsanitize-memory-param-retval", "-O0", "-g"]
+    subprocess.run([clang, *flags, "-o", str(shim), str(bb.LAUNCHER_SOURCE)], check=True)
+    for args in ([], ["--io"]):
+        out = subprocess.run(
+            [str(shim), *args, "/bin/true"], capture_output=True, check=False
+        )
+        assert out.returncode == 0, out.stderr
+        assert b"MemorySanitizer" not in out.stderr
+        assert bb.RECORD.match(out.stdout)
+
+
+@linux_only
+def test_measure_reports_the_io_counts_and_no_spawn_count():
+    scenario = {"name": "echo", "args": ["-c", "print('hi')"]}
+    found = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
+    assert found["status"] == "ok"
+    assert found["io_read_bytes"] > 0
+    assert found["io_write_bytes"] > 0
+    assert "spawns" not in found
+    assert "io_unavailable" not in found
+
+
+def _io_shim_unreadable(*args):
+    raise bb.LauncherError("the shim gave no I/O record: exit 2, cannot read /proc/self/io")
+
+
+def _io_shim_cannot_start(*args):
+    raise bb.ToolingError("cannot start the measuring shim: [Errno 26] Text file busy")
+
+
+def _io_run_exits_7(*args):
+    return 7, 0, 0
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("count_io", "reason"),
+    [
+        (_io_shim_unreadable, "cannot read /proc/self/io"),
+        (_io_shim_cannot_start, "Text file busy"),
+        (_io_run_exits_7, "the I/O run exited 7"),
+    ],
+)
+def test_a_failed_io_run_reports_na_and_never_fails_an_enforced_run(
+    tmp_path, monkeypatch, capsys, count_io, reason
+):
+    monkeypatch.setattr(bb, "count_io", count_io)
+    budgets = tmp_path / "b.toml"
+    budgets.write_text(
+        "binary_size_bytes = 1000000000\n"
+        '[scenario."quiet"]\npeak_rss_kb = 100000000\noutput_bytes = 100\n'
+    )
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text('[[scenario]]\nname = "quiet"\nargs = ["-c", "pass"]\n')
+    out = tmp_path / "o.json"
+    argv = [
+        "run", "--binary", sys.executable, "--scenarios", str(scenarios), "--runs", "1",
+        "--warmup", "0", "--output", str(out), "--budgets", str(budgets), "--enforce",
+    ]
+    assert bb.main(argv) == 0
+    (found,) = json.loads(out.read_text())["scenarios"]
+    assert found["status"] == "ok"
+    assert found["peak_rss_kb"] > 0 and found["output_bytes"] == 0
+    assert "io_read_bytes" not in found and "io_write_bytes" not in found
+    assert reason in found["io_unavailable"]
+    err = capsys.readouterr().err
+    (row,) = [line for line in err.splitlines() if line.startswith("| quiet |")]
+    assert row.endswith("| n/a | n/a |")
+    assert f"note: quiet: no I/O counts: {found['io_unavailable']}" in err
+    assert "over budget" not in err
