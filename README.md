@@ -333,7 +333,7 @@ A minisign signature covers each published OCI plugin, and `plugins sync` fails 
 signature is missing or invalid. Local folders and git commits carry no signature. A git pin names a
 commit, and the trust hash covers the content.
 
-slopvac refuses to load a code plugin until it is trusted. The refusal prints the command. It is `slopvac plugins trust` followed by the plugin name.
+slopvac refuses to load a code plugin until it is trusted. The refusal prints the command. It is `slopvac plugins trust <id>`, where `<id>` is the plugin id. The command needs the id.
 
 Trust is recorded per content hash. Only these record trust: `plugins trust`, and a `SLOPVAC_TRUST`
 variable that a person wrote into the CI configuration. `plugins sync` and `plugins update` never
