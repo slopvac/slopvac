@@ -5,17 +5,21 @@
 //! gets wrong is never caught. This reader follows `rustc_lexer` token by token: whitespace is
 //! `Pattern_White_Space`, a `//` comment ends at a LF only, block comments nest, a `'` opens a
 //! lifetime or a char literal as `lifetime_or_char` decides, a literal takes an identifier
-//! suffix, a raw string ends at a `"` and its count of `#`, and a leading `#!` is a shebang
-//! unless the first token after it, past whitespace and plain comments, is a `[`. A line ends
-//! at a lone CR too, as in the other readers; a file with one never reads cleanly.
+//! suffix, a raw string ends at a `"` and its count of `#`, a number ends where
+//! `rustc_lexer` ends it (so `1e+r` is a number with the suffix `r`), a leading `#!` is a
+//! shebang unless the first token after it, past whitespace and plain comments, is a `[`, and
+//! a `---` that only whitespace comes before, after any shebang, opens a Cargo script's
+//! frontmatter, which is code. A line ends at a lone CR too, as in the other readers; a file
+//! with one never reads cleanly.
 //!
 //! Where that decision needs a Unicode table this crate does not carry (whether a non-ASCII
 //! character in code starts or continues an identifier), or where `rustc` reports an error
-//! (a literal or block comment that does not close, an unknown literal prefix, a reserved
-//! guarded string, a raw string with a bad delimiter), the scan is unsure: the comments it
-//! returns are its best reading, and [`crate::reads_cleanly`] is false, so no fix edits the
-//! file. Every other byte of code is read as `rustc` reads it, so the comments of a file it is
-//! sure of are the comments `rustc` sees.
+//! (a literal, block comment or frontmatter that does not close, an unknown literal prefix,
+//! the guarded string prefix `#"` or `##` that edition 2024 reserves, a raw string with a bad
+//! delimiter), the scan is unsure: the comments it returns are its best reading, and
+//! [`crate::reads_cleanly`] is false, so no fix edits the file. Every other byte of code is
+//! read as `rustc` reads it, so the comments of a file it is sure of are the comments `rustc`
+//! sees.
 //!
 //! It also groups doc comments as `rustdoc` joins them ([`docs`]): the doc comments and
 //! attributes of one item make one doc text, whatever plain comments and whitespace lie
@@ -41,6 +45,8 @@ enum Doc {
 enum Kind {
     Whitespace,
     Shebang,
+    /// A Cargo script's frontmatter, its `---` lines and the TOML between them.
+    Frontmatter,
     Line(Doc),
     Block(Doc),
     /// An identifier or keyword. `doc` marks the identifier `doc`.
@@ -214,6 +220,25 @@ fn tokenize(source: &str, max_steps: usize) -> Result<Tokens, OverBudget> {
             range: start..end,
         });
     }
+    // A Cargo script's frontmatter may come next, past whitespace only.
+    let blank = c.at;
+    c.eat_while(is_whitespace)?;
+    if c.at > blank {
+        tokens.push(Token {
+            kind: Kind::Whitespace,
+            range: blank..c.at,
+        });
+    }
+    if c.rest().starts_with("---") {
+        // `rustc` reports a frontmatter whose line does not start with it.
+        c.unsure |= c.at > blank && !source.get(blank..c.at).is_some_and(|w| w.ends_with('\n'));
+        let start = c.at;
+        frontmatter(&mut c)?;
+        tokens.push(Token {
+            kind: Kind::Frontmatter,
+            range: start..c.at,
+        });
+    }
     while !c.is_eof() {
         let start = c.at;
         let kind = token(&mut c)?;
@@ -260,6 +285,53 @@ fn attribute_follows(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
     Ok(opens)
 }
 
+/// A Cargo script's frontmatter at the cursor, which is at a `---`, as
+/// `rustc_lexer::Cursor::frontmatter` reads it: the opening run of `-`, an infostring, and
+/// the body up to a run of as many `-` that only whitespace comes before on its line, then
+/// the rest of that line. An infostring that is not one name, or a frontmatter that does not
+/// close, makes the scan unsure; one that does not close runs to the end of the source,
+/// where `rustc` recovers at a line it takes for Rust.
+fn frontmatter(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
+    let open = c.at;
+    c.eat_while(|ch| ch == '-')?;
+    let dashes = c.at - open;
+    c.eat_while(|ch| ch != '\n' && is_whitespace(ch))?;
+    let first = c.first();
+    if c.id_start(first) {
+        c.bump()?;
+        loop {
+            c.eat_id_continue()?;
+            if c.first() != Some('.') {
+                break;
+            }
+            c.bump()?;
+        }
+    }
+    c.eat_while(|ch| ch != '\n' && is_whitespace(ch))?;
+    c.unsure |= c.first() != Some('\n');
+    let fence = "-".repeat(dashes);
+    let mut from = c.at;
+    loop {
+        let rest = c.text.get(from..).unwrap_or_default();
+        let Some(found) = rest.find(&fence) else {
+            c.charge(rest.len())?;
+            c.at = c.text.len();
+            c.unsure = true;
+            return Ok(());
+        };
+        c.charge(found + dashes)?;
+        let before = rest.get(..found).unwrap_or_default();
+        let line = before
+            .rfind('\n')
+            .map_or(before, |at| before.get(at + 1..).unwrap_or_default());
+        if line.chars().all(is_whitespace) {
+            c.at = from + found;
+            return c.eat_while(|ch| ch != '\n');
+        }
+        from += found + dashes;
+    }
+}
+
 /// Read one token at the cursor, which is not at the end, and return its kind.
 fn token(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
     let Some(first) = c.first() else {
@@ -273,41 +345,13 @@ fn token(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
         }
         '/' if second == Some('/') => line_comment(c, true)?,
         '/' if second == Some('*') => block_comment(c)?,
-        'r' if second == Some('#') && {
-            let third = c.nth(2);
-            c.id_start(third)
-        } =>
-        {
-            // A raw identifier, `r#name`.
-            c.bump()?;
-            c.bump()?;
-            c.bump()?;
-            c.eat_id_continue()?;
-            Kind::Ident { doc: false }
-        }
-        'r' if matches!(second, Some('#' | '"')) => {
-            c.bump()?;
-            raw_string(c)?
-        }
-        'b' | 'c' if second == Some('r') && matches!(c.nth(2), Some('#' | '"')) => {
-            c.bump()?;
-            c.bump()?;
-            raw_string(c)?
-        }
-        'b' if second == Some('\'') => {
-            c.bump()?;
-            c.bump()?;
-            let terminated = single_quoted(c)?;
-            literal_end(c, terminated)?
-        }
-        'b' | 'c' if second == Some('"') => {
-            c.bump()?;
-            c.bump()?;
-            let terminated = double_quoted(c)?;
-            literal_end(c, terminated)?
-        }
+        'r' | 'b' | 'c' => match prefixed(c, first, second)? {
+            Some(kind) => kind,
+            None => ident(c)?,
+        },
         '0'..='9' => {
-            number(c)?;
+            number(c, first)?;
+            suffix(c)?;
             Kind::Literal
         }
         '\'' => {
@@ -320,11 +364,9 @@ fn token(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
             literal_end(c, terminated)?
         }
         '#' => {
-            // `#"` and `##"` open a guarded string in edition 2024, and a `#` and a plain
-            // string before it: the two read the quotes inside differently.
-            if c.rest().trim_start_matches('#').starts_with('"') {
-                c.unsure = true;
-            }
+            // `#"` and `##` are the guarded string prefix of `rustc_lexer`: an error in
+            // edition 2024, and a lone `#` before it, which the reader cannot tell apart.
+            c.unsure |= matches!(second, Some('#' | '"'));
             c.bump()?;
             Kind::Punct(b'#')
         }
@@ -335,6 +377,50 @@ fn token(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
         _ => ident(c)?,
     };
     Ok(kind)
+}
+
+/// The token that the letter `first` (`r`, `b` or `c`), then `second`, opens when it is a
+/// raw identifier or a literal with a prefix. `None`, with the cursor unmoved, when it opens
+/// a name.
+fn prefixed(
+    c: &mut Cursor<'_>,
+    first: char,
+    second: Option<char>,
+) -> Result<Option<Kind>, OverBudget> {
+    let third = c.nth(2);
+    let kind = match (first, second) {
+        ('r', Some('#')) if c.id_start(third) => {
+            // A raw identifier, `r#name`.
+            c.bump()?;
+            c.bump()?;
+            c.bump()?;
+            c.eat_id_continue()?;
+            Kind::Ident { doc: false }
+        }
+        ('r', Some('#' | '"')) => {
+            c.bump()?;
+            raw_string(c)?
+        }
+        ('b' | 'c', Some('r')) if matches!(third, Some('#' | '"')) => {
+            c.bump()?;
+            c.bump()?;
+            raw_string(c)?
+        }
+        ('b', Some('\'')) => {
+            c.bump()?;
+            c.bump()?;
+            let terminated = single_quoted(c)?;
+            literal_end(c, terminated)?
+        }
+        ('b' | 'c', Some('"')) => {
+            c.bump()?;
+            c.bump()?;
+            let terminated = double_quoted(c)?;
+            literal_end(c, terminated)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(kind))
 }
 
 /// An identifier, or a name before a literal, which `rustc` reads as an unknown prefix.
@@ -381,23 +467,23 @@ fn block_comment(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
         _ => Doc::None,
     };
     let mut depth = 1_usize;
-    while let Some(ch) = c.bump()? {
-        match ch {
-            '/' if c.first() == Some('*') => {
+    while depth > 0 {
+        let Some(ch) = c.bump()? else {
+            c.unsure = true;
+            break;
+        };
+        match (ch, c.first()) {
+            ('/', Some('*')) => {
                 c.bump()?;
                 depth += 1;
             }
-            '*' if c.first() == Some('/') => {
+            ('*', Some('/')) => {
                 c.bump()?;
                 depth -= 1;
-                if depth == 0 {
-                    return Ok(Kind::Block(doc));
-                }
             }
             _ => {}
         }
     }
-    c.unsure = true;
     Ok(Kind::Block(doc))
 }
 
@@ -502,22 +588,89 @@ fn lifetime_or_char(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
     }
 }
 
-/// A number literal and its suffix. Its exact form does not matter to a comment reader: no
-/// number holds a `/` or a quote, so only where it ends does, and a `.` that is not followed
-/// by a digit is left for the next token.
-fn number(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
-    loop {
-        c.eat_id_continue()?;
-        if c.first() == Some('.') && c.second().is_some_and(|ch| ch.is_ascii_digit()) {
+/// A number literal before its suffix, as `rustc_lexer::Cursor::number` reads it, from its
+/// first digit `first`: a base prefix and digits, then a `.` that is not followed by a `.` or
+/// a name and the digits after it, then an exponent whose sign it takes. Where it ends
+/// matters: after `1e+`, a name is the suffix and a quote after it opens a plain string.
+fn number(c: &mut Cursor<'_>, first: char) -> Result<(), OverBudget> {
+    c.bump()?;
+    if !integer_part(c, first)? {
+        return Ok(());
+    }
+    match c.first() {
+        Some('.') if c.second() != Some('.') && !name_start(c.second()) => {
             c.bump()?;
-        } else {
-            return Ok(());
+            if c.first().is_some_and(|ch| ch.is_ascii_digit()) {
+                digits(c, |ch| ch.is_ascii_digit())?;
+                exponent(c)?;
+            }
         }
+        _ => exponent(c)?,
+    }
+    Ok(())
+}
+
+/// The base prefix and digits of a number after its first digit `first`. Whether a fraction
+/// or an exponent may follow: not after a lone `0` or a base prefix with no digits.
+fn integer_part(c: &mut Cursor<'_>, first: char) -> Result<bool, OverBudget> {
+    if first != '0' {
+        digits(c, |ch| ch.is_ascii_digit())?;
+        return Ok(true);
+    }
+    match c.first() {
+        Some(base @ ('b' | 'o' | 'x')) => {
+            c.bump()?;
+            let hex = base == 'x';
+            digits(c, |ch| {
+                ch.is_ascii_digit() || (hex && ch.is_ascii_hexdigit())
+            })
+        }
+        Some('0'..='9' | '_') => {
+            digits(c, |ch| ch.is_ascii_digit())?;
+            Ok(true)
+        }
+        Some('.' | 'e' | 'E') => Ok(true),
+        _ => Ok(false),
     }
 }
 
+/// Whether `c` may start a name, as the `.` of a number reads it: a non-ASCII character that
+/// is not whitespace may, so the reader reads it as one.
+fn name_start(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || (!c.is_ascii() && !is_whitespace(c)))
+}
+
+/// The digits and `_` of a number, where `digit` says which characters are digits. Whether
+/// there was a digit.
+fn digits(c: &mut Cursor<'_>, digit: impl Fn(char) -> bool) -> Result<bool, OverBudget> {
+    let mut any = false;
+    while let Some(ch) = c.first() {
+        match ch {
+            '_' => {}
+            d if digit(d) => any = true,
+            _ => break,
+        }
+        c.bump()?;
+    }
+    Ok(any)
+}
+
+/// An exponent at the cursor, if one is there: an `e` or `E`, a sign, then decimal digits.
+fn exponent(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
+    if !matches!(c.first(), Some('e' | 'E')) {
+        return Ok(());
+    }
+    c.bump()?;
+    if matches!(c.first(), Some('-' | '+')) {
+        c.bump()?;
+    }
+    digits(c, |ch| ch.is_ascii_digit())?;
+    Ok(())
+}
+
 /// A raw string after its prefix (`r`, `br` or `cr`): `#` marks, a `"`, and a body that ends
-/// at a `"` and as many `#`. A bad opener or a body that does not close makes the scan unsure.
+/// at a `"` and as many `#`. A bad opener or a body that does not close makes the scan unsure;
+/// a bad opener takes the character in place of the `"`, as `rustc_lexer` does.
 fn raw_string(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
     let mut hashes = 0_usize;
     while c.first() == Some('#') {
@@ -527,6 +680,7 @@ fn raw_string(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
     if c.first() != Some('"') || hashes > 255 {
         c.unsure = true;
         if c.first() != Some('"') {
+            c.bump()?;
             return Ok(Kind::Literal);
         }
     }
@@ -581,7 +735,17 @@ struct Member {
 
 /// Group the doc comments of `source` as `rustdoc` joins them. See [`RustDocs`].
 pub(crate) fn docs(source: &str, max_steps: usize) -> Result<RustDocs, OverBudget> {
+    group(source, max_steps).map(|(docs, _)| docs)
+}
+
+/// [`docs`], and the steps it took: one per byte the tokens take and one per token the walk
+/// visits.
+fn group(source: &str, max_steps: usize) -> Result<(RustDocs, usize), OverBudget> {
     let tokens = tokenize(source, max_steps)?;
+    let mut steps = Steps {
+        taken: tokens.steps,
+        max: max_steps,
+    };
     let mut out = RustDocs::default();
     let mut members: Vec<Member> = Vec::new();
     let mut tainted = false;
@@ -599,8 +763,10 @@ pub(crate) fn docs(source: &str, max_steps: usize) -> Result<RustDocs, OverBudge
             )
         })
         .collect();
+    let closes = closing_brackets(&significant, &mut steps)?;
     let mut at = 0;
     while let Some(token) = significant.get(at) {
+        steps.charge(1)?;
         let member = match token.kind {
             Kind::Line(style) | Kind::Block(style) => {
                 at += 1;
@@ -610,7 +776,7 @@ pub(crate) fn docs(source: &str, max_steps: usize) -> Result<RustDocs, OverBudge
                     doc_attr: false,
                 })
             }
-            Kind::Punct(b'#') => attribute(&significant, &mut at),
+            Kind::Punct(b'#') => attribute(&significant, &closes, &mut at, &mut steps)?,
             _ => {
                 at += 1;
                 None
@@ -636,12 +802,59 @@ pub(crate) fn docs(source: &str, max_steps: usize) -> Result<RustDocs, OverBudge
         }
     }
     close(source, &members, &mut tainted, &mut out);
-    Ok(out)
+    Ok((out, steps.taken))
+}
+
+/// The steps a walk has taken, and the most it may take.
+struct Steps {
+    taken: usize,
+    max: usize,
+}
+
+impl Steps {
+    fn charge(&mut self, n: usize) -> Result<(), OverBudget> {
+        self.taken += n;
+        if self.taken > self.max {
+            return Err(OverBudget { steps: self.taken });
+        }
+        Ok(())
+    }
+}
+
+/// For each of `tokens`, the index of the `]` that closes it when it is a `[` that closes,
+/// found in one pass.
+fn closing_brackets(
+    tokens: &[&Token],
+    steps: &mut Steps,
+) -> Result<Vec<Option<usize>>, OverBudget> {
+    let mut closes = vec![None; tokens.len()];
+    let mut open = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        steps.charge(1)?;
+        match token.kind {
+            Kind::Punct(b'[') => open.push(at),
+            Kind::Punct(b']') => {
+                if let Some(start) = open.pop()
+                    && let Some(close) = closes.get_mut(start)
+                {
+                    *close = Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(closes)
 }
 
 /// The attribute that starts with the `#` at `at` in `tokens`, and move `at` past it. `None`,
-/// with `at` past the `#`, when no `[` follows or its `]` never comes.
-fn attribute(tokens: &[&Token], at: &mut usize) -> Option<Member> {
+/// with `at` past the `#`, when no `[` follows or its `]` never comes. `closes` is
+/// [`closing_brackets`] of `tokens`.
+fn attribute(
+    tokens: &[&Token],
+    closes: &[Option<usize>],
+    at: &mut usize,
+    steps: &mut Steps,
+) -> Result<Option<Member>, OverBudget> {
     let start = *at;
     *at += 1;
     let style = if tokens.get(*at).map(|t| t.kind) == Some(Kind::Punct(b'!')) {
@@ -650,34 +863,26 @@ fn attribute(tokens: &[&Token], at: &mut usize) -> Option<Member> {
     } else {
         Doc::Outer
     };
-    if tokens.get(*at).map(|t| t.kind) != Some(Kind::Punct(b'[')) {
+    let close = (tokens.get(*at).map(|t| t.kind) == Some(Kind::Punct(b'[')))
+        .then(|| closes.get(*at).copied().flatten())
+        .flatten();
+    let Some(close) = close else {
         *at = start + 1;
-        return None;
-    }
-    let mut depth = 0_usize;
+        return Ok(None);
+    };
     let mut doc_attr = false;
-    while let Some(token) = tokens.get(*at) {
+    while *at <= close {
+        steps.charge(1)?;
         *at += 1;
-        match token.kind {
-            Kind::Punct(b'[') => depth += 1,
-            Kind::Punct(b']') => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(Member {
-                        style,
-                        comment: None,
-                        doc_attr,
-                    });
-                }
-            }
-            Kind::Ident { doc: true } => {
-                doc_attr |= tokens.get(*at).map(|t| t.kind) != Some(Kind::Punct(b'('));
-            }
-            _ => {}
+        if tokens.get(*at - 1).map(|t| t.kind) == Some(Kind::Ident { doc: true }) {
+            doc_attr |= tokens.get(*at).map(|t| t.kind) != Some(Kind::Punct(b'('));
         }
     }
-    *at = start + 1;
-    None
+    Ok(Some(Member {
+        style,
+        comment: None,
+        doc_attr,
+    }))
 }
 
 /// Record the doc text of one item, made of `members`.
@@ -780,10 +985,59 @@ mod tests {
             "let s = #\"x\"#;\n",
             "let café = 1;\n",
             "let c = '\\n;\n",
+            "fn f() { ## } // we leverage it\n",
+            "fn f() { let _ = 1e+br#\"x\"#; } // we leverage it\n",
+            "let s = r#// a\n",
         ] {
             assert!(comments(source).1, "{source:?}");
         }
         assert!(!comments("let s = \"café\"; // é\n").1);
+    }
+
+    /// A Cargo script's frontmatter, after a byte order mark or a shebang, is one token of
+    /// code: comment markers in it are TOML text. A `---` after any other token is code.
+    #[test]
+    fn cargo_script_frontmatter_is_code() {
+        let body = "---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An older version.\n";
+        assert_eq!(comments(body), (vec!["// An older version."], false));
+        let bom = format!("\u{feff}{body}");
+        assert_eq!(comments(&bom), (vec!["// An older version."], false));
+        let shebang = format!("#!/usr/bin/env -S cargo +nightly -Zscript\n{body}");
+        assert_eq!(
+            comments(&shebang),
+            (
+                vec![
+                    "#!/usr/bin/env -S cargo +nightly -Zscript",
+                    "// An older version."
+                ],
+                false
+            )
+        );
+        // An unclosed frontmatter runs to the end of the file, an error `rustc` reports.
+        assert_eq!(comments("---\n// a\n"), (vec![], true));
+        assert_eq!(
+            comments("// a\n---\n// b\n---\n"),
+            (vec!["// a", "// b"], false)
+        );
+    }
+
+    /// A number ends where `rustc_lexer` ends it: an exponent takes a sign, and the name
+    /// after it is the number's suffix, so the quote after the name opens a plain string.
+    #[test]
+    fn an_exponent_sign_and_suffix_are_part_of_the_number() {
+        let source = "let x = 1e+r\"a\\\" // b\"; // c\n";
+        assert_eq!(comments(source), (vec!["// c"], false));
+        assert_eq!(
+            comments("let x = 0x1e+r\"a\"; // c\n"),
+            (vec!["// c"], false)
+        );
+    }
+
+    /// A raw string whose `#` marks are followed by no quote takes the character after them,
+    /// as `rustc_lexer` does, so `r#//` opens no comment.
+    #[test]
+    fn a_bad_raw_string_opener_takes_the_next_character() {
+        assert_eq!(comments("let s = r#// a\n"), (vec![], true));
     }
 
     #[test]
@@ -824,5 +1078,30 @@ mod tests {
 
     fn docs_of(source: &str) -> RustDocs {
         docs(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+
+    /// The steps a scan and a doc grouping of `source` take.
+    fn work(source: &str) -> (usize, usize) {
+        let scan = scan(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"));
+        let (_, docs) = group(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"));
+        (scan.steps, docs)
+    }
+
+    /// A run of `#` and a run of `#[` that never closes cost steps in proportion to their
+    /// length: doubling the run less than triples the steps.
+    #[test]
+    fn a_run_of_hashes_or_open_attributes_costs_linear_steps() {
+        for unit in ["#", "#["] {
+            let of = |n: usize| work(&format!("// we leverage it\n{}", unit.repeat(n)));
+            let (small, large) = (of(2000), of(4000));
+            assert!(
+                large.0 < 3 * small.0,
+                "{unit:?} scan: {small:?} then {large:?}"
+            );
+            assert!(
+                large.1 < 3 * small.1,
+                "{unit:?} docs: {small:?} then {large:?}"
+            );
+        }
     }
 }

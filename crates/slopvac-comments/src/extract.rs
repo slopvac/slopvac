@@ -181,8 +181,8 @@ pub fn extract_lexical(
 /// outside a CRLF, and the reader ends in code, with no comment or string left open and,
 /// for a tree-sitter grammar, no syntax error. For Rust, the reader also meets no form whose
 /// reading needs a Unicode table (a non-ASCII character in code other than whitespace) and
-/// none that `rustc` rejects as it reads tokens, such as a reserved prefix (`f"x"`) or a
-/// guarded string (`#"x"#`).
+/// none that `rustc` rejects as it reads tokens, such as a reserved prefix (`f"x"`), the
+/// guarded string prefix (`#"` or `##`) or a Cargo script frontmatter that does not close.
 ///
 /// A compiler can read a lone CR or an unclosed literal differently from the reader, so a
 /// caller that edits comments must leave a file alone when this is false.

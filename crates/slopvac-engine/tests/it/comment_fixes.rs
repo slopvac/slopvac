@@ -220,7 +220,7 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
     "// See [docs](leverage.md) and leverage it.\nfn f() {}\n",
     "// See [docs](leverage.md) and use it.\nfn f() {}\n"
 )]
-#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
+#[ignore = "slopvac-suh3.1: Rust comment fixes after 3.0"]
 fn a_finding_in_a_rust_comment_is_fixed_once_rust_fixes_return(
     #[case] language: Language,
     #[case] source: &str,
@@ -451,7 +451,12 @@ fn a_planted_fix_in_an_uncertain_file_is_unverified() {
     "/**\n * Does leverage.\n *\n *     leverage();\n */\nfn f() {}\n",
     "/**\n * Does use.\n *\n *     leverage();\n */\nfn f() {}\n"
 )]
-#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
+// With no `*` on its lines, rustdoc unindents the lines of a block doc comment alone.
+#[case::block_doc_without_stars(
+    "/**\nDoes leverage.\n\n    leverage();\n*/\nfn f() {}\n",
+    "/**\nDoes use.\n\n    leverage();\n*/\nfn f() {}\n"
+)]
+#[ignore = "slopvac-suh3.1: Rust comment fixes after 3.0"]
 fn an_indented_rust_doc_test_is_not_fixed(#[case] source: &str, #[case] expected: &str) {
     let (text, applied, offered) = fix(Language::Rust, source);
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
@@ -625,7 +630,9 @@ fn a_rust_comment_is_reported_with_no_fix() {
 
 /// The Rust fixes that need a reader that reads Rust as `rustc` and `rustdoc` do
 /// (slopvac-suh3.1): each source holds one real comment to fix and text that only looks like
-/// one.
+/// one. In a doc test, the line is `assert_eq!("an older version here", concat!("an older ",
+/// "version here"));`, whose match lies away from its quotes, so only the doc test guard can
+/// keep it.
 #[rstest]
 // Rust reads `r#"…"#` after a U+200E (Rust whitespace) as one raw string, so the `//` in
 // it is string text.
@@ -640,16 +647,80 @@ fn a_rust_comment_is_reported_with_no_fix() {
 )]
 // rustdoc joins the doc attributes of one item, so the `///` line is doc test code.
 #[case::doc_test_across_doc_attributes(
-    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version\", concat!(\"an older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An older version.\n",
-    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version\", concat!(\"an older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An earlier version.\n"
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[doc = \"```\"]\nfn f() {}\n// An older version.\n",
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[doc = \"```\"]\nfn f() {}\n// An earlier version.\n"
 )]
-#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
+// rustc gives an inline module's inner doc to the item its outer doc attribute documents.
+#[case::doc_test_across_an_inline_module(
+    "#[doc = \"```rust\"]\npub mod m {\n//! assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n}\n// An older version.\n",
+    "#[doc = \"```rust\"]\npub mod m {\n//! assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n}\n// An earlier version.\n"
+)]
+// A module file's inner doc joins the outer doc of its `mod m;` in another file, such as
+// `#[doc = "```rust"] pub mod m;`, which a fix of this file cannot see.
+#[case::doc_test_across_a_module_file(
+    "//! assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\npub fn f() {}\n// An older version.\n",
+    "//! assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\npub fn f() {}\n// An earlier version.\n"
+)]
+// A macro can put a doc attribute before the doc comment of the item it is given.
+#[case::doc_test_across_a_macro_expansion(
+    "macro_rules! d { ($($i:tt)*) => { #[doc = \"```rust\"] $($i)* } }\nd! {\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\npub fn f() {}\n}\n// An older version.\n",
+    "macro_rules! d { ($($i:tt)*) => { #[doc = \"```rust\"] $($i)* } }\nd! {\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\npub fn f() {}\n}\n// An earlier version.\n"
+)]
+// rustc resolves the raw path segment `r#doc` to `doc`.
+#[case::doc_test_across_raw_doc_attributes(
+    "#[r#doc = \"```rust\"]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[r#doc = \"```\"]\npub fn f() {}\n// An older version.\n",
+    "#[r#doc = \"```rust\"]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[r#doc = \"```\"]\npub fn f() {}\n// An earlier version.\n"
+)]
+#[case::doc_test_across_raw_doc_attributes_in_cfg_attr(
+    "#[cfg_attr(all(), r#doc = \"```rust\")]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[cfg_attr(all(), r#doc = \"```\")]\npub fn f() {}\n// An older version.\n",
+    "#[cfg_attr(all(), r#doc = \"```rust\")]\n/// assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n#[cfg_attr(all(), r#doc = \"```\")]\npub fn f() {}\n// An earlier version.\n"
+)]
+// rustdoc joins block and line doc comments into one Markdown text, where the fence in the
+// block quote opens a doc test.
+#[case::doc_test_in_a_block_quote_across_block_and_line_docs(
+    "/** > ```rust */\n/// > assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n/** > ``` */\npub fn f() {}\n// An older version.\n",
+    "/** > ```rust */\n/// > assert_eq!(\"an older version here\", concat!(\"an older \", \"version here\"));\n/** > ``` */\npub fn f() {}\n// An earlier version.\n"
+)]
+// A Cargo script's frontmatter is TOML: its `//` line is text of the package description.
+#[case::cargo_script_frontmatter(
+    "---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An older version.\n",
+    "---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An earlier version.\n"
+)]
+#[case::cargo_script_frontmatter_after_a_byte_order_mark(
+    "\u{feff}---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An older version.\n",
+    "\u{feff}---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An earlier version.\n"
+)]
+#[case::cargo_script_frontmatter_after_a_shebang(
+    "#!/usr/bin/env cargo\n---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An older version.\n",
+    "#!/usr/bin/env cargo\n---cargo\n[package]\ndescription = \"\"\"first\"\n// An older version.\n\"last\"\"\"\n---\nfn main() {}\n// An earlier version.\n"
+)]
+#[ignore = "slopvac-suh3.1: Rust comment fixes after 3.0"]
 fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
     #[case] source: &str,
     #[case] expected: &str,
 ) {
     let (text, applied, offered, _) = fix_with(&versions(), Language::Rust, source);
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
+}
+
+/// A fix that turns Rust doc prose into a code fence would make rustdoc run the lines after
+/// it as a doc test, so it is refused, while a fix elsewhere in the file applies.
+#[test]
+#[ignore = "slopvac-suh3.1: Rust comment fixes after 3.0"]
+fn a_rust_fix_that_opens_a_doc_test_is_refused() {
+    let e = engine(&[swap_rule(
+        &json!({"open": "```", "older version": "earlier version"}),
+    )]);
+    let source = "/// > open\n/// > this is not Rust.\npub fn f() {}\n// An older version.\n";
+    let (text, applied, offered, _) = fix_with(&e, Language::Rust, source);
+    assert_eq!(
+        (text.as_str(), applied, offered),
+        (
+            "/// > open\n/// > this is not Rust.\npub fn f() {}\n// An earlier version.\n",
+            1,
+            1
+        )
+    );
 }
 
 /// `n` Go comments `// a` and `// leverage harness x`, each before a `var`. Writing `unordered` over
