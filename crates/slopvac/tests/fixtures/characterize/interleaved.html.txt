@@ -50,7 +50,7 @@ exit: Some(2)
 <tbody>
 <tr><td>1:1</td><td>warning</td><td><code>core:prose-craft.first-person-plural</code></td><td>first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.</td></tr>
 <tr><td>1:4</td><td>warning</td><td><code>core:prose-craft.future-tense</code></td><td>future tense: will -- a future verb can read as a promise. Describe what it does now.</td></tr>
-<tr><td>1:9</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: utilize -- the short word carries the same meaning. Use &quot;use&quot;.</td></tr>
+<tr><td>1:9</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: utilize -- the short word carries the same meaning. Use &quot;use|uses|used&quot;.</td></tr>
 <tr><td>1:33</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</td></tr>
 <tr><td>1:33</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: in order to -- the short word carries the same meaning. Use &quot;to&quot;.</td></tr>
 <tr><td>1:45</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it</td></tr>

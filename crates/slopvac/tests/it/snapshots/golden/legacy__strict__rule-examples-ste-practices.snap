@@ -363,20 +363,9 @@ expression: document
       "column": 1,
       "end_column": 7,
       "end_line": 1,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 6,
-              "start": 0
-            },
-            "text": "Configure"
-          }
-        ]
-      },
       "line": 1,
       "matched_text": "Set up",
-      "message": "phrasal verb \"Set up\" -- its meaning is idiomatic and readers misread it. Use \"configure\"",
+      "message": "phrasal verb \"Set up\" -- its meaning is idiomatic and readers misread it. Use \"configure|set\"",
       "rule_id": "core:ste-practices.phrasal-verb",
       "severity": "warning",
       "span": {
@@ -406,20 +395,9 @@ expression: document
       "column": 30,
       "end_column": 37,
       "end_line": 1,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 36,
-              "start": 29
-            },
-            "text": "start"
-          }
-        ]
-      },
       "line": 1,
       "matched_text": "spin up",
-      "message": "phrasal verb: spin up -- its idiomatic meaning is easy to misread. Use \"start\".",
+      "message": "phrasal verb: spin up -- its idiomatic meaning is easy to misread. Use \"start|starts|starting\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "error",
       "span": {
@@ -433,20 +411,9 @@ expression: document
       "column": 30,
       "end_column": 37,
       "end_line": 1,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 36,
-              "start": 29
-            },
-            "text": "start"
-          }
-        ]
-      },
       "line": 1,
       "matched_text": "spin up",
-      "message": "phrasal verb \"spin up\" -- its meaning is idiomatic and readers misread it. Use \"start\"",
+      "message": "phrasal verb \"spin up\" -- its meaning is idiomatic and readers misread it. Use \"start|run\"",
       "rule_id": "core:ste-practices.phrasal-verb",
       "severity": "warning",
       "span": {
@@ -476,20 +443,9 @@ expression: document
       "column": 28,
       "end_column": 37,
       "end_line": 5,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 147,
-              "start": 138
-            },
-            "text": "revert"
-          }
-        ]
-      },
       "line": 5,
       "matched_text": "roll back",
-      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert\"",
+      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert|undo\"",
       "rule_id": "core:ste-practices.phrasal-verb",
       "severity": "warning",
       "span": {

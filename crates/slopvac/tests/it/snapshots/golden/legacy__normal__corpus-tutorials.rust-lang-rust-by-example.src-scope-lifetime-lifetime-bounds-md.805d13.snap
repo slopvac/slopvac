@@ -379,20 +379,9 @@ expression: document
       "column": 1,
       "end_column": 18,
       "end_line": 11,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 397,
-              "start": 380
-            },
-            "text": "The following one"
-          }
-        ]
-      },
       "line": 11,
       "matched_text": "The example below",
-      "message": "directional reference: The example below -- position breaks for screen readers and on reflow. Use \"the following one\", or link the heading by name.",
+      "message": "directional reference: The example below -- position breaks for screen readers and on reflow. Use \"the following one (name it)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "suggestion",
       "span": {

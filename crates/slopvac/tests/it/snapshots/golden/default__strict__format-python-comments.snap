@@ -429,7 +429,7 @@ expression: document
       "end_line": 3,
       "line": 3,
       "matched_text": "circle back",
-      "message": "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\".",
+      "message": "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this|revisit this\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "warning",
       "span": {

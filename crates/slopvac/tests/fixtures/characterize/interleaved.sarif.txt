@@ -133,33 +133,6 @@ exit: Some(2)
           "ruleIndex": 1
         },
         {
-          "fixes": [
-            {
-              "artifactChanges": [
-                {
-                  "artifactLocation": {
-                    "uri": "ok.md"
-                  },
-                  "replacements": [
-                    {
-                      "deletedRegion": {
-                        "endColumn": 16,
-                        "endLine": 1,
-                        "startColumn": 9,
-                        "startLine": 1
-                      },
-                      "insertedContent": {
-                        "text": "use"
-                      }
-                    }
-                  ]
-                }
-              ],
-              "description": {
-                "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
-              }
-            }
-          ],
           "level": "warning",
           "locations": [
             {
@@ -177,7 +150,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
+            "text": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\"."
           },
           "ruleId": "core:prose-craft.wordiness",
           "ruleIndex": 2
@@ -464,7 +437,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
+                "text": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\"."
               }
             },
             {

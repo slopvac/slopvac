@@ -359,13 +359,13 @@
       "match": {
         "kind": "substitution",
         "substitutions": {
-          "\\bserves as\\b": "is",
-          "\\bstands as\\b": "is",
-          "\\brepresents(?=\\s+(?:a|an)\\s+(?:\\w+\\s+)?(?:significant|substantial|major|important|pivotal|key|fundamental|dramatic|bold|huge|giant|big|step|shift|leap|milestone|turning|departure|evolution|breakthrough|commitment)\\b)": "is",
-          "(?<!such )\\bacts as\\b": "is",
-          "\\bboasts\\b": "has",
-          "\\boffers(?!\\s+(?:you\\s+)?(?:a|an|the)\\s+(?:[\\w-]+\\s+)?(?:path|way|approach|means|route|balance|trade-?off|alternative|compromise|middle)\\b)(?=\\s+(?:a|an|the|you|\\d)\\b)": "has",
-          "\\bfeatures(?=\\s+(?:a|an|the|\\d)\\b)": "has",
+          "\\bserves as\\b": "is|works as",
+          "\\bstands as\\b": "is|remains",
+          "\\brepresents(?=\\s+(?:a|an)\\s+(?:\\w+\\s+)?(?:significant|substantial|major|important|pivotal|key|fundamental|dramatic|bold|huge|giant|big|step|shift|leap|milestone|turning|departure|evolution|breakthrough|commitment)\\b)": "is|marks",
+          "(?<!such )\\bacts as\\b": "is|works as",
+          "\\bboasts\\b": "has|claims",
+          "\\boffers(?!\\s+(?:you\\s+)?(?:a|an|the)\\s+(?:[\\w-]+\\s+)?(?:path|way|approach|means|route|balance|trade-?off|alternative|compromise|middle)\\b)(?=\\s+(?:a|an|the|you|\\d)\\b)": "has|gives",
+          "\\bfeatures(?=\\s+(?:a|an|the|\\d)\\b)": "has|includes",
           "\\bis designed to\\b": "(write what it does)",
           "\\bplays a (?:vital|key|crucial|critical|central|pivotal) role\\b": "(say what it does)",
           "\\bunderscores the importance of\\b": "(state the consequence)"

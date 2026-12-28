@@ -19,7 +19,7 @@ warning[core:prose-craft.future-tense]: future tense: will -- a future verb can 
 1 | We will utilize the colour tool in order to leverage it.
   |    ^^^^^
 
-warning[core:prose-craft.wordiness]: wordy: utilize -- the short word carries the same meaning. Use "use".
+warning[core:prose-craft.wordiness]: wordy: utilize -- the short word carries the same meaning. Use "use|uses|used".
  --> ok.md:1:9
   |
 1 | We will utilize the colour tool in order to leverage it.

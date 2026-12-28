@@ -566,20 +566,9 @@ expression: document
       "column": 73,
       "end_column": 82,
       "end_line": 32,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 854,
-              "start": 845
-            },
-            "text": "see the named section"
-          }
-        ]
-      },
       "line": 32,
       "matched_text": "see below",
-      "message": "directional reference: see below -- position breaks for screen readers and on reflow. Use \"see the named section\", or link the heading by name.",
+      "message": "directional reference: see below -- position breaks for screen readers and on reflow. Use \"see (name the section)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "suggestion",
       "span": {

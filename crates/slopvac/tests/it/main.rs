@@ -126,6 +126,7 @@ mod lint_diff_scope;
 mod lint_engine;
 mod lint_fix;
 mod lint_fix_unsafe;
+mod lint_fix_withheld;
 mod lint_formats;
 mod lint_formats_routing;
 mod lint_human_format;

@@ -278,8 +278,11 @@ pub(crate) fn format_message(template: &str, matched: &str, replacement: &str) -
 }
 
 /// Whether a replacement names one safe automatic edit.
+///
+/// A comma or a pipe lists choices the writer makes, and a parenthesis holds an instruction
+/// such as `(write what it does)`, so none of them is text to write into the document.
 pub(crate) fn is_single_replacement(replacement: &str) -> bool {
-    !replacement.is_empty() && !replacement.contains([',', '|'])
+    !replacement.is_empty() && !replacement.contains([',', '|', '('])
 }
 
 // A trailing lookahead cannot be satisfied by the matched span alone: the key
@@ -454,5 +457,14 @@ mod tests {
         assert!(!is_single_replacement("use, or this"));
         assert!(!is_single_replacement("a|b"));
         assert!(!is_single_replacement(""));
+    }
+
+    #[test]
+    fn a_replacement_with_a_parenthesized_instruction_is_not_single() {
+        assert!(!is_single_replacement("(write what it does)"));
+        assert!(!is_single_replacement("(subject) must"));
+        assert!(!is_single_replacement(
+            "greylist (rename to a neutral term)"
+        ));
     }
 }

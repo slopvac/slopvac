@@ -61,6 +61,11 @@ The `citation` note keeps only the source and the implementation detail.
 - `tokens`: literal phrases matched at word boundaries. A token matches only the form it spells: `unlock the power of` does not match `unlocks the power of`. A rule that means every form lists each one, as the core rules do.
 - `pattern`: a PCRE2 regular expression.
 - `substitution`: a map from a PCRE2 pattern to its replacement.
+  A replacement is written by `--fix` only when it is not empty and holds no comma (`,`), pipe (`|`)
+  or opening parenthesis (`(`). Otherwise the finding reports with no fix, because the text lists
+  choices or holds an instruction. This applies to built-in substitutions, in core and plugin packs.
+  It does not apply to the edits of a plugin's fixer hook, which is configured separately and can
+  take a finding that has no built-in fix.
 - `metric`: a counted measurement compared with a threshold.
 - `structure`: a block-level check selected by name.
 - `capitalization`: a capitalization style, with words exempt from it.

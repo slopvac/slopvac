@@ -16,5 +16,162 @@
     "and use it, or `utilize` it"
    ]
   ]
+ },
+ "docs/design/slopvac-3.md": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "- Experiments run on 2026-11-14. Their outputs stay out of the repository. The closed evidence beads in the following one record each method and result.\n",
+    "- Experiments run on 2026-11-14. Their outputs stay out of the repository. The closed evidence beads in the table below record each method and result.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-formatting.cross-reference-signposting/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "Earlier on this page, the loader caches.\n",
+    "As mentioned above, the loader caches.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The loader is the cache.\n\n",
+    "The loader serves as the cache.\n\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/1": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The flag (write what it does) skip fences.\n",
+    "The flag is designed to skip fences.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/2": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The crate has a typed header struct.\n\n",
+    "The crate features a typed header struct.\n\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/3": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The CLI has a dry-run mode.\n",
+    "The CLI offers a dry-run mode.\n"
+   ],
+   [
+    "Supported features are in the following section.\n",
+    "Supported features are listed below.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/4": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "This release is a major shift in the scheduler.\n",
+    "This release represents a major shift in the scheduler.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/5": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The proxy is the cache.\n",
+    "The proxy acts as the cache.\n"
+   ]
+  ]
+ },
+ "example/ai-tells-content-shape.durable-vocabulary-habits/6": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The monitor (say what it does) in tracking memory.\n",
+    "The monitor plays a key role in tracking memory.\n"
+   ]
+  ]
+ },
+ "example/prose-craft.directional-ref/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "See the following one.\n",
+    "See the table below.\n"
+   ]
+  ]
+ },
+ "example/prose-discipline.phrasal-verb/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "Start a replica before you migrate.\n\n",
+    "Spin up a replica before you migrate.\n\n"
+   ]
+  ]
+ },
+ "example/prose-discipline.phrasal-verb/1": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "We asked to the maintainers.\n",
+    "We reached out to the maintainers.\n"
+   ]
+  ]
+ },
+ "example/prose-discipline.phrasal-verb/2": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "This section explain the retry logic.\n",
+    "This section unpacks the retry logic.\n"
+   ]
+  ]
+ },
+ "example/prose-inflation.business-jargon/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "We will return to this on the low-hanging fruit.\n",
+    "We will circle back on the low-hanging fruit.\n"
+   ]
+  ]
+ },
+ "example/ste-practices.phrasal-verb/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "Configure the client before you start the worker pool.\n\n",
+    "Set up the client before you spin up the worker pool.\n\n"
+   ]
+  ]
+ },
+ "example/ste-practices.phrasal-verb/1": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "If the import breaks down, revert the migration.\n",
+    "If the import breaks down, roll back the migration.\n"
+   ]
+  ]
+ },
+ "example/ste-words.approved-word-substitution/0": {
+  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "expected": [
+   [
+    "The client use exponential backoff before the third retry.\n",
+    "The client utilizes exponential backoff before the third retry.\n"
+   ]
+  ]
  }
 }

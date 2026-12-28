@@ -1,0 +1,847 @@
+{
+ "_comment": "Bead slopvac-sc49.32. withheld: a core fix whose edit changed what the sentence says, the text the old --fix wrote (old_fix, recorded with the binary before the change) and why it meant something else; the finding still reports, with no fix. kept: a wordiness fix that reads the same in every sentence, so it still applies.",
+ "withheld": [
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The lobby serves as a meeting room on Fridays.",
+   "matched": "serves as",
+   "old_fix": "The lobby is a meeting room on Fridays.",
+   "why": "a lobby used as a meeting room becomes a meeting room"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The statue stands as tall as the roof.",
+   "matched": "stands as",
+   "old_fix": "The statue is tall as the roof.",
+   "why": "\"stands as tall as\" becomes \"is tall as\""
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The arrow represents a big step in the chart.",
+   "matched": "represents",
+   "old_fix": "The arrow is a big step in the chart.",
+   "why": "what the arrow stands for becomes what the arrow is"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "With the flag set, the scheduler acts as if the limit were 100.",
+   "matched": "acts as",
+   "old_fix": "With the flag set, the scheduler is if the limit were 100.",
+   "why": "\"acts as if\" becomes \"is if\", which is not English"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The author boasts about the speed of the cache.",
+   "matched": "boasts",
+   "old_fix": "The author has about the speed of the cache.",
+   "why": "\"boasts about\" becomes \"has about\""
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The settings page offers you the option to export the data.",
+   "matched": "offers",
+   "old_fix": "The settings page has you the option to export the data.",
+   "why": "\"offers you the option\" becomes \"has you the option\""
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The vendor features a new model in every keynote.",
+   "matched": "features",
+   "old_fix": "The vendor has a new model in every keynote.",
+   "why": "showing something off becomes owning it"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The parser is designed to skip comments.",
+   "matched": "is designed to",
+   "old_fix": "The parser (write what it does) skip comments.",
+   "why": "the placeholder \"(write what it does)\" was written into the text"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The cache plays a key role in startup time.",
+   "matched": "plays a key role",
+   "old_fix": "The cache (say what it does) in startup time.",
+   "why": "the placeholder \"(say what it does)\" was written into the text"
+  },
+  {
+   "rule": "core:ai-tells-content-shape.durable-vocabulary-habits",
+   "text": "The outage underscores the importance of backups.",
+   "matched": "underscores the importance of",
+   "old_fix": "The outage (state the consequence) backups.",
+   "why": "the placeholder \"(state the consequence)\" was written into the text"
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "The steps are described below the diagram.",
+   "matched": "described below",
+   "old_fix": "The steps are in the following section the diagram.",
+   "why": "\"described below the diagram\" becomes \"in the following section the diagram\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Run the below command to install it.",
+   "matched": "the below command",
+   "old_fix": "Run the following one to install it.",
+   "why": "\"the below command\" becomes \"the following one\", which names no command"
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Run the command below to install it.",
+   "matched": "the command below",
+   "old_fix": "Run the following one to install it.",
+   "why": "\"the command below\" becomes \"the following one\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "The defaults differ (see below).",
+   "matched": "see below",
+   "old_fix": "The defaults differ (see the named section).",
+   "why": "\"see below\" becomes \"see the named section\", which names nothing"
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Use the token described above.",
+   "matched": "described above",
+   "old_fix": "Use the token earlier on this page.",
+   "why": "\"described above\" becomes \"earlier on this page\", which names no token"
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Copy the above example into a file.",
+   "matched": "the above example",
+   "old_fix": "Copy the preceding one into a file.",
+   "why": "\"the above example\" becomes \"the preceding one\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Copy the example above into a file.",
+   "matched": "the example above",
+   "old_fix": "Copy the preceding one into a file.",
+   "why": "\"the example above\" becomes \"the preceding one\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "The limits differ (see above).",
+   "matched": "see above",
+   "old_fix": "The limits differ (see the named section).",
+   "why": "\"see above\" becomes \"see the named section\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Switch to the right folder before you build.",
+   "matched": "to the right",
+   "old_fix": "Switch the named element folder before you build.",
+   "why": "\"the right folder\" (the correct one) becomes \"the named element folder\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "The value on the left-hand side is the key.",
+   "matched": "left-hand side",
+   "old_fix": "The value on the the named element is the key.",
+   "why": "\"left-hand side\" becomes \"the named element\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "The menu sits on the left side of the screen.",
+   "matched": "on the left side of",
+   "old_fix": "The menu sits the named element the screen.",
+   "why": "a position becomes \"the named element\", which names nothing"
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Open Settings in the left sidebar.",
+   "matched": "in the left sidebar",
+   "old_fix": "Open Settings the named element.",
+   "why": "\"in the left sidebar\" becomes \"the named element\""
+  },
+  {
+   "rule": "core:prose-craft.directional-ref",
+   "text": "Scroll right to see the last column.",
+   "matched": "Scroll right",
+   "old_fix": "The named element to see the last column.",
+   "why": "\"scroll right\" becomes \"the named element\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Mix a small amount of soap with water.",
+   "matched": "a small amount of",
+   "old_fix": "Mix many soap with water.",
+   "why": "\"a small amount of\" becomes \"many\": the quantity flips and the noun no longer fits"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The rule holds for a majority of the inputs.",
+   "matched": "a majority of",
+   "old_fix": "The rule holds for most the inputs.",
+   "why": "\"a majority of the inputs\" becomes \"most the inputs\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The filter blocks a variety of attacks.",
+   "matched": "a variety of",
+   "old_fix": "The filter blocks several kinds of attacks.",
+   "why": "\"a variety of\" (many, diverse) becomes \"several kinds of\" (a few)"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "An appreciable number of runs failed.",
+   "matched": "An appreciable number of",
+   "old_fix": "Many runs failed.",
+   "why": "\"an appreciable number\" (noticeable) becomes \"many\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The flag works as a means of reducing noise.",
+   "matched": "as a means of",
+   "old_fix": "The flag works to reducing noise.",
+   "why": "\"as a means of reducing\" becomes \"to reducing\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The key is trusted by virtue of its signature.",
+   "matched": "by virtue of",
+   "old_fix": "The key is trusted through its signature.",
+   "why": "\"by virtue of\" (because of) becomes \"through\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The table exists for the purpose of caching.",
+   "matched": "for the purpose of",
+   "old_fix": "The table exists to caching.",
+   "why": "\"for the purpose of caching\" becomes \"to caching\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The cache is, in a manner of speaking, a second database.",
+   "matched": "in a manner of speaking",
+   "old_fix": "The cache is, effectively, a second database.",
+   "why": "\"so to speak\" becomes \"effectively\", which asserts it"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Name the files in accordance with the spec.",
+   "matched": "in accordance with",
+   "old_fix": "Name the files under the spec.",
+   "why": "\"in accordance with the spec\" becomes \"under the spec\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "We restarted the node in an effort to clear the lock.",
+   "matched": "in an effort to",
+   "old_fix": "We restarted the node to clear the lock.",
+   "why": "an attempt that may have failed becomes a purpose"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Stainless steel can be magnetic in some instances.",
+   "matched": "in some instances",
+   "old_fix": "Stainless steel can be magnetic sometimes.",
+   "why": "some kinds of steel become some times"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Ask what I am up to in terms of development.",
+   "matched": "in terms of",
+   "old_fix": "Ask what I am up to for development.",
+   "why": "\"in terms of development\" becomes \"for development\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The job is in the process of migrating the rows.",
+   "matched": "in the process of",
+   "old_fix": "The job is during migrating the rows.",
+   "why": "\"in the process of migrating\" becomes \"during migrating\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The same limits apply as in the case of Graphite.",
+   "matched": "in the case of",
+   "old_fix": "The same limits apply as for Graphite.",
+   "why": "\"as in the case of Graphite\" becomes \"as for Graphite\" (regarding Graphite)"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "In the final analysis, the cost decides.",
+   "matched": "In the final analysis",
+   "old_fix": "Finally, the cost decides.",
+   "why": "\"ultimately\" becomes \"finally\" (last in a list)"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The office is in the neighborhood of the station.",
+   "matched": "in the neighborhood of",
+   "old_fix": "The office is about the station.",
+   "why": "a place near the station becomes \"about the station\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Only the owner is authorized to delete it.",
+   "matched": "is authorized to",
+   "old_fix": "Only the owner may delete it.",
+   "why": "a permission becomes \"may\", which also reads as a possibility"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The parser is capable of reading YAML.",
+   "matched": "is capable of",
+   "old_fix": "The parser can reading YAML.",
+   "why": "\"is capable of reading\" becomes \"can reading\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "It is essential that you rotate the key.",
+   "matched": "It is essential that",
+   "old_fix": "Must you rotate the key.",
+   "why": "the sentence becomes \"Must you rotate the key.\", a question without a subject"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "It is necessary that the file exists.",
+   "matched": "It is necessary that",
+   "old_fix": "Must the file exists.",
+   "why": "the sentence becomes \"Must the file exists.\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Use the key provided that you created earlier.",
+   "matched": "provided that",
+   "old_fix": "Use the key if you created earlier.",
+   "why": "\"the key provided that you created\" becomes \"the key if you created\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The job ran for the majority of the day.",
+   "matched": "the majority of",
+   "old_fix": "The job ran for most the day.",
+   "why": "\"the majority of the day\" becomes \"most the day\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "It raises the question as to whether the cache helps.",
+   "matched": "the question as to whether",
+   "old_fix": "It raises whether the cache helps.",
+   "why": "\"raises the question as to whether\" becomes \"raises whether\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "In this day and age, every site needs TLS.",
+   "matched": "this day and age",
+   "old_fix": "In now, every site needs TLS.",
+   "why": "\"In this day and age\" becomes \"In now\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "Take the derivative with respect to x.",
+   "matched": "with respect to",
+   "old_fix": "Take the derivative about x.",
+   "why": "\"with respect to x\" becomes \"about x\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The bold type accentuates the warning.",
+   "matched": "accentuates",
+   "old_fix": "The bold type stress the warning.",
+   "why": "\"accentuates\" becomes \"stress\": the verb loses its inflection"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The user may acquiesce to the change.",
+   "matched": "acquiesce",
+   "old_fix": "The user may agree to the change.",
+   "why": "a reluctant acceptance becomes an agreement"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The tool ascertained the version.",
+   "matched": "ascertained",
+   "old_fix": "The tool find out the version.",
+   "why": "\"ascertained\" becomes \"find out\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The delay is attributable to the new team.",
+   "matched": "attributable to",
+   "old_fix": "The delay is caused by the new team.",
+   "why": "credit given to the team becomes a cause"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The server commenced the job.",
+   "matched": "commenced",
+   "old_fix": "The server start the job.",
+   "why": "\"commenced\" becomes \"start\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The example below demonstrates the API.",
+   "matched": "demonstrates",
+   "old_fix": "The example below show the API.",
+   "why": "\"demonstrates\" becomes \"show\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "This is an endeavor to unify the tools.",
+   "matched": "endeavor to",
+   "old_fix": "This is an try to unify the tools.",
+   "why": "the noun \"an endeavor to\" becomes \"an try to\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The queue expedites urgent jobs.",
+   "matched": "expedites",
+   "old_fix": "The queue speed up urgent jobs.",
+   "why": "\"expedites\" becomes \"speed up\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The team finalized the spec.",
+   "matched": "finalized",
+   "old_fix": "The team finish the spec.",
+   "why": "\"finalized\" becomes \"finish\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "It is incumbent upon the owner to rotate keys.",
+   "matched": "incumbent upon",
+   "old_fix": "It is up to the owner to rotate keys.",
+   "why": "a duty becomes a choice: \"up to the owner\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The client initiates the handshake.",
+   "matched": "initiates",
+   "old_fix": "The client start the handshake.",
+   "why": "\"initiates\" becomes \"start\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The leads strategized the launch.",
+   "matched": "strategized",
+   "old_fix": "The leads plan the launch.",
+   "why": "\"strategized\" becomes \"plan\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "It transpired that the key had leaked.",
+   "matched": "transpired",
+   "old_fix": "It happen that the key had leaked.",
+   "why": "\"became known\" becomes \"happen\", and the inflection is lost"
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "CPU utilization stays under 40%.",
+   "matched": "utilization",
+   "old_fix": "CPU use stays under 40%.",
+   "why": "a share of busy time becomes \"use\""
+  },
+  {
+   "rule": "core:prose-craft.wordiness",
+   "text": "The service utilizes two threads.",
+   "matched": "utilizes",
+   "old_fix": "The service use two threads.",
+   "why": "\"utilizes\" becomes \"use\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The script spins up a container.",
+   "matched": "spins up",
+   "old_fix": "The script start a container.",
+   "why": "\"spins up\" becomes \"start\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The fan spun up to full speed.",
+   "matched": "spun up",
+   "old_fix": "The fan started to full speed.",
+   "why": "a fan that turned faster becomes one that \"started to full speed\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The job spins down idle workers.",
+   "matched": "spins down",
+   "old_fix": "The job stop idle workers.",
+   "why": "\"spins down\" becomes \"stop\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The team stands up a new region.",
+   "matched": "stands up",
+   "old_fix": "The team deploy a new region.",
+   "why": "\"stands up\" becomes \"deploy\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "He stood up and left.",
+   "matched": "stood up",
+   "old_fix": "He deployed and left.",
+   "why": "a person rising becomes \"deployed\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Windows won't reach out of memory the same way.",
+   "matched": "reach out",
+   "old_fix": "Windows won't ask of memory the same way.",
+   "why": "\"reach out of memory\" becomes \"ask of memory\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "She reached out to the vendor.",
+   "matched": "reached out",
+   "old_fix": "She asked to the vendor.",
+   "why": "a contact becomes a question"
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The guide dives into the parser.",
+   "matched": "dives into",
+   "old_fix": "The guide examine the parser.",
+   "why": "\"dives into\" becomes \"examine\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Before diving into the pool, check the depth.",
+   "matched": "diving into",
+   "old_fix": "Before examining the pool, check the depth.",
+   "why": "a literal dive becomes \"examining\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The chapter digs into the cache.",
+   "matched": "digs into",
+   "old_fix": "The chapter examine the cache.",
+   "why": "\"digs into\" becomes \"examine\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The hook kicks off a build.",
+   "matched": "kicks off",
+   "old_fix": "The hook start a build.",
+   "why": "\"kicks off\" becomes \"start\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "She was kicked off the team.",
+   "matched": "kicked off",
+   "old_fix": "She was started the team.",
+   "why": "\"was kicked off the team\" becomes \"was started the team\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "We will circle back to the vendor.",
+   "matched": "circle back",
+   "old_fix": "We will return to this to the vendor.",
+   "why": "\"circle back to the vendor\" becomes \"return to this to the vendor\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Circling back to the vendor, we got a quote.",
+   "matched": "Circling back",
+   "old_fix": "Returning to this to the vendor, we got a quote.",
+   "why": "\"circling back to the vendor\" becomes \"returning to this to the vendor\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The view drills down into each instance.",
+   "matched": "drills down",
+   "old_fix": "The view examine in detail into each instance.",
+   "why": "\"drills down into\" becomes \"examine in detail into\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The fan ramps up under load.",
+   "matched": "ramps up",
+   "old_fix": "The fan increase under load.",
+   "why": "\"ramps up\" becomes \"increase\", and the verb loses its subject agreement"
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The car ramped up onto the trailer.",
+   "matched": "ramped up",
+   "old_fix": "The car increased onto the trailer.",
+   "why": "a car driving up a ramp becomes \"increased onto the trailer\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Errors surface up to the caller.",
+   "matched": "surface up",
+   "old_fix": "Errors report to the caller.",
+   "why": "\"surface up to the caller\" becomes \"report to the caller\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The error bubbles up to the caller.",
+   "matched": "bubbles up",
+   "old_fix": "The error propagate to the caller.",
+   "why": "\"bubbles up\" becomes \"propagate\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Fix the redirect loop in Node.js.",
+   "matched": "loop in",
+   "old_fix": "Fix the redirect include Node.js.",
+   "why": "the noun \"loop in\" becomes \"include\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The cable looped in a circle.",
+   "matched": "looped in",
+   "old_fix": "The cable included a circle.",
+   "why": "a cable shape becomes \"included a circle\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Let's touch base on Monday.",
+   "matched": "touch base",
+   "old_fix": "Let's speak on Monday.",
+   "why": "\"touch base on Monday\" becomes \"speak on Monday\", which loses the meeting"
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The team doubles down on tests.",
+   "matched": "doubles down on",
+   "old_fix": "The team commit to tests.",
+   "why": "\"doubles down on\" becomes \"commit to\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The design leans into plain text.",
+   "matched": "leans into",
+   "old_fix": "The design prioritize plain text.",
+   "why": "\"leans into\" becomes \"prioritize\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "Players level up after each quest.",
+   "matched": "level up",
+   "old_fix": "Players improve after each quest.",
+   "why": "a game term becomes \"improve\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The service winds down at midnight.",
+   "matched": "winds down",
+   "old_fix": "The service stop at midnight.",
+   "why": "\"winds down\" becomes \"stop\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The vendor sunsets the API in May.",
+   "matched": "sunsets",
+   "old_fix": "The vendor withdraw the API in May.",
+   "why": "\"sunsets\" becomes \"withdraw\""
+  },
+  {
+   "rule": "core:prose-discipline.phrasal-verb",
+   "text": "The post unpacks the idea.",
+   "matched": "unpacks",
+   "old_fix": "The post explain the idea.",
+   "why": "\"unpacks\" becomes \"explain\""
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Set up the chairs.",
+   "matched": "Set up",
+   "old_fix": "Configure the chairs.",
+   "why": "placing chairs becomes configuring them"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Spin up the wheel to full speed.",
+   "matched": "Spin up",
+   "old_fix": "Start the wheel to full speed.",
+   "why": "turning a wheel faster becomes \"start the wheel to full speed\""
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Tear down the test stack.",
+   "matched": "Tear down",
+   "old_fix": "Stop the test stack.",
+   "why": "removing a stack becomes stopping it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Bring up the topic at review.",
+   "matched": "Bring up",
+   "old_fix": "Start the topic at review.",
+   "why": "mentioning a topic becomes starting it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Bring down the price.",
+   "matched": "Bring down",
+   "old_fix": "Stop the price.",
+   "why": "lowering a price becomes stopping it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Shut down the lid.",
+   "matched": "Shut down",
+   "old_fix": "Stop the lid.",
+   "why": "closing a lid becomes stopping it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Turn off the main road.",
+   "matched": "Turn off",
+   "old_fix": "Disable the main road.",
+   "why": "leaving a road becomes disabling it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Turn on your heel.",
+   "matched": "Turn on",
+   "old_fix": "Enable your heel.",
+   "why": "turning around becomes enabling"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Back up your claim with data.",
+   "matched": "Back up",
+   "old_fix": "Copy your claim with data.",
+   "why": "supporting a claim becomes copying it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Roll back the carpet.",
+   "matched": "Roll back",
+   "old_fix": "Revert the carpet.",
+   "why": "rolling a carpet becomes reverting it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Roll out the dough.",
+   "matched": "Roll out",
+   "old_fix": "Release the dough.",
+   "why": "flattening dough becomes releasing it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Figure out the puzzle.",
+   "matched": "Figure out",
+   "old_fix": "Find the puzzle.",
+   "why": "solving a puzzle becomes finding it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Carry out the boxes.",
+   "matched": "Carry out",
+   "old_fix": "Do the boxes.",
+   "why": "carrying boxes out becomes doing them"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Look into the box.",
+   "matched": "Look into",
+   "old_fix": "Examine the box.",
+   "why": "looking inside becomes examining"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "You end up in the root folder.",
+   "matched": "end up",
+   "old_fix": "You become in the root folder.",
+   "why": "arriving becomes \"become in the root folder\""
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Take down the notes.",
+   "matched": "Take down",
+   "old_fix": "Stop the notes.",
+   "why": "writing notes becomes stopping them"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Throw away the chance.",
+   "matched": "Throw away",
+   "old_fix": "Discard the chance.",
+   "why": "wasting a chance becomes discarding it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "The noise can put off new users.",
+   "matched": "put off",
+   "old_fix": "The noise can delay new users.",
+   "why": "discouraging users becomes delaying them"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Give up your seat.",
+   "matched": "Give up",
+   "old_fix": "Stop your seat.",
+   "why": "offering a seat becomes stopping it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "We run into the hall.",
+   "matched": "run into",
+   "old_fix": "We find the hall.",
+   "why": "entering by running becomes finding"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Come up with a name.",
+   "matched": "Come up with",
+   "old_fix": "Write a name.",
+   "why": "inventing a name becomes writing it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Point out the window at the tree.",
+   "matched": "Point out",
+   "old_fix": "Show the window at the tree.",
+   "why": "pointing through a window becomes showing the window"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Break down the task.",
+   "matched": "Break down",
+   "old_fix": "Fail the task.",
+   "why": "dividing a task becomes failing it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Pick up the box.",
+   "matched": "Pick up",
+   "old_fix": "Read the box.",
+   "why": "lifting a box becomes reading it"
+  },
+  {
+   "rule": "core:ste-practices.phrasal-verb",
+   "text": "Hold off the attack.",
+   "matched": "Hold off",
+   "old_fix": "Wait the attack.",
+   "why": "repelling an attack becomes waiting"
+  }
+ ],
+ "kept": [
+  {
+   "text": "We cache the index in order to save time.",
+   "fixed": "We cache the index to save time."
+  },
+  {
+   "text": "Run the migration prior to the deploy.",
+   "fixed": "Run the migration before the deploy."
+  },
+  {
+   "text": "The build failed due to the fact that the cache was stale.",
+   "fixed": "The build failed because the cache was stale."
+  },
+  {
+   "text": "Additionally, the tool reads TOML.",
+   "fixed": "Also, the tool reads TOML."
+  },
+  {
+   "text": "In the event that the disk fills, the job stops.",
+   "fixed": "If the disk fills, the job stops."
+  },
+  {
+   "text": "The loader is able to read YAML.",
+   "fixed": "The loader can read YAML."
+  },
+  {
+   "text": "Decide whether or not to retry.",
+   "fixed": "Decide whether to retry."
+  }
+ ]
+}
