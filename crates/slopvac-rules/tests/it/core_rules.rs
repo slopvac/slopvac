@@ -1,5 +1,5 @@
-//! The shipped core rules, converted from the 2.x files (`crates/slopvac-plugin-loader/core/categories`, written by
-//! `fixtures/generate.py`), load and compile, and their examples agree with their patterns.
+//! The shipped core rules (`crates/slopvac-plugin-loader/core/categories`, written by
+//! `scripts/contract/convert_rules_v2_to_v3.py`) load and compile, and their examples agree with their patterns.
 //! `token_spans.rs` pins the spans they find in the covering texts, and `full_corpus` here pins them in every text
 //! of `fixtures/pattern-parity.json`. Nextest excludes this binary from pull request runs.
 #![allow(

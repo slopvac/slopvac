@@ -94,6 +94,7 @@
 "The cache key changed because of PLAT-1042.",
 "The importer skips bad rows, see issue #596.",
 "We refactored the loader to read from the config table.",
+"The threshold is set per the spec in specs/004.",
 "The importer no longer reads the cache.",
 "Stop polling when the run is no longer live.",
 "In the event that the lock is held, wait one minute.",

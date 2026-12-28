@@ -1,10 +1,10 @@
-"""The token-cover fixture derives from the converted core rules.
+"""The parity corpus recorder and the token-cover fixture.
 
-`crates/slopvac-plugin-loader/core/categories` holds the converted core rules, and
-`crates/slopvac-rules/tests/fixtures` holds the recorded spans (`pattern-parity.json`) and
-the token cover. The 2.x generator that recorded the spans is gone; to record them again,
-check out the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` (tag alias `slopvac-2x-oracle-final`; see
-`tests/golden/v3/README.md`).
+`crates/slopvac-plugin-loader/core/categories` holds the core rules, and
+`crates/slopvac-rules/tests/fixtures` holds the parity corpus (`pattern-parity.json`), its
+recorder (`record_parity.py`) and the token cover. The recorder takes its spans from the
+shipped matcher through the `record-parity` example; `scripts/generated.py` runs its
+`--check`. These tests cover the parts that need no cargo build.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
-    / "crates/slopvac-rules/tests/fixtures/generate.py"
+    / "crates/slopvac-rules/tests/fixtures/record_parity.py"
 )
 
 
@@ -69,20 +69,95 @@ def test_the_cover_keeps_every_text_with_a_combining_mark_after_a_letter() -> No
 DOTTED_I = "Sp\u0130n up a repl\u0130ca before you m\u0130grate."
 
 
-def test_the_corpus_and_the_cover_keep_the_dotted_i_phrasal_verb_at_the_start() -> None:
-    """U+0130 folds differently across engines (``divergences.md``), and this text is the only
-    one in which both phrasal-verb rules match a dotted-I span at the start of the sentence."""
+def test_the_corpus_and_the_cover_keep_the_dotted_i_phrasal_verb_text() -> None:
+    """PCRE2 does not fold U+0130 onto `i` (``divergences.md``), so the shipped matcher finds no
+    span in this text, where Python's `regex` found both phrasal-verb rules; the corpus and the
+    cover keep it, so a matcher that starts to fold it changes the record."""
     import json
 
-    parity = json.loads((SCRIPT.parent / "pattern-parity.json").read_text(encoding="utf-8"))
+    parity = json.loads(
+        (SCRIPT.parent / "pattern-parity.json").read_text(encoding="utf-8")
+    )
     (index,) = [i for i, t in enumerate(parity["texts"]) if t == DOTTED_I]
-    spans = {
-        rule: hits[str(index)] for rule, hits in parity["spans"].items() if str(index) in hits
-    }
-    assert spans == {
-        "prose-discipline.phrasal-verb": [[0, 7]],
-        "ste-practices.phrasal-verb": [[0, 7]],
-    }
-    assert DOTTED_I[0:7] == "Sp\u0130n up"
+    assert [rule for rule, hits in parity["spans"].items() if str(index) in hits] == []
     cover, _, _ = _cover_module().derive()
     assert DOTTED_I in cover
+
+
+def _recorder_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("record_parity_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_merge_corpus_keeps_every_stored_text_in_order_and_appends_new_ones() -> None:
+    merge = _recorder_module().merge_corpus
+    assert merge(["b", "a", "stale"], ["a", "new", "b", "new"]) == [
+        "b",
+        "a",
+        "stale",
+        "new",
+    ]
+
+
+def test_the_corpus_takes_the_examples_of_lexical_rules_only(tmp_path) -> None:
+    import json
+
+    category = {
+        "id": "demo",
+        "rules": [
+            {
+                "id": "b",
+                "match": {"kind": "pattern"},
+                "examples": [{"bad": "B bad", "good": "B ok"}],
+            },
+            {"id": "a", "match": {"kind": "tokens"}, "examples": [{"bad": "A bad"}]},
+            {"id": "c", "match": {"kind": "structure"}, "examples": [{"bad": "C bad"}]},
+        ],
+    }
+    (tmp_path / "demo.json").write_text(json.dumps(category), encoding="utf-8")
+    module = _recorder_module()
+    texts = module.build_corpus(module.lexical_examples(tmp_path), prose=False)
+    assert texts[:3] == ["A bad", "B bad", "B ok"]
+    assert "C bad" not in texts
+    assert "A BAD" in texts  # the `upper` transform of the first bad example
+
+
+def test_refresh_keeps_the_stored_texts_and_appends_the_rebuilt_ones(
+    tmp_path, monkeypatch
+) -> None:
+    import json
+
+    module = _recorder_module()
+    monkeypatch.setattr(module, "build_corpus", lambda rules: ["new", "stored"])
+    monkeypatch.setattr(module, "record_spans", lambda texts: {"r.x": {"0": [[0, 1]]}})
+    out = tmp_path / "pattern-parity.json"
+    out.write_text(
+        json.dumps({"texts": ["stored", "kept"], "spans": {}}), encoding="utf-8"
+    )
+    assert module.main(["--refresh", "--out", str(out)]) == 0
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written == {
+        "texts": ["stored", "kept", "new"],
+        "spans": {"r.x": {"0": [[0, 1]]}},
+    }
+
+
+def test_check_fails_on_moved_spans_and_reads_no_prose(tmp_path, monkeypatch) -> None:
+    import json
+
+    module = _recorder_module()
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    parity = tmp_path / "pattern-parity.json"
+    parity.write_text(
+        json.dumps({"texts": ["t"], "spans": {"r.x": {"0": [[0, 1]]}}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(module, "PARITY", parity)
+    monkeypatch.setattr(module, "record_spans", lambda texts: {"r.x": {"0": [[0, 1]]}})
+    assert module.main(["--refresh", "--check"]) == 0
+    monkeypatch.setattr(module, "record_spans", lambda texts: {"r.x": {}})
+    assert module.main(["--check"]) == 1

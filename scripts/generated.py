@@ -206,6 +206,23 @@ ENTRIES: tuple[Entry, ...] = (
         inputs=("scripts/ci/rust_test_filter.py", "Cargo.toml", "crates/*/Cargo.toml"),
         outputs=("tests/fixtures/ci-workspace.json",),
     ),
+    # The parity corpus: frozen texts and the spans the shipped matcher finds in them. The
+    # recorder re-seeds new texts from the repository prose in write mode (`--refresh` keeps
+    # every stored text), so the check run passes `--check`, which records only the spans of
+    # the stored texts again.
+    Entry(
+        "parity-corpus",
+        (*UV_DEV, "crates/slopvac-rules/tests/fixtures/record_parity.py", "--refresh"),
+        inputs=(
+            "crates/slopvac-rules",
+            "crates/slopvac-text",
+            "crates/slopvac-pcre2",
+            "crates/slopvac-plugin-loader/core/categories",
+            "Cargo.lock",
+        ),
+        outputs=("crates/slopvac-rules/tests/fixtures/pattern-parity.json",),
+        check_flag="--check",
+    ),
     Entry(
         "token-cover",
         (*UV_PY, "crates/slopvac-rules/tests/fixtures/derive_token_cover.py"),
@@ -214,6 +231,7 @@ ENTRIES: tuple[Entry, ...] = (
             "crates/slopvac-plugin-loader/core/categories",
         ),
         outputs=("crates/slopvac-rules/tests/fixtures/token-cover.json",),
+        needs=("parity-corpus",),
     ),
     Entry(
         "rst-fixtures",
