@@ -50,7 +50,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 | `macos-arm64` | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
 | `linux-arm64` | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
 | `linux-arm64` | `slopvac-comments` | all | The tree-sitter grammars are C, where `char` is unsigned on aarch64 Linux. |
-| `linux-arm64`, `linux-x64-musl` | `slopvac-engine`, `slopvac-rules`, `slopvac` | `golden`, `core_rules`, `engine::jit_parity_tests` | The rules end to end on the platform's regex engine: the aarch64 JIT, or the interpreter on musl. |
+| `linux-arm64`, `linux-x64-musl` | `slopvac`, `slopvac-rules` | `golden`, `core_rules`, `engine::jit_parity_tests` | The rules end to end on the platform's regex engine: the aarch64 JIT, or the interpreter on musl. A change to `slopvac-engine` runs these legs too, because these tests run the engine. |
 | `linux-x64-musl` | `slopvac-plugins` | all | Process spawning and descriptor limits go through musl's libc; `launcher` and `binary_extract` failed on musl only. |
 | `linux-x64-musl` | `slopvac-pcre2` | all | PCRE2 builds without its JIT on musl. |
 | `linux-x64-musl` | `slopvac-update` | all | A static build picks the musl release archive. |

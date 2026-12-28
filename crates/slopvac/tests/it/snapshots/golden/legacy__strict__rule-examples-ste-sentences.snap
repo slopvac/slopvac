@@ -1,0 +1,708 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.254,
+      "over_budget": false,
+      "per_100_words": 0.508,
+      "score": 90.5,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 7,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 3.553,
+      "score": 91.1,
+      "suggestions": 7,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.254,
+      "over_budget": false,
+      "per_100_words": 0.508,
+      "score": 84.8,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-sentences",
+      "errors": 9,
+      "findings": 9,
+      "gating_per_100_words": 4.569,
+      "over_budget": true,
+      "per_100_words": 4.569,
+      "score": 0.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-verbs",
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 1.015,
+      "over_budget": true,
+      "per_100_words": 1.015,
+      "score": 34.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 11,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "If configured,",
+      "message": "omitted subject \"If configured,\" -- the reader must guess what is configured or ready. Name it",
+      "rule_id": "core:ste-sentences.omitted-subject",
+      "severity": "error",
+      "span": {
+        "end": 14,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 14,
+      "end_column": 27,
+      "end_line": 3,
+      "line": 3,
+      "matched_text": "is configured",
+      "message": "passive voice \"is configured\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 78,
+        "start": 65
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "Once enabled,",
+      "message": "omitted subject \"Once enabled,\" -- the reader must guess what is configured or ready. Name it",
+      "rule_id": "core:ste-sentences.omitted-subject",
+      "severity": "error",
+      "span": {
+        "end": 123,
+        "start": 110
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 16,
+      "end_column": 26,
+      "end_line": 7,
+      "line": 7,
+      "matched_text": "is enabled",
+      "message": "passive voice \"is enabled\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 180,
+        "start": 170
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 118,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "The manifest sets the image tag, the replica count, the resource limits, the liveness probe, and the service account.",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error",
+      "span": {
+        "end": 323,
+        "start": 206
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 20,
+      "end_column": 21,
+      "end_line": 28,
+      "line": 28,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "warning",
+      "span": {
+        "end": 666,
+        "start": 665
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 38,
+      "end_line": 36,
+      "line": 36,
+      "matched_text": "Restart worker after you edit config.",
+      "message": "condition follows the command: Restart worker after you edit config. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 819,
+        "start": 782
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 36,
+      "line": 36,
+      "matched_text": "Restart worker",
+      "message": "missing article before \"Restart worker\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 796,
+        "start": 782
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 46,
+      "end_line": 38,
+      "line": 38,
+      "matched_text": "Restart the worker after you edit the config.",
+      "message": "condition follows the command: Restart the worker after you edit the config. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 866,
+        "start": 821
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 40,
+      "end_line": 40,
+      "line": 40,
+      "matched_text": "Delete branch when the merge completes.",
+      "message": "condition follows the command: Delete branch when the merge completes. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 907,
+        "start": 868
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 40,
+      "line": 40,
+      "matched_text": "Delete branch",
+      "message": "missing article before \"Delete branch\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 881,
+        "start": 868
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 44,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "Delete the branch when the merge completes.",
+      "message": "condition follows the command: Delete the branch when the merge completes. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 952,
+        "start": 909
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 33,
+      "end_line": 44,
+      "line": 44,
+      "matched_text": "Restart cache before you deploy.",
+      "message": "condition follows the command: Restart cache before you deploy. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 986,
+        "start": 954
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 44,
+      "line": 44,
+      "matched_text": "Restart cache",
+      "message": "missing article before \"Restart cache\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 967,
+        "start": 954
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 40,
+      "end_line": 48,
+      "line": 48,
+      "matched_text": "Restart index after the schema changes.",
+      "message": "condition follows the command: Restart index after the schema changes. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1050,
+        "start": 1011
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 48,
+      "line": 48,
+      "matched_text": "Restart index",
+      "message": "missing article before \"Restart index\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 1024,
+        "start": 1011
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 12,
+      "end_line": 52,
+      "line": 52,
+      "matched_text": "Note worker",
+      "message": "missing article before \"Note worker\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 1110,
+        "start": 1099
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 38,
+      "end_line": 56,
+      "line": 56,
+      "matched_text": "Restart runner after the build fails.",
+      "message": "condition follows the command: Restart runner after the build fails. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1210,
+        "start": 1173
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 56,
+      "line": 56,
+      "matched_text": "Restart runner",
+      "message": "missing article before \"Restart runner\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "rule_id": "core:ste-sentences.missing-article-or-determiner",
+      "severity": "error",
+      "span": {
+        "end": 1187,
+        "start": 1173
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 5,
+      "end_line": 58,
+      "line": 58,
+      "matched_text": "Our ",
+      "message": "first-person plural: Our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1216,
+        "start": 1212
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "11 error(s), limit 0",
+      "6.09 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "ste-sentences at 4.57 severity-weighted findings per 100 words, budget 0.5",
+      "ste-verbs at 1.01 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "paragraphs": 22,
+  "path": "rule-examples-ste-sentences.md",
+  "per_100_words": 10.152,
+  "profile": "strict",
+  "prose": {
+    "errors": 11,
+    "findings": 20,
+    "per_100_words": 10.152,
+    "warnings": 2
+  },
+  "score": 0.0,
+  "sentences": 37,
+  "suggestions": 7,
+  "total_findings": 20,
+  "unchecked": [],
+  "warnings": 2,
+  "words": 197
+}

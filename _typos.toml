@@ -31,11 +31,10 @@ extend-exclude = [
   "crates/slopvac-rules/tests/fixtures/pattern-parity.json",
   # Generated patterns (tests/fixtures/generate_word_class.py) join random fragments.
   "crates/slopvac-text/tests/fixtures/word_class_differential.json",
-  # Golden suite: inputs hold the misspellings and defects that rules report, and the
-  # recorded parity output quotes them.
+  # Golden suite: inputs hold the misspellings and defects that rules report.
   "tests/golden/v3/",
   # The golden and span snapshots quote the matched text of those defects.
-  "crates/slopvac-engine/tests/it/snapshots/",
+  "crates/slopvac/tests/it/snapshots/golden/",
   "crates/slopvac-rules/tests/it/snapshots/",
   # Texts taken from pattern-parity.json (tests/fixtures/derive_token_cover.py).
   "crates/slopvac-rules/tests/fixtures/token-cover.json",

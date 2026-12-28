@@ -23,13 +23,19 @@ from tests.test_nextest_tiers import parts, queue_tests
 REPO = Path(__file__).resolve().parents[2]
 BINARY = "slopvac-plugins::it"
 # The queue list holds no `slopvac-plugins::it` test since the test challenge tiering; its
-# two `golden` cases of `slopvac-engine::it` stand in for the queue tests.
-QUEUE_BINARY = "slopvac-engine::it"
+# `slopvac::it` cases stand in for the queue tests.
+QUEUE_BINARY = "slopvac::it"
 # The run copy's stress test: only the nightly tier runs it.
 STRESS = "runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round"
 # A timing budget test nested in its former file's module: only the `perf` profile runs it.
 PERF_BUDGET = (
     "claims::perf_budget::comparing_a_long_repetitive_text_takes_linear_time::case_1_letter"
+)
+# The corpus goldens of the 2.x-equivalent rule set that the merge queue runs. They are named
+# here and not read from the queue list, so deleting their entries there fails.
+QUEUE_CORPUS_GOLDENS = (
+    "golden::golden::corpus_documents::config_1___legacy__::profile_1___strict__",
+    "golden::golden::corpus_documents::config_1___legacy__::profile_2___normal__",
 )
 
 
@@ -74,6 +80,12 @@ def test_the_queue_tests_run_in_ci_and_in_no_other_tier() -> None:
     got = {name: membership(name, QUEUE_BINARY) for name in names}
     want = {name: {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"} for name in names}
     assert got == want
+
+
+def test_the_strict_and_normal_corpus_goldens_run_in_ci_and_in_no_other_tier() -> None:
+    got = {name: membership(name, QUEUE_BINARY) for name in QUEUE_CORPUS_GOLDENS}
+    want = {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"}
+    assert got == {name: want for name in QUEUE_CORPUS_GOLDENS}
 
 
 def test_a_nested_perf_budget_test_runs_in_the_perf_profile_only() -> None:

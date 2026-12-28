@@ -1,0 +1,642 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 2,
+      "findings": 2,
+      "per_100_words": 0.976,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 8,
+      "findings": 13,
+      "per_100_words": 6.341,
+      "warnings": 5
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 10,
+      "findings": 14,
+      "gating_per_100_words": 5.854,
+      "over_budget": false,
+      "per_100_words": 6.829,
+      "score": 41.5,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.244,
+      "over_budget": false,
+      "per_100_words": 0.488,
+      "score": 97.6,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.244,
+      "over_budget": false,
+      "per_100_words": 0.488,
+      "score": 97.6,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 10,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Let's be real",
+      "message": "faux candor: Let's be real -- the frame performs honesty in place of making the claim. Make the claim.",
+      "rule_id": "core:ai-tells-register.faux-candor-core",
+      "severity": "error",
+      "span": {
+        "end": 13,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 6,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Let's",
+      "message": "first-person plural: Let's -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 5,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 12,
+      "end_column": 21,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "genuinely",
+      "message": "intensifier tic: genuinely -- the adverb announces a feeling and gives no claim to check. Drop it, and add the claim that would justify it.",
+      "rule_id": "core:ai-tells-register.intensifier-tics-core",
+      "severity": "error",
+      "span": {
+        "end": 108,
+        "start": 99
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "It's worth noting",
+      "message": "analytic filler: It's worth noting -- the wrapper adds tone and no content. Delete it and keep the noun.",
+      "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
+      "severity": "error",
+      "span": {
+        "end": 189,
+        "start": 172
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 25,
+      "end_column": 36,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "at its core",
+      "message": "analytic filler: at its core -- the wrapper adds tone and no content. Delete it and keep the noun.",
+      "rule_id": "core:ai-tells-register.corporate-analytic-filler-core",
+      "severity": "error",
+      "span": {
+        "end": 207,
+        "start": 196
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "Great question",
+      "message": "sycophancy residue: Great question -- praise is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding text.",
+      "rule_id": "core:ai-tells-register.sycophantic-meta-residue",
+      "severity": "error",
+      "span": {
+        "end": 282,
+        "start": 268
+      }
+    },
+    {
+      "ai_signal": "strong",
+      "category": "ai-tells-register",
+      "column": 17,
+      "end_column": 31,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "earns its keep",
+      "message": "anthropomorphised justification: earns its keep -- merit with no evidence. State the measured property that justifies it.",
+      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
+      "severity": "error",
+      "span": {
+        "end": 378,
+        "start": 364
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 17,
+      "end_column": 31,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "earns its keep",
+      "message": "figurative verdict: earns its keep -- the metaphor carries the verdict so no evidence has to. State the judgment with the observation that supports it.",
+      "rule_id": "core:ai-tells-register.figurative-verb-verdict-core",
+      "severity": "error",
+      "span": {
+        "end": 378,
+        "start": 364
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 32,
+      "end_column": 52,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "cannot be overstated",
+      "message": "urgency inflation: cannot be overstated -- asserted stakes leave the reader unsure what breaks. Name the consequence, or drop the framing.",
+      "rule_id": "core:ai-tells-register.urgency-inflation-core",
+      "severity": "error",
+      "span": {
+        "end": 489,
+        "start": 469
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 26,
+      "end_column": 45,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "falls out naturally",
+      "message": "organic-consequence framing: falls out naturally -- the choice reads as something that happened, and the person who chose disappears. Say the choice was made, and who made it.",
+      "rule_id": "core:ai-tells-register.organic-consequence-core",
+      "severity": "error",
+      "span": {
+        "end": 601,
+        "start": 582
+      }
+    },
+    {
+      "ai_signal": "strong",
+      "category": "ai-tells-register",
+      "column": 19,
+      "end_column": 31,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "load-bearing",
+      "message": "anthropomorphised justification: load-bearing -- merit with no evidence. State the measured property that justifies it.",
+      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 692
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 41,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "This configuration change makes no claim",
+      "message": "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 810,
+        "start": 770
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 27,
+      "end_column": 41,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "makes no claim",
+      "message": "disclaimed claim: makes no claim -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "warning",
+      "span": {
+        "end": 810,
+        "start": 796
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 13,
+      "end_column": 36,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "does not establish that",
+      "message": "disclaimed claim: does not establish that -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "warning",
+      "span": {
+        "end": 915,
+        "start": 892
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 32,
+      "end_column": 48,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "without claiming",
+      "message": "disclaimed claim: without claiming -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "warning",
+      "span": {
+        "end": 1055,
+        "start": 1039
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-register",
+      "column": 45,
+      "end_column": 72,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "cannot independently verify",
+      "message": "disclaimed claim: cannot independently verify -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "rule_id": "core:ai-tells-register.disclaimed-claim-core",
+      "severity": "warning",
+      "span": {
+        "end": 1226,
+        "start": 1199
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "10 error(s), limit 0",
+      "6.34 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0"
+    ]
+  },
+  "paragraphs": 24,
+  "path": "rule-examples-ai-tells-register.md",
+  "per_100_words": 7.805,
+  "profile": "strict",
+  "prose": {
+    "errors": 0,
+    "findings": 1,
+    "per_100_words": 0.488,
+    "warnings": 1
+  },
+  "score": 0.0,
+  "sentences": 26,
+  "suggestions": 0,
+  "total_findings": 16,
+  "unchecked": [],
+  "warnings": 6,
+  "words": 205
+}

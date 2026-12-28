@@ -1,0 +1,526 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 4,
+      "per_100_words": 0.114,
+      "warnings": 4
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 0.057,
+      "over_budget": false,
+      "per_100_words": 0.114,
+      "score": 99.4,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.028,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.7,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.057,
+      "over_budget": false,
+      "per_100_words": 0.057,
+      "score": 99.4,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.028,
+      "over_budget": false,
+      "per_100_words": 0.057,
+      "score": 99.7,
+      "suggestions": 0,
+      "warnings": 2
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 3,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 51,
+      "end_column": 69,
+      "end_line": 170,
+      "line": 170,
+      "matched_text": "the server refuses",
+      "message": "anthropomorphism: the server refuses -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error",
+      "span": {
+        "end": 8194,
+        "start": 8176
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 28,
+      "end_column": 53,
+      "end_line": 176,
+      "line": 176,
+      "matched_text": "A mode change never stops",
+      "message": "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 8549,
+        "start": 8524
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 62,
+      "end_column": 67,
+      "end_line": 229,
+      "line": 229,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 11039,
+        "start": 11034
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 78,
+      "end_column": 17,
+      "end_line": 230,
+      "line": 229,
+      "matched_text": "in a future release",
+      "message": "status language: in a future release -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 11069,
+        "start": 11050
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 50,
+      "end_column": 27,
+      "end_line": 246,
+      "line": 245,
+      "matched_text": "can't be created in or\nswitched to `auto` without",
+      "message": "negative requirement: can't be created in or\nswitched to `auto` without -- the reader must invert it to find what to do. State what is required.",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning",
+      "span": {
+        "end": 11733,
+        "start": 11684
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 50,
+      "end_column": 63,
+      "end_line": 294,
+      "line": 294,
+      "matched_text": "model decides",
+      "message": "anthropomorphism: model decides -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error",
+      "span": {
+        "end": 14269,
+        "start": 14256
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 41,
+      "end_line": 335,
+      "line": 335,
+      "matched_text": "An allow-always decision never overrides",
+      "message": "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16031,
+        "start": 15991
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 41,
+      "end_line": 346,
+      "line": 346,
+      "matched_text": "Agreement later in the chat never starts",
+      "message": "negative guarantee: Agreement later in the chat never starts -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16539,
+        "start": 16499
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 73,
+      "end_column": 29,
+      "end_line": 471,
+      "line": 470,
+      "matched_text": "A permission mode never grants",
+      "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 21673,
+        "start": 21643
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "paragraphs": 83,
+  "path": "stacklok-after.md",
+  "per_100_words": 0.256,
+  "profile": "relaxed",
+  "prose": {
+    "errors": 3,
+    "findings": 5,
+    "per_100_words": 0.142,
+    "warnings": 2
+  },
+  "score": 99.4,
+  "sentences": 351,
+  "suggestions": 0,
+  "total_findings": 9,
+  "unchecked": [],
+  "warnings": 6,
+  "words": 3514
+}

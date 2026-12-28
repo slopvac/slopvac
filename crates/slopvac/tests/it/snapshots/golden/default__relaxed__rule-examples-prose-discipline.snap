@@ -1,0 +1,801 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 0.743,
+      "over_budget": false,
+      "per_100_words": 1.487,
+      "score": 92.6,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-discipline",
+      "errors": 5,
+      "findings": 16,
+      "gating_per_100_words": 3.903,
+      "over_budget": true,
+      "per_100_words": 5.948,
+      "score": 47.8,
+      "suggestions": 0,
+      "warnings": 11
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 1.115,
+      "over_budget": false,
+      "per_100_words": 1.115,
+      "score": 88.8,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.372,
+      "over_budget": false,
+      "per_100_words": 0.372,
+      "score": 96.3,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 9,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "message": "frozen verb: performs an analysis -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 12,
+      "end_column": 32,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "performs an analysis",
+      "message": "nominalisation: performs an analysis -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 31,
+        "start": 11
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "message": "frozen verb: Conduct an investigation -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 1,
+      "end_column": 25,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "Conduct an investigation",
+      "message": "nominalisation: Conduct an investigation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 123,
+        "start": 99
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "provides validation",
+      "message": "frozen verb: provides validation -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "message": "frozen verb: provide an explanation -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "message": "frozen verb: make a recommendation -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 1,
+      "end_column": 169,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "The parser reads the file, and it normalizes the paths; then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
+      "message": "run-on: 5 clause boundaries, over 4 -- the reader holds every idea at once. Split it at the boundary that carries the least shared context.",
+      "rule_id": "core:prose-discipline.run-on",
+      "severity": "warning",
+      "span": {
+        "end": 685,
+        "start": 517
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 1,
+      "end_column": 8,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 847,
+              "start": 840
+            },
+            "text": "Start"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "Spin up",
+      "message": "phrasal verb: Spin up -- its idiomatic meaning is easy to misread. Use \"start\".",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "warning",
+      "span": {
+        "end": 847,
+        "start": 840
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 919,
+        "start": 916
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 4,
+      "end_column": 15,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 930,
+              "start": 919
+            },
+            "text": "asked"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "reached out",
+      "message": "phrasal verb: reached out -- its idiomatic meaning is easy to misread. Use \"asked\".",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "warning",
+      "span": {
+        "end": 930,
+        "start": 919
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 31,
+      "line": 31,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 955,
+        "start": 952
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "This section",
+      "message": "self-reference: This section -- the heading already says this. Start with the first new fact.",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "warning",
+      "span": {
+        "end": 991,
+        "start": 979
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 14,
+      "end_column": 21,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 999,
+              "start": 992
+            },
+            "text": "explain"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "unpacks",
+      "message": "phrasal verb: unpacks -- its idiomatic meaning is easy to misread. Use \"explain\".",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "warning",
+      "span": {
+        "end": 999,
+        "start": 992
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 35,
+      "line": 35,
+      "matched_text": "This section",
+      "message": "self-reference: This section -- the heading already says this. Start with the first new fact.",
+      "rule_id": "core:prose-craft.self-reference",
+      "severity": "warning",
+      "span": {
+        "end": 1030,
+        "start": 1018
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 3,
+      "end_column": 10,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "turnkey",
+      "message": "marketing lexicon: turnkey -- a word from advertising signals selling, and the reader discounts the sentence around it. State the measurable fact.",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 1067,
+        "start": 1060
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 12,
+      "end_column": 24,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "future-proof",
+      "message": "marketing lexicon: future-proof -- a word from advertising signals selling, and the reader discounts the sentence around it. State the measurable fact.",
+      "rule_id": "core:prose-discipline.marketing-lexicon",
+      "severity": "warning",
+      "span": {
+        "end": 1081,
+        "start": 1069
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 11,
+      "end_column": 53,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "may improve response time, though it might",
+      "message": "bidirectional hedge: may improve response time, though it might -- the two hedges cancel, and the reader learns neither the direction nor the size. State which one the evidence supports.",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "warning",
+      "span": {
+        "end": 1220,
+        "start": 1178
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 10,
+      "end_column": 37,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "can reduce cost, but it may",
+      "message": "bidirectional hedge: can reduce cost, but it may -- the two hedges cancel, and the reader learns neither the direction nor the size. State which one the evidence supports.",
+      "rule_id": "core:prose-discipline.bidirectional-hedge",
+      "severity": "warning",
+      "span": {
+        "end": 1365,
+        "start": 1338
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-scope",
+      "column": 36,
+      "end_column": 41,
+      "end_line": 47,
+      "line": 47,
+      "matched_text": "15 ms",
+      "message": "implementation leak: 15 ms -- a figure without its conditions gives the reader nothing to act on. Delete it, or move it to a benchmarks page.",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "error",
+      "span": {
+        "end": 1428,
+        "start": 1423
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 6,
+      "end_column": 53,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "could potentially help reduce some of the noise",
+      "message": "hedged hedge: could potentially help reduce some of the noise -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "warning",
+      "span": {
+        "end": 1494,
+        "start": 1447
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 6,
+      "end_column": 23,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "could potentially",
+      "message": "stacked hedge: could potentially -- the claim can no longer be wrong, so it says nothing. Keep one hedge or none",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error",
+      "span": {
+        "end": 1464,
+        "start": 1447
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 54,
+      "end_column": 70,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "in certain cases",
+      "message": "hedged hedge: in certain cases -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "warning",
+      "span": {
+        "end": 1511,
+        "start": 1495
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 10,
+      "end_column": 41,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "may help avoid certain failures",
+      "message": "hedged hedge: may help avoid certain failures -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
+      "rule_id": "core:prose-discipline.hedged-hedge",
+      "severity": "warning",
+      "span": {
+        "end": 1613,
+        "start": 1582
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 2.0"
+    ]
+  },
+  "paragraphs": 28,
+  "path": "rule-examples-prose-discipline.md",
+  "per_100_words": 8.922,
+  "profile": "relaxed",
+  "prose": {
+    "errors": 9,
+    "findings": 24,
+    "per_100_words": 8.922,
+    "warnings": 15
+  },
+  "score": 77.0,
+  "sentences": 30,
+  "suggestions": 0,
+  "total_findings": 24,
+  "unchecked": [],
+  "warnings": 15,
+  "words": 269
+}

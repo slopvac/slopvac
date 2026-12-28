@@ -1,0 +1,744 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 1,
+      "per_100_words": 0.352,
+      "warnings": 1
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.176,
+      "over_budget": false,
+      "per_100_words": 0.352,
+      "score": 98.2,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.704,
+      "over_budget": false,
+      "per_100_words": 0.704,
+      "score": 93.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.176,
+      "over_budget": false,
+      "per_100_words": 0.352,
+      "score": 98.2,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 17,
+      "gating_per_100_words": 2.993,
+      "over_budget": false,
+      "per_100_words": 5.986,
+      "score": 70.1,
+      "suggestions": 0,
+      "warnings": 17
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 2,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 3,
+      "end_column": 25,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "8. Restricted Deletion",
+      "message": "title-case heading: 8. Restricted Deletion -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 24,
+        "start": 2
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 7,
+      "line": 7,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 59,
+        "start": 56
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 10,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "There are",
+      "message": "dead opener: There are -- the reader reads filler before the subject. Start with the real subject.",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 363,
+        "start": 354
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 156,
+      "end_column": 159,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 939,
+        "start": 936
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 73,
+      "end_column": 77,
+      "end_line": 28,
+      "line": 28,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1100,
+        "start": 1096
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 90,
+      "end_column": 99,
+      "end_line": 28,
+      "line": 28,
+      "matched_text": "currently",
+      "message": "status language: currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 1122,
+        "start": 1113
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 203,
+      "end_column": 206,
+      "end_line": 28,
+      "line": 28,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1229,
+        "start": 1226
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 107,
+      "end_column": 110,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1369,
+        "start": 1366
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 145,
+      "end_column": 148,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1407,
+        "start": 1404
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 1,
+      "end_column": 10,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "Currently",
+      "message": "status language: Currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 1509,
+        "start": 1500
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 12,
+      "end_column": 15,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1514,
+        "start": 1511
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 100,
+      "end_column": 103,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1602,
+        "start": 1599
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 222,
+      "end_column": 225,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1724,
+        "start": 1721
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 39,
+      "end_column": 44,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 1882,
+        "start": 1877
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 95,
+      "end_column": 98,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1936,
+        "start": 1933
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "orwell",
+      "column": 140,
+      "end_column": 151,
+      "end_line": 42,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1989,
+              "start": 1978
+            },
+            "text": "to"
+          }
+        ]
+      },
+      "line": 42,
+      "matched_text": "in order to",
+      "message": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning",
+      "span": {
+        "end": 1989,
+        "start": 1978
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 140,
+      "end_column": 151,
+      "end_line": 42,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1989,
+              "start": 1978
+            },
+            "text": "to"
+          }
+        ]
+      },
+      "line": 42,
+      "matched_text": "in order to",
+      "message": "wordy: in order to -- the short word carries the same meaning. Use \"to\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 1989,
+        "start": 1978
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 180,
+      "end_column": 183,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2021,
+        "start": 2018
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 21,
+      "end_column": 24,
+      "end_line": 44,
+      "line": 44,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2105,
+        "start": 2102
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 54,
+      "end_column": 58,
+      "end_line": 44,
+      "line": 44,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2139,
+        "start": 2135
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 138,
+      "end_column": 141,
+      "end_line": 44,
+      "line": 44,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2222,
+        "start": 2219
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "2 error(s), limit 0",
+      "4.05 severity-weighted findings per 100 words, budget 3.0",
+      "score 61.8, minimum 70.0"
+    ]
+  },
+  "paragraphs": 8,
+  "path": "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7.md",
+  "per_100_words": 7.394,
+  "profile": "normal",
+  "prose": {
+    "errors": 2,
+    "findings": 20,
+    "per_100_words": 7.042,
+    "warnings": 18
+  },
+  "score": 61.8,
+  "sentences": 25,
+  "suggestions": 0,
+  "total_findings": 21,
+  "unchecked": [],
+  "warnings": 19,
+  "words": 284
+}

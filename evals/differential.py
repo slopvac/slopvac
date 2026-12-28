@@ -836,7 +836,7 @@ def stage_items(
             )
             continue
         # An eval corpus file ends in `.corpus` so prose gates skip it; the golden
-        # harness lints it as Markdown (scripts/contract/golden.py:153-154).
+        # suite lints it as Markdown (`Entry::staged_name` in crates/slopvac/tests/it/golden.rs).
         suffix = ".md" if source.suffix == ".corpus" else source.suffix
         target = stage / f"golden-{g.id}{suffix}"
         shutil.copyfile(source, target)

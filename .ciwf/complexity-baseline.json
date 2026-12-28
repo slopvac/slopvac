@@ -376,8 +376,6 @@
     "scripts/contract/compat_matrix.py::build": 17,
     "scripts/contract/convert_rules_v2_to_v3.py::_convert_match_unchecked": 18,
     "scripts/contract/convert_rules_v2_to_v3.py::unbounded_lookbehinds": 22,
-    "scripts/contract/golden.py::apply_deltas": 28,
-    "scripts/contract/golden.py::check_delta": 25,
     "scripts/contract/profile_mapping.py::build_style": 23,
     "scripts/contract/rust_markers.py::_file_markers": 23,
     "scripts/contract/rust_markers.py::_lex": 22,

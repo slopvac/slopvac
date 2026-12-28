@@ -1,0 +1,698 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 5,
+      "findings": 12,
+      "per_100_words": 8.333,
+      "warnings": 7
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 5,
+      "findings": 12,
+      "gating_per_100_words": 5.903,
+      "over_budget": false,
+      "per_100_words": 8.333,
+      "score": 41.0,
+      "suggestions": 0,
+      "warnings": 7
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.694,
+      "over_budget": false,
+      "per_100_words": 1.389,
+      "score": 93.1,
+      "suggestions": 0,
+      "warnings": 2
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 5,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 26,
+      "end_column": 37,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "utm_source=",
+      "message": "damaged citation: utm_source= -- the junk shows the link was pasted unread. Open it, check it supports the claim, and strip the tracking parameters.",
+      "rule_id": "core:ai-tells-content-shape.fabricated-citations-core",
+      "severity": "error",
+      "span": {
+        "end": 36,
+        "start": 25
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 1,
+      "end_column": 10,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "over 100+",
+      "message": "fake specificity: over 100+ -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 84,
+        "start": 75
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 1,
+      "end_column": 16,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "a wide range of",
+      "message": "fake specificity: a wide range of -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 132,
+        "start": 117
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "500+ integrations",
+      "message": "fake specificity: 500+ integrations -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 196,
+        "start": 179
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 31,
+      "end_column": 41,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "message": "superficial -ing analysis: , ensuring -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error",
+      "span": {
+        "end": 274,
+        "start": 264
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 12,
+      "end_column": 21,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 368,
+              "start": 359
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "serves as",
+      "message": "indirect verb: use \"is\" for \"serves as\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 368,
+        "start": 359
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 10,
+      "end_column": 24,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 430,
+              "start": 416
+            },
+            "text": "(write what it does)"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "is designed to",
+      "message": "indirect verb: use \"(write what it does)\" for \"is designed to\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 430,
+        "start": 416
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 11,
+      "end_column": 19,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 487,
+              "start": 479
+            },
+            "text": "has"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "features",
+      "message": "indirect verb: use \"has\" for \"features\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 487,
+        "start": 479
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 9,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 564,
+              "start": 558
+            },
+            "text": "has"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "offers",
+      "message": "indirect verb: use \"has\" for \"offers\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 564,
+        "start": 558
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 24,
+      "end_column": 36,
+      "end_line": 35,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 617,
+              "start": 605
+            },
+            "text": "in the following section"
+          }
+        ]
+      },
+      "line": 35,
+      "matched_text": "listed below",
+      "message": "directional reference: listed below -- position breaks for screen readers and on reflow. Use \"in the following section\", or link the heading by name.",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning",
+      "span": {
+        "end": 617,
+        "start": 605
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "This release",
+      "message": "relative date: This release -- it goes wrong the day after it is written. Give the absolute date or version.",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 632,
+        "start": 620
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 14,
+      "end_column": 24,
+      "end_line": 37,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 643,
+              "start": 633
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 37,
+      "matched_text": "represents",
+      "message": "indirect verb: use \"is\" for \"represents\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 643,
+        "start": 633
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 11,
+      "end_column": 18,
+      "end_line": 41,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 750,
+              "start": 743
+            },
+            "text": "is"
+          }
+        ]
+      },
+      "line": 41,
+      "matched_text": "acts as",
+      "message": "indirect verb: use \"is\" for \"acts as\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 750,
+        "start": 743
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 13,
+      "end_column": 29,
+      "end_line": 45,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 841,
+              "start": 825
+            },
+            "text": "(say what it does)"
+          }
+        ]
+      },
+      "line": 45,
+      "matched_text": "plays a key role",
+      "message": "indirect verb: use \"(say what it does)\" for \"plays a key role\" -- it blurs the plain action and adds length.",
+      "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
+      "severity": "warning",
+      "span": {
+        "end": 841,
+        "start": 825
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "5 error(s), limit 0",
+      "6.60 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0"
+    ]
+  },
+  "paragraphs": 24,
+  "path": "rule-examples-ai-tells-content-shape.md",
+  "per_100_words": 9.722,
+  "profile": "strict",
+  "prose": {
+    "errors": 0,
+    "findings": 2,
+    "per_100_words": 1.389,
+    "warnings": 2
+  },
+  "score": 0.0,
+  "sentences": 25,
+  "suggestions": 0,
+  "total_findings": 14,
+  "unchecked": [],
+  "warnings": 9,
+  "words": 144
+}

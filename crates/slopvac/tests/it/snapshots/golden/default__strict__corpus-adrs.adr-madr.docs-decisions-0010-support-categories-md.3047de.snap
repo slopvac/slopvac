@@ -1,0 +1,621 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 6,
+      "per_100_words": 1.791,
+      "warnings": 6
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 6,
+      "gating_per_100_words": 0.896,
+      "over_budget": false,
+      "per_100_words": 1.791,
+      "score": 91.0,
+      "suggestions": 0,
+      "warnings": 6
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 6,
+      "findings": 6,
+      "gating_per_100_words": 1.791,
+      "over_budget": false,
+      "per_100_words": 1.791,
+      "score": 82.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.149,
+      "over_budget": false,
+      "per_100_words": 0.299,
+      "score": 98.5,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.149,
+      "over_budget": false,
+      "per_100_words": 0.299,
+      "score": 98.5,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 6,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 3,
+      "end_column": 21,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "Support Categories",
+      "message": "title-case heading: Support Categories -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 60,
+        "start": 42
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 33,
+      "end_line": 7,
+      "line": 7,
+      "matched_text": "Context and Problem Statement",
+      "message": "title-case heading: Context and Problem Statement -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 94,
+        "start": 65
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 1,
+      "end_column": 5,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 100,
+        "start": 96
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 34,
+      "end_column": 38,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 133,
+        "start": 129
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 76,
+      "end_column": 80,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 175,
+        "start": 171
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 20,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "Decision Drivers",
+      "message": "title-case heading: Decision Drivers -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 241,
+        "start": 225
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 23,
+      "end_column": 27,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 269,
+        "start": 265
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 43,
+      "end_column": 47,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 289,
+        "start": 285
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 22,
+      "end_line": 20,
+      "line": 20,
+      "matched_text": "Considered Options",
+      "message": "title-case heading: Considered Options -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 465,
+        "start": 447
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 20,
+      "end_line": 30,
+      "line": 30,
+      "matched_text": "Decision Outcome",
+      "message": "title-case heading: Decision Outcome -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 771,
+        "start": 755
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 73,
+      "end_column": 82,
+      "end_line": 32,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 854,
+              "start": 845
+            },
+            "text": "see the named section"
+          }
+        ]
+      },
+      "line": 32,
+      "matched_text": "see below",
+      "message": "directional reference: see below -- position breaks for screen readers and on reflow. Use \"see the named section\", or link the heading by name.",
+      "rule_id": "core:prose-craft.directional-ref",
+      "severity": "warning",
+      "span": {
+        "end": 854,
+        "start": 845
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 32,
+      "end_line": 34,
+      "line": 34,
+      "matched_text": "Pros and Cons of the Options",
+      "message": "title-case heading: Pros and Cons of the Options -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 889,
+        "start": 861
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 27,
+      "end_column": 33,
+      "end_line": 94,
+      "line": 94,
+      "matched_text": "easily",
+      "message": "borderline hype: easily -- it states a feeling and no fact. Keep it only if a number or example backs it",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "warning",
+      "span": {
+        "end": 2747,
+        "start": 2741
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 19,
+      "end_column": 22,
+      "end_line": 97,
+      "line": 97,
+      "matched_text": "adr",
+      "message": "internal reference: adr -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 2921,
+        "start": 2918
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "6 error(s), limit 0",
+      "2.99 severity-weighted findings per 100 words, budget 1.5",
+      "score 46.9, minimum 85.0"
+    ]
+  },
+  "paragraphs": 9,
+  "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
+  "per_100_words": 4.179,
+  "profile": "strict",
+  "prose": {
+    "errors": 6,
+    "findings": 8,
+    "per_100_words": 2.388,
+    "warnings": 2
+  },
+  "score": 46.9,
+  "sentences": 61,
+  "suggestions": 0,
+  "total_findings": 14,
+  "unchecked": [],
+  "warnings": 8,
+  "words": 335
+}

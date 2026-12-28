@@ -1,0 +1,983 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 0.803,
+      "over_budget": true,
+      "per_100_words": 1.606,
+      "score": 69.9,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 1.205,
+      "over_budget": true,
+      "per_100_words": 1.205,
+      "score": 23.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-inflation",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.402,
+      "over_budget": true,
+      "per_100_words": 0.402,
+      "score": 62.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-procedural",
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 1.205,
+      "over_budget": true,
+      "per_100_words": 1.205,
+      "score": 23.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-verbs",
+      "errors": 26,
+      "findings": 26,
+      "gating_per_100_words": 10.442,
+      "over_budget": true,
+      "per_100_words": 10.442,
+      "score": 0.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 33,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 12,
+      "end_column": 20,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "had been",
+      "message": "complex verb construction \"had been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 19,
+        "start": 11
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 15,
+      "end_column": 28,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "has completed",
+      "message": "complex verb construction \"has completed\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 135,
+        "start": 122
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 44,
+      "end_column": 55,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "has started",
+      "message": "complex verb construction \"has started\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 162,
+        "start": 151
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 15,
+      "end_column": 26,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "is draining",
+      "message": "complex verb construction \"is draining\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 239,
+        "start": 228
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 52,
+      "end_column": 65,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "is restarting",
+      "message": "complex verb construction \"is restarting\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 278,
+        "start": 265
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 8,
+      "end_column": 20,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "next release",
+      "message": "relative date: next release -- it goes wrong the day after it is written. Give the absolute date or version.",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 357,
+        "start": 345
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 31,
+      "end_column": 36,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 373,
+        "start": 368
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 31,
+      "end_column": 53,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "will have been removed",
+      "message": "auxiliary stack \"will have been removed\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 390,
+        "start": 368
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 31,
+      "end_column": 45,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "will have been",
+      "message": "complex verb construction \"will have been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 382,
+        "start": 368
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 41,
+      "end_column": 53,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "been removed",
+      "message": "passive voice \"been removed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 390,
+        "start": 378
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 5,
+      "end_column": 17,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "next release",
+      "message": "relative date: next release -- it goes wrong the day after it is written. Give the absolute date or version.",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 409,
+        "start": 397
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 11,
+      "end_column": 16,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 444,
+        "start": 439
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 11,
+      "end_column": 33,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "will have been rotated",
+      "message": "auxiliary stack \"will have been rotated\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 461,
+        "start": 439
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 11,
+      "end_column": 25,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "will have been",
+      "message": "complex verb construction \"will have been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 453,
+        "start": 439
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 21,
+      "end_column": 33,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "been rotated",
+      "message": "passive voice \"been rotated\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 461,
+        "start": 449
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 11,
+      "end_column": 27,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "is to be rebuilt",
+      "message": "auxiliary stack \"is to be rebuilt\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 543,
+        "start": 527
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 27,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "be rebuilt",
+      "message": "passive voice \"be rebuilt\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 543,
+        "start": 533
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 17,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "The cache has to",
+      "message": "step isn't in the imperative: The cache has to -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 616,
+        "start": 600
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 11,
+      "end_column": 28,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "has to be cleared",
+      "message": "auxiliary stack \"has to be cleared\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 627,
+        "start": 610
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 18,
+      "end_column": 28,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "be cleared",
+      "message": "passive voice \"be cleared\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 627,
+        "start": 617
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "You can clear",
+      "message": "step isn't in the imperative: You can clear -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 660,
+        "start": 647
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "The cache must",
+      "message": "step isn't in the imperative: The cache must -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 704,
+        "start": 690
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 11,
+      "end_column": 33,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "must have been cleared",
+      "message": "auxiliary stack \"must have been cleared\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "rule_id": "core:ste-verbs.auxiliary-stacking",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 700
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 16,
+      "end_column": 33,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "have been cleared",
+      "message": "complex verb construction \"have been cleared\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 705
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 21,
+      "end_column": 33,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "been cleared",
+      "message": "passive voice \"been cleared\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 722,
+        "start": 710
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 15,
+      "end_column": 25,
+      "end_line": 31,
+      "line": 31,
+      "matched_text": "be cleared",
+      "message": "passive voice \"be cleared\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 764,
+        "start": 754
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 14,
+      "end_column": 29,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "is validated by",
+      "message": "passive voice \"is validated by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 812,
+        "start": 797
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 20,
+      "end_column": 32,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "were deleted",
+      "message": "passive voice \"were deleted\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 921,
+        "start": 909
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 23,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "is set",
+      "message": "passive voice \"is set\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1013,
+        "start": 1007
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 12,
+      "end_column": 28,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "is often ignored",
+      "message": "passive voice \"is often ignored\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1107,
+        "start": 1091
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "message": "frozen verb: performs a validation -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "message": "nominalisation: performs a validation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 14,
+      "end_column": 35,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "performs a validation",
+      "message": "nominalized action \"performs a validation\" -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1219,
+        "start": 1198
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "message": "frozen verb: Do a verification -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "message": "nominalized action \"Do a verification\" -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "provides protection",
+      "message": "frozen verb: provides protection -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "provides protection",
+      "message": "nominalized action \"provides protection\" -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "error",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "33 error(s), limit 0",
+      "14.06 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
+      "prose-craft at 0.80 severity-weighted findings per 100 words, budget 0.8",
+      "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.4",
+      "prose-inflation at 0.40 severity-weighted findings per 100 words, budget 0.3",
+      "ste-procedural at 1.21 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 10.44 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "paragraphs": 30,
+  "path": "rule-examples-ste-verbs.md",
+  "per_100_words": 14.859,
+  "profile": "strict",
+  "prose": {
+    "errors": 33,
+    "findings": 37,
+    "per_100_words": 14.859,
+    "warnings": 4
+  },
+  "score": 0.0,
+  "sentences": 30,
+  "suggestions": 0,
+  "total_findings": 37,
+  "unchecked": [],
+  "warnings": 4,
+  "words": 249
+}

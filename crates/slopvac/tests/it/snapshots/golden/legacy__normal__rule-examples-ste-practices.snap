@@ -1,0 +1,786 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.142,
+      "over_budget": false,
+      "per_100_words": 0.568,
+      "score": 96.4,
+      "suggestions": 1,
+      "warnings": 1
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.284,
+      "over_budget": false,
+      "per_100_words": 0.284,
+      "score": 89.3,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 12,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 3.409,
+      "score": 91.5,
+      "suggestions": 12,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 6,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 1.705,
+      "score": 95.7,
+      "suggestions": 6,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 1,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 1,
+      "end_column": 7,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 6,
+              "start": 0
+            },
+            "text": "Configure"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "Set up",
+      "message": "phrasal verb \"Set up\" -- its meaning is idiomatic and readers misread it. Use \"configure\"",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 6,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 54,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Set up the client before you spin up the worker pool.",
+      "message": "condition follows the command: Set up the client before you spin up the worker pool. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 53,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 30,
+      "end_column": 37,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 36,
+              "start": 29
+            },
+            "text": "start"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "spin up",
+      "message": "phrasal verb: spin up -- its idiomatic meaning is easy to misread. Use \"start\".",
+      "rule_id": "core:prose-discipline.phrasal-verb",
+      "severity": "error",
+      "span": {
+        "end": 36,
+        "start": 29
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 30,
+      "end_column": 37,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 36,
+              "start": 29
+            },
+            "text": "start"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "spin up",
+      "message": "phrasal verb \"spin up\" -- its meaning is idiomatic and readers misread it. Use \"start\"",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 36,
+        "start": 29
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 55,
+      "end_line": 3,
+      "line": 3,
+      "matched_text": "Configure the client before you start the worker pool.",
+      "message": "condition follows the command: Configure the client before you start the worker pool. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 109,
+        "start": 55
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 28,
+      "end_column": 37,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 147,
+              "start": 138
+            },
+            "text": "revert"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "roll back",
+      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert\"",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 147,
+        "start": 138
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "Make sure the",
+      "message": "add \"that\" after \"Make sure the\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 391,
+        "start": 378
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 65,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "Make sure the migration completed before you restart the worker.",
+      "message": "condition follows the command: Make sure the migration completed before you restart the worker. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 442,
+        "start": 378
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 70,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "Make sure that the migration completed before you restart the worker.",
+      "message": "condition follows the command: Make sure that the migration completed before you restart the worker. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 513,
+        "start": 444
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 15,
+      "end_column": 24,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "shows the",
+      "message": "add \"that\" after \"shows the\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 538,
+        "start": 529
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 605,
+        "start": 602
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 4,
+      "end_column": 17,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "recommend the",
+      "message": "add \"that\" after \"recommend the\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 618,
+        "start": 605
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 37,
+      "end_column": 42,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "today",
+      "message": "relative date: today -- it goes wrong the day after it is written. Give the absolute date or version.",
+      "rule_id": "core:prose-craft.relative-date",
+      "severity": "warning",
+      "span": {
+        "end": 643,
+        "start": 638
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 1,
+      "end_column": 14,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "Make sure you",
+      "message": "add \"that\" after \"Make sure you\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 714,
+        "start": 701
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 1,
+      "end_column": 10,
+      "end_line": 31,
+      "line": 31,
+      "matched_text": "Check the",
+      "message": "add \"that\" after \"Check the\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 785,
+        "start": 776
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 23,
+      "end_column": 31,
+      "end_line": 51,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1457,
+              "start": 1449
+            },
+            "text": "possible"
+          }
+        ]
+      },
+      "line": 51,
+      "matched_text": "eventual",
+      "message": "\"eventual\" reads differently to a non-native reader. Use \"possible\".",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion",
+      "span": {
+        "end": 1457,
+        "start": 1449
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 9,
+      "end_column": 15,
+      "end_line": 55,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1521,
+              "start": 1515
+            },
+            "text": "current"
+          }
+        ]
+      },
+      "line": 55,
+      "matched_text": "actual",
+      "message": "\"actual\" reads differently to a non-native reader. Use \"current\".",
+      "rule_id": "core:ste-practices.false-friend-term",
+      "severity": "suggestion",
+      "span": {
+        "end": 1521,
+        "start": 1515
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 65,
+      "end_line": 67,
+      "line": 67,
+      "matched_text": "Add the service account to the whitelist before he runs the job.",
+      "message": "condition follows the command: Add the service account to the whitelist before he runs the job. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1978,
+        "start": 1914
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 75,
+      "end_line": 69,
+      "line": 69,
+      "matched_text": "Add the service account to the allowlist before the operator runs the job.",
+      "message": "condition follows the command: Add the service account to the allowlist before the operator runs the job. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 2054,
+        "start": 1980
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 11,
+      "end_column": 19,
+      "end_line": 71,
+      "line": 71,
+      "matched_text": "workers'",
+      "message": "possessive \"workers'\" is hard to parse -- the reader must work out who owns what. Rewrite with of the or for each",
+      "rule_id": "core:ste-practices.possessive-form-unclear",
+      "severity": "suggestion",
+      "span": {
+        "end": 2074,
+        "start": 2066
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 20,
+      "end_column": 26,
+      "end_line": 71,
+      "line": 71,
+      "matched_text": "pools'",
+      "message": "possessive \"pools'\" is hard to parse -- the reader must work out who owns what. Rewrite with of the or for each",
+      "rule_id": "core:ste-practices.possessive-form-unclear",
+      "severity": "suggestion",
+      "span": {
+        "end": 2081,
+        "start": 2075
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "paragraphs": 36,
+  "path": "rule-examples-ste-practices.md",
+  "per_100_words": 5.966,
+  "profile": "normal",
+  "prose": {
+    "errors": 1,
+    "findings": 21,
+    "per_100_words": 5.966,
+    "warnings": 1
+  },
+  "score": 82.2,
+  "sentences": 46,
+  "suggestions": 19,
+  "total_findings": 21,
+  "unchecked": [],
+  "warnings": 1,
+  "words": 352
+}

@@ -1,0 +1,992 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 1,
+      "findings": 1,
+      "per_100_words": 0.24,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.24,
+      "over_budget": false,
+      "per_100_words": 0.24,
+      "score": 97.6,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 4,
+      "findings": 4,
+      "gating_per_100_words": 0.962,
+      "over_budget": false,
+      "per_100_words": 0.962,
+      "score": 90.4,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.12,
+      "over_budget": false,
+      "per_100_words": 0.24,
+      "score": 98.8,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 15,
+      "gating_per_100_words": 1.803,
+      "over_budget": false,
+      "per_100_words": 3.606,
+      "score": 82.0,
+      "suggestions": 0,
+      "warnings": 15
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.24,
+      "over_budget": false,
+      "per_100_words": 0.24,
+      "score": 82.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.24,
+      "over_budget": false,
+      "per_100_words": 0.24,
+      "score": 97.6,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 8,
+      "gating_per_100_words": 0.962,
+      "over_budget": false,
+      "per_100_words": 1.923,
+      "score": 90.4,
+      "suggestions": 0,
+      "warnings": 8
+    }
+  ],
+  "errors": 7,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 91,
+        "start": 88
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 213,
+        "start": 210
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 465,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "We also want to use Github as the identity provider (IdP), as that provides a means for us to control access based on GDS Github organisation and team membership; the alternative option, GSuite, does not currently have the granular role/group structure that we would require to effectively control access, and introducing that group structure would be out of scope for this project, and would likely replicate the Github group/team structure that currently exists.",
+      "message": "sentence of 72 words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list.",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning",
+      "span": {
+        "end": 674,
+        "start": 210
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 21,
+      "end_column": 27,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 236,
+              "start": 230
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 236,
+        "start": 230
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 123,
+      "end_column": 129,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 338,
+              "start": 332
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 338,
+        "start": 332
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 205,
+      "end_column": 214,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "currently",
+      "message": "status language: currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 423,
+        "start": 414
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 259,
+      "end_column": 262,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 471,
+        "start": 468
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 388,
+      "end_column": 400,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "would likely",
+      "message": "stacked hedge: would likely -- the claim can no longer be wrong, so it says nothing. Keep one hedge or none",
+      "rule_id": "core:prose-inflation.hedge-stack",
+      "severity": "error",
+      "span": {
+        "end": 609,
+        "start": 597
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 415,
+      "end_column": 421,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 630,
+              "start": 624
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 630,
+        "start": 624
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 448,
+      "end_column": 457,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "currently",
+      "message": "status language: currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 666,
+        "start": 657
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 58,
+      "end_column": 64,
+      "end_line": 15,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 739,
+              "start": 733
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 15,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 739,
+        "start": 733
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1069,
+        "start": 1066
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 8,
+      "end_column": 17,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "currently",
+      "message": "status language: currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 1082,
+        "start": 1073
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 1,
+      "end_column": 7,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1447,
+              "start": 1441
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 1447,
+        "start": 1441
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 241,
+      "end_column": 247,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1687,
+              "start": 1681
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 1687,
+        "start": 1681
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 9,
+      "end_column": 13,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1712,
+        "start": 1708
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 36,
+      "end_column": 61,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "implements authentication",
+      "message": "frozen verb: implements authentication -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "rule_id": "core:prose-discipline.frozen-verb",
+      "severity": "error",
+      "span": {
+        "end": 1760,
+        "start": 1735
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "In summary",
+      "message": "summary closer: In summary -- it repeats what the reader just read. End on the last fact",
+      "rule_id": "core:ai-tells-structure.summary-closer-frames",
+      "severity": "error",
+      "span": {
+        "end": 2024,
+        "start": 2014
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 74,
+      "end_column": 78,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2091,
+        "start": 2087
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 174,
+      "end_column": 180,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2193,
+              "start": 2187
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 2193,
+        "start": 2187
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 109,
+      "end_column": 116,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "This is",
+      "message": "unclear antecedent: This is -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 2371,
+        "start": 2364
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 2578,
+        "start": 2575
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 4,
+      "end_column": 9,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 2583,
+        "start": 2578
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 134,
+      "end_column": 396,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "This will provide a single point of integration with the underlying identity provider (Github), and so only one component will need a configuration change in the event that the identity provider changes in the future (for example, to Google or Active Directory).",
+      "message": "sentence of 36 words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list.",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning",
+      "span": {
+        "end": 2970,
+        "start": 2708
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 139,
+      "end_column": 144,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 2718,
+        "start": 2713
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 221,
+      "end_column": 227,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2801,
+              "start": 2795
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 2801,
+        "start": 2795
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 256,
+      "end_column": 261,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 2835,
+        "start": 2830
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "orwell",
+      "column": 289,
+      "end_column": 306,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2880,
+              "start": 2863
+            },
+            "text": "if"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "in the event that",
+      "message": "compound preposition: use \"if\" for \"in the event that\" -- the extra words add length and no meaning",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning",
+      "span": {
+        "end": 2880,
+        "start": 2863
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 289,
+      "end_column": 306,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2880,
+              "start": 2863
+            },
+            "text": "if"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "in the event that",
+      "message": "wordy: in the event that -- the short word carries the same meaning. Use \"if\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 2880,
+        "start": 2863
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 8,
+      "end_column": 17,
+      "end_line": 35,
+      "line": 35,
+      "matched_text": "currently",
+      "message": "status language: currently -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "error",
+      "span": {
+        "end": 2988,
+        "start": 2979
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 77,
+      "end_column": 82,
+      "end_line": 35,
+      "line": 35,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "warning",
+      "span": {
+        "end": 3053,
+        "start": 3048
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "7 error(s), limit 0",
+      "4.57 severity-weighted findings per 100 words, budget 1.5",
+      "score 22.3, minimum 85.0"
+    ]
+  },
+  "paragraphs": 14,
+  "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
+  "per_100_words": 7.452,
+  "profile": "strict",
+  "prose": {
+    "errors": 6,
+    "findings": 30,
+    "per_100_words": 7.212,
+    "warnings": 24
+  },
+  "score": 22.3,
+  "sentences": 26,
+  "suggestions": 0,
+  "total_findings": 31,
+  "unchecked": [],
+  "warnings": 24,
+  "words": 416
+}

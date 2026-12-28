@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -41,7 +42,7 @@ SURFACE = load_script()
 
 
 @functools.cache
-def workflow(name: str) -> dict:
+def workflow(name: str) -> dict[str, Any]:
     return yaml.safe_load((WORKFLOWS / name).read_text())
 
 
@@ -91,6 +92,8 @@ MUSL_ARM = ["linux-arm64-musl"]
         (["crates/slopvac-plugins/src/launch.rs"], ["linux-x64-musl"]),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64"]),
         (["crates/slopvac-pcre2/src/lib.rs"], LINUX),
+        # The regex parity units run the engine end to end through slopvac and slopvac-rules.
+        (["crates/slopvac-engine/src/lib.rs"], LINUX),
         # linux-arm64-musl runs in the merge queue only.
         # macOS-only units run nothing on a pull request.
         (["crates/slopvac-fs/src/acl.rs"], []),
@@ -125,6 +128,7 @@ def test_a_pull_request_runs_the_linux_legs_whose_surface_it_touches(files, legs
         (["crates/slopvac-agents/src/setup.rs"], ["macos-arm64"]),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64", "linux-arm64-musl"]),
         (["crates/slopvac-pcre2/src/lib.rs"], QUEUE),
+        (["crates/slopvac-engine/src/lib.rs"], QUEUE),
         (["docs/contract/compat/removed-rules.toml"], [*LINUX, *MUSL_ARM]),
         (["tests/fixtures/rules-2x/x.yml"], [*LINUX, *MUSL_ARM]),
         (
@@ -225,21 +229,29 @@ def test_the_rust_os_job_limit_is_stated_as_an_execution_limit_only():
     assert "14.36" in comment
 
 
-METADATA = json.loads(
-    subprocess.run(
+# Functions, not module constants: the os-surface-routing pre-commit hook imports this module for
+# its routing matrices and must run without cargo.
+@functools.cache
+def packages() -> dict[str, dict[str, Any]]:
+    """The workspace packages of cargo metadata, by name."""
+    proc = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
-    ).stdout
-)
-PACKAGES = {pkg["name"]: pkg for pkg in METADATA["packages"]}
-CRATE_DIRS = {
-    name: Path(pkg["manifest_path"]).parent
-    for name, pkg in PACKAGES.items()
-    if Path(pkg["manifest_path"]).parent.parent == ROOT / "crates"
-}
+    )
+    return {pkg["name"]: pkg for pkg in json.loads(proc.stdout)["packages"]}
+
+
+@functools.cache
+def crate_dirs() -> dict[str, Path]:
+    """The directory of each package under crates/, by name."""
+    return {
+        name: Path(pkg["manifest_path"]).parent
+        for name, pkg in packages().items()
+        if Path(pkg["manifest_path"]).parent.parent == ROOT / "crates"
+    }
 
 
 UNITS = sorted(
@@ -255,14 +267,14 @@ UNITS = sorted(
 @pytest.mark.parametrize(("package", "target"), UNITS)
 def test_every_named_target_exists_in_its_package(package, target):
     kinds = {
-        k for t in PACKAGES[package]["targets"] if t["name"] == target for k in t["kind"]
+        k for t in packages()[package]["targets"] if t["name"] == target for k in t["kind"]
     }
     if target == "lib":
-        kinds = {k for t in PACKAGES[package]["targets"] for k in t["kind"]}
+        kinds = {k for t in packages()[package]["targets"] for k in t["kind"]}
         assert kinds & {"lib", "rlib", "cdylib"}
     elif package in SURFACE.CONSOLIDATED:
         # A consolidated crate holds the file as a module of its one `it` binary.
-        tests = CRATE_DIRS[package] / "tests" / "it"
+        tests = crate_dirs()[package] / "tests" / "it"
         assert (tests / f"{target}.rs").is_file() or (tests / target / "mod.rs").is_file()
     else:
         assert "test" in kinds
@@ -271,7 +283,7 @@ def test_every_named_target_exists_in_its_package(package, target):
 def test_every_unit_is_a_workspace_crate_in_its_own_directory():
     for leg in SURFACE.LEGS.values():
         for name in SURFACE.packages(leg):
-            assert f"crates/{CRATE_DIRS[name].name}/" in SURFACE.surface_dirs(leg)
+            assert f"crates/{crate_dirs()[name].name}/" in SURFACE.surface_dirs(leg)
 
 
 TARGET_CFG = re.compile(r"target_(?:os|env|arch|vendor)\s*=")
@@ -281,7 +293,7 @@ def test_every_crate_with_target_specific_code_is_in_a_leg_or_listed_as_not_surf
     tested = {name for leg in SURFACE.LEGS.values() for name in SURFACE.packages(leg)}
     specific = {
         name
-        for name, directory in CRATE_DIRS.items()
+        for name, directory in crate_dirs().items()
         if any(
             TARGET_CFG.search(p.read_text()) for p in (directory / "src").rglob("*.rs")
         )
@@ -291,7 +303,7 @@ def test_every_crate_with_target_specific_code_is_in_a_leg_or_listed_as_not_surf
 
 def test_every_workspace_crate_is_tested_by_a_leg_or_classified_as_other():
     tested = {name for leg in SURFACE.LEGS.values() for name in SURFACE.packages(leg)}
-    assert set(CRATE_DIRS) - tested == set(SURFACE.OTHER_CRATES)
+    assert set(crate_dirs()) - tested == set(SURFACE.OTHER_CRATES)
 
 
 # What each leg tests, independently of the others: dropping one unit of one leg fails here
@@ -300,24 +312,21 @@ EXPECTED_PACKAGES = {
     "linux-arm64": [
         "slopvac-pcre2",
         "slopvac-comments",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
     ],
     "linux-x64-musl": [
         "slopvac-plugins",
         "slopvac-pcre2",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
         "slopvac-update",
     ],
     "linux-arm64-musl": [
         "slopvac-pcre2",
         "slopvac-comments",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
         "slopvac-plugins",
         "slopvac-update",
     ],
@@ -376,7 +385,7 @@ def test_a_leg_builds_exactly_its_units_targets_and_filters_to_their_tests():
     assert terms == [
         "(package(slopvac-pcre2))",
         "(package(slopvac-comments))",
-        "((binary_id(slopvac-engine::it) & test(/^golden::/)))",
+        "((binary_id(slopvac::it) & test(/^golden::/)))",
         "((binary_id(slopvac-rules::it) & test(/^core_rules::/)))",
         "((binary_id(slopvac)) & test(/^engine::jit_parity_tests::/))",
     ]

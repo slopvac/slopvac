@@ -1,0 +1,722 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 1,
+      "per_100_words": 0.351,
+      "warnings": 1
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 18,
+      "per_100_words": 6.316,
+      "warnings": 18
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 18,
+      "gating_per_100_words": 3.158,
+      "over_budget": false,
+      "per_100_words": 6.316,
+      "score": 68.4,
+      "suggestions": 0,
+      "warnings": 18
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.175,
+      "over_budget": false,
+      "per_100_words": 0.351,
+      "score": 98.2,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.351,
+      "over_budget": false,
+      "per_100_words": 0.351,
+      "score": 96.5,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.351,
+      "over_budget": false,
+      "per_100_words": 0.351,
+      "score": 96.5,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 2,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 12,
+      "end_column": 39,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "sits at the intersection of",
+      "message": "figurative \"sits\": sits at the intersection of -- the reader must guess the relation. Say where it is, who owns it, or that it's unused",
+      "rule_id": "core:ai-tells-figurative.figurative-sits",
+      "severity": "warning",
+      "span": {
+        "end": 38,
+        "start": 11
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 16,
+      "end_column": 30,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "sit unresolved",
+      "message": "figurative \"sits\": sit unresolved -- the reader must guess the relation. Say where it is, who owns it, or that it's unused",
+      "rule_id": "core:ai-tells-figurative.figurative-sits",
+      "severity": "warning",
+      "span": {
+        "end": 141,
+        "start": 127
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 18,
+      "end_column": 29,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "runs deeper",
+      "message": "figurative \"runs\": runs deeper -- the reader can't tell what happens. Name the behaviour or the assumption",
+      "rule_id": "core:ai-tells-figurative.figurative-runs",
+      "severity": "warning",
+      "span": {
+        "end": 198,
+        "start": 187
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 6,
+      "end_column": 21,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "runs counter to",
+      "message": "figurative \"runs\": runs counter to -- the reader can't tell what happens. Name the behaviour or the assumption",
+      "rule_id": "core:ai-tells-figurative.figurative-runs",
+      "severity": "warning",
+      "span": {
+        "end": 290,
+        "start": 275
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 11,
+      "end_column": 22,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "falls short",
+      "message": "figurative \"falls\": falls short -- the reader gets no size or set. Give the gap as a number, or name the set",
+      "rule_id": "core:ai-tells-figurative.figurative-falls",
+      "severity": "warning",
+      "span": {
+        "end": 367,
+        "start": 356
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 9,
+      "end_column": 30,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "fall within the scope",
+      "message": "figurative \"falls\": fall within the scope -- the reader gets no size or set. Give the gap as a number, or name the set",
+      "rule_id": "core:ai-tells-figurative.figurative-falls",
+      "severity": "warning",
+      "span": {
+        "end": 455,
+        "start": 434
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 1,
+      "end_column": 21,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "This document covers",
+      "message": "preamble: This document covers -- the title already says this. Start with the first fact",
+      "rule_id": "core:prose-inflation.document-preamble",
+      "severity": "error",
+      "span": {
+        "end": 495,
+        "start": 475
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 12,
+      "end_column": 41,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "draws on years of operational",
+      "message": "figurative \"draws\": draws on years of operational -- the reader can't check the source. Cite it, or state the comparison",
+      "rule_id": "core:ai-tells-figurative.figurative-draws",
+      "severity": "warning",
+      "span": {
+        "end": 546,
+        "start": 517
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 6,
+      "end_column": 25,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "draws a distinction",
+      "message": "figurative \"draws\": draws a distinction -- the reader can't check the source. Cite it, or state the comparison",
+      "rule_id": "core:ai-tells-figurative.figurative-draws",
+      "severity": "warning",
+      "span": {
+        "end": 630,
+        "start": 611
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 15,
+      "end_column": 29,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "casts doubt on",
+      "message": "figurative \"casts\": casts doubt on -- the reader can't weigh it. State what was observed and what's now uncertain",
+      "rule_id": "core:ai-tells-figurative.figurative-casts",
+      "severity": "warning",
+      "span": {
+        "end": 756,
+        "start": 742
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 21,
+      "end_column": 43,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "strikes the right tone",
+      "message": "figurative \"strikes\": strikes the right tone -- no checkable effect. State the effect, or what is traded and which side wins",
+      "rule_id": "core:ai-tells-figurative.figurative-strikes",
+      "severity": "warning",
+      "span": {
+        "end": 891,
+        "start": 869
+      }
+    },
+    {
+      "ai_signal": "strong",
+      "category": "ai-tells-structure",
+      "column": 53,
+      "end_column": 63,
+      "end_line": 39,
+      "line": 39,
+      "matched_text": "four steps",
+      "message": "cataphoric lead-in: four steps -- let the list carry its own length. Cut the forecast",
+      "rule_id": "core:ai-tells-structure.cataphoric-lead-in-core",
+      "severity": "warning",
+      "span": {
+        "end": 956,
+        "start": 946
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 9,
+      "end_column": 31,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "strikes at the core of",
+      "message": "figurative \"strikes\": strikes at the core of -- no checkable effect. State the effect, or what is traded and which side wins",
+      "rule_id": "core:ai-tells-figurative.figurative-strikes",
+      "severity": "warning",
+      "span": {
+        "end": 989,
+        "start": 967
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 25,
+      "end_column": 36,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "an easy win",
+      "message": "figurative \"wins\": an easy win -- a benefit with no size. State what improves and by how much",
+      "rule_id": "core:ai-tells-figurative.figurative-wins",
+      "severity": "warning",
+      "span": {
+        "end": 1096,
+        "start": 1085
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-scope",
+      "column": 30,
+      "end_column": 36,
+      "end_line": 47,
+      "line": 47,
+      "matched_text": "300 ms",
+      "message": "implementation leak: 300 ms -- a figure without its conditions gives the reader nothing to act on. Delete it, or move it to a benchmarks page.",
+      "rule_id": "core:prose-scope.implementation-leak",
+      "severity": "error",
+      "span": {
+        "end": 1134,
+        "start": 1128
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 12,
+      "end_column": 27,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "lends itself to",
+      "message": "figurative \"lends\": lends itself to -- the reader can't tell what changes. Name the property, or what it lets them do",
+      "rule_id": "core:ai-tells-figurative.figurative-lends",
+      "severity": "warning",
+      "span": {
+        "end": 1185,
+        "start": 1170
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 13,
+      "end_column": 29,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "rides on whether",
+      "message": "figurative \"rides\": rides on whether -- the dependency is hidden. State it as a condition",
+      "rule_id": "core:ai-tells-figurative.figurative-rides",
+      "severity": "warning",
+      "span": {
+        "end": 1282,
+        "start": 1266
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 12,
+      "end_column": 24,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "fails loudly",
+      "message": "figurative \"loud\": fails loudly -- nothing observable. Say which exit code, stream or log level",
+      "rule_id": "core:ai-tells-figurative.figurative-loud",
+      "severity": "warning",
+      "span": {
+        "end": 1372,
+        "start": 1360
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 14,
+      "end_column": 23,
+      "end_line": 61,
+      "line": 61,
+      "matched_text": "resonates",
+      "message": "figurative \"resonate\": resonates -- agreement with no party named. Say who agreed with what",
+      "rule_id": "core:ai-tells-figurative.resonate-overuse",
+      "severity": "warning",
+      "span": {
+        "end": 1474,
+        "start": 1465
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 21,
+      "end_column": 32,
+      "end_line": 65,
+      "line": 65,
+      "matched_text": "is the move",
+      "message": "colloquial assessment: is the move -- a verdict with no criterion. Name the criterion and what meets it",
+      "rule_id": "core:ai-tells-figurative.colloquial-assessment",
+      "severity": "warning",
+      "span": {
+        "end": 1588,
+        "start": 1577
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-figurative",
+      "column": 1,
+      "end_column": 20,
+      "end_line": 69,
+      "line": 69,
+      "matched_text": "What really matters",
+      "message": "colloquial assessment: What really matters -- a verdict with no criterion. Name the criterion and what meets it",
+      "rule_id": "core:ai-tells-figurative.colloquial-assessment",
+      "severity": "warning",
+      "span": {
+        "end": 1678,
+        "start": 1659
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "2 error(s), limit 0",
+      "4.04 severity-weighted findings per 100 words, budget 3.0",
+      "score 61.9, minimum 70.0"
+    ]
+  },
+  "paragraphs": 36,
+  "path": "rule-examples-ai-tells-figurative.md",
+  "per_100_words": 7.368,
+  "profile": "normal",
+  "prose": {
+    "errors": 2,
+    "findings": 2,
+    "per_100_words": 0.702,
+    "warnings": 0
+  },
+  "score": 61.9,
+  "sentences": 36,
+  "suggestions": 0,
+  "total_findings": 21,
+  "unchecked": [],
+  "warnings": 19,
+  "words": 285
+}

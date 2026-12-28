@@ -63,8 +63,8 @@ CASES = {
         [],
     ),
     "golden": (
-        ["slopvac-engine"],
-        [("slopvac-engine::it", "golden::golden::rule_examples::profile_1___strict__")],
+        ["slopvac"],
+        [("slopvac::it", "golden::golden::rule_examples::config_1___legacy__::profile_1___strict__")],
         [],
     ),
     "accuracy": (

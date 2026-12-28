@@ -179,12 +179,6 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      # The 2.x expectations were recorded at the oracle commit in tests/golden/v3/README.md.
-      # This job has full history, so it proves the commit is an ancestor that holds the
-      # recording tools; the shallow pytest lanes cannot.
-      - name: Check the 2.x oracle pin
-        run: python3 scripts/ci/oracle_pin.py
-
       # This routing guard is intentionally outside .github/ci-paths.yml. A broken
       # edit to the central map therefore cannot make its own validation disappear.
       # A dispatched run has no diff to classify, so both filters skip
