@@ -42,6 +42,9 @@ The earlier version I wrote crashed on empty input.
 <!-- silent: tn, a prerelease id names a version -->
 Pin the previous version v2.0.0-rc.1 in the lockfile.
 
+<!-- silent: tn, a capital V version id names a version -->
+Pin the previous version V1.8.0 in the lockfile.
+
 <!-- silent: tn, a prerelease id with build metadata names a version -->
 Pin the previous version 3.0.0-rc.12+build.5 in the lockfile.
 
