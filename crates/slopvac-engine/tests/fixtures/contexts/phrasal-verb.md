@@ -108,3 +108,7 @@ Reach that level up and stop.
 
 <!-- silent: that after at is a determiner -->
 The file sits at that level up.
+
+<!-- fires: tp, level up after the bare determiner all, which here follows a pronoun subject -->
+<!-- matches: level up -->
+We all level up our skills by pairing.
