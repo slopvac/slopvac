@@ -53,6 +53,9 @@ The trial expires and this release, unlike the last, removes the fallback.
 <!-- fires: tp, a subject with an aside after the comma -->
 The trial expires, and this release, unlike the last one, removes the fallback.
 
+<!-- fires: tp, a subject with an aside in parentheses -->
+The trial expires and this release (unlike the last one) removes the fallback.
+
 <!-- silent: fp, this release or this version as a named object -->
 Test the old build and this release.
 
@@ -89,7 +92,7 @@ Build the wheel and this version from the same commit.
 <!-- silent: fp, this release or this version as a named object -->
 Pin the action and this version in the lock file.
 
-<!-- silent: fp, this release or this version as a named object -->
+<!-- fires: known fp, a named object before a parenthesis reads like a subject before an aside -->
 The diff spans 3.0.0 and this release (rc.12).
 
 <!-- silent: fp, this release or this version as a named object -->

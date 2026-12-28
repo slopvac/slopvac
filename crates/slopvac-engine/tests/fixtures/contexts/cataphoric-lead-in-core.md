@@ -102,6 +102,9 @@ The tool ships with three types of output for each command below.
 <!-- silent: fp, a comma ends the clause before the colon -->
 Run it with two categories, then read the report: it is short.
 
+<!-- silent: fp, a comma ends the clause before the cue -->
+Run it with two categories, as follows from the config.
+
 <!-- silent: fp, a sentence ends before the colon -->
 Start with two steps. Then: run it.
 

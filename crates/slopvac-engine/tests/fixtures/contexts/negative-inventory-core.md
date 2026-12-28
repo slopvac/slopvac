@@ -128,3 +128,8 @@ A base image the build does not pin, gets the newest patch.
 
 <!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 The plugin that the config does not pin, loads from main.
+
+<!-- fires: known fp, a bare label that opens a list -->
+Excluded:
+
+- Deliberate tampering by a same-user attacker.
