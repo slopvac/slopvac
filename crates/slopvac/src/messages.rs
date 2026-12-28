@@ -153,6 +153,46 @@ pub static RETIRED: &[Retired] = &[
         note: "Replaced in 3.0 by the server's own codes: lsp-setup-failed, lsp-io-failed and the codes of a server failure, such as lsp-initialize-invalid.",
     },
     Retired {
+        code: "engine-locale-unknown",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-category",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-load",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-source-label",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-rule-name",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-rule-message",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-rule-fix",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
+        code: "engine-locale-citation",
+        kind: Kind::Text,
+        note: "The generated spelling rule (core:spelling.locale-variant) left in 3.0.",
+    },
+    Retired {
         code: "engine-locale-no-substitutions",
         kind: Kind::Text,
         note: "A terms.allow that exempts every spelling now builds no spelling rule instead of failing the load.",

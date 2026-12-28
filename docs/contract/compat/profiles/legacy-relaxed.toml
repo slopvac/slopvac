@@ -82,9 +82,6 @@ weight = 1.0
 [categories.prose-scope]
 severity = "off"
 
-[categories.spelling]
-severity = "off"
-
 [categories.ste-descriptive]
 severity = "off"
 
@@ -277,4 +274,3 @@ severity = "off"
 "ste-words.domain-noun-not-organization-approved" = "off"
 "ste-words.domain-noun-too-long-or-unclear" = "off"
 "ste-words.domain-verb-category-membership" = "off"
-"spelling.locale-variant" = "off"

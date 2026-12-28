@@ -318,17 +318,17 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 4,
-        "findings": 4,
-        "gating_per_100_words": 3.175,
-        "over_budget": true,
-        "per_100_words": 3.175,
-        "score": 0.0,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": false,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 7,
+    "errors": 3,
     "findings": [
       {
         "ai_signal": "none",
@@ -366,40 +366,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "spelling",
-        "column": 98,
-        "end_column": 106,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "forwards",
-        "message": "Use the en-US spelling \"forward\".",
-        "replacement": "forward",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 105,
-          "start": 97
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 108,
-        "end_column": 116,
-        "end_line": 3,
-        "line": 3,
-        "matched_text": "forwards",
-        "message": "Use the en-US spelling \"forward\".",
-        "replacement": "forward",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 299,
-          "start": 291
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -414,67 +380,32 @@
           "end": 378,
           "start": 378
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 140,
-        "end_column": 148,
-        "end_line": 5,
-        "line": 5,
-        "matched_text": "forwards",
-        "message": "Use the en-US spelling \"forward\".",
-        "replacement": "forward",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 525,
-          "start": 517
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 62,
-        "end_column": 70,
-        "end_line": 8,
-        "line": 8,
-        "matched_text": "forwards",
-        "message": "Use the en-US spelling \"forward\".",
-        "replacement": "forward",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 720,
-          "start": 712
-        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
-        "7 error(s), limit 0",
-        "5.56 severity-weighted findings per 100 words, budget 1.5",
-        "score 6.9, minimum 85.0",
+        "3 error(s), limit 0",
+        "2.38 severity-weighted findings per 100 words, budget 1.5",
+        "score 56.3, minimum 85.0",
         "ste-descriptive at 1.59 severity-weighted findings per 100 words, budget 0.4",
-        "ste-sentences at 0.79 severity-weighted findings per 100 words, budget 0.5",
-        "ste-words at 3.17 severity-weighted findings per 100 words, budget 0.5"
+        "ste-sentences at 0.79 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 4,
     "path": "rule-examples-ste-descriptive.md",
-    "per_100_words": 5.556,
+    "per_100_words": 2.381,
     "profile": "strict",
     "prose": {
-      "errors": 7,
-      "findings": 7,
-      "per_100_words": 5.556,
+      "errors": 3,
+      "findings": 3,
+      "per_100_words": 2.381,
       "warnings": 0
     },
-    "score": 6.9,
+    "score": 56.3,
     "sentences": 16,
     "suggestions": 0,
-    "total_findings": 7,
+    "total_findings": 3,
     "unchecked": [],
     "warnings": 0,
     "words": 126

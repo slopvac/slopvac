@@ -1,8 +1,7 @@
 //! STE stays out of the default behavior (docs/design/slopvac-3.md). A config that names only
 //! a profile reports no `core:ste-*` finding. The `core:ste` style turns the STE categories on
 //! at its own levels, and the `core:legacy-<profile>` styles that `migrate --preserve-behavior`
-//! writes still turn them on at the 2.x levels. The spelling rule has its own `spelling`
-//! category and is no STE rule, so it stays on.
+//! writes still turn them on at the 2.x levels.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,24 +15,18 @@ completed and the operator was notified that the release which had been prepared
 could now be published to the registry without any further review.\n";
 
 const PASSIVE: &str = "core:ste-verbs.passive-voice";
-const SPELLING: &str = "core:spelling.locale-variant";
 const TOO_LONG: &str = "core:ste-descriptive.sentence-too-long-descriptive";
 
 /// A project with `slopvac.toml` set to `config` and `a.md` set to [`DOC`].
-fn project(config: &str) -> (tempfile::TempDir, PathBuf) {
-    project_with(config, DOC)
-}
-
-/// A project with `slopvac.toml` set to `config` and `a.md` set to `doc`.
 #[expect(
     clippy::expect_used,
     reason = "test helper: a failed setup fails the test"
 )]
-fn project_with(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
+fn project(config: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().canonicalize().expect("canonical temp dir");
     std::fs::write(root.join("slopvac.toml"), config).expect("config");
-    std::fs::write(root.join("a.md"), doc).expect("doc");
+    std::fs::write(root.join("a.md"), DOC).expect("doc");
     (dir, root)
 }
 
@@ -81,7 +74,7 @@ fn ste_findings(dir: &Path) -> Vec<(String, String)> {
                 f["severity"].as_str().expect("severity").to_owned(),
             )
         })
-        .filter(|(rule, _)| rule.starts_with("core:ste-") || rule == SPELLING)
+        .filter(|(rule, _)| rule.starts_with("core:ste-"))
         .collect();
     found.sort();
     found.dedup();
@@ -142,19 +135,4 @@ fn a_preserved_2x_config_keeps_the_ste_rules() {
     );
     let found = ste_findings(&root);
     assert_eq!(level_of(&found, PASSIVE), Some("suggestion"), "{found:?}");
-}
-
-/// The spelling rule is in the `spelling` category, and it ships off: a `rules` entry turns it on.
-#[test]
-fn the_spelling_rule_ships_off_and_a_rules_entry_turns_it_on() {
-    let doc = "# Logo\n\nThe colour of the logo is blue.\n";
-    let (_dir, root) = project_with("schema_version = 3\n", doc);
-    let found = ste_findings(&root);
-    assert_eq!(level_of(&found, SPELLING), None, "{found:?}");
-    let (_dir, root) = project_with(
-        &format!("schema_version = 3\n\n[rules]\n\"{SPELLING}\" = \"warning\"\n"),
-        doc,
-    );
-    let found = ste_findings(&root);
-    assert_eq!(level_of(&found, SPELLING), Some("warning"), "{found:?}");
 }

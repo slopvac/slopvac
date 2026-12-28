@@ -40,8 +40,6 @@
 //! `Github`, on the terms of [`Engine::with_terms`]. Inline code and the rule's excluded
 //! blocks are never checked.
 //!
-//! [`locale`] builds the generated spelling rule for en-US, en-GB or `und`.
-//!
 //! [`skip_ranges`] is the reusable part for other crates: the source ranges a rule skips.
 //! [`discover`] finds the files to lint. [`diff_scope`] finds the lines a branch or the
 //! work tree changed, to scope findings and fixes to them.
@@ -68,7 +66,6 @@ mod fix;
 mod front;
 mod hooks;
 mod lint;
-pub mod locale;
 mod matcher_work;
 mod matching;
 mod messages;

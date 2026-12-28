@@ -20,6 +20,7 @@ EXPECTED = {
     "ste-sentences.vertical-list-item-punctuation",
     "ste-sentences.vertical-list-lead-in-missing-colon",
     "ste-words.inconsistent-term-for-same-thing",
+    "ste-words.spelling",
 }
 
 
@@ -27,7 +28,7 @@ def _entries() -> list[dict]:
     return tomllib.loads(REMOVED_FILE.read_text(encoding="utf-8"))["rules"]
 
 
-def test_the_file_lists_the_five_removed_rules_once_each():
+def test_the_file_lists_the_removed_rules_once_each():
     ids = [entry["id"] for entry in _entries()]
     assert sorted(ids) == sorted(EXPECTED)
 
@@ -40,12 +41,23 @@ def test_each_entry_has_a_one_line_reason_and_a_source():
 
 
 def test_every_removed_id_is_a_2x_rule():
+    import json
+
     import yaml
 
     known = set()
     for path in (ROOT / "tests" / "fixtures" / "rules-2x").glob("*.yml"):
         for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
             known |= {f"{doc['id']}.{rule['id']}" for rule in (doc or {}).get("rules", [])}
+    # 2.x generated `ste-words.spelling` per run from the locale, so no rule file holds it.
+    # The recorded 2.x engine states of each profile list every rule of the catalogue.
+    recorded = json.loads(
+        (ROOT / "tests" / "contract" / "fixtures" / "profile_mapping_2x.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for profile in recorded["profiles"].values():
+        known |= set(profile["rules"])
     assert {e["id"] for e in _entries()} - known == set()
 
 

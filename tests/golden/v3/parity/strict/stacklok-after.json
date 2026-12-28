@@ -318,17 +318,17 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 2,
-        "findings": 2,
-        "gating_per_100_words": 0.057,
+        "errors": 1,
+        "findings": 1,
+        "gating_per_100_words": 0.028,
         "over_budget": false,
-        "per_100_words": 0.057,
-        "score": 96.6,
+        "per_100_words": 0.028,
+        "score": 98.3,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 43,
+    "errors": 42,
     "findings": [
       {
         "ai_signal": "none",
@@ -1091,23 +1091,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "spelling",
-        "column": 30,
-        "end_column": 39,
-        "end_line": 351,
-        "line": 351,
-        "matched_text": "cancelled",
-        "message": "Use the en-US spelling \"canceled\".",
-        "replacement": "canceled",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 16778,
-          "start": 16769
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -1549,25 +1532,25 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "43 error(s), limit 0",
-        "1.63 severity-weighted findings per 100 words, budget 1.5",
-        "score 67.9, minimum 85.0"
+        "42 error(s), limit 0",
+        "1.61 severity-weighted findings per 100 words, budget 1.5",
+        "score 68.4, minimum 85.0"
       ]
     },
     "paragraphs": 85,
     "path": "stacklok-after.md",
-    "per_100_words": 2.047,
+    "per_100_words": 2.018,
     "profile": "strict",
     "prose": {
-      "errors": 43,
-      "findings": 68,
-      "per_100_words": 1.933,
+      "errors": 42,
+      "findings": 67,
+      "per_100_words": 1.904,
       "warnings": 25
     },
-    "score": 67.9,
+    "score": 68.4,
     "sentences": 342,
     "suggestions": 0,
-    "total_findings": 72,
+    "total_findings": 71,
     "unchecked": [],
     "warnings": 29,
     "words": 3518

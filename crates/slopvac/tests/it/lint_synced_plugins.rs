@@ -2235,28 +2235,26 @@ fn ignored_settings(report: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// The core spelling rule.
-const SPELLING: &str = "core:spelling.locale-variant";
+/// The core term-casing rule, which skips a word that the global `terms.allow` lists.
+const TERM_CASING: &str = "core:terms.casing";
 
 /// TM-59 (threat model X6) for terms: a plugin's style may not set the global `terms.allow`,
-/// which would exempt words from the core spelling rule. The run drops the setting and gives a
-/// `plugin-setting-ignored` warning with the key `terms.allow`, and the core rule still reports
-/// the word, as it does when the style is not listed.
+/// which would exempt words from the core rules. The run drops the setting and gives a
+/// `plugin-setting-ignored` warning with the key `terms.allow`, and `core:terms.casing` still
+/// reports the lower-case `github`, as it does when the style is not listed.
 #[test]
-fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it() {
+fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it() {
     let files = [(
         "styles/loose.toml",
-        "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"colour\"]\n"
+        "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"github\"]\n"
             .to_owned(),
     )];
-    // The spelling rule ships off, so each project turns it on.
-    let on = format!("rules = {{ \"{SPELLING}\" = \"warning\" }}");
-    let listed = acme_with(&format!("styles = [\"acme:loose\"]\n{on}"), &files);
-    let unlisted = acme_with(&on, &files);
+    let listed = acme_with("styles = [\"acme:loose\"]", &files);
+    let unlisted = acme_with("", &files);
     for sandbox in [&listed, &unlisted] {
         fs::write(
             sandbox.project().join("doc.md"),
-            "# Notes\n\nThe colour of the logo is blue.\n",
+            "# Notes\n\nWe keep the code on github for review.\n",
         )
         .unwrap();
     }
@@ -2270,9 +2268,22 @@ fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_re
         [json!({"plugin": "acme", "key": "terms.allow"})],
         "{report}\n{stderr}"
     );
-    let spelling = |report: &Value| rule_ids(report).iter().filter(|id| *id == SPELLING).count();
-    assert_eq!(spelling(&unlisted_report), 1, "{unlisted_report}");
-    assert_eq!(spelling(&report), 1, "{report}");
+    let casing = |report: &Value| -> Vec<Value> {
+        report["documents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+            .filter(|f| f["rule_id"] == TERM_CASING)
+            .map(|f| json!({"line": f["line"], "matched_text": f["matched_text"]}))
+            .collect()
+    };
+    assert_eq!(
+        casing(&unlisted_report),
+        [json!({"line": 3, "matched_text": "github"})],
+        "{unlisted_report}"
+    );
+    assert_eq!(casing(&report), casing(&unlisted_report), "{report}");
 }
 
 /// A plugin genre or style may extend only a preset of its own plugin (threat-model.md, X6). A
@@ -4851,110 +4862,4 @@ fn table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
     let source = if padded { prose + &padding } else { prose };
 
     assert_sentence_budget(&sandbox, &source, exit);
-}
-
-/// Two data plugins that both define the local id `ste-words.spelling`, a rule that matches
-/// [`WORD`]. The bare id is then ambiguous between them, but 3.0's rename alias reads it as
-/// `core:spelling.locale-variant` (config.md, section 1.3.1).
-fn install_two_plugins_with_the_old_spelling_id(sandbox: &Sandbox) {
-    let plugin = |id| {
-        (
-            id,
-            "categories = [\"categories/c.json\"]",
-            vec![("categories/c.json", category_with("ste-words", "spelling"))],
-        )
-    };
-    let (a, b) = (plugin("alpha"), plugin("beta"));
-    sandbox.install_data(&[(a.0, a.1, &a.2), (b.0, b.1, &b.2)]);
-}
-
-/// Append `rules` to the config that [`Sandbox::install_data`] wrote.
-fn append_to_config(sandbox: &Sandbox, rules: &str) {
-    let path = sandbox.project().join("slopvac.toml");
-    let mut config = fs::read_to_string(&path).unwrap();
-    config.push_str(rules);
-    fs::write(path, config).unwrap();
-    // A British spelling, which `core:spelling.locale-variant` flags, next to [`WORD`].
-    fs::write(
-        sandbox.project().join("doc.md"),
-        format!("# Title\n\nA {WORD} colour here.\n"),
-    )
-    .unwrap();
-}
-
-/// A bare `ste-words.spelling` that loses to `core:spelling.locale-variant` in its table
-/// applies to nothing, so the run does not stop on the name two plugins share. The canonical
-/// entry applies and the loser's `config-renamed-rule` notice is reported.
-#[test]
-fn a_losing_old_spelling_key_skips_the_ambiguous_rule_check() {
-    let sandbox = Sandbox::new();
-    install_two_plugins_with_the_old_spelling_id(&sandbox);
-    append_to_config(
-        &sandbox,
-        "\n[rules]\n\"ste-words.spelling\" = \"off\"\n\"core:spelling.locale-variant\" = \"error\"\n",
-    );
-
-    let (code, report, stderr) = sandbox.lint();
-
-    assert_eq!(code, Some(1), "{report}\n{stderr}");
-    let ids = rule_ids(&report);
-    assert!(
-        ids.iter().any(|id| id == "core:spelling.locale-variant"),
-        "{ids:?}"
-    );
-    assert!(
-        ids.iter().any(|id| id == "beta:ste-words.spelling"),
-        "{ids:?}"
-    );
-    assert!(!stderr.contains("ambiguous-rule"), "{stderr}");
-    let notices: Vec<_> = report["notices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|n| n["code"] == "config-renamed-rule")
-        .collect();
-    assert_eq!(notices.len(), 1, "{report}");
-    assert_eq!(notices[0]["data"]["rule"], "ste-words.spelling");
-    let message = notices[0]["message"].as_str().unwrap();
-    assert!(
-        message.ends_with(
-            "the entry was not applied because \"core:spelling.locale-variant\" is also set"
-        ),
-        "{message}"
-    );
-}
-
-/// A lone bare `ste-words.spelling` is the old name of the core rule even when two plugins
-/// define that local id: it resolves to core with the notice, and the plugins' rule is not
-/// named by it (config.md, section 1.3.1).
-#[test]
-fn a_lone_bare_old_spelling_key_resolves_to_core_even_when_two_plugins_define_the_id() {
-    let sandbox = Sandbox::new();
-    install_two_plugins_with_the_old_spelling_id(&sandbox);
-    append_to_config(&sandbox, "\n[rules]\n\"ste-words.spelling\" = \"off\"\n");
-
-    let (code, report, stderr) = sandbox.lint();
-
-    assert_eq!(code, Some(0), "{report}\n{stderr}");
-    let ids = rule_ids(&report);
-    assert!(
-        !ids.iter().any(|id| id == "core:spelling.locale-variant"),
-        "{ids:?}"
-    );
-    assert!(
-        ids.iter().any(|id| id == "alpha:ste-words.spelling"),
-        "{ids:?}"
-    );
-    assert!(!stderr.contains("ambiguous-rule"), "{stderr}");
-    let notices: Vec<_> = report["notices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|n| n["code"] == "config-renamed-rule")
-        .collect();
-    assert_eq!(notices.len(), 1, "{report}");
-    assert_eq!(
-        notices[0]["data"]["renamed_to"],
-        "core:spelling.locale-variant"
-    );
 }

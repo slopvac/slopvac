@@ -33,12 +33,6 @@ def style_name(profile: str) -> str:
 # experimental `diagram` rules ship off, but their category keeps its pack weight unless a
 # layer sets it off (slopvac-24f4).
 ADDED_IN_3 = ("diagram", "terms")
-# The generated spelling rule moved out of `ste-words` in 3.0 (lead ruling 2026-12-12). 2.x
-# gave it the dials of `ste-words`, so the 3.0 `spelling` category copies them.
-SPELLING_2X = "ste-words.spelling"
-SPELLING_3X = "spelling.locale-variant"
-SPELLING_CATEGORY_2X = "ste-words"
-SPELLING_CATEGORY_3X = "spelling"
 
 
 def vocabulary_style_name(profile: str) -> str:

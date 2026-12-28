@@ -1237,20 +1237,30 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     entries = tomllib.loads(shared.read_text(encoding="utf-8"))["rules"]
     removed = [entry["id"] for entry in entries]
     assert removed, "the shared list names the removed rules"
-    pages = build_site.generate_rules(build_site.rules_listing())
+    listing = build_site.rules_listing()
+    pages = build_site.generate_rules(listing)
     for key in removed:
         category, rule = key.split(".", 1)
-        assert build_site.rule_page_path(category, rule) not in pages, key
-        assert rule not in pages[f"rules/{category}/index.md"], key
-        assert rule not in pages["rules/index.md"], key
+        path = build_site.rule_page_path(category, rule)
+        assert path not in pages, key
+        # An index entry is the link to the page and the backticked local id. The rule's
+        # name can be an ordinary word of the category description, so match neither.
+        index = pages.get(f"rules/{category}/index.md", "")
+        assert f"]({rule}.md)" not in index, key
+        assert f"`{key}`" not in index, key
+        exact_id = re.compile(rf"(?<![\w.-]){re.escape(key)}(?![\w-])")
+        link = f"{category}/{rule}.md"
+        assert not [p for p, t in pages.items() if exact_id.search(t) or link in t], key
+    # 3.0 builds before this one listed ``ste-words.spelling`` under this id.
+    assert "rules/spelling/locale-variant.md" not in pages
+    assert "](locale-variant.md)" not in pages.get("rules/spelling/index.md", "")
+    assert not [p for p, t in pages.items() if "spelling/locale-variant.md" in t]
     # A rule next to the removed ones is still listed.
-    assert "rules/ste-words/index.md" in pages
-    assert "spelling" in pages["rules/ste-words/index.md"]
-    assert not [
-        p
-        for p, text in pages.items()
-        if any(k.split(".", 1)[1] in text for k in removed)
-    ]
+    assert "rules/ste-words/approved-word-substitution.md" in pages
+    assert (
+        "](approved-word-substitution.md): `ste-words.approved-word-substitution`"
+        in pages["rules/ste-words/index.md"]
+    )
 
 
 def test_removed_rules_fails_when_the_contract_file_is_missing(

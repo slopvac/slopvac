@@ -1831,7 +1831,6 @@ fn lint_request(
             disable: m
                 .get_many::<String>("disable")
                 .map_or_default(|v| v.cloned().collect()),
-            locale: m.get_one::<String>("locale").cloned(),
             mode: flag_mode(m),
             config_mode: true,
             selection_checked: false,

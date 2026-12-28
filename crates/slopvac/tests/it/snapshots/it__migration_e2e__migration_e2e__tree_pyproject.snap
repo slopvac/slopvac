@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac/tests/migration_e2e.rs
+source: crates/slopvac/tests/it/migration_e2e.rs
 expression: render(&project.files()?)?
 ---
 ==> README.md <==
@@ -57,7 +57,6 @@ profile = "strict"
 "core:prose-inflation" = { severity = "error", max_per_100_words = 0.3, weight = 1.5 }
 "core:prose-promotion" = { severity = "error", max_per_100_words = 0.2, weight = 1.2 }
 "core:prose-scope" = { severity = "error", max_per_100_words = 0.3, weight = 1.0 }
-"core:spelling" = { severity = "error", max_per_100_words = 0.5, weight = 1.2 }
 "core:ste-descriptive" = { severity = "error", max_per_100_words = 0.4, weight = 1.0 }
 "core:ste-nouns" = { severity = "error", max_per_100_words = 0.3, weight = 1.0 }
 "core:ste-practices" = { severity = "warning", max_per_100_words = 0.5, weight = 0.8 }
@@ -204,7 +203,6 @@ profile = "strict"
 "core:prose-scope.implementation-leak" = "error"
 "core:prose-scope.mixed-content-types" = "error"
 "core:prose-scope.rejected-alternative" = "error"
-"core:spelling.locale-variant" = "error"
 "core:ste-descriptive.information-not-gradual" = "error"
 "core:ste-descriptive.missing-key-word-structure" = "error"
 "core:ste-descriptive.paragraph-has-multiple-topics" = "error"
