@@ -113,4 +113,3 @@ The policy upholds three principles.
 
 <!-- silent: fp, a count the page holds -->
 The policy holds three principles.
-

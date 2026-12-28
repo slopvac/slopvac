@@ -1114,11 +1114,6 @@
         {
           "name": "quotation",
           "detector": "quotation"
-        },
-        {
-          "name": "list-label",
-          "detector": "list-label",
-          "description": "Skips `Excluded:`, `Not included:` or `Out of scope:` alone on its line when a list opens next in the same container. The label still fires before any other block, before a list in another container, and with text after the colon, as in `Excluded: browser checks.`"
         }
       ],
       "examples": [
@@ -1145,10 +1140,6 @@
         {
           "bad": "The project does not pin, and neither does the template.",
           "good": "Pin the project and the template to one commit."
-        },
-        {
-          "bad": "Out of scope: browser checks and visual polish.",
-          "good": "Browser checks and visual polish need a person. Run the smoke command before release."
         }
       ],
       "fix": "State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.",

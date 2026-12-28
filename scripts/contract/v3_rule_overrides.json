@@ -204,20 +204,6 @@
         "source_sha256": "77da598099c735add630986f8649b8cae6b513b68bc0a299cacf5b38c6de165c",
         "value": "negative inventory: {match} -- the reader learns only what's absent. State the behaviour, the constraint, or what to do"
       },
-      "exceptions": {
-        "source_sha256": "1f67debceeccd54b87a325e8d9bb46fdde06f45688d39d5f1ea40b2dc629278c",
-        "value": [
-          {
-            "name": "quotation",
-            "detector": "quotation"
-          },
-          {
-            "name": "list-label",
-            "detector": "list-label",
-            "description": "Skips `Excluded:`, `Not included:` or `Out of scope:` alone on its line when a list opens next in the same container. The label still fires before any other block, before a list in another container, and with text after the colon, as in `Excluded: browser checks.`"
-          }
-        ]
-      },
       "examples": {
         "source_sha256": "cdb9dd55498c56e26f9a53fa37389bf90530784cdff8ec72a11f8cf6ceff0bd9",
         "value": [
@@ -244,10 +230,6 @@
           {
             "bad": "The project does not pin, and neither does the template.",
             "good": "Pin the project and the template to one commit."
-          },
-          {
-            "bad": "Out of scope: browser checks and visual polish.",
-            "good": "Browser checks and visual polish need a person. Run the smoke command before release."
           }
         ]
       }

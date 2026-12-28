@@ -3,8 +3,7 @@
 //! A rule lists its exceptions by name. An exception with a `detector` drops a finding on
 //! its own, with no annotation in the document. [`Detectors`] resolves the detector name:
 //!
-//! - `quotation`, `code-span`, `negated-antecedent`, `proper-noun`, `declared-term` and
-//!   `list-label` are built in.
+//! - `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term` are built in.
 //! - A name registered with [`Detectors::register`] runs that detector.
 //! - Any other name is a context tag, so `requirement` and `enforced-invariant` come from
 //!   the taggers in `slopvac-context`, and a pack's own tag works the same way. The finding
@@ -15,7 +14,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use slopvac_model::Span;
-use slopvac_parse::{Block, BlockKind, Container, Document, Projection};
+use slopvac_parse::{BlockKind, Document, Projection};
 use slopvac_text::{Pattern, split_sentences_tail};
 
 /// Where a [`MatchSite`]'s text sits in the projection it was cut from.
@@ -144,55 +143,6 @@ impl Detector for CodeSpan {
             .code_spans
             .iter()
             .any(|c| c.start() <= site.span.start() && site.span.end() <= c.end())
-    }
-}
-
-/// A scope label alone on its line, such as `Out of scope:`, that opens a list. The list
-/// holds what the label scopes; a label followed by any other block is still a finding.
-struct ListLabel;
-
-/// The labels `list-label` answers for, lowercase with single spaces.
-const LIST_LABELS: &[&str] = &["excluded", "not included", "out of scope"];
-
-/// Whether `next` is the start of a list in the container that holds `label`: the same list
-/// items and block quotes, then a list item. A container whose span the parser did not
-/// record cannot be told from its sibling, so it gives no list.
-fn opens_list_in_container_of(document: &Document, label: &Block, next: &Block) -> bool {
-    let holders = document
-        .container_spans
-        .iter()
-        .filter(|c| c.start() <= label.span.start() && label.span.end() <= c.end());
-    matches!(
-        next.containers.get(label.containers.len()),
-        Some(Container::ListItem { .. })
-    ) && next.containers.starts_with(&label.containers)
-        && holders.clone().count() == label.containers.len()
-        && holders.clone().all(|c| next.span.end() <= c.end())
-}
-
-impl Detector for ListLabel {
-    fn name(&self) -> &'static str {
-        "list-label"
-    }
-
-    fn detects(&self, site: &MatchSite<'_>) -> bool {
-        let label = site.text[site.range.clone()]
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        if !LIST_LABELS.contains(&label.as_str())
-            || !site.text[..site.range.start].trim().is_empty()
-            || site.text[site.range.end..].trim() != ":"
-        {
-            return false;
-        }
-        let blocks = &site.document.blocks;
-        let after = blocks.partition_point(|b| b.span.start() <= site.span.start());
-        let (Some(own), Some(next)) = (after.checked_sub(1), blocks.get(after)) else {
-            return false;
-        };
-        opens_list_in_container_of(site.document, &blocks[own], next)
     }
 }
 
@@ -582,8 +532,8 @@ impl Default for Detectors {
 }
 
 impl Detectors {
-    /// The built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun`,
-    /// `declared-term` and `list-label`.
+    /// The built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and
+    /// `declared-term`.
     #[must_use]
     pub fn builtin() -> Self {
         let mut detectors = Self {
@@ -595,7 +545,6 @@ impl Detectors {
             Box::new(NegatedAntecedent),
             Box::new(ProperNoun),
             Box::new(DeclaredTerm::default()),
-            Box::new(ListLabel),
         ] {
             detectors
                 .register(detector)

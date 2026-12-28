@@ -135,21 +135,16 @@ fn parse_mdx_inner(source: &str, body: Span) -> Result<Document, ParseError> {
         blocks: Vec::new(),
         code_spans: Vec::new(),
         containers: Vec::new(),
-        container_spans: Vec::new(),
         lists: Vec::new(),
     };
     walker.block(&tree);
     let Walker {
         mut blocks,
         code_spans,
-        container_spans,
         ..
     } = walker;
     blocks.extend(masked.admonitions.iter().cloned());
-    let mut document = finish(blocks, code_spans);
-    // The walk visits containers in source order.
-    document.container_spans = container_spans;
-    Ok(document)
+    Ok(finish(blocks, code_spans))
 }
 
 /// The source ranges of MDX syntax that is code, not prose: `{expressions}`, `import` and
@@ -336,8 +331,6 @@ struct Walker<'a> {
     code_spans: Vec<Span>,
     /// The lists and block quotes the walk is inside.
     containers: Vec<Container>,
-    /// The source span of each list item and block quote walked so far.
-    container_spans: Vec<Span>,
     /// Whether each enclosing list is ordered.
     lists: Vec<bool>,
 }
@@ -408,14 +401,11 @@ impl Walker<'_> {
                 let (lists, containers) = (self.lists.len(), self.containers.len());
                 match node {
                     Node::List(list) => self.lists.push(list.ordered),
-                    Node::ListItem(_) => self.open_container(
-                        node,
-                        Container::ListItem {
-                            ordered: self.lists.last().copied().unwrap_or(false),
-                            depth: self.lists.len(),
-                        },
-                    ),
-                    Node::Blockquote(_) => self.open_container(node, Container::BlockQuote),
+                    Node::ListItem(_) => self.containers.push(Container::ListItem {
+                        ordered: self.lists.last().copied().unwrap_or(false),
+                        depth: self.lists.len(),
+                    }),
+                    Node::Blockquote(_) => self.containers.push(Container::BlockQuote),
                     _ => {}
                 }
                 for child in node.children().into_iter().flatten() {
@@ -425,14 +415,6 @@ impl Walker<'_> {
                 self.containers.truncate(containers);
             }
         }
-    }
-
-    fn open_container(&mut self, node: &Node, container: Container) {
-        if let Some(r) = range(node) {
-            let span = self.span(r);
-            self.container_spans.push(span);
-        }
-        self.containers.push(container);
     }
 
     fn prose(&mut self, node: &Node, kind: BlockKind, trim: bool) {

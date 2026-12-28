@@ -693,8 +693,7 @@ Cut low-value negative inventory
 - **What.** Flags a statement of what's missing, with no behaviour or action.
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.
-- **Suppressible with.** `quotation`, `list-label`. Any other reason is reported, not honoured.
-  - `list-label`: Skips `Excluded:`, `Not included:` or `Out of scope:` alone on its line when a list opens next in the same container. The label still fires before any other block, before a list in another container, and with text after the colon, as in `Excluded: browser checks.`
+- **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.rhetorical-question-transition`
