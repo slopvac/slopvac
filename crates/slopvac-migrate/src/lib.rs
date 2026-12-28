@@ -24,6 +24,7 @@ mod limits;
 mod lint;
 mod messages;
 mod nesting;
+mod output;
 mod overlap;
 mod overrides;
 mod plan;
@@ -37,13 +38,14 @@ mod symlink;
 mod walk;
 
 use std::fmt;
+use std::path::PathBuf;
 
 use slopvac_config::Code;
 
 use crate::messages::{MigrateMessage, MigrateText};
 
 pub use backup::{Point, Restored, apply, apply_hooked, restore, restore_hooked};
-pub use cli::{CliFailure, command, execute, run};
+pub use cli::{CliFailure, command, execute, print_refused, run};
 pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
@@ -55,6 +57,7 @@ pub use messages::{
     cache_directory_place, config_symlink, error_entries, io_failed, phrase_entries,
     plugins_not_loaded, text_entries,
 };
+pub use output::{Blocker, Failure, FileAction, FileChange, Mode, Output, RuleCount};
 pub use plan::{
     BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_in_home, plan_with_limits, render_diff,
 };
@@ -77,8 +80,9 @@ pub struct Options {
 /// non-zero `suppressed` count and a `reason` that states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
-    /// The file that holds the setting.
-    pub file: String,
+    /// The file that holds the setting, as the file system spells it, so that the JSON output
+    /// can refuse a name that is not UTF-8.
+    pub file: PathBuf,
     /// The key path, such as `vale.binary` or `overrides[0].guidance`.
     pub key: String,
     /// One-based line of the key.
@@ -88,13 +92,16 @@ pub struct Dropped {
     /// Zero for a real setting. For the closing record of a capped list, how many settings
     /// the run left out.
     pub suppressed: usize,
+    /// The text report cuts a long `file`, as it cuts the other fields of a record that a
+    /// bounded list kept.
+    pub(crate) cut_file_in_text: bool,
 }
 
 impl Dropped {
     /// A setting at `line` of `file`.
     #[must_use]
     pub fn new(
-        file: impl Into<String>,
+        file: impl Into<PathBuf>,
         key: impl Into<String>,
         line: usize,
         reason: impl Into<String>,
@@ -105,6 +112,7 @@ impl Dropped {
             line,
             reason: reason.into(),
             suppressed: 0,
+            cut_file_in_text: false,
         }
     }
 
@@ -112,11 +120,12 @@ impl Dropped {
     #[must_use]
     pub fn suppression(count: usize) -> Self {
         Self {
-            file: String::new(),
+            file: PathBuf::new(),
             key: String::new(),
             line: 0,
             reason: MigrateText::DroppedSuppressed { count }.to_string(),
             suppressed: count,
+            cut_file_in_text: false,
         }
     }
 
@@ -183,9 +192,13 @@ impl fmt::Display for Dropped {
         if self.suppressed > 0 {
             return f.write_str(&self.reason);
         }
+        let mut file = self.file.display().to_string();
+        if self.cut_file_in_text {
+            file = capped::clip(&file);
+        }
         f.write_str(
             &MigrateText::DroppedAt {
-                file: self.file.clone(),
+                file,
                 line: self.line.to_string(),
                 key: self.key.clone(),
                 reason: self.reason.clone(),
@@ -198,6 +211,22 @@ impl fmt::Display for Dropped {
 /// What separates the records of [`Error::Dropped`] in its message: each record on its own
 /// indented line.
 const DROPPED_SEPARATOR: &str = "\n  ";
+
+/// Where the TOML parser stopped in `text` and what it said, for a message: the line of
+/// `span` and the parser's `message`, never a line of `text` itself.
+pub(crate) fn parse_detail(
+    text: &str,
+    span: Option<std::ops::Range<usize>>,
+    message: &str,
+) -> String {
+    MigrateText::ParseAtLine {
+        line: span
+            .map_or(1, |s| crate::config::line_of(text, s.start))
+            .to_string(),
+        message: message.to_owned(),
+    }
+    .to_string()
+}
 
 /// Failures of a migration.
 #[derive(Debug, thiserror::Error)]
@@ -379,6 +408,28 @@ pub enum Error {
 }
 
 impl Error {
+    /// [`Self::Parse`] for `file`, whose `text` the TOML parser refused at `span` with `message`.
+    ///
+    /// The message is the parser's description and the line it stopped at, never the parser's
+    /// rendering of the error, which quotes the offending source line (policies.md, 1.7).
+    #[must_use]
+    pub(crate) fn parse(
+        file: &str,
+        text: &str,
+        span: Option<std::ops::Range<usize>>,
+        message: &str,
+    ) -> Self {
+        Self::Parse {
+            file: file.to_owned(),
+            message: parse_detail(text, span, message),
+        }
+    }
+
+    /// [`Self::parse`] for an error of `toml_edit`.
+    #[must_use]
+    pub(crate) fn toml(file: &str, text: &str, e: &toml_edit::TomlError) -> Self {
+        Self::parse(file, text, e.span(), e.message())
+    }
     /// The stable error code (docs/contract/policies.md, section 3.5).
     ///
     /// The four codes that `slopvac-config` publishes come from its [`Code`]; the others come

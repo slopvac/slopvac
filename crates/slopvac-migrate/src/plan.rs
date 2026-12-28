@@ -399,7 +399,7 @@ fn plan_dir(
         None
     };
     let py_table = match py_text.as_deref() {
-        Some(text) => extract_tool_table(text, &rel(root, &pyproject).display().to_string())?,
+        Some(text) => extract_tool_table(text, &rel(root, &pyproject))?,
         None => None,
     };
     one_source(root, found, py_table.is_some())?;
@@ -420,10 +420,11 @@ fn plan_dir(
     } else {
         return Ok(());
     };
-    let label = rel(root, &source).display().to_string();
+    let file = rel(root, &source);
+    let label = file.display().to_string();
     let py = py_text.as_deref().filter(|_| origin == Origin::Pyproject);
     let outer = py.and_then(|t| key_lines(t).ok());
-    let migrate = |options| migrate_config_in(&old, &label, renames, options, outer.as_ref());
+    let migrate = |options| migrate_config_in(&old, &file, renames, options, outer.as_ref());
     let rewrite = match migrate(options) {
         Ok(rw) => rw,
         Err(e) => {
@@ -479,7 +480,7 @@ fn plan_dir(
         root,
         dir,
         &Referrer {
-            label: &label,
+            file: &file,
             references: &references,
             lines: &lines,
             outer: outer.as_ref(),
@@ -605,7 +606,7 @@ fn located(e: &Error) -> (usize, String) {
 
 /// The blocklist settings of one config, with where to find their lines.
 struct Referrer<'a> {
-    label: &'a str,
+    file: &'a Path,
     references: &'a [blocklist::Reference],
     lines: &'a KeyLines,
     outer: Option<&'a KeyLines>,
@@ -630,7 +631,7 @@ fn plan_blocklists(
             root,
             dir,
             reference,
-            from.label,
+            from.file,
             line,
             &mut plan.blocklists,
             budget,
@@ -793,31 +794,19 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
 ///
 /// # Errors
 /// [`Error::Parse`] naming `file` and the line, when the text is not valid TOML.
-fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>, Error> {
+fn extract_tool_table(text: &str, file: &Path) -> Result<Option<(String, String)>, Error> {
+    let shown = file.display().to_string();
     crate::nesting::check(text).map_err(|refusal| match refusal {
         Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, crate::nesting::TABLES_KEY)]),
         Refusal::ParserFailed => Error::Parse {
-            file: file.to_owned(),
+            file: shown.clone(),
             message: MigratePhrase::ParserFailed.as_static().to_owned(),
         },
-        Refusal::Invalid(e) => Error::Parse {
-            file: file.to_owned(),
-            message: MigrateText::ParseAtLine {
-                line: e
-                    .span()
-                    .map_or(1, |s| crate::config::line_of(text, s.start))
-                    .to_string(),
-                message: e.message().to_owned(),
-            }
-            .to_string(),
-        },
+        Refusal::Invalid(e) => Error::toml(&shown, text, &e),
     })?;
     let mut doc: DocumentMut = text
         .parse()
-        .map_err(|e: toml_edit::TomlError| Error::Parse {
-            file: file.to_owned(),
-            message: e.to_string(),
-        })?;
+        .map_err(|e: toml_edit::TomlError| Error::toml(&shown, text, &e))?;
     Ok(split_tool_table(&mut doc))
 }
 
@@ -891,7 +880,7 @@ fn plan_document(
     for r in &found.removed {
         plan.notes.push(
             Dropped::new(
-                label.display().to_string(),
+                &label,
                 MigrateText::DirectiveKey { id: r.id.clone() }.to_string(),
                 r.line,
                 MigratePhrase::ReasonRuleGone.as_static(),
@@ -910,7 +899,7 @@ fn plan_document(
     }
     dropped.extend(found.unknown.into_iter().map(|u| {
         Dropped::new(
-            label.display().to_string(),
+            &label,
             MigrateText::DirectiveKey { id: u.id.clone() }.to_string(),
             u.line,
             MigratePhrase::ReasonUnknownDirectiveId.as_static(),

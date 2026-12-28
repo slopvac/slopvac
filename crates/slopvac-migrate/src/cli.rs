@@ -8,8 +8,9 @@ use slopvac_sanitize as sanitize;
 
 use crate::backup::{apply, restore};
 use crate::messages::{MigratePhrase, MigrateText};
-use crate::plan::{BACKUP_DIR, plan, render_diff};
-use crate::{Error, Linter, Options, Phase, RenameTable, compare};
+use crate::output::{Mode, Output};
+use crate::plan::{BACKUP_DIR, Plan, plan, render_diff};
+use crate::{Error, Linter, Options, Phase, RenameTable, RuleDelta, compare};
 
 /// The clap definition of `slopvac migrate`.
 #[must_use]
@@ -28,6 +29,14 @@ pub fn command() -> Command {
                 .long("write")
                 .action(ArgAction::SetTrue)
                 .help(MigratePhrase::HelpWrite.as_static()),
+        )
+        .arg(
+            Arg::new("format")
+                .long("format")
+                .value_name("FORMAT")
+                .value_parser(["text", "json"])
+                .default_value("text")
+                .help(MigratePhrase::HelpFormat.as_static()),
         )
         .arg(
             Arg::new("preserve-behavior")
@@ -135,7 +144,12 @@ pub fn execute(
         .get_one::<PathBuf>("path")
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
-    execute_in(matches, linter, steering, state, out, &root)
+    let result = if is_json(matches) {
+        execute_json(matches, linter, steering, state, out, &root)
+    } else {
+        execute_in(matches, linter, steering, state, out, &root)
+    };
+    result
         .map_err(|e| e.redacted(&root))
         .map_err(|source| CliFailure {
             code: source.code(),
@@ -189,14 +203,7 @@ fn execute_in(
         };
         writeln!(out, "{text}").map_err(io)?;
     }
-    let before = linter.lint_selected(
-        &root,
-        Phase::Before,
-        &plan.before_overlay(&root),
-        &plan.documents,
-    )?;
-    let after = linter.lint_selected(&root, Phase::After, &plan.overlay(&root), &plan.documents)?;
-    let rows = compare(&before, &after, &renames);
+    let rows = compared_rows(linter, &root, &plan, &renames)?;
     let changed: Vec<_> = rows.iter().filter(|r| r.changed()).collect();
     if !changed.is_empty() {
         writeln!(out, "{}", MigratePhrase::OutByRule.as_static()).map_err(io)?;
@@ -232,4 +239,149 @@ fn execute_in(
         writeln!(out, "{}", MigratePhrase::OutPreview.as_static()).map_err(io)?;
     }
     Ok(())
+}
+
+/// The per-rule counts before and after the plan, for every rule found on either side.
+fn compared_rows(
+    linter: &dyn Linter,
+    root: &Path,
+    plan: &Plan,
+    renames: &RenameTable,
+) -> Result<Vec<RuleDelta>, Error> {
+    let before = linter.lint_selected(
+        root,
+        Phase::Before,
+        &plan.before_overlay(root),
+        &plan.documents,
+    )?;
+    let after = linter.lint_selected(root, Phase::After, &plan.overlay(root), &plan.documents)?;
+    Ok(compare(&before, &after, renames))
+}
+
+/// `--format json`: print the document of the run on `out`, and return the failure of a run
+/// that stopped. A blocker or any other failure still prints its document first, so standard
+/// output holds the document alone and the caller prints the message on standard error.
+fn execute_json(
+    matches: &ArgMatches,
+    linter: &dyn Linter,
+    steering: &str,
+    state: &Path,
+    out: &mut dyn Write,
+    root: &Path,
+) -> Result<(), Error> {
+    let mode = mode_of(matches);
+    let result = json_document(matches, linter, steering, state, root, mode);
+    let (doc, outcome) = match result {
+        Ok(doc) => (doc, Ok(())),
+        Err(e) => {
+            let e = representable_blockers(e).redacted(root);
+            (Output::failed(mode, &e), Err(e))
+        }
+    };
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| Error::Lint(e.to_string()))?;
+    writeln!(out, "{text}").map_err(|e| Error::io(root, e))?;
+    outcome
+}
+
+fn json_document(
+    matches: &ArgMatches,
+    linter: &dyn Linter,
+    steering: &str,
+    state: &Path,
+    root: &Path,
+    mode: Mode,
+) -> Result<Output, Error> {
+    let mut doc = Output::new(mode);
+    if mode == Mode::Restore {
+        let done = restore(root, state, matches.get_flag("force"))?;
+        doc.restored = done.restored;
+        for k in &done.kept {
+            representable(k)?;
+        }
+        doc.kept = done
+            .kept
+            .iter()
+            .map(|k| k.to_string_lossy().into_owned())
+            .collect();
+        return Ok(doc);
+    }
+    let options = Options {
+        preserve_behavior: matches.get_flag("preserve-behavior"),
+    };
+    let renames = RenameTable::bundled();
+    let plan = plan(root, &renames, options, steering)?;
+    doc.warnings = plan.warnings.iter().map(|w| sanitize::line(w)).collect();
+    if plan.is_empty() {
+        return Ok(doc);
+    }
+    doc.notes = plan.notes.iter().map(|n| sanitize::line(n)).collect();
+    for change in &plan.changes {
+        representable(&change.path)?;
+    }
+    doc.set_changes(&plan.changes);
+    let rows = compared_rows(linter, root, &plan, &renames)?;
+    doc.set_by_rule(&rows.iter().filter(|r| r.changed()).collect::<Vec<_>>());
+    doc.incomplete = plan.approximate.iter().map(|a| sanitize::line(a)).collect();
+    if mode == Mode::Write {
+        apply(root, &plan, state)?;
+    }
+    Ok(doc)
+}
+
+/// Refuse a report path that is not valid UTF-8: a consumer resolves the string a report
+/// holds, and a lossy `U+FFFD` stands for no single file.
+fn representable(path: &Path) -> Result<(), Error> {
+    match path.to_str() {
+        Some(_) => Ok(()),
+        None => Err(Error::NotUtf8 {
+            path: path.to_string_lossy().into_owned(),
+        }),
+    }
+}
+
+/// `error`, or the refusal of the first blocker whose path the report cannot spell.
+fn representable_blockers(error: Error) -> Error {
+    match &error {
+        Error::Dropped(records) => records
+            .iter()
+            .find_map(|r| representable(&r.file).err())
+            .unwrap_or(error),
+        _ => error,
+    }
+}
+
+fn is_json(matches: &ArgMatches) -> bool {
+    matches.get_one::<String>("format").map(String::as_str) == Some("json")
+}
+
+fn mode_of(matches: &ArgMatches) -> Mode {
+    if matches.get_flag("restore") {
+        Mode::Restore
+    } else if matches.get_flag("write") {
+        Mode::Write
+    } else {
+        Mode::Preview
+    }
+}
+
+/// Under `--format json`, print on `out` the document of a run that the caller stopped
+/// before [`execute`] could start, such as a per-user cache directory it could not resolve,
+/// with the stable `code` and the unescaped `message` of that failure. Standard output then
+/// holds that document alone, and the caller prints the message on standard error as for
+/// any other failure. Under `--format text` it prints nothing.
+///
+/// # Errors
+/// The failure to write `out`.
+pub fn print_refused(
+    matches: &ArgMatches,
+    code: &str,
+    message: &str,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
+    if !is_json(matches) {
+        return Ok(());
+    }
+    let doc = Output::refused(mode_of(matches), code, message);
+    let text = serde_json::to_string_pretty(&doc).map_err(std::io::Error::other)?;
+    writeln!(out, "{text}")
 }

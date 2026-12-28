@@ -17,6 +17,8 @@
 //! nests under ten levels (`overrides[0].categories.x.rules.y`), and `extends` chains are
 //! bounded at the same number by the config loader.
 
+use std::path::Path;
+
 use frontmatter_spans::LineIndex;
 use toml_edit::{ArrayOfTables, Document, Item, Key, TableLike, TomlError, Value};
 
@@ -40,7 +42,7 @@ impl TooDeep {
     /// The refusal as a blocking record: `config-legacy-dropped`, exit 2. The content parses
     /// but migrate cannot carry it over, so it is not a syntax failure. `key` is the key the
     /// record names.
-    pub(crate) fn dropped(self, file: &str, key: &str) -> Dropped {
+    pub(crate) fn dropped(self, file: &Path, key: &str) -> Dropped {
         Dropped::new(
             file,
             key,
