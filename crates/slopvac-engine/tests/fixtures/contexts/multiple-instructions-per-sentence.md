@@ -43,6 +43,9 @@ Open the console, then check the file and delete the logs.
 <!-- matches: Run the job then -->
 Run the job then verify it.
 
+<!-- silent: tn, a colon before "then" closes a condition, not a second command -->
+If the status is red: then retry the job.
+
 <!-- silent: fn, recall item: an unlisted third verb after a ", then" pair (slopvac-sc49.37) -->
 Open the console, then check the file and archive the logs.
 

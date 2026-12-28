@@ -2052,7 +2052,7 @@ Write one instruction per sentence
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
-- **What.** Flags a step that gives two instructions in one sentence.
+- **What.** Flags a step that gives two instructions in one sentence. Two commands joined by a comma and "then" are permitted.
 - **Why.** A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.
 - **Fix.** Give each instruction its own sentence or step.
 - **Suppressible with.** `quotation`, `code-span`, `simultaneous-actions`. Any other reason is reported, not honoured.

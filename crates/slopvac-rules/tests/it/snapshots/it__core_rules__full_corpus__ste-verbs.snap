@@ -1138,3 +1138,7 @@ expression: out
 5770	core:ste-verbs.passive-voice	1054..1061	"be read"
 5770	core:ste-verbs.passive-voice	1655..1663	"is saved"
 5770	core:ste-verbs.passive-voice	1820..1829	"is marked"
+5771	core:ste-verbs.passive-voice	47..57	"is trusted"
+5775	core:ste-verbs.passive-voice	154..164	"is written"
+5775	core:ste-verbs.passive-voice	270..276	"is set"
+5776	core:ste-verbs.passive-voice	193..201	"is added"

@@ -2,13 +2,10 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
-83	core:ste-procedural.multiple-instructions-per-sentence	0..32	"The loader parses the file, then"
 251	core:ste-procedural.condition-after-command	0..33	"Upgrade the client before 1 June."
 263	core:ste-procedural.condition-after-command	0..47	"Restart the worker after the config is written."
 304	core:ste-procedural.condition-after-command	0..44	"Stop polling when the run is no longer live."
 372	core:ste-procedural.multiple-instructions-per-sentence	0..27	"Open an SSH session and run"
-439	core:ste-procedural.multiple-instructions-per-sentence	0..37	"Reviewers make a recommendation, then"
-440	core:ste-procedural.multiple-instructions-per-sentence	0..34	"Reviewers recommend a change, then"
 448	core:ste-procedural.condition-after-command	0..35	"Start a replica before you migrate."
 504	core:ste-procedural.condition-after-command	0..37	"Use this when the input exceeds 1 GB."
 586	core:ste-procedural.condition-after-command	0..64	"Add the service account to the whitelist before he runs the job."
@@ -127,7 +124,6 @@ expression: out
 4125	core:ste-procedural.condition-after-command	0..62	"Run the rule-data tests after changing a rule or its examples:"
 4342	core:ste-procedural.multiple-instructions-per-sentence	0..110	"The report starts with a line that marks it as untrusted provider output (`review-report-untrusted`), and then"
 4372	core:ste-procedural.multiple-instructions-per-sentence	0..7	"It then"
-4601	core:ste-procedural.multiple-instructions-per-sentence	0..29	"Please leverageः this, then"
 4608	core:ste-procedural.multiple-instructions-per-sentence	0..22	"Click here… and then"
 4835	core:ste-procedural.condition-after-command	0..50	"Do not run the job unless the backup has finished."
 5351	core:ste-procedural.condition-after-command	0..59	"Do\u{a0}not\u{a0}run\u{a0}the\u{a0}job\u{a0}unless\u{a0}the\u{a0}backup\u{a0}has\u{a0}finished."
@@ -135,4 +131,4 @@ expression: out
 5355	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the backup has fİnİshed."
 5358	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the bacKup has finished."
 5359	core:ste-procedural.condition-after-command	0..53	"Do\r\nnot run the job unless the backup has finished.\r\n"
-5745	core:ste-procedural.multiple-instructions-per-sentence	0..43	"The guide opens with the install step, then"
+5745	core:ste-procedural.multiple-instructions-per-sentence	0..64	"The guide opens with the install step, then configure and verify"

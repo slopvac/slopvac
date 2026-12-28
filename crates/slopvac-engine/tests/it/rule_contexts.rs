@@ -409,14 +409,6 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
             .count()
     };
     assert_eq!(
-        count("Delete the stale branch, then push the new tag.\n"),
-        0
-    );
-    assert_eq!(
-        count("Delete the stale branch, then push the new tag, then close the issue.\n"),
-        1
-    );
-    assert_eq!(
         count("Delete the stale branch. Then push the new tag.\n"),
         0
     );

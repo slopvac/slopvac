@@ -3,7 +3,7 @@
 <!-- "the earlier version" and its kin before a version number, a version id or a variable name
 a version, which prose-craft.versions asks for, not a road not taken (dogfood
 slopvac-8l4.24.102). The rule skips "version" before a number, a "v"-prefixed id, a "$" variable
-or an all-caps name with an underscore. Recall items, shapes it still reports: a version id in
+or an all-caps name. Recall items, shapes it still reports: a version id in
 inline code, which masking hides from the rule. -->
 
 <!-- silent: tn, a version variable names a version (dogfood slopvac-8l4.24.102) -->
@@ -17,6 +17,13 @@ Pin the previous version v1.8.0 in the lockfile.
 
 <!-- silent: tn, a shell variable names a version -->
 Set the old version $OLD_VERSION in the manifest.
+
+<!-- silent: tn, an all-caps name names a version -->
+Pin the previous version LTS in the lockfile.
+
+<!-- fires: tp, a frequency is no version id -->
+<!-- matches: The earlier version -->
+The earlier version 2.4GHz mode replaced was slower.
 
 <!-- fires: tp, a word that starts with a digit is no version id -->
 <!-- matches: The earlier version -->
