@@ -80,7 +80,7 @@ Licences: `deny.toml` allows permissive licences plus MPL-2.0. The CC BY-SA 4.0 
 
 ## Rules
 
-The 3.x core rules are the category files under [`crates/slopvac-plugin-loader/core/categories/`](crates/slopvac-plugin-loader/core/categories/). They were converted from the recorded 2.x YAML sources in [`tests/fixtures/rules-2x/`](tests/fixtures/rules-2x/) by `scripts/contract/convert_rules_v2_to_v3.py`. Each YAML file defines a category and its rules. Add examples of text the rule should flag and text it should leave alone.
+The 3.x core rules are the category files under [`crates/slopvac-plugin-loader/core/categories/`](crates/slopvac-plugin-loader/core/categories/). They are generated: `scripts/contract/convert_rules_v2_to_v3.py` writes them from the recorded 2.x YAML sources in [`tests/fixtures/rules-2x/`](tests/fixtures/rules-2x/) and the 3.x changes in `scripts/contract/v3_rule_overrides.json`. To change a rule, edit its override, never the YAML or a category file, and follow [Change a rule](crates/slopvac-rules/tests/fixtures/README.md#change-a-rule), which also records the parity corpus and the span snapshots. Add examples of text the rule should flag and text it should leave alone.
 
 Run the rule-data tests after changing a rule or its examples:
 
