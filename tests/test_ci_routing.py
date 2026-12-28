@@ -1398,16 +1398,14 @@ EVENT_ONLY = {
 # Gated jobs that the changed files route on every event, forced or not: the OS-surface legs
 # (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
 DIFF_ROUTED = {"rust-os"}
-# Gated jobs that their own path class routes on a pull request and in the queue, forced or
-# not; a dispatch has no diff and runs them.
+# Gated jobs that only their own path class routes: a forced run does not select them. A dispatch
+# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there.
 CLASS_ROUTED = {"accuracy"}
 
 
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
-    jobs = set(PLAN_KEYS) - DIFF_ROUTED
-    if event != "workflow_dispatch":
-        jobs -= CLASS_ROUTED
+    jobs = set(PLAN_KEYS) - DIFF_ROUTED - CLASS_ROUTED
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
     return jobs
 
@@ -4525,6 +4523,9 @@ ACCURACY_CRATE = "slopvac-engine"
 # that runs, not the modules that compile: the whole `it` binary builds, with its crate's
 # tests/ directory and these.
 TEST_SUPPORT = "test-support"
+# Files that only a dependency's unit tests embed: the ratchet builds that crate as a library,
+# without `cfg(test)`, so its build never reads them.
+DEPENDENCY_UNIT_TEST_INPUTS = {"docs/guides/diagram-rules.md"}
 # The modules of that binary whose code the ratchet runs; the others only compile.
 RATCHET_SOURCES = tuple(
     f"crates/{ACCURACY_CRATE}/tests/it/{name}"
@@ -4620,6 +4621,7 @@ ACCURACY_NAMED_PATHS = sorted(
         if path.endswith(".rs")
         for named in accuracy_source_inputs(path, ACCURACY_CRATE_DIRS[name])
     }
+    - DEPENDENCY_UNIT_TEST_INPUTS
 )
 
 
@@ -4707,6 +4709,8 @@ def accuracy_routed(paths: list[str], event: str) -> tuple[bool, bool]:
         ("scripts/contract/v3_rule_overrides.json", True),
         ("scripts/contract/convert_rules_v2_to_v3.py", True),
         ("docs/engineering.md", False),
+        # Only a unit test of slopvac-diagrams embeds it.
+        ("docs/guides/diagram-rules.md", False),
         ("README.md", False),
         ("crates/slopvac-engine/benches/lint.rs", False),
         ("crates/slopvac-agents/src/block.rs", False),
@@ -4719,8 +4723,10 @@ def test_the_accuracy_job_and_the_plan_follow_the_accuracy_class(path, routed, e
     assert accuracy_routed([path], event) == (routed, routed)
 
 
-def test_a_dispatch_runs_and_requires_the_accuracy_gate():
-    assert accuracy_routed([], "workflow_dispatch") == (True, True)
+def test_a_dispatch_leaves_the_accuracy_ratchet_to_the_heavy_tier():
+    # heavy.yml's linux-x64 legs run the `nightly` profile, which holds the ratchet.
+    assert accuracy_routed([], "workflow_dispatch") == (False, False)
+    assert "heavy" in selected({"force_all"}, "workflow_dispatch")
 
 
 def test_the_accuracy_job_calls_the_accuracy_workflow_and_the_gate_needs_it():

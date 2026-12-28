@@ -314,10 +314,8 @@ accuracy:
   - 'crates/slopvac-terms/**'
   - 'crates/slopvac-text/**'
   # What those crates read outside their directories: the build scripts of slopvac-model and
-  # slopvac-report read docs/site.toml, slopvac-config embeds the v3 schemas, and a unit test of
-  # slopvac-diagrams embeds its guide.
+  # slopvac-report read docs/site.toml, and slopvac-config embeds the v3 schemas.
   - 'docs/site.toml'
-  - 'docs/guides/diagram-rules.md'
   - 'schemas/v3/config.schema.json'
   - 'schemas/v3/frontmatter.schema.json'
   - 'schemas/v3/style.schema.json'
