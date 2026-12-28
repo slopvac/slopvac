@@ -115,6 +115,16 @@ pub(crate) fn env_nested_notice(data: &PluginEnvNestedIgnoredNoticeData) -> Noti
     )
 }
 
+/// The message of `notice` for one line of a terminal. [`env_nested_notice`] already escapes
+/// the path and ids in its message, so a second pass would double its escapes.
+pub(crate) fn notice_line_text(notice: &Notice) -> String {
+    if notice.code.as_str() == "plugin-env-nested-ignored" {
+        notice.message.as_str().to_owned()
+    } else {
+        slopvac_sanitize::line(notice.message.as_str())
+    }
+}
+
 /// The message of [`env_nested_notice`], with the path and each id escaped for one line.
 pub(crate) fn env_nested_message(data: &PluginEnvNestedIgnoredNoticeData) -> String {
     slopvac_messages::render(&env_nested_entry(data))
@@ -149,8 +159,9 @@ mod tests {
         assert_eq!(
             env_nested_message(&data),
             "`sub/\\u{1b}x.toml` lists environment variables for plugin `acme`, `b\\u{a}c`, but \
-             only the run's root config grants them, so the plugin received the baseline \
-             environment; run slopvac from that directory or pass `--config` to grant them"
+             only the run's root config grants them, so these entries were ignored and any launch \
+             of the plugin uses the baseline environment; run slopvac from that directory or \
+             pass `--config` to grant them"
         );
     }
 

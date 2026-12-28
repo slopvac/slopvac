@@ -342,8 +342,9 @@ fn a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
 
 /// A run reports `plugin-env-nested-ignored` once for each nested config whose `[[plugins]]`
 /// entries list variables, however many of its inputs the run reads, naming the config file
-/// and the plugin and no value. A nested config without `env` gets none, and the notice leaves
-/// the run complete.
+/// and the plugin and no value. Two such configs that list the same plugin each get their
+/// own notice, so the count is per config and not per plugin or per run. A nested config
+/// without `env` gets none, and the notice leaves the run complete.
 #[test]
 fn a_nested_config_with_env_entries_gets_one_notice() {
     let world = world(
@@ -353,15 +354,20 @@ fn a_nested_config_with_env_entries_gets_one_notice() {
     );
     trust_root(&world);
     world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
+    world.child("other", &nested_tail(Some(&["OTHER"])));
     world.child("plain", &nested_tail(None));
-    world.write("sub/a.md", "Some text.\n");
-    world.write("sub/b.md", "More text.\n");
-    world.write("plain/doc.md", "Some text.\n");
-    let run = world.lint(&["doc.md", "sub", "plain"]);
+    for dir in ["sub", "other", "plain"] {
+        world.write(&format!("{dir}/a.md"), "Some text.\n");
+        world.write(&format!("{dir}/b.md"), "More text.\n");
+    }
+    let run = world.lint(&["doc.md", "sub", "other", "plain"]);
     assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
     assert_eq!(
         env_ignored(&run.report),
-        [json!({"config": "sub/slopvac.toml", "plugins": ["acme"]})]
+        [
+            json!({"config": "sub/slopvac.toml", "plugins": ["acme"]}),
+            json!({"config": "other/slopvac.toml", "plugins": ["acme"]}),
+        ]
     );
     assert!(!run.report.to_string().contains(SECRET), "{}", run.report);
     assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
@@ -774,4 +780,44 @@ fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
         "{}",
         granted.report
     );
+}
+
+/// A nested reporter trusted with a grant from its own directory is refused from above:
+/// the run from the parent gives it the baseline, which that trust does not cover. The run
+/// stops before any reporter renders, so standard error holds the refusal once, as its typed
+/// error, then the `plugin-env-nested-ignored` warning once, and the plugin never starts. The
+/// backslash in the config's path is escaped once.
+///
+/// PR-justified: about 1.4 s on a debug build. Only the built binary checks the trust preflight,
+/// that no plugin spawns, exit 2 and the exact standard error together, and catching a break of
+/// this command-line output nightly is too late.
+#[test]
+fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
+    use hooks_s2_support::reporter;
+    let world = World::with_plugin_lines(
+        &[tagger("domain", &["acme-sentinel"]), reporter("html")],
+        &root_config("", &entry("plugins/acme", None), false),
+        &[],
+        "",
+        &manifest_env(Some(&["TOKEN"])),
+    )
+    .with_parent_env(&[("TOKEN", SECRET)]);
+    world.sync();
+    world.child_trusted_as_root(
+        r"su\b",
+        "env = [\"TOKEN\"]\n\n[hooks]\nreporters = [\"acme:html\"]\n",
+    );
+    world.write(r"su\b/doc.md", "Some text.\n");
+    let run = world.run(&["lint", "--format", "plugin:acme:html", r"su\b/doc.md"]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(world.spawns(), 0, "a refused reporter started");
+    snapbox::assert_data_eq!(
+        run.stderr.as_str(),
+        snapbox::IntoData::raw(snapbox::str![[r"
+error[plugin-untrusted]: plugin acme is not trusted; run `slopvac plugins trust acme`
+warning: `su\\b/slopvac.toml` lists environment variables for plugin `acme`, but only the run's root config grants them, so these entries were ignored and any launch of the plugin uses the baseline environment; run slopvac from that directory or pass `--config` to grant them
+
+"]])
+    );
+    assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
 }

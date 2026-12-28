@@ -229,6 +229,7 @@ cli-inspect-rule-unknown text
 cli-inspect-rule-unknown-hint text
 cli-inspect-rules-summary text
 cli-man-write-failed text
+cli-notice-warning text
 cli-onboard-text text
 cli-open-exited text
 cli-open-failed text

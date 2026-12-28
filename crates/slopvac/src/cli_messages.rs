@@ -323,6 +323,13 @@ pub(crate) enum IoMessage {
         /// The opener's own failure text.
         detail: String,
     },
+    /// A warning notice of a run whose report no reporter rendered.
+    #[code("cli-notice-warning")]
+    #[text("warning: {text}")]
+    NoticeWarning {
+        /// The notice's message, escaped for one line.
+        text: String,
+    },
     /// No opener is known for this platform.
     #[code("cli-open-no-opener")]
     #[text("no opener is known for this platform")]
