@@ -255,20 +255,28 @@ pub(super) fn dictionary(config: &LoadedConfig, absolute: &Path) -> (Vec<PathBuf
     )
 }
 
-/// The first `[[overrides]]` block of `config` that sets `terms.files`, as the file that holds
-/// it, when it is on disk, and its `files` patterns joined by `, `.
-pub(super) fn scoped_dictionary(config: &LoadedConfig) -> Option<(Option<PathBuf>, String)> {
+/// The first `[[overrides]]` or `[[genres]]` block of `config` that sets `terms.files`, as the
+/// file that holds it, when it is on disk, its kind as the refusal names it, and its `files`
+/// patterns joined by `, `.
+pub(super) fn scoped_dictionary(
+    config: &LoadedConfig,
+) -> Option<(Option<PathBuf>, &'static str, String)> {
     config.files.iter().find_map(|file| {
         file.blocks
             .iter()
             .find(|block| {
-                block.kind == BlockKind::Override
-                    && block.settings.iter().any(|s| {
-                        s.path.first().is_some_and(|k| k == "terms")
-                            && s.path.get(1).is_some_and(|k| k == "files")
-                    })
+                block.settings.iter().any(|s| {
+                    s.path.first().is_some_and(|k| k == "terms")
+                        && s.path.get(1).is_some_and(|k| k == "files")
+                })
             })
-            .map(|block| (file.resolved.clone(), block.files.join(", ")))
+            .map(|block| {
+                let kind = match block.kind {
+                    BlockKind::Override => "an [[overrides]] block",
+                    BlockKind::Genre => "a [[genres]] block",
+                };
+                (file.resolved.clone(), kind, block.files.join(", "))
+            })
     })
 }
 

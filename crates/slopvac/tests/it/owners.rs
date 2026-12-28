@@ -729,6 +729,26 @@ fn terms_add_needs_files_when_an_override_scopes_a_dictionary() {
     assert!(written.contains("term = \"Foo\""), "{written}");
 }
 
+/// A `[[genres]]` block can set `terms.files` as an override does, so `terms add` without
+/// `--files` stops there too, names the block and writes no default file.
+#[test]
+fn terms_add_needs_files_when_a_genre_scopes_a_dictionary() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[[genres]]\ngenre = \"tutorial\"\nfiles = [\"docs/**\"]\n\n[genres.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path()).args(["terms", "add", "Foo"]).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[usage]:"), "{err}");
+    assert!(err.contains("[[genres]]"), "{err}");
+    assert!(!dir.path().join(".slopvac").exists());
+}
+
 /// `terms suggest --config` reads every walked file under that config alone, as `lint
 /// --config` does: a nested config that does not load stops nothing, and the `exclude` of a
 /// nested config drops no file.

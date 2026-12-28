@@ -155,16 +155,19 @@ pub(crate) enum IoMessage {
         config: String,
     },
     /// `terms add`, `remove` or `import`, given without `--files` under a config whose
-    /// `[[overrides]]` block sets `terms.files`, where the default file or the one listed file
-    /// would be the target: the documents that block matches read another dictionary, so no
-    /// one file is the target.
+    /// `terms add`, `remove` or `import`, given without `--files` under a config whose
+    /// `[[overrides]]` or `[[genres]]` block sets `terms.files`, where the default file or the
+    /// one listed file would be the target: the documents that block matches read another
+    /// dictionary, so no one file is the target.
     #[code("cli-terms-files-scoped")]
     #[text(
-        "{config} scopes terms.files to {files} in an [[overrides]] block, so there is no one terms file to change. Pass --files with the file to change."
+        "{config} scopes terms.files to {files} in {block}, so there is no one terms file to change. Pass --files with the file to change."
     )]
     TermsFilesScoped {
         /// The config file that holds the block, as shown.
         config: String,
+        /// The block, as the refusal names it: `an [[overrides]] block` or `a [[genres]] block`.
+        block: String,
         /// The `files` patterns of the block, separated by `, `.
         files: String,
     },
