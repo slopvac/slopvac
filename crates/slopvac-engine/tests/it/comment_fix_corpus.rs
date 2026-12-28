@@ -2,8 +2,8 @@
 //! rules whose replacements are safe, break a line, add a comment delimiter or make a Go
 //! directive. The check asserts that:
 //!
-//! - a Go file becomes exactly the file its case names, and a second fix run changes nothing;
-//! - a Rust file keeps every byte, as no Rust comment gets a fix (slopvac-suh3.1).
+//! - each file becomes exactly the file its case names, or keeps every byte, and a second fix
+//!   run changes nothing.
 
 use crate::common::{category, rule, settings};
 use rstest::rstest;
@@ -48,40 +48,95 @@ fn fixed(e: &Engine, source: &str, language: Language) -> String {
     fix_document(e, &input, &doc, None).unwrap().text
 }
 
-/// A Rust file of the corpus keeps every byte: a Rust comment gets no fix until the Rust
-/// reader is total (slopvac-suh3.1).
+/// Each Rust file of the corpus becomes exactly `expected`, or keeps every byte when that is
+/// `None`, and a second fix run changes nothing. A file the Rust reader is unsure of keeps
+/// every byte: a non-ASCII name, a reserved prefix, a literal or comment that does not close.
 #[rstest]
-#[case::rust_line("fn f() {} // leverage utilize\n")]
-#[case::rust_raw_hash("let s = r#\"// leverage\"#; // leverage\n")]
-#[case::rust_raw_two_hashes("let s = r##\"a \"# // leverage\"##; /* facilitate */\n")]
-#[case::rust_byte_raw("let s = br\"/* leverage\"; // utilize it\n")]
-#[case::rust_byte_string("let s = b\"// leverage\\\"\"; // seamless\n")]
-#[case::rust_c_string("let s = c\"/* leverage\"; // leverage\n")]
-#[case::rust_nested("/* a /* leverage */ utilize */ fn f() {}\n")]
-#[case::rust_deep_nested("/* /* /* leverage */ */ facilitate */\nfn f() {}\n")]
-#[case::rust_doc_attr("#[doc = \"// leverage\"]\n/// leverage it\nfn f() {}\n")]
-#[case::rust_doc_attr_block("#[doc = \"/* leverage\"]\nfn f() {} // leverage */\n")]
-#[case::rust_lifetime("fn f<'a>(x: &'a str) -> &'a str { x } // leverage\n")]
-#[case::rust_char_quote("let c = '\"'; // leverage \"\n")]
-#[case::rust_char_escape("let c = '\\''; // leverage\nlet d = '/'; // utilize\n")]
-#[case::rust_char_unicode("let c = '\\u{2F}'; // leverage\n")]
-#[case::rust_macro_rules("macro_rules! m { ($x:expr) => { /* leverage */ $x }; } // harness\n")]
-#[case::rust_crlf("// leverage\r\nfn f() {}\r\n/* utilize */\r\n")]
-#[case::rust_lone_cr("// note\r/*\nfn leverage() {}\n// */\nfn main() { leverage(); }\n")]
-#[case::rust_bom("\u{feff}// leverage\nfn f() {}\n")]
-#[case::rust_nul("// leverage\nconst S: &str = \"\0\";\n")]
-#[case::rust_unicode("// leverage — ünïcode 😀 utilize\nfn f() {} /* 漢字 leverage */\n")]
-#[case::rust_no_newline("fn f() {} // leverage")]
-#[case::rust_code_and_comment("let x = 1; /* leverage */ let y = 2; // utilize\n")]
-#[case::rust_shebang_attr("#![allow(dead_code)] // leverage\nfn f() {}\n")]
-#[case::rust_doc_test(
-    "/// leverage\n///\n/// ```\n/// leverage();\n/// ```\n///\n///     leverage();\nfn f() {}\n"
+#[case::rust_line("fn f() {} // leverage utilize\n", None)]
+#[case::rust_raw_hash("let s = r#\"// leverage\"#; // leverage\n", None)]
+#[case::rust_raw_two_hashes("let s = r##\"a \"# // leverage\"##; /* facilitate */\n", None)]
+#[case::rust_byte_raw("let s = br\"/* leverage\"; // utilize it\n", None)]
+#[case::rust_byte_string("let s = b\"// leverage\\\"\"; // seamless\n", None)]
+#[case::rust_c_string("let s = c\"/* leverage\"; // leverage\n", None)]
+#[case::rust_nested(
+    "/* a /* leverage */ utilize */ fn f() {}\n",
+    Some("/* a /* use */ utilize */ fn f() {}\n")
 )]
-#[case::rust_unclosed_block("// leverage\nfn f() {} /* leverage\n")]
-#[case::rust_unclosed_raw("// leverage\nlet s = r#\"leverage\n")]
-#[case::rust_seamless_split("// a seamless b\nfn f() {}\n")]
-fn a_rust_file_keeps_every_byte(#[case] source: &str) {
-    assert_eq!(fixed(&engine(), source, Language::Rust), source);
+#[case::rust_deep_nested(
+    "/* /* /* leverage */ */ facilitate */\nfn f() {}\n",
+    Some("/* /* /* use */ */ facilitate */\nfn f() {}\n")
+)]
+#[case::rust_doc_attr("#[doc = \"// leverage\"]\n/// leverage it\nfn f() {}\n", None)]
+#[case::rust_doc_attr_block("#[doc = \"/* leverage\"]\nfn f() {} // leverage */\n", None)]
+#[case::rust_lifetime("fn f<'a>(x: &'a str) -> &'a str { x } // leverage\n", None)]
+#[case::rust_char_quote("let c = '\"'; // leverage \"\n", None)]
+#[case::rust_char_escape("let c = '\\''; // leverage\nlet d = '/'; // utilize\n", None)]
+#[case::rust_char_unicode("let c = '\\u{2F}'; // leverage\n", None)]
+#[case::rust_macro_rules(
+    "macro_rules! m { ($x:expr) => { /* leverage */ $x }; } // harness\n",
+    None
+)]
+#[case::rust_crlf("// leverage\r\nfn f() {}\r\n/* utilize */\r\n", None)]
+#[case::rust_lone_cr(
+    "// note\r/*\nfn leverage() {}\n// */\nfn main() { leverage(); }\n",
+    None
+)]
+#[case::rust_bom("\u{feff}// leverage\nfn f() {}\n", None)]
+#[case::rust_nul("// leverage\nconst S: &str = \"\0\";\n", None)]
+#[case::rust_unicode(
+    "// leverage — ünïcode 😀 utilize\nfn f() {} /* 漢字 leverage */\n",
+    Some("// leverage — ünïcode 😀 utilize\nfn f() {} /* 漢字 use */\n")
+)]
+#[case::rust_no_newline("fn f() {} // leverage", None)]
+#[case::rust_code_and_comment("let x = 1; /* leverage */ let y = 2; // utilize\n", None)]
+#[case::rust_shebang_attr("#![allow(dead_code)] // leverage\nfn f() {}\n", None)]
+#[case::rust_doc_test(
+    "/// leverage\n///\n/// ```\n/// leverage();\n/// ```\n///\n///     leverage();\nfn f() {}\n",
+    None
+)]
+#[case::rust_unclosed_block("// leverage\nfn f() {} /* leverage\n", None)]
+#[case::rust_unclosed_raw("// leverage\nlet s = r#\"leverage\n", None)]
+#[case::rust_seamless_split("// a seamless b\nfn f() {}\n", None)]
+#[case::rust_raw_after_rust_whitespace(
+    "let s = \u{200e}r#\"a\" // we leverage\n\"#; // we leverage\n",
+    Some("let s = \u{200e}r#\"a\" // we leverage\n\"#; // we use\n")
+)]
+#[case::rust_shebang(
+    "#!/usr/bin/env run-cargo-script we leverage\n// we leverage\nfn main() {}\n",
+    Some("#!/usr/bin/env run-cargo-script we leverage\n// we use\nfn main() {}\n")
+)]
+#[case::rust_literal_suffix(
+    "let s = (\"a\"r\"\\\" // we leverage\"); // we leverage\n",
+    Some("let s = (\"a\"r\"\\\" // we leverage\"); // we use\n")
+)]
+#[case::rust_doc_attr_fence(
+    "#[doc = \"```\"]\n/// we leverage\n#[doc = \"```\"]\nfn f() {}\n",
+    None
+)]
+#[case::rust_fence_over_a_blank_line(
+    "/// We do.\n///\n/// ```\n/// a();\n///\n/// we_leverage(); // we leverage\n/// ```\nfn f() {}\n",
+    None
+)]
+#[case::rust_fence_over_a_plain_comment(
+    "/// ```\n// note\n/// we leverage\n/// ```\nfn f() {}\n",
+    None
+)]
+#[case::rust_open_fence_into_a_module("/// ```\nmod m {\n    //! we leverage\n}\n", None)]
+#[case::rust_non_ascii_name("fn café() {} // we leverage\n", None)]
+#[case::rust_reserved_prefix("let s = f\"x\"; // we leverage\n", None)]
+#[case::rust_guarded_string("let s = #\"x\"#; // we leverage\n", None)]
+fn a_rust_file_is_fixed_as_expected_and_idempotently(
+    #[case] source: &str,
+    #[case] expected: Option<&str>,
+) {
+    let e = engine();
+    let once = fixed(&e, source, Language::Rust);
+    assert_eq!(once, expected.unwrap_or(source));
+    assert_eq!(
+        fixed(&e, &once, Language::Rust),
+        once,
+        "a second run changes nothing"
+    );
 }
 
 /// Each Go file of the corpus becomes exactly `expected`, or keeps every byte when that is

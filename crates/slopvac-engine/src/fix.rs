@@ -36,8 +36,8 @@
 //!
 //! A fix in a source file edits comment text only, and only in a language whose reader
 //! knows every literal form ([`slopvac_comments::Language::fix_safe`]): Go in a build with
-//! its grammar. Rust is not one in this release: the lint report contract keeps Rust comments
-//! out of `--fix` (slopvac-suh3.1). A fix in any other language is refused as
+//! its grammar, and Rust, whose reader takes the decision `rustc_lexer` takes at each byte of
+//! code and calls a file it cannot read that way unclean. A fix in any other language is refused as
 //! [`SkipReason::Protected`], because a string the reader misses can read as a comment. So is
 //! the fix of a core rule that `CORE_COMMENT_FIXES` does not list. The edit must lie inside
 //! one run of comment text in the current source (an insertion strictly inside), so it never
@@ -47,7 +47,9 @@
 //! or removes no `/*` or `*/` with its neighbours; it does not start at a comment's first
 //! character or sit beside a quote. It touches no comment text a tool reads: a Go directive,
 //! an example output group, a generated-file marker, a comment before the last `"C"` of Go
-//! code, and a code line of a doc comment.
+//! code, a code line of a doc comment, a Rust shebang line, a line of a code block of a Rust
+//! doc text as `rustdoc` joins the doc comments of one item, and every doc comment of a Rust
+//! item that a `doc` attribute also documents.
 //!
 //! The fixed file is read again by a `Verifier`: a fix is kept only when the file reads
 //! cleanly, every comment keeps its kinds and decoration at its moved place, the code bytes

@@ -206,22 +206,24 @@ impl Language {
     /// every literal form of the language, so no code or string text reads as a comment, and
     /// the toolchain reads no comment as code, except where the engine holds the comment back.
     ///
-    /// Go qualifies in a build with its tree-sitter grammar (`lang-go`):
+    /// Go qualifies in a build with its tree-sitter grammar (`lang-go`), and Rust in every
+    /// build:
     ///
     /// - Go: the engine refuses an edit in a toolchain directive, such as `//go:`, and in
     ///   the cgo preamble, every comment before the last `"C"` in the code. Without the
     ///   grammar, the fallback lexer reads a backslash in a raw string as an escape.
+    /// - Rust: the Rust reader takes the decision `rustc_lexer` takes at each byte of code,
+    ///   and where it cannot (a non-ASCII character in code other than whitespace) or
+    ///   `rustc` reports an error (a literal or comment that does not close, a reserved
+    ///   prefix), [`crate::reads_cleanly`] is false. The engine refuses an edit in the
+    ///   shebang line, in a doc comment of an item that a `doc` attribute also documents, and
+    ///   in a line of a code block of a doc text as `rustdoc` joins it ([`crate::rust_docs`]).
     ///
     /// The engine also leaves a file alone when [`crate::reads_cleanly`] is false.
     ///
     /// No other language qualifies in slopvac 3.0. Each one misses a form or treats some
     /// comments as code:
     ///
-    /// - Rust: the lint report contract keeps Rust comments out of `--fix` in this release
-    ///   (slopvac-suh3.1). The Rust reader takes the decision `rustc_lexer` takes at each
-    ///   byte of code and calls a file it cannot read that way unclean, and
-    ///   [`crate::rust_docs`] finds the comments that `rustdoc` reads as code, so the guards
-    ///   a Rust fix needs are in place.
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
@@ -237,8 +239,7 @@ impl Language {
             // The lexer that reads Go without the grammar takes a backslash in a raw string
             // for an escape, so only a build with the grammar fixes Go comments.
             Self::Go => cfg!(feature = "lang-go"),
-            // Rust falls here too: the lint report contract keeps Rust comments out of
-            // `--fix` in this release (slopvac-suh3.1).
+            Self::Rust => true,
             _ => false,
         }
     }

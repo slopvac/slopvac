@@ -4,11 +4,10 @@ use rstest::rstest;
 use slopvac_comments::{Language, extract, reads_cleanly};
 
 /// Go is fix-safe only in a build with its grammar: the fallback lexer reads a backslash in
-/// a Go raw string as an escape. Rust is not: the lint report contract keeps Rust comments
-/// out of `--fix` in this release (slopvac-suh3.1).
+/// a Go raw string as an escape. Rust is in every build: its reader is the Rust reader.
 #[test]
-fn go_is_fix_safe_only_with_its_grammar() {
-    assert!(!Language::Rust.fix_safe());
+fn go_is_fix_safe_only_with_its_grammar_and_rust_always() {
+    assert!(Language::Rust.fix_safe());
     assert_eq!(Language::Go.fix_safe(), cfg!(feature = "lang-go"));
 }
 
