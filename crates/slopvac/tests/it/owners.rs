@@ -229,6 +229,37 @@ fn terms_refuses_a_change_to_the_one_listed_file_when_an_override_scopes_terms_f
     );
 }
 
+/// A `[[genres]]` block that scopes `terms.files` also leaves the one listed file no one target.
+#[test]
+fn terms_refuses_a_change_to_the_one_listed_file_when_a_genre_scopes_terms_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n\n[[genres]]\ngenre = \"tutorial\"\nfiles = [\"docs/**\"]\n\n[genres.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("vocab.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&added.stderr);
+    assert_eq!(added.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: slopvac.toml scopes terms.files to docs/** in a [[genres]] block, so there is no one terms file to change."
+        ),
+        "{err}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
+        vocab
+    );
+}
+
 /// The default file of a child directory's `terms add` is confined to the root of its
 /// config: a `.slopvac` directory or a terms file that a symlink leads outside that root is
 /// refused with `terms-write-unsafe`, and the target outside keeps its bytes.
