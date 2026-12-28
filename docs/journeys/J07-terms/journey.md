@@ -322,7 +322,7 @@ test -e .slopvac && echo "DEFAULT CREATED" || echo "no default file"
 
 ### S15 -- A capitalized multi-word term exempts its span from lexical rules {#S15}
 
-- **Do:** lint a sentence that starts with the product name `Seamless Pay`. The slop-lexicon rule flags `Seamless`. Run it without the term as the control, then with the term, then with a wrong-case copy of the sentence, and last with a single lower-case term. `terms.files` names the project file in every run, because `lint` does not read `.slopvac/terms.toml` by default (S13).
+- **Do:** lint a sentence that starts with the product name `Seamless Pay`. The slop-lexicon rule flags `Seamless`. Run it without the term as the control, then with the term, then with a wrong-case copy of the sentence, and last with a single lower-case term. `terms.files` names the project file in every run, because `lint` does not read `.slopvac/terms.toml` by default (S13). A config that sets `terms.files` leaves `terms add` with no default file, so each `terms add` passes `--files .slopvac/terms.toml`.
 
 ```sh
 . "$JLIB"
@@ -330,11 +330,11 @@ cd "$JROOT/work/j07"; rm -rf x; mkdir x; cd x; git init -q
 printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
 printf 'Seamless Pay is here.\n' > a.md; printf 'Try seamless pay now.\n' > b.md; printf 'Seamless is here.\n' > c.md
 lex() { rc=0; "$SLOPVAC" lint "$1" --format json > "$1.json" 2> "$1.err" || rc=$?; "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], sorted((f["rule_id"], f["matched_text"], f["line"], f["column"]) for f in d["documents"][0]["findings"] if f["rule_id"] == "core:prose-inflation.slop-lexicon"))' "$1.json"; }
-"$SLOPVAC" terms add Zorblax > /dev/null
+"$SLOPVAC" terms add Zorblax --files .slopvac/terms.toml > /dev/null
 echo "control"; lex a.md
-"$SLOPVAC" terms add 'Seamless Pay' > /dev/null
+"$SLOPVAC" terms add 'Seamless Pay' --files .slopvac/terms.toml > /dev/null
 echo "term"; lex a.md; lex b.md
-rm -rf .slopvac; "$SLOPVAC" terms add seamless > /dev/null
+rm -rf .slopvac; "$SLOPVAC" terms add seamless --files .slopvac/terms.toml > /dev/null
 echo "lower single"; lex c.md
 ```
 
@@ -385,13 +385,13 @@ for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' 
 
 ### S18 -- A term inside a hyphenated name is not a whole word {#S18}
 
-- **Do:** add the term `SARIF`, then lint a sentence that holds `upload-sarif`, `sarif-based` and a standalone `sarif`.
+- **Do:** add the term `SARIF` to the file that `terms.files` names, then lint a sentence that holds `upload-sarif`, `sarif-based` and a standalone `sarif`.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j07" && rm -rf hy && mkdir hy && cd hy && git init -q || exit 1
 printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
-"$SLOPVAC" terms add SARIF > /dev/null
+"$SLOPVAC" terms add SARIF --files .slopvac/terms.toml > /dev/null
 printf 'Run the upload-sarif step, the sarif-based tool and sarif now.\n' > h.md
 rc=0; "$SLOPVAC" lint h.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
 "$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted((f["rule_id"], f["matched_text"], f["line"], f["column"]) for f in d["documents"][0]["findings"] if f["rule_id"] == "core:terms.casing"))'

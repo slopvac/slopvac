@@ -117,7 +117,7 @@ import scenarios as sc
 s = sc.load_scenario(Path(repo, "tests/docs/scenarios/quick-start.toml"))
 text = open(page).read()
 blocks = [(lang, html.unescape(code).replace("\x7f", "\n").rstrip("\n"))
-          for lang, code in re.findall(r'<pre data-language="(\w+)">.*?data-code="([^"]*)"', text, re.S)]
+          for lang, code in re.findall(r'<pre data-language="(\w+)"[^>]*>.*?data-code="([^"]*)"', text, re.S)]
 published = ([c for lang, c in blocks if lang == "sh"], [c for lang, c in blocks if lang in ("markdown", "toml")],
              [int(n) for n in re.findall(r"Exit code: (\d+)\.", text)])
 checked_in = ([sc._argv(step) for step in s.steps],
@@ -245,9 +245,10 @@ with sync_playwright() as pw:
     page.goto(SITE + GUIDE)
     page.click("site-search button[data-open-modal]")
     page.fill("#starlight__search input", "slop lexicon")
-    page.wait_for_selector("#starlight__search .pagefind-ui__result-link", timeout=30000)
+    RULE = "https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"
+    page.wait_for_selector(f'#starlight__search .pagefind-ui__result-link[href$="/v3/rules/prose-inflation/slop-lexicon/"]', timeout=30000)
     links = page.eval_on_selector_all("#starlight__search .pagefind-ui__result-link", "els => els.map(e => e.href)")
-    print("search", links[:1])
+    print("search", RULE in links)
     for start in (SITE + "slopvac/" + GUIDE, "https://slopvac.github.io/slopvac/" + GUIDE):
         page.goto(start + "#exit-codes")
         page.wait_for_url(SITE + GUIDE + "#exit-codes", timeout=30000)
@@ -261,7 +262,7 @@ CONTAINER=$(command -v podman || command -v docker || true)
 echo "browser exit=$?"
 ```
 
-- **Expect:** `isolation ok [] []`: the container sees no credential-like variable and no host directory. Then `search ['https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/']`: the first result is the rule page of S4. Then two lines, each ending `-> https://slopvac.dev/v3/guides/quick-start/#exit-codes`. The `/slopvac/` copy gets there by its redirect page. The old address first follows the HTTP redirect of GitHub Pages to the `/slopvac/` copy on slopvac.dev, then that page. The last line is `browser exit=0`.
+- **Expect:** `isolation ok [] []`: the container sees no credential-like variable and no host directory. Then `search True`: the rule page of S4 is among the results. The step waits for that result, because the results load in order of rank and its rank is not part of the step. Then two lines, each ending `-> https://slopvac.dev/v3/guides/quick-start/#exit-codes`. The `/slopvac/` copy gets there by its redirect page. The old address first follows the HTTP redirect of GitHub Pages to the `/slopvac/` copy on slopvac.dev, then that page. The last line is `browser exit=0`.
 - **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. After an `isolation FAILED` line, or exit 125, the script stops before it opens a page, and the run records the reason kind `environment`.
 - **Trace:** `docs/site.md` (Hosting: the inline script of the redirect page keeps the fragment; the site generator is Starlight, which builds the Pagefind search).
 
@@ -331,29 +332,29 @@ print(len(ids), sum(1 for i in ids if f">{i}<" in text))
 EOF
 ```
 
-- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`.
+- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`. <!-- 3.0: the validation plugin page stays off the public site while `SDK_PUBLISHED` in `scripts/docs/validation_plugin_pages.py` is false for an SDK; a run before the SDKs ship sees `404` for it and `blocked` with a `candidate` reason -->
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ### S10 -- Open the site for the first time in a browser {#S10}
 
-- **Do:** in the isolated browser of the `site-http` profile, with an OS preference for dark colors, open the home page with an empty store. Read the theme of the page and of the switcher, and read the stored choice. Then choose `dark` in the switcher, reload, and read the theme again.
+- **Do:** in the isolated browser of the `site-http` profile, with an OS preference for dark colors, open the quick start, a page with the theme switcher, with an empty store. The landing page has none. Read the theme of the page and of the switcher, and read the stored choice. Then choose `dark` in the switcher, reload, and read the theme again.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 cat > theme.py <<'EOF'
 import sys
 from playwright.sync_api import sync_playwright
-SITE = "https://slopvac.dev/"
+SITE = "https://slopvac.dev/v3/guides/quick-start/"
 JS = "() => [document.documentElement.dataset.theme, document.querySelector('starlight-theme-select select').value, localStorage.getItem('starlight-theme')]"
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     page = browser.new_context(color_scheme="dark").new_page()
     page.goto(SITE)
-    page.wait_for_function("() => customElements.get('starlight-theme-select') !== undefined")
+    page.wait_for_selector("starlight-theme-select select", state="attached")
     print("first", page.evaluate(JS))
     page.locator("starlight-theme-select select").and_(page.locator(":visible")).select_option("dark")
     page.reload()
-    page.wait_for_function("() => customElements.get('starlight-theme-select') !== undefined")
+    page.wait_for_selector("starlight-theme-select select", state="attached")
     print("reload", page.evaluate(JS))
     browser.close()
 EOF

@@ -682,17 +682,17 @@ sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 
 ### S35 -- Rotate a key on a registry host {#S35}
 
-- **Do:** after S32 cached the revocation list, make two minisign keys, and pin the first for the namespace `rotns` on the registry host `example.com`. Write a rotation statement to the second, and sign it with both. Rotate under `"$DENY"`, then rotate again with the same statement.
+- **Do:** after S32 cached the revocation list, make two minisign keys, and pin the first for the namespace `rotns` on the registry host `example.com`. Write a rotation statement to the second, and sign it with both. Rotate under `"$DENY"`, then replay the same statement, then rotate to a third key with a statement that has the same `notBefore`.
 
 ```sh
 . "$JLIB"
 J="$JROOT/work/j08"; cd "$J/net"; rm -rf rot; mkdir rot; cd rot
 TS="$XDG_STATE_HOME/slopvac/trust.json"
-for k in old new; do minisign -G -W -f -p "$k.pub" -s "$k.key" > /dev/null; done
+for k in old new third; do minisign -G -W -f -p "$k.pub" -s "$k.key" > /dev/null; done
 "$VENV/bin/python" - <<'EOF'
 import base64, hashlib, json
 keys = {}
-for name in ("old", "new"):
+for name in ("old", "new", "third"):
     line = open(name + ".pub").read().splitlines()[1]
     raw = base64.b64decode(line)
     keys[name] = (line, raw[2:10][::-1].hex().upper(), hashlib.sha256(raw).hexdigest())
@@ -700,10 +700,14 @@ for name in ("old", "new"):
 statement = {"namespace": "rotns", "newKey": keys["new"][0], "newKeyId": keys["new"][1],
              "notBefore": "2026-12-01T00:00:00Z", "oldKeyId": keys["old"][1], "schema_version": 1, "type": "rotation"}
 open("rotation.json", "w").write(json.dumps(statement, sort_keys=True, separators=(",", ":")))
+again = dict(statement, newKey=keys["third"][0], newKeyId=keys["third"][1], oldKeyId=keys["new"][1])
+open("rotation2.json", "w").write(json.dumps(again, sort_keys=True, separators=(",", ":")))
 EOF
 minisign -S -s old.key -m rotation.json -x old.minisig > /dev/null
 minisign -S -s new.key -m rotation.json -x new.minisig > /dev/null
-OLDFP=$(cat old.fp); NEWFP=$(cat new.fp)
+minisign -S -s new.key -m rotation2.json -x new2.minisig > /dev/null
+minisign -S -s third.key -m rotation2.json -x third2.minisig > /dev/null
+OLDFP=$(cat old.fp); NEWFP=$(cat new.fp); THIRDFP=$(cat third.fp)
 sv_run "pin" o.txt "$DENY" "$SLOPVAC" plugins pin rotns "$OLDFP" --key old.pub --registry example.com
 sv_run "rotate" o.txt "$DENY" "$SLOPVAC" plugins rotate rotns "$NEWFP" --statement rotation.json --old-signature old.minisig --new-signature new.minisig --registry example.com
 "$VENV/bin/python" - "$TS" "$OLDFP" "$NEWFP" <<'EOF'
@@ -713,11 +717,13 @@ print(sorted((p["registry"], p["namespace"], fp.get(p["fingerprint"], "other")) 
 EOF
 sv_run "replay" o.txt "$DENY" "$SLOPVAC" plugins rotate rotns "$NEWFP" --statement rotation.json --old-signature old.minisig --new-signature new.minisig --registry example.com
 grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1
+sv_run "rollback" o.txt "$DENY" "$SLOPVAC" plugins rotate rotns "$THIRDFP" --statement rotation2.json --old-signature new2.minisig --new-signature third2.minisig --registry example.com
+grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1
 ```
 
-- **Expect:** `pin exit=0`. `rotate exit=0`, then `[('example.com', 'rotns', 'new')]`: the pin of `example.com` moves to the new key, and no pin of `rotns` on another host appears. `replay exit=2` and `error[rotation-rollback]`: a second rotation needs a later `notBefore` than the rotation that set the pin.
+- **Expect:** `pin exit=0`. `rotate exit=0`, then `[('example.com', 'rotns', 'new')]`: the pin of `example.com` moves to the new key, and no pin of `rotns` on another host appears. `replay exit=2` and `error[rotation-invalid]`: after the first rotation the pin holds the new key, so the statement's `oldKeyId` no longer matches it. `rollback exit=2` and `error[rotation-rollback]`: a statement from the new key to a third key with the same `notBefore` as the rotation that set the pin is a rollback, and a later rotation needs a later `notBefore`.
 - **Expect (negative):** the rotation fetches nothing: it runs under `"$DENY"` and uses the revocation list that the online add of S32 cached.
-- **Trace:** `docs/contract/plugins.md` section 8 (`plugins rotate`) and section 12 (K19, K20), `docs/contract/threat-model.md` section 5.2 (the rotation statement), `docs/reference/cli.md` (`plugins rotate --registry`).
+- **Trace:** `docs/contract/plugins.md` section 8 (`plugins rotate`) and section 12 (K19, K20; K19 is the rollback of `rollback`), `docs/contract/threat-model.md` section 5.2 (the rotation statement), `docs/reference/cli.md` (`plugins rotate --registry`).
 
 ### S36 -- Serve a reporter hook from a local code plugin {#S36}
 
@@ -951,6 +957,9 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - **Δ6** 2026-12-25 · +S40 · behavior-change
   A nested config that lists no plugin inherits the plugins of the root config. The step states the 3.0 behaviour; the code does not do this yet.
   Evidence: owner decision 2026-12-25 · by: journey sweep
+- **Δ7** 2026-12-28 · S35 · behavior-change
+  S35 replays the statement and expects `rotation-invalid`, and adds a same-`notBefore` statement to a third key for `rotation-rollback`.
+  Evidence: `docs/contract/plugins.md` section 12 (K19) · by: journey sweep
 - **Δ5** 2026-12-25 · +S39, S36 · behavior-change
   S39 covers the plugin sets of #1712, one data plugin set for each config. S36 now answers `initialize` with the object form of `pluginInfo` (`name` and `version`) that the schema requires.
   Evidence: `docs/contract/config.md` section 1.3.5, `schemas/v3/plugin-protocol.schema.json` · by: journey-scribe (intent-gated)

@@ -278,7 +278,7 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 
 ### S10 -- Open the prefilled form {#S10}
 
-- **Do:** preview a bug report with `--open` in offline mode, then with `SLOPVAC_OFFLINE` and the update guard unset, under `"$DENY"`. Read the record of the stub opener after each run.
+- **Do:** preview a bug report with `--open` in offline mode, then with `SLOPVAC_OFFLINE` and the update guard unset, under `"$DENY"`. Read the record of the stub opener after each run. The opener starts detached, so the step waits up to 5 seconds for its record before it reads it.
 
 ```sh
 . "$JLIB"
@@ -288,6 +288,7 @@ rm -f "$OPEN_RECORD"
 sv_run "offline" o.txt "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
 test -e "$OPEN_RECORD" && echo "OPENED OFFLINE" || echo "not opened"
 sv_run "online" o.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
+i=0; while [ ! -s "$OPEN_RECORD" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 wc -l < "$OPEN_RECORD" | tr -d ' '
 [ "$(cat "$OPEN_RECORD")" = "$(grep -o 'https://[^ ]*' o.txt | head -1)" ] && echo "opened the printed URL"
 rm -f "$OPEN_RECORD"
@@ -299,13 +300,13 @@ rm -f "$OPEN_RECORD"
 
 ### S11 -- Refuse to file before gh runs {#S11}
 
-- **Do:** with the consent off from S2, run `--gh --yes` offline and online, and `--gh --unattended`, each under `"$DENY"` and each with `PATH` set to the stub directory alone. The stub `gh` of P3 sits in `$JROOT/bin`, which is under a directory that other users can write. The launch keeps the host `PATH`, so a real `gh` on the host could be found after the stub; the isolated `PATH` leaves no other directory to search. `"$DENY"` runs first with the host `PATH`, and `env` sets the isolated one for the binary alone.
+- **Do:** with the consent off from S2, run `--gh --yes` offline and online, and `--gh --unattended`, each under `"$DENY"` and each with `PATH` set to the stub directory alone. The step copies the stub `gh` of P3 into a directory that other users can write (mode 0777), because `$JROOT/bin` is owned by the user and counts as trusted. The launch keeps the host `PATH`, so a real `gh` on the host could be found after the stub; the isolated `PATH` leaves no other directory to search. `"$DENY"` runs first with the host `PATH`, and `env` sets the isolated one for the binary alone.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 test "$(command -v gh)" = "$JROOT/bin/gh"
-ISO="$JROOT/bin"
+ISO="$JROOT/untrusted11"; rm -rf "$ISO"; mkdir "$ISO"; chmod 777 "$ISO"; cp "$JROOT/bin/gh" "$ISO/gh"
 test "$(env PATH="$ISO" /bin/sh -c 'printf %s "$PATH"')" = "$ISO"
 test "$(env PATH="$ISO" /bin/sh -c 'command -v gh')" = "$ISO/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"

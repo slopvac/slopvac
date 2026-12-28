@@ -60,12 +60,12 @@ grep -cE '^b\.md:[0-9]+:[0-9]+ ' t.txt || true
 ```sh
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md --format pretty > p.txt || rc=$?; echo "exit=$rc"
-grep -cE '^a\.md ' p.txt || true; grep -cE '^b\.md ' p.txt || true
+grep -cE '^(FAIL|PASS)  a\.md: ' p.txt || true; grep -cE '^(FAIL|PASS)  b\.md: ' p.txt || true
 grep -cE '^ *[0-9]+:[0-9]+ +(error|warning|suggestion) ' p.txt || true
 "$SLOPVAC" lint a.md b.md --json > p.json || true; "$VENV/bin/python" "$JREP" get p.json summary.findings
 ```
 
-- **Expect:** the exit code is 1. Each document has one header line that starts with its path, so both header counts are `1`. The row count, where each row starts with the line and column, equals `summary.findings` of the JSON report (4).
+- **Expect:** the exit code is 1. Each document has one header line that starts with `FAIL` or `PASS`, two spaces and its path, so both header counts are `1`. A summary block for the whole run comes first. The row count, where each row starts with the line and column, equals `summary.findings` of the JSON report (4).
 - **Expect (negative):** `p.txt` holds no escape byte, because standard output is a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.2 (`pretty`), `docs/contract/lint-report.md`.
 
@@ -102,11 +102,12 @@ s = d["summary"]
 print(d["schema_version"], s["documents"], s["passed"], s["findings"] == sum(len(x["findings"]) for x in d["documents"]))
 print([(x["path"], x["gate"]["passed"]) for x in d["documents"]])
 f = d["documents"][0]["findings"][0]
-print(sorted(k for k in ("rule_id", "severity", "line", "column", "message") if k in f))
+print(sorted(k for k in ("rule_id", "severity", "line", "column", "message", "help_url") if k in f))
+print(f["help_url"].startswith("https://"))
 EOF
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'line', 'message', 'rule_id', 'severity']`.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'help_url', 'line', 'message', 'rule_id', 'severity']`. The fourth line is `True`: every finding carries the `help_url` of its rule page.
 - **Expect (negative):** the output holds no text before or after the JSON document, so it parses as one value.
 - **Trace:** `docs/contract/lint-report.md` ("Read a report"), `docs/reference/cli.md` (`--json`).
 
@@ -304,7 +305,7 @@ sv_run "open" sv.out "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .
 wc -l < "$JROOT/open.record" | tr -d ' '
 head -c 15 "$(tail -1 "$JROOT/open.record")"; echo " <- --open default"
 case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
-sv_run "terminal" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md ' || true; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md:[0-9]+:[0-9]+ ' || true
+sv_run "terminal" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; tr -d '\004\010\r' < sv.out | grep -cE '^(FAIL|PASS)  a\.md: ' || true; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md:[0-9]+:[0-9]+ ' || true
 sv_run "terminal text" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md --format text </dev/null; tr -d '\004\010\r' < sv.out | grep -cE '^a\.md:[0-9]+:[0-9]+ (error|warning|suggestion) ' || true
 sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; "$VENV/bin/python" "$JREP" codes rc.out
 sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; "$VENV/bin/python" "$JREP" codes rc.out

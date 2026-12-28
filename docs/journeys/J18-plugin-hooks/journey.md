@@ -23,7 +23,7 @@ A plugin author writes code plugins with the Rust, Python and TypeScript SDKs, w
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$VENV`, `$SLOPVAC`, `$JROOT` and `$DENY` from that recipe.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it for `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and keeps standard output and standard error in `OUT`. Where a step needs the JSON report alone, it writes it with `--out` or reads standard output only.
-- P3: The Python SDK `slopvac-plugin` (the PyO3 build over the Rust driver) is installed from PyPI into `$VENV` with its `conformance` extra before the egress denial, so the plugin process of S1 imports it from `$VENV/bin/python` and S12 runs `slopvac-plugin-conformance`. `SDK_PY` names its version. <!-- 3.0: bead slopvac-8l4.23.202.9, PR #1613 (open): release of slopvac-plugin 0.2.1, the pin that `SDK_PY` defaults to; until it merges, the install fails and every step from S1 that imports the SDK is `blocked` with a `candidate` reason --> This block installs it, defines the helpers of S12 to S21 and creates the project `$JROOT/work/j18/p`:
+- P3: The Python SDK `slopvac-plugin` (the PyO3 build over the Rust driver) is installed from PyPI into `$VENV` with its `conformance` extra before the egress denial, so the plugin process of S1 imports it from `$VENV/bin/python` and S12 runs `slopvac-plugin-conformance`. `SDK_PY` names its version. This block installs it, defines the helpers of S12 to S21 and creates the project `$JROOT/work/j18/p`:
 
 ```sh
 # Run parameters. SDK_PY: the Python SDK that ships with 3.0; VP: the staged validation plugins (P6).
@@ -584,21 +584,22 @@ done
 
 ### S19 -- Review through the validation provider of each SDK {#S19}
 
-- **Do:** for each language, name the provider pack in `[review]` and review a rewrite against its original. Then ask for the model `vp-malformed`. Last, review with the raw wire fixture `rs-provider-wire`, which answers for an item that the host never sent.
+- **Do:** for each language, name the provider pack in `[review]` and review a rewrite against its original. `review` needs the network, so the runs unset `SLOPVAC_OFFLINE` and point the proxy variables at a closed port: the pack manifests declare `network = false`, which does not lift the offline guard, and no run connects out. Then ask for the model `vp-malformed`. Last, review the document `revised-wrong-id.md` with the raw wire fixture `rs-provider-wire`, which answers for an item that the host never sent.
 
 ```sh
 . "$JLIB"
 for id in rs-provider ts-provider py-provider rs-provider-wire; do
-  vp_new "$id"; cp "$FX/provider/revised.md" a.md; cp "$FX/provider/original.md" old.md
+  vp_new "$id"; cp "$FX/provider/original.md" old.md
+  case $id in *-wire) cp "$FX/provider-wire/revised-wrong-id.md" a.md ;; *) cp "$FX/provider/revised.md" a.md ;; esac
   cp slopvac.toml base.toml; printf '\n[review]\nprovider = "%s"\nmodel = "fixture"\n' "$id" >> slopvac.toml
-  jx "$id review" r.json e.txt "$SLOPVAC" review a.md --original old.md --type rewrite
+  jx "$id review" r.json e.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 "$SLOPVAC" review a.md --original old.md --type rewrite
   case $id in
     *-wire) grep -o '^error\[[a-z-]*\]' e.txt | head -1; continue ;;
   esac
   "$VENV/bin/python" "$JREP" get r.json request.task request.model uses_provider
   "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["request"]["items"]), "VP-REVIEW" in json.dumps(d["report"]))' r.json
   cp base.toml slopvac.toml; printf '\n[review]\nprovider = "%s"\nmodel = "vp-malformed"\n' "$id" >> slopvac.toml
-  jx "$id malformed" r.json e.txt "$SLOPVAC" review a.md --original old.md --type rewrite
+  jx "$id malformed" r.json e.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 "$SLOPVAC" review a.md --original old.md --type rewrite
   grep -o '^error\[[a-z-]*\]' e.txt | head -1
 done
 ```
@@ -609,7 +610,7 @@ done
 
 ### S20 -- Read a DOCX through the validation binary extractor of each SDK {#S20}
 
-- **Do:** for each language, map `docx` to the binary extractor pack in `[formats]` and lint the sample. Then lint without the mapping, and with the mapping after `plugins untrust`.
+- **Do:** for each language, map `docx` to the binary extractor pack in `[formats]` and lint the sample. The step prints only the findings of the slop-lexicon rule, so a new rule that fires on the sample changes nothing. Then lint without the mapping, and with the mapping after `plugins untrust`.
 
 ```sh
 . "$JLIB"
@@ -618,7 +619,7 @@ for lang in rs ts py; do
   printf '\n[rules]\n"core:prose-inflation.slop-lexicon" = "error"\n' >> base.toml
   cp base.toml slopvac.toml; printf '\n[formats]\ndocx = "%s:probe"\n' "$id" >> slopvac.toml
   jx "$id mapped" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.docx
-  "$VENV/bin/python" -c 'import json,sys; f=json.load(open(sys.argv[1]))["documents"][0]["findings"]; print([(x["rule_id"], x["origin"]["locator"], x["origin"]["segment"]) for x in f])' o.json
+  "$VENV/bin/python" -c 'import json,sys; f=json.load(open(sys.argv[1]))["documents"][0]["findings"]; print([(x["rule_id"], x["origin"]["locator"], x["origin"]["segment"]) for x in f if x["rule_id"] == "core:prose-inflation.slop-lexicon"])' o.json
   cp slopvac.toml mapped.toml; cp base.toml slopvac.toml
   jx "$id unmapped" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.docx; cnt o.json documents.0.unchecked code=binary-format-ambiguous
   cp mapped.toml slopvac.toml; jx "$id untrust" u.txt u.err "$DENY" "$SLOPVAC" plugins untrust "$id"
@@ -819,6 +820,66 @@ grep -c 'path *=' ../fences/Cargo.toml || true
 - **Trace:** `docs/release/maintainer-setup.md` (`publish-crates.yml` publishes `slopvac-plugin` to crates.io), `crates/slopvac-plugin/examples/tagger.rs`, PR #1652.
 - **Needs:** `slopvac-plugin` published on crates.io and network access to the registry. Until the owner approves the first publish, the line `needs: slopvac-plugin not on crates.io` prints in place of the run, and the run records the reason kind `candidate`. The registry answered 404 for the crate on 2026-12-24. The build, the pack and the lint were checked with `cargo add --path crates/slopvac-plugin` in place of the registry crate; that check is not a result for this step.
 
+### S25 -- Keep a variable outside the env list away from a plugin {#S25}
+
+- **Do:** write the plugin `ep` with one tagger. Its process records the value of `J18_SECRET` in `env.log` when it starts. The manifest lists the name in `env`. Export the variable, run `lint` before the `[[plugins]]` entry grants the name, then add `env = ["J18_SECRET"]` to the entry, trust the plugin again and run `lint` once more.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j18"; rm -rf "$J/ep"; mkdir -p "$J/ep/ep"; cd "$J/ep"; git init -q
+printf 'schema_version = 3\n' > slopvac.toml
+cat > ep/slopvac-plugin.toml <<'EOF'
+schema_version = 3
+id = "ep"
+version = "0.1.0"
+slopvac_api = 1
+kind = "code"
+description = "Journey plugin that records one environment variable."
+
+[provides]
+
+[plugin]
+command = "plugin.py"
+args = []
+network = false
+env = ["J18_SECRET"]
+hooks = [{ kind = "tagger", id = "probe", tags = ["code"] }]
+features = { required = [], optional = [] }
+EOF
+cat > ep/plugin.py <<EOF
+#!$VENV/bin/python
+import os
+from slopvac_plugin import Plugin
+with open("$J/env.log", "a") as log:
+    log.write(os.environ.get("J18_SECRET", "unset") + "\n")
+plugin = Plugin("ep", "0.1.0")
+
+@plugin.tagger("probe", tags=["code"])
+def tag(doc, ctx):
+    return []
+
+if __name__ == "__main__":
+    plugin.run()
+EOF
+chmod +x ep/plugin.py; : > "$J/env.log"
+jx "add" add.txt add.err "$DENY" "$SLOPVAC" plugins add ep --source ./ep
+jx "trust" trust.txt trust.err "$DENY" "$SLOPVAC" plugins trust ep
+printf '\n[hooks]\ntaggers = ["ep:probe"]\n' >> slopvac.toml
+printf 'Plain text.\n' > a.md
+export J18_SECRET=journey-secret
+jx "ungranted" o.json e.txt "$SLOPVAC" lint a.md --format json
+cat "$J/env.log"
+sed -i '/^id = "ep"$/a env = ["J18_SECRET"]' slopvac.toml
+jx "retrust" trust.txt trust.err "$DENY" "$SLOPVAC" plugins trust ep
+jx "granted" o.json e.txt "$SLOPVAC" lint a.md --format json
+cat "$J/env.log"
+unset J18_SECRET
+```
+
+- **Expect:** `add exit=0` and `trust exit=0`. `ungranted exit=0`, and `env.log` holds `unset`: the manifest lists `J18_SECRET` and the process sets it, but the `[[plugins]]` entry does not grant it, so the plugin never sees it. After the grant, `retrust exit=0` and `granted exit=0`, and `env.log` holds a second line, `journey-secret`: the plugin gets a variable only when both lists name it.
+- **Expect (negative):** the first run does not leak the variable, so the first line of `env.log` is never `journey-secret`.
+- **Trace:** `docs/contract/config.md` section 1.3.1 (`env` in `[[plugins]]`: a plugin gets a variable only when its name is in this list, its manifest lists it in `env`, and the slopvac process sets it), `docs/contract/plugins.md` section 2 (`env` in the manifest), `docs/guides/configuration.md` (Use plugins).
+
 ## Success criteria
 
 - SC1: After S4 `doctor --json` reports exactly 6 routes, one per hook kind, all `ready`, and `ok` is true.
@@ -830,6 +891,7 @@ grep -c 'path *=' ../fences/Cargo.toml || true
 - SC7: S21 loads 7 of the 8 `provides` slots of `data-full`, runs the dependency pair with 1 finding once both are listed, and refuses the 3 control packs with their codes. S22 runs the plugin with an interpreter outside `$VENV`, with `isolated=1` and `nobytecode=1`.
 - SC8: S23 refuses 2 of 2 calls without `uv` with exit 2 and their codes, and starts 0 plugin processes.
 - SC9: S24 builds a plugin from the published crate and lints with its tag in the report: 1 of 1, once the crate is on crates.io.
+- SC10: S25 shows `unset` in `env.log` for the run that the `[[plugins]]` entry does not grant, and `journey-secret` for the run after the grant.
 
 ## Known gaps
 
