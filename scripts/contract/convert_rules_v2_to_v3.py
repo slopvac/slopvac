@@ -210,6 +210,12 @@ REMOVED_RULE_SENTENCES = (
 # description is kept. Add an entry here when a removed rule leaves a description stale.
 # Keyed by category id: (stale source text, replacement).
 CATEGORY_DESCRIPTION_OVERRIDES = {
+    "ai-tells-content-shape": (
+        "Defects in what the prose contains rather than how it is arranged: "
+        "fabricated citations, fake specificity, vaporware description, dilution, and rationale nobody asked for.",
+        "Defects in what the prose contains rather than how it is arranged: "
+        "fabricated citations, fake specificity, vaporware description, dilution, and rationale the reader did not request.",
+    ),
     "ste-practices": (
         "Covers rewriting when substitution fails, correct word sense, phrasal verbs, consistency, and the eight general recommendations.",
         "Covers rewriting when substitution fails, correct word sense, phrasal verbs, and the eight general recommendations.",
