@@ -36,8 +36,8 @@
 //!
 //! A fix in a source file edits comment text only, and only in a language whose reader
 //! knows every literal form ([`slopvac_comments::Language::fix_safe`]): Go in a build with
-//! its grammar. Rust is not one: the `Verifier` reads a fixed file again with the same
-//! lexer, so a lexer that is not total cannot catch its own errors (slopvac-suh3.1). A fix in any other language is refused as
+//! its grammar. Rust is not one in this release: the lint report contract keeps Rust comments
+//! out of `--fix` (slopvac-suh3.1). A fix in any other language is refused as
 //! [`SkipReason::Protected`], because a string the reader misses can read as a comment. So is
 //! the fix of a core rule that `CORE_COMMENT_FIXES` does not list. The edit must lie inside
 //! one run of comment text in the current source (an insertion strictly inside), so it never

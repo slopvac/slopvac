@@ -293,7 +293,7 @@ fn a_listed_core_fix_is_written_to_a_go_comment() {
 
 /// A Rust comment gets no fix, not even from a listed core rule: the version finding
 /// reports with no fix, the file keeps every byte under `--fix`, and the run is complete.
-/// The check that reads a fixed file again uses the same lexer, which is not total for Rust
+/// The lint report contract keeps Rust comments out of `--fix` in this release
 /// (slopvac-suh3.1).
 #[test]
 fn a_rust_comment_keeps_every_byte_under_fix() {

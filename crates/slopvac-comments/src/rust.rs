@@ -1,0 +1,828 @@
+//! A Rust reader that takes, at each byte of code, the decision `rustc_lexer` takes.
+//!
+//! The table-driven lexer ([`crate::lexer`]) reads Rust well enough to lint it, but a fix needs
+//! more: the check that reads a fixed file again uses the same reader, so a form the reader
+//! gets wrong is never caught. This reader follows `rustc_lexer` token by token: whitespace is
+//! `Pattern_White_Space`, a `//` comment ends at a LF only, block comments nest, a `'` opens a
+//! lifetime or a char literal as `lifetime_or_char` decides, a literal takes an identifier
+//! suffix, a raw string ends at a `"` and its count of `#`, and a leading `#!` is a shebang
+//! unless the first token after it, past whitespace and plain comments, is a `[`. A line ends
+//! at a lone CR too, as in the other readers; a file with one never reads cleanly.
+//!
+//! Where that decision needs a Unicode table this crate does not carry (whether a non-ASCII
+//! character in code starts or continues an identifier), or where `rustc` reports an error
+//! (a literal or block comment that does not close, an unknown literal prefix, a reserved
+//! guarded string, a raw string with a bad delimiter), the scan is unsure: the comments it
+//! returns are its best reading, and [`crate::reads_cleanly`] is false, so no fix edits the
+//! file. Every other byte of code is read as `rustc` reads it, so the comments of a file it is
+//! sure of are the comments `rustc` sees.
+//!
+//! It also groups doc comments as `rustdoc` joins them ([`docs`]): the doc comments and
+//! attributes of one item make one doc text, whatever plain comments and whitespace lie
+//! between them.
+
+use std::ops::Range;
+
+use crate::lexer::{OverBudget, Scan};
+
+/// The doc style of a comment, as `rustc_lexer` reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doc {
+    /// A plain comment.
+    None,
+    /// `///` or `/**`: it documents the item that follows.
+    Outer,
+    /// `//!` or `/*!`: it documents the item that holds it.
+    Inner,
+}
+
+/// What a token is, to the extent a comment reader needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Whitespace,
+    Shebang,
+    Line(Doc),
+    Block(Doc),
+    /// An identifier or keyword. `doc` marks the identifier `doc`.
+    Ident {
+        doc: bool,
+    },
+    /// A string, char, byte or number literal, or a lifetime.
+    Literal,
+    /// One ASCII punctuation character.
+    Punct(u8),
+}
+
+#[derive(Debug, Clone)]
+struct Token {
+    kind: Kind,
+    range: Range<usize>,
+}
+
+/// The tokens of a source, and whether any of them is one `rustc` might read otherwise.
+struct Tokens {
+    list: Vec<Token>,
+    unsure: bool,
+    steps: usize,
+}
+
+/// A position in the source that charges one step per byte it moves.
+struct Cursor<'a> {
+    text: &'a str,
+    at: usize,
+    steps: usize,
+    max_steps: usize,
+    unsure: bool,
+}
+
+impl<'a> Cursor<'a> {
+    fn rest(&self) -> &'a str {
+        self.text.get(self.at..).unwrap_or_default()
+    }
+
+    /// The `n`th character from here, counting from 0.
+    fn nth(&self, n: usize) -> Option<char> {
+        self.rest().chars().nth(n)
+    }
+
+    fn first(&self) -> Option<char> {
+        self.nth(0)
+    }
+
+    fn second(&self) -> Option<char> {
+        self.nth(1)
+    }
+
+    fn is_eof(&self) -> bool {
+        self.at >= self.text.len()
+    }
+
+    /// Move past one character.
+    fn bump(&mut self) -> Result<Option<char>, OverBudget> {
+        let Some(c) = self.first() else {
+            return Ok(None);
+        };
+        self.at += c.len_utf8();
+        self.charge(1)?;
+        Ok(Some(c))
+    }
+
+    fn charge(&mut self, n: usize) -> Result<(), OverBudget> {
+        self.steps += n;
+        if self.steps > self.max_steps {
+            return Err(OverBudget { steps: self.steps });
+        }
+        Ok(())
+    }
+
+    /// Move past each character for which `keep` holds.
+    fn eat_while(&mut self, keep: impl Fn(char) -> bool) -> Result<(), OverBudget> {
+        while self.first().is_some_and(&keep) {
+            self.bump()?;
+        }
+        Ok(())
+    }
+
+    /// Move past an identifier's continue characters. A non-ASCII character may or may not
+    /// continue it, which this reader cannot tell, so it is taken and the scan is unsure.
+    fn eat_id_continue(&mut self) -> Result<(), OverBudget> {
+        while let Some(c) = self.first() {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                self.bump()?;
+            } else if !c.is_ascii() && !is_whitespace(c) {
+                self.unsure = true;
+                self.bump()?;
+            } else {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `c` starts an identifier. A non-ASCII character that is not whitespace may,
+    /// which this reader cannot tell: it reads one as a start and the scan is unsure.
+    fn id_start(&mut self, c: Option<char>) -> bool {
+        match c {
+            Some(c) if c.is_ascii() => c.is_ascii_alphabetic() || c == '_',
+            Some(c) if !is_whitespace(c) => {
+                self.unsure = true;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether `c` is `Pattern_White_Space`, the whitespace of `rustc_lexer`.
+fn is_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n'
+            | '\u{b}'
+            | '\u{c}'
+            | '\r'
+            | ' '
+            | '\u{85}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
+}
+
+/// Scan `source` for comments as `rustc` reads them, within `max_steps` steps. The shebang
+/// line is a comment of the scan, so a lint reads its text; [`docs`] holds it from fixes.
+pub(crate) fn scan(source: &str, max_steps: usize) -> Result<Scan, OverBudget> {
+    let tokens = tokenize(source, max_steps)?;
+    let comments = tokens
+        .list
+        .iter()
+        .filter(|t| matches!(t.kind, Kind::Shebang | Kind::Line(_) | Kind::Block(_)))
+        .map(|t| t.range.clone())
+        .collect();
+    Ok(Scan {
+        comments,
+        strings: Vec::new(),
+        steps: tokens.steps,
+        open: tokens.unsure,
+    })
+}
+
+fn tokenize(source: &str, max_steps: usize) -> Result<Tokens, OverBudget> {
+    let mut c = Cursor {
+        text: source,
+        at: 0,
+        steps: 0,
+        max_steps,
+        unsure: false,
+    };
+    let mut tokens = Vec::new();
+    // `rustc` drops a byte order mark before it reads the file.
+    if source.starts_with('\u{feff}') {
+        c.bump()?;
+    }
+    if c.rest().starts_with("#!") && !attribute_follows(&mut c)? {
+        let start = c.at;
+        let end = c
+            .rest()
+            .find(['\n', '\r'])
+            .map_or(source.len(), |at| start + at);
+        c.charge(end - start)?;
+        c.at = end;
+        tokens.push(Token {
+            kind: Kind::Shebang,
+            range: start..end,
+        });
+    }
+    while !c.is_eof() {
+        let start = c.at;
+        let kind = token(&mut c)?;
+        tokens.push(Token {
+            kind,
+            range: start..c.at,
+        });
+    }
+    Ok(Tokens {
+        list: tokens,
+        unsure: c.unsure,
+        steps: c.steps,
+    })
+}
+
+/// Whether the `#!` at the cursor opens an inner attribute: the first token after it, past
+/// whitespace and comments that are not doc comments, is a `[`, as `strip_shebang` reads it.
+/// The cursor does not move; the lookahead is charged to the budget.
+fn attribute_follows(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
+    let at = c.at;
+    c.at += 2;
+    let opens = loop {
+        let start = c.at;
+        let Some(first) = c.first() else {
+            break false;
+        };
+        if first == '[' {
+            break true;
+        }
+        let trivia = match (first, c.second()) {
+            (w, _) if is_whitespace(w) => {
+                c.eat_while(is_whitespace)?;
+                true
+            }
+            ('/', Some('/')) => line_comment(c, false)? == Kind::Line(Doc::None),
+            ('/', Some('*')) => block_comment(c)? == Kind::Block(Doc::None),
+            _ => false,
+        };
+        if !trivia || c.at == start {
+            break false;
+        }
+    };
+    c.at = at;
+    Ok(opens)
+}
+
+/// Read one token at the cursor, which is not at the end, and return its kind.
+fn token(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
+    let Some(first) = c.first() else {
+        return Ok(Kind::Whitespace);
+    };
+    let second = c.second();
+    let kind = match first {
+        w if is_whitespace(w) => {
+            c.eat_while(is_whitespace)?;
+            Kind::Whitespace
+        }
+        '/' if second == Some('/') => line_comment(c, true)?,
+        '/' if second == Some('*') => block_comment(c)?,
+        'r' if second == Some('#') && {
+            let third = c.nth(2);
+            c.id_start(third)
+        } =>
+        {
+            // A raw identifier, `r#name`.
+            c.bump()?;
+            c.bump()?;
+            c.bump()?;
+            c.eat_id_continue()?;
+            Kind::Ident { doc: false }
+        }
+        'r' if matches!(second, Some('#' | '"')) => {
+            c.bump()?;
+            raw_string(c)?
+        }
+        'b' | 'c' if second == Some('r') && matches!(c.nth(2), Some('#' | '"')) => {
+            c.bump()?;
+            c.bump()?;
+            raw_string(c)?
+        }
+        'b' if second == Some('\'') => {
+            c.bump()?;
+            c.bump()?;
+            let terminated = single_quoted(c)?;
+            literal_end(c, terminated)?
+        }
+        'b' | 'c' if second == Some('"') => {
+            c.bump()?;
+            c.bump()?;
+            let terminated = double_quoted(c)?;
+            literal_end(c, terminated)?
+        }
+        '0'..='9' => {
+            number(c)?;
+            Kind::Literal
+        }
+        '\'' => {
+            c.bump()?;
+            lifetime_or_char(c)?
+        }
+        '"' => {
+            c.bump()?;
+            let terminated = double_quoted(c)?;
+            literal_end(c, terminated)?
+        }
+        '#' => {
+            // `#"` and `##"` open a guarded string in edition 2024, and a `#` and a plain
+            // string before it: the two read the quotes inside differently.
+            if c.rest().trim_start_matches('#').starts_with('"') {
+                c.unsure = true;
+            }
+            c.bump()?;
+            Kind::Punct(b'#')
+        }
+        a if a.is_ascii() && !(a.is_ascii_alphabetic() || a == '_') => {
+            c.bump()?;
+            Kind::Punct(u8::try_from(a).unwrap_or(b'?'))
+        }
+        _ => ident(c)?,
+    };
+    Ok(kind)
+}
+
+/// An identifier, or a name before a literal, which `rustc` reads as an unknown prefix.
+fn ident(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
+    let start = c.at;
+    let first = c.first();
+    if !c.id_start(first) {
+        // Not reached: every other character is whitespace or punctuation.
+        c.unsure = true;
+    }
+    c.bump()?;
+    c.eat_id_continue()?;
+    // `name"..."`, `name'x'` and `name#` are reserved prefixes, an error since edition 2021.
+    if matches!(c.first(), Some('#' | '"' | '\'')) {
+        c.unsure = true;
+    }
+    let doc = c.text.get(start..c.at) == Some("doc");
+    Ok(Kind::Ident { doc })
+}
+
+/// A `//` comment: it ends at the next LF, which it does not hold. With `cr_ends`, a CR ends
+/// it too, as the other readers of this crate end a line at a lone CR. `rustc` keeps a lone CR
+/// inside a comment, but a file with one never reads cleanly ([`crate::reads_cleanly`]), so no
+/// fix depends on where such a comment ends.
+fn line_comment(c: &mut Cursor<'_>, cr_ends: bool) -> Result<Kind, OverBudget> {
+    c.bump()?;
+    c.bump()?;
+    let doc = match (c.first(), c.second()) {
+        (Some('!'), _) => Doc::Inner,
+        (Some('/'), second) if second != Some('/') => Doc::Outer,
+        _ => Doc::None,
+    };
+    c.eat_while(|ch| ch != '\n' && !(cr_ends && ch == '\r'))?;
+    Ok(Kind::Line(doc))
+}
+
+/// A `/* */` comment, which nests. One that does not close makes the scan unsure.
+fn block_comment(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
+    c.bump()?;
+    c.bump()?;
+    let doc = match (c.first(), c.second()) {
+        (Some('!'), _) => Doc::Inner,
+        (Some('*'), second) if !matches!(second, Some('*' | '/')) => Doc::Outer,
+        _ => Doc::None,
+    };
+    let mut depth = 1_usize;
+    while let Some(ch) = c.bump()? {
+        match ch {
+            '/' if c.first() == Some('*') => {
+                c.bump()?;
+                depth += 1;
+            }
+            '*' if c.first() == Some('/') => {
+                c.bump()?;
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(Kind::Block(doc));
+                }
+            }
+            _ => {}
+        }
+    }
+    c.unsure = true;
+    Ok(Kind::Block(doc))
+}
+
+/// The end of a literal: one that does not close makes the scan unsure, and one that does
+/// takes an identifier suffix, as `eat_literal_suffix` does.
+fn literal_end(c: &mut Cursor<'_>, terminated: bool) -> Result<Kind, OverBudget> {
+    if terminated {
+        suffix(c)?;
+    } else {
+        c.unsure = true;
+    }
+    Ok(Kind::Literal)
+}
+
+fn suffix(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
+    let first = c.first();
+    if c.id_start(first) {
+        c.bump()?;
+        c.eat_id_continue()?;
+    }
+    Ok(())
+}
+
+/// The body of a `"` string after its opening quote. Whether it closes.
+fn double_quoted(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
+    while let Some(ch) = c.bump()? {
+        match ch {
+            '"' => return Ok(true),
+            '\\' if matches!(c.first(), Some('\\' | '"')) => {
+                c.bump()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+/// The body of a `'` literal after its opening quote, as `single_quoted_string` reads it.
+/// Whether it closes.
+fn single_quoted(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
+    if c.second() == Some('\'') && c.first() != Some('\\') {
+        c.bump()?;
+        c.bump()?;
+        return Ok(true);
+    }
+    loop {
+        match c.first() {
+            Some('\'') => {
+                c.bump()?;
+                return Ok(true);
+            }
+            Some('/') | None => return Ok(false),
+            Some('\n') if c.second() != Some('\'') => return Ok(false),
+            Some('\\') => {
+                c.bump()?;
+                c.bump()?;
+            }
+            Some(_) => {
+                c.bump()?;
+            }
+        }
+    }
+}
+
+/// A `'` at the cursor's back: a lifetime or a char literal, as `lifetime_or_char` decides.
+fn lifetime_or_char(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
+    let first = c.first();
+    let can_be_lifetime = c.second() != Some('\'')
+        && (first.is_some_and(|ch| ch.is_ascii_digit()) || c.id_start(first));
+    if !can_be_lifetime {
+        let terminated = single_quoted(c)?;
+        return literal_end(c, terminated);
+    }
+    if first == Some('r') && c.second() == Some('#') && {
+        let third = c.nth(2);
+        c.id_start(third)
+    } {
+        // A raw lifetime, `'r#name`.
+        c.bump()?;
+        c.bump()?;
+        c.bump()?;
+        c.eat_id_continue()?;
+        return Ok(Kind::Literal);
+    }
+    let number = first.is_some_and(|ch| ch.is_ascii_digit());
+    c.bump()?;
+    c.eat_id_continue()?;
+    match c.first() {
+        // `rustc` takes no suffix after a char literal of more than one character.
+        Some('\'') => {
+            c.bump()?;
+            Ok(Kind::Literal)
+        }
+        Some('#') if !number => {
+            c.unsure = true;
+            Ok(Kind::Literal)
+        }
+        _ => {
+            c.unsure |= number;
+            Ok(Kind::Literal)
+        }
+    }
+}
+
+/// A number literal and its suffix. Its exact form does not matter to a comment reader: no
+/// number holds a `/` or a quote, so only where it ends does, and a `.` that is not followed
+/// by a digit is left for the next token.
+fn number(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
+    loop {
+        c.eat_id_continue()?;
+        if c.first() == Some('.') && c.second().is_some_and(|ch| ch.is_ascii_digit()) {
+            c.bump()?;
+        } else {
+            return Ok(());
+        }
+    }
+}
+
+/// A raw string after its prefix (`r`, `br` or `cr`): `#` marks, a `"`, and a body that ends
+/// at a `"` and as many `#`. A bad opener or a body that does not close makes the scan unsure.
+fn raw_string(c: &mut Cursor<'_>) -> Result<Kind, OverBudget> {
+    let mut hashes = 0_usize;
+    while c.first() == Some('#') {
+        c.bump()?;
+        hashes += 1;
+    }
+    if c.first() != Some('"') || hashes > 255 {
+        c.unsure = true;
+        if c.first() != Some('"') {
+            return Ok(Kind::Literal);
+        }
+    }
+    c.bump()?;
+    loop {
+        let Some(at) = c.rest().find('"') else {
+            let left = c.text.len() - c.at;
+            c.charge(left)?;
+            c.at = c.text.len();
+            c.unsure = true;
+            return Ok(Kind::Literal);
+        };
+        c.charge(at)?;
+        c.at += at;
+        c.bump()?;
+        let mut closing = 0;
+        while closing < hashes && c.first() == Some('#') {
+            c.bump()?;
+            closing += 1;
+        }
+        if closing == hashes {
+            suffix(c)?;
+            return Ok(Kind::Literal);
+        }
+    }
+}
+
+/// The doc comments of a Rust file that a fix must read as `rustdoc` reads them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RustDocs {
+    /// Comment byte ranges that a fix leaves alone whole: the shebang line, every doc comment
+    /// of an item whose doc text also comes from a `doc` attribute (`#[doc = ...]`, or `doc =`
+    /// inside `cfg_attr`), whose value this reader does not evaluate, every doc comment of an
+    /// item with a block doc comment and a code fence, and every doc comment after an item
+    /// whose code fences do not pair up, since `rustdoc` can join it with the next one.
+    pub held: Vec<Range<usize>>,
+    /// The doc texts made of line doc comments only (`///` or `//!`), one per item: for each
+    /// line, the byte range of its text after the marker, up to the line end. `rustdoc` joins
+    /// them with line breaks and reads the result as one Markdown text, so a code fence on one
+    /// line opens a doc test on the lines after it.
+    pub groups: Vec<Vec<Range<usize>>>,
+}
+
+/// An attribute or doc comment that is part of one item's doc text.
+struct Member {
+    style: Doc,
+    /// The comment, when the member is a doc comment.
+    comment: Option<Token>,
+    /// An attribute that adds doc text.
+    doc_attr: bool,
+}
+
+/// Group the doc comments of `source` as `rustdoc` joins them. See [`RustDocs`].
+pub(crate) fn docs(source: &str, max_steps: usize) -> Result<RustDocs, OverBudget> {
+    let tokens = tokenize(source, max_steps)?;
+    let mut out = RustDocs::default();
+    let mut members: Vec<Member> = Vec::new();
+    let mut tainted = false;
+    // The tokens that are neither whitespace nor plain comments.
+    let significant: Vec<&Token> = tokens
+        .list
+        .iter()
+        .filter(|t| {
+            if t.kind == Kind::Shebang {
+                out.held.push(t.range.clone());
+            }
+            !matches!(
+                t.kind,
+                Kind::Whitespace | Kind::Shebang | Kind::Line(Doc::None) | Kind::Block(Doc::None)
+            )
+        })
+        .collect();
+    let mut at = 0;
+    while let Some(token) = significant.get(at) {
+        let member = match token.kind {
+            Kind::Line(style) | Kind::Block(style) => {
+                at += 1;
+                Some(Member {
+                    style,
+                    comment: Some((*token).clone()),
+                    doc_attr: false,
+                })
+            }
+            Kind::Punct(b'#') => attribute(&significant, &mut at),
+            _ => {
+                at += 1;
+                None
+            }
+        };
+        match member {
+            Some(m) if members.last().is_none_or(|last| last.style == m.style) => members.push(m),
+            Some(m) => {
+                close(
+                    source,
+                    &std::mem::take(&mut members),
+                    &mut tainted,
+                    &mut out,
+                );
+                members.push(m);
+            }
+            None => close(
+                source,
+                &std::mem::take(&mut members),
+                &mut tainted,
+                &mut out,
+            ),
+        }
+    }
+    close(source, &members, &mut tainted, &mut out);
+    Ok(out)
+}
+
+/// The attribute that starts with the `#` at `at` in `tokens`, and move `at` past it. `None`,
+/// with `at` past the `#`, when no `[` follows or its `]` never comes.
+fn attribute(tokens: &[&Token], at: &mut usize) -> Option<Member> {
+    let start = *at;
+    *at += 1;
+    let style = if tokens.get(*at).map(|t| t.kind) == Some(Kind::Punct(b'!')) {
+        *at += 1;
+        Doc::Inner
+    } else {
+        Doc::Outer
+    };
+    if tokens.get(*at).map(|t| t.kind) != Some(Kind::Punct(b'[')) {
+        *at = start + 1;
+        return None;
+    }
+    let mut depth = 0_usize;
+    let mut doc_attr = false;
+    while let Some(token) = tokens.get(*at) {
+        *at += 1;
+        match token.kind {
+            Kind::Punct(b'[') => depth += 1,
+            Kind::Punct(b']') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(Member {
+                        style,
+                        comment: None,
+                        doc_attr,
+                    });
+                }
+            }
+            Kind::Ident { doc: true } => {
+                doc_attr |= tokens.get(*at).map(|t| t.kind) != Some(Kind::Punct(b'('));
+            }
+            _ => {}
+        }
+    }
+    *at = start + 1;
+    None
+}
+
+/// Record the doc text of one item, made of `members`.
+fn close(source: &str, members: &[Member], tainted: &mut bool, out: &mut RustDocs) {
+    let comments: Vec<Token> = members.iter().filter_map(|m| m.comment.clone()).collect();
+    if comments.is_empty() {
+        return;
+    }
+    let doc_attr = members.iter().any(|m| m.doc_attr);
+    let block = comments.iter().any(|t| matches!(t.kind, Kind::Block(_)));
+    let fences = comments
+        .iter()
+        .filter_map(|t| source.get(t.range.clone()))
+        .flat_map(str::lines)
+        .filter(|line| fence(line))
+        .count();
+    if *tainted || doc_attr || (block && fences > 0) {
+        out.held.extend(comments.iter().map(|t| t.range.clone()));
+    } else if !block {
+        out.groups.push(
+            comments
+                .iter()
+                .map(|t| {
+                    let text = source.get(t.range.clone()).unwrap_or_default();
+                    let end = t.range.start + text.trim_end_matches('\r').len();
+                    (t.range.start + 3).min(end)..end
+                })
+                .collect(),
+        );
+    }
+    *tainted |= fences % 2 == 1;
+}
+
+/// Whether a line of a doc comment may be a code fence: past its marker and blanks, it starts
+/// with three backticks or three tildes. Read leniently, so it finds more fences, not fewer.
+fn fence(line: &str) -> bool {
+    let text = line
+        .trim_start()
+        .trim_start_matches(['/', '!', '*'])
+        .trim_start();
+    text.starts_with("```") || text.starts_with("~~~")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn comments(source: &str) -> (Vec<&str>, bool) {
+        let scan = scan(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"));
+        let texts = scan
+            .comments
+            .iter()
+            .map(|r| source.get(r.clone()).unwrap_or_default())
+            .collect();
+        (texts, scan.open)
+    }
+
+    #[test]
+    fn a_raw_string_after_rust_whitespace_holds_its_comment_markers() {
+        let source = "let s = \u{200e}r#\"a\" // b\n\"#; // c\n";
+        assert_eq!(comments(source), (vec!["// c"], false));
+    }
+
+    #[test]
+    fn a_shebang_is_one_comment_and_an_inner_attribute_is_code() {
+        assert_eq!(
+            comments("#!/bin/x // y\n// z\n"),
+            (vec!["#!/bin/x // y", "// z"], false)
+        );
+        assert_eq!(
+            comments("#! /* a */ [allow(x)] // b\n"),
+            (vec!["/* a */", "// b"], false)
+        );
+        assert_eq!(comments("\u{feff}#!\n// a\n[x]\n"), (vec!["// a"], false));
+    }
+
+    #[test]
+    fn a_literal_suffix_is_part_of_the_literal() {
+        // `"a"r` is a string with the suffix `r`, so `"\" // b"` is the next string.
+        assert_eq!(
+            comments("x(\"a\"r\"\\\" // b\"); // c\n"),
+            (vec!["// c"], false)
+        );
+    }
+
+    #[test]
+    fn lifetimes_and_chars_read_as_rustc_reads_them() {
+        let source = "fn f<'a>(x: &'a u8) -> char { '\\'' } // a\nlet d = '/'; // b\n";
+        assert_eq!(comments(source), (vec!["// a", "// b"], false));
+    }
+
+    #[test]
+    fn a_form_rustc_rejects_or_a_non_ascii_name_makes_the_scan_unsure() {
+        for source in [
+            "let s = \"open;\n",
+            "/* a /* b */\n",
+            "let s = r#\"x\";\n",
+            "let s = r##x;\n",
+            "let s = f\"x\";\n",
+            "let s = #\"x\"#;\n",
+            "let café = 1;\n",
+            "let c = '\\n;\n",
+        ] {
+            assert!(comments(source).1, "{source:?}");
+        }
+        assert!(!comments("let s = \"café\"; // é\n").1);
+    }
+
+    #[test]
+    fn doc_comments_of_one_item_join_across_attributes_and_plain_comments() {
+        let source = "/// a\n#[inline]\n// note\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
+        let docs = docs(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"));
+        let texts: Vec<Vec<&str>> = docs
+            .groups
+            .iter()
+            .map(|g| g.iter().map(|r| &source[r.clone()]).collect())
+            .collect();
+        assert_eq!(texts, vec![vec![" a", " b"], vec![" c"]]);
+        assert_eq!(docs.held, Vec::<Range<usize>>::new());
+    }
+
+    #[test]
+    fn a_doc_attribute_holds_every_doc_comment_of_its_item() {
+        let source = "#[doc = \"```\"]\n/// a\n#[doc = \"```\"]\nfn f() {}\n/// b\nfn g() {}\n";
+        let docs = docs(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(docs.held, vec![15..20]);
+        assert_eq!(docs.groups.len(), 1);
+        let cfg = "#[cfg_attr(x, doc = \"a\")]\n/// b\n#[doc(hidden)]\n/// c\nfn g() {}\n";
+        let held = docs_of(cfg).held;
+        assert_eq!(held.len(), 2);
+        assert_eq!(
+            docs_of("#[doc(hidden)]\n/// c\nfn g() {}\n").held,
+            Vec::<Range<usize>>::new()
+        );
+    }
+
+    #[test]
+    fn an_unpaired_fence_holds_the_doc_comments_after_it() {
+        let source = "/// ```\nmod m {\n    //! a\n}\n";
+        let docs = docs_of(source);
+        assert_eq!(docs.held.len(), 1);
+        assert_eq!(&source[docs.held[0].clone()], "//! a");
+    }
+
+    fn docs_of(source: &str) -> RustDocs {
+        docs(source, usize::MAX).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+}

@@ -13,7 +13,10 @@
 //! grammar has no external scanner and its `lang-*` feature is on: C, Go, Java and
 //! Proto. Scanner-bearing grammars ship C code that reads and writes raw memory,
 //! and the F#, Kotlin and Swift scanners hung or corrupted memory on hostile input, so
-//! none is linked. [`Language::backend`] reports which backend a language uses.
+//! none is linked. [`Language::backend`] reports which backend a language uses. Rust has a
+//! reader of its own in the lexer backend, which takes the decision `rustc_lexer` takes at
+//! each byte of code, so [`reads_cleanly`] can say when a Rust file is read as `rustc` reads
+//! it, and [`rust_docs`] groups its doc comments as `rustdoc` joins them.
 //!
 //! # What is extracted
 //!
@@ -48,6 +51,7 @@ mod docstring;
 mod extract;
 mod language;
 mod lexer;
+mod rust;
 mod span;
 mod strip;
 #[cfg(any(
@@ -60,8 +64,10 @@ mod treesitter;
 
 pub use extract::{
     ExtractError, Extraction, Limits, Stats, extract, extract_lexical, extract_with, reads_cleanly,
+    rust_docs,
 };
 pub use language::{Backend, Language};
+pub use rust::RustDocs;
 pub use span::{Projection, Span, SpanError, Token, TokenKind};
 
 /// What a fragment was written as.

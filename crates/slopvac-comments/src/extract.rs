@@ -7,6 +7,7 @@ use thiserror::Error;
 use crate::docstring;
 use crate::language::{Language, Syntax};
 use crate::lexer;
+use crate::rust::{self, RustDocs};
 use crate::span::{Projection, Span, TokenKind};
 use crate::strip::{self, Decorated};
 use crate::{CommentKind, Fragment};
@@ -142,7 +143,8 @@ pub fn extract_with(
     extract_lexical(language, source, limits)
 }
 
-/// Extract with the pure-Rust lexer, whatever [`Language::backend`] says.
+/// Extract with the pure-Rust lexer, whatever [`Language::backend`] says. Rust is read by the
+/// Rust reader, which follows `rustc_lexer`.
 pub fn extract_lexical(
     language: Language,
     source: &str,
@@ -151,8 +153,7 @@ pub fn extract_lexical(
     check_size(source, limits)?;
     let syntax = language.syntax();
     let budget = limits.max_walk_steps.unwrap_or(1024 + 8 * source.len());
-    let scan =
-        lexer::scan(source, syntax, budget).map_err(|_| ExtractError::WalkBudget { budget })?;
+    let scan = scan(language, source, budget)?;
     let mut pieces = Vec::new();
     for range in docstring::find(syntax.docstrings, source, &scan.comments, &scan.strings) {
         if let Some(decorated) = strip::docstring(source, range.start, range.end) {
@@ -178,7 +179,10 @@ pub fn extract_lexical(
 /// Whether the backend [`Language::backend`] names reads every byte of `source` with
 /// certainty, within the default [`Limits`]: the source holds no NUL and no carriage return
 /// outside a CRLF, and the reader ends in code, with no comment or string left open and,
-/// for a tree-sitter grammar, no syntax error.
+/// for a tree-sitter grammar, no syntax error. For Rust, the reader also meets no form whose
+/// reading needs a Unicode table (a non-ASCII character in code other than whitespace) and
+/// none that `rustc` rejects as it reads tokens, such as a reserved prefix (`f"x"`) or a
+/// guarded string (`#"x"#`).
 ///
 /// A compiler can read a lone CR or an unclosed literal differently from the reader, so a
 /// caller that edits comments must leave a file alone when this is false.
@@ -203,9 +207,31 @@ pub fn reads_cleanly(language: Language, source: &str) -> Result<bool, ExtractEr
         return crate::treesitter::parses_cleanly(language, source, &limits);
     }
     let budget = limits.max_walk_steps.unwrap_or(1024 + 8 * source.len());
-    let scan = lexer::scan(source, language.syntax(), budget)
-        .map_err(|_| ExtractError::WalkBudget { budget })?;
-    Ok(!scan.open)
+    Ok(!scan(language, source, budget)?.open)
+}
+
+/// The lexer scan of `source`: the Rust reader for Rust ([`rust::scan`]), the table-driven
+/// lexer for every other language.
+fn scan(language: Language, source: &str, budget: usize) -> Result<lexer::Scan, ExtractError> {
+    let scan = if language == Language::Rust {
+        rust::scan(source, budget)
+    } else {
+        lexer::scan(source, language.syntax(), budget)
+    };
+    scan.map_err(|_| ExtractError::WalkBudget { budget })
+}
+
+/// The doc comments of the Rust `source` as `rustdoc` joins them, read within the default
+/// [`Limits`]: which comments a fix must leave alone whole, and the doc texts a caller reads
+/// as Markdown to find the code blocks in them. See [`RustDocs`].
+///
+/// # Errors
+/// Returns the [`ExtractError`] of a limit that is hit.
+pub fn rust_docs(source: &str) -> Result<RustDocs, ExtractError> {
+    let limits = Limits::default();
+    check_size(source, &limits)?;
+    let budget = limits.max_walk_steps.unwrap_or(1024 + 8 * source.len());
+    rust::docs(source, budget).map_err(|_| ExtractError::WalkBudget { budget })
 }
 
 fn check_size(source: &str, limits: &Limits) -> Result<(), ExtractError> {

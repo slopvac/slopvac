@@ -1,6 +1,7 @@
 //! Comment-mode fixes in Go, the language whose comment reader knows every literal form
-//! (`Language::fix_safe`), and the Rust cases that wait for a total Rust reader. A fix edits comment text and nothing else: each case checks
-//! the whole fixed file, so a byte changed outside the comment fails it.
+//! (`Language::fix_safe`), and the Rust cases that wait for the lint report contract to allow
+//! Rust comment fixes. A fix edits comment text and nothing else: each case checks the whole
+//! fixed file, so a byte changed outside the comment fails it.
 //!
 //! The rules here come from a plugin pack, `acme`: in code-comment mode only the core rules
 //! that the lint report contract lists keep their fixes.
@@ -160,8 +161,8 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
     assert!(applied > 0);
 }
 
-/// The Rust cases that a Rust fix must pass once the Rust comment reader is total
-/// (slopvac-suh3.1). Until then a Rust comment gets no fix, so they fail.
+/// The Rust cases that a Rust fix must pass once the lint report contract allows Rust comment
+/// fixes (slopvac-suh3.1). Until then a Rust comment gets no fix, so they fail.
 #[rstest]
 #[case::rust_line(
     Language::Rust,
@@ -196,18 +197,18 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
 )]
 #[case::rust_string_with_marker(
     Language::Rust,
-    "let s = \"/* leverage */\"; // leverage\n",
-    "let s = \"/* leverage */\"; // use\n"
+    "let s = \"/* leverage */\"; // we leverage\n",
+    "let s = \"/* leverage */\"; // we use\n"
 )]
 #[case::rust_inner_attribute(
     Language::Rust,
-    "#! [allow(dead_code)] // leverage\n",
-    "#! [allow(dead_code)] // use\n"
+    "#! [allow(dead_code)] // we leverage\n",
+    "#! [allow(dead_code)] // we use\n"
 )]
 #[case::rust_crlf(
     Language::Rust,
-    "// leverage\r\nfn f() {}\r\n",
-    "// use\r\nfn f() {}\r\n"
+    "// we leverage\r\nfn f() {}\r\n",
+    "// we use\r\nfn f() {}\r\n"
 )]
 #[case::rust_doc_beside_a_doc_test(
     Language::Rust,
@@ -219,7 +220,7 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
     "// See [docs](leverage.md) and leverage it.\nfn f() {}\n",
     "// See [docs](leverage.md) and use it.\nfn f() {}\n"
 )]
-#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
+#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
 fn a_finding_in_a_rust_comment_is_fixed_once_rust_fixes_return(
     #[case] language: Language,
     #[case] source: &str,
@@ -450,7 +451,7 @@ fn a_planted_fix_in_an_uncertain_file_is_unverified() {
     "/**\n * Does leverage.\n *\n *     leverage();\n */\nfn f() {}\n",
     "/**\n * Does use.\n *\n *     leverage();\n */\nfn f() {}\n"
 )]
-#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
+#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
 fn an_indented_rust_doc_test_is_not_fixed(#[case] source: &str, #[case] expected: &str) {
     let (text, applied, offered) = fix(Language::Rust, source);
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
@@ -603,9 +604,8 @@ fn a_quoted_error_text_in_a_go_comment_is_not_fixed(
     assert_eq!((text, applied, offered, found), (want, n, n, 1));
 }
 
-/// A Rust comment lints but gets no fix: the check that reads a fixed file again uses the
-/// same lexer, so a lexer that is not total cannot catch its own errors, and the Rust lexer
-/// is not total (slopvac-suh3.1). A fix that a caller built is refused too.
+/// A Rust comment lints but gets no fix: the lint report contract keeps Rust comments out of
+/// `--fix` in this release (slopvac-suh3.1). A fix that a caller built is refused too.
 #[test]
 fn a_rust_comment_is_reported_with_no_fix() {
     reported_with_no_fix(
@@ -623,26 +623,27 @@ fn a_rust_comment_is_reported_with_no_fix() {
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// The Rust fixes that a total Rust reader must get right (slopvac-suh3.1): each source
-/// holds one real comment to fix and text that only looks like one.
+/// The Rust fixes that need a reader that reads Rust as `rustc` and `rustdoc` do
+/// (slopvac-suh3.1): each source holds one real comment to fix and text that only looks like
+/// one.
 #[rstest]
 // Rust reads `r#"…"#` after a U+200E (Rust whitespace) as one raw string, so the `//` in
 // it is string text.
 #[case::raw_string_after_a_non_ascii_byte(
-    "fn main() {\n    let s = \u{200e}r#\"first\" // older version\n\" second\"#;\n}\n// An older version.\n",
-    "fn main() {\n    let s = \u{200e}r#\"first\" // older version\n\" second\"#;\n}\n// An earlier version.\n"
+    "fn main() {\n    let s = \u{200e}r#\"first\" // an older version\n\" second\"#;\n}\n// An older version.\n",
+    "fn main() {\n    let s = \u{200e}r#\"first\" // an older version\n\" second\"#;\n}\n// An earlier version.\n"
 )]
 // The OS passes the shebang line to the interpreter: it is not a comment.
 #[case::shebang(
-    "#!/opt/bin/dispatcher older version\n// older version\nfn main() {}\n",
-    "#!/opt/bin/dispatcher older version\n// earlier version\nfn main() {}\n"
+    "#!/opt/bin/dispatcher older version\n// an older version\nfn main() {}\n",
+    "#!/opt/bin/dispatcher older version\n// an earlier version\nfn main() {}\n"
 )]
 // rustdoc joins the doc attributes of one item, so the `///` line is doc test code.
 #[case::doc_test_across_doc_attributes(
-    "#[doc = \"```rust\"]\n/// assert_eq!(\"older version\", concat!(\"older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An older version.\n",
-    "#[doc = \"```rust\"]\n/// assert_eq!(\"older version\", concat!(\"older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An earlier version.\n"
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version\", concat!(\"an older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An older version.\n",
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"an older version\", concat!(\"an older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An earlier version.\n"
 )]
-#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
+#[ignore = "slopvac-suh3.1: the lint report contract keeps Rust comments out of --fix"]
 fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
     #[case] source: &str,
     #[case] expected: &str,
