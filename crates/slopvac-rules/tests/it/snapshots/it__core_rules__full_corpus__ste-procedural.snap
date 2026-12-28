@@ -135,3 +135,4 @@ expression: out
 5355	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the backup has fİnİshed."
 5358	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the bacKup has finished."
 5359	core:ste-procedural.condition-after-command	0..53	"Do\r\nnot run the job unless the backup has finished.\r\n"
+5745	core:ste-procedural.multiple-instructions-per-sentence	0..43	"The guide opens with the install step, then"

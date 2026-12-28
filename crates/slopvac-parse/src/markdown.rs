@@ -236,6 +236,27 @@ impl<'a> Collector<'a> {
         open.inline = Some(merged);
     }
 
+    /// Prose text outside code. `prev_end` is where the event before it ended.
+    fn text(&mut self, text: &str, range: Range<usize>, prev_end: usize) {
+        if self.image_depth != 0 {
+            return;
+        }
+        // The backslash of an escape sits outside the text's range.
+        let start = if range.start > prev_end
+            && self.masked.text.as_bytes()[range.start - 1] == b'\\'
+            && text.starts_with(|c: char| c.is_ascii_punctuation())
+        {
+            range.start - 1
+        } else {
+            range.start
+        };
+        self.inline_range(&(start..range.end));
+        let (masked, coords) = (&self.masked.text, self.masked);
+        let open = self.prose();
+        after_comment_space(&mut open.prose, masked, start, text);
+        align(&mut open.prose, coords, masked, (start, range.end), text);
+    }
+
     fn event(&mut self, event: &Event<'_>, range: Range<usize>) {
         let prev_end = self.prev_end;
         self.prev_end = if matches!(event, Event::Start(_)) {
@@ -274,24 +295,7 @@ impl<'a> Collector<'a> {
                     ));
                 }
             }
-            Event::Text(text) => {
-                if self.image_depth == 0 {
-                    // The backslash of an escape sits outside the text's range.
-                    let start = if range.start > prev_end
-                        && self.masked.text.as_bytes()[range.start - 1] == b'\\'
-                        && text.starts_with(|c: char| c.is_ascii_punctuation())
-                    {
-                        range.start - 1
-                    } else {
-                        range.start
-                    };
-                    self.inline_range(&(start..range.end));
-                    let (masked, coords) = (&self.masked.text, self.masked);
-                    let open = self.prose();
-                    after_comment_space(&mut open.prose, masked, start, text);
-                    align(&mut open.prose, coords, masked, (start, range.end), text);
-                }
-            }
+            Event::Text(text) => self.text(text, range, prev_end),
             Event::Code(_) => {
                 if self.code.is_none() && self.image_depth == 0 {
                     self.inline_range(&range);
@@ -337,7 +341,13 @@ impl<'a> Collector<'a> {
                     self.prose().prose.wrap();
                 }
             }
-            Event::HardBreak if self.image_depth == 0 && self.prose().prose.has_text() => {
+            // A break after a space, such as one after a comment that follows a space, adds
+            // no second space.
+            Event::HardBreak
+                if self.image_depth == 0
+                    && self.prose().prose.has_text()
+                    && !self.prose().prose.ends_in_space() =>
+            {
                 let span = self.masked.span(range.start, range.end);
                 self.prose().prose.push(TokenKind::Collapse, " ", span);
             }

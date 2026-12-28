@@ -8,8 +8,9 @@
 use std::cell::OnceCell;
 use std::ops::Range;
 
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use slopvac_model::Span;
-use slopvac_parse::{BlockKind, Document as Parsed};
+use slopvac_parse::{BlockKind, Document as Parsed, Projection, TokenKind};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
     TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
@@ -19,6 +20,48 @@ use slopvac_text::{
 
 use crate::directives::Lines;
 use crate::prepare::Prepared;
+
+/// Where the bold label and its colon that open a paragraph end, as `**Expect:**` ends before
+/// ` text` in `**Expect:** text`. The label is the paragraph's first inline, a strong span
+/// whose text ends with a colon before it closes or that a colon follows. The parser finds
+/// the span, so mismatched delimiters open none and emphasis nested inside it stays part of
+/// it. `None` when the paragraph opens with no label.
+fn bold_label_end(markup: &str) -> Option<usize> {
+    let mut events = Parser::new(markup).into_offset_iter().filter(|(event, _)| {
+        !matches!(
+            event,
+            Event::Start(Tag::Paragraph | Tag::List(_) | Tag::Item)
+        )
+    });
+    let (Event::Start(Tag::Strong), strong) = events.next()? else {
+        return None;
+    };
+    let (mut depth, mut colon_inside) = (1_usize, false);
+    for (event, _) in events.by_ref() {
+        match event {
+            Event::Start(Tag::Strong) => depth += 1,
+            Event::End(TagEnd::Strong) => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        colon_inside = matches!(&event, Event::Text(text) if text.ends_with(':'))
+            || (colon_inside && matches!(event, Event::End(_)));
+    }
+    if colon_inside {
+        return Some(strong.end);
+    }
+    match events.next()? {
+        (Event::Text(text), after) if after.start == strong.end => {
+            let gap = text.len() - text.trim_start().len();
+            text[gap..].starts_with(':').then_some(strong.end + gap + 1)
+        }
+        _ => None,
+    }
+}
 
 /// The sentence or paragraph that a hit measured.
 #[derive(Debug, PartialEq)]
@@ -112,6 +155,28 @@ const fn float(count: usize) -> f64 {
     count as f64
 }
 
+/// The offset in the projected text where the source from `end` on starts. A token that
+/// straddles `end`, as `: text` after the label `**Note**` does, is cut inside when it copies
+/// its source; any other straddling token goes whole.
+fn projected_offset(projection: &Projection, end: usize) -> usize {
+    let mut cut = 0;
+    for t in projection.tokens() {
+        if t.src.end() <= end {
+            cut += t.text.len();
+        } else {
+            if t.src.start() < end {
+                cut += if t.kind == TokenKind::Identity {
+                    end - t.src.start()
+                } else {
+                    t.text.len()
+                };
+            }
+            break;
+        }
+    }
+    cut
+}
+
 /// A parsed document as the metrics read it.
 pub(crate) struct Subject<'a> {
     prepared: &'a Prepared<'a>,
@@ -152,7 +217,39 @@ impl<'a> Subject<'a> {
         })
     }
 
-    /// The source without code blocks and front matter, with markup intact.
+    /// The prose of paragraphs, without labels: a heading, a table cell and the bold label that
+    /// opens a paragraph or a list item, such as `**Expect:**`. A label names a part; it is not
+    /// a noun with a modifier.
+    fn running_prose(&self) -> String {
+        let source = self.lines.source();
+        let mut texts = Vec::new();
+        for b in self.prepared.blocks() {
+            if matches!(
+                b.kind,
+                BlockKind::Heading { .. } | BlockKind::TableCell { .. }
+            ) {
+                continue;
+            }
+            let text = b.projection.text();
+            let label_end = if matches!(b.kind, BlockKind::Paragraph) {
+                bold_label_end(&source[b.span().start()..b.span().end()])
+            } else {
+                None
+            };
+            texts.push(match label_end {
+                Some(end) => {
+                    let cut = projected_offset(b.projection, b.span().start() + end);
+                    text.get(cut..).unwrap_or_default()
+                }
+                None => text,
+            });
+        }
+        texts.join("\n")
+    }
+
+    /// The source without code blocks and front matter, with markup intact. The hidden lines
+    /// and the line breaks keep their bytes as spaces and `\n`, so an offset in the markup is
+    /// the same offset in the source.
     fn markup(&self) -> Result<&str, TextError> {
         self.markup
             .get_or_init(|| {
@@ -169,17 +266,43 @@ impl<'a> Subject<'a> {
                 if let Some(front) = self.front_matter {
                     hide(front);
                 }
-                let kept: Vec<&str> = self
-                    .lines
-                    .iter()
-                    .filter(|(n, _)| !skip.contains(n))
-                    .map(|(_, text)| text)
-                    .collect();
-                without_code_and_comments(&kept.join("\n"))
+                let source = self.lines.source();
+                let mut kept = String::with_capacity(source.len());
+                for (n, text) in self.lines.iter() {
+                    // The line break before this line: `\r\n` is two bytes.
+                    let gap = self.lines.start(n) - kept.len();
+                    kept.extend(std::iter::repeat_n(' ', gap.saturating_sub(1)));
+                    if gap > 0 {
+                        kept.push('\n');
+                    }
+                    if skip.contains(&n) {
+                        kept.extend(std::iter::repeat_n(' ', text.len()));
+                    } else {
+                        kept.push_str(text);
+                    }
+                }
+                without_code_and_comments(&kept)
             })
             .as_ref()
             .map(String::as_str)
             .map_err(Clone::clone)
+    }
+
+    /// The source offset where each table cell's content starts, in source order.
+    fn cell_starts(&self) -> Vec<usize> {
+        let source = self.lines.source();
+        let mut starts: Vec<usize> = self
+            .parsed
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::TableCell { .. }))
+            .map(|b| {
+                let cell = &source[b.span.start()..b.span.end()];
+                b.span.start() + (cell.len() - cell.trim_start_matches(['|', ' ', '\t']).len())
+            })
+            .collect();
+        starts.sort_unstable();
+        starts
     }
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
@@ -249,7 +372,7 @@ impl<'a> Subject<'a> {
                 count_words(b.projection.text()).map(Some)
             }),
             "adjectives_per_noun" => {
-                let (adjectives, nouns) = suffix_counts(self.prose())?;
+                let (adjectives, nouns) = suffix_counts(&self.running_prose())?;
                 let value = if nouns == 0 {
                     0.0
                 } else {
@@ -270,7 +393,7 @@ impl<'a> Subject<'a> {
                 Ok(Self::document_hit(float(longest), cmp, limit))
             }
             "bold_spans_per_1000_words" => {
-                let count = bold_spans(self.markup()?)?;
+                let count = bold_spans(self.markup()?, &self.cell_starts())?;
                 Ok(self.density(count, cmp, limit))
             }
             "dash_per_1000_words" => {
@@ -398,7 +521,28 @@ impl<'a> Subject<'a> {
 }
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+
+    #[rstest]
+    #[case::star("**Expect:** text", Some(11))]
+    #[case::list_item("- **Expect (negative):** text", Some(24))]
+    #[case::underscore("__Note__: text", Some(9))]
+    #[case::ordered_item("1. **Step**: text", Some(12))]
+    #[case::inner_colon("**Build: a, b:** text", Some(16))]
+    #[case::nested_emphasis("**Build: _a_ b:** text", Some(17))]
+    #[case::nested_emphasis_before_the_close("**Build _b:_** text", Some(14))]
+    #[case::mismatched_delimiters("**a:__ text", None)]
+    #[case::bold_without_a_colon("**bold** text: more", None)]
+    #[case::bold_after_text("Text **Expect:** more", None)]
+    #[case::no_bold("Expect: text", None)]
+    fn a_bold_label_is_the_strong_span_that_opens_the_paragraph(
+        #[case] markup: &str,
+        #[case] end: Option<usize>,
+    ) {
+        assert_eq!(bold_label_end(markup), end);
+    }
 
     #[test]
     fn every_unit_of_a_block_reads_the_one_text_of_that_block() {
@@ -426,5 +570,50 @@ mod tests {
         // Four hits read the first block's text and two the second's, with no copy.
         assert_eq!(texts[..4], [starts[0]; 4]);
         assert_eq!(texts[4..], [starts[1]; 2]);
+    }
+
+    /// The bold spans the bold-spray metric counts in a Markdown `source`.
+    fn bold_count(source: &str) -> usize {
+        let body = Span::new(0, source.len()).unwrap();
+        let parsed = slopvac_parse::parse_markdown(source, body).unwrap();
+        let prepared = Prepared::new(source, &parsed).unwrap();
+        let lines = Lines::new(source);
+        let subject = Subject::new(&prepared, &parsed, &lines, None);
+        bold_spans(subject.markup().unwrap(), &subject.cell_starts()).unwrap()
+    }
+
+    #[rstest]
+    #[case::pipe_in_prose("Use | **fast** for this mode.", 1)]
+    #[case::pipes_without_a_table("A | B **c** |", 1)]
+    #[case::two_spans_in_a_sentence("**one** and **two**.", 2)]
+    #[case::bold_inside_a_cell("| a | b |\n|---|---|\n| x **y** | z |\n", 1)]
+    #[case::bold_after_code_in_a_cell("| `code` **b** | z |\n|---|---|\n", 1)]
+    #[case::pipe_in_a_code_span("Text with `|` then **b**.", 1)]
+    #[case::list_item_with_a_pipe("- **Item** text | **more**", 2)]
+    #[case::quoted_pipe_line("> | **q** |", 1)]
+    #[case::bold_after_a_table("| a |\n|---|\n\n**after** the table.", 1)]
+    #[case::crlf_pipe_line("Line one\r\n| **k** |", 1)]
+    #[case::table_inside_a_fence("```\n| **k** |\n|---|\n```\n\n**b** here.", 1)]
+    #[case::comment_before_a_cell_key("| <!-- c --> **k** | v |\n|---|---|\n", 1)]
+    #[case::second_span_in_a_cell("| **k** a **b** |\n|---|\n", 1)]
+    #[case::multibyte_comment_before_a_table("<!-- 中 -->\n| A | x **B** |\n|---|---|\n", 1)]
+    #[case::multibyte_comment_inside_a_cell("| <!-- 中 --> x **B** | v |\n|---|---|\n", 1)]
+    #[case::header_key("| **Mapping.** | text |\n|---|---|\n", 0)]
+    #[case::body_row_keys("| a | b |\n|---|---|\n| **K** | **V** |\n", 0)]
+    #[case::tight_key("|**tight**|x|\n|---|---|\n", 0)]
+    #[case::key_after_a_code_cell("| `c` | **k** |\n|---|---|\n", 0)]
+    #[case::quoted_table_key("> | **q** | r |\n> |---|---|\n", 0)]
+    #[case::list_table_key("- | **k** | v |\n  |---|---|\n", 0)]
+    #[case::crlf_table_key("Intro\r\n\r\n| **k** | v |\r\n|---|---|\r\n", 0)]
+    #[case::key_after_a_fence("```\nx\n```\n\n| **k** | v |\n|---|---|\n", 0)]
+    #[case::key_after_a_multibyte_cell("| é | **k** |\n|---|---|\n", 0)]
+    #[case::keys_in_one_column("| **a** |\n|---|\n| **b** |\n| **c** |\n", 0)]
+    #[case::key_after_a_multibyte_comment("<!-- 中 -->\n| **A** | v |\n|---|---|\n", 0)]
+    #[case::key_after_a_comment_only_cell("| a | b |\n|---|---|\n| <!-- 中 --> | **K** |\n", 0)]
+    fn a_bold_key_counts_only_where_the_parser_opens_a_table_cell_with_it(
+        #[case] source: &str,
+        #[case] counted: usize,
+    ) {
+        assert_eq!(bold_count(source), counted);
     }
 }

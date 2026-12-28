@@ -786,6 +786,10 @@
         {
           "bad": "We ship this note without implying a fix date.",
           "good": "The note gives no fix date."
+        },
+        {
+          "bad": "Publication makes no representation about uptime.",
+          "good": "Nobody measured uptime after publication."
         }
       ],
       "fix": "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
@@ -794,6 +798,11 @@
       "citation": {
         "source": "Slopvac adversarial review of a change-communication draft (2026-10)",
         "note": "Mechanizable core. An artifact -- a change, a publication, registry metadata, the description itself -- is made the subject of an epistemic verb in a negated disclaimer, so the sentence reports what the artifact does not claim instead of what anybody checked. All four bad examples come from one model-written merge-request draft and its blind rewrite; the review that missed them filed the first under ai-tells-register.false-agency-remainder. The verb list is the epistemic one only. `makes no guarantee` and `does not guarantee that` state a component contract (\"the queue does not guarantee that jobs run in order\"), and `does not prove that` and `does not imply that` state what a signal means (\"lint does not prove that a statement is correct\", \"a 200 response does not imply that the write committed\"); the remainder judges those. Judgement remainder in ai-tells-register.disclaimed-claim-remainder."
+      },
+      "contexts": {
+        "skip": [
+          "expectation"
+        ]
       }
     },
     {
