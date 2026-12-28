@@ -920,7 +920,7 @@ Keep pointers to superseded documents out of a doc body
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
-- **Scope.** prose
+- **Scope.** sentence
 - **Contexts.** skip `structural-change-note`
 - **What.** Flags a versioned document that the text calls superseded, such as `the v2 docs are superseded`.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.

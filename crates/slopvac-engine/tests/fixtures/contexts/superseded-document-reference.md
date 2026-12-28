@@ -6,6 +6,12 @@ The v2 docs are superseded.
 <!-- silent: example 1, good -->
 Pin the version in the config file.
 
+<!-- silent: a conditional instruction, not an assertion (review finding) -->
+If the v2 docs are superseded, select the current version in the Docs menu.
+
+<!-- silent: a condition after the statement -->
+The v2 docs are superseded if the banner says so.
+
 <!-- fires: example 2, bad -->
 The 1.x README has been superseded.
 

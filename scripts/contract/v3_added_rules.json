@@ -9,13 +9,13 @@
       "message": "superseded document: {match} -- the reader has the current docs only and cannot check the old ones. State the current fact, and delete the pointer.",
       "what": "Flags a versioned document that the text calls superseded, such as `the v2 docs are superseded`.",
       "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
-      "scope": "prose",
+      "scope": "sentence",
       "contexts": {
         "skip": [
           "structural-change-note"
         ]
       },
-      "pattern": "\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)(?= (?:is|are|was|were|has been|have been) (?:now )?superseded\\b)",
+      "pattern": "^the (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)(?= (?:is|are|was|were|has been|have been) (?:now )?superseded\\b)(?!.*\\b(?:if|unless|when|whether)\\b)",
       "ignore_case": true,
       "exceptions": [
         "quotation",
@@ -40,7 +40,7 @@
       "ai_signal_source": "unmeasured",
       "provenance": {
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
-        "note": "Mechanised half. The pattern needs a versioned document (a version before docs, documentation, README, guide or manual) that the text calls superseded. A version number alone stays silent, because a reader on a maintained release uses those docs: `use the v2 docs`. An age word before a document noun (`the old README described`) is not matched: the same words send a reader to a document that is open to them. The judgement remainder docs-discipline.superseded-document-remainder asks about that and the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version."
+        "note": "Mechanised half. The pattern needs a versioned document (a version before docs, documentation, README, guide or manual) that the text calls superseded. It must be an unconditional assertion: the versioned document opens the sentence, and no `if`, `unless`, `when` or `whether` follows, so `If the v2 docs are superseded, select the current version` stays silent. A version number alone stays silent, because a reader on a maintained release uses those docs: `use the v2 docs`. An age word before a document noun (`the old README described`) is not matched: the same words send a reader to a document that is open to them. The judgement remainder docs-discipline.superseded-document-remainder asks about that and the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version."
       }
     }
   },
