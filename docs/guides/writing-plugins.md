@@ -83,15 +83,16 @@ Whatever the kind, the files of a plugin must follow these rules:
 
 ## Try it in a project
 
-To see the plugin at work, add it to a project by its path and lint a file. Run these commands from the project directory:
+To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Run these commands from the project directory:
 
 ```sh
 slopvac plugins add acme-style --source ./acme-style
+slopvac plugins trust acme-style
 slopvac lint README.md
 ```
 
-`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it, so the next lint loads it.
+`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it. It records no trust, and until `plugins trust` does, `lint` refuses the plugin with `plugin-untrusted`.
 
-A plugin that you add by the path of a project directory is used in place. The lock records its path and no digest, so an edit to the directory takes effect on the next lint. For a code plugin, run `slopvac plugins trust <id>` afterwards, or its hooks do not run. Run it again after you edit the directory, because trust covers the tree.
+A plugin that you add by the path of a project directory is used in place. The lock records its path and no digest. A data plugin stays trusted through your edits, so the next lint applies a valid edit that keeps the version in the manifest. Trust of a code plugin covers its files: after an edit changes them, run `slopvac plugins trust <id>` again, or its hooks do not run.
 
 If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.
