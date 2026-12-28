@@ -101,8 +101,7 @@ impl<'a> Walk<'a> {
         if let Some(config) = &self.explicit {
             options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
         }
-        let found = discover(&[operand], options)
-        .map_err(|e| TermsError::Io {
+        let found = discover(&[operand], options).map_err(|e| TermsError::Io {
             path: operand.to_owned(),
             message: e.to_string(),
         })?;

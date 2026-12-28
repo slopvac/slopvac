@@ -740,7 +740,10 @@ fn terms_add_needs_files_when_a_genre_scopes_a_dictionary() {
     )
     .unwrap();
 
-    let out = slopvac(dir.path()).args(["terms", "add", "Foo"]).output().unwrap();
+    let out = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
 
     assert_eq!(out.status.code(), Some(2), "{err}");
@@ -877,6 +880,27 @@ fn terms_never_shows_the_secrets_of_a_url_given_to_files() {
     for secret in ["USERSECRET", "PASSSECRET"] {
         assert!(!err.contains(secret), "{err}");
     }
+}
+
+/// `terms suggest --files` reads the named dictionary even when no document is selected: a
+/// malformed one is `terms-parse` for an empty directory too.
+#[test]
+fn terms_suggest_parses_files_for_an_empty_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    fs::write(dir.path().join("bad.toml"), "not = [valid").unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "suggest", "empty", "--files", "bad.toml"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with("error[terms-parse]: cannot parse bad.toml"),
+        "{err}"
+    );
 }
 
 #[test]
