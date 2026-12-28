@@ -93,12 +93,9 @@ impl<'a> Walk<'a> {
             .root
             .join(slopvac_engine::discover::resolve_target(Path::new(operand)));
         if !target.is_dir() {
-            let resolved = resolve_document(self.root, Path::new(operand));
-            self.reads_dictionary(&resolved, Path::new(operand))?;
-            return Ok(vec![SuggestFile {
-                resolved,
-                ..SuggestFile::given(operand)
-            }]);
+            let file = SuggestFile::given(self.root, operand)?;
+            self.reads_dictionary(&file.resolved, Path::new(operand))?;
+            return Ok(vec![file]);
         }
         let found = discover(
             &[operand],
@@ -111,7 +108,7 @@ impl<'a> Walk<'a> {
         let mut files = Vec::new();
         for file in found.files {
             // One resolution: the exclude, the dictionary and the read take the same file.
-            let resolved = resolve_document(self.root, &file.path);
+            let resolved = resolve_document(self.root, &file.path)?;
             if self.excluded(&resolved)? {
                 continue;
             }

@@ -475,7 +475,7 @@ fn cmd_check(
     let mut found = 0;
     for p in required_many(m, "paths") {
         // One resolution: the dictionary and the read take the same file.
-        let path = resolve_document(cwd, Path::new(p));
+        let path = resolve_document(cwd, Path::new(p))?;
         let dictionary = dictionary_of(m, source, &path, read)?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
             let mut entries = TermsFile::builtin().terms;
@@ -485,7 +485,7 @@ fn cmd_check(
             Ok(TermSet::new(entries))
         })?;
         let set = &sets[at].1;
-        let text = crate::read::read_existing(
+        let text = crate::read::read_document(
             &path,
             &label(cwd, &cwd.join(p)),
             slopvac_fs::MAX_DOCUMENT_BYTES,
@@ -543,7 +543,7 @@ fn dictionary_of(
 /// is left fails with the budget's code; one over the document cap with the document's.
 fn read_within(path: &Path, shown: &str, left: u64, budget: u64) -> Result<String, TermsError> {
     let cap = left.min(slopvac_fs::MAX_DOCUMENT_BYTES);
-    crate::read::read_existing(path, shown, cap).map_err(|e| match e {
+    crate::read::read_document(path, shown, cap).map_err(|e| match e {
         TermsError::TooLarge { .. } if cap < slopvac_fs::MAX_DOCUMENT_BYTES => {
             TermsError::TooLarge {
                 code: crate::messages::inputs_too_large_code(),
@@ -571,7 +571,7 @@ fn read_suggest_inputs(
     for given in required_many(m, "paths") {
         for file in (source.expand)(given)? {
             let path = cwd.join(&file.resolved);
-            if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
+            if !seen.insert(path.clone()) {
                 continue;
             }
             let text = read_within(
@@ -722,7 +722,7 @@ fn cmd_import(
 /// # Errors
 /// File, parse and validation errors.
 pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32, TermsError> {
-    let given = |path: &str| Ok(vec![SuggestFile::given(path)]);
+    let given = |path: &str| Ok(vec![SuggestFile::given(cwd, path)?]);
     run_expanding(
         matches,
         cwd,
@@ -777,30 +777,45 @@ pub struct SuggestFile {
     /// tabs and newlines escaped.
     pub shown: String,
     /// Where the file is read, and the path whose dictionary it takes: its symlinks resolved
-    /// once, by [`resolve_document`], so a link that moves after its check is not read again. A
-    /// name that is not UTF-8 reads.
+    /// once, by [`resolve_document`]. The read follows no link on it, so a link that moves or
+    /// appears after its check is not read. A name that is not UTF-8 reads.
     pub resolved: PathBuf,
 }
 
 impl SuggestFile {
-    /// The file named by an operand as given, shown and read as given.
-    #[must_use]
-    pub fn given(operand: &str) -> Self {
-        Self {
+    /// The file named by an operand, relative to `cwd` or absolute, shown as given and read
+    /// where [`resolve_document`] resolves it.
+    ///
+    /// # Errors
+    /// As [`resolve_document`].
+    pub fn given(cwd: &Path, operand: &str) -> Result<Self, TermsError> {
+        Ok(Self {
             path: PathBuf::from(operand),
             shown: operand.to_owned(),
-            resolved: PathBuf::from(operand),
-        }
+            resolved: resolve_document(cwd, Path::new(operand))?,
+        })
     }
 }
 
 /// The document at `path`, relative to `cwd` or absolute, after its symlinks resolve: the one
-/// path whose dictionary `terms check` and `terms suggest` choose and that they read. A path
-/// that does not resolve keeps its lexical form, so its read reports the failure.
-#[must_use]
-pub fn resolve_document(cwd: &Path, path: &Path) -> PathBuf {
+/// path whose dictionary `terms check` and `terms suggest` choose and that they read, following
+/// no link. A path that fails to resolve for any reason but a missing file keeps its lexical
+/// form, so its read reports the failure.
+///
+/// # Errors
+/// [`TermsError::Io`], naming `path`, when it names nothing, such as a link whose target is
+/// missing: no dictionary is chosen for it, so a file that appears there later is not read
+/// under the dictionary of the link's own directory.
+pub fn resolve_document(cwd: &Path, path: &Path) -> Result<PathBuf, TermsError> {
     let joined = cwd.join(path);
-    std::fs::canonicalize(&joined).unwrap_or(joined)
+    match std::fs::canonicalize(&joined) {
+        Ok(resolved) => Ok(resolved),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(TermsError::Io {
+            path: label(cwd, &joined),
+            message: crate::read::scrub(&e),
+        }),
+        Err(_) => Ok(joined),
+    }
 }
 
 /// How `terms suggest` turns one `PATHS` operand into the files to read. [`run`] reads each

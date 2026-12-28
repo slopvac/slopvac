@@ -11,7 +11,8 @@ use slopvac_agents::error::AgentsError;
 use slopvac_agents::prime::{self, Level, Settings};
 use slopvac_agents::review::{
     ChangeStats, ModelCheck, ModelProvider, ProviderReply, ProviderRequest, ReplyItem, ReviewEnv,
-    ReviewType, Scope, SentItem, command, compare_models, payload, run, select_type,
+    ReviewType, Scope, SentItem, command, compare_models, payload, resolve_revised, run,
+    select_type,
 };
 
 const ORIGINAL: &str = include_str!("../fixtures/claims/original.md");
@@ -272,9 +273,10 @@ fn dry_run_prints_the_payload_and_never_calls_the_provider() {
 /// config chosen for that file and the document sent cannot come from two different files.
 #[test]
 fn the_revised_bytes_come_from_the_resolved_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let matches = args(dir.path(), &["--dry-run"]);
-    let resolved = dir.path().join("resolved.md");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(tmp.path()).unwrap();
+    let matches = args(&dir, &["--dry-run"]);
+    let resolved = dir.join("resolved.md");
     fs::write(&resolved, "Resolved sentinel text.\n").unwrap();
     let env = ReviewEnv {
         revised: Some(resolved),
@@ -325,6 +327,66 @@ fn a_revised_link_that_does_not_read_is_named_by_its_operand() {
         panic!("expected a named read failure: {:?}", stopped.error);
     };
     assert!(label.ends_with("alias.md"), "{label}");
+}
+
+/// Review r2, P1: the review reads the revised file at exactly the path the caller resolved
+/// and chose the config for. A directory on that path that becomes a link to another
+/// directory after the resolution is refused, named by the operand, and never read through.
+#[cfg(unix)]
+#[test]
+fn a_revised_file_whose_directory_becomes_a_link_after_it_resolved_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir(dir.join("docs")).unwrap();
+    fs::write(dir.join("docs/new.md"), REVISED).unwrap();
+    fs::create_dir(dir.join("other")).unwrap();
+    fs::write(dir.join("other/new.md"), "Text of another project.\n").unwrap();
+    fs::write(dir.join("old.md"), ORIGINAL).unwrap();
+    let resolved = dir.join("docs/new.md");
+    fs::rename(dir.join("docs"), dir.join("docs-old")).unwrap();
+    std::os::unix::fs::symlink("other", dir.join("docs")).unwrap();
+    let matches = command()
+        .try_get_matches_from([
+            "review".to_owned(),
+            dir.join("docs/new.md").display().to_string(),
+            "--original".into(),
+            dir.join("old.md").display().to_string(),
+            "--dry-run".into(),
+        ])
+        .unwrap();
+    let env = ReviewEnv {
+        revised: Some(resolved),
+        ..ReviewEnv::default()
+    };
+
+    let result = run(&matches, &env);
+
+    let Err(stopped) = result else {
+        panic!("read through the new link: {result:?}");
+    };
+    let AgentsError::IoNamed { label, .. } = &stopped.error else {
+        panic!("expected a named read failure: {:?}", stopped.error);
+    };
+    assert!(label.ends_with("new.md"), "{label}");
+}
+
+/// Review r2, P1: a revised link whose target is missing does not resolve to a path whose
+/// config could be chosen. It fails as a read of the operand, so a file that appears there
+/// later is never reviewed under the config of the link's own directory.
+#[cfg(unix)]
+#[test]
+fn a_revised_link_to_a_missing_file_is_refused_when_it_resolves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(tmp.path()).unwrap();
+    std::os::unix::fs::symlink("b/new.md", dir.join("alias.md")).unwrap();
+
+    let refused = resolve_revised(&dir, Path::new("alias.md")).unwrap_err();
+
+    let AgentsError::IoNamed { label, source } = &refused else {
+        panic!("expected a named read failure: {refused:?}");
+    };
+    assert!(label.ends_with("alias.md"), "{label}");
+    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
 }
 
 #[test]
