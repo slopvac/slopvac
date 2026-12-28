@@ -168,7 +168,7 @@ fn a_rule_selected_in_a_category_that_two_rule_sets_carry_fails_the_gate(#[case]
 // document, the score.
 #[test]
 fn a_category_with_no_rule_on_weighs_nothing_in_the_score() {
-    let rules_off: String = [
+    let rules_off = [
         "label-run-on",
         "label-title-plus-gloss",
         "meta-reference",
@@ -180,7 +180,8 @@ fn a_category_with_no_rule_on_weighs_nothing_in_the_score() {
     ]
     .iter()
     .map(|rule| format!("\"core:diagram.{rule}\" = \"off\"\n"))
-    .collect();
+    .collect::<Vec<_>>()
+    .concat();
     let config = format!("{WEIGHTED}\n[rules]\n{rules_off}");
     let inactive = Project::new(&config, DOC).lint(&[]).1;
     let zero = Project::new(
