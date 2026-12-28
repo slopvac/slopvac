@@ -229,7 +229,8 @@ pub struct PluginSettingIgnoredNoticeData {
 }
 
 /// A nested config whose `[[plugins]]` entries list environment variables, which only the
-/// run's root config grants, so its plugins received the baseline alone.
+/// run's root config grants, so those entries were ignored and any launch of its plugins uses
+/// the baseline alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct PluginEnvNestedIgnoredNoticeData {

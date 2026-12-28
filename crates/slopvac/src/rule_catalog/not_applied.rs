@@ -149,8 +149,9 @@ mod tests {
         assert_eq!(
             env_nested_message(&data),
             "`sub/\\u{1b}x.toml` lists environment variables for plugin `acme`, `b\\u{a}c`, but \
-             only the run's root config grants them, so the plugin received the baseline \
-             environment; run slopvac from that directory or pass `--config` to grant them"
+             only the run's root config grants them, so these entries were ignored and any launch \
+             of the plugin uses the baseline environment; run slopvac from that directory or \
+             pass `--config` to grant them"
         );
     }
 

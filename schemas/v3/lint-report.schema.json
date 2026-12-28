@@ -1476,7 +1476,7 @@
       "type": "object"
     },
     "PluginEnvNestedIgnoredNoticeData": {
-      "description": "A nested config whose `[[plugins]]` entries list environment variables, which only the run's root config grants, so its plugins received the baseline alone.",
+      "description": "A nested config whose `[[plugins]]` entries list environment variables, which only the run's root config grants, so those entries were ignored and any launch of its plugins uses the baseline alone.",
       "properties": {
         "config": {
           "description": "The nested config file as the report shows it: relative to the project root, or `<external>/<name>` outside it.",
