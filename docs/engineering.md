@@ -104,7 +104,7 @@ Each heading names the crate or edge that a rule covers.
 ##### Trust
 
 - Each load also takes the caller's trust answer for each code plugin.
-- It refuses a code plugin that is not trusted (`plugin-untrusted`), that changed after trust (`plugin-hash-mismatch`), or whose trust store cannot answer (`plugins-store-failed`).
+- It refuses a code plugin that is not trusted (`plugin-untrusted`) or whose trust store cannot answer (`plugins-store-failed`).
 - A code plugin that provides only `prime` snippets, or no file at all, needs no trust answer.
 - A load reads no snippet, so it neither expands nor counts the `prime` entries.
 - The trust check runs before any parsing past the manifest, compiling, registering or budget charge, but not before the integrity pass reads the files from disk.

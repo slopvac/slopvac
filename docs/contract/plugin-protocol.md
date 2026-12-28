@@ -11,7 +11,7 @@ A code plugin is a separate program, and its manifest declares `kind = "code"` (
 ## 1. Constraints from the plan
 
 - The host uses no async runtime. It runs one reader thread per plugin, joined to the work threads by `crossbeam-channel`, and enforces deadlines with `recv_deadline` or `select!`.
-- The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
+- The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for an installed tree that no longer matches its hash at spawn (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
 - A plugin that may open connections declares it in its trusted manifest (section 4.3). The host spawns it only when offline mode is off, and policies.md sections 1.5 and 1.6 apply.
 - The unknown-field rule of policies.md section 3.3 applies in both directions (section 9).
 
@@ -681,7 +681,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H33 | A frame whose body stops halfway. | The request deadline expires, `plugin-timeout`. |
 | H34 | Request ids after completion and after cancel. | No id repeats. At the maximum id the host reports `request-id-exhausted` and sends no wrapped id. |
 | H35 | Integer fields given as `1.0`, `1e2` and `9007199254740992`. | Rejected. |
-| H20 | An untrusted plugin, and a plugin whose files changed after trust. | No spawn. The error names `slopvac plugins trust`. (N8) |
+| H20 | A listed plugin with no trust, and a trusted plugin whose installed tree changes before the spawn gate rechecks it. | No spawn. The first case is `plugin-untrusted` and the second is `plugin-hash-mismatch`. Each error names `slopvac plugins trust`. (N8) |
 | H21 | A document with a path outside the root, and `document-path` granted. | The plugin sees `<external>/<file name>`. |
 | H22 | A recipe returns an absolute path, a `..` path, and a symlink target outside the root. | All three are refused. Nothing is written. |
 | H23 | Two documents whose batch exceeds `maxMessageBytes`. | The host sends two messages. |

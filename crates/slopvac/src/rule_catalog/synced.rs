@@ -186,7 +186,7 @@ impl RunPlugins {
     /// The refusal of the first plugin that does not load, under its own code, such as
     /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`,
     /// `lock-provenance-downgrade`, `plugin-untrusted`,
-    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `plugins-store-failed` when the
+    /// `plugin-tampered` or `plugin-rule-id-collision`, `plugins-store-failed` when the
     /// provenance record is damaged, `trust-env-invalid` when a code
     /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
@@ -401,7 +401,7 @@ impl RunPlugins {
                     .clone(),
             )
             .with_allowed_env(self.allowed.resolve(env));
-        let store = Store::new(&dirs.cache_dir);
+        let store = Store::new(&dirs.data_dir);
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
