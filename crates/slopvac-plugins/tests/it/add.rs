@@ -695,6 +695,28 @@ fn an_oci_add_reports_an_over_cap_api_before_a_manifest_version_that_does_not_pa
     assert!(f.nothing_locked_or_trusted());
 }
 
+/// `plugins add` reads only the ids of `requires`, so a requirement version that does not parse
+/// reaches the lock; the loader's full manifest check refuses it (`plugins.md`, section 3).
+#[test]
+fn a_path_add_locks_a_requirement_whose_version_does_not_parse() {
+    let f = Fixture::new();
+    f.write_config("schema_version = 3\n");
+    let manifest = format!(
+        "{}\n[[requires]]\nid = \"other\"\nversion = \"bad\"\n",
+        common::plugin_manifest("acme", "1.0.0", "data")
+    );
+    write_files(
+        &f.project().join("plugins/acme"),
+        &[("slopvac-plugin.toml", manifest.into_bytes())],
+    );
+
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+
+    assert_eq!(ran.result.expect("the add succeeds"), 0);
+    let lock = fs::read_to_string(f.lock_path()).expect("a written lock");
+    assert!(lock.contains(r#"requires = ["other"]"#), "{lock}");
+}
+
 /// A path, an archive or a commit has no statement, so a manifest version that does not parse is
 /// refused as a mismatch before the API is read, even when the API is over the cap.
 #[test]
