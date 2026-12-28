@@ -274,13 +274,13 @@ expression: document
       "budget": 1.0,
       "category": "ste-procedural",
       "errors": 0,
-      "findings": 7,
-      "gating_per_100_words": 0.142,
+      "findings": 6,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.989,
-      "score": 91.5,
+      "per_100_words": 1.705,
+      "score": 95.7,
       "suggestions": 6,
-      "warnings": 1
+      "warnings": 0
     },
     {
       "budget": 1.5,
@@ -611,22 +611,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-procedural",
-      "column": 1,
-      "end_column": 31,
-      "end_line": 25,
-      "line": 25,
-      "matched_text": "Show the user the target, then",
-      "message": "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give one instruction per sentence",
-      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-      "severity": "warning",
-      "span": {
-        "end": 676,
-        "start": 646
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-practices",
       "column": 1,
       "end_column": 14,
@@ -784,19 +768,19 @@ expression: document
   },
   "paragraphs": 36,
   "path": "rule-examples-ste-practices.md",
-  "per_100_words": 6.25,
+  "per_100_words": 5.966,
   "profile": "normal",
   "prose": {
     "errors": 1,
-    "findings": 22,
-    "per_100_words": 6.25,
-    "warnings": 2
+    "findings": 21,
+    "per_100_words": 5.966,
+    "warnings": 1
   },
-  "score": 80.8,
+  "score": 82.2,
   "sentences": 46,
   "suggestions": 19,
-  "total_findings": 22,
+  "total_findings": 21,
   "unchecked": [],
-  "warnings": 2,
+  "warnings": 1,
   "words": 352
 }

@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 1,
@@ -211,10 +211,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "ste-procedural",
-        "errors": 19,
-        "findings": 50,
-        "per_100_words": 1.018,
-        "score": 86.8,
+        "errors": 18,
+        "findings": 49,
+        "per_100_words": 0.997,
+        "score": 87.7,
         "suggestions": 31,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, summary)"
       }
     ],
     "documents": 26,
-    "errors": 320,
-    "findings": 524,
+    "errors": 319,
+    "findings": 523,
     "passed": false,
-    "per_100_words": 10.663,
+    "per_100_words": 10.643,
     "prose": {
-      "errors": 265,
-      "findings": 414,
-      "per_100_words": 8.425,
+      "errors": 264,
+      "findings": 413,
+      "per_100_words": 8.405,
       "warnings": 106
     },
-    "score": 13.4,
+    "score": 13.7,
     "suggestions": 46,
     "warnings": 158,
     "words": 4914

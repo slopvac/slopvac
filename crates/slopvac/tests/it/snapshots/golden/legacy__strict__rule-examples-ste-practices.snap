@@ -273,12 +273,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-procedural",
-      "errors": 1,
-      "findings": 7,
-      "gating_per_100_words": 0.284,
+      "errors": 0,
+      "findings": 6,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.989,
-      "score": 74.4,
+      "per_100_words": 1.705,
+      "score": 95.7,
       "suggestions": 6,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 2,
+  "errors": 1,
   "findings": [
     {
       "ai_signal": "none",
@@ -611,22 +611,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-procedural",
-      "column": 1,
-      "end_column": 31,
-      "end_line": 25,
-      "line": 25,
-      "matched_text": "Show the user the target, then",
-      "message": "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give one instruction per sentence",
-      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-      "severity": "error",
-      "span": {
-        "end": 676,
-        "start": 646
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-practices",
       "column": 1,
       "end_column": 14,
@@ -811,26 +795,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "2 error(s), limit 0",
-      "2.27 severity-weighted findings per 100 words, budget 1.5",
-      "score 50.9, minimum 85.0",
+      "1 error(s), limit 0",
+      "1.99 severity-weighted findings per 100 words, budget 1.5",
+      "score 55.3, minimum 85.0",
       "ste-practices at 1.42 severity-weighted findings per 100 words, budget 0.5"
     ]
   },
   "paragraphs": 36,
   "path": "rule-examples-ste-practices.md",
-  "per_100_words": 6.818,
+  "per_100_words": 6.534,
   "profile": "strict",
   "prose": {
-    "errors": 2,
-    "findings": 24,
-    "per_100_words": 6.818,
+    "errors": 1,
+    "findings": 23,
+    "per_100_words": 6.534,
     "warnings": 12
   },
-  "score": 50.9,
+  "score": 55.3,
   "sentences": 46,
   "suggestions": 10,
-  "total_findings": 24,
+  "total_findings": 23,
   "unchecked": [],
   "warnings": 12,
   "words": 352
