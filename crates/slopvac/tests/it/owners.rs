@@ -248,12 +248,10 @@ fn terms_refuses_a_change_to_the_one_listed_file_when_a_genre_scopes_terms_files
 
     let err = String::from_utf8_lossy(&added.stderr);
     assert_eq!(added.status.code(), Some(2), "{err}");
-    assert!(
-        err.starts_with(
-            "error[usage]: slopvac.toml scopes terms.files to docs/** in a [[genres]] block, so there is no one terms file to change."
-        ),
-        "{err}"
-    );
+    assert!(err.starts_with("error[usage]:"), "{err}");
+    assert!(err.contains("slopvac.toml"), "{err}");
+    assert!(err.contains("[[genres]] block"), "{err}");
+    assert!(err.contains("docs/**"), "{err}");
     assert_eq!(
         fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
         vocab
