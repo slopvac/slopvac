@@ -30,7 +30,8 @@ dev = [
   "pytest>=8.2",
   "pytest-cov>=5.0",
   "pytest-xdist>=3.6",
-  # crates/slopvac-text/tests/fixtures/generate_word_class.py (a scripts/generated.py generator).
+  # crates/slopvac-text/tests/fixtures/generate_word_class.py and
+  # crates/slopvac-rules/tests/fixtures/record_parity.py (scripts/generated.py generators).
   "regex==2026.11.9",
 ]
 

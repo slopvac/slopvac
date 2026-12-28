@@ -36,6 +36,11 @@ rstest = { workspace = true }
 slopvac-rules = { workspace = true, features = ["test-support"] }
 tempfile = { workspace = true }
 
+[[example]]
+# Records the spans of tests/fixtures/pattern-parity.json (tests/fixtures/record_parity.py).
+name = "record-parity"
+path = "examples/record_parity.rs"
+
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
