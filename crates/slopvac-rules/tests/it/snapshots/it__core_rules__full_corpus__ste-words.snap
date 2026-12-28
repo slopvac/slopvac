@@ -226,3 +226,8 @@ expression: out
 5670	core:ste-words.obligation-word-substitution	658..664	"should"
 5678	core:ste-words.obligation-word-substitution	537..543	"should"
 5728	core:ste-words.obligation-word-substitution	537..543	"should"
+5745	core:ste-words.verb-used-as-noun	21..32	"the install"
+5761	core:ste-words.verb-used-as-noun	1539..1550	"the install"
+5763	core:ste-words.verb-used-as-noun	8967..8978	"the install"
+5763	core:ste-words.verb-used-as-noun	9009..9020	"the install"
+5764	core:ste-words.obligation-word-substitution	537..543	"should"
