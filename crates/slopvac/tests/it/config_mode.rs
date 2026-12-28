@@ -619,6 +619,7 @@ fn a_walk_reports_a_nested_config_that_does_not_load(#[case] rust: bool) {
 /// file that it does not exclude with `input-unreadable`, as `--mode code-comments` does.
 #[rstest]
 #[case::excluded("sub/skip.md", true)]
+#[case::excluded_and_unmapped("sub/skip.json", true)]
 #[case::not_excluded("sub/keep.md", false)]
 fn a_named_file_that_its_config_excludes_is_excluded_before_its_mode_refuses_it(
     #[case] path: &str,
@@ -628,9 +629,10 @@ fn a_named_file_that_its_config_excludes_is_excluded_before_its_mode_refuses_it(
     write(
         dir.path(),
         "sub/slopvac.toml",
-        &format!("{COMMENTS}exclude = [\"skip.md\"]\n"),
+        &format!("{COMMENTS}exclude = [\"skip.md\", \"skip.json\"]\n"),
     );
     write(dir.path(), "sub/skip.md", "# Title\n\nA sentence.\n");
+    write(dir.path(), "sub/skip.json", "{}\n");
     write(dir.path(), "sub/keep.md", "# Title\n\nA sentence.\n");
     let got = run(dir.path(), &[path], None);
     if excluded {

@@ -1623,8 +1623,20 @@ impl SuffixCache {
         configs: &Configs<'_>,
         root: &Path,
     ) -> Result<bool, DiscoverError> {
-        Ok(self.of_mode(file, target, configs, root)?
-            && (file.kind != FileKind::Extracted || self.maps(&file.path, target, configs, root)))
+        if !self.of_mode(file, target, configs, root)? {
+            return Ok(false);
+        }
+        if file.kind != FileKind::Extracted || self.maps(&file.path, target, configs, root) {
+            return Ok(true);
+        }
+        // A named file that its config excludes is selected whatever its suffix, and with no
+        // extractor for it, as a plain file: it gets the `input-excluded` notice alone, not
+        // `input-unsupported`.
+        let excluded = file.named && self.flag.is_none() && excluded_by_own(configs, root, target);
+        if excluded {
+            file.kind = FileKind::Text;
+        }
+        Ok(excluded)
     }
 
     /// Give `file` the kind that the mode of the config of `target` selects, and say whether
@@ -2452,8 +2464,12 @@ fn config_or_skip(
                 Some(pattern) if file.named => {
                     run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
                 }
-                Some(_) => {}
-                None => run.config_failed(&err, &request.root),
+                // A file the diff scope leaves out reports no config failure either: its
+                // unchanged config is no part of the changed lines.
+                None if crate::diff_scope::in_scope(request, path) => {
+                    run.config_failed(&err, &request.root);
+                }
+                _ => {}
             }
             Err(())
         }

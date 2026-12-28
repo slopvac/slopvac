@@ -236,7 +236,7 @@ List terms
 | --- | --- |
 | `--kind` |  |
 | `--builtin` | Include the built-in list |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
+| `--files` | Terms file (default: the files of the config that lint reads outside every override) |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -249,7 +249,7 @@ Find terms by substring, ignoring case
 | Argument | Description |
 | --- | --- |
 | `<QUERY>` |  |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
+| `--files` | Terms file (default: the files of the config that lint reads outside every override) |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |

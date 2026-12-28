@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use slopvac_config::load::BlockKind;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, WalkPruner};
 use slopvac_engine::discover::{Options, Selection, discover};
 use slopvac_terms::TermsError;
 use slopvac_terms::cli::{SuggestFile, resolve_document};
@@ -97,11 +97,11 @@ impl<'a> Walk<'a> {
             self.reads_dictionary(&file.resolved, Path::new(operand))?;
             return Ok(vec![file]);
         }
-        let found = discover(
-            &[operand],
-            Options::default().with_selection(Selection::Prose),
-        )
-        .map_err(|e| TermsError::Io {
+        let mut options = Options::default().with_selection(Selection::Prose);
+        if let Some(config) = &self.explicit {
+            options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
+        }
+        let found = discover(&[operand], options).map_err(|e| TermsError::Io {
             path: operand.to_owned(),
             message: e.to_string(),
         })?;
@@ -255,20 +255,28 @@ pub(super) fn dictionary(config: &LoadedConfig, absolute: &Path) -> (Vec<PathBuf
     )
 }
 
-/// The first `[[overrides]]` block of `config` that sets `terms.files`, as the file that holds
-/// it, when it is on disk, and its `files` patterns joined by `, `.
-pub(super) fn scoped_dictionary(config: &LoadedConfig) -> Option<(Option<PathBuf>, String)> {
+/// The first `[[overrides]]` or `[[genres]]` block of `config` that sets `terms.files`, as the
+/// file that holds it, when it is on disk, its kind as the refusal names it, and its `files`
+/// patterns joined by `, `.
+pub(super) fn scoped_dictionary(
+    config: &LoadedConfig,
+) -> Option<(Option<PathBuf>, &'static str, String)> {
     config.files.iter().find_map(|file| {
         file.blocks
             .iter()
             .find(|block| {
-                block.kind == BlockKind::Override
-                    && block.settings.iter().any(|s| {
-                        s.path.first().is_some_and(|k| k == "terms")
-                            && s.path.get(1).is_some_and(|k| k == "files")
-                    })
+                block.settings.iter().any(|s| {
+                    s.path.first().is_some_and(|k| k == "terms")
+                        && s.path.get(1).is_some_and(|k| k == "files")
+                })
             })
-            .map(|block| (file.resolved.clone(), block.files.join(", ")))
+            .map(|block| {
+                let kind = match block.kind {
+                    BlockKind::Override => "an [[overrides]] block",
+                    BlockKind::Genre => "a [[genres]] block",
+                };
+                (file.resolved.clone(), kind, block.files.join(", "))
+            })
     })
 }
 

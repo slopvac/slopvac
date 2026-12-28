@@ -229,6 +229,14 @@ impl WalkPruner {
     }
 }
 
+/// Whether a walk governed by `config` opens the built-in directory at `dir`, a canonical path:
+/// the config re-includes it, as [`WalkPruner`] decides for the directory below its parent. A
+/// directory outside the root of `config` is reached by an unanchored pattern only.
+#[must_use]
+pub fn reincludes_dir(config: &LoadedConfig, dir: &Path) -> bool {
+    reaches(config.listed_exclude(), dir.strip_prefix(&config.root).ok())
+}
+
 /// Whether a `!` pattern of `listed` could match a path beneath the directory `dir`, a path
 /// relative to the config root, or `None` when the directory is outside the root.
 ///

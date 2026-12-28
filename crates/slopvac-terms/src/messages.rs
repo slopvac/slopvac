@@ -410,6 +410,11 @@ pub(crate) enum TermsPhrase {
         "Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config)"
     )]
     FilesHelp,
+    /// Help for the `--files` option of `terms list` and `terms search`, which take no
+    /// document and read the files of the config outside every override.
+    #[code("terms-files-read-help")]
+    #[text("Terms file (default: the files of the config that lint reads outside every override)")]
+    FilesReadHelp,
     /// Help for the `--builtin` flag.
     #[code("terms-builtin-help")]
     #[text("Include the built-in list")]

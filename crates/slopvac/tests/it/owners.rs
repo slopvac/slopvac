@@ -229,6 +229,35 @@ fn terms_refuses_a_change_to_the_one_listed_file_when_an_override_scopes_terms_f
     );
 }
 
+/// A `[[genres]]` block that scopes `terms.files` also leaves the one listed file no one target.
+#[test]
+fn terms_refuses_a_change_to_the_one_listed_file_when_a_genre_scopes_terms_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n\n[[genres]]\ngenre = \"tutorial\"\nfiles = [\"docs/**\"]\n\n[genres.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("vocab.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&added.stderr);
+    assert_eq!(added.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[usage]:"), "{err}");
+    assert!(err.contains("slopvac.toml"), "{err}");
+    assert!(err.contains("[[genres]] block"), "{err}");
+    assert!(err.contains("docs/**"), "{err}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
+        vocab
+    );
+}
+
 /// The default file of a child directory's `terms add` is confined to the root of its
 /// config: a `.slopvac` directory or a terms file that a symlink leads outside that root is
 /// refused with `terms-write-unsafe`, and the target outside keeps its bytes.
@@ -729,6 +758,29 @@ fn terms_add_needs_files_when_an_override_scopes_a_dictionary() {
     assert!(written.contains("term = \"Foo\""), "{written}");
 }
 
+/// A `[[genres]]` block can set `terms.files` as an override does, so `terms add` without
+/// `--files` stops there too, names the block and writes no default file.
+#[test]
+fn terms_add_needs_files_when_a_genre_scopes_a_dictionary() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[[genres]]\ngenre = \"tutorial\"\nfiles = [\"docs/**\"]\n\n[genres.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[usage]:"), "{err}");
+    assert!(err.contains("[[genres]]"), "{err}");
+    assert!(!dir.path().join(".slopvac").exists());
+}
+
 /// `terms suggest --config` reads every walked file under that config alone, as `lint
 /// --config` does: a nested config that does not load stops nothing, and the `exclude` of a
 /// nested config drops no file.
@@ -758,6 +810,33 @@ fn terms_suggest_with_config_walks_no_nested_config() {
         let rows = String::from_utf8_lossy(&out.stdout);
         assert!(rows.starts_with("Zorblax\t3\t1\t"), "{sub}: {rows}");
     }
+}
+
+/// `terms suggest --config` hands the config to the walk, as `lint --config` does, so an
+/// `exclude` re-include of a built-in skipped directory reaches the files under it.
+#[test]
+fn terms_suggest_with_config_walks_a_reincluded_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("custom.toml"),
+        "schema_version = 3\nexclude = [\"!vendor/\"]\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("vendor")).unwrap();
+    fs::write(
+        dir.path().join("vendor/notes.md"),
+        "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "suggest", ".", "--config", "custom.toml"])
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let rows = String::from_utf8_lossy(&out.stdout);
+    assert!(rows.starts_with("Zorblax\t3\t1\t"), "{rows}");
 }
 
 /// `terms suggest --accept` under `--config` refuses a file whose dictionary the given config
@@ -830,6 +909,27 @@ fn terms_never_shows_the_secrets_of_a_url_given_to_files() {
     for secret in ["USERSECRET", "PASSSECRET"] {
         assert!(!err.contains(secret), "{err}");
     }
+}
+
+/// `terms suggest --files` reads the named dictionary even when no document is selected: a
+/// malformed one is `terms-parse` for an empty directory too.
+#[test]
+fn terms_suggest_parses_files_for_an_empty_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    fs::write(dir.path().join("bad.toml"), "not = [valid").unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "suggest", "empty", "--files", "bad.toml"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with("error[terms-parse]: cannot parse bad.toml"),
+        "{err}"
+    );
 }
 
 #[test]

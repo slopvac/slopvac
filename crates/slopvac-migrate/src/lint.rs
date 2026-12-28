@@ -18,7 +18,7 @@ use crate::capped::{Capped, Listed};
 use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
-use crate::walk::{capped_by_home, discover, enclosing_dirs, is_ceiling};
+use crate::walk::{Tree, capped_by_home, discover, enclosing_dirs, extend, is_ceiling};
 use crate::{Error, Finding, Linter, Phase};
 
 /// The config file name that 3.0 reads.
@@ -535,7 +535,11 @@ fn search_above(
         return Ok(());
     }
     above.searched = true;
-    for (i, found) in configs_above(bounds, home, budget)?.into_iter().enumerate() {
+    for (i, found) in configs_above(bounds, home, budget)?
+        .configs
+        .into_iter()
+        .enumerate()
+    {
         let read = found.text.map(|text| {
             configs.insert(found.dir.join(CONFIG_NAME), text);
             above.dirs.push(found.dir.clone());
@@ -676,6 +680,49 @@ impl Linter for EngineLinter {
     }
 }
 
+/// The walk of `root`, with the held built-in directories that `selected` documents lie in
+/// opened ([`reopen`]).
+fn walk_of(root: &Path, selected: Option<&[PathBuf]>, budget: &mut Budget) -> Result<Tree, Error> {
+    let mut found = discover(root, budget, &mut Capped::new(Listed::Warnings))?;
+    if let Some(documents) = selected {
+        reopen(root, documents, &mut found, budget)?;
+    }
+    Ok(found)
+}
+
+/// Open each built-in directory that the walk held back and that holds a selected document, and
+/// those below it: the planner selected the document because a config re-includes the
+/// directory, so the comparison reads it as lint does. The directories above the selected
+/// documents are indexed once, and each held directory is looked up once, in the order the
+/// walk held it; one that an opened directory holds comes later in that order.
+fn reopen(
+    root: &Path,
+    selected: &[PathBuf],
+    tree: &mut Tree,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    let mut holding = HashSet::new();
+    for doc in selected {
+        let path = root.join(doc);
+        for dir in path.ancestors().skip(1).take_while(|dir| *dir != root) {
+            #[cfg(test)]
+            crate::walk::held_checked();
+            holding.insert(dir.to_owned());
+        }
+    }
+    let mut warnings = Capped::new(Listed::Warnings);
+    let mut decided = 0;
+    while let Some(held) = tree.held.get(decided).cloned() {
+        decided += 1;
+        #[cfg(test)]
+        crate::walk::held_checked();
+        if holding.contains(&held) {
+            extend(root, &held, budget, &mut warnings, tree)?;
+        }
+    }
+    Ok(())
+}
+
 impl EngineLinter {
     /// Lint the documents of the walk of `root`, or only those in `selected`, paths
     /// relative to `root`.
@@ -692,7 +739,7 @@ impl EngineLinter {
         let bounds = Bounds::of(base.clone());
         let mut budget = Budget::new(self.limits);
         // The planner reports what discovery excludes; the lint only needs the documents.
-        let found = discover(root, &mut budget, &mut Capped::new(Listed::Warnings))?;
+        let found = walk_of(root, selected, &mut budget)?;
         let replaced: HashMap<PathBuf, &str> = overlay
             .iter()
             .map(|(path, text)| (canonical_file(path), text.as_str()))

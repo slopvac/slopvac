@@ -22,6 +22,16 @@ pub(crate) struct Found {
     pub(crate) text: Result<String, Error>,
 }
 
+/// What the walk above the migration root found.
+#[derive(Debug, Default)]
+pub(crate) struct Ancestors {
+    /// The configs, nearest first.
+    pub(crate) configs: Vec<Found>,
+    /// Whether a 2.x config source ended the walk. Lint's discovery fails there, so a directory
+    /// with no nearer config has a config that cannot be built rather than none.
+    pub(crate) ended_by_legacy: bool,
+}
+
 /// The configs that lint finds above `bounds.base`, nearest first: the `slopvac.toml` of each
 /// parent directory that holds one. In a directory with none, a 2.x config source ends the
 /// walk, as it ends lint's discovery: a `.slopvac.toml` file, or a `pyproject.toml` that has a
@@ -37,9 +47,9 @@ pub(crate) fn configs_above(
     bounds: &Bounds,
     home: Option<&Path>,
     budget: &mut Budget,
-) -> Result<Vec<Found>, Error> {
+) -> Result<Ancestors, Error> {
     let base = &bounds.base;
-    let mut found = Vec::new();
+    let mut found = Ancestors::default();
     if is_ceiling(base, home) {
         return Ok(found);
     }
@@ -47,11 +57,12 @@ pub(crate) fn configs_above(
         let config = dir.join(CONFIG_NAME);
         if is_file(&config, base)? {
             let text = read(&config, bounds, budget)?;
-            found.push(Found {
+            found.configs.push(Found {
                 dir: dir.to_owned(),
                 text,
             });
         } else if ends_discovery(dir, bounds, budget)? {
+            found.ended_by_legacy = true;
             break;
         }
         if is_ceiling(dir, home) {

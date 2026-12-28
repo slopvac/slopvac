@@ -83,6 +83,29 @@ fn a_2x_bare_id_suppression_holds_on_the_before_side() {
     assert_eq!(counts(&after), [("core:orwell.stale-figure", 1)]);
 }
 
+/// The comparison reads a selected document in a built-in directory, which its walk holds back,
+/// on both sides: the finding in `vendor/a.md` is counted before and after. The document in
+/// `node_modules/`, which is not selected, adds none (slopvac-kjzt.17).
+#[test]
+fn a_selected_document_in_a_held_directory_is_linted_on_both_sides() {
+    let dir = tempfile::tempdir().unwrap();
+    for doc in ["vendor/a.md", "node_modules/a.md"] {
+        write(dir.path(), doc, "Please leverage it.\n");
+    }
+    let selected = [PathBuf::from("vendor/a.md")];
+    let linter = linter();
+
+    let before = linter
+        .lint_selected(dir.path(), Phase::Before, &[], &selected)
+        .unwrap();
+    let after = linter
+        .lint_selected(dir.path(), Phase::After, &[], &selected)
+        .unwrap();
+
+    assert_eq!(counts(&before), [("core:orwell.stale-figure", 1)]);
+    assert_eq!(counts(&after), [("core:orwell.stale-figure", 1)]);
+}
+
 #[test]
 fn a_2x_suppression_of_a_removed_rule_is_not_a_finding_on_the_before_side() {
     let dir = tempfile::tempdir().unwrap();

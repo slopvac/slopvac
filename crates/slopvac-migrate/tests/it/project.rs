@@ -8,8 +8,8 @@ use rstest::rstest;
 
 use slopvac_config::Code;
 use slopvac_migrate::{
-    Error, Finding, Linter, LoadRefusal, NullLinter, Options, Phase, RenameTable, apply, command,
-    plan, render_diff, restore, run,
+    Error, Finding, Limits, Linter, LoadRefusal, NullLinter, Options, Phase, RenameTable, apply,
+    command, plan, plan_in_home, render_diff, restore, run,
 };
 
 /// The pointer that each removal notice ends with: the table at the tag of this release.
@@ -277,12 +277,10 @@ fn nested_configs_each_migrate() {
     assert_eq!(p.changes.len(), 2);
 }
 
-/// The known gap of `docs/contract/config.md`, section 4: the migration walk does not open a
-/// built-in directory of the default `exclude` list, even when the config re-includes it, so a
-/// legacy directive there is left as it is (follow-up slopvac-kjzt.17). The control document
-/// outside it is read.
+/// The migration walk opens a built-in directory of the default `exclude` list when the config
+/// re-includes it, as lint does, so a legacy directive there is migrated (slopvac-kjzt.17).
 #[test]
-fn a_re_included_built_in_directory_is_not_read_by_the_migration() {
+fn a_re_included_built_in_directory_is_read_by_the_migration() {
     let dir = tempfile::tempdir().unwrap();
     write(
         dir.path(),
@@ -293,10 +291,51 @@ fn a_re_included_built_in_directory_is_not_read_by_the_migration() {
         "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=quotation -->\nText\n";
     write(dir.path(), "docs/a.md", legacy);
     write(dir.path(), "vendor/a.md", legacy);
+    write(dir.path(), "node_modules/a.md", legacy);
     let p = plan_of(dir.path()).unwrap();
-    assert_eq!(p.documents, [Path::new("docs/a.md")]);
+    assert_eq!(
+        p.documents,
+        [Path::new("docs/a.md"), Path::new("vendor/a.md")]
+    );
     let changed: Vec<&Path> = p.changes.iter().map(|c| c.path.as_path()).collect();
-    assert_eq!(changed, [Path::new("docs/a.md")]);
+    assert_eq!(changed, [Path::new("docs/a.md"), Path::new("vendor/a.md")]);
+}
+
+/// A held built-in directory whose nearest config is above the root opens as lint's walk opens
+/// it: a config there that fails to load, and a 2.x config source there, let the walk enter
+/// `vendor/`, and a parent directory with no config keeps it closed (slopvac-kjzt.17).
+#[rstest]
+#[case::a_malformed_config("slopvac.toml", "not [ toml", true)]
+#[case::a_legacy_dotfile(".slopvac.toml", "profile = \"strict\"\n", true)]
+#[case::no_config("notes.md", "Notes\n", false)]
+fn a_held_directory_opens_when_the_config_above_the_root_fails(
+    #[case] above: &str,
+    #[case] text: &str,
+    #[case] opens: bool,
+) {
+    let guard = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(guard.path()).unwrap();
+    write(&top, above, text);
+    write(
+        &top,
+        "project/vendor/slopvac.toml",
+        "profile = \"strict\"\n",
+    );
+    let p = plan_in_home(
+        &top.join("project"),
+        &RenameTable::bundled(),
+        Options::default(),
+        STEERING,
+        Limits::default(),
+        Some(&top),
+    )
+    .unwrap();
+    let changed: Vec<&Path> = p.changes.iter().map(|c| c.path.as_path()).collect();
+    let expected: Vec<&Path> = opens
+        .then_some(Path::new("vendor/slopvac.toml"))
+        .into_iter()
+        .collect();
+    assert_eq!(changed, expected);
 }
 
 #[test]

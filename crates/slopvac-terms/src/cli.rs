@@ -23,11 +23,16 @@ use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 pub const DEFAULT_FILE: &str = ".slopvac/terms.toml";
 
 fn files_arg() -> Arg {
+    files_arg_help(TermsPhrase::FilesHelp)
+}
+
+/// `--files` with the help of `phrase`.
+fn files_arg_help(phrase: TermsPhrase) -> Arg {
     Arg::new("files")
         .long("files")
         .value_name("PATH")
         .action(ArgAction::Append)
-        .help(TermsPhrase::FilesHelp.as_static())
+        .help(phrase.as_static())
 }
 
 /// The `terms` command tree.
@@ -46,13 +51,13 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help(TermsPhrase::BuiltinHelp.as_static()),
                 )
-                .arg(files_arg()),
+                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
         )
         .subcommand(
             Command::new("search")
                 .about(TermsPhrase::SearchAbout.as_static())
                 .arg(Arg::new("query").required(true))
-                .arg(files_arg()),
+                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
         )
         .subcommand(add_command())
         .subcommand(
@@ -596,6 +601,11 @@ fn cmd_suggest(
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let texts = read_suggest_inputs(m, cwd, source)?;
+    // A named dictionary is read whatever the documents are: with none, the loop below never
+    // loads it, and a malformed file would pass.
+    if texts.is_empty() && m.get_many::<String>("files").is_some() {
+        load_project((paths, must_exist), cwd)?;
+    }
     // The spellings each file's own dictionary already knows, one set per dictionary.
     let mut sets: Vec<(Dictionary, std::collections::BTreeSet<String>)> = Vec::new();
     let mut known_at = Vec::with_capacity(texts.len());

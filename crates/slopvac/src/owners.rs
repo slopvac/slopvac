@@ -407,8 +407,9 @@ fn terms_project(
     let scoped = || {
         terms_paths::scoped_dictionary(config)
             .filter(|_| documentless)
-            .map(|(source, files)| {
+            .map(|(source, block, files)| {
                 IoMessage::usage(&IoMessage::TermsFilesScoped {
+                    block: block.to_owned(),
                     config: source
                         .map_or_else(|| shown(&config.root.join("slopvac.toml")), |p| shown(&p)),
                     files,
