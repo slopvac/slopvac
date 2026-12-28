@@ -668,12 +668,7 @@ fn show_config_failures(
             if shown.applied.is_some_and(|applied| load < applied) {
                 return;
             }
-            for path in cleared {
-                let uri = file_uri(path);
-                if shown.uris.remove(&uri).is_some() {
-                    publish(out, &uri, None, Vec::new());
-                }
-            }
+            clear_shown(shown, cleared, out);
         }
         Shown::Replace(load) => {
             for (_, held) in held.iter().filter(|(at, _)| Some(*at) == load) {
@@ -689,6 +684,17 @@ fn show_config_failures(
         }
     }
     publish_failures(shown, &failures, how, shared.encoding, out);
+}
+
+/// Publish an empty list on each file of `cleared` that shows a failure in `shown`, and forget
+/// that failure.
+fn clear_shown(shown: &mut ConfigShown, cleared: &[PathBuf], out: &Sender<Message>) {
+    for path in cleared {
+        let uri = file_uri(path);
+        if shown.uris.remove(&uri).is_some() {
+            publish(out, &uri, None, Vec::new());
+        }
+    }
 }
 
 /// Publish `failures` on their files and record them in `shown`, as `how` says: see

@@ -535,40 +535,53 @@ fn names_of(file: &Path) -> BTreeSet<PathBuf> {
         if !names.insert(name.clone()) {
             break;
         }
-        // Each link on the way to the name is a name too: a state directory that is a link,
-        // pointed elsewhere, changes the file the record is, though the record itself is no
-        // link.
-        if name.is_absolute()
-            && let Ok(stepwise) = slopvac_fs::resolve_stepwise(Path::new("/"), &name)
-        {
-            names.extend(stepwise.followed);
-        }
-        if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
-            && let Ok(real) = std::fs::canonicalize(parent)
-        {
-            names.insert(real.join(base));
-        }
-        next = std::fs::read_link(&name).ok().map(|target| {
-            // A relative target starts in the directory the link is in on disk, and each link
-            // on the way is followed before a `..` after it applies, as the kernel resolves
-            // the path: through a linked parent, or a link inside the target, `..` leaves the
-            // real directory, not the link. The last component is not followed here; the
-            // next turn of the loop reads it. Each link on the way is a name too: pointing
-            // one elsewhere changes the file the record is.
-            let joined = name.parent().unwrap_or(Path::new("")).join(&target);
-            match slopvac_fs::resolve_stepwise(Path::new("/"), &joined) {
-                Ok(stepwise) if joined.is_absolute() => {
-                    names.extend(stepwise.followed);
-                    stepwise.path
-                }
-                _ => slopvac_fs::lexical_normalize(&joined),
-            }
-        });
+        names.extend(aliases_of(&name));
+        next = link_target(&name, &mut names);
     }
     if let Ok(real) = std::fs::canonicalize(file) {
         names.insert(real);
     }
     names
+}
+
+/// The other names of `name` in [`names_of`]: each link on the way to it, and the file of its
+/// name in the directory its parent's links lead to.
+fn aliases_of(name: &Path) -> Vec<PathBuf> {
+    let mut aliases = Vec::new();
+    // Each link on the way to the name is a name too: a state directory that is a link,
+    // pointed elsewhere, changes the file the record is, though the record itself is no link.
+    if name.is_absolute()
+        && let Ok(stepwise) = slopvac_fs::resolve_stepwise(Path::new("/"), name)
+    {
+        aliases.extend(stepwise.followed);
+    }
+    if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
+        && let Ok(real) = std::fs::canonicalize(parent)
+    {
+        aliases.push(real.join(base));
+    }
+    aliases
+}
+
+/// The path that the link `name` points to, `None` when `name` is no link, with each link on
+/// the way to that path added to `names`: pointing one elsewhere changes the file the record
+/// is. A relative target starts in the directory the link is in on disk, and each link on the
+/// way is followed before a `..` after it applies, as the kernel resolves the path: through a
+/// linked parent, or a link inside the target, `..` leaves the real directory, not the link.
+/// The last component is not followed here; the next turn of the loop in [`names_of`] reads
+/// it.
+fn link_target(name: &Path, names: &mut BTreeSet<PathBuf>) -> Option<PathBuf> {
+    let target = std::fs::read_link(name).ok()?;
+    let joined = name.parent().unwrap_or(Path::new("")).join(&target);
+    Some(
+        match slopvac_fs::resolve_stepwise(Path::new("/"), &joined) {
+            Ok(stepwise) if joined.is_absolute() => {
+                names.extend(stepwise.followed);
+                stepwise.path
+            }
+            _ => slopvac_fs::lexical_normalize(&joined),
+        },
+    )
 }
 
 fn notice_key(notice: &Notice) -> (String, String) {
@@ -1807,7 +1820,7 @@ mod tests {
             let changed = linter.reconcile();
             proceed.send(()).unwrap();
             reload.join().unwrap();
-            assert_eq!(changed, [lock.clone()]);
+            assert_eq!(changed, std::slice::from_ref(&lock));
         });
     }
 
