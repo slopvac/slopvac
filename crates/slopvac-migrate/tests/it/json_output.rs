@@ -324,3 +324,24 @@ fn a_blocker_under_a_non_utf8_directory_is_refused() -> Outcome {
     assert_eq!(ran.doc["blockers"], json!([]), "{}", ran.doc);
     Ok(())
 }
+
+/// A name that spells `U+FFFD` itself is UTF-8, so its blocker is reported.
+#[test]
+fn a_blocker_under_a_directory_named_with_u_fffd_round_trips() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    let sub = dir.path().join("d\u{fffd}");
+    fs::create_dir(&sub)?;
+    fs::write(
+        sub.join(".slopvac.toml"),
+        "profile = \"normal\"\nbogus = 1\n",
+    )?;
+    let ran = migrate(dir.path(), &[], &NullLinter)?;
+    assert_eq!(ran.code, 2, "{}", ran.doc);
+    assert_eq!(
+        ran.doc["blockers"][0]["path"],
+        json!("d\u{fffd}/.slopvac.toml"),
+        "{}",
+        ran.doc
+    );
+    Ok(())
+}

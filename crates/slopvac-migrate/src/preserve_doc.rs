@@ -9,6 +9,7 @@
 //! can hold after the original overrides.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use slopvac_model::RESERVED_ID;
 use toml_edit::{
@@ -42,7 +43,7 @@ const DIAL_ORDER: [&str; 4] = [
 
 /// What the patch needs besides the documents.
 pub(crate) struct Ctx<'a> {
-    pub(crate) file: &'a str,
+    pub(crate) file: &'a Path,
     pub(crate) lines: crate::config::Lines<'a>,
     pub(crate) renames: &'a RenameTable,
     pub(crate) checked: overrides::Checked,
@@ -95,7 +96,7 @@ pub(crate) fn apply(
             .block
             .map_or_else(|| "categories".to_owned(), |b| format!("overrides[{b}]"));
         Error::CategoryUnderSwitch {
-            file: ctx.file.to_owned(),
+            file: ctx.file.display().to_string(),
             line: ctx.lines.of(&KeyPath::parse(&at)),
             block: found.block,
             switch: found.switch,
@@ -107,7 +108,7 @@ pub(crate) fn apply(
         return Err(refuse(found));
     }
     let expanded = expand(&config, &legacy).map_err(|e| Error::OverrideOverlap {
-        file: ctx.file.to_owned(),
+        file: ctx.file.display().to_string(),
         line: ctx
             .lines
             .of(&KeyPath::parse(&format!("overrides[{}]", e.block))),
@@ -173,7 +174,7 @@ fn check_blocklist_layout(
         (at, line)
     };
     let refuse = |line: usize, reason: String| Error::BlocklistLayout {
-        file: ctx.file.to_owned(),
+        file: ctx.file.display().to_string(),
         line,
         reason,
     };

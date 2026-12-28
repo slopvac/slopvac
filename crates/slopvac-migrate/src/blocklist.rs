@@ -184,7 +184,7 @@ pub(crate) fn plan_reference(
     root: &Path,
     dir: &Path,
     reference: &Reference,
-    config: &str,
+    config: &Path,
     line: usize,
     seen: &mut BTreeSet<PathBuf>,
     budget: &mut Budget,
@@ -202,7 +202,13 @@ pub(crate) fn plan_reference(
             .to_string(),
         )]))
     };
-    let rel = match resolve(root, &base, dir, reference, &(config, line))? {
+    let rel = match resolve(
+        root,
+        &base,
+        dir,
+        reference,
+        &(&config.display().to_string(), line),
+    )? {
         Resolved::Found(rel) => rel,
         Resolved::Missing(rest) => {
             return blocked(
@@ -227,7 +233,7 @@ pub(crate) fn plan_reference(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    match rewrite(&label, &format, &old) {
+    match rewrite(&rel, &format, &old) {
         Ok(None) => Ok(Planned::Skip),
         Ok(Some((new, notes))) => {
             budget.check_text(&full, Kind::Terms, &new)?;
@@ -308,17 +314,18 @@ fn entry_tables(entries: &mut Item) -> Vec<(usize, &mut dyn TableLike)> {
 /// that 3.0 refuses is reported, because a text edit of those formats could change what the
 /// file means. Line numbers refer to `text`, which is what the user has on disk.
 fn rewrite(
-    label: &str,
+    file: &Path,
     format: &str,
     text: &str,
 ) -> Result<Option<(String, Vec<String>)>, Vec<Dropped>> {
+    let label = &file.display().to_string();
     let blocked =
-        |line: usize, key: &str, reason: String| vec![Dropped::new(label, key, line, reason)];
+        |line: usize, key: &str, reason: String| vec![Dropped::new(file, key, line, reason)];
     if format == "toml"
         && let Err(refusal) = nesting::check(text)
     {
         return Err(match refusal {
-            Refusal::TooDeep(e) => vec![e.dropped(label, "entries")],
+            Refusal::TooDeep(e) => vec![e.dropped(file, "entries")],
             // A parser's message can quote the file, so no message is repeated.
             Refusal::Invalid(e) => blocked(
                 e.span().map_or(1, |s| line_of(text, s.start)),
@@ -406,7 +413,7 @@ fn rewrite(
                 .to_owned(),
         )),
     }
-    fix_positions(label, &mut doc, &lines, &mut problems, &mut notes);
+    fix_positions(file, &mut doc, &lines, &mut problems, &mut notes);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -414,14 +421,14 @@ fn rewrite(
     // The real loader has the last word, so a file migrate writes always loads.
     match Blocklist::parse(label, "toml", &new) {
         Ok(_) => Ok(Some((new, notes))),
-        Err(e) => Err(blocked_by(label, &e, &lines)),
+        Err(e) => Err(blocked_by(file, &e, &lines)),
     }
 }
 
 /// Rewrite each short `pos` in `entries` to its long form. A note records every rewrite, and a
 /// `pos` with no long form becomes a blocking record.
 fn fix_positions(
-    label: &str,
+    file: &Path,
     doc: &mut DocumentMut,
     lines: &KeyLines,
     problems: &mut Vec<Dropped>,
@@ -451,7 +458,7 @@ fn fix_positions(
                 }
                 notes.push(
                     MigrateText::NotePosRewritten {
-                        label: label.to_owned(),
+                        label: file.display().to_string(),
                         line: pos_line.to_string(),
                         long: long.to_owned(),
                     }
@@ -459,7 +466,7 @@ fn fix_positions(
                 );
             }
             PosFix::Unknown => problems.push(Dropped::new(
-                label,
+                file,
                 format!("{key}.pos"),
                 pos_line,
                 MigratePhrase::BlocklistUnknownPos.as_static().to_owned(),
@@ -536,10 +543,10 @@ fn wrong_type_at(doc: &DocumentMut, lines: &KeyLines) -> (String, usize) {
 }
 
 /// A loader failure as a located record.
-fn blocked_by(label: &str, error: &TermsError, lines: &KeyLines) -> Vec<Dropped> {
+fn blocked_by(file: &Path, error: &TermsError, lines: &KeyLines) -> Vec<Dropped> {
     let (key, line) = located(error, lines);
     vec![Dropped::new(
-        label,
+        file,
         key,
         line,
         MigrateText::BlocklistStillRefused {
@@ -588,7 +595,7 @@ mod tests {
     #[test]
     fn a_parser_panic_drops_the_entries_at_the_file_start() {
         nesting::inject::next_check_panics();
-        let got = rewrite("terms/block.toml", "toml", "a = 1\nb = 2\n");
+        let got = rewrite(Path::new("terms/block.toml"), "toml", "a = 1\nb = 2\n");
         let Err(dropped) = got else {
             panic!("expected the blocklist to be dropped: {got:?}");
         };

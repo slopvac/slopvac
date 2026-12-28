@@ -94,7 +94,7 @@ fn pyproject_drop_reports_the_pyproject_line() {
         Err(Error::Dropped(d)) => {
             assert_eq!(d.len(), 1);
             assert_eq!((d[0].key.as_str(), d[0].line), ("bogus", 6));
-            assert_eq!(d[0].file, "pyproject.toml");
+            assert_eq!(d[0].file, Path::new("pyproject.toml"));
         }
         other => panic!("{other:?}"),
     }
@@ -743,9 +743,9 @@ fn unmapped_directive_ids_and_dropped_settings_come_back_together() {
     );
     match plan_of(dir.path()) {
         Err(Error::Dropped(d)) => {
-            let files: Vec<_> = d.iter().map(|x| x.file.as_str()).collect();
-            assert!(files.contains(&"slopvac.toml"), "{d:?}");
-            assert!(files.contains(&"a.md"), "{d:?}");
+            let files: Vec<_> = d.iter().map(|x| x.file.as_path()).collect();
+            assert!(files.contains(&Path::new("slopvac.toml")), "{d:?}");
+            assert!(files.contains(&Path::new("a.md")), "{d:?}");
         }
         other => panic!("{other:?}"),
     }

@@ -38,6 +38,7 @@ mod symlink;
 mod walk;
 
 use std::fmt;
+use std::path::PathBuf;
 
 use slopvac_config::Code;
 
@@ -79,8 +80,9 @@ pub struct Options {
 /// non-zero `suppressed` count and a `reason` that states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
-    /// The file that holds the setting.
-    pub file: String,
+    /// The file that holds the setting, as the file system spells it, so that the JSON output
+    /// can refuse a name that is not UTF-8.
+    pub file: PathBuf,
     /// The key path, such as `vale.binary` or `overrides[0].guidance`.
     pub key: String,
     /// One-based line of the key.
@@ -96,7 +98,7 @@ impl Dropped {
     /// A setting at `line` of `file`.
     #[must_use]
     pub fn new(
-        file: impl Into<String>,
+        file: impl Into<PathBuf>,
         key: impl Into<String>,
         line: usize,
         reason: impl Into<String>,
@@ -114,7 +116,7 @@ impl Dropped {
     #[must_use]
     pub fn suppression(count: usize) -> Self {
         Self {
-            file: String::new(),
+            file: PathBuf::new(),
             key: String::new(),
             line: 0,
             reason: MigrateText::DroppedSuppressed { count }.to_string(),
@@ -187,7 +189,7 @@ impl fmt::Display for Dropped {
         }
         f.write_str(
             &MigrateText::DroppedAt {
-                file: self.file.clone(),
+                file: self.file.display().to_string(),
                 line: self.line.to_string(),
                 key: self.key.clone(),
                 reason: self.reason.clone(),

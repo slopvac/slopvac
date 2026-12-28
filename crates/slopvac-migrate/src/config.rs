@@ -76,11 +76,11 @@ pub struct Rewrite {
 /// Returns every unrepresentable setting at once, so a user fixes them in one pass.
 pub fn migrate_config(
     text: &str,
-    file: &str,
+    file: impl AsRef<Path>,
     renames: &RenameTable,
     options: Options,
 ) -> Result<Rewrite, Error> {
-    migrate_config_in(text, file, renames, options, None)
+    migrate_config_in(text, file.as_ref(), renames, options, None)
 }
 
 /// [`migrate_config`] for text that came from a `[tool.slopvac]` table. `outer` holds the
@@ -88,34 +88,33 @@ pub fn migrate_config(
 /// that file before its key is clipped for display.
 pub(crate) fn migrate_config_in(
     text: &str,
-    file: &str,
+    file: &Path,
     renames: &RenameTable,
     options: Options,
     outer: Option<&KeyLines>,
 ) -> Result<Rewrite, Error> {
+    let shown = file.display().to_string();
     nesting::check(text).map_err(|refusal| match refusal {
         Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, TABLES_KEY)]),
-        Refusal::Invalid(e) => Error::toml(file, text, &e),
+        Refusal::Invalid(e) => Error::toml(&shown, text, &e),
         Refusal::ParserFailed => Error::Parse {
-            file: file.to_owned(),
+            file: shown.clone(),
             message: MigratePhrase::ParserFailed.as_static().to_owned(),
         },
     })?;
     let own = key_lines(text).map_err(|e| Error::Parse {
-        file: file.to_owned(),
+        file: shown.clone(),
         message: e,
     })?;
     let lines = Lines { own: &own, outer };
     let mut doc: DocumentMut = text
         .parse()
-        .map_err(|e: toml_edit::TomlError| Error::toml(file, text, &e))?;
-    if !is_legacy(text, file)? {
-        return Err(Error::AlreadyMigrated {
-            file: file.to_owned(),
-        });
+        .map_err(|e: toml_edit::TomlError| Error::toml(&shown, text, &e))?;
+    if !is_legacy(text, &shown)? {
+        return Err(Error::AlreadyMigrated { file: shown });
     }
     let original = doc.clone();
-    let checked = overrides::check(&original, file, lines)?;
+    let checked = overrides::check(&original, &shown, lines)?;
     let mut cx = Cx {
         file,
         lines,
@@ -212,6 +211,16 @@ impl Bounds {
         slopvac_fs::display_under_root(path, &self.base)
     }
 
+    /// [`Bounds::shown`] as the path a blocker carries, which keeps the bytes of a directory
+    /// name that is not UTF-8. A file outside the root is `<external>/<file name>`, and that
+    /// name is UTF-8: it comes from an `extends` string or is a config file name.
+    fn shown_file(&self, path: &Path) -> PathBuf {
+        match slopvac_fs::lexical_normalize(path).strip_prefix(&self.base) {
+            Ok(relative) if !relative.as_os_str().is_empty() => relative.to_owned(),
+            _ => self.shown(path).into(),
+        }
+    }
+
     /// Refuse a file that an `extends` entry names before it is read: one that is a symlink or
     /// sits below one that counts ([`crate::symlink::resolve`]), one that resolves into a
     /// repository nested below the project's, and one that resolves outside the project's
@@ -283,7 +292,7 @@ impl Bounds {
         match nesting::check(&text) {
             Ok(()) => Ok(text),
             Err(Refusal::TooDeep(e)) => Err(Err(Error::Dropped(vec![
-                e.dropped(&self.shown(file), TABLES_KEY),
+                e.dropped(&self.shown_file(file), TABLES_KEY),
             ]))),
             // The loader would parse what `toml_edit` refused, so it gets no text.
             Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(crate::parse_detail(
@@ -441,7 +450,7 @@ pub(crate) fn load_scope_text(
         Ok(()) => load_scope(path, &label, text, bounds, budget)
             .map(|config| AboveScope::Loaded(config.map(Box::new))),
         Err(Refusal::TooDeep(e)) => Ok(AboveScope::TooDeep(Error::Dropped(vec![
-            e.dropped(&label, TABLES_KEY),
+            e.dropped(&bounds.shown_file(path), TABLES_KEY),
         ]))),
         Err(Refusal::Invalid(_) | Refusal::ParserFailed) => Ok(AboveScope::Loaded(None)),
     }
@@ -576,7 +585,7 @@ impl Lines<'_> {
 }
 
 struct Cx<'a> {
-    file: &'a str,
+    file: &'a Path,
     lines: Lines<'a>,
     renames: &'a RenameTable,
     checked: overrides::Checked,

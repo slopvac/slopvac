@@ -210,7 +210,7 @@ impl Output {
 fn blocker(code: &str, record: &Dropped) -> Blocker {
     Blocker {
         code: code.to_owned(),
-        path: record.file.clone(),
+        path: record.file.to_string_lossy().into_owned(),
         line: record.line,
         key: slopvac_sanitize::line(&record.key),
         reason: slopvac_sanitize::line(&record.reason),

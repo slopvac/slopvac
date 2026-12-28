@@ -1,5 +1,7 @@
 //! Bounded collection of the warnings, notes and blocking records a run reports.
 
+use std::path::{Path, PathBuf};
+
 use crate::Dropped;
 use crate::messages::MigrateText;
 
@@ -29,6 +31,13 @@ fn clip_owned(mut text: String) -> String {
     }
     text.shrink_to_fit();
     text
+}
+
+/// [`clip`] for a path. A path that is not UTF-8 is kept as it is, because a cut or lossy copy
+/// would pass the UTF-8 check of the JSON output; the file system bounds its length.
+fn clip_path(path: &Path) -> PathBuf {
+    path.to_str()
+        .map_or_else(|| path.to_owned(), |text| clip(text).into())
 }
 
 /// What a [`Capped`] list holds, which names the messages in its closing line.
@@ -103,13 +112,13 @@ impl Blockers {
     }
 
     /// Records the setting at `line` of `file`. Past the cap it only counts, without copying.
-    pub(crate) fn record(&mut self, file: &str, key: &str, line: usize, reason: &str) {
+    pub(crate) fn record(&mut self, file: &Path, key: &str, line: usize, reason: &str) {
         if self.items.len() >= MAX_MESSAGES {
             self.suppressed = self.suppressed.saturating_add(1);
             return;
         }
         self.items
-            .push(Dropped::new(clip(file), clip(key), line, clip(reason)));
+            .push(Dropped::new(clip_path(file), clip(key), line, clip(reason)));
     }
 
     /// Adds a record. A closing record of another capped list adds its count.
@@ -158,9 +167,14 @@ mod tests {
     #[test]
     fn a_cut_blocking_field_does_not_keep_the_big_allocation() {
         let mut list = Blockers::default();
-        list.record(&long(), &long(), 3, &long());
+        list.record(Path::new(&long()), &long(), 3, &long());
         let kept = list.finish();
-        for field in [&kept[0].file, &kept[0].key, &kept[0].reason] {
+        assert!(
+            kept[0].file.capacity() < 2048,
+            "{}",
+            kept[0].file.capacity()
+        );
+        for field in [&kept[0].key, &kept[0].reason] {
             assert!(field.capacity() < 2048, "{}", field.capacity());
         }
     }
@@ -169,7 +183,7 @@ mod tests {
     fn records_past_the_cap_are_counted_and_the_status_stays_blocking() {
         let mut list = Blockers::default();
         for _ in 0..(MAX_MESSAGES + 5) {
-            list.record("a.toml", "k", 1, "r");
+            list.record(Path::new("a.toml"), "k", 1, "r");
         }
         list.push(&Dropped::suppression(7));
         assert_eq!(list.total(), MAX_MESSAGES + 12);

@@ -274,7 +274,7 @@ fn execute_json(
     let (doc, outcome) = match result {
         Ok(doc) => (doc, Ok(())),
         Err(e) => {
-            let e = e.redacted(root);
+            let e = representable_blockers(e).redacted(root);
             (Output::failed(mode, &e), Err(e))
         }
     };
@@ -309,16 +309,7 @@ fn json_document(
         preserve_behavior: matches.get_flag("preserve-behavior"),
     };
     let renames = RenameTable::bundled();
-    let plan = plan(root, &renames, options, steering).map_err(|e| {
-        let lossy = match &e {
-            Error::Dropped(records) => records
-                .iter()
-                .find(|r| r.file.contains(char::REPLACEMENT_CHARACTER))
-                .map(|r| r.file.clone()),
-            _ => None,
-        };
-        lossy.map_or(e, |file| not_utf8(&file))
-    })?;
+    let plan = plan(root, &renames, options, steering)?;
     doc.warnings = plan.warnings.iter().map(|w| sanitize::line(w)).collect();
     if plan.is_empty() {
         return Ok(doc);
@@ -337,19 +328,25 @@ fn json_document(
     Ok(doc)
 }
 
-/// The refusal of a path that JSON cannot spell: a consumer resolves the string a report
+/// Refuse a report path that is not valid UTF-8: a consumer resolves the string a report
 /// holds, and a lossy `U+FFFD` stands for no single file.
-fn not_utf8(shown: &str) -> Error {
-    Error::NotUtf8 {
-        path: shown.to_owned(),
-    }
-}
-
-/// Refuse a report path that is not valid UTF-8.
 fn representable(path: &Path) -> Result<(), Error> {
     match path.to_str() {
         Some(_) => Ok(()),
-        None => Err(not_utf8(&path.to_string_lossy())),
+        None => Err(Error::NotUtf8 {
+            path: path.to_string_lossy().into_owned(),
+        }),
+    }
+}
+
+/// `error`, or the refusal of the first blocker whose path the report cannot spell.
+fn representable_blockers(error: Error) -> Error {
+    match &error {
+        Error::Dropped(records) => records
+            .iter()
+            .find_map(|r| representable(&r.file).err())
+            .unwrap_or(error),
+        _ => error,
     }
 }
 

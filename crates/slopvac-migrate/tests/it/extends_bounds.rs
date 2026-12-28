@@ -640,9 +640,9 @@ fn a_nearest_config_above_the_root_that_nests_too_deep_stops_the_plan() {
     };
     let found: Vec<_> = dropped
         .iter()
-        .map(|d| (d.file.as_str(), d.key.as_str(), d.line))
+        .map(|d| (d.file.as_path(), d.key.as_str(), d.line))
         .collect();
-    assert_eq!(found, [("<external>/slopvac.toml", "tables", 2)]);
+    assert_eq!(found, [(Path::new("<external>/slopvac.toml"), "tables", 2)]);
 }
 
 /// A 2.x config source between the nearer config and the root config ends the walk above the

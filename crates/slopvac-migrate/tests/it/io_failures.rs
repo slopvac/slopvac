@@ -444,7 +444,7 @@ fn config_blockers_are_capped_while_the_config_is_migrated() {
     let d = dropped_of(dir.path());
     assert_eq!(d.len(), 101);
     assert_eq!(d[0].key, "bogus0");
-    assert_eq!(d[0].file, "slopvac.toml");
+    assert_eq!(d[0].file, Path::new("slopvac.toml"));
     assert_eq!(d[0].suppressed, 0);
     assert_eq!(d[100].suppressed, 150);
     assert_eq!(d[100].reason, "150 more blocking settings suppressed");
@@ -467,7 +467,7 @@ fn an_empty_top_level_key_is_a_real_record_not_the_suppression_marker() {
     write(dir.path(), "slopvac.toml", "\"\" = 1\n");
     let d = dropped_of(dir.path());
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].file, "slopvac.toml");
+    assert_eq!(d[0].file, Path::new("slopvac.toml"));
     assert_eq!(d[0].key, "");
     assert_eq!(d[0].suppressed, 0);
     let (code, _, err) = cli(dir.path());
@@ -515,7 +515,7 @@ fn a_key_over_the_display_cap_keeps_its_pyproject_line() {
     );
     let d = dropped_of(dir.path());
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].file, "pyproject.toml");
+    assert_eq!(d[0].file, Path::new("pyproject.toml"));
     assert_eq!(d[0].line, 6);
     assert_eq!(d[0].key.chars().count(), 513);
 }
