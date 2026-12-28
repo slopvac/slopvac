@@ -4096,3 +4096,38 @@ from = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)"'
 to = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])"'
 reason = "The manifest homepage pattern now refuses white space and control characters, which the loader already refuses: the schema catches up with the loader so a manifest the schema accepts is one the loader accepts. No published plugin carries such a homepage."
 approved_by = "lead (bead slopvac-8l4.9.196, PR 1771)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/properties/plugins/items/$ref(plugins-lock.schema.json#/$defs/Locked)/allOf/0/if"
+kind = "if-changed"
+reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
+approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/properties/plugins/items/$ref(plugins-lock.schema.json#/$defs/Locked)/allOf/0/then/required/digest"
+kind = "required-added"
+reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
+approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$defs/Locked/required/digest"
+kind = "constraint-loosened"
+reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
+approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$defs/Locked/allOf/0/if"
+kind = "if-changed"
+reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
+approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$defs/Locked/allOf/0/then/required/digest"
+kind = "required-added"
+reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
+approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
