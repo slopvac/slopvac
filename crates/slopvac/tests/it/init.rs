@@ -687,17 +687,27 @@ fn refused_unchanged(work: &Path, watched: &Path, args: &[&str]) -> TestResult {
 }
 
 /// The single-harness refusal that `main` makes before that harness writes: the skill path is
-/// a directory, so the install refuses before it writes the steering file. The config may or
-/// may not be published before that refusal (8l4.11.63), so it is left out of the comparison.
+/// a directory, so the install refuses before it writes the steering file. The config is
+/// published first and stays: `init` writes it before it installs any harness (8l4.11.63).
 #[test]
 fn a_harness_refusal_leaves_its_own_steering_file_unwritten() -> TestResult {
+    let reference = tempfile::tempdir()?;
+    slopvac(reference.path())
+        .args(["init", "--skip-agents"])
+        .assert()
+        .success();
     let work = tempfile::tempdir()?;
     fs::create_dir_all(work.path().join(".agents/skills/slopvac-prose/SKILL.md"))?;
     let before = tree(work.path())?;
     slopvac(work.path())
         .args(["init", "--harness", "agents"])
         .assert()
-        .code(2);
+        .code(2)
+        .stdout("wrote slopvac.toml\nharnesses: agents\n");
+    assert_eq!(
+        fs::read(work.path().join("slopvac.toml"))?,
+        fs::read(reference.path().join("slopvac.toml"))?
+    );
     let mut after = tree(work.path())?;
     after.retain(|(rel, _, _)| rel != "slopvac.toml");
     assert_eq!(after, before);

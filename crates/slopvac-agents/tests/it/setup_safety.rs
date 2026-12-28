@@ -1045,6 +1045,7 @@ mod shared_destinations {
         let result = probe.is_err().then(|| execute(&o));
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
         let Err(denied) = probe else {
+            eprintln!("skipped: mode 000 is readable here (root or CAP_DAC_OVERRIDE)");
             return;
         };
         assert_eq!(denied.kind(), std::io::ErrorKind::PermissionDenied);
