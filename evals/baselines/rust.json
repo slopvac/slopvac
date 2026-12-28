@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "e74f29b8eb0dbfdd7ec174e03f6784c1f07e62ac",
+  "commit": "df20987e275b710dd5a1c20eb77ef4e307cffe1c",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -911,7 +911,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 133
+      "human_findings": 130
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
