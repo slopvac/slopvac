@@ -579,30 +579,42 @@ fn a_link_planted_in_an_installed_tree_is_a_store_failure_and_not_tampering() {
     assert_eq!(err.code(), Some("plugin-store-unreadable"));
 }
 
-/// A data plugin read in place from a project directory is read in one pass under the load's
-/// 32 MiB cap, not first walked under the 256 MiB budget of extraction: a file past both caps is
-/// `plugin-too-large` (policies.md, section 1.9), and the pass refuses it from its size without
-/// opening it, so a file that cannot be opened is never read (bead slopvac-8l4.9.238).
-#[test]
-fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_not_opened() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mut w = World::new();
+/// The project directory `plugins/acme` of the data plugin `acme`, with its manifest and the
+/// sparse file `big.bin` that brings the tree to `tree_bytes` bytes, and its lock entry.
+fn in_place_data_plugin_of(w: &mut World, tree_bytes: u64) -> PathBuf {
     let spec = Spec::new("acme");
     let dir = w.tmp.path().join("plugins/acme");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("slopvac-plugin.toml"), spec.manifest()).unwrap();
-    // Sparse, past the 256 MiB extraction budget, and with no read permission.
+    let manifest = spec.manifest();
+    fs::write(dir.join("slopvac-plugin.toml"), &manifest).unwrap();
     let big = dir.join("big.bin");
     fs::File::create(&big)
         .unwrap()
-        .set_len((256 << 20) + 1)
+        .set_len(tree_bytes - manifest.len() as u64)
         .unwrap();
-    fs::set_permissions(&big, fs::Permissions::from_mode(0o000)).unwrap();
     w.entries.push(
         "\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
          source = \"plugins/acme\"\n"
             .to_owned(),
     );
+    big
+}
+
+/// A data plugin read in place from a project directory is read in one pass under the load's
+/// 32 MiB cap, not first walked under the 256 MiB budget of extraction: a tree one byte over the
+/// cap, or past both, is `plugin-too-large` (policies.md, section 1.9), and the pass refuses it
+/// from its size without opening the big file, which has no read permission (bead
+/// slopvac-8l4.9.238).
+#[rstest]
+#[case::one_byte_over_the_load_cap((32 << 20) + 1)]
+#[case::past_the_extraction_budget((256 << 20) + 1)]
+fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_not_opened(
+    #[case] tree_bytes: u64,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut w = World::new();
+    let big = in_place_data_plugin_of(&mut w, tree_bytes);
+    fs::set_permissions(&big, fs::Permissions::from_mode(0o000)).unwrap();
 
     let err = w.load(&["acme"]).unwrap_err();
 
@@ -612,6 +624,19 @@ fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_no
         err.to_string(),
         "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
     );
+}
+
+/// A data plugin read in place whose tree is exactly the load's 32 MiB cap loads: the cap is the
+/// most a tree may hold, not the first size refused.
+#[test]
+fn an_in_place_data_plugin_at_the_load_cap_loads() {
+    let mut w = World::new();
+    in_place_data_plugin_of(&mut w, 32 << 20);
+
+    let packs = w.load(&["acme"]).unwrap();
+
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].manifest().id.as_str(), "acme");
 }
 
 /// The check that `plugins trust` runs before it records a directory plugin reads the tree it is
