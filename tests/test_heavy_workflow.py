@@ -110,12 +110,21 @@ NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="
 # The snapshot readers that `--unreferenced=reject` judges, as (package, test binary): pinned
 # here, not read from the step, so a selector dropped from both the step and the profile fails.
 SNAPSHOT_BINARIES = [
-    ("slopvac-engine", "it"),
+    ("slopvac", "it"),
     ("slopvac-rules", "it"),
 ]
 SNAPSHOT_FILTER = (
     "(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | "
-    "(binary_id(slopvac-rules::it) & test(/^token_spans::/))"
+    "(binary_id(slopvac-rules::it) & test(/^token_spans::/)) | "
+    "(binary_id(slopvac::it) & ("
+    "test(=cli::version_json_snapshot) | "
+    "test(/^conformance_output::conformance::every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped::/) | "
+    "test(=format_shorthands::help_lists_each_shorthand_with_its_description) | "
+    "test(/^golden::/) | "
+    "test(/^migration_e2e::migration_e2e::write_produces_the_reviewed_tree::/) | "
+    "test(/^rules_output_bytes::/) | "
+    "test(=testing_toolkit::help_text_snapshot)"
+    "))"
 )
 
 
@@ -138,7 +147,8 @@ def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
     assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
     assert sorted(binaries) == sorted({binary for _, binary in SNAPSHOT_BINARIES})
-    # The `it` binaries hold more than the snapshot readers: only `core_rules::` and `token_spans::` read one.
+    # The `it` binaries hold more than the snapshot readers: only the tests above read a
+    # snapshot file of slopvac-rules or slopvac.
     assert selection == SNAPSHOT_FILTER
 
 

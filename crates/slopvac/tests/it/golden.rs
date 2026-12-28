@@ -233,31 +233,41 @@ fn run(entries: &[&Entry], config: &str, profile: &str) -> (i32, Value, Vec<(Str
         String::from_utf8_lossy(&output.stderr)
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let documents = report["documents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| {
-            let path = d["path"].as_str().unwrap();
-            let entry = entries
-                .iter()
-                .find(|e| e.staged_name() == path)
-                .unwrap_or_else(|| panic!("the report names {path}, which no input stages"));
-            (entry.id.clone(), project(d))
-        })
-        .collect();
-    assert_eq!(
-        report["documents"].as_array().unwrap().len(),
-        entries.len(),
-        "the report holds one document per input"
-    );
+    let documents = documents_by_input(report["documents"].as_array().unwrap(), entries);
     (code, report["summary"].clone(), documents)
 }
 
+/// Each report document by the id of the input it names. Every input must be named exactly once:
+/// a report that repeats one document and omits another has the right length and resolves every
+/// path, so neither check alone catches it.
+fn documents_by_input(documents: &[Value], entries: &[&Entry]) -> Vec<(String, Value)> {
+    let mut by_input: Vec<(String, Value)> = Vec::new();
+    for d in documents {
+        let path = d["path"].as_str().unwrap();
+        let entry = entries
+            .iter()
+            .find(|e| e.staged_name() == path)
+            .unwrap_or_else(|| panic!("the report names {path}, which no input stages"));
+        assert!(
+            by_input.iter().all(|(id, _)| *id != entry.id),
+            "the report names {path} twice"
+        );
+        by_input.push((entry.id.clone(), project(d)));
+    }
+    for entry in entries {
+        assert!(
+            by_input.iter().any(|(id, _)| *id == entry.id),
+            "the report holds no document for {}",
+            entry.id
+        );
+    }
+    by_input
+}
+
 /// The entries of `selected`, grouped as the runs lint them, with the RST sample left out when
-/// docutils is missing.
+/// docutils is missing. Only a selection with an RST input probes for docutils.
 fn groups(selected: Vec<Entry>) -> Vec<(String, Vec<Entry>)> {
-    let rst = rst_available(&root());
+    let rst = !selected.iter().any(|e| e.language == "rst") || rst_available(&root());
     let mut groups: Vec<(String, Vec<Entry>)> = Vec::new();
     for entry in selected {
         if entry.language == "rst" && !rst {
@@ -329,8 +339,46 @@ fn snapshot_markdown_run(config: &str, profile: &str) {
     reason = "the nextest profiles select these tests by the module name"
 )]
 mod golden {
-    use super::{snapshot_markdown_run, snapshot_tier};
+    use super::{Entry, documents_by_input, snapshot_markdown_run, snapshot_tier};
     use rstest::rstest;
+
+    fn entry(id: &str) -> Entry {
+        Entry {
+            id: id.to_owned(),
+            tier: "formats".to_owned(),
+            path: format!("tests/golden/v3/{id}.md"),
+            sha256: String::new(),
+            surface: "prose".to_owned(),
+            language: "markdown".to_owned(),
+        }
+    }
+
+    fn document(path: &str) -> serde_json::Value {
+        let mut document = serde_json::Map::new();
+        for key in super::DOCUMENT_KEYS {
+            document.insert(key.to_owned(), serde_json::Value::Null);
+        }
+        document.insert("path".to_owned(), path.into());
+        document.insert("findings".to_owned(), serde_json::json!([]));
+        serde_json::Value::Object(document)
+    }
+
+    /// A report of two inputs that names the first twice and the second never has as many
+    /// documents as inputs, and each path resolves; it must still be refused.
+    #[test]
+    #[should_panic(expected = "the report names first.md twice")]
+    fn a_report_that_repeats_one_input_and_omits_another_is_refused() {
+        let (first, second) = (entry("first"), entry("second"));
+        let repeated = document(&first.staged_name());
+        documents_by_input(&[repeated.clone(), repeated], &[&first, &second]);
+    }
+
+    #[test]
+    #[should_panic(expected = "the report holds no document for second")]
+    fn a_report_that_omits_an_input_is_refused() {
+        let (first, second) = (entry("first"), entry("second"));
+        documents_by_input(&[document(&first.staged_name())], &[&first, &second]);
+    }
 
     #[rstest]
     fn rule_examples(

@@ -116,8 +116,9 @@ jobs:
         run: cargo build --release --locked -p slopvac
 
       # The release-profile binary with its default styles, from a directory with no config:
-      # the one end-to-end check of its exit code and of the summary over two documents. The
-      # engine snapshots run the debug engine with the legacy styles, so they do not see either.
+      # the one check of the release build's exit code and summary over two documents. The
+      # `golden` item snapshots the exit code and summary of the debug binary, in the legacy
+      # and the default config, but never runs the release build.
       - name: Lint two documents with the release binary
         run: |
           BIN="$GITHUB_WORKSPACE/target/release/slopvac"

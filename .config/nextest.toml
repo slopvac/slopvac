@@ -3008,15 +3008,22 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 )
 '''
 
-# The nightly snapshot tier of `.github/workflows/heavy.yml`: every test that reads a snapshot in
-# slopvac-rules, so `cargo insta test --unreferenced=reject` can fail on a snapshot file that no
-# test reads. cargo-insta forwards no filterset to nextest (it places arguments after `--`, where
-# nextest takes test-name filters only), so the step selects this profile with
+# The nightly snapshot tier of `.github/workflows/heavy.yml`: every test that reads a snapshot file
+# in slopvac-rules or slopvac, so `cargo insta test --unreferenced=reject` can fail on a snapshot
+# file that no test reads. cargo-insta forwards no filterset to nextest (it places arguments after
+# `--`, where nextest takes test-name filters only), so the step selects this profile with
 # `--nextest-profile snapshots`.
 [profile.snapshots]
 inherits = "ci"
 default-filter = '''
-(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | (binary_id(slopvac-rules::it) & test(/^token_spans::/))
+(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | (binary_id(slopvac-rules::it) & test(/^token_spans::/)) |
+(binary_id(slopvac::it) & (test(=cli::version_json_snapshot) |
+  test(/^conformance_output::conformance::every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped::/) |
+  test(=format_shorthands::help_lists_each_shorthand_with_its_description) |
+  test(/^golden::/) |
+  test(/^migration_e2e::migration_e2e::write_produces_the_reviewed_tree::/) |
+  test(/^rules_output_bytes::/) |
+  test(=testing_toolkit::help_text_snapshot)))
 '''
 
 # The stress test starts plugins in rounds and takes about a minute.

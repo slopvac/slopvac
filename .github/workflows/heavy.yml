@@ -219,8 +219,8 @@ jobs:
           # shellcheck disable=SC2086
           cargo test --workspace $EXCLUDE --doc --locked
 
-      # The nightly snapshot tier. The `nightly` run above already runs the stacklok and corpus
-      # snapshots that the `ci` profile leaves out. This step adds the one check that only a
+      # The nightly snapshot tier. The `nightly` run above already runs the stacklok, corpus and
+      # all-Markdown golden snapshots that the `ci` profile leaves out. This step adds the one check that only a
       # run of every snapshot test can make: `--unreferenced=reject` fails on a snapshot file
       # that no test reads. The PR tier cannot use it, because it skips those tests.
       - name: Install cargo-insta
@@ -237,7 +237,7 @@ jobs:
         run: >-
           cargo insta test --check --unreferenced=reject --test-runner nextest
           --nextest-profile snapshots
-          -p slopvac-engine -p slopvac-rules
+          -p slopvac -p slopvac-rules
           --test it
 
       - name: Upload JUnit report

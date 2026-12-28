@@ -187,6 +187,9 @@ INPUTS = {
     # core_rules reads the core rule pack (crates/slopvac-rules/tests/it/core_rules.rs).
     "docs/contract/compat/removed-rules.toml": ("slopvac-rules",),
     "tests/fixtures/rules-2x": ("slopvac-rules",),
+    # The regex parity units run the engine end to end through these packages; the engine has
+    # no unit of its own on a Linux leg.
+    "crates/slopvac-engine/": ("slopvac", "slopvac-rules"),
     # The SDK tests of slopvac-plugins run the Python setup step (.config/nextest.toml), which
     # builds this crate (packages/slopvac-plugin/pyproject.toml).
     "crates/slopvac-plugin-py/": ("slopvac-plugins",),

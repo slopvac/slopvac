@@ -91,6 +91,8 @@ MUSL_ARM = ["linux-arm64-musl"]
         (["crates/slopvac-plugins/src/launch.rs"], ["linux-x64-musl"]),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64"]),
         (["crates/slopvac-pcre2/src/lib.rs"], LINUX),
+        # The regex parity units run the engine end to end through slopvac and slopvac-rules.
+        (["crates/slopvac-engine/src/lib.rs"], LINUX),
         # linux-arm64-musl runs in the merge queue only.
         # macOS-only units run nothing on a pull request.
         (["crates/slopvac-fs/src/acl.rs"], []),
@@ -125,6 +127,7 @@ def test_a_pull_request_runs_the_linux_legs_whose_surface_it_touches(files, legs
         (["crates/slopvac-agents/src/setup.rs"], ["macos-arm64"]),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64", "linux-arm64-musl"]),
         (["crates/slopvac-pcre2/src/lib.rs"], QUEUE),
+        (["crates/slopvac-engine/src/lib.rs"], QUEUE),
         (["docs/contract/compat/removed-rules.toml"], [*LINUX, *MUSL_ARM]),
         (["tests/fixtures/rules-2x/x.yml"], [*LINUX, *MUSL_ARM]),
         (
