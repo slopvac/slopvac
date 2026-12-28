@@ -60,7 +60,7 @@ EOF
 }
 ```
 
-- P4: Every candidate call that starts no plugin runs under `"$DENY"`, with `SLOPVAC_OFFLINE=1` from the recipe: `plugins validate`, `add`, `list` and `trust`, `doctor`, `setup --list`, `setup --remove`, and each refusal that stops before a spawn. The runs that start a plugin, in S6 to S10 and S13 to S22, run the candidate without `"$DENY"`, because they were written when `"$DENY"` on Linux made the host report `plugin-spawn-failed` (JV-0014, fixed in the wrapper but not yet rerun). Those runs rely on `SLOPVAC_OFFLINE=1` and the manifest's `network = false` alone, which G9 records. An exit of 125 from `"$DENY"` means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
+- P4: Every candidate call that starts no plugin runs under `"$DENY"`, with `SLOPVAC_OFFLINE=1` from the recipe: `plugins validate`, `add`, `list` and `trust`, `doctor`, `setup --list`, `setup --remove`, and each refusal that stops before a spawn. The provider runs of S19 run under `"$DENY"` too. The other runs that start a plugin, in S6 to S10, S13 to S18 and S20 to S22, run the candidate without `"$DENY"`, because they were written when `"$DENY"` on Linux made the host report `plugin-spawn-failed` (JV-0014, fixed in the wrapper but not yet rerun). Those runs rely on `SLOPVAC_OFFLINE=1` and the manifest's `network = false` alone, which G9 records. An exit of 125 from `"$DENY"` means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - P5: The plugin appends one line to `$JROOT/work/j18/spawn.log` each time its process starts. The steps count those lines to prove when slopvac started the plugin and when it did not.
 - P6: S12 to S21 use the validation plugins of `examples/validation-plugins/` in the checkout: the data packs and one pack per hook kind for each SDK, `rs-<kind>`, `ts-<kind>` and `py-<kind>`, plus the wire fixture `rs-provider-wire`. `examples/validation-plugins/index.toml` lists them, and each `fixtures/<kind>/cases.json` holds the exit codes and JSON fields that the steps check. Before the egress denial, the validator stages every pack into `$VP` from the checkout under test. The staging builds the Rust packs with cargo and compiles the TypeScript packs with `bun build --compile`, so it needs cargo, node, npm and bun: `(cd "$REPO" && for l in data rust ts python; do scripts/validation-plugins/stage.sh --out "$VP" --lang "$l"; done)`.
 - P7: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup block of P3 and the staging of P6. A step reads what the setup block and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
@@ -584,7 +584,7 @@ done
 
 ### S19 -- Review through the validation provider of each SDK {#S19}
 
-- **Do:** for each language, name the provider pack in `[review]` and review a rewrite against its original. `review` needs the network, so the runs unset `SLOPVAC_OFFLINE` and point the proxy variables at a closed port: the pack manifests declare `network = false`, which does not lift the offline guard, and no run connects out. Then ask for the model `vp-malformed`. Last, review the document `revised-wrong-id.md` with the raw wire fixture `rs-provider-wire`, which answers for an item that the host never sent.
+- **Do:** for each language, name the provider pack in `[review]` and review a rewrite against its original. `review` with a provider needs the offline guard off, so the runs unset `SLOPVAC_OFFLINE` alone and run under `"$DENY"`: the pack manifests declare `network = false`, which neither lifts the offline guard nor contains the process, so the sandbox denies the network. Then ask for the model `vp-malformed`. Last, review the document `revised-wrong-id.md` with the raw wire fixture `rs-provider-wire`, which answers for an item that the host never sent.
 
 ```sh
 . "$JLIB"
@@ -592,20 +592,20 @@ for id in rs-provider ts-provider py-provider rs-provider-wire; do
   vp_new "$id"; cp "$FX/provider/original.md" old.md
   case $id in *-wire) cp "$FX/provider-wire/revised-wrong-id.md" a.md ;; *) cp "$FX/provider/revised.md" a.md ;; esac
   cp slopvac.toml base.toml; printf '\n[review]\nprovider = "%s"\nmodel = "fixture"\n' "$id" >> slopvac.toml
-  jx "$id review" r.json e.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 "$SLOPVAC" review a.md --original old.md --type rewrite
+  jx "$id review" r.json e.txt env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" review a.md --original old.md --type rewrite
   case $id in
     *-wire) grep -o '^error\[[a-z-]*\]' e.txt | head -1; continue ;;
   esac
   "$VENV/bin/python" "$JREP" get r.json request.task request.model uses_provider
   "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["request"]["items"]), "VP-REVIEW" in json.dumps(d["report"]))' r.json
   cp base.toml slopvac.toml; printf '\n[review]\nprovider = "%s"\nmodel = "vp-malformed"\n' "$id" >> slopvac.toml
-  jx "$id malformed" r.json e.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 "$SLOPVAC" review a.md --original old.md --type rewrite
+  jx "$id malformed" r.json e.txt env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" review a.md --original old.md --type rewrite
   grep -o '^error\[[a-z-]*\]' e.txt | head -1
 done
 ```
 
 - **Expect:** for each SDK pack: `<id> review exit=0`, `"rewrite"`, `"fixture"`, `true`, then `2 True`: the request carries two items and the report holds the completion `VP-REVIEW`. `<id> malformed exit=2` and `error[internal-error]`: the SDK refuses an empty model name before it answers. `rs-provider-wire review exit=2` and `error[review-provider-reply-invalid]`.
-- **Expect (negative):** no provider run opens a network connection: each pack declares `network = false`.
+- **Expect (negative):** no provider run can open a network connection: `"$DENY"` denies it.
 - **Trace:** `examples/validation-plugins/fixtures/provider/cases.json` and `fixtures/provider-wire/cases.json`, `docs/contract/plugin-protocol.md` (provider), `docs/guides/choosing-review-models.md`.
 
 ### S20 -- Read a DOCX through the validation binary extractor of each SDK {#S20}
@@ -869,7 +869,7 @@ printf 'Plain text.\n' > a.md
 export J18_SECRET=journey-secret
 jx "ungranted" o.json e.txt "$SLOPVAC" lint a.md --format json
 cat "$J/env.log"
-sed -i '/^id = "ep"$/a env = ["J18_SECRET"]' slopvac.toml
+"$VENV/bin/python" -c 'import pathlib; p = pathlib.Path("slopvac.toml"); p.write_text(p.read_text().replace("id = \"ep\"\n", "id = \"ep\"\nenv = [\"J18_SECRET\"]\n"))'
 jx "retrust" trust.txt trust.err "$DENY" "$SLOPVAC" plugins trust ep
 jx "granted" o.json e.txt "$SLOPVAC" lint a.md --format json
 cat "$J/env.log"
@@ -903,7 +903,7 @@ unset J18_SECRET
 - G6: The recipe path policy (`--allow-path`), `--root`, a stale removal and `--remove` of a file edited after `--apply` are not covered. The built-in harness flags belong to J06 and J10. Unconfirmed.
 - G7: A `[hooks]` route of a kind that slopvac does not call (`config-hook-unsupported`) cannot be built: every hook kind of the manifest in 3.0 is wired. Unconfirmed.
 - G8: The route refusals for an absent, wrong-kind or revoked plugin, and for a plugin that declares `network = true` (`offline-refused`), are not covered. Neither are duplicate scorer hooks, `[hooks.extractors]` suffix specificity or a built-in suffix, layer replacement of `[hooks]`, and `[hooks.options]` on a recipe. Unconfirmed.
-- G9: The runs of S6 to S10 and S13 to S22 that start a plugin do not yet run under `"$DENY"`. S5 does: its tagged and control calls run under `"$DENY"`, rerun against a build of `origin/main` at `8fb4516e2`. JV-0014 (the Linux wrapper mapped root-owned directories to `nobody`) is fixed by the wrapper change of bead `slopvac-8l4.23.201`, but these steps have not been rerun under the new wrapper. Until they are, their only guard against the network is the candidate's own offline mode. Unconfirmed.
+- G9: The runs of S6 to S10, S13 to S18 and S20 to S22 that start a plugin do not yet run under `"$DENY"`. S19 does. S5 does too: its tagged and control calls run under `"$DENY"`, rerun against a build of `origin/main` at `8fb4516e2`. JV-0014 (the Linux wrapper mapped root-owned directories to `nobody`) is fixed by the wrapper change of bead `slopvac-8l4.23.201`, but these steps have not been rerun under the new wrapper. Until they are, their only guard against the network is the candidate's own offline mode. Unconfirmed.
 - G10: Protocol faults other than the wrong item id of `rs-provider-wire` (S19), such as a timeout, belong to the conformance suite that S12 runs. Out of scope.
 - G11: S22 builds the managed environment online, because uv may need to download the interpreter. S23 covers the refusal without uv. The offline build from a cached interpreter (`--offline --no-python-downloads`), the interpreter-directory refusal `plugins-pyenv-python-dir-untrusted` and the spawn check of an environment edited after trust (threat-model.md, Y5) are not covered. A first try of the offline build in a fresh data directory exited 2 with `sync-failed` while the same sync online and with `UV_OFFLINE=1` exited 0, and no step pins that result (bead filed in the report). Unconfirmed.
 

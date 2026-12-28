@@ -278,23 +278,23 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 
 ### S10 -- Open the prefilled form {#S10}
 
-- **Do:** preview a bug report with `--open` in offline mode, then with `SLOPVAC_OFFLINE` and the update guard unset, under `"$DENY"`. Read the record of the stub opener after each run. The opener starts detached, so the step waits up to 5 seconds for its record before it reads it.
+- **Do:** preview a bug report with `--open` in offline mode, then with `SLOPVAC_OFFLINE` and the update guard unset, under `"$DENY"`. Each run names its own record for the stub opener in `OPEN_RECORD`. The opener starts detached, so the step waits up to 5 seconds for the online record, then checks that the offline record is still absent.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
-rm -f "$OPEN_RECORD"
-sv_run "offline" o.txt "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
-test -e "$OPEN_RECORD" && echo "OPENED OFFLINE" || echo "not opened"
-sv_run "online" o.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
-i=0; while [ ! -s "$OPEN_RECORD" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
-wc -l < "$OPEN_RECORD" | tr -d ' '
-[ "$(cat "$OPEN_RECORD")" = "$(grep -o 'https://[^ ]*' o.txt | head -1)" ] && echo "opened the printed URL"
-rm -f "$OPEN_RECORD"
+OFF="$JROOT/open-offline.record"; ON="$JROOT/open-online.record"; rm -f "$OFF" "$ON"
+sv_run "offline" o.txt env OPEN_RECORD="$OFF" "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
+sv_run "online" o.txt env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK OPEN_RECORD="$ON" "$DENY" "$SLOPVAC" report bug --title "Open me" $BUG --open
+i=0; while [ ! -s "$ON" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+wc -l < "$ON" | tr -d ' '
+[ "$(cat "$ON")" = "$(grep -o 'https://[^ ]*' o.txt | head -1)" ] && echo "opened the printed URL"
+test -e "$OFF" && echo "OPENED OFFLINE" || echo "not opened"
+rm -f "$OFF" "$ON"
 ```
 
-- **Expect:** `offline exit=0` and `not opened`: offline mode prints the URL and opens nothing. `online exit=0`, the record holds `1` line, and `opened the printed URL`. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
+- **Expect:** `offline exit=0`. `online exit=0`, the online record holds `1` line, and `opened the printed URL`. Then `not opened`: offline mode prints the URL and opens nothing. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Expect (negative):** `--open` posts nothing and starts no browser: the opener on `PATH` is the stub of the recipe.
 - **Trace:** `docs/contract/policies.md` line 121 (`--open` starts the browser, except in offline mode or while the configuration does not resolve; then the URL is only printed), `crates/slopvac/src/report/mod.rs:466-470`.
 

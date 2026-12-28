@@ -103,11 +103,11 @@ print(d["schema_version"], s["documents"], s["passed"], s["findings"] == sum(len
 print([(x["path"], x["gate"]["passed"]) for x in d["documents"]])
 f = d["documents"][0]["findings"][0]
 print(sorted(k for k in ("rule_id", "severity", "line", "column", "message", "help_url") if k in f))
-print(f["help_url"].startswith("https://"))
+for u in sorted((x["rule_id"], x["help_url"]) for doc in d["documents"] for x in doc["findings"]): print(*u)
 EOF
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'help_url', 'line', 'message', 'rule_id', 'severity']`. The fourth line is `True`: every finding carries the `help_url` of its rule page.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'help_url', 'line', 'message', 'rule_id', 'severity']`. The findings of these fixtures all come from rules of the built-in plugin `core`, so each carries the `help_url` of its rule page, and the four lines after it are `core:orwell.unsupported-evaluative https://slopvac.dev/v3/rules/orwell/unsupported-evaluative/`, `core:prose-craft.first-person-plural https://slopvac.dev/v3/rules/prose-craft/first-person-plural/` and `core:prose-inflation.slop-lexicon https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/` twice.
 - **Expect (negative):** the output holds no text before or after the JSON document, so it parses as one value.
 - **Trace:** `docs/contract/lint-report.md` ("Read a report"), `docs/reference/cli.md` (`--json`).
 
