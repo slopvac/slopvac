@@ -478,7 +478,7 @@ Search the plugin indexes that the config names.
 
 #### `slopvac plugins sync`
 
-Install what the lock pins and verify the digest of each entry that has one. A project directory has no digest: it is used in place.
+Install what the lock pins and verify the digest of each entry that has one. A project directory is used in place: it has no digest, and sync ignores one that an earlier lock holds.
 
 | Argument | Description |
 | --- | --- |

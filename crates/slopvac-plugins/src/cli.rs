@@ -2928,21 +2928,22 @@ fn say_untrusted_data(
     Ok(())
 }
 
-/// A notice for each lock entry whose path source names a project directory and still holds a
+/// A notice for each plugin that `report` used in place and whose entry in `lock` still holds a
 /// content digest from an earlier lock. The digest is ignored, and the next `plugins add` of the
-/// entry drops it.
+/// entry drops it. It reads the report, not the path: what sync did is what it says.
 fn say_ignored_path_digests(
-    runner: &Runner<'_>,
+    report: &SyncReport,
     lock: &Lockfile,
     sink: &mut Sink<'_>,
 ) -> Result<(), RunError> {
-    let root = &runner.dirs.project_root;
-    for pack in lock.packs().iter().filter(|p| !p.pins_path_only()) {
-        if let SourceKind::Path(rel) = pack.source.kind()
-            && matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
+    for p in report.packs.iter().filter(|p| p.change == Change::InPlace) {
+        if lock
+            .packs()
+            .iter()
+            .any(|pack| pack.id == p.id && !pack.pins_path_only())
         {
             let text = CliText::SyncPathDigestIgnored {
-                id: line(pack.id.as_str()),
+                id: line(p.id.as_str()),
             };
             sink.notice(NoticeLevel::Warning, Catalog::code(&text), render(&text))?;
         }
@@ -3002,7 +3003,7 @@ fn run_sync(
     }
     drop(held);
     let result = say_sync(sink, &report)?;
-    say_ignored_path_digests(runner, &lock, sink)?;
+    say_ignored_path_digests(&report, &lock, sink)?;
     say_untrusted_data(runner, &lock, sink)?;
     Ok((0, result))
 }

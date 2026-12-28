@@ -1161,6 +1161,55 @@ fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_nor_status()
     );
 }
 
+/// A writer that replaces the project file `archive` with a directory at the first write, which is
+/// sync's first report line: after sync acquired the archive, before it warns of anything.
+struct ReplacingWriter {
+    archive: std::path::PathBuf,
+    out: Vec<u8>,
+}
+
+impl std::io::Write for ReplacingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.archive.is_file() {
+            fs::remove_file(&self.archive)?;
+            fs::create_dir(&self.archive)?;
+        }
+        self.out.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The ignored-digest warning follows what sync did, not what is at the path afterwards: sync
+/// verified this archive's digest, so it does not say it ignored it (plugins.md, section 7).
+#[test]
+fn sync_does_not_call_a_verified_digest_ignored_once_a_directory_takes_the_archives_place() {
+    let f = Fixture::new();
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
+    fs::create_dir_all(f.project().join("dist")).unwrap();
+    let path = f.project().join("dist/style.tar.gz");
+    fs::write(&path, &archive).unwrap();
+    let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
+    f.write_lock(&[path_entry("style", "1.0.0", "dist/style.tar.gz", &digest)]);
+    let mut writer = ReplacingWriter {
+        archive: path.clone(),
+        out: Vec::new(),
+    };
+
+    let synced = f.run_into(&["sync"], false, |s| s, &mut writer);
+
+    let out = String::from_utf8(writer.out).unwrap();
+    assert_eq!(synced.unwrap(), 0, "{out}");
+    assert!(path.is_dir(), "{out}");
+    assert!(!out.contains("plugins-sync-path-digest-ignored"), "{out}");
+}
+
 /// A path entry that names no directory is read from an archive: the project file at the path, or
 /// the cached archive of its digest once nothing is there. Only a directory opened in place is
 /// exempt from the revocation list, so a list that names that archive stops sync with the file

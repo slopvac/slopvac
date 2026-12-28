@@ -91,7 +91,7 @@ pub(crate) enum CliText {
     /// Help for `plugins sync`.
     #[code("plugins-help-sync")]
     #[text(
-        "Install what the lock pins and verify the digest of each entry that has one. A project directory has no digest: it is used in place."
+        "Install what the lock pins and verify the digest of each entry that has one. A project directory is used in place: it has no digest, and sync ignores one that an earlier lock holds."
     )]
     HelpSync,
     /// Help for `plugins status`.
