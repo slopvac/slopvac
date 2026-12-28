@@ -97,7 +97,13 @@ pub(crate) enum Identity {
     /// An existing file: device and inode.
     #[cfg_attr(not(unix), allow(dead_code, reason = "only unix has inodes"))]
     File(u64, u64),
-    /// A destination with no file yet, or any destination without inodes.
+    /// A destination with no file yet, or any destination without inodes. Two spellings of a
+    /// missing destination differ here even when a case-insensitive volume would make them one
+    /// file (`README.md` and `readme.md`), because no inode exists to compare. On Unix, once
+    /// a write creates the file, the spellings share an inode and compare equal. Elsewhere
+    /// no path has an inode, so the spellings stay unequal after creation too: the comparison
+    /// stays by resolved spelling. Setup compares before it writes, so it sees the limit
+    /// either way; the built-in setup contract (`docs/contract/policies.md:443`) governs.
     Path(PathBuf),
 }
 
@@ -189,10 +195,15 @@ impl Project {
     }
 
     /// The identity of the file that a write to `rel` reaches, for telling whether two
-    /// targets are one file. A file that exists is identified by device and inode, taken
-    /// from the resolved path's metadata, so two spellings of one file are equal on a
-    /// case-insensitive filesystem too. A path with no file yet, and every path on a
-    /// platform without inodes, is identified by its resolved path.
+    /// targets are one file. On Unix, a file that exists is identified by device and
+    /// inode, taken from the resolved path's metadata, so two spellings of one file are equal
+    /// on a case-insensitive filesystem too. A path with no file yet, and every path on a
+    /// platform without inodes, is identified by its resolved path. That comparison is by
+    /// spelling: known limit, two case aliases of a destination that does not exist yet are
+    /// unequal on a case-insensitive volume, so setup, which compares before it writes (see
+    /// `distinct_destinations`), cannot see them as one target. After creation only Unix
+    /// compares inodes; other platforms still compare resolved spellings. The built-in
+    /// setup contract is `docs/contract/policies.md:443`.
     pub(crate) fn identity(&self, rel: &Path) -> Result<Identity, AgentsError> {
         let dest = self.resolve(rel)?;
         #[cfg(unix)]
