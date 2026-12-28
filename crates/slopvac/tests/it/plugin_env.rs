@@ -782,18 +782,11 @@ fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
     );
 }
 
-/// The lines of standard error that start with `warning: ` and name `config`.
-fn warnings_naming<'a>(stderr: &'a str, config: &str) -> Vec<&'a str> {
-    stderr
-        .lines()
-        .filter(|l| l.starts_with("warning: ") && l.contains(config))
-        .collect()
-}
-
 /// A nested reporter trusted with a grant from its own directory is refused from above:
 /// the run from the parent gives it the baseline, which that trust does not cover. The run
-/// stops before any reporter renders, so the `plugin-env-nested-ignored` warning goes to
-/// standard error, once, beside the refusal, and the plugin never starts.
+/// stops before any reporter renders, so standard error holds the refusal once, as its typed
+/// error, then the `plugin-env-nested-ignored` warning once, and the plugin never starts. The
+/// backslash in the config's path is escaped once.
 #[test]
 fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
     use hooks_s2_support::reporter;
@@ -807,24 +800,20 @@ fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
     .with_parent_env(&[("TOKEN", SECRET)]);
     world.sync();
     world.child_trusted_as_root(
-        "sub",
+        r"su\b",
         "env = [\"TOKEN\"]\n\n[hooks]\nreporters = [\"acme:html\"]\n",
     );
-    world.write("sub/doc.md", "Some text.\n");
-    let run = world.run(&["lint", "--format", "plugin:acme:html", "sub/doc.md"]);
+    world.write(r"su\b/doc.md", "Some text.\n");
+    let run = world.run(&["lint", "--format", "plugin:acme:html", r"su\b/doc.md"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
-    assert_eq!(
-        error_codes(&run.stderr),
-        ["plugin-untrusted"],
-        "{}",
-        run.stderr
-    );
     assert_eq!(world.spawns(), 0, "a refused reporter started");
-    assert_eq!(
-        warnings_naming(&run.stderr, "sub/slopvac.toml").len(),
-        1,
-        "{}",
-        run.stderr
+    snapbox::assert_data_eq!(
+        run.stderr.as_str(),
+        snapbox::IntoData::raw(snapbox::str![[r#"
+error[plugin-untrusted]: plugin acme is not trusted; run `slopvac plugins trust acme`
+warning: `su\\b/slopvac.toml` lists environment variables for plugin `acme`, but only the run's root config grants them, so these entries were ignored and any launch of the plugin uses the baseline environment; run slopvac from that directory or pass `--config` to grant them
+
+"#]])
     );
     assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
 }

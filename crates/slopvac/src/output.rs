@@ -341,16 +341,42 @@ pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Write each warning notice of a report that no reporter renders to `err_out` as a `warning:`
+/// line. A warning with the code of one of the run's errors is the report's copy of that
+/// error, which `err_out` already holds, so it is not written again. A failed write does not
+/// change the run's outcome: it goes to the debug log with its kind and OS code, never the
+/// notice's text.
+fn write_unrendered_warnings(outcome: &RunOutcome, err_out: &mut dyn std::io::Write) {
+    for notice in &outcome.report.notices {
+        let repeats_error = outcome
+            .incomplete
+            .iter()
+            .any(|err| err.code == notice.code.as_str());
+        if notice.level != slopvac_model::NoticeLevel::Warning || repeats_error {
+            continue;
+        }
+        let line = IoMessage::NoticeWarning {
+            text: crate::rule_catalog::notice_line_text(notice),
+        };
+        if let Err(err) = writeln!(err_out, "{}", line.text()) {
+            tracing::debug!(
+                kind = %err.kind(),
+                os_code = ?err.raw_os_error(),
+                "a warning notice could not be written"
+            );
+        }
+    }
+}
+
 /// Deliver the report through the reporter hook that `--format plugin:<plugin>:<hook>` named.
 ///
 /// The reporter gets the schema-3 report that `--format json` writes. Its `output` goes to
 /// standard output through [`slopvac_sanitize::terminal`], so a control character, a backslash
 /// and a workflow-command introducer are escaped. `--out` is the only raw path: the file gets
 /// the bytes of `output`, and standard output gets the `report: <path>` line. A run with no
-/// reporter, which stopped before it linted, renders nothing, and writes each warning notice
-/// of its report to `err_out` as a `warning:` line, so no warning is lost with the report.
-/// [`refuse_open_with_plugin`]
-/// has already refused `--open`, before the run began.
+/// reporter, which stopped before it linted, renders nothing: [`write_unrendered_warnings`]
+/// writes the warnings of its report to `err_out`. [`refuse_open_with_plugin`] has already
+/// refused `--open`, before the run began.
 ///
 /// # Errors
 /// The plugin's own code (`plugin-timeout`, `plugin-exited`, `plugin-output-invalid`) when the
@@ -367,14 +393,7 @@ fn deliver_plugin(
 ) -> Result<(), CliError> {
     let Some(reporter) = &outcome.reporter else {
         tracing::debug!("no reporter ran: the run stopped before it linted");
-        for notice in &outcome.report.notices {
-            if notice.level == slopvac_model::NoticeLevel::Warning {
-                let line = IoMessage::NoticeWarning {
-                    text: slopvac_sanitize::line(notice.message.as_str()),
-                };
-                let _ = writeln!(err_out, "{}", line.text());
-            }
-        }
+        write_unrendered_warnings(outcome, err_out);
         return Ok(());
     };
     let failed = |err: std::io::Error| {
@@ -616,6 +635,37 @@ mod tests {
             "{logged}"
         );
         assert!(logged.contains("os_code=Some(28)"), "{logged}");
+    }
+
+    /// When standard error refuses a warning notice of a run that no reporter rendered, the
+    /// delivery still succeeds, and the failure goes to the debug log with its OS code and
+    /// without the notice's text.
+    #[test]
+    fn a_refused_notice_warning_is_logged_without_its_text() {
+        let data = slopvac_model::PluginEnvNestedIgnoredNoticeData::new("sub/x.toml", ["acme"]);
+        let mut outcome = RunOutcome::default();
+        outcome
+            .report
+            .notices
+            .push(crate::rule_catalog::env_nested_notice(&data));
+        let log = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(log.clone())
+            .finish();
+        let mut out = Vec::new();
+        let result = tracing::subscriber::with_default(subscriber, || {
+            deliver_plugin(&lint_matches(&[]), &outcome, &mut out, &mut Refusing)
+        });
+        assert!(result.is_ok(), "{result:?}");
+        let logged = String::from_utf8(log.0.lock().expect("lock").clone()).expect("UTF-8");
+        assert!(
+            logged.contains("a warning notice could not be written"),
+            "{logged}"
+        );
+        assert!(logged.contains("os_code=Some(28)"), "{logged}");
+        assert!(!logged.contains("sub/x.toml"), "{logged}");
     }
 
     /// A renderer that refuses keeps its safe catalog code as the cause of `render-failed`.
