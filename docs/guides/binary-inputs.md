@@ -110,7 +110,7 @@ Slopvac lints the extracted label text as prose, in the same way as a Markdown f
 
 ## Skipped content
 
-Some parts of a file hold content that no extractor reads, such as a chart or an embedded object. Slopvac skips each one and reports an `extract-unsupported` notice at `info` level that names the part, so you know what the lint did not cover. The notice does not change the exit code.
+Some parts of a file hold content that no extractor reads, such as an embedded object or a chart sheet. Slopvac skips each one and reports an `extract-unsupported` notice at `info` level that names the part, so you know what the lint did not cover. The notice does not change the exit code.
 
 Parts that hold no prose are skipped without a notice, because there is nothing in them to report:
 
