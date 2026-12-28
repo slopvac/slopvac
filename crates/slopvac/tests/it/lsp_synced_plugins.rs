@@ -1179,6 +1179,101 @@ fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_
     session.finish();
 }
 
+/// A replacement registration covers nothing until the client acknowledges it, and the one it
+/// replaces covers nothing once the server asks to remove it: the client may drop the old
+/// watch before it takes the new one. A floor recorded in that gap sends no event, so the
+/// next lint checks the cached catalogue against the disk and refuses the plugin.
+#[test]
+fn a_floor_recorded_while_a_replacement_watch_is_pending_refuses_the_plugin() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    fs::create_dir_all(sandbox.project().join("sub")).unwrap();
+    sandbox.write("sub/slopvac.toml", "schema_version = 3\n");
+    let (mut session, registration) = Session::watching(&sandbox);
+    let floor = sandbox.home().join("state/slopvac/provenance.json");
+    assert!(
+        watches(&registration, &floor.display().to_string()),
+        "{registration}"
+    );
+    session.respond(&registration);
+    // The nested config joins the watch list, so the server replaces the registration.
+    let nested = sandbox.uri("sub/doc.md");
+    session.open(&nested, DOC);
+    let replacement = session.wait_for(|m| m["method"] == "client/registerCapability");
+    let removal = session.wait_for(|m| m["method"] == "client/unregisterCapability");
+    assert_eq!(
+        removal["params"]["unregisterations"][0]["id"],
+        registration["params"]["registrations"][0]["id"],
+        "{removal}"
+    );
+    // The client removes the old watch first and holds the replacement.
+    session.respond(&removal);
+    replace(&floor, &acme_floor(&sandbox));
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+    assert_eq!(
+        codes_on(&published, &doc),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    session.respond(&replacement);
+    session.finish();
+}
+
+/// A refused plugin load that shows on the config clears once the catalogue of that config
+/// loads again, also when no event reported the repair: the lint that rebuilds the catalogue
+/// clears the diagnostic on the config, as a reload would (config.md, section 2.2).
+#[test]
+fn a_refusal_repaired_with_no_event_clears_on_the_config_at_the_next_lint() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let floor = sandbox.home().join("state/slopvac/provenance.json");
+    let recorded = fs::read_to_string(&floor).ok();
+    let mut session = Session::start(&sandbox);
+    replace(&floor, &acme_floor(&sandbox));
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+    assert_eq!(
+        codes_on(&published, &doc),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    let config = sandbox.uri("slopvac.toml");
+    let marker = sandbox.uri("marker.md");
+    session.open(&marker, DOC);
+    let published = session.published_until(&marker);
+    assert_eq!(
+        uris_with(&published, "lock-provenance-downgrade"),
+        [config.as_str()],
+        "{published:?}"
+    );
+
+    match recorded {
+        Some(text) => replace(&floor, &text),
+        None => fs::remove_file(&floor).unwrap(),
+    }
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+    assert_eq!(
+        codes_on(&published, &second),
+        [["acme:c.hit"]],
+        "{published:?}"
+    );
+    // The clear on the config follows the batch of that lint.
+    let barrier = sandbox.uri("barrier.md");
+    session.open(&barrier, DOC);
+    let published = session.published_until(&barrier);
+    assert_eq!(
+        codes_on(&published, &config),
+        [Vec::<&str>::new()],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// Publish data plugin `rulepack`, signed with the primary key for namespace `acme`, into the
 /// sandbox's store, pin that key, sync, list the plugin in the config and write `doc.md`. Its
 /// rule `rulepack:c.hit` matches [`WORD`].

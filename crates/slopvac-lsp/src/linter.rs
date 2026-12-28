@@ -95,6 +95,13 @@ pub trait Linter: Send + Sync {
         Vec::new()
     }
 
+    /// Forget the files that the last [`Linter::reconcile`] named as covered. The server calls
+    /// it before it asks the client to remove the registration that covered them: the client
+    /// may remove that one before it takes the replacement, so no change is sure to send an
+    /// event until the client acknowledges the replacement and [`Linter::reconcile`] names what
+    /// it covers. The default has nothing to forget.
+    fn uncover(&self) {}
+
     /// Whether a change to the file at `path`, an absolute path as the client names it,
     /// concerns a config file the linter reads. The default compares with
     /// [`Linter::watched`] by equality. An implementation that knows how paths relate, such

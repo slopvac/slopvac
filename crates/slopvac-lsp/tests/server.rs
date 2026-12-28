@@ -2305,13 +2305,22 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
     end_session(&conn, handle);
 }
 
+/// What the server told a [`Drifting`] linter about the files the client's watch covers.
+#[derive(Debug, PartialEq, Eq)]
+enum Coverage {
+    /// [`Linter::reconcile`], with the files the answered registration watches.
+    Covered(Vec<PathBuf>),
+    /// [`Linter::uncover`].
+    Uncovered,
+}
+
 /// A linter whose files changed before the client's watch covered them: its check of the
-/// files it watches names `drifted` once each time the test sets it and records the files the
-/// acknowledged registration covers, and each reload records what it was told changed and
+/// files it watches names `drifted` once each time the test sets it, it records what the
+/// server told it the watch covers, and each reload records what it was told changed and
 /// watches one more file, so the reload shows as a new registration.
 struct Drifting {
     drifted: Arc<Mutex<Option<PathBuf>>>,
-    covered: Arc<Mutex<Vec<Vec<PathBuf>>>>,
+    covered: Arc<Mutex<Vec<Coverage>>>,
     reloads: Arc<Mutex<Vec<Vec<PathBuf>>>>,
 }
 
@@ -2337,8 +2346,15 @@ impl Linter for Drifting {
     }
 
     fn reconcile(&self, covered: &[PathBuf]) -> Vec<PathBuf> {
-        self.covered.lock().unwrap().push(covered.to_vec());
+        self.covered
+            .lock()
+            .unwrap()
+            .push(Coverage::Covered(covered.to_vec()));
         self.drifted.lock().unwrap().take().into_iter().collect()
+    }
+
+    fn uncover(&self) {
+        self.covered.lock().unwrap().push(Coverage::Uncovered);
     }
 }
 
@@ -2408,10 +2424,43 @@ fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
     assert_eq!(
         *covered.lock().unwrap(),
         [
-            vec![PathBuf::from("/work/0.toml")],
-            vec![PathBuf::from("/work/0.toml"), PathBuf::from("/work/1.toml")],
+            Coverage::Covered(vec![PathBuf::from("/work/0.toml")]),
+            Coverage::Uncovered,
+            Coverage::Covered(vec![
+                PathBuf::from("/work/0.toml"),
+                PathBuf::from("/work/1.toml")
+            ]),
+            Coverage::Uncovered,
         ]
     );
+}
+
+/// A replacement takes the coverage of the registration it replaces before the server asks
+/// the client to remove that one: the client can remove it before it takes the replacement,
+/// and a change meanwhile sends no event. The linter is told so before the removal request
+/// reaches the client.
+#[test]
+fn replacing_an_acknowledged_watch_uncovers_its_files_before_the_removal_request() {
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Arc::new(Mutex::new(Some(PathBuf::from("/state/provenance.json")))),
+        covered: Arc::clone(&covered),
+        reloads: Arc::new(Mutex::new(Vec::new())),
+    });
+    let first = next_request(&conn);
+    respond(&conn, &first);
+    // The reload for the drifted file replaces the registration.
+    assert_eq!(next_request(&conn).method, "client/registerCapability");
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [
+            Coverage::Covered(vec![PathBuf::from("/work/0.toml")]),
+            Coverage::Uncovered,
+        ]
+    );
+    end_session(&conn, handle);
 }
 
 /// A client that refuses the watch registration covers no file, so the check after its
@@ -2437,7 +2486,10 @@ fn a_refused_watch_registration_covers_no_file() {
     // The reload replaces the registration, so the answer was handled.
     assert_eq!(next_request(&conn).method, "client/registerCapability");
     end_session(&conn, handle);
-    assert_eq!(*covered.lock().unwrap(), [Vec::<PathBuf>::new()]);
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [Coverage::Covered(Vec::new()), Coverage::Uncovered]
+    );
     assert_eq!(
         *reloads.lock().unwrap(),
         [vec![PathBuf::from("/state/trust.json")]]

@@ -285,7 +285,8 @@ struct Shared {
     epoch: AtomicU64,
     /// Whether the client can register file watchers.
     can_watch: bool,
-    /// The watcher registration the client holds.
+    /// The watcher registration the client holds. Held while the linter is told what a
+    /// registration covers, so that news follows the order of the registrations.
     watch: Mutex<Watch>,
 }
 
@@ -490,9 +491,14 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
     else {
         return;
     };
-    // The new registration goes first, so no change falls between the two: until the client
-    // takes the new one, the old one still watches.
+    // The client may remove the old registration before it takes the new one, so the old one
+    // covers nothing from here on, and the new one only once the client acknowledges it
+    // ([`answered`]). The new registration still goes first, for a client that takes requests
+    // in order.
     let replaced = watch.globs.take().map(|_| watch.registrations);
+    if replaced.is_some() {
+        shared.linter.uncover();
+    }
     watch.registrations += 1;
     let request = Request::new(
         RequestId::from(watch_id(watch.registrations)),
@@ -523,38 +529,32 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
     watch.files = files;
 }
 
-/// The files that the registration with `id` watches, when it is the one the client holds
-/// now.
-fn current_watch(shared: &Shared, id: &RequestId) -> Option<Vec<PathBuf>> {
-    let watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
-    (watch.globs.is_some() && *id == RequestId::from(watch_id(watch.registrations)))
-        .then(|| watch.files.clone())
-}
-
 /// Handle the client's answer `response` to a request of the server. The answer to the watch
 /// registration the client holds starts the check of what changed before it
 /// ([`reconcile`]). A client that refused the registration watches nothing, and the check
 /// still finds what changed meanwhile.
 fn answered(shared: &Shared, response: &Response, jobs: &Sender<String>, out: &Sender<Message>) {
-    if let Some(files) = current_watch(shared, &response.id) {
-        let covered = if response.response_result.is_ok() {
-            &files[..]
-        } else {
-            &[]
-        };
-        reconcile(shared, covered, jobs, out);
-    }
-}
-
-/// Reload for the files that changed before the client's watch covered them: a registration
-/// is coverage only once the client acknowledged it, and a change before that sends no event.
-/// The linter learns which files the acknowledged registration watches, `covered`, and
-/// compares what each cached build read with the disk ([`Linter::reconcile`]).
-fn reconcile(shared: &Shared, covered: &[PathBuf], jobs: &Sender<String>, out: &Sender<Message>) {
-    let changed = shared.linter.reconcile(covered);
+    let changed = reconcile(shared, &response.id, response.response_result.is_ok());
     if !changed.is_empty() {
         reload(shared, &changed, jobs, out);
     }
+}
+
+/// The files that changed before the client's watch covered them, when `id` is the
+/// registration the client holds now: a registration is coverage only once the client
+/// acknowledged it, and a change before that sends no event. The linter learns which files
+/// that registration watches, none when the client refused it (`taken` is false), and
+/// compares what each cached build read with the disk ([`Linter::reconcile`]).
+///
+/// The watch lock is held throughout, so the coverage belongs to the registration it was
+/// checked for: a replacement waits, and takes the coverage after it ([`sync_watch`]).
+fn reconcile(shared: &Shared, id: &RequestId, taken: bool) -> Vec<PathBuf> {
+    let watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
+    if watch.globs.is_none() || *id != RequestId::from(watch_id(watch.registrations)) {
+        return Vec::new();
+    }
+    let covered = if taken { &watch.files[..] } else { &[] };
+    shared.linter.reconcile(covered)
 }
 
 /// `path` as a glob that matches that path only. The glob syntax of the protocol reads `*`,
