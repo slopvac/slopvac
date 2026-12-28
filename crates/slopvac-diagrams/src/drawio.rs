@@ -389,7 +389,11 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
             }
             crate::signals::BrScan::Rejected(read) => {
                 *work += read;
-                text.push('<');
+                // Neither `<` nor an ASCII space. A tag stripped after the opener can leave `>`
+                // right behind `<br `, which the signal scanner would read as a break. An ASCII
+                // space would also turn `Name -<br` into the spaced separator ` - `. A no-break
+                // space is a word separator like `<` and matches no gloss separator.
+                text.push('\u{a0}');
                 rest = after;
                 continue;
             }

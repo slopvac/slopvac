@@ -12,7 +12,7 @@ Supported formats:
 |---|---|---|
 | OOXML Word | `.docx`, `.docm`, `.dotx` | Body, comments, footnotes, endnotes, headers and footers, text boxes |
 | OOXML PowerPoint | `.pptx`, `.pptm` | Slides, speaker notes, comments, and the non-placeholder shapes of masters and layouts |
-| OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers, data validation prompts and errors, drawing shapes and text boxes, chart and axis titles, with each chart part reported as unsupported (see "xlsx and ods") |
+| OOXML Excel | `.xlsx`, `.xlsm` | Text cells, comments, headers and footers, data validation prompts and errors, drawing shapes and text boxes, chart and axis titles, with a chart part that holds other text reported as unsupported (see "xlsx and ods") |
 | OpenDocument | `.odt`, `.odp`, `.ods` and their templates | Body, lists, tables, text boxes, annotations, footnotes and endnotes, and the master-page headers and footers of `.odt`. Slides, speaker notes and slide header and footer text of `.odp`. For `.ods`, see "xlsx and ods" |
 | PNG with a diagram source | `.drawio.png`, `.excalidraw.png`, and PNG files named by an explicit include | draw.io, Excalidraw and PlantUML sources |
 
@@ -145,7 +145,7 @@ The design also fixes these cases for xlsx:
   A validation that holds no text gives no segment and claims no ranges, so a later validation with the same ranges still gets the `sqref` locator.
 - The reader follows the drawing that a sheet names with its `drawing` element, and the charts that the drawing's graphic frames name, when the target is a part of the package. These segments come after the sheet's data validations. The reader reads a drawing or chart that two sheets or frames share once. Each paragraph of a shape or text box is one body segment, under every anchor and inside groups, such as `xl/drawings/drawing1.xml#xdr:sp[@id=3]/a:p[1]`. A chart title is a heading segment, such as `xl/charts/chart1.xml#c:title/a:p[1]`, and an axis title is a body segment, such as `xl/charts/chart1.xml#c:valAx[1]/c:title/a:p[1]`.
 - A chart title or axis title given only as a cell reference is formula-backed, so the reader skips it, as it skips a formula cell.
-- The reader reads no other chart text, such as data labels and series names. It reports every chart part it follows as unsupported, also one that holds only titles.
+- The reader reads no other chart text, such as data labels and literal series names. A chart part counts as read when its only other text is the cached cell references of its titles and of the data of its series. Text anywhere else, including a `c:extLst`, leaves the chart part reported as unsupported.
 - A shape whose text links to a cell holds a cached copy of that cell, which can sit on a hidden sheet. The reader does not read that text, and reports the drawing as unsupported when the copy holds text.
 - A drawing counts as read only when it holds nothing but the text the reader reads. The reader still gives that text, and reports the drawing as unsupported when it holds any of these:
   - alternate text on a picture or shape, or a tooltip

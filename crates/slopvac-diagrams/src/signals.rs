@@ -118,11 +118,37 @@ pub const PACK: [(&str, &str); 1] = [("diagram.json", include_str!("../pack/diag
 
 const RUN_ON_WORDS: usize = 7;
 const GLOSS_MIN_WORDS: usize = 5;
+/// The words of the name before the first gloss separator.
+const GLOSS_HEAD_WORDS: std::ops::RangeInclusive<usize> = 1..=4;
+/// The fewest words of a gloss.
+const GLOSS_WORDS: usize = 2;
+/// A gloss of this many words or more reads as a description without a comma.
+const GLOSS_LIST_WORDS: usize = 3;
+/// The separators between a name and its gloss, besides a line break. The earliest one wins.
+const GLOSS_SEPARATORS: [&str; 5] = [":", " - ", " \u{2013} ", " / ", "("];
 const NOTE_WORDS: usize = 6;
 const MIN_LABELS: usize = 3;
 const MIN_PROSE_WORDS: usize = 40;
 const MENTION_SHARE: f64 = 0.6;
 const COVERAGE: f64 = 0.6;
+
+/// The characters besides whitespace that split a label into words.
+const WORD_SPLITS: [char; 2] = ['<', '>'];
+/// Text that makes a word a code token wherever it appears.
+const CODE_MARKS: [&str; 3] = ["`", "()", "::"];
+/// Characters that make a word a code token when they join two parts with a letter or digit.
+const CODE_JOINERS: [char; 3] = ['/', '_', '.'];
+
+/// The nouns a meta reference names.
+const META_NOUNS: &[&str] = &["diagram", "flowchart", "figure", "chart", "graph"];
+/// The words that follow `the` or `this` and a noun in a meta reference.
+const META_VERBS: &[&str] = &["above", "below", "shows", "illustrates", "depicts"];
+/// The words that open a meta reference before a noun.
+const META_DEMONSTRATIVES: &[&str] = &["the", "this"];
+/// The participles of an `as shown in the figure` reference.
+const META_PARTICIPLES: &[&str] = &["shown", "illustrated", "depicted"];
+/// The words that end an `in the figure below` reference.
+const META_LOCATORS: &[&str] = &["above", "below"];
 
 const STOPWORDS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "is", "it", "its", "of",
@@ -244,7 +270,7 @@ fn segments(label: &str, literal_n: bool) -> impl Iterator<Item = (usize, &str)>
 /// The words of one segment. Tokens without a letter or digit are dropped.
 fn segment_words(segment: &str) -> impl Iterator<Item = &str> {
     segment
-        .split(|c: char| c.is_whitespace() || c == '<' || c == '>')
+        .split(|c: char| c.is_whitespace() || WORD_SPLITS.contains(&c))
         .filter(|w| w.chars().any(char::is_alphanumeric))
 }
 
@@ -273,12 +299,7 @@ fn is_code_token(word: &str) -> bool {
                 .split(sep)
                 .all(|part| part.chars().any(char::is_alphanumeric))
     };
-    word.contains('`')
-        || word.contains("()")
-        || word.contains("::")
-        || inner('/')
-        || inner('_')
-        || inner('.')
+    CODE_MARKS.iter().any(|mark| word.contains(mark)) || CODE_JOINERS.into_iter().any(inner)
 }
 
 /// The counted words of `label` and whether it holds a code token, in one pass.
@@ -310,7 +331,7 @@ fn label_words(label: &str, joined: bool, literal_n: bool) -> (usize, bool) {
 
 fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
     let line = find_break(label, literal_n).map(|(at, len)| (at, len, true));
-    let other = [":", " - ", " – ", " / ", "("]
+    let other = GLOSS_SEPARATORS
         .iter()
         .filter_map(|sep| label.find(sep).map(|at| (at, sep.len(), false)))
         .min_by_key(|&(at, ..)| at);
@@ -385,8 +406,9 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
                 {
                     let head_words = word_count(head, literal_n);
                     let gloss_words = word_count(gloss, literal_n);
-                    let list = gloss.contains(',') || gloss_words >= 3;
-                    if (1..=4).contains(&head_words) && gloss_words >= 2 && list {
+                    let list = gloss.contains(',') || gloss_words >= GLOSS_LIST_WORDS;
+                    if GLOSS_HEAD_WORDS.contains(&head_words) && gloss_words >= GLOSS_WORDS && list
+                    {
                         out.push(finding(
                             Signal::LabelTitlePlusGloss,
                             DiagramMessage::LabelTitlePlusGloss.to_string(),
@@ -442,9 +464,9 @@ fn phrase_ends_after(text: &str, w: &[(Range<usize>, String)], k: usize) -> bool
 /// Find phrases that point at the diagram, as byte ranges in `text`. Each match is a complete phrase that ends in a
 /// diagram noun or a locating word, so "as shown in the logs" and a cut-off prefix do not match.
 fn meta_references(text: &str) -> Vec<Range<usize>> {
-    const NOUNS: &[&str] = &["diagram", "flowchart", "figure", "chart", "graph"];
-    const VERBS: &[&str] = &["above", "below", "shows", "illustrates", "depicts"];
-    const DEMONSTRATIVES: &[&str] = &["the", "this"];
+    const NOUNS: &[&str] = META_NOUNS;
+    const VERBS: &[&str] = META_VERBS;
+    const DEMONSTRATIVES: &[&str] = META_DEMONSTRATIVES;
     let w = spans(text);
     let mut out = Vec::new();
     let mut i = 0;
@@ -464,7 +486,7 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
             // "See the figure below" is left to the first branch, one word on.
             3
         } else if at(0) == "as"
-            && matches!(at(1), "shown" | "illustrated" | "depicted")
+            && META_PARTICIPLES.contains(&at(1))
             && at(2) == "in"
             && DEMONSTRATIVES.contains(&at(3))
             && NOUNS.contains(&at(4))
@@ -473,7 +495,7 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
         } else if at(0) == "in"
             && DEMONSTRATIVES.contains(&at(1))
             && NOUNS.contains(&at(2))
-            && matches!(at(3), "above" | "below")
+            && META_LOCATORS.contains(&at(3))
         {
             4
         } else {
@@ -1120,6 +1142,106 @@ mod tests {
                 "The load balancer, API gateway and auth service."
             ),
             Vec::new()
+        );
+    }
+
+    /// The markers around the block of `docs/guides/diagram-rules.md` that
+    /// [`thresholds_block`] renders.
+    const GUIDE_BEGIN: &str = "<!-- generated:diagram-thresholds begin: the test the_thresholds_guide_matches_the_rule_data in crates/slopvac-diagrams/src/signals.rs renders this block from the rule data -->\n";
+    const GUIDE_END: &str = "<!-- generated:diagram-thresholds end -->";
+
+    /// `items` joined as a list that ends in `or`, each one passed through `show`.
+    fn or_list<T: Copy>(items: &[T], show: impl Fn(T) -> String) -> String {
+        let shown: Vec<String> = items.iter().map(|&i| show(i)).collect();
+        match shown.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    }
+
+    /// `text` as a Markdown code span. A separator with a space on each side says so, because
+    /// a code span drops one space at each end. An en dash is named, not shown, as the prose
+    /// gate asks.
+    fn code(text: &str) -> String {
+        let fence = if text.contains('`') { "``" } else { "`" };
+        let pad = if fence == "``" { " " } else { "" };
+        let inner = text.trim();
+        if inner == "\u{2013}" {
+            "an en dash with a space on each side".to_owned()
+        } else if text.len() > 2 && text.starts_with(' ') && text.ends_with(' ') {
+            format!("{fence}{pad}{inner}{pad}{fence} with a space on each side")
+        } else {
+            format!("{fence}{pad}{text}{pad}{fence}")
+        }
+    }
+
+    fn quoted(word: &str) -> String {
+        format!("\"{word}\"")
+    }
+
+    fn percent(share: f64) -> String {
+        format!("{:.0}%", share * 100.0)
+    }
+
+    /// The thresholds section of the diagram rules guide, from the constants and word lists
+    /// that the checks use.
+    fn thresholds_block() -> String {
+        let splits = or_list(&WORD_SPLITS, |c| code(&c.to_string())).replace(" or ", " and ");
+        let marks = or_list(&CODE_MARKS, code);
+        let joiners = or_list(&CODE_JOINERS, |c| code(&c.to_string()));
+        let separators = or_list(&GLOSS_SEPARATORS, code);
+        let nouns = or_list(META_NOUNS, str::to_owned).replace(" or ", " and ");
+        let demonstratives = or_list(META_DEMONSTRATIVES, quoted);
+        let verbs = or_list(META_VERBS, str::to_owned);
+        let participles = or_list(META_PARTICIPLES, quoted);
+        let locators = or_list(META_LOCATORS, str::to_owned);
+        let (head_min, head_max) = (GLOSS_HEAD_WORDS.start(), GLOSS_HEAD_WORDS.end());
+        let gloss_max = RUN_ON_WORDS - 1;
+        let (labels, prose) = (MIN_LABELS, MIN_PROSE_WORDS);
+        let (coverage, mention) = (percent(COVERAGE), percent(MENTION_SHARE));
+        format!(
+            "{GUIDE_BEGIN}\
+A word is a run of text between whitespace, {splits}. A token with no letter or digit is not a word. \
+A line break separates two words and counts as none: a newline, an HTML `<br>` tag, and in PlantUML the literal `\\n`.
+
+| Rule | Reads | Fires when |
+|---|---|---|
+| `diagram.label-run-on` | Node, edge and group labels | The label has {RUN_ON_WORDS} words or more. |
+| `diagram.label-title-plus-gloss` | Node and group labels | The label has {GLOSS_MIN_WORDS} to {gloss_max} words. A label of {RUN_ON_WORDS} or more is a run-on and is not checked for a gloss. The label splits at its first separator into a name of {head_min} to {head_max} words and a gloss. The gloss has {GLOSS_WORDS} words or more, and holds a comma or has {GLOSS_LIST_WORDS} words or more. |
+| `diagram.note-long` | Notes | The note has {NOTE_WORDS} words or more. |
+| `diagram.meta-reference` | Prose beside a diagram | A phrase points at the diagram, in one of the shapes of the meta reference item in the next list. |
+| `diagram.prose-restates-labels` | Prose beside a diagram | The diagram has {labels} node or group labels or more and the prose has {prose} words or more. At least {coverage} of the labels must have {mention} of their content words in the prose. |
+
+Details that change the count:
+
+- A code token holds {marks}, or has {joiners} between two parts that each hold a letter or digit. A node, edge, group or note label with a code token is skipped by the label checks. A gathered multi-line block, such as a note over several lines, is the exception. In such a block, the words between the two line breaks around the token are not counted, and the title-plus-gloss check does not run.
+- The title-plus-gloss separators are a line break, {separators}. The earliest one wins. A line break counts only when the text after the first break is not all capitalised words, so a stacked list of component names is not a gloss. Any lowercase word after the break, on any line, makes it a gloss. Edge labels are not read by this rule.
+- A meta reference needs a complete phrase. The nouns are {nouns}. The phrases are:
+  - {demonstratives}, a noun, then {verbs};
+  - \"see\", {demonstratives}, then a noun that ends the phrase;
+  - \"as\", then {participles}, then \"in\", {demonstratives} and a noun;
+  - \"in\", {demonstratives}, a noun, then {locators}.
+- The restatement check uses the nearest paragraph before and after the diagram. It reports once, on the first paragraph. It measures overlap only, which is why it is a suggestion.
+{GUIDE_END}"
+        )
+    }
+
+    /// The thresholds section of the guide is rendered from the rule data, so a change to a
+    /// threshold or a word list that leaves the guide behind fails here.
+    #[test]
+    fn the_thresholds_guide_matches_the_rule_data() {
+        // A Windows checkout may convert the committed guide to CRLF.
+        let guide = include_str!("../../../docs/guides/diagram-rules.md").replace("\r\n", "\n");
+        let block = guide.find(GUIDE_BEGIN).and_then(|start| {
+            let end = guide[start..].find(GUIDE_END)? + start + GUIDE_END.len();
+            guide.get(start..end)
+        });
+        let want = thresholds_block();
+        assert_eq!(
+            block,
+            Some(want.as_str()),
+            "replace the generated block of docs/guides/diagram-rules.md with:\n{want}"
         );
     }
 }

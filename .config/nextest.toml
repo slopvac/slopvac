@@ -418,6 +418,10 @@ not (
   )) |
   (binary_id(slopvac::it) & test(=inspect::a_style_level_is_shifted_by_the_profile_in_explain_and_lint)) |
   (binary_id(slopvac::it) & (
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_1_category_on) |
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_2_category_off)
+  )) |
+  (binary_id(slopvac::it) & (
     test(=lint_binary_threats::a_png_text_bomb_exits_2) |
     test(=lint_binary_threats::the_text_cap_counts_across_the_sheets_of_one_workbook) |
     test(=lint_binary_threats::shared_string_references_stop_at_the_text_cap) |
@@ -1118,6 +1122,10 @@ not
   )) |
   (binary_id(slopvac::it) & test(=inspect::a_style_level_is_shifted_by_the_profile_in_explain_and_lint)) |
   (binary_id(slopvac::it) & (
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_1_category_on) |
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_2_category_off)
+  )) |
+  (binary_id(slopvac::it) & (
     test(=lint_binary_threats::a_png_text_bomb_exits_2) |
     test(=lint_binary_threats::the_text_cap_counts_across_the_sheets_of_one_workbook) |
     test(=lint_binary_threats::shared_string_references_stop_at_the_text_cap) |
@@ -1609,6 +1617,10 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=format_shorthands::rules_explain_and_doctor_shorthands_equal_their_formats)
   )) |
   (binary_id(slopvac::it) & test(=inspect::a_style_level_is_shifted_by_the_profile_in_explain_and_lint)) |
+  (binary_id(slopvac::it) & (
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_1_category_on) |
+    test(=lint_binary_routing::a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules::case_2_category_off)
+  )) |
   (binary_id(slopvac::it) & (
     test(=lint_binary_threats::a_png_text_bomb_exits_2) |
     test(=lint_binary_threats::the_text_cap_counts_across_the_sheets_of_one_workbook) |
