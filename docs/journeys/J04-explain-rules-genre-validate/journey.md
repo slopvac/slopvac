@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -243,9 +243,9 @@ sv_run "missing" rc.out "$SLOPVAC" genre missing.md; "$VENV/bin/python" "$JREP" 
 sv_run "no file" rc.out "$SLOPVAC" genre; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** `genre exit=0` prints. The four `genre` pairs are `notes.md change-comms/detected`, `plain.md consumer/default`, `fm-tutorial.md tutorial/explicit` and `guides/run.md how-to/explicit`, and the four lint pairs are the same. A missing file prints `missing exit=2` and the code `genre-failed`. A call with no file prints `no file exit=2` and the code `usage`.
+- **Expect:** `genre exit=0` prints. The four `genre` pairs are `notes.md change-comms/detected`, `plain.md consumer/default`, `fm-tutorial.md tutorial/explicit` and `guides/run.md how-to/explicit`, and the four lint pairs are the same. A missing file prints `missing exit=2` and the code `input-unreadable`, as `lint` reports it. A call with no file prints `no file exit=2` and the code `usage`.
 - **Expect (negative):** the `genre` command prints no lint finding, and its genre never differs from the one that `lint` applies.
-- **Trace:** `docs/contract/config.md` section 3 (front matter `genre`), section 4 (`[[genres]]`), `docs/contract/lint-report.md` (genre `source`: `explicit`, `detected`, `default`), `docs/reference/cli.md`.
+- **Trace:** `docs/contract/config.md` section 3 (front matter `genre`), section 4 (`[[genres]]`), `docs/contract/lint-report.md` (genre `source`: `explicit`, `detected`, `default`), `docs/contract/policies.md` (an unreadable input keeps the `lint` codes, such as `input-unreadable`), `docs/reference/cli.md`.
 
 ### S12 -- Assign a genre from the command line {#S12}
 
@@ -396,3 +396,6 @@ cd "$JROOT/work/j04"
 - **Δ2** 2026-12-22 · +S18 · behavior-change
   The JSON Schemas carry `$id` values under `https://slopvac.dev/schemas/v3/`, rule pages moved to `https://slopvac.dev/v3/rules/`, and the config schema gained the `[hooks]` table.
   Evidence: PR #1624 (`6a919a0b`), PR #1608 (`f721a090`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
+- **Δ5** 2026-12-28 · S11 · behavior-change
+  `genre` on a missing file reports `input-unreadable`, as `lint` does, not `genre-failed`.
+  Evidence: commit `4bd3580c7`, `docs/contract/policies.md` (`genre` keeps the `lint` codes) · by: journey sweep 2

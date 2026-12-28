@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -285,17 +285,18 @@ import json, os, pathlib
 line = [l for l in open("o.out") if l.startswith("server-request client/registerCapability")][0]
 globs = json.loads(line.split("globs=", 1)[1])
 print(sorted(g.rsplit("/", 1)[-1] for g in globs), "**/slopvac.toml" in globs)
-state = os.path.join(os.environ["XDG_STATE_HOME"], "slopvac", "trust.json")
-want = sorted(str(pathlib.Path(p).resolve()) for p in ("slopvac.toml", ".slopvac/plugins.lock", state))
+state = os.path.join(os.environ["XDG_STATE_HOME"], "slopvac")
+files = [os.path.join(state, n) for n in ("trust.json", "revocations.json", "provenance.json")]
+want = sorted(str(pathlib.Path(p).resolve()) for p in ("slopvac.toml", ".slopvac/plugins.lock", *files))
 print(sorted(g for g in globs if g.startswith("/")) == want)
 EOF
 sv_run "plain" o.out LSP init initialized open=a.md wait=2 shutdown exit
 grep -c '^server-request' o.out || true
 ```
 
-- **Expect:** `watch exit=0`, the count `1`, and the lines `['plugins.lock', 'slopvac.toml', 'slopvac.toml', 'trust.json'] True` and `True`: one registration for `workspace/didChangeWatchedFiles`, whose globs are the pattern `**/slopvac.toml` and the absolute paths of the project config, of `.slopvac/plugins.lock` and of the trust store (`$XDG_STATE_HOME/slopvac/trust.json`), so a change to a trust record reloads the plugins. `plain exit=0` and the count `0`: a client without dynamic registration gets no request.
+- **Expect:** `watch exit=0`, the count `1`, and the lines `['plugins.lock', 'provenance.json', 'revocations.json', 'slopvac.toml', 'slopvac.toml', 'trust.json'] True` and `True`: one registration for `workspace/didChangeWatchedFiles`. Its globs are the pattern `**/slopvac.toml` and the absolute paths of the project config and of `.slopvac/plugins.lock`. They also name three files in `$XDG_STATE_HOME/slopvac`: the trust store `trust.json`, the revocation list cache `revocations.json` and the provenance floor `provenance.json`. A change to a trust record, the revocation list or a floor reloads the plugins. `plain exit=0` and the count `0`: a client without dynamic registration gets no request.
 - **Expect (negative):** the server sends no registration to the client that did not offer it, and the `plain` session still publishes diagnostics.
-- **Trace:** `docs/contract/config.md` section 2 (the server asks for file watching only when the client supports dynamic registration of it), `crates/slopvac-lsp/src/server.rs:435-490` (`sync_watch`). The client script prints each registration as a `server-request` line.
+- **Trace:** `docs/contract/config.md` section 2 (the server asks for file watching only when the client supports dynamic registration of it), `crates/slopvac-lsp/src/server.rs` (`sync_watch`), `crates/slopvac/src/lsp_project.rs` (`project_linter`: the watched state files). The client script prints each registration as a `server-request` line.
 
 ### S15 -- Reload the config when a terms file changes {#S15}
 
@@ -451,3 +452,6 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
 - **Δ4** 2026-12-24 · +S20 · behavior-change
   An encoded frame over 65 MiB ends the language server session at its header, apart from the 64 MiB decoded-text cap.
   Evidence: PR #1644, `docs/contract/policies.md` section 1.9 · by: journey-scribe (intent-gated)
+- **Δ5** 2026-12-28 · S14 · behavior-change
+  The file watcher registration also covers the revocation list cache and the provenance floor in the state directory, `revocations.json` and `provenance.json`.
+  Evidence: commit `78cbde041`, `crates/slopvac/src/lsp_project.rs` (`project_linter`) · by: journey sweep 2
