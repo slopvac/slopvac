@@ -46,7 +46,7 @@ To see which setting came from where, run `slopvac lint <file> --explain-config`
 
 The input path and the config root in the output are relative to the working directory, so run the command from the project directory. A path above the working directory shows with `..` while it stays in the same repository, that is, under the same nearest `.git`. A path in another repository prints as `<external>/<name>`, including one in a checkout nested below the working directory. When no repository holds the working directory, every path outside that directory prints this way. Config files, on the `config file:` lines and in the bracketed sources, are relative to the config root instead.
 
-Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file that the config's `exclude` covers, the command prints one line, ``<path>: not checked, the config's `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings.
+Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file that an `exclude` pattern covers, the command prints one line, ``<path>: not checked, the `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings.
 
 ## Set the strictness
 
@@ -67,6 +67,8 @@ An unknown rule id is a warning notice and does not change the exit code. An unk
 ## Choose which files are read
 
 `exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example adds `drafts/**`. The built-in list still applies, so `build/**` and the other default directories stay excluded.
+
+Without a config file, the built-in list still applies, and Slopvac matches it against the path from the directory you run the command in. From the parent of `vendor`, `vendor/a.md` is excluded, but from inside `vendor`, `a.md` is checked. A file outside that directory is not matched. In a nested repository below that directory, the path starts at the root of the nested repository, so `vendor/nested/notes.md` is checked when `vendor/nested` holds `.git`.
 
 A config that sets `exclude` extends the built-in list, and `--explain-config` shows both. The built-in list covers `node_modules`, `apm_modules`, `.venv`, `venv`, `dist`, `build`, `vendor`, `target`, `__pycache__`, `.git` and `CHANGELOG.md`. To lint one of them, add a `!` pattern: `exclude = ["!vendor/"]` lints `vendor`. The generated `slopvac.toml` lists the built-in entries in a comment.
 

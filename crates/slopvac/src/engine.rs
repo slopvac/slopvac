@@ -2263,7 +2263,14 @@ impl Collector<'_> {
             config_or_skip(self.configs, self.request, &canonical, file, &shown, run).ok()?;
         // Exclusions apply first, whether the config was found or named with `--config`,
         // so an excluded file is never read, parsed or reported.
-        if excluded(config.as_ref(), file, &shown, run) {
+        if excluded(
+            config.as_ref(),
+            &self.request.root,
+            &canonical,
+            file,
+            &shown,
+            run,
+        ) {
             return None;
         }
         if !crate::diff_scope::in_scope(self.request, &canonical) {
@@ -2290,20 +2297,32 @@ impl Collector<'_> {
 /// by [`Run::named_excluded`]. A walked one is dropped silently.
 fn excluded(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
+    root: &Path,
+    canonical: &Path,
     file: &DiscoveredFile,
     shown: &str,
     run: &mut Run,
 ) -> bool {
-    let Some((loaded, rel)) = config else {
-        return false;
-    };
-    let Some(pattern) = loaded.excluded_by(rel) else {
+    let Some(pattern) = excluded_pattern(config, root, canonical) else {
         return false;
     };
     if file.named {
         run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
     }
     true
+}
+
+/// The `exclude` pattern that covers a file, from its config or, with none, from the built-in
+/// list ([`LoadedConfig::default_excluded_by`]).
+fn excluded_pattern(
+    config: Option<&(Arc<LoadedConfig>, PathBuf)>,
+    root: &Path,
+    file: &Path,
+) -> Option<String> {
+    if let Some((loaded, rel)) = config {
+        return loaded.excluded_by(rel);
+    }
+    LoadedConfig::default_excluded_by(root, &root.join(file))
 }
 
 /// The item of the binary container `file`, without its bytes. The probe and the lint each
@@ -2502,10 +2521,8 @@ fn config_for_file(
 
 /// Whether the config of `file`, which loads, excludes it.
 fn excluded_by_own(configs: &Configs<'_>, root: &Path, file: &Path) -> bool {
-    matches!(
-        config_for_file(configs, root, file),
-        Ok(Some((config, rel))) if config.excluded_by(&rel).is_some()
-    )
+    config_for_file(configs, root, file)
+        .is_ok_and(|config| excluded_pattern(config.as_ref(), root, file).is_some())
 }
 
 /// The `exclude` pattern of a config that encloses the nearest config of `file` and covers

@@ -10,6 +10,7 @@ use serde_json::Value as Json;
 use slopvac_model::{ConfigLayer, ConfigSource};
 
 use crate::diag::{BudgetData, Code, ConfigBudget, Diagnostic};
+use crate::discover::{home_ceiling, is_ceiling};
 use crate::error::{ConfigError, Rejected, reason as io_reason};
 use crate::files::{FilesError, FilesMatcher, is_under_root};
 use crate::flatten::{Origin, flatten};
@@ -346,6 +347,36 @@ impl LoadedConfig {
                 }
             })
         })
+    }
+
+    /// The built-in `exclude` pattern that puts `file` outside the lint run when no config
+    /// applies, or `None` when none does. It is the list of [`LoadedConfig::excluded_by`]
+    /// without a config of its own, built once. `file` is matched from the request root
+    /// `root`, or from the nearest directory below `root` where the walk up for a config
+    /// ends, so a nested repository is a boundary here as it is for discovery. A file
+    /// outside `root` is not matched.
+    #[must_use]
+    pub fn default_excluded_by(root: &Path, file: &Path) -> Option<String> {
+        static DEFAULT: std::sync::OnceLock<Gitignore> = std::sync::OnceLock::new();
+        if !file.starts_with(root) {
+            return None;
+        }
+        let home = home_ceiling();
+        let base = file
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| *dir != root)
+            .find(|dir| is_ceiling(dir, home.as_deref()))
+            .unwrap_or(root);
+        let rel = file.strip_prefix(base).ok()?;
+        if !is_under_root(rel) {
+            return None;
+        }
+        let matcher = DEFAULT.get_or_init(|| build_exclude(&[], Path::new(""), true));
+        match matcher.matched_path_or_any_parents(rel, false) {
+            ignore::Match::Ignore(glob) => Some(shown_pattern(glob)),
+            _ => None,
+        }
     }
 
     /// The directory of the project config, which its project files such as
