@@ -218,7 +218,7 @@ pub(crate) enum AgentsMessage {
     /// The review needs a trusted model provider and none is set.
     #[code("review-provider-missing")]
     #[message(
-        "no trusted model provider: run `slopvac plugins trust` for one and name it under [review] provider, or use --dry-run"
+        "no trusted model provider: run `slopvac plugins trust <id>` for one and name it under [review] provider, or use --dry-run"
     )]
     ProviderMissing,
     /// The reviewer model is not valid for the agent file format.

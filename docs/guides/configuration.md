@@ -44,6 +44,8 @@ Three consequences follow:
 
 To see which setting came from where, run `slopvac lint <file> --explain-config`. Each line ends with a source such as `[project slopvac.toml:3:1]`, `[extends ../slopvac.toml:4:1]`, `[front-matter docs/a.md:4:3]` or `[genre plugin:core/genres/consumer.yaml:4:1]`.
 
+The input path and the config root in the output are relative to the working directory, so run the command from the project directory. A path above the working directory shows with `..` while it stays in the same repository, that is, under the same nearest `.git`. A path in another repository prints as `<external>/<name>`, including one in a checkout nested below the working directory. When no repository holds the working directory, every path outside that directory prints this way. Config files, on the `config file:` lines and in the bracketed sources, are relative to the config root instead.
+
 Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file that the config's `exclude` covers, the command prints one line, ``<path>: not checked, the config's `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings.
 
 ## Set the strictness
@@ -117,9 +119,13 @@ Two cases decide which plugins a file gets:
 - A run with no `[hooks]` route, no `[formats]` mapping to a plugin hook and no plugin reporter selected by `--format` loads the plugins of each file's own nearest config, with the lock in that config's directory. The kind of plugin does not matter: a listed code plugin follows the same rule. Run `slopvac plugins sync` in the directory of each `slopvac.toml` that lists or extends a list.
 - A run with a `[hooks]` route or a `[formats]` mapping to a plugin hook, or with a plugin reporter selected by `--format`, gives every file the plugins, hooks and formats of the root config. The root config is the `--config` file when you pass one, or else the nearest config of the working directory. With `--config`, the named file supplies the plugins, hooks and formats, and the config of the working directory supplies none. A route in any config that the run reaches, a nested config included, switches the run to the root set. Below a nested config that does not extend the root config, the plugins of the nested config then do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
 
+`plugins trust` always needs the plugin id. `slopvac plugins trust` alone fails with a usage error.
+
 In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
 
 A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. A nested config grants nothing. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
+
+All plugins of one run share an output budget: 2 GiB of standard output, 512 MiB of standard error and 4000 messages that match no request. When a plugin crosses a limit, it fails with `plugin-protocol-violation`, and the run starts no further plugin. A binary extractor has its own budgets, such as 32 MiB of extracted text for each document. A breach is `extract-budget`, with `data.budget` and `data.limit`, and the run exits 2. A config that routes the hooks of more than 8 code plugins fails with `config-budget-exceeded` and `data.budget = "plugin-hosts"`.
 
 ## Check the result
 
