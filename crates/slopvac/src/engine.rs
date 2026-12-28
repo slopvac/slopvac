@@ -2313,7 +2313,7 @@ fn excluded(
 }
 
 /// The `exclude` pattern that covers a file, from its config or, with none, from the built-in
-/// list taken against the request root.
+/// list ([`LoadedConfig::default_excluded_by`]).
 fn excluded_pattern(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
     root: &Path,
@@ -2322,8 +2322,7 @@ fn excluded_pattern(
     if let Some((loaded, rel)) = config {
         return loaded.excluded_by(rel);
     }
-    let absolute = root.join(file);
-    LoadedConfig::default_excluded_by(absolute.strip_prefix(root).ok()?)
+    LoadedConfig::default_excluded_by(root, &root.join(file))
 }
 
 /// The item of the binary container `file`, without its bytes. The probe and the lint each

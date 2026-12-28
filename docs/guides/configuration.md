@@ -68,7 +68,7 @@ An unknown rule id is a warning notice and does not change the exit code. An unk
 
 `exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example adds `drafts/**`. The built-in list still applies, so `build/**` and the other default directories stay excluded.
 
-Without a config file, the built-in list still applies, and Slopvac matches it against the path from the directory you run the command in. From the parent of `vendor`, `vendor/a.md` is excluded, but from inside `vendor`, `a.md` is checked. A file outside that directory is not matched.
+Without a config file, the built-in list still applies, and Slopvac matches it against the path from the directory you run the command in. From the parent of `vendor`, `vendor/a.md` is excluded, but from inside `vendor`, `a.md` is checked. A file outside that directory is not matched. In a nested repository below that directory, the path starts at the root of the nested repository, so `vendor/nested/notes.md` is checked when `vendor/nested` holds `.git`.
 
 A config that sets `exclude` extends the built-in list, and `--explain-config` shows both. The built-in list covers `node_modules`, `apm_modules`, `.venv`, `venv`, `dist`, `build`, `vendor`, `target`, `__pycache__`, `.git` and `CHANGELOG.md`. To lint one of them, add a `!` pattern: `exclude = ["!vendor/"]` lints `vendor`. The generated `slopvac.toml` lists the built-in entries in a comment.
 

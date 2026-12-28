@@ -139,7 +139,7 @@ impl<'p> Discovery<'p> {
 
     /// Whether the walk ends at `dir`, a canonical directory.
     fn is_ceiling(&self, dir: &Path) -> bool {
-        dir.join(".git").exists() || self.home.as_deref() == Some(dir)
+        is_ceiling(dir, self.home.as_deref())
     }
 
     /// Load the config at `path` and apply it to every file, as `--config` does.
@@ -224,6 +224,12 @@ impl<'p> Discovery<'p> {
 #[must_use]
 pub fn home_ceiling() -> Option<PathBuf> {
     resolve_home(std::env::var_os("HOME"))
+}
+
+/// Whether the walk up for a config ends at `dir`, with `home` as [`home_ceiling`] gives it
+/// (config.md, section 2, rule 3).
+pub(crate) fn is_ceiling(dir: &Path, home: Option<&Path>) -> bool {
+    dir.join(".git").exists() || home == Some(dir)
 }
 
 /// The canonical form of the explicit `HOME` value `value`, or `None` when it is no ceiling.

@@ -210,8 +210,9 @@ fn a_directory_walk_selects_what_naming_the_file_selects_under_a_hash_prefix(#[c
 }
 
 /// A named file and a directory walk meet the built-in list at different points. The walk
-/// leaves `vendor/b.md` out without a word. A named `vendor/a.md` is not walked: without a
-/// config or under one, the built-in list leaves it out with an `input-excluded` notice.
+/// leaves `vendor/b.md` and `CHANGELOG.md` out without a word. A named `vendor/a.md` is not
+/// walked: without a config or under one, the built-in list leaves it out with an
+/// `input-excluded` notice.
 #[rstest]
 #[case::no_config(
     None,
@@ -232,7 +233,7 @@ fn a_named_file_and_a_walked_directory_meet_the_built_in_list_apart(
     if let Some(config) = config {
         write(dir.path(), "slopvac.toml", config);
     }
-    for rel in ["vendor/a.md", "vendor/b.md", "docs/a.md"] {
+    for rel in ["vendor/a.md", "vendor/b.md", "CHANGELOG.md", "docs/a.md"] {
         write(dir.path(), rel, CLEAN);
     }
     let out = slopvac(dir.path())
@@ -363,23 +364,46 @@ fn a_directory_walk_selects_what_naming_the_files_selects_under_a_trailing_space
 }
 
 /// Without a `slopvac.toml` the built-in list selects what an empty config selects
-/// (`docs/contract/config.md`, section 4): for a named file, and for the walks that reach
-/// `vendor/a.md` and `CHANGELOG.md`.
+/// (`docs/contract/config.md`, section 4): for a walk of `vendor`, and for a named file below a
+/// nested repository or the home directory under `vendor`, where the walk up for a config ends
+/// (section 2, rule 3).
+///
+/// PR-justified: two binary runs a case, about 1.5 s under the `ci` profile. A break lets a
+/// lint without a config skip a file and exit 0, which the run does not report as a failure.
 #[rstest]
-#[case::named_file("vendor/a.md", &[], &["input-excluded"])]
-#[case::walked_vendor("vendor", &[], &[])]
-#[case::walked_root(".", &["notes.md"], &[])]
+#[case::walked_vendor("vendor", "slopvac.toml", None, None, &[])]
+#[case::nested_repository(
+    "vendor/nested/notes.md",
+    "vendor/nested/slopvac.toml",
+    Some("vendor/nested/.git"),
+    None,
+    &["vendor/nested/notes.md"]
+)]
+#[case::below_home(
+    "vendor/nested/notes.md",
+    "vendor/nested/slopvac.toml",
+    None,
+    Some("vendor/nested"),
+    &["vendor/nested/notes.md"]
+)]
 fn without_a_config_lint_reports_what_an_empty_config_reports(
     #[case] target: &str,
+    #[case] config: &str,
+    #[case] git_file: Option<&str>,
+    #[case] home: Option<&str>,
     #[case] linted: &[&str],
-    #[case] notice_codes: &[&str],
 ) {
     let dir = repository();
-    write(dir.path(), "vendor/a.md", SLOPPY);
-    write(dir.path(), "CHANGELOG.md", SLOPPY);
-    write(dir.path(), "notes.md", CLEAN);
+    write(dir.path(), "vendor/nested/notes.md", SLOPPY);
+    if let Some(git_file) = git_file {
+        write(dir.path(), git_file, "gitdir: elsewhere\n");
+    }
     let report = || {
-        let out = slopvac(dir.path())
+        let mut command = slopvac(dir.path());
+        if let Some(home) = home {
+            command = command.env("HOME", dir.path().join(home));
+        }
+        let out = command
             .args(["lint", "--format", "json", target])
             .output()
             .unwrap();
@@ -396,22 +420,22 @@ fn without_a_config_lint_reports_what_an_empty_config_reports(
         )
     };
     let without_config = report();
-    write(dir.path(), "slopvac.toml", "schema_version = 3\n");
+    write(dir.path(), config, "schema_version = 3\n");
     assert_eq!(without_config, report());
 
-    let (code, documents, notices) = without_config;
+    let (_, documents, notices) = without_config;
     let paths: Vec<&str> = documents
         .iter()
         .map(|d| d["path"].as_str().unwrap())
-        .map(|p| p.strip_prefix("./").unwrap_or(p))
-        .collect();
-    let codes: Vec<&str> = notices
-        .iter()
-        .map(|n| n["code"].as_str().unwrap())
         .collect();
     assert_eq!(paths, linted, "{documents:?}");
-    assert_eq!(codes, notice_codes, "{notices:?}");
-    assert_eq!(code, Some(0), "{documents:?} {notices:?}");
+    assert!(
+        documents
+            .iter()
+            .all(|d| !d["findings"].as_array().unwrap().is_empty()),
+        "{documents:?}"
+    );
+    assert!(notices.is_empty(), "{notices:?}");
 }
 
 /// `--explain-config` leaves a named file under `vendor/` out of `inputs`, with a config or
