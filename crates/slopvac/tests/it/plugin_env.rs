@@ -787,6 +787,10 @@ fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
 /// stops before any reporter renders, so standard error holds the refusal once, as its typed
 /// error, then the `plugin-env-nested-ignored` warning once, and the plugin never starts. The
 /// backslash in the config's path is escaped once.
+///
+/// PR-justified: about 1.4 s on a debug build. Only the built binary checks the trust preflight,
+/// that no plugin spawns, exit 2 and the exact standard error together, and catching a break of
+/// this command-line output nightly is too late.
 #[test]
 fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
     use hooks_s2_support::reporter;
