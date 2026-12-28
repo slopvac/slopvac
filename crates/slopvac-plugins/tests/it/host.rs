@@ -773,7 +773,7 @@ fn h26_required_features_of_the_reply_are_checked_in_reply_order() {
     ];
     for (reply, want) in cases {
         let o = json!({"capabilities": {"features": {"required": reply}}});
-        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec_with("ok", &o, None, decl())), &cfg(), &Allow);
         match want {
             Some(want) => assert_eq!(r.unwrap_err().error, want, "{reply:?}"),
             None => assert_eq!(code(&r), "plugin-declaration-mismatch", "{reply:?}"),
