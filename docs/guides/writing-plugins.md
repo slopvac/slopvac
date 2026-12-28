@@ -90,4 +90,8 @@ slopvac plugins add acme-style --source ./acme-style
 slopvac lint README.md
 ```
 
-`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it, so the next lint loads it. For a code plugin, run `slopvac plugins trust <id>` afterwards, or its hooks do not run. If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.
+`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it, so the next lint loads it.
+
+A plugin that you add by the path of a project directory is used in place. The lock records its path and no digest, so an edit to the directory takes effect on the next lint. For a code plugin, run `slopvac plugins trust <id>` afterwards, or its hooks do not run. Run it again after you edit the directory, because trust covers the tree.
+
+If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.
