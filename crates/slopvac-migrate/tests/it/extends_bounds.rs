@@ -343,6 +343,35 @@ fn a_symlinked_nested_config_is_refused_not_skipped() {
     );
 }
 
+/// A symlinked `sub/slopvac.toml` governs the held `sub/vendor/` for lint, which follows it, so
+/// the plan refuses it rather than deciding from the root config whether lint opens `vendor/`.
+/// The linked config re-includes `vendor/`, and the only document is below it.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_config_that_governs_a_held_directory_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "slopvac.toml", "schema_version = 3\n");
+    write(
+        dir.path(),
+        "shared/reincluding.toml",
+        "schema_version = 3\nexclude = [\"!vendor/\"]\n",
+    );
+    write(dir.path(), "sub/vendor/a.md", BAD_DIRECTIVE);
+    std::os::unix::fs::symlink(
+        "../shared/reincluding.toml",
+        dir.path().join("sub/slopvac.toml"),
+    )
+    .unwrap();
+    let error = plan_of(dir.path()).expect_err("the symlink is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error
+            .to_string()
+            .contains("sub/slopvac.toml: this path is a symlink"),
+        "{error}"
+    );
+}
+
 /// An `extends` entry that is a FIFO is refused without a read that blocks.
 #[cfg(unix)]
 #[test]

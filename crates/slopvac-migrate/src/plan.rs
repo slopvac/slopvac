@@ -20,7 +20,7 @@ use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, KeyPath, key_lines};
-use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs};
+use crate::walk::{Dir, Tree, capped_by_home, discover, enclosing_dirs, extend};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -208,25 +208,20 @@ pub fn plan_in_home(
         ceiling: None,
     };
     let mut dropped = Blockers::default();
-    let tree = discover(root, &mut budget, &mut sink.warnings)?;
+    let mut tree = discover(root, &mut budget, &mut sink.warnings)?;
     let bounds = Bounds::of(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned()));
     sink.ceiling = home
         .and_then(|h| h.strip_prefix(&bounds.base).ok())
         .map(|rel| root.join(rel));
-    for dir in &tree.dirs {
-        plan_dir(
-            root,
-            dir,
-            renames,
-            options,
-            &bounds,
-            &mut budget,
-            &mut sink,
-            &mut dropped,
-        )?;
-    }
-    // The config above the root, loaded only when a document has no nearer config.
+    // The config above the root, loaded only when a document or a held directory has no
+    // nearer config.
     let mut above = Above::Unsearched;
+    plan_tree(
+        root,
+        &mut tree,
+        (renames, options, &bounds, home),
+        (&mut above, &mut budget, &mut sink, &mut dropped),
+    )?;
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
         if !sink.capped(doc) && matches!(above, Above::Unsearched) {
@@ -276,6 +271,39 @@ pub fn plan_in_home(
     }
 }
 
+/// Plan every directory of `tree`. A config that a directory holds can re-include a built-in
+/// directory, and what that directory holds can re-include another: plan each directory once,
+/// then decide each held directory once, opening those their configs re-include, until none is
+/// left to decide. Every directory above a held one was walked before it was held, so its
+/// config is planned before the decision.
+fn plan_tree(
+    root: &Path,
+    tree: &mut Tree,
+    (renames, options, bounds, home): (&RenameTable, Options, &Bounds, Option<&Path>),
+    (above, budget, sink, dropped): (&mut Above, &mut Budget, &mut Sink, &mut Blockers),
+) -> Result<(), Error> {
+    let (mut planned, mut decided) = (0, 0);
+    loop {
+        for dir in &tree.dirs[planned..] {
+            plan_dir(root, dir, renames, options, bounds, budget, sink, dropped)?;
+        }
+        planned = tree.dirs.len();
+        let held = tree.held.len();
+        if decided == held {
+            return Ok(());
+        }
+        for i in decided..held {
+            let dir = tree.held[i].clone();
+            #[cfg(test)]
+            crate::walk::held_checked();
+            if sink.reincludes(bounds, home, above, budget, root, &dir)? {
+                extend(root, &dir, budget, &mut sink.warnings, tree)?;
+            }
+        }
+        decided = held;
+    }
+}
+
 /// The config that applies to `doc`: the nearest one at or below the root, up to the home
 /// directory, else the nearest one above the root. A lookup that ends at the home directory
 /// finds none above the root, as for lint (`docs/contract/config.md`, section 2).
@@ -298,6 +326,9 @@ enum Above {
     Unsearched,
     Searched {
         configs: Vec<Option<LoadedConfig>>,
+        /// Whether a 2.x config source ended the search, as
+        /// [`crate::above::Ancestors::ended_by_legacy`] says.
+        ended_by_legacy: bool,
         /// The refusal of the nearest config when its own text nests too deep, for the first
         /// document whose nearest config it is.
         too_deep: Option<Error>,
@@ -326,7 +357,8 @@ impl Above {
 fn scope_above(bounds: &Bounds, home: Option<&Path>, budget: &mut Budget) -> Result<Above, Error> {
     let mut configs = Vec::new();
     let mut too_deep = None;
-    for (i, found) in configs_above(bounds, home, budget)?.into_iter().enumerate() {
+    let found = configs_above(bounds, home, budget)?;
+    for (i, found) in found.configs.into_iter().enumerate() {
         let loaded = match found.text {
             Ok(text) => load_scope_text(&found.dir.join("slopvac.toml"), &text, bounds, budget)?,
             Err(_) => AboveScope::Loaded(None),
@@ -341,7 +373,11 @@ fn scope_above(bounds: &Bounds, home: Option<&Path>, budget: &mut Budget) -> Res
             }
         });
     }
-    Ok(Above::Searched { configs, too_deep })
+    Ok(Above::Searched {
+        configs,
+        ended_by_legacy: found.ended_by_legacy,
+        too_deep,
+    })
 }
 
 /// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides
@@ -528,6 +564,52 @@ impl Sink {
         enclosing_dirs(doc, &self.root, self.ceiling.as_deref())
             .filter_map(|dir| self.scopes.get(dir))
             .any(|config| is_excluded(root, base, config.as_ref(), doc))
+    }
+
+    /// Whether the config that governs the held built-in directory `held` re-includes it, so
+    /// the walk of `lint` opens it: the nearest config at or below the root, else the nearest
+    /// one above it. A config that could not be built or loaded lets the walk enter every
+    /// directory, and so does a 2.x config source above the root where lint's discovery
+    /// fails; no config at all keeps the built-in list.
+    ///
+    /// # Errors
+    /// A `slopvac.toml` symlink that governs `held`, as [`Sink::refuse_linked_config`]
+    /// refuses it, and those of [`scope_above`].
+    fn reincludes(
+        &self,
+        bounds: &Bounds,
+        home: Option<&Path>,
+        above: &mut Above,
+        budget: &mut Budget,
+        root: &Path,
+        held: &Path,
+    ) -> Result<bool, Error> {
+        // Lint follows a linked config and decides from it; the walk does not read it.
+        self.refuse_linked_config(root, held)?;
+        if self.nearest(held).is_none() && !self.capped(held) && matches!(above, Above::Unsearched)
+        {
+            *above = scope_above(bounds, home, budget)?;
+        }
+        let governing = match (self.nearest(held), &*above) {
+            (Some(Some(config)), _) => config,
+            (Some(None), _) => return Ok(true),
+            (None, _) if self.capped(held) => return Ok(false),
+            (
+                None,
+                Above::Searched {
+                    configs,
+                    ended_by_legacy,
+                    ..
+                },
+            ) => match configs.first() {
+                Some(Some(config)) => config,
+                Some(None) => return Ok(true),
+                None => return Ok(*ended_by_legacy),
+            },
+            (None, Above::Unsearched) => return Ok(false),
+        };
+        let canonical = bounds.base.join(held.strip_prefix(root).unwrap_or(held));
+        Ok(slopvac_config::reincludes_dir(governing, &canonical))
     }
 
     fn nearest(&self, doc: &Path) -> Option<&Option<LoadedConfig>> {
