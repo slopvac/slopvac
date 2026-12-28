@@ -408,43 +408,68 @@ fn genre_selects_its_inputs_as_lint_does(
     assert_eq!(genre_outcome(&dir, args), lint, "genre");
 }
 
-/// `genre` selects its inputs in prose mode only. Under a root config that sets
-/// `mode = "code-comments"`, where `lint` reads the comments of a directory's source files,
-/// `genre` refuses the run with `genre-code-comments-mode` and classifies nothing, rather than
-/// classify a different set of inputs.
-#[test]
-fn genre_refuses_a_root_config_in_code_comments_mode() {
+/// `genre` has no code-comments mode: an input whose own config sets `mode = "code-comments"`,
+/// which `lint` reads for its comments, is refused and the other inputs are still classified.
+/// The config of each input decides, not the root config, as in `lint`.
+#[rstest::rstest]
+#[case::nested_code_comments_under_prose_root(
+    "prose", "code-comments", "README.md", ["d/slopvac.toml", "d/source.py"]
+)]
+#[case::nested_prose_under_code_comments_root(
+    "code-comments", "prose", "d/README.md", ["slopvac.toml", "source.py"]
+)]
+fn genre_refuses_each_input_whose_own_config_sets_code_comments(
+    #[case] root_mode: &str,
+    #[case] nested_mode: &str,
+    #[case] prose: &str,
+    #[case] commented: [&str; 2],
+) {
     let project = Project::new();
+    let root_config = format!("schema_version = 3\nmode = \"{root_mode}\"\n");
+    let nested_config = format!("schema_version = 3\nmode = \"{nested_mode}\"\n");
+    // Prose mode selects the markdown of a directory; code-comments mode selects its source
+    // file and its `slopvac.toml`, which have comments.
     let dir = project.case(
         "comments",
         &[
-            (
-                "slopvac.toml",
-                "schema_version = 3\nmode = \"code-comments\"\n",
-            ),
+            ("slopvac.toml", root_config.as_str()),
+            ("README.md", CLEAN),
+            ("source.py", COMMENTED),
+            ("d/slopvac.toml", nested_config.as_str()),
             ("d/README.md", CLEAN),
             ("d/source.py", COMMENTED),
         ],
     );
+    let mut inputs: Vec<String> = commented.iter().map(ToString::to_string).collect();
+    inputs.push(prose.to_owned());
+    inputs.sort();
     assert_eq!(
-        lint_outcome(&dir, &["d"]),
+        lint_outcome(&dir, &["."]),
         Outcome {
             code: 0,
-            inputs: vec!["d/source.py".into()],
+            inputs,
             codes: vec![]
         },
         "lint"
     );
-    let (code, stdout, stderr) = run(&dir, &["genre", "d"]);
-    assert_eq!(
-        (code, stdout.as_str(), stderr.as_str()),
-        (
-            2,
-            "",
-            "error[genre-code-comments-mode]: genre selects its inputs in prose mode only, and the \
-             root config sets mode = \"code-comments\"\n"
-        )
-    );
+    let (code, stdout, stderr) = run(&dir, &["genre", "."]);
+    let refusals = commented
+        .iter()
+        .map(|path| {
+            format!(
+                "error[genre-code-comments-mode]: {path}: genre classifies prose only, and the \
+                 config of this file sets mode = \"code-comments\"\n"
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!((code, stderr), (2, refusals), "{stdout}");
+    let classified: Vec<&str> = stdout
+        .lines()
+        .filter_map(|line| line.split_once(": ").map(|(path, _)| path))
+        .filter(|path| !path.starts_with(' '))
+        .collect();
+    assert_eq!(classified, [prose], "{stdout}");
 }
 
 #[test]

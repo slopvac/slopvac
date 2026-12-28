@@ -443,17 +443,10 @@ fn terms_project(
 /// engine, with the scores of every genre.
 pub(crate) fn genre(
     m: &ArgMatches,
-    config: Option<&slopvac_config::LoadedConfig>,
     network: &std::cell::Cell<Option<crate::preflight::Network>>,
     out: &mut dyn Write,
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
-    // `genre` selects its inputs as a prose-mode `lint` run does. A root config in
-    // code-comments mode would give `lint` other inputs, so the run is refused, not classified
-    // from a different set.
-    if crate::lint_settings::RunMode::new(None, config).mode == slopvac_engine::Mode::CodeComments {
-        return Err(owned(&OwnersMessage::GenreCodeCommentsMode));
-    }
     let root = cwd();
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
         .map_err(|e| genre_error(m, e))
@@ -501,6 +494,14 @@ pub(crate) fn genre(
         .map(slopvac_report::render_notice)
         .collect();
     for input in &selection.inputs {
+        // `lint` reads only the comments of an input whose own config sets code-comments mode,
+        // which `genre` cannot classify: it would score the code too.
+        if input.config.as_ref().is_some_and(|(config, _)| {
+            crate::lint_settings::config_mode(config) == slopvac_engine::Mode::CodeComments
+        }) {
+            failures.push(code_comments_input(&input.shown));
+            continue;
+        }
         // `genre` classifies plain text only: an input that `lint` reads through an extractor
         // is refused, not classified from text that `lint` does not lint.
         if input.read_by_extractor {
@@ -736,6 +737,15 @@ fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
     owned(&OwnersMessage::GenreFailed {
         detail: detail.to_string(),
     })
+}
+
+/// The `genre-code-comments-mode` refusal of one input. The shown name may be hostile, so the
+/// message is escaped once, as in [`text_only`].
+fn code_comments_input(shown: &str) -> CliError {
+    let message = OwnersMessage::GenreCodeCommentsMode {
+        shown: shown.to_owned(),
+    };
+    CliError::escaping(message.code(), &slopvac_messages::render(&message))
 }
 
 /// The `input-unsupported` refusal of an input that `lint` reads through an extractor, which
