@@ -494,6 +494,16 @@ pub(crate) fn genre(
         .map(slopvac_report::render_notice)
         .collect();
     for input in &selection.inputs {
+        // A config that does not validate is already among `failures`: its inputs have no
+        // result.
+        if input.config.as_ref().is_some_and(|(config, _)| {
+            selection
+                .sets
+                .of(Some(config))
+                .is_ok_and(|(_, rules)| crate::lint_settings::validate(config, rules).is_err())
+        }) {
+            continue;
+        }
         // `lint` reads only the comments of an input whose own config sets code-comments mode,
         // which `genre` cannot classify: it would score the code too.
         if input.config.as_ref().is_some_and(|(config, _)| {

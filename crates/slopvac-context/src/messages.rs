@@ -245,6 +245,14 @@ pub(crate) enum ContextMessage {
     #[code("context-one-of-names")]
     #[text("one of {names}")]
     OneOfNames { names: String },
+    /// What the string reader expects.
+    #[code("context-string-expected")]
+    #[text("a string")]
+    StringExpected,
+    /// What the category settings reader expects.
+    #[code("context-category-settings-expected")]
+    #[text("a rule level or a table of category settings")]
+    CategorySettingsExpected,
     /// What the budget reader expects.
     #[code("context-number-or-budget-none")]
     #[text("a number or `{none}`")]
@@ -454,6 +462,11 @@ mod tests {
     #[test]
     fn migrated_evidence_and_schema_messages_render_their_former_text() {
         check(vec![
+            (StringExpected, "a string"),
+            (
+                CategorySettingsExpected,
+                "a rule level or a table of category settings",
+            ),
             (
                 GenreSignalFieldEmpty,
                 "signal fields need at least one character",

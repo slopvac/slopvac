@@ -1515,7 +1515,7 @@ fn genre_escapes_a_hostile_name_in_the_container_refusal(#[case] which: usize) {
     let (name, shown) = (name.replace(".md", ".docx"), shown.replace(".md", ".docx"));
     let work = tempfile::tempdir().unwrap();
     let docx = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/docs/scenarios/fixtures/synthetic.docx");
+        .join("../slopvac-engine/tests/fixtures/deflated-paragraphs.docx");
     fs::copy(docx, work.path().join(&name)).unwrap();
     let out = slopvac(work.path())
         .args(["genre", name.as_str()])
@@ -1542,7 +1542,7 @@ const TEXT_ONLY: &str =
 fn genre_refuses_a_docx_that_lint_reads_through_its_extractor() {
     let work = tempfile::tempdir().unwrap();
     let docx = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/docs/scenarios/fixtures/synthetic.docx");
+        .join("../slopvac-engine/tests/fixtures/deflated-paragraphs.docx");
     fs::copy(docx, work.path().join("synthetic.docx")).unwrap();
     let lint = slopvac(work.path())
         .args(["lint", "synthetic.docx", "--format", "json"])

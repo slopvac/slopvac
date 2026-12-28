@@ -103,6 +103,9 @@ pub(crate) const NUMBER_TAGS: &[&str] = &[
     "tag:yaml.org,2002:float",
 ];
 
+/// The tags under which a table of category settings takes a mapping.
+pub(crate) const MAPPING_TAGS: &[&str] = &["!!map", "tag:yaml.org,2002:map"];
+
 /// Read a `T` and refuse it when the YAML node carries a tag outside `STRING_TAGS` and `extra`.
 /// The tag check sits at the YAML boundary: `serde_saphyr::Tagged` reports the node's tag, and
 /// any other deserializer reports none, so a JSON or TOML value reads unchanged.
@@ -115,7 +118,21 @@ where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
 {
+    untagged_by(d, |_| extra, expected)
+}
+
+/// [`untagged`], with the further tags chosen by the value the node read as.
+pub(crate) fn untagged_by<'de, 'a, D, T>(
+    d: D,
+    extra: impl FnOnce(&T) -> &'a [&'a str],
+    expected: &dyn de::Expected,
+) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
     let serde_saphyr::Tagged(value, tag) = serde_saphyr::Tagged::<T>::deserialize(d)?;
+    let extra = extra(&value);
     match tag {
         Some(tag) if !STRING_TAGS.contains(&tag.as_str()) && !extra.contains(&tag.as_str()) => Err(
             de::Error::invalid_type(de::Unexpected::Other(&tag), expected),
@@ -136,7 +153,7 @@ impl<'de> Deserialize<'de> for Name {
             type Value = Name;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a string")
+                f.write_str(&ContextMessage::StringExpected.to_string())
             }
 
             fn visit_str<E: de::Error>(self, name: &str) -> Result<Name, E> {

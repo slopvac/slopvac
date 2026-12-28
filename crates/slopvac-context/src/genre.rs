@@ -19,8 +19,8 @@ use slopvac_model::is_slug;
 use crate::messages::ContextMessage;
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, NUMBER_TAGS, check_schema_version, plain_name_enum, present, unit_variant,
-    untagged,
+    MAPPING_TAGS, MIN_SIGNALS, NUMBER_TAGS, check_schema_version, plain_name_enum, present,
+    unit_variant, untagged, untagged_by,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
@@ -216,7 +216,7 @@ impl<'de> Deserialize<'de> for Settings {
             type Value = CategorySettings;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a rule level or a table of category settings")
+                f.write_str(&ContextMessage::CategorySettingsExpected.to_string())
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
@@ -239,8 +239,17 @@ impl<'de> Deserialize<'de> for Settings {
 /// for any value, so it is refused as a boolean; write `"off"` or `severity: off`.
 impl<'de> Deserialize<'de> for CategorySettings {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        untagged(d, &[], &"a rule level or a table of category settings")
-            .map(|Settings(settings)| settings)
+        // The mapping tag is a table's alone, so the check reads which arm the node took.
+        let expected = ContextMessage::CategorySettingsExpected.to_string();
+        untagged_by(d, settings_tags, &expected.as_str()).map(|Settings(settings)| settings)
+    }
+}
+
+/// The tags, besides the string tags, that the node of `settings` may carry.
+fn settings_tags(settings: &Settings) -> &'static [&'static str] {
+    match settings.0 {
+        CategorySettings::Level(_) => &[],
+        CategorySettings::Table(_) => MAPPING_TAGS,
     }
 }
 

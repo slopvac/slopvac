@@ -405,23 +405,103 @@ fn genre_reports_a_healthy_file_beside_a_file_under_a_broken_config(#[case] file
     let run = tree.run("ok", &[&["genre"][..], files].concat());
 
     assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
-    let stdout = run
-        .text
+    assert_eq!(chosen_paths(&run), ["x.md"], "{}", run.text);
+    assert_eq!(error_codes(&run.stderr), ["config-parse"], "{}", run.stderr);
+}
+
+/// A config that parses but names an unknown category is refused as one that does not parse
+/// is, by `genre`: only the files under it have no result. `lint` is refused for the whole run.
+#[rstest::rstest]
+#[case::healthy_first(&["x.md", "../bad/y.md"])]
+#[case::broken_first(&["../bad/y.md", "x.md"])]
+fn genre_and_lint_beside_a_file_under_a_config_with_an_unknown_category(#[case] files: &[&str]) {
+    let tree = Tree::new();
+    tree.write("ok/slopvac.toml", "schema_version = 3\n");
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write(
+        "bad/slopvac.toml",
+        "schema_version = 3\n\n[categories]\ndoes-not-exist = \"error\"\n",
+    );
+    tree.write("bad/y.md", "# Title\n\nPlain words.\n");
+
+    let genre = tree.run("ok", &[&["genre"][..], files].concat());
+
+    assert_eq!(genre.code, Some(2), "{}\n{}", genre.text, genre.stderr);
+    assert_eq!(chosen_paths(&genre), ["x.md"], "{}", genre.text);
+    assert_eq!(
+        error_codes(&genre.stderr),
+        ["config-unknown-category"],
+        "{}",
+        genre.stderr
+    );
+
+    let lint = tree.lint("ok", files);
+    assert_eq!(lint.code, Some(2), "{}\n{}", lint.text, lint.stderr);
+    assert_eq!(
+        error_codes(&lint.stderr),
+        ["config-unknown-category"],
+        "{}",
+        lint.stderr
+    );
+    assert_eq!(
+        lint.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        lint.text
+    );
+    let notices: Vec<&str> = lint.report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert_eq!(notices, ["config-unknown-category"], "{}", lint.text);
+}
+
+/// A config that excludes every input under it is reached by none, so only its `core:` keys are
+/// checked. `genre` records a refusal there without stopping the other inputs.
+#[test]
+fn genre_reports_a_healthy_file_beside_an_excluded_file_under_an_unknown_core_category() {
+    let tree = Tree::new();
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write(
+        "out/slopvac.toml",
+        &format!(
+            "schema_version = 3\nexclude = [\"y.md\"]\n\n[categories]\n\"core:nope\" = \"off\"\n{GAMMA}"
+        ),
+    );
+    tree.write("out/y.md", "# Title\n\nPlain words.\n");
+
+    let run = tree.run("ok", &["genre", "x.md", "../out/y.md"]);
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
+    assert_eq!(chosen_paths(&run), ["x.md"], "{}", run.text);
+    assert_eq!(
+        error_codes(&run.stderr),
+        ["config-unknown-category"],
+        "{}",
+        run.stderr
+    );
+}
+
+/// The paths `genre` gave a result for.
+fn chosen_paths(run: &Run) -> Vec<&str> {
+    run.text
         .strip_suffix(run.stderr.as_str())
-        .unwrap_or(&run.text);
-    let chosen: Vec<&str> = stdout
+        .unwrap_or(&run.text)
         .lines()
         .filter(|line| !line.starts_with(' '))
         .filter_map(|line| line.split_once(": ").map(|(path, _)| path))
-        .collect();
-    assert_eq!(chosen, ["x.md"], "{}", run.text);
-    let errors: Vec<&str> = run
-        .stderr
+        .collect()
+}
+
+/// The code of each `error[..]` line of standard error.
+fn error_codes(stderr: &str) -> Vec<&str> {
+    stderr
         .lines()
         .filter_map(|line| line.strip_prefix("error["))
         .filter_map(|rest| rest.split_once(']').map(|(code, _)| code))
-        .collect();
-    assert_eq!(errors, ["config-parse"], "{}", run.stderr);
+        .collect()
 }
 
 /// `validate` checks each document's genre against the plugins of its own config: from a

@@ -66,6 +66,22 @@ fn a_false_rule_level_is_refused_at_the_value_and_off_still_reads() {
     assert_eq!(parse("rules: {r.a: off}\n").rules["r.a"], RuleLevel::Off);
 }
 
+// The standard mapping tag names the table form, so a tagged table reads as an untagged one.
+#[rstest]
+#[case::untagged("categories: {c: {severity: warning}}\n")]
+#[case::short_tag("categories: {c: !!map {severity: warning}}\n")]
+#[case::long_tag("categories: {c: !<tag:yaml.org,2002:map> {severity: warning}}\n")]
+fn a_category_table_reads_with_or_without_the_mapping_tag(#[case] body: &str) {
+    assert_eq!(table(&parse(body)).severity, Some(RuleLevel::Warning));
+}
+
+// The mapping tag belongs to the table form: it is refused on a bare level.
+#[test]
+fn the_mapping_tag_is_refused_on_a_bare_category_level() {
+    let error = refusal("categories: {c: !!map warning}\n");
+    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+}
+
 #[test]
 fn the_plain_names_of_every_unit_enum_still_read() {
     let spec = parse(

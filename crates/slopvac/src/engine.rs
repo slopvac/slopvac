@@ -1724,12 +1724,20 @@ fn validate_configs(
         // A config that no input of the run reaches has no catalogue unless it takes the core
         // one; its keys qualified with `core:` are checked against the core catalogue.
         let Some(catalog) = sets.for_validation(&config) else {
-            notices.extend(lint_settings::validate_core_keys(&config, sets.first())?);
+            notices.extend(lint_settings::notices_or_record(
+                lint_settings::validate_core_keys(&config, sets.first()),
+                run.hooks == Hooks::Declare,
+                |err| run.catalogue_failed(err, Some(&config), &request.root),
+            )?);
             continue;
         };
         match catalog {
             Ok((_, rules)) => {
-                notices.extend(validate_one(&config, rules)?);
+                notices.extend(lint_settings::notices_or_record(
+                    validate_one(&config, rules),
+                    run.hooks == Hooks::Declare,
+                    |err| run.catalogue_failed(err, Some(&config), &request.root),
+                )?);
                 notices.extend(style_conflicts_once(&config, rules, &mut pairs));
             }
             Err(err) if named => run.catalogue_failed(&err, Some(&config), &request.root),

@@ -88,7 +88,7 @@ pub(crate) enum OwnersMessage {
     /// The config of one input sets `mode = "code-comments"`, under which `lint` reads only the
     /// comments of a source file. `genre` classifies plain text, so it refuses that input.
     #[code("genre-code-comments-mode")]
-    #[text(
+    #[message(
         "{shown}: genre classifies prose only, and the config of this file sets mode = \"code-comments\""
     )]
     GenreCodeCommentsMode {

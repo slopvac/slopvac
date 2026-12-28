@@ -652,6 +652,14 @@
     },
     {
       "catalog": "owners",
+      "code": "genre-code-comments-mode",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "The config of one input sets `mode = \"code-comments\"`, under which `lint` reads only the comments of a source file. `genre` classifies plain text, so it refuses that input."
+    },
+    {
+      "catalog": "owners",
       "code": "genre-failed",
       "kind": "error",
       "retired": false,

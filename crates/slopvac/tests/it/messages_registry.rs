@@ -26,6 +26,18 @@ fn a_self_update_refusal_code_is_registered_as_an_error(#[case] code: &str) {
     assert_eq!(entry.kind, Kind::Error);
 }
 
+/// `genre` exits 2 with this code, so the registry lists it as an error and the reference,
+/// which leaves wording out, lists it too.
+#[test]
+fn the_genre_code_comments_refusal_is_registered_as_an_error() {
+    let entry = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .find(|e| e.code == "genre-code-comments-mode")
+        .expect("`genre-code-comments-mode` is not in the registry");
+    assert_eq!(entry.kind, Kind::Error);
+}
+
 /// Every code that a typed notice `data` names reaches users, so the registry lists it with the
 /// kind its sites report it as. A budget refusal is an error, as `config-budget-exceeded` is.
 #[rstest::rstest]
