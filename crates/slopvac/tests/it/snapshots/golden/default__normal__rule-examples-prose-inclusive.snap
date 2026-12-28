@@ -1,0 +1,460 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 3.175,
+      "over_budget": false,
+      "per_100_words": 6.349,
+      "score": 68.3,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 0,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "prose-inclusive",
+      "column": 19,
+      "end_column": 29,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "blind spot",
+      "message": "ableist: use \"gap, oversight\" for \"blind spot\" -- the disability metaphor is less exact than the word you mean.",
+      "rule_id": "core:prose-inclusive.ableist",
+      "severity": "warning",
+      "span": {
+        "end": 28,
+        "start": 18
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inclusive",
+      "column": 23,
+      "end_column": 32,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 118,
+              "start": 109
+            },
+            "text": "unheard"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "deaf ears",
+      "message": "ableist: use \"unheard\" for \"deaf ears\" -- the disability metaphor is less exact than the word you mean.",
+      "rule_id": "core:prose-inclusive.ableist",
+      "severity": "warning",
+      "span": {
+        "end": 118,
+        "start": 109
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inclusive",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "Click the ",
+      "message": "device assumption: use \"select, choose\" for \"Click the\" -- it assumes a mouse, and the neutral verb works for every input.",
+      "rule_id": "core:prose-inclusive.device-assumption",
+      "severity": "warning",
+      "span": {
+        "end": 163,
+        "start": 153
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inclusive",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "Hover over",
+      "message": "device assumption: use \"point to, focus\" for \"Hover over\" -- it assumes a mouse, and the neutral verb works for every input.",
+      "rule_id": "core:prose-inclusive.device-assumption",
+      "severity": "warning",
+      "span": {
+        "end": 201,
+        "start": 191
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "3.17 severity-weighted findings per 100 words, budget 3.0",
+      "score 68.6, minimum 70.0"
+    ]
+  },
+  "paragraphs": 12,
+  "path": "rule-examples-prose-inclusive.md",
+  "per_100_words": 6.349,
+  "profile": "normal",
+  "prose": {
+    "errors": 0,
+    "findings": 4,
+    "per_100_words": 6.349,
+    "warnings": 4
+  },
+  "score": 68.6,
+  "sentences": 12,
+  "suggestions": 0,
+  "total_findings": 4,
+  "unchecked": [],
+  "warnings": 4,
+  "words": 63
+}

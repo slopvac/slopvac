@@ -1,0 +1,686 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 4,
+      "per_100_words": 0.11,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.11,
+      "score": 99.7,
+      "suggestions": 4,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.9,
+      "suggestions": 1,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 14,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.387,
+      "score": 99.0,
+      "suggestions": 14,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 0,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 48,
+      "end_column": 75,
+      "end_line": 31,
+      "line": 29,
+      "matched_text": "Under `mecatui connect`, the\nlocal `--permission-mode` flag accepts only `plan`, `default`, and\n`accept-edits`, which choose the mode of the sessions that client creates.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 1284,
+        "start": 1114
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 43,
+      "line": 42,
+      "matched_text": "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 1734,
+        "start": 1646
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 52,
+      "end_column": 7,
+      "end_line": 56,
+      "line": 55,
+      "matched_text": "a permission mode never grants",
+      "message": "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 2360,
+        "start": 2330
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 36,
+      "end_column": 68,
+      "end_line": 61,
+      "line": 59,
+      "matched_text": "Only `yolo` also serves external relative\n`../` paths for `Read`, `ListDir`, `Write`, and `Edit`; in every other mode,\nthose relative paths remain workspace-confined even after approval.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 2734,
+        "start": 2548
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 35,
+      "end_column": 82,
+      "end_line": 64,
+      "line": 63,
+      "matched_text": "Children, namespace tools, `Glob`, and `Grep`\nremain confined to the workspace; symlink escapes are not a substitute for `../`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 2985,
+        "start": 2858
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 24,
+      "end_line": 123,
+      "line": 123,
+      "matched_text": "The server also refuses",
+      "message": "anthropomorphism: The server also refuses -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "suggestion",
+      "span": {
+        "end": 5389,
+        "start": 5366
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 20,
+      "end_column": 45,
+      "end_line": 128,
+      "line": 128,
+      "matched_text": "A mode change never stops",
+      "message": "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 5780,
+        "start": 5755
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
+      "line": 134,
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 51,
+      "end_line": 177,
+      "line": 176,
+      "matched_text": "`--posture`, `--yolo`, the `mecatui` `--mode` flag, and the `posture:` settings\nkey still work and resolve to the equivalent mode.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 8099,
+        "start": 7969
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 3,
+      "end_column": 59,
+      "end_line": 279,
+      "line": 278,
+      "matched_text": "Previously, `--posture auto` let the main agent run `$(...)`, backtick, and\n  subshell commands that Mecatl could not prove read-only.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 14019,
+        "start": 13885
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 5,
+      "end_column": 24,
+      "end_line": 282,
+      "line": 282,
+      "matched_text": "A mode never grants",
+      "message": "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 14203,
+        "start": 14184
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 12,
+      "end_column": 79,
+      "end_line": 297,
+      "line": 295,
+      "matched_text": "Against an older server without that feature, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`, and labels the header mode with the\nserver's `auto` or `yolo` posture, which still applies to every session there.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 15300,
+        "start": 15079
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 8,
+      "end_column": 104,
+      "end_line": 306,
+      "line": 306,
+      "matched_text": "`Read`, `ListDir`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, and read-only `Subagent` exploration",
+      "message": "sentence carries 7 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 15575,
+        "start": 15479
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 6,
+      "end_column": 56,
+      "end_line": 307,
+      "line": 307,
+      "matched_text": "`Shell`, `Edit`, `Write`, `Team`, and `SkillDraft`",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 15632,
+        "start": 15582
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 44,
+      "end_column": 74,
+      "end_line": 331,
+      "line": 331,
+      "matched_text": "Later chat assent never starts",
+      "message": "negative guarantee: Later chat assent never starts -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "suggestion",
+      "span": {
+        "end": 16756,
+        "start": 16726
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 66,
+      "end_line": 459,
+      "line": 458,
+      "matched_text": "Without trust, a headless `auto` deployment still allows admitted tools, but it\nloads no project steering and gives read-only subagents no Shell.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 22303,
+        "start": 22158
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 43,
+      "end_column": 14,
+      "end_line": 477,
+      "line": 474,
+      "matched_text": "A configured checker with no custom\nrule list uses the expanded default enforcing set for Shell, local\nmutation/read/search, web, MCP, and delegation tools; the same applicable rules\nbind workers.",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 22935,
+        "start": 22739
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 64,
+      "end_line": 509,
+      "line": 508,
+      "matched_text": "Each review has up to 90 seconds for evidence authorization, dependency\nsnapshots, evidence preparation, and checker attempts combined.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 24791,
+        "start": 24656
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 43,
+      "end_column": 12,
+      "end_line": 531,
+      "line": 529,
+      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 26010,
+        "start": 25888
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "paragraphs": 68,
+  "path": "stacklok-before.md",
+  "per_100_words": 0.525,
+  "profile": "relaxed",
+  "prose": {
+    "errors": 0,
+    "findings": 15,
+    "per_100_words": 0.414,
+    "warnings": 0
+  },
+  "score": 98.7,
+  "sentences": 312,
+  "suggestions": 19,
+  "total_findings": 19,
+  "unchecked": [],
+  "warnings": 0,
+  "words": 3621
+}

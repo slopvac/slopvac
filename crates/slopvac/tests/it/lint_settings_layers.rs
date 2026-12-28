@@ -461,8 +461,9 @@ fn a_legacy_style_reports_no_term_casing_finding() {
 }
 
 /// 2.x had no diagram category, so a legacy style sets `diagram` off and it counts for nothing
-/// in the score. The 2.x reference scores the golden input `rule-examples/ste-safety.md` 91.7
-/// under the relaxed profile (`tests/golden/v3/parity/relaxed/rule-examples-ste-safety.json`).
+/// in the score. The 2.x reference scored the golden input `rule-examples/ste-safety.md` 91.7
+/// under the relaxed profile, as the 3.0 snapshot
+/// `tests/it/snapshots/golden/legacy__relaxed__rule-examples-ste-safety.snap` still does.
 /// While `diagram` kept its pack weight of 1.0 at a score of 100, the weighted category score
 /// rose to 92.4. The whole-document score is lower under strict and normal and hides the
 /// difference there.

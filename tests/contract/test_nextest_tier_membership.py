@@ -23,8 +23,8 @@ from tests.test_nextest_tiers import parts, queue_tests
 REPO = Path(__file__).resolve().parents[2]
 BINARY = "slopvac-plugins::it"
 # The queue list holds no `slopvac-plugins::it` test since the test challenge tiering; its
-# two `golden` cases of `slopvac-engine::it` stand in for the queue tests.
-QUEUE_BINARY = "slopvac-engine::it"
+# `slopvac::it` cases stand in for the queue tests.
+QUEUE_BINARY = "slopvac::it"
 # The run copy's stress test: only the nightly tier runs it.
 STRESS = "runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round"
 # A timing budget test nested in its former file's module: only the `perf` profile runs it.

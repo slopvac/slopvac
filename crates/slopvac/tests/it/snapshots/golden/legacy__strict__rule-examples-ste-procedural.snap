@@ -1,0 +1,831 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.137,
+      "over_budget": false,
+      "per_100_words": 0.273,
+      "score": 94.9,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.2,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.3,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-procedural",
+      "errors": 9,
+      "findings": 21,
+      "gating_per_100_words": 2.459,
+      "over_budget": true,
+      "per_100_words": 5.738,
+      "score": 0.0,
+      "suggestions": 12,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-sentences",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.273,
+      "over_budget": false,
+      "per_100_words": 0.273,
+      "score": 83.6,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ste-verbs",
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 0.82,
+      "over_budget": true,
+      "per_100_words": 0.82,
+      "score": 45.5,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.273,
+      "over_budget": false,
+      "per_100_words": 0.273,
+      "score": 83.6,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 14,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 158,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+      "message": "condition follows the command: Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 157,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 94,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then",
+      "message": "step carries more than one instruction: Open the client config, set the retry limit to five, set the backoff to two seconds, and then -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 93,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 158,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+      "message": "instruction has 30 words, over the cap of 20 -- in a long step the reader loses their place. Split it into steps",
+      "rule_id": "core:ste-procedural.sentence-too-long-procedural",
+      "severity": "error",
+      "span": {
+        "end": 157,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 158,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "error",
+      "span": {
+        "end": 157,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 33,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "Delete the stale branch and then",
+      "message": "step carries more than one instruction: Delete the stale branch and then -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 332,
+        "start": 300
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 30,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "Edit the manifest and restart",
+      "message": "step carries more than one instruction: Edit the manifest and restart -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 430,
+        "start": 401
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "The operator must",
+      "message": "step isn't in the imperative: The operator must -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 501,
+        "start": 484
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 20,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "It is necessary to ",
+      "message": "dead opener: It is necessary to -- the reader reads filler before the subject. Start with the real subject.",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 597,
+        "start": 578
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 19,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "It is necessary to",
+      "message": "step isn't in the imperative: It is necessary to -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 596,
+        "start": 578
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 17,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "The token should",
+      "message": "step isn't in the imperative: The token should -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "error",
+      "span": {
+        "end": 685,
+        "start": 669
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 11,
+      "end_column": 17,
+      "end_line": 21,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 685,
+              "start": 679
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 21,
+      "matched_text": "should",
+      "message": "use \"must\" for \"should\" -- the reader can't tell whether the step is required. Write \"must\" for a requirement, or say the step is optional",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "error",
+      "span": {
+        "end": 685,
+        "start": 679
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 18,
+      "end_column": 28,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "be revoked",
+      "message": "passive voice \"be revoked\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 696,
+        "start": 686
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 61,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "Restart the worker if the queue depth is above one thousand.",
+      "message": "condition follows the command: Restart the worker if the queue depth is above one thousand. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 810,
+        "start": 750
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 43,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "Clear the cache when the import completes.",
+      "message": "condition follows the command: Clear the cache when the import completes. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 917,
+        "start": 875
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 46,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "Drain the queue before the worker shuts down.",
+      "message": "condition follows the command: Drain the queue before the worker shuts down. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1009,
+        "start": 964
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 91,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "For headless servers, configure the permissions required by the workload before it starts.",
+      "message": "condition follows the command: For headless servers, configure the permissions required by the workload before it starts. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1152,
+        "start": 1062
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 48,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "Reconcile the ledger when the import completes.",
+      "message": "condition follows the command: Reconcile the ledger when the import completes. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1289,
+        "start": 1242
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 47,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "Remove the lock file if the worker is stopped.",
+      "message": "condition follows the command: Remove the lock file if the worker is stopped. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1387,
+        "start": 1341
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 36,
+      "end_column": 46,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "is stopped",
+      "message": "passive voice \"is stopped\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1386,
+        "start": 1376
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 49,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "Archive the report before the worker shuts down.",
+      "message": "condition follows the command: Archive the report before the worker shuts down. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1493,
+        "start": 1445
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 46,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "Restart the worker if the health check fails.",
+      "message": "condition follows the command: Restart the worker if the health check fails. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1582,
+        "start": 1537
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 21,
+      "end_column": 31,
+      "end_line": 55,
+      "line": 55,
+      "matched_text": "is running",
+      "message": "complex verb construction \"is running\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 1614,
+        "start": 1604
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 56,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "Pause the job when the queue depth passes one thousand.",
+      "message": "condition follows the command: Pause the job when the queue depth passes one thousand. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1672,
+        "start": 1617
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 52,
+      "end_line": 61,
+      "line": 61,
+      "matched_text": "Run either the lint or test if the branch is ready.",
+      "message": "condition follows the command: Run either the lint or test if the branch is ready. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1769,
+        "start": 1718
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 65,
+      "line": 65,
+      "matched_text": "NOTE: Always",
+      "message": "note holds an instruction: NOTE: Always -- readers skip notes, so the step gets lost. Move it into a step",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error",
+      "span": {
+        "end": 1841,
+        "start": 1829
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 43,
+      "end_line": 67,
+      "line": 67,
+      "matched_text": "Clear the cache before you run the import.",
+      "message": "condition follows the command: Clear the cache before you run the import. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 1928,
+        "start": 1886
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 69,
+      "line": 69,
+      "matched_text": "NOTE: Do not",
+      "message": "note holds an instruction: NOTE: Do not -- readers skip notes, so the step gets lost. Move it into a step",
+      "rule_id": "core:ste-procedural.note-gives-instruction",
+      "severity": "error",
+      "span": {
+        "end": 1987,
+        "start": 1975
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "14 error(s), limit 0",
+      "3.96 severity-weighted findings per 100 words, budget 1.5",
+      "score 23.5, minimum 85.0",
+      "ste-procedural at 2.46 severity-weighted findings per 100 words, budget 0.4",
+      "ste-verbs at 0.82 severity-weighted findings per 100 words, budget 0.4"
+    ]
+  },
+  "paragraphs": 36,
+  "path": "rule-examples-ste-procedural.md",
+  "per_100_words": 7.377,
+  "profile": "strict",
+  "prose": {
+    "errors": 14,
+    "findings": 27,
+    "per_100_words": 7.377,
+    "warnings": 1
+  },
+  "score": 23.5,
+  "sentences": 42,
+  "suggestions": 12,
+  "total_findings": 27,
+  "unchecked": [],
+  "warnings": 1,
+  "words": 366
+}

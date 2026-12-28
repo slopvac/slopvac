@@ -1,0 +1,1476 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 4,
+      "per_100_words": 0.114,
+      "warnings": 4
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 0.057,
+      "over_budget": false,
+      "per_100_words": 0.114,
+      "score": 97.2,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.014,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.1,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.8,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.028,
+      "over_budget": false,
+      "per_100_words": 0.057,
+      "score": 98.9,
+      "suggestions": 0,
+      "warnings": 2
+    },
+    {
+      "budget": 1.5,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.014,
+      "over_budget": false,
+      "per_100_words": 0.057,
+      "score": 99.6,
+      "suggestions": 1,
+      "warnings": 1
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.014,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.6,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 3,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.085,
+      "score": 99.8,
+      "suggestions": 3,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.057,
+      "score": 99.9,
+      "suggestions": 2,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.014,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.6,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 19,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.541,
+      "score": 98.6,
+      "suggestions": 19,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 17,
+      "gating_per_100_words": 0.242,
+      "over_budget": false,
+      "per_100_words": 0.484,
+      "score": 95.2,
+      "suggestions": 0,
+      "warnings": 17
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 14,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.398,
+      "score": 99.0,
+      "suggestions": 14,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.014,
+      "over_budget": false,
+      "per_100_words": 0.028,
+      "score": 99.7,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 0,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 88,
+      "end_column": 97,
+      "end_line": 20,
+      "line": 20,
+      "matched_text": "is denied",
+      "message": "passive voice \"is denied\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 781,
+        "start": 772
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 34,
+      "end_column": 120,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "Whether Mecatl loads the workspace's own instructions, rules, skills, and allow rules.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 967,
+        "start": 881
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 127,
+      "end_column": 128,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 975,
+        "start": 974
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 141,
+      "end_column": 156,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "is untrusted by",
+      "message": "passive voice \"is untrusted by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1003,
+        "start": 988
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 155,
+      "end_column": 156,
+      "end_line": 22,
+      "line": 22,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 1168,
+        "start": 1167
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 10,
+      "end_column": 24,
+      "end_line": 30,
+      "line": 30,
+      "matched_text": "server hosted ",
+      "message": "hyphenate the compound modifier \"server hosted\" -- without the hyphen, the words can parse apart",
+      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 1453,
+        "start": 1439
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 48,
+      "end_column": 16,
+      "end_line": 33,
+      "line": 31,
+      "matched_text": "Under `mecatui connect`, the\nlocal `--permission-mode` flag accepts only `plan`, `default`, and\n`accept-edits`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 1668,
+        "start": 1557
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 21,
+      "end_line": 47,
+      "line": 46,
+      "matched_text": "When you start `mecated`, `mecatui`, `mecak8s`, or `mecatequi`, pass\n`--permission-mode`:",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 2324,
+        "start": 2235
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 28,
+      "end_column": 29,
+      "end_line": 54,
+      "line": 54,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 2578,
+        "start": 2577
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 51,
+      "end_column": 52,
+      "end_line": 55,
+      "line": 55,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 2701,
+        "start": 2700
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 67,
+      "end_line": 63,
+      "line": 62,
+      "matched_text": "Every root (the `mecated`, `mecatui`, `mecak8s`, and `mecatequi` binaries)\ndefaults to `default`, except `mecak8s`, which defaults to `auto`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 3121,
+        "start": 2980
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 21,
+      "end_column": 39,
+      "end_line": 110,
+      "line": 109,
+      "matched_text": "Against an older server without it, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 5061,
+        "start": 4965
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 3,
+      "end_column": 12,
+      "end_line": 127,
+      "line": 125,
+      "matched_text": "Under `auto`, the main agent's unprovable `$(...)`, backtick, and subshell\n  commands become approval requests, which a headless server leaves waiting for\n  a client.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 5891,
+        "start": 5725
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 10,
+      "end_column": 19,
+      "end_line": 131,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 6150,
+              "start": 6141
+            },
+            "text": "revert"
+          }
+        ]
+      },
+      "line": 131,
+      "matched_text": "roll back",
+      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert\"",
+      "rule_id": "core:ste-practices.phrasal-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 6150,
+        "start": 6141
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 74,
+      "end_column": 7,
+      "end_line": 134,
+      "line": 133,
+      "matched_text": "is kept",
+      "message": "passive voice \"is kept\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 6388,
+        "start": 6379
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 32,
+      "end_line": 148,
+      "line": 147,
+      "matched_text": "Only `yolo` also serves relative `../` paths outside the workspace for `Read`,\n`ListDir`, `Write`, and `Edit`.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 6918,
+        "start": 6808
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 77,
+      "end_column": 65,
+      "end_line": 151,
+      "line": 150,
+      "matched_text": "Children, namespace tools,\n`Glob`, and `Grep` stay confined to the workspace in every mode.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 7218,
+        "start": 7127
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 26,
+      "end_column": 38,
+      "end_line": 166,
+      "line": 166,
+      "matched_text": "You can keep",
+      "message": "step isn't in the imperative: You can keep -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 7932,
+        "start": 7920
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 51,
+      "end_column": 69,
+      "end_line": 170,
+      "line": 170,
+      "matched_text": "the server refuses",
+      "message": "anthropomorphism: the server refuses -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "warning",
+      "span": {
+        "end": 8194,
+        "start": 8176
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 46,
+      "end_column": 56,
+      "end_line": 175,
+      "line": 175,
+      "matched_text": "was raised",
+      "message": "passive voice \"was raised\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 8475,
+        "start": 8465
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 28,
+      "end_column": 53,
+      "end_line": 176,
+      "line": 176,
+      "matched_text": "A mode change never stops",
+      "message": "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 8549,
+        "start": 8524
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 58,
+      "end_line": 191,
+      "line": 190,
+      "matched_text": "Press `?` in `mecatui` to see every mode, where it starts sessions, its\nceiling, and the restart that applies to your connection.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 9286,
+        "start": 9157
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 8,
+      "end_column": 52,
+      "end_line": 197,
+      "line": 196,
+      "matched_text": "A stored session in a mode the restarted server doesn't admit then\nrefuses to run, resume an approval, fork, or clear.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 9522,
+        "start": 9404
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 51,
+      "end_line": 228,
+      "line": 227,
+      "matched_text": "`--posture`, `--yolo`, the `mecatui` `--mode` flag, and the `posture:` settings\nkey still work and resolve to the equivalent mode.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 10948,
+        "start": 10818
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 62,
+      "end_column": 67,
+      "end_line": 229,
+      "line": 229,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 11039,
+        "start": 11034
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 67,
+      "end_column": 77,
+      "end_line": 229,
+      "line": 229,
+      "matched_text": "be removed",
+      "message": "passive voice \"be removed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 11049,
+        "start": 11039
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 78,
+      "end_column": 17,
+      "end_line": 230,
+      "line": 229,
+      "matched_text": "in a future release",
+      "message": "status language: in a future release -- it goes stale as soon as the code changes. State what the code does now.",
+      "rule_id": "core:docs-discipline.status-language",
+      "severity": "warning",
+      "span": {
+        "end": 11069,
+        "start": 11050
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 50,
+      "end_column": 27,
+      "end_line": 246,
+      "line": 245,
+      "matched_text": "can't be created in or\nswitched to `auto` without",
+      "message": "negative requirement: can't be created in or\nswitched to `auto` without -- the reader must invert it to find what to do. State what is required.",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning",
+      "span": {
+        "end": 11733,
+        "start": 11684
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 56,
+      "end_column": 66,
+      "end_line": 245,
+      "line": 245,
+      "matched_text": "be created",
+      "message": "passive voice \"be created\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 11700,
+        "start": 11690
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 74,
+      "end_column": 6,
+      "end_line": 257,
+      "line": 256,
+      "matched_text": "is bound",
+      "message": "passive voice \"is bound\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 12258,
+        "start": 12250
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 60,
+      "end_column": 66,
+      "end_line": 258,
+      "line": 258,
+      "matched_text": "is set",
+      "message": "passive voice \"is set\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 12395,
+        "start": 12389
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-descriptive",
+      "column": 1,
+      "end_column": 70,
+      "end_line": 275,
+      "line": 270,
+      "matched_text": "The checker then reviews each matching call in the background. The tool runs,\nand its result reaches the model without waiting. Findings appear as advisory\nguardrail events. A checker failure doesn't block the tool. At most four reviews run\nat once, and calls beyond that aren't reviewed. When a run ends, Mecatl cancels\nits unfinished reviews and doesn't report their findings. The startup line\nreports the checker as `advisory` and states whether `yolo` skips it.",
+      "message": "paragraph has 7 sentences, over the cap of six -- long blocks are hard to scan. Split it where the subject shifts, or make a series a list",
+      "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
+      "severity": "warning",
+      "span": {
+        "end": 13315,
+        "start": 12850
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 50,
+      "end_column": 63,
+      "end_line": 294,
+      "line": 294,
+      "matched_text": "model decides",
+      "message": "anthropomorphism: model decides -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "warning",
+      "span": {
+        "end": 14269,
+        "start": 14256
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 22,
+      "end_column": 23,
+      "end_line": 305,
+      "line": 305,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 14829,
+        "start": 14828
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 45,
+      "end_column": 9,
+      "end_line": 306,
+      "line": 305,
+      "matched_text": "pending subagent approval\nrequests",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 14885,
+        "start": 14851
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-practices",
+      "column": 72,
+      "end_column": 79,
+      "end_line": 309,
+      "line": 309,
+      "matched_text": "means a",
+      "message": "add \"that\" after \"means a\" -- without it the reader can parse the noun as the object and must reread",
+      "rule_id": "core:ste-practices.omitted-conjunction-that",
+      "severity": "suggestion",
+      "span": {
+        "end": 15030,
+        "start": 15023
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 10,
+      "end_column": 23,
+      "end_line": 310,
+      "line": 310,
+      "matched_text": "is configured",
+      "message": "passive voice \"is configured\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 15053,
+        "start": 15040
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 8,
+      "end_column": 104,
+      "end_line": 321,
+      "line": 321,
+      "matched_text": "`Read`, `ListDir`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, and read-only `Subagent` exploration",
+      "message": "sentence carries 7 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 15484,
+        "start": 15388
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 6,
+      "end_column": 56,
+      "end_line": 322,
+      "line": 322,
+      "matched_text": "`Shell`, `Edit`, `Write`, `Team`, and `SkillDraft`",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 15541,
+        "start": 15491
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 13,
+      "end_column": 22,
+      "end_line": 328,
+      "line": 328,
+      "matched_text": "is denied",
+      "message": "passive voice \"is denied\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 15784,
+        "start": 15775
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 23,
+      "end_column": 24,
+      "end_line": 331,
+      "line": 331,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 15932,
+        "start": 15931
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 42,
+      "end_column": 43,
+      "end_line": 332,
+      "line": 332,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 15975,
+        "start": 15974
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 41,
+      "end_line": 335,
+      "line": 335,
+      "matched_text": "An allow-always decision never overrides",
+      "message": "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16031,
+        "start": 15991
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "end_column": 41,
+      "end_line": 346,
+      "line": 346,
+      "matched_text": "Agreement later in the chat never starts",
+      "message": "negative guarantee: Agreement later in the chat never starts -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 16539,
+        "start": 16499
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 24,
+      "end_column": 36,
+      "end_line": 355,
+      "line": 355,
+      "matched_text": "is denied by",
+      "message": "passive voice \"is denied by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 16970,
+        "start": 16958
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 73,
+      "end_column": 74,
+      "end_line": 394,
+      "line": 394,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18063,
+        "start": 18062
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 18,
+      "end_column": 19,
+      "end_line": 409,
+      "line": 409,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18791,
+        "start": 18790
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 40,
+      "end_column": 41,
+      "end_line": 410,
+      "line": 410,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18832,
+        "start": 18831
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 33,
+      "end_column": 34,
+      "end_line": 411,
+      "line": 411,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18866,
+        "start": 18865
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 27,
+      "end_column": 28,
+      "end_line": 412,
+      "line": 412,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18894,
+        "start": 18893
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 35,
+      "end_column": 36,
+      "end_line": 413,
+      "line": 413,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 18930,
+        "start": 18929
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 7,
+      "end_column": 14,
+      "end_line": 418,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 19133,
+              "start": 19126
+            },
+            "text": "need"
+          }
+        ]
+      },
+      "line": 418,
+      "matched_text": "require",
+      "message": "use \"need\" for \"require\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 19133,
+        "start": 19126
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 14,
+      "end_column": 35,
+      "end_line": 433,
+      "line": 433,
+      "matched_text": "is still contained by",
+      "message": "passive voice \"is still contained by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 19863,
+        "start": 19842
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 16,
+      "end_column": 17,
+      "end_line": 438,
+      "line": 438,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 20098,
+        "start": 20097
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 16,
+      "end_column": 17,
+      "end_line": 447,
+      "line": 447,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 20570,
+        "start": 20569
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 27,
+      "end_column": 28,
+      "end_line": 464,
+      "line": 464,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21353,
+        "start": 21352
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 33,
+      "end_column": 34,
+      "end_line": 465,
+      "line": 465,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21387,
+        "start": 21386
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 41,
+      "end_column": 42,
+      "end_line": 466,
+      "line": 466,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 21429,
+        "start": 21428
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 36,
+      "end_column": 71,
+      "end_line": 470,
+      "line": 470,
+      "matched_text": "undrifted remembered trust decision",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 21641,
+        "start": 21606
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 73,
+      "end_column": 29,
+      "end_line": 471,
+      "line": 470,
+      "matched_text": "A permission mode never grants",
+      "message": "negative guarantee: A permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
+      "severity": "warning",
+      "span": {
+        "end": 21673,
+        "start": 21643
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 1,
+      "end_column": 29,
+      "end_line": 471,
+      "line": 471,
+      "matched_text": "permission mode never grants",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 21673,
+        "start": 21645
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 11,
+      "end_column": 26,
+      "end_line": 477,
+      "line": 476,
+      "matched_text": "Before you trust a repository, review its instructions, hooks,\nskills, and Git metadata.",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 22022,
+        "start": 21934
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 61,
+      "end_column": 79,
+      "end_line": 507,
+      "line": 506,
+      "matched_text": "That set covers\nShell, local mutation, read, and search tools, web, MCP, and delegation tools.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 23323,
+        "start": 23229
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 31,
+      "end_column": 48,
+      "end_line": 509,
+      "line": 509,
+      "matched_text": "is still reviewed",
+      "message": "passive voice \"is still reviewed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 23448,
+        "start": 23431
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 74,
+      "end_column": 89,
+      "end_line": 512,
+      "line": 512,
+      "matched_text": "take precedence",
+      "message": "nominalized action \"take precedence\" -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:ste-verbs.nominalized-action",
+      "severity": "suggestion",
+      "span": {
+        "end": 23594,
+        "start": 23579
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 56,
+      "end_line": 530,
+      "line": 529,
+      "matched_text": "The checker state is off with setup guidance, advisory, enforcing, or unknown\nwhen an older or unavailable server can't establish it.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 24436,
+        "start": 24303
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 55,
+      "end_line": 543,
+      "line": 542,
+      "matched_text": "Each review has 90 seconds in total for evidence authorization, dependency\nsnapshots, evidence preparation, and checker attempts.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 25006,
+        "start": 24877
+      }
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "reasons": []
+  },
+  "paragraphs": 83,
+  "path": "stacklok-after.md",
+  "per_100_words": 1.907,
+  "profile": "normal",
+  "prose": {
+    "errors": 0,
+    "findings": 63,
+    "per_100_words": 1.793,
+    "warnings": 24
+  },
+  "score": 93.2,
+  "sentences": 351,
+  "suggestions": 39,
+  "total_findings": 67,
+  "unchecked": [],
+  "warnings": 28,
+  "words": 3514
+}

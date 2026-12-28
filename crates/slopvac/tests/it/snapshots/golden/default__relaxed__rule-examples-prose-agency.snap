@@ -1,0 +1,640 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 14,
+      "findings": 14,
+      "gating_per_100_words": 8.187,
+      "over_budget": false,
+      "per_100_words": 8.187,
+      "score": 18.1,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.585,
+      "over_budget": false,
+      "per_100_words": 1.17,
+      "score": 94.2,
+      "suggestions": 0,
+      "warnings": 2
+    },
+    {
+      "budget": 2.0,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 14,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 24,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "The complaint becomes a",
+      "message": "false agency: The complaint becomes a -- the person who acted is gone. Name them, or put the reader in the seat with `you`.",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error",
+      "span": {
+        "end": 23,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 26,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "The suggestion turns into",
+      "message": "false agency: The suggestion turns into -- the person who acted is gone. Name them, or put the reader in the seat with `you`.",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error",
+      "span": {
+        "end": 85,
+        "start": 60
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "The data tells us",
+      "message": "false agency: The data tells us -- the person who acted is gone. Name them, or put the reader in the seat with `you`.",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error",
+      "span": {
+        "end": 167,
+        "start": 150
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 19,
+      "end_column": 37,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "the market rewards",
+      "message": "false agency: the market rewards -- the person who acted is gone. Name them, or put the reader in the seat with `you`.",
+      "rule_id": "core:prose-agency.false-agency",
+      "severity": "error",
+      "span": {
+        "end": 186,
+        "start": 168
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "It was decided",
+      "message": "agentless passive: It was decided -- the actor is removed. Name who acted.",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error",
+      "span": {
+        "end": 260,
+        "start": 246
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 19,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "Mistakes were made",
+      "message": "agentless passive: Mistakes were made -- the actor is removed. Name who acted.",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error",
+      "span": {
+        "end": 349,
+        "start": 331
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 19,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "It is assumed that",
+      "message": "agentless passive: It is assumed that -- the actor is removed. Name who acted.",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error",
+      "span": {
+        "end": 427,
+        "start": 409
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 16,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "This was agreed",
+      "message": "agentless passive: This was agreed -- the actor is removed. Name who acted.",
+      "rule_id": "core:prose-agency.agentless-passive",
+      "severity": "error",
+      "span": {
+        "end": 508,
+        "start": 493
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 9,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "This was",
+      "message": "unclear antecedent: This was -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 501,
+        "start": 493
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 17,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "The parser knows",
+      "message": "anthropomorphism: The parser knows -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error",
+      "span": {
+        "end": 620,
+        "start": 604
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 20,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "The app understands",
+      "message": "anthropomorphism: The app understands -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "rule_id": "core:prose-agency.anthropomorphism",
+      "severity": "error",
+      "span": {
+        "end": 695,
+        "start": 676
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 7,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "Look, ",
+      "message": "narrator-from-a-distance: Look, -- the reader cannot tell if it applies to them. Address them with a concrete action, or name who acted.",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "error",
+      "span": {
+        "end": 754,
+        "start": 748
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 7,
+      "end_column": 25,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "developers tend to",
+      "message": "narrator-from-a-distance: developers tend to -- the reader cannot tell if it applies to them. Address them with a concrete action, or name who acted.",
+      "rule_id": "core:prose-agency.narrator-distance",
+      "severity": "error",
+      "span": {
+        "end": 772,
+        "start": 754
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "It is recommended",
+      "message": "unattributed recommendation: It is recommended -- the reader cannot weigh advice from nobody. State the step, or name who recommends it.",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "error",
+      "span": {
+        "end": 876,
+        "start": 859
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 19,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "It is recommended ",
+      "message": "dead opener: It is recommended -- the reader reads filler before the subject. Start with the real subject.",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 877,
+        "start": 859
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-agency",
+      "column": 1,
+      "end_column": 28,
+      "end_line": 45,
+      "line": 45,
+      "matched_text": "The recommended approach is",
+      "message": "unattributed recommendation: The recommended approach is -- the reader cannot weigh advice from nobody. State the step, or name who recommends it.",
+      "rule_id": "core:prose-agency.unattributed-recommendation",
+      "severity": "error",
+      "span": {
+        "end": 955,
+        "start": 928
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "8.77 severity-weighted findings per 100 words, budget 8.0"
+    ]
+  },
+  "paragraphs": 24,
+  "path": "rule-examples-prose-agency.md",
+  "per_100_words": 9.357,
+  "profile": "relaxed",
+  "prose": {
+    "errors": 14,
+    "findings": 16,
+    "per_100_words": 9.357,
+    "warnings": 2
+  },
+  "score": 67.7,
+  "sentences": 24,
+  "suggestions": 0,
+  "total_findings": 16,
+  "unchecked": [],
+  "warnings": 2,
+  "words": 171
+}

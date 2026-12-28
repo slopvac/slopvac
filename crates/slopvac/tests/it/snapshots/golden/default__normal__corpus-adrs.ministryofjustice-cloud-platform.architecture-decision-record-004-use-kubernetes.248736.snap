@@ -1,0 +1,577 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 1,
+      "findings": 1,
+      "per_100_words": 0.33,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.33,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 96.7,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 5,
+      "gating_per_100_words": 0.825,
+      "over_budget": false,
+      "per_100_words": 1.65,
+      "score": 91.7,
+      "suggestions": 0,
+      "warnings": 5
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.165,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 98.3,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 2.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 3,
+      "gating_per_100_words": 0.495,
+      "over_budget": false,
+      "per_100_words": 0.99,
+      "score": 95.0,
+      "suggestions": 0,
+      "warnings": 3
+    }
+  ],
+  "errors": 1,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 7,
+      "end_column": 17,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 16,
+              "start": 6
+            },
+            "text": "Kubernetes"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "kubernetes",
+      "message": "\"kubernetes\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"Kubernetes\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 16,
+        "start": 6
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 100,
+      "end_column": 104,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 539,
+        "start": 535
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 460,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
+      "message": "sentence of 58 words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list.",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning",
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 44,
+      "end_column": 47,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 852,
+        "start": 849
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 104,
+      "end_column": 119,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "a wide range of",
+      "message": "fake specificity: a wide range of -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 924,
+        "start": 909
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 9,
+      "end_line": 34,
+      "line": 34,
+      "matched_text": "There is",
+      "message": "dead opener: There is -- the reader reads filler before the subject. Start with the real subject.",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 1688,
+        "start": 1680
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 78,
+      "end_column": 82,
+      "end_line": 38,
+      "line": 38,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1923,
+        "start": 1919
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 4,
+      "end_column": 11,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "Several",
+      "message": "vague quantifier: Several -- the reader can't judge scale. Give the count, or name the cases",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "warning",
+      "span": {
+        "end": 1973,
+        "start": 1966
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 104,
+      "end_column": 110,
+      "end_line": 43,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2207,
+              "start": 2201
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 43,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 2207,
+        "start": 2201
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "terms",
+      "column": 197,
+      "end_column": 203,
+      "end_line": 43,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 2300,
+              "start": 2294
+            },
+            "text": "GitHub"
+          }
+        ]
+      },
+      "line": 43,
+      "matched_text": "Github",
+      "message": "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"GitHub\".",
+      "rule_id": "core:terms.casing",
+      "severity": "warning",
+      "span": {
+        "end": 2300,
+        "start": 2294
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "paragraphs": 8,
+  "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
+  "per_100_words": 3.3,
+  "profile": "normal",
+  "prose": {
+    "errors": 0,
+    "findings": 9,
+    "per_100_words": 2.97,
+    "warnings": 9
+  },
+  "score": 81.8,
+  "sentences": 27,
+  "suggestions": 0,
+  "total_findings": 10,
+  "unchecked": [],
+  "warnings": 9,
+  "words": 303
+}

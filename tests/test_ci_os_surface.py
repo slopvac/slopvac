@@ -300,24 +300,21 @@ EXPECTED_PACKAGES = {
     "linux-arm64": [
         "slopvac-pcre2",
         "slopvac-comments",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
     ],
     "linux-x64-musl": [
         "slopvac-plugins",
         "slopvac-pcre2",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
         "slopvac-update",
     ],
     "linux-arm64-musl": [
         "slopvac-pcre2",
         "slopvac-comments",
-        "slopvac-engine",
-        "slopvac-rules",
         "slopvac",
+        "slopvac-rules",
         "slopvac-plugins",
         "slopvac-update",
     ],
@@ -376,7 +373,7 @@ def test_a_leg_builds_exactly_its_units_targets_and_filters_to_their_tests():
     assert terms == [
         "(package(slopvac-pcre2))",
         "(package(slopvac-comments))",
-        "((binary_id(slopvac-engine::it) & test(/^golden::/)))",
+        "((binary_id(slopvac::it) & test(/^golden::/)))",
         "((binary_id(slopvac-rules::it) & test(/^core_rules::/)))",
         "((binary_id(slopvac)) & test(/^engine::jit_parity_tests::/))",
     ]

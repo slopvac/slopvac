@@ -3282,7 +3282,6 @@ dependencies = [
  "frontmatter-spans",
  "globset",
  "ignore",
- "insta",
  "proptest",
  "pulldown-cmark",
  "rayon",

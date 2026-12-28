@@ -34,7 +34,6 @@ mod front_matter_scalars;
 mod genre_applies_to;
 mod genre_kind_gate;
 mod genre_levels;
-mod golden;
 mod html_file;
 mod html_fix;
 mod lint_work;

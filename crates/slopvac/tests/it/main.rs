@@ -85,6 +85,7 @@ mod explain_config_redaction;
 mod format_shorthands;
 mod full_cli;
 mod genre_assignments;
+mod golden;
 mod hooks_s2_extractor;
 mod hooks_s2_scorer;
 mod hooks_s2_tagger;

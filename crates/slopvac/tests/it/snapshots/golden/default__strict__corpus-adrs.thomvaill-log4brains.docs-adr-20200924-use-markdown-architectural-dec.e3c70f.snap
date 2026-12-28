@@ -1,0 +1,579 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 4,
+      "per_100_words": 2.21,
+      "warnings": 4
+    }
+  },
+  "categories": [
+    {
+      "budget": null,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": 1.105,
+      "over_budget": false,
+      "per_100_words": 2.21,
+      "score": 89.0,
+      "suggestions": 0,
+      "warnings": 4
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "docs-discipline",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.552,
+      "over_budget": false,
+      "per_100_words": 0.552,
+      "score": 94.5,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 3,
+      "gating_per_100_words": 0.829,
+      "over_budget": false,
+      "per_100_words": 1.657,
+      "score": 91.7,
+      "suggestions": 0,
+      "warnings": 3
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-format",
+      "errors": 4,
+      "findings": 4,
+      "gating_per_100_words": 2.21,
+      "over_budget": false,
+      "per_100_words": 2.21,
+      "score": 77.9,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 5,
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 3,
+      "end_column": 46,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "Use Markdown Architectural Decision Records",
+      "message": "title-case heading: Use Markdown Architectural Decision Records -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 45,
+        "start": 2
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 33,
+      "end_line": 6,
+      "line": 6,
+      "matched_text": "Context and Problem Statement",
+      "message": "title-case heading: Context and Problem Statement -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 118,
+        "start": 89
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 8,
+      "line": 8,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 123,
+        "start": 120
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 22,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "Considered Options",
+      "message": "title-case heading: Considered Options -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 262,
+        "start": 244
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-format",
+      "column": 45,
+      "end_column": 46,
+      "end_line": 14,
+      "line": 14,
+      "matched_text": "–",
+      "message": "em/en dash: – -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error",
+      "span": {
+        "end": 377,
+        "start": 374
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-format",
+      "column": 109,
+      "end_column": 110,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "–",
+      "message": "em/en dash: – -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error",
+      "span": {
+        "end": 542,
+        "start": 539
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-format",
+      "column": 116,
+      "end_column": 117,
+      "end_line": 16,
+      "line": 16,
+      "matched_text": "–",
+      "message": "em/en dash: – -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error",
+      "span": {
+        "end": 701,
+        "start": 698
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-format",
+      "column": 12,
+      "end_column": 13,
+      "end_line": 18,
+      "line": 18,
+      "matched_text": "–",
+      "message": "em/en dash: – -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "rule_id": "core:prose-format.no-unicode-dash",
+      "severity": "error",
+      "span": {
+        "end": 831,
+        "start": 828
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-formatting",
+      "column": 4,
+      "end_column": 20,
+      "end_line": 20,
+      "line": 20,
+      "matched_text": "Decision Outcome",
+      "message": "title-case heading: Decision Outcome -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "rule_id": "core:ai-tells-formatting.title-case-heading",
+      "severity": "warning",
+      "span": {
+        "end": 897,
+        "start": 881
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 36,
+      "end_column": 40,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "warning",
+      "span": {
+        "end": 1243,
+        "start": 1239
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 44,
+      "end_column": 55,
+      "end_line": 28,
+      "line": 28,
+      "matched_text": "facilitates",
+      "message": "wordy: facilitates -- the short word carries the same meaning. Use \"help|ease\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 1316,
+        "start": 1305
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 71,
+      "end_column": 75,
+      "end_line": 30,
+      "line": 30,
+      "matched_text": "ADRs",
+      "message": "internal reference: ADRs -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 1441,
+        "start": 1437
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "5 error(s), limit 0",
+      "4 Unicode dash(es), limit 0",
+      "4.70 severity-weighted findings per 100 words, budget 1.5",
+      "score 20.3, minimum 85.0"
+    ]
+  },
+  "paragraphs": 3,
+  "path": "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f.md",
+  "per_100_words": 6.63,
+  "profile": "strict",
+  "prose": {
+    "errors": 5,
+    "findings": 8,
+    "per_100_words": 4.42,
+    "warnings": 3
+  },
+  "score": 20.3,
+  "sentences": 27,
+  "suggestions": 0,
+  "total_findings": 12,
+  "unchecked": [],
+  "warnings": 7,
+  "words": 181
+}

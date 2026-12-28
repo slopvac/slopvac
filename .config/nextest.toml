@@ -121,7 +121,7 @@ not (
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
-  (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
+  (binary_id(slopvac::it) & test(/^golden::golden::(stacklok_pages|corpus_documents|markdown_run)::/)) |
   (binary_id(slopvac-engine::it) & test(/^tag_build_budget::/)) |
   (binary_id(slopvac-rules::it) & test(/^core_rules::/)) |
   (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
@@ -947,11 +947,7 @@ not (
 & not
 (
   (binary_id(slopvac-engine::it) & (
-    test(=golden::golden::corpus_documents::profile_3___relaxed__) |
-    test(=golden::golden::stacklok_pages::profile_3___relaxed__) |
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context) |
-    test(=golden::golden::corpus_documents::profile_1___strict__) |
-    test(=golden::golden::corpus_documents::profile_2___normal__) |
     test(=tagging_work::mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)
   )) |
   (binary_id(slopvac-rules::it) & (
@@ -1212,7 +1208,7 @@ not
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
-  (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
+  (binary_id(slopvac::it) & test(/^golden::golden::(stacklok_pages|corpus_documents|markdown_run)::/)) |
   (binary_id(slopvac-engine::it) & test(/^tag_build_budget::/)) |
   (binary_id(slopvac-rules::it) & test(/^core_rules::/)) |
   (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
@@ -2060,7 +2056,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
-  (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
+  (binary_id(slopvac::it) & test(/^golden::golden::(stacklok_pages|corpus_documents|markdown_run)::/)) |
   (binary_id(slopvac-engine::it) & test(/^tag_build_budget::/)) |
   (binary_id(slopvac-rules::it) & test(/^core_rules::/)) |
   (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
@@ -2886,11 +2882,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 & not
 (
   (binary_id(slopvac-engine::it) & (
-    test(=golden::golden::corpus_documents::profile_3___relaxed__) |
-    test(=golden::golden::stacklok_pages::profile_3___relaxed__) |
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context) |
-    test(=golden::golden::corpus_documents::profile_1___strict__) |
-    test(=golden::golden::corpus_documents::profile_2___normal__) |
     test(=tagging_work::mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)
   )) |
   (binary_id(slopvac-rules::it) & (
@@ -3017,15 +3009,14 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 '''
 
 # The nightly snapshot tier of `.github/workflows/heavy.yml`: every test that reads a snapshot in
-# slopvac-engine and slopvac-rules, so `cargo insta test --unreferenced=reject` can fail on a
-# snapshot file that no test reads. cargo-insta forwards no filterset to nextest (it places
-# arguments after `--`, where nextest takes test-name filters only), so the step selects this
-# profile with `--nextest-profile snapshots`.
+# slopvac-rules, so `cargo insta test --unreferenced=reject` can fail on a snapshot file that no
+# test reads. cargo-insta forwards no filterset to nextest (it places arguments after `--`, where
+# nextest takes test-name filters only), so the step selects this profile with
+# `--nextest-profile snapshots`.
 [profile.snapshots]
 inherits = "ci"
 default-filter = '''
-(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | (binary_id(slopvac-rules::it) & test(/^token_spans::/)) |
-(binary_id(slopvac-engine::it) & test(/^golden::/))
+(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | (binary_id(slopvac-rules::it) & test(/^token_spans::/))
 '''
 
 # The stress test starts plugins in rounds and takes about a minute.

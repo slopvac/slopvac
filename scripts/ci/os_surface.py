@@ -109,7 +109,7 @@ MACOS = (
 
 # The engine's regular expressions on the JIT and the interpreter, end to end.
 REGEX_PARITY = (
-    Unit("slopvac-engine", ("golden",)),
+    Unit("slopvac", ("golden",)),
     Unit("slopvac-rules", ("core_rules",)),
     Unit("slopvac", ("lib",), "test(/^engine::jit_parity_tests::/)"),
 )

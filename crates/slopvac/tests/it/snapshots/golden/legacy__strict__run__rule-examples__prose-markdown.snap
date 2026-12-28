@@ -1,0 +1,292 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: "run_record(code, summary)"
+---
+{
+  "exit_code": 1,
+  "summary": {
+    "ai_register": {
+      "strong": {
+        "errors": 11,
+        "findings": 11,
+        "per_100_words": 0.224,
+        "warnings": 0
+      },
+      "weak": {
+        "errors": 44,
+        "findings": 99,
+        "per_100_words": 2.015,
+        "warnings": 52
+      }
+    },
+    "categories": [
+      {
+        "category": "ai-residue",
+        "errors": 3,
+        "findings": 3,
+        "per_100_words": 0.061,
+        "score": 97.7,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ai-tells-agentic",
+        "errors": 0,
+        "findings": 3,
+        "per_100_words": 0.061,
+        "score": 98.8,
+        "suggestions": 0,
+        "warnings": 3
+      },
+      {
+        "category": "ai-tells-content-shape",
+        "errors": 12,
+        "findings": 12,
+        "per_100_words": 0.244,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ai-tells-figurative",
+        "errors": 0,
+        "findings": 18,
+        "per_100_words": 0.366,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 18
+      },
+      {
+        "category": "ai-tells-formatting",
+        "errors": 0,
+        "findings": 6,
+        "per_100_words": 0.122,
+        "score": 94.7,
+        "suggestions": 0,
+        "warnings": 6
+      },
+      {
+        "category": "ai-tells-register",
+        "errors": 14,
+        "findings": 14,
+        "per_100_words": 0.285,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ai-tells-structure",
+        "errors": 29,
+        "findings": 57,
+        "per_100_words": 1.16,
+        "score": 89.4,
+        "suggestions": 3,
+        "warnings": 25
+      },
+      {
+        "category": "diagram",
+        "errors": 0,
+        "findings": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "docs-discipline",
+        "errors": 15,
+        "findings": 15,
+        "per_100_words": 0.305,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "orwell",
+        "errors": 14,
+        "findings": 14,
+        "per_100_words": 0.285,
+        "score": 89.9,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-agency",
+        "errors": 14,
+        "findings": 14,
+        "per_100_words": 0.285,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-craft",
+        "errors": 0,
+        "findings": 71,
+        "per_100_words": 1.445,
+        "score": 82.7,
+        "suggestions": 3,
+        "warnings": 68
+      },
+      {
+        "category": "prose-discipline",
+        "errors": 22,
+        "findings": 22,
+        "per_100_words": 0.448,
+        "score": 89.5,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-format",
+        "errors": 2,
+        "findings": 2,
+        "per_100_words": 0.041,
+        "score": 98.5,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-inclusive",
+        "errors": 0,
+        "findings": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-inflation",
+        "errors": 33,
+        "findings": 33,
+        "per_100_words": 0.672,
+        "score": 79.4,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-promotion",
+        "errors": 11,
+        "findings": 11,
+        "per_100_words": 0.224,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "prose-scope",
+        "errors": 14,
+        "findings": 14,
+        "per_100_words": 0.285,
+        "score": 87.8,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-descriptive",
+        "errors": 3,
+        "findings": 3,
+        "per_100_words": 0.061,
+        "score": 95.1,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-nouns",
+        "errors": 5,
+        "findings": 5,
+        "per_100_words": 0.102,
+        "score": 96.8,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-practices",
+        "errors": 0,
+        "findings": 23,
+        "per_100_words": 0.468,
+        "score": 94.3,
+        "suggestions": 9,
+        "warnings": 14
+      },
+      {
+        "category": "ste-procedural",
+        "errors": 19,
+        "findings": 50,
+        "per_100_words": 1.018,
+        "score": 86.8,
+        "suggestions": 31,
+        "warnings": 0
+      },
+      {
+        "category": "ste-punctuation",
+        "errors": 0,
+        "findings": 24,
+        "per_100_words": 0.488,
+        "score": 88.9,
+        "suggestions": 0,
+        "warnings": 24
+      },
+      {
+        "category": "ste-safety",
+        "errors": 2,
+        "findings": 2,
+        "per_100_words": 0.041,
+        "score": 96.2,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-sentences",
+        "errors": 12,
+        "findings": 12,
+        "per_100_words": 0.244,
+        "score": 93.6,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-verbs",
+        "errors": 76,
+        "findings": 76,
+        "per_100_words": 1.547,
+        "score": 56.3,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "ste-words",
+        "errors": 20,
+        "findings": 20,
+        "per_100_words": 0.407,
+        "score": 88.9,
+        "suggestions": 0,
+        "warnings": 0
+      },
+      {
+        "category": "terms",
+        "errors": 0,
+        "findings": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
+        "warnings": 0
+      }
+    ],
+    "documents": 26,
+    "errors": 320,
+    "findings": 524,
+    "passed": false,
+    "per_100_words": 10.663,
+    "prose": {
+      "errors": 265,
+      "findings": 414,
+      "per_100_words": 8.425,
+      "warnings": 106
+    },
+    "score": 13.4,
+    "suggestions": 46,
+    "warnings": 158,
+    "words": 4914
+  }
+}

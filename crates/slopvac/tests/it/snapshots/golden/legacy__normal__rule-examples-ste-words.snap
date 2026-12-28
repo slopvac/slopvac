@@ -1,0 +1,988 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-content-shape",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.187,
+      "over_budget": false,
+      "per_100_words": 0.375,
+      "score": 93.0,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 7,
+      "gating_per_100_words": 0.562,
+      "over_budget": false,
+      "per_100_words": 2.622,
+      "score": 85.0,
+      "suggestions": 4,
+      "warnings": 3
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-inflation",
+      "errors": 1,
+      "findings": 2,
+      "gating_per_100_words": 0.375,
+      "over_budget": false,
+      "per_100_words": 0.749,
+      "score": 80.3,
+      "suggestions": 1,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 7,
+      "gating_per_100_words": 0.936,
+      "over_budget": false,
+      "per_100_words": 2.622,
+      "score": 70.0,
+      "suggestions": 2,
+      "warnings": 5
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.749,
+      "score": 98.1,
+      "suggestions": 2,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 11,
+      "gating_per_100_words": 1.685,
+      "over_budget": true,
+      "per_100_words": 4.12,
+      "score": 65.2,
+      "suggestions": 2,
+      "warnings": 9
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 1,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 26,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "The operator will utilize",
+      "message": "step isn't in the imperative: The operator will utilize -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 0
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 14,
+      "end_column": 19,
+      "end_line": 1,
+      "line": 1,
+      "matched_text": "will ",
+      "message": "future tense: will -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 18,
+        "start": 13
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 19,
+      "end_column": 26,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 25,
+              "start": 18
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "utilize",
+      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 18
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 19,
+      "end_column": 26,
+      "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 25,
+              "start": 18
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 1,
+      "matched_text": "utilize",
+      "message": "use \"use\" for \"utilize\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 25,
+        "start": 18
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 12,
+      "end_column": 20,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 165,
+              "start": 157
+            },
+            "text": "use"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "utilizes",
+      "message": "wordy: utilizes -- the short word carries the same meaning. Use \"use\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 165,
+        "start": 157
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "orwell",
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "message": "compound preposition: use \"before\" for \"prior to\" -- the extra words add length and no meaning",
+      "rule_id": "core:orwell.compound-preposition",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "message": "wordy: prior to -- the short word carries the same meaning. Use \"before\".",
+      "rule_id": "core:prose-craft.wordiness",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 41,
+      "end_column": 49,
+      "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 194,
+              "start": 186
+            },
+            "text": "before"
+          }
+        ]
+      },
+      "line": 5,
+      "matched_text": "prior to",
+      "message": "use \"before\" for \"prior to\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 194,
+        "start": 186
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 67,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "Ensure that the migration completed before you restart the worker.",
+      "message": "condition follows the command: Ensure that the migration completed before you restart the worker. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 340,
+        "start": 274
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 1,
+      "end_column": 7,
+      "end_line": 9,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 280,
+              "start": 274
+            },
+            "text": "Make sure"
+          }
+        ]
+      },
+      "line": 9,
+      "matched_text": "Ensure",
+      "message": "use \"make sure\" for \"Ensure\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 280,
+        "start": 274
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 70,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "Make sure that the migration completed before you restart the worker.",
+      "message": "condition follows the command: Make sure that the migration completed before you restart the worker. -- the reader may act before reading it. Put the condition first",
+      "rule_id": "core:ste-procedural.condition-after-command",
+      "severity": "suggestion",
+      "span": {
+        "end": 411,
+        "start": 342
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "The worker should",
+      "message": "step isn't in the imperative: The worker should -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 430,
+        "start": 413
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 12,
+      "end_column": 18,
+      "end_line": 13,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 430,
+              "start": 424
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 13,
+      "matched_text": "should",
+      "message": "use \"must\" for \"should\" -- the reader can't tell whether the step is required. Write \"must\" for a requirement, or say the step is optional",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion",
+      "span": {
+        "end": 430,
+        "start": 424
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 16,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "The worker must",
+      "message": "step isn't in the imperative: The worker must -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 494,
+        "start": 479
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 9,
+      "end_column": 15,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "shall ",
+      "message": "future tense: shall -- a future verb can read as a promise. Describe what it does now.",
+      "rule_id": "core:prose-craft.future-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 557,
+        "start": 551
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 9,
+      "end_column": 14,
+      "end_line": 17,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 556,
+              "start": 551
+            },
+            "text": "must"
+          }
+        ]
+      },
+      "line": 17,
+      "matched_text": "shall",
+      "message": "use \"must\" for \"shall\" -- the reader can't tell whether the step is required. Write \"must\" for a requirement, or say the step is optional",
+      "rule_id": "core:ste-words.obligation-word-substitution",
+      "severity": "suggestion",
+      "span": {
+        "end": 556,
+        "start": 551
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 15,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "You can delete",
+      "message": "step isn't in the imperative: You can delete -- the reader can't tell whether to act now. Write it as a command",
+      "rule_id": "core:ste-procedural.instruction-not-imperative",
+      "severity": "warning",
+      "span": {
+        "end": 768,
+        "start": 754
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 31,
+      "end_column": 37,
+      "end_line": 27,
+      "line": 27,
+      "matched_text": "easily",
+      "message": "borderline hype: easily -- it states a feeling and no fact. Keep it only if a number or example backs it",
+      "rule_id": "core:prose-inflation.borderline-hype",
+      "severity": "suggestion",
+      "span": {
+        "end": 790,
+        "start": 784
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 12,
+      "end_column": 19,
+      "end_line": 29,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 840,
+              "start": 833
+            },
+            "text": "sent by email"
+          }
+        ]
+      },
+      "line": 29,
+      "matched_text": "emailed",
+      "message": "don't use \"emailed\" as a verb -- readers and translators must guess the action. Use \"sent by email\"",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "warning",
+      "span": {
+        "end": 840,
+        "start": 833
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 947,
+        "start": 944
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 4,
+      "end_column": 15,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "architected",
+      "message": "business jargon: architected -- it hides the action and may need a lookup. Use the plain verb",
+      "rule_id": "core:prose-inflation.business-jargon",
+      "severity": "error",
+      "span": {
+        "end": 958,
+        "start": 947
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 4,
+      "end_column": 15,
+      "end_line": 33,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 958,
+              "start": 947
+            },
+            "text": "designed"
+          }
+        ]
+      },
+      "line": 33,
+      "matched_text": "architected",
+      "message": "don't use \"architected\" as a verb -- readers and translators must guess the action. Use \"designed\"",
+      "rule_id": "core:ste-words.noun-used-as-verb",
+      "severity": "warning",
+      "span": {
+        "end": 958,
+        "start": 947
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 4,
+      "end_line": 35,
+      "line": 35,
+      "matched_text": "We ",
+      "message": "first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 1001,
+        "start": 998
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 22,
+      "end_column": 28,
+      "end_line": 37,
+      "line": 37,
+      "matched_text": "gotcha",
+      "message": "\"gotcha\" is slang or jargon -- outside readers may not know it. Say what happens in plain words",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "warning",
+      "span": {
+        "end": 1076,
+        "start": 1070
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 1,
+      "end_column": 5,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "Nuke",
+      "message": "\"Nuke\" is slang or jargon -- outside readers may not know it. Say what happens in plain words",
+      "rule_id": "core:ste-words.slang-or-jargon-term",
+      "severity": "warning",
+      "span": {
+        "end": 1181,
+        "start": 1177
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-procedural",
+      "column": 1,
+      "end_column": 37,
+      "end_line": 43,
+      "line": 43,
+      "matched_text": "Delete the cache directory and start",
+      "message": "step carries more than one instruction: Delete the cache directory and start -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "warning",
+      "span": {
+        "end": 1256,
+        "start": 1220
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "The deploy",
+      "message": "don't use \"The deploy\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning",
+      "span": {
+        "end": 1428,
+        "start": 1418
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 41,
+      "end_column": 52,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "was missing",
+      "message": "complex verb construction \"was missing\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1469,
+        "start": 1458
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 45,
+      "end_column": 56,
+      "end_line": 51,
+      "line": 51,
+      "matched_text": "was missing",
+      "message": "complex verb construction \"was missing\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1527,
+        "start": 1516
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 7,
+      "end_column": 14,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "a rerun",
+      "message": "don't use \"a rerun\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning",
+      "span": {
+        "end": 1543,
+        "start": 1536
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0",
+      "3.75 severity-weighted findings per 100 words, budget 3.0",
+      "score 53.9, minimum 70.0",
+      "ste-words at 1.69 severity-weighted findings per 100 words, budget 1.5"
+    ]
+  },
+  "paragraphs": 28,
+  "path": "rule-examples-ste-words.md",
+  "per_100_words": 11.236,
+  "profile": "normal",
+  "prose": {
+    "errors": 1,
+    "findings": 30,
+    "per_100_words": 11.236,
+    "warnings": 18
+  },
+  "score": 53.9,
+  "sentences": 30,
+  "suggestions": 11,
+  "total_findings": 30,
+  "unchecked": [],
+  "warnings": 18,
+  "words": 267
+}

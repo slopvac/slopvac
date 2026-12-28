@@ -1,0 +1,683 @@
+---
+source: crates/slopvac/tests/it/golden.rs
+expression: document
+---
+{
+  "ai_register": {
+    "strong": {
+      "errors": 0,
+      "findings": 0,
+      "per_100_words": 0.0,
+      "warnings": 0
+    },
+    "weak": {
+      "errors": 1,
+      "findings": 1,
+      "per_100_words": 0.33,
+      "warnings": 0
+    }
+  },
+  "categories": [
+    {
+      "budget": 0.0,
+      "category": "ai-residue",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-agentic",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "ai-tells-content-shape",
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.33,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 75.2,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "ai-tells-figurative",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ai-tells-formatting",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-register",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "ai-tells-structure",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": null,
+      "category": "diagram",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.5,
+      "category": "docs-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "orwell",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-agency",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "prose-craft",
+      "errors": 0,
+      "findings": 5,
+      "gating_per_100_words": 0.33,
+      "over_budget": false,
+      "per_100_words": 1.65,
+      "score": 90.9,
+      "suggestions": 3,
+      "warnings": 2
+    },
+    {
+      "budget": 0.8,
+      "category": "prose-discipline",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-format",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "prose-inclusive",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-inflation",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 99.2,
+      "suggestions": 1,
+      "warnings": 0
+    },
+    {
+      "budget": 0.4,
+      "category": "prose-promotion",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 0.6,
+      "category": "prose-scope",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-descriptive",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": 0.33,
+      "over_budget": false,
+      "per_100_words": 0.66,
+      "score": 90.1,
+      "suggestions": 0,
+      "warnings": 2
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-nouns",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 99.2,
+      "suggestions": 1,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-practices",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-procedural",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-punctuation",
+      "errors": 0,
+      "findings": 2,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.66,
+      "score": 98.3,
+      "suggestions": 2,
+      "warnings": 0
+    },
+    {
+      "budget": 0.0,
+      "category": "ste-safety",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-sentences",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.165,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 96.7,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": 1.0,
+      "category": "ste-verbs",
+      "errors": 0,
+      "findings": 4,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 1.32,
+      "score": 96.7,
+      "suggestions": 4,
+      "warnings": 0
+    },
+    {
+      "budget": 1.5,
+      "category": "ste-words",
+      "errors": 0,
+      "findings": 1,
+      "gating_per_100_words": 0.165,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 96.7,
+      "suggestions": 0,
+      "warnings": 1
+    },
+    {
+      "budget": null,
+      "category": "terms",
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
+      "warnings": 0
+    }
+  ],
+  "errors": 1,
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 67,
+      "end_column": 78,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "has evolved",
+      "message": "complex verb construction \"has evolved\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 187,
+        "start": 176
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 94,
+      "end_column": 101,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "has led",
+      "message": "complex verb construction \"has led\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 210,
+        "start": 203
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 100,
+      "end_column": 104,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 539,
+        "start": 535
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 1,
+      "end_column": 145,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "The last few years has seen the advent of several products specifically focused on the problem of running and managing containers in production:",
+      "message": "lead-in before the colon has 23 words, over the cap of 20 -- the reader must hold it before the first item. Shorten it, or move detail into the items",
+      "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
+      "severity": "suggestion",
+      "span": {
+        "end": 721,
+        "start": 577
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 20,
+      "end_column": 28,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "has seen",
+      "message": "complex verb construction \"has seen\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 604,
+        "start": 596
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 460,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
+      "message": "sentence of 58 words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list.",
+      "rule_id": "core:prose-craft.sentence-length",
+      "severity": "warning",
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-descriptive",
+      "column": 1,
+      "end_column": 460,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
+      "message": "sentence has 58 words, over the 25-word cap for explanatory text -- long sentences lose non-native readers. Split it, or move a series into a list",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning",
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
+      "column": 1,
+      "end_column": 460,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
+      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "warning",
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 44,
+      "end_column": 47,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "we ",
+      "message": "first-person plural: we -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 852,
+        "start": 849
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
+      "column": 47,
+      "end_column": 54,
+      "end_line": 25,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 859,
+              "start": 852
+            },
+            "text": "need"
+          }
+        ]
+      },
+      "line": 25,
+      "matched_text": "require",
+      "message": "use \"need\" for \"require\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "rule_id": "core:ste-words.approved-word-substitution",
+      "severity": "warning",
+      "span": {
+        "end": 859,
+        "start": 852
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 104,
+      "end_column": 119,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": "a wide range of",
+      "message": "fake specificity: a wide range of -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "rule_id": "core:ai-tells-content-shape.fake-specificity",
+      "severity": "error",
+      "span": {
+        "end": 924,
+        "start": 909
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-punctuation",
+      "column": 305,
+      "end_column": 306,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": ";",
+      "message": "semicolon: ; -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "rule_id": "core:ste-punctuation.semicolon-used",
+      "severity": "suggestion",
+      "span": {
+        "end": 1111,
+        "start": 1110
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 62,
+      "end_column": 96,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "emerging defacto industry standard",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 1456,
+        "start": 1422
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 9,
+      "end_line": 34,
+      "line": 34,
+      "matched_text": "There is",
+      "message": "dead opener: There is -- the reader reads filler before the subject. Start with the real subject.",
+      "rule_id": "core:prose-craft.dead-opener",
+      "severity": "warning",
+      "span": {
+        "end": 1688,
+        "start": 1680
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 88,
+      "end_column": 96,
+      "end_line": 34,
+      "line": 34,
+      "matched_text": "has been",
+      "message": "complex verb construction \"has been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1775,
+        "start": 1767
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 78,
+      "end_column": 82,
+      "end_line": 38,
+      "line": 38,
+      "matched_text": "our ",
+      "message": "first-person plural: our -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "rule_id": "core:prose-craft.first-person-plural",
+      "severity": "suggestion",
+      "span": {
+        "end": 1923,
+        "start": 1919
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 4,
+      "end_column": 11,
+      "end_line": 42,
+      "line": 42,
+      "matched_text": "Several",
+      "message": "vague quantifier: Several -- the reader can't judge scale. Give the count, or name the cases",
+      "rule_id": "core:prose-inflation.vague-quantifier",
+      "severity": "suggestion",
+      "span": {
+        "end": 1973,
+        "start": 1966
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-descriptive",
+      "column": 4,
+      "end_column": 203,
+      "end_line": 43,
+      "line": 43,
+      "matched_text": "Requirement to use an identity broker for Kubernetes user authentication, given the decision to use Github as an identity provider and the lack of a common auth protocol between Kubernetes and Github",
+      "message": "sentence has 30 words, over the 25-word cap for explanatory text -- long sentences lose non-native readers. Split it, or move a series into a list",
+      "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
+      "severity": "warning",
+      "span": {
+        "end": 2300,
+        "start": 2101
+      }
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
+  },
+  "paragraphs": 8,
+  "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
+  "per_100_words": 5.941,
+  "profile": "normal",
+  "prose": {
+    "errors": 0,
+    "findings": 17,
+    "per_100_words": 5.611,
+    "warnings": 6
+  },
+  "score": 77.7,
+  "sentences": 27,
+  "suggestions": 11,
+  "total_findings": 18,
+  "unchecked": [],
+  "warnings": 6,
+  "words": 303
+}

@@ -938,7 +938,7 @@ def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[d
 def test_the_job_setup_puts_only_the_docutils_directory_on_path(docs, tmp_path):
     # The stubs resolve without this entry, so the gate step's own run cannot show a
     # dropped write. The golden RST cases need the docutils venv on PATH whenever
-    # SLOPVAC_RST_LIVE is set (crates/slopvac-engine/tests/it/golden.rs).
+    # SLOPVAC_RST_LIVE is set (crates/slopvac/tests/it/golden.rs).
     env, path = job_setup(docs, tmp_path)
     assert path == [str(tmp_path / "runner-temp" / "rst-venv" / "bin")]
     assert env.get("SLOPVAC_RST_LIVE") == "1"

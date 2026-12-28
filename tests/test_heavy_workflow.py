@@ -115,8 +115,7 @@ SNAPSHOT_BINARIES = [
 ]
 SNAPSHOT_FILTER = (
     "(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | "
-    "(binary_id(slopvac-rules::it) & test(/^token_spans::/)) | "
-    "(binary_id(slopvac-engine::it) & test(/^golden::/))"
+    "(binary_id(slopvac-rules::it) & test(/^token_spans::/))"
 )
 
 
@@ -139,7 +138,7 @@ def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
     assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
     assert sorted(binaries) == sorted({binary for _, binary in SNAPSHOT_BINARIES})
-    # The `it` binaries hold more than the snapshot readers: only `golden::`, `core_rules::` and `token_spans::` read one.
+    # The `it` binaries hold more than the snapshot readers: only `core_rules::` and `token_spans::` read one.
     assert selection == SNAPSHOT_FILTER
 
 
