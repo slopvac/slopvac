@@ -312,6 +312,42 @@ fn an_entry_records_plugin_harness_and_action() {
     assert_eq!(action("m.md"), "merge");
 }
 
+/// > Each entry records: plugin id, harness and trust hash
+///
+/// The trust hash is the one of the launch that planned the writes. The lock of a directory plugin
+/// holds no content hash, so a rebuilt and trusted again plugin records another hash, never the
+/// lock's digest (plugin-protocol.md, section 11.3).
+#[test]
+fn a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
+    let world = World::new();
+    let trust_hash = |world: &World| {
+        let entries = world.journal();
+        let raw = &entries.iter().find(|e| e.path == "c.md").unwrap().raw;
+        raw["trust_hash"].as_str().unwrap().to_owned()
+    };
+    world.plan(&[write("c.md", "1\n")]);
+    world.setup(&["--apply"]).assert_ok();
+    let before = trust_hash(&world);
+
+    fs::write(world.project().join("plugins/acme/notes.txt"), "rebuilt\n").unwrap();
+    assert!(
+        world.trust_in(&world.project()),
+        "the rebuilt plugin is trusted"
+    );
+    world.plan(&[write("c.md", "2\n")]);
+    world.setup(&["--apply"]).assert_ok();
+    let after = trust_hash(&world);
+
+    assert_ne!(before, after);
+    let lock = fs::read_to_string(world.project().join(".slopvac/plugins.lock")).unwrap();
+    for hash in [&before, &after] {
+        assert!(
+            !lock.contains(hash.as_str()),
+            "{hash} is in the lock:\n{lock}"
+        );
+    }
+}
+
 /// > records `pending` with both identities
 ///
 /// A stop right after `pending` leaves a `pending` entry that holds the staged file's inode

@@ -414,7 +414,8 @@ fn insert_leaf(
 struct Planned {
     /// The plan.
     files: Vec<RecipeFile>,
-    /// The locked trust hash of the plugin.
+    /// The trust hash of the launch that planned the writes: the one the run's check approved and
+    /// the spawn gate pinned, never the lock digest, which for a directory is only its path.
     trust_hash: String,
     /// Whether the plugin receives environment variables, so that no error may show a path it
     /// chose (config.md, section 1.3.1).
@@ -482,7 +483,7 @@ fn plan(
             }
             Ok(Planned {
                 files: planned,
-                trust_hash: locked.digest.to_string(),
+                trust_hash: expected.launch().to_string(),
                 withheld,
             })
         },
