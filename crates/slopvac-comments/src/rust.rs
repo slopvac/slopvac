@@ -293,7 +293,7 @@ fn attribute_follows(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
 /// A Cargo script's frontmatter at the cursor, which is at a `---`, as
 /// `rustc_lexer::Cursor::frontmatter` reads it: the opening run of `-`, an infostring, and
 /// the body up to the first line that starts with as many `-`, then the rest of that line.
-/// Only a source with no such line is recovered, as [`frontmatter_recovery`] finds it. An
+/// Only a source with no such line is recovered, as [`frontmatter_body`] finds it. An
 /// infostring that is not one name, or a recovered frontmatter, is an error `rustc`
 /// reports, so it makes the scan unsure.
 fn frontmatter(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
@@ -315,43 +315,89 @@ fn frontmatter(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
     c.eat_while(is_horizontal_whitespace)?;
     // `rustc` turns each CRLF into a LF before it lexes.
     c.unsure |= !(c.rest().starts_with('\n') || c.rest().starts_with("\r\n"));
-    let fence = format!("\n{}", "-".repeat(dashes));
-    let body = c.rest();
-    let end = if let Some(at) = body.find(&fence) {
-        at + fence.len()
-    } else {
-        c.unsure = true;
-        frontmatter_recovery(body).unwrap_or(body.len())
-    };
-    c.charge(end)?;
-    c.at += end;
+    c.at += frontmatter_body(c, dashes)?;
     c.eat_while(|ch| ch != '\n')
 }
 
-/// Where `rustc_lexer` recovers in `body`, a frontmatter with no closing fence: at a shorter
-/// fence, else before a line it takes for Rust, else at a `---` that only tabs and spaces
-/// come before on its line.
-fn frontmatter_recovery(body: &str) -> Option<usize> {
-    if let Some(at) = body.find("\n---") {
-        return Some(at + 1);
+/// The length of the frontmatter body at the cursor, through its closing fence of `dashes`
+/// `-`. With no such fence, which makes the scan unsure, it is the length to where
+/// `rustc_lexer` recovers, else the whole body. One pass looks for both and charges the
+/// budget for each byte it reads, so a recovery pays for the search past it.
+fn frontmatter_body(c: &mut Cursor<'_>, dashes: usize) -> Result<usize, OverBudget> {
+    let body = c.rest();
+    let fence = "-".repeat(dashes);
+    let mut recovery = Recovery::default();
+    let mut start = 0;
+    while start < body.len() {
+        let rest = body.get(start..).unwrap_or_default();
+        // The first line is the rest of the opening one, so no fence starts it.
+        if start > 0 && rest.starts_with(&fence) {
+            c.charge(dashes)?;
+            return Ok(start + dashes);
+        }
+        // Look for the line end only within the budget left: a longer line fails its charge.
+        let room = c.max_steps.saturating_sub(c.steps);
+        let len = rest
+            .bytes()
+            .take(room)
+            .position(|byte| byte == b'\n')
+            .map_or(rest.len(), |at| at + 1);
+        c.charge(len)?;
+        recovery.read_line(start, rest.get(..len).unwrap_or_default());
+        start += len;
     }
-    let code = ["\nuse ", "\n//!", "\n#!["]
-        .iter()
-        .find_map(|line| body.find(line));
-    if code.is_some() {
-        return code;
+    c.unsure = true;
+    Ok(recovery.offset().unwrap_or(body.len()))
+}
+
+/// The first place of each kind where `rustc_lexer` may recover in a frontmatter body with
+/// no closing fence, in its order of preference: a shorter fence, a line it takes for Rust,
+/// and a `---` that only tabs and spaces come before on its line.
+#[derive(Default)]
+struct Recovery {
+    shorter_fence: Option<usize>,
+    /// One for each of `use `, `//!` and `#![`, which `rustc_lexer` prefers in that order.
+    rust_line: [Option<usize>; 3],
+    indented_fence: Option<usize>,
+}
+
+impl Recovery {
+    /// Note what `line`, which starts at `start` of the body, offers.
+    fn read_line(&mut self, start: usize, line: &str) {
+        // The first line is the rest of the opening one, so no Rust line starts it.
+        if start > 0 {
+            if line.starts_with("---") {
+                self.shorter_fence.get_or_insert(start);
+            }
+            for (prefix, found) in ["use ", "//!", "#!["].iter().zip(&mut self.rust_line) {
+                if line.starts_with(prefix) {
+                    // `rustc_lexer` stops before the line end that comes before the line.
+                    found.get_or_insert(start - 1);
+                }
+            }
+        }
+        if self.indented_fence.is_none() {
+            self.indented_fence = indented_fence(line).map(|at| start + at);
+        }
     }
+
+    fn offset(&self) -> Option<usize> {
+        self.shorter_fence
+            .or_else(|| self.rust_line.into_iter().flatten().next())
+            .or(self.indented_fence)
+    }
+}
+
+/// The first `---` in `line` that only tabs and spaces come before, where each search, as in
+/// `rustc_lexer`, starts after the last `---` found and reads the text from there.
+fn indented_fence(line: &str) -> Option<usize> {
     let mut from = 0;
     loop {
-        let rest = body.get(from..)?;
-        let at = rest.find("---")?;
-        let before = rest.get(..at)?;
-        // As `rustc_lexer`, take the line from where this search began, not from `body`.
-        let line = before.rsplit('\n').next().unwrap_or(before);
-        if line.chars().all(is_horizontal_whitespace) {
-            return Some(from + at);
+        let at = from + line.get(from..)?.find("---")?;
+        if line.get(from..at)?.chars().all(is_horizontal_whitespace) {
+            return Some(at);
         }
-        from += at + "---".len();
+        from = at + "---".len();
     }
 }
 
@@ -1049,22 +1095,35 @@ mod tests {
         );
         // With no fence at column zero `rustc` reports an error and recovers: at a shorter
         // fence, else at a line it takes for Rust, else at an indented fence.
-        for source in [
-            "----\n// a\n---\n// b\n",
-            "---\n  ---\n// a\nuse x; // b\n",
-            "---\n  ---\n// a\n//! b\n",
-            "---\n  ---\n// b\n",
+        for (source, found) in [
+            ("----\n// a\n---\n// b\n", "// b"),
+            ("---\n  ---\n// a\nuse x; // b\n", "// b"),
+            ("---\n  ---\n// a\n//! b\n", "//! b"),
+            ("---\n  ---\n// b\n", "// b"),
         ] {
-            let (found, unsure) = comments(source);
-            assert!(unsure, "{source:?}");
-            assert_eq!(found.len(), 1, "{source:?}");
-            assert!(found.iter().all(|c| c.ends_with(" b")), "{source:?}");
+            assert_eq!(comments(source), (vec![found], true), "{source:?}");
         }
         // An unclosed frontmatter runs to the end of the file, an error `rustc` reports.
         assert_eq!(comments("---\n// a\n"), (vec![], true));
         assert_eq!(
             comments("// a\n---\n// b\n---\n"),
             (vec!["// a", "// b"], false)
+        );
+    }
+
+    /// The search for a closing fence reads the whole body before it recovers, so the
+    /// budget pays for those bytes although the frontmatter ends early.
+    #[test]
+    fn frontmatter_recovery_charges_every_byte_it_scans() {
+        let limits = crate::Limits {
+            max_walk_steps: Some(15),
+            ..crate::Limits::default()
+        };
+        let found =
+            crate::extract_lexical(crate::Language::Rust, "----\n---\n\u{200e}// b\n", &limits);
+        assert!(
+            matches!(found, Err(crate::ExtractError::WalkBudget { budget: 15 })),
+            "{found:?}"
         );
     }
 
