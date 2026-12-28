@@ -345,7 +345,7 @@ def test_the_macos_surface_has_the_deep_project_setup_safety_test():
     units = [u for u in SURFACE.MACOS if u.package == "slopvac-agents"]
     assert [u.targets for u in units] == [("setup_safety",)]
     prefix = "a_deep_project_with_a_short_root_"
-    assert units[0].tests == f"test(/^setup_safety::shared_destinations::{prefix}/)"
+    assert units[0].tests == f"test({prefix})"
     source = (ROOT / "crates/slopvac-agents/tests/it/setup_safety.rs").read_text()
     # The filter selects the outside-peer test and the looping-peer regression, and no other.
     assert sorted(re.findall(rf"fn ({prefix}\w+)\(", source)) == [
@@ -391,7 +391,7 @@ def test_the_agents_unit_selects_only_the_deep_project_test_of_its_binary():
     )
     assert "it" in built
     assert (
-        "(((binary_id(slopvac-agents::it) & test(/^setup_safety::/))) & test(/^setup_safety::shared_destinations::a_deep_project_with_a_short_root_/))"
+        "(((binary_id(slopvac-agents::it) & test(/^setup_safety::/))) & test(a_deep_project_with_a_short_root_))"
         in filterset.split(" | ")
     )
 

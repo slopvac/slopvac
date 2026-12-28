@@ -99,7 +99,7 @@ MACOS = (
     Unit(
         "slopvac-agents",
         ("setup_safety",),
-        "test(/^setup_safety::shared_destinations::a_deep_project_with_a_short_root_/)",
+        "test(a_deep_project_with_a_short_root_)",
     ),
     # A case-insensitive file system: an extends spelled in another case.
     Unit("slopvac-migrate", ("extends_bounds",)),

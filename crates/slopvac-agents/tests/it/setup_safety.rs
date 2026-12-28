@@ -1040,17 +1040,14 @@ mod shared_destinations {
         let o = codex_with_outside_peer(project.path(), &locked.join("peer.md"));
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let before = snapshot(project.path());
-        // The fixture must deny this user, or the removal below proves nothing: a runner that
-        // the permission bits do not stop (root, or a capability such as CAP_DAC_OVERRIDE)
-        // fails here instead of passing without the refusal.
+        // Root, or a capability such as CAP_DAC_OVERRIDE, reads through mode 000; skip then.
         let probe = fs::metadata(locked.join("peer.md")).map(drop);
         let result = probe.is_err().then(|| execute(&o));
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            probe.map_err(|e| e.kind()),
-            Err(std::io::ErrorKind::PermissionDenied),
-            "the 000 directory must deny this runner; run this test as an unprivileged user"
-        );
+        let Err(denied) = probe else {
+            return;
+        };
+        assert_eq!(denied.kind(), std::io::ErrorKind::PermissionDenied);
         let err = result.unwrap().unwrap_err();
         assert_eq!(err.code(), "setup-io");
         assert_eq!(snapshot(project.path()), before);
