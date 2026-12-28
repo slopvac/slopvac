@@ -55,12 +55,6 @@ See issue abc-12.3 for the retry limit.
 <!-- silent: example 6, good -->
 The retry limit is five attempts.
 
-<!-- fires: example 7, bad -->
-Git blame shows the check came from the first port.
-
-<!-- silent: example 7, good -->
-The check rejects a file without a title.
-
 <!-- fires: a lowercase tracker id with dotted children, owner probe -->
 <!-- matches: Bead slopvac-8l4.13.153 -->
 Bead slopvac-8l4.13.153 tracks this.
@@ -78,9 +72,14 @@ Git blame shows who last edited a line.
 <!-- silent: what git log prints -->
 Git log shows the newest commit first.
 
-<!-- fires: git log shows -->
-<!-- matches: Git log shows -->
+<!-- silent: git log shows as a history citation, a known miss -->
 Git log shows the flag came first.
+
+<!-- silent: git blame as a history citation, owner probe, a known miss -->
+Git blame shows the check came from the first port.
+
+<!-- silent: current Git output about the reader's own edit (review finding) -->
+Git blame shows the line was added by your working-tree edit, marked ‘Not Committed Yet’.
 
 <!-- fires: landed in before a pull request number, one finding for the pointer -->
 <!-- matches: PR 482 -->

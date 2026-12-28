@@ -1270,7 +1270,9 @@ def added_rule_sources(category_id: str) -> list[dict]:
         category, _, rule_id = key.partition(".")
         if category != category_id:
             continue
-        rule = entry["rule"]
+        rule = entry.get("rule") if isinstance(entry, dict) else None
+        if not isinstance(rule, dict):
+            raise ConversionError(f"{key}: an added rule needs an object with a `rule` object")
         if rule.get("id") != rule_id:
             raise ConversionError(f"{key}: the added rule's id is {rule.get('id')!r}")
         if not (isinstance(entry.get("why"), str) and entry["why"].strip()):

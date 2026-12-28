@@ -855,7 +855,7 @@ Keep commit, PR and ticket references out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a commit, PR or ticket pointer in a doc body, and a sentence that cites the git history or the change that landed the code.
+- **What.** Flags a commit, PR or ticket pointer in a doc body, and a sentence that names the release or branch a change landed in.
 - **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
 - **Fix.** State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
@@ -922,7 +922,7 @@ Keep pointers to superseded documents out of a doc body
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
-- **What.** Flags a sentence that says what an old, previous, outdated or superseded document said, such as `the old README described`, and a versioned document called superseded.
+- **What.** Flags a versioned document that the text calls superseded, such as `the v2 docs are superseded`.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
 - **Fix.** State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.

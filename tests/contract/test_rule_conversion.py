@@ -917,6 +917,32 @@ def test_an_added_rule_with_the_id_of_a_2x_rule_fails(
         convert.added_rules("cat", {"rule-b"})
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"why": "3.x only: a test.", "rule": None}, id="null-rule"),
+        pytest.param(None, id="null-entry"),
+    ],
+)
+def test_an_added_entry_without_a_rule_object_fails_the_conversion(
+    entry: dict[str, Any] | None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "a.yml").write_text(
+        "id: cat\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(convert, "DEFAULT_RULES_DIR", rules_dir)
+    monkeypatch.setattr(convert, "ADDED_RULES", {"cat.rule-b": entry})
+    out = tmp_path / "out"
+    assert convert.main([str(out)]) == 1
+    assert "cat.rule-b: an added rule needs" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_an_added_rule_in_an_unknown_category_fails_the_core_conversion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

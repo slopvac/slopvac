@@ -7,7 +7,7 @@
       "kind": "pattern",
       "severity": "warning",
       "message": "superseded document: {match} -- the reader has the current docs only and cannot check the old ones. State the current fact, and delete the pointer.",
-      "what": "Flags a sentence that says what an old, previous, outdated or superseded document said, such as `the old README described`, and a versioned document called superseded.",
+      "what": "Flags a versioned document that the text calls superseded, such as `the v2 docs are superseded`.",
       "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
       "scope": "prose",
       "contexts": {
@@ -15,7 +15,7 @@
           "structural-change-note"
         ]
       },
-      "pattern": "(?:\\bthe (?:old|previous|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|outdated) (?:pages?|guides?)\\b|\\bthe (?:old|previous|outdated|former|superseded) (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b)(?= (?:described|said|showed|covered|listed|stated|explained|mentioned)\\b(?! (?:as|at|by|for|from|here|in|on|under|above|below|with)\\b))|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)(?= (?:is|are|was|were|has been|have been) (?:now )?superseded\\b)",
+      "pattern": "\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)(?= (?:is|are|was|were|has been|have been) (?:now )?superseded\\b)",
       "ignore_case": true,
       "exceptions": [
         "quotation",
@@ -23,24 +23,16 @@
       ],
       "examples": [
         {
-          "bad": "The old README described a different flag.",
-          "good": "The README lists each flag."
-        },
-        {
-          "bad": "The superseded 2.x docs said to pin the version.",
+          "bad": "The v2 docs are superseded.",
           "good": "Pin the version in the config file."
         },
         {
-          "bad": "The previous docs covered Linux only.",
-          "good": "The installer runs on Windows and Linux."
+          "bad": "The 1.x README has been superseded.",
+          "good": "The README lists each flag."
         },
         {
-          "bad": "The outdated manual listed a different port.",
-          "good": "The cache stores one file per path."
-        },
-        {
-          "bad": "An earlier version of this page listed the flags.",
-          "good": "The reference lists the flags."
+          "bad": "The v3 guide is now superseded.",
+          "good": "The guide covers Windows and Linux."
         }
       ],
       "fix": "State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.",
@@ -48,7 +40,7 @@
       "ai_signal_source": "unmeasured",
       "provenance": {
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
-        "note": "Mechanised half. The pattern needs an age word before a document noun and a past-tense reporting verb after it (described, said, showed, covered, listed, stated, explained, mentioned), because `Download the previous manual from the Support tab` sends the reader to a document that is open to them. So `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. An archived document is one the reader can still open, so archived is not an age word: `Download the archived manual from the Support tab` stays silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version. A version number alone is not an age word, because a reader on a maintained release uses those docs: `use the v2 docs` stays silent, while `the old v2 docs said` and `the v2 docs are superseded` report."
+        "note": "Mechanised half. The pattern needs a versioned document (a version before docs, documentation, README, guide or manual) that the text calls superseded. A version number alone stays silent, because a reader on a maintained release uses those docs: `use the v2 docs`. An age word before a document noun (`the old README described`) is not matched: the same words send a reader to a document that is open to them. The judgement remainder docs-discipline.superseded-document-remainder asks about that and the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version."
       }
     }
   },

@@ -456,7 +456,7 @@ fn history_findings(document: &Value) -> Levels {
 #[test]
 fn a_slopvac_block_change_comms_genre_turns_the_history_rules_off() {
     const GUIDE: &str = "## Summary\n\nThe loader previously read every file. \
-        Timeouts apply to every call (PR 482). The old README described a different flag.\n\n\
+        Timeouts apply to every call (PR 482). The v2 docs are superseded.\n\n\
         ## Testing\n\nRun the unit tests.\n";
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
