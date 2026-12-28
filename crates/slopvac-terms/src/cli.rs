@@ -23,11 +23,16 @@ use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 pub const DEFAULT_FILE: &str = ".slopvac/terms.toml";
 
 fn files_arg() -> Arg {
+    files_arg_help(TermsPhrase::FilesHelp)
+}
+
+/// `--files` with the help of `phrase`.
+fn files_arg_help(phrase: TermsPhrase) -> Arg {
     Arg::new("files")
         .long("files")
         .value_name("PATH")
         .action(ArgAction::Append)
-        .help(TermsPhrase::FilesHelp.as_static())
+        .help(phrase.as_static())
 }
 
 /// The `terms` command tree.
@@ -46,13 +51,13 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help(TermsPhrase::BuiltinHelp.as_static()),
                 )
-                .arg(files_arg()),
+                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
         )
         .subcommand(
             Command::new("search")
                 .about(TermsPhrase::SearchAbout.as_static())
                 .arg(Arg::new("query").required(true))
-                .arg(files_arg()),
+                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
         )
         .subcommand(add_command())
         .subcommand(

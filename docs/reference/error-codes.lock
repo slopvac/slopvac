@@ -2741,6 +2741,7 @@ terms-error-write-unsafe text
 terms-file-missing-array text
 terms-file-too-large error
 terms-files-help text
+terms-files-read-help text
 terms-import-about text
 terms-import-cspell-yaml text
 terms-import-skipped text
