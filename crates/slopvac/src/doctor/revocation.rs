@@ -177,7 +177,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = revocations(dir.path()).cache_file();
         std::fs::write(&path, b"{\"schema_version\":1}").unwrap();
+        let unlinks = std::cell::Cell::new(0);
         let open_then_unlink = |at: &Path| {
+            unlinks.set(unlinks.get() + 1);
             let file = open_regular(at);
             std::fs::remove_file(at).unwrap();
             file
@@ -185,12 +187,17 @@ mod tests {
         let probe =
             CachedRevocations::opening_with("2026-12-05T00:00:00Z".to_owned(), open_then_unlink);
         let facts = probe.facts(Some(dir.path())).unwrap();
+        assert_eq!(unlinks.get(), 1);
+        assert!(!path.exists());
         assert_eq!(facts, RevocationFacts::invalid());
         // A FIFO swapped in at the path after the open is not opened either.
         #[cfg(unix)]
         {
+            use std::os::unix::fs::FileTypeExt as _;
             std::fs::write(&path, b"{}").unwrap();
+            let swaps = std::cell::Cell::new(0);
             let open_then_fifo = |at: &Path| {
+                swaps.set(swaps.get() + 1);
                 let file = open_regular(at);
                 std::fs::remove_file(at).unwrap();
                 mkfifo(at);
@@ -198,10 +205,10 @@ mod tests {
             };
             let probe =
                 CachedRevocations::opening_with("2026-12-05T00:00:00Z".to_owned(), open_then_fifo);
-            assert_eq!(
-                probe.facts(Some(dir.path())).unwrap(),
-                RevocationFacts::invalid()
-            );
+            let facts = probe.facts(Some(dir.path())).unwrap();
+            assert_eq!(swaps.get(), 1);
+            assert!(std::fs::metadata(&path).unwrap().file_type().is_fifo());
+            assert_eq!(facts, RevocationFacts::invalid());
         }
     }
 

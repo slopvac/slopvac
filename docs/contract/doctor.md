@@ -178,9 +178,11 @@ Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model
 | `ok` | A list the release root signed, up to and including the instant of its signed `expires`. |
 | `expired` | Such a list after its `expires`. A run uses it and prints a notice. |
 | `absent` | No list was ever fetched, or no state directory can be derived. |
-| `invalid` | The cache does not hold a list the release root signed, or is not a regular file. It makes `ok` false. |
+| `invalid` | The cache cannot be opened or read, is over 3 MiB, is not in the cache format (an invalid unsigned `fetched_at` included), does not hold a list the release root signed or is not a regular file. It makes `ok` false. |
 
-Doctor's `invalid` covers two cases. A cache whose content the release root did not sign stops every plugin spawn and every offline sync with exit 2 until a verified online refresh replaces it. The refresh refuses a damaged cache whose rollback floor is unusable too; `revocation-cache-invalid` in policies.md, section 3.5, gives the recovery. The other case is a file type that only doctor refuses. The cache reader of a run follows a symlink and opens the file it names, so a symlink to a valid cache is `invalid` here while a run reads that list.
+A run also refuses a cache that it cannot open or read, or that fails the size, format or signature check. Every plugin spawn and every offline sync then exits 2. A verified online refresh can replace a damaged cached list. The refresh refuses a damaged cache whose rollback floor is unusable too; `revocation-cache-invalid` in policies.md, section 3.5, gives the recovery.
+
+A symlink is a case that only doctor refuses. The cache reader of a run follows a symlink and opens the file it names, so a symlink to a valid cache is `invalid` here while a run reads that list.
 
 `issued` and `expires` are the signed times of the list. `fetched_at` is the time of the fetch, which the cache keeps beside the list unsigned, for display only. `days_left` is the whole days from the run to `expires`, rounded down and negative once it has passed. All four are null without a list. `error` is a fixed message for `invalid` and null otherwise. The set of statuses can grow.
 

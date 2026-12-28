@@ -385,9 +385,10 @@ pub struct Report {
 struct RevocationSection {
     /// `ok`: a list the compiled release root signed, up to and including its `expires`.
     /// `expired`: such a list after its `expires`, which a run uses with a notice. `absent`: no
-    /// list was ever fetched. `invalid`: the cache does not hold a list the root signed, so
-    /// every plugin spawn and every offline sync exits 2, or it is not a regular file, which
-    /// doctor refuses even where a run follows a symlink to a valid list.
+    /// list was ever fetched. `invalid`: the cache cannot be opened or read, is over 3 MiB, is
+    /// not in the cache format (an invalid unsigned `fetched_at` included), does not hold a list
+    /// the root signed or is not a regular file. Doctor refuses a symlink even where a run
+    /// follows it to a valid list.
     #[schemars(schema_with = "schema::revocations_status")]
     status: &'static str,
     #[schemars(schema_with = "schema::nullable_message")]
