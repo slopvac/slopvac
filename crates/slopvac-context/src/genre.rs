@@ -69,6 +69,11 @@ pub enum Budget {
     None(NoBudget),
 }
 
+/// What both budget readers name as the expected value.
+fn number_or_budget_none() -> String {
+    ContextMessage::NumberOrBudgetNone { none: BUDGET_NONE }.to_string()
+}
+
 /// A budget as the node reads, before its tag is checked.
 struct AnyBudget(Budget);
 
@@ -79,7 +84,7 @@ impl<'de> Deserialize<'de> for AnyBudget {
             type Value = Budget;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                write!(f, "a number or `{BUDGET_NONE}`")
+                f.write_str(&number_or_budget_none())
             }
 
             fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Budget, E> {
@@ -117,7 +122,7 @@ impl<'de> Deserialize<'de> for AnyBudget {
 /// A number, or `none` as a string; the one-entry map form and any other tag are refused.
 impl<'de> Deserialize<'de> for Budget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let expected = format!("a number or `{BUDGET_NONE}`");
+        let expected = number_or_budget_none();
         untagged(d, NUMBER_TAGS, &expected.as_str()).map(|AnyBudget(budget)| budget)
     }
 }

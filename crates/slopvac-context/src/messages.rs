@@ -245,6 +245,10 @@ pub(crate) enum ContextMessage {
     #[code("context-one-of-names")]
     #[text("one of {names}")]
     OneOfNames { names: String },
+    /// What the budget reader expects.
+    #[code("context-number-or-budget-none")]
+    #[text("a number or `{none}`")]
+    NumberOrBudgetNone { none: &'static str },
     /// The evidence of a context tag that a genre declares.
     #[code("context-evidence-declared")]
     #[text("declared by genre `{genre}`")]
@@ -514,6 +518,7 @@ mod tests {
                 },
                 r#"one of ["a"]"#,
             ),
+            (NumberOrBudgetNone { none: "none" }, "a number or `none`"),
             (
                 EvidenceDeclared { genre: "g".into() },
                 "declared by genre `g`",

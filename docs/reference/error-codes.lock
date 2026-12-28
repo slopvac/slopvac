@@ -612,6 +612,7 @@ context-genre-unknown text
 context-glob-invalid text
 context-glob-set-invalid text
 context-match-failed text
+context-number-or-budget-none text
 context-one-of-names text
 context-pattern-budget-stopped text
 context-pattern-invalid text
