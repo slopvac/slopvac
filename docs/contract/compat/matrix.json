@@ -611,7 +611,7 @@
       "summary": "setup actions.",
       "detail": {},
       "disposition": "preserve",
-      "note": "setup --list, --remove and --check; remove deletes only what setup wrote.",
+      "note": "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership.",
       "owner": "slopvac-8l4.11.2",
       "test": "pending"
     },
