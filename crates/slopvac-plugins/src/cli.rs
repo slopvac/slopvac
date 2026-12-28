@@ -1781,7 +1781,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
         .revocations
         .cached()
         .map_err(|e| revocation_failed(&e))?;
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     #[cfg(feature = "test-support")]
     let store = match &runner.status_observer {
         Some(observer) => store.with_read_observer(std::sync::Arc::clone(observer)),
