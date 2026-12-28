@@ -92,6 +92,9 @@ pub struct Dropped {
     /// Zero for a real setting. For the closing record of a capped list, how many settings
     /// the run left out.
     pub suppressed: usize,
+    /// The text report cuts a long `file`, as it cuts the other fields of a record that a
+    /// bounded list kept.
+    pub(crate) cut_file_in_text: bool,
 }
 
 impl Dropped {
@@ -109,6 +112,7 @@ impl Dropped {
             line,
             reason: reason.into(),
             suppressed: 0,
+            cut_file_in_text: false,
         }
     }
 
@@ -121,6 +125,7 @@ impl Dropped {
             line: 0,
             reason: MigrateText::DroppedSuppressed { count }.to_string(),
             suppressed: count,
+            cut_file_in_text: false,
         }
     }
 
@@ -187,9 +192,13 @@ impl fmt::Display for Dropped {
         if self.suppressed > 0 {
             return f.write_str(&self.reason);
         }
+        let mut file = self.file.display().to_string();
+        if self.cut_file_in_text {
+            file = capped::clip(&file);
+        }
         f.write_str(
             &MigrateText::DroppedAt {
-                file: self.file.display().to_string(),
+                file,
                 line: self.line.to_string(),
                 key: self.key.clone(),
                 reason: self.reason.clone(),

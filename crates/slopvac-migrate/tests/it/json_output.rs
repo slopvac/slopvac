@@ -345,3 +345,22 @@ fn a_blocker_under_a_directory_named_with_u_fffd_round_trips() -> Outcome {
     );
     Ok(())
 }
+
+/// The JSON `path` names the file in full; only the text report cuts a long path.
+#[test]
+fn a_long_blocker_path_is_whole_in_json_and_cut_in_text() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    let sub = ["a".repeat(180), "b".repeat(180), "c".repeat(181)].join("/");
+    fs::create_dir_all(dir.path().join(&sub))?;
+    fs::write(
+        dir.path().join(&sub).join(".slopvac.toml"),
+        "profile = \"normal\"\nbogus = 1\n",
+    )?;
+    let path = format!("{sub}/.slopvac.toml");
+    let ran = migrate(dir.path(), &[], &NullLinter)?;
+    assert_eq!(ran.code, 2, "{}", ran.doc);
+    assert_eq!(ran.doc["blockers"][0]["path"], json!(path), "{}", ran.doc);
+    let cut = format!("{}…:2: `bogus`", &path[..512]);
+    assert!(ran.stderr.contains(&cut), "{}", ran.stderr);
+    Ok(())
+}

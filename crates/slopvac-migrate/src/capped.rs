@@ -1,6 +1,6 @@
 //! Bounded collection of the warnings, notes and blocking records a run reports.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::Dropped;
 use crate::messages::MigrateText;
@@ -12,7 +12,7 @@ const MAX_MESSAGE_CHARS: usize = 512;
 
 /// A fresh string with the first [`MAX_MESSAGE_CHARS`] characters of `text`, and `…` when it
 /// was cut. It never keeps the allocation of `text`, so a long input is freed.
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     match text.char_indices().nth(MAX_MESSAGE_CHARS) {
         Some((cut, _)) => {
             let mut out = String::with_capacity(cut + '…'.len_utf8());
@@ -31,13 +31,6 @@ fn clip_owned(mut text: String) -> String {
     }
     text.shrink_to_fit();
     text
-}
-
-/// [`clip`] for a path. A path that is not UTF-8 is kept as it is, because a cut or lossy copy
-/// would pass the UTF-8 check of the JSON output; the file system bounds its length.
-fn clip_path(path: &Path) -> PathBuf {
-    path.to_str()
-        .map_or_else(|| path.to_owned(), |text| clip(text).into())
 }
 
 /// What a [`Capped`] list holds, which names the messages in its closing line.
@@ -112,13 +105,16 @@ impl Blockers {
     }
 
     /// Records the setting at `line` of `file`. Past the cap it only counts, without copying.
+    /// `file` is kept whole, because the JSON output names the file by it and the file system
+    /// bounds its length; the text report cuts it.
     pub(crate) fn record(&mut self, file: &Path, key: &str, line: usize, reason: &str) {
         if self.items.len() >= MAX_MESSAGES {
             self.suppressed = self.suppressed.saturating_add(1);
             return;
         }
-        self.items
-            .push(Dropped::new(clip_path(file), clip(key), line, clip(reason)));
+        let mut record = Dropped::new(file, clip(key), line, clip(reason));
+        record.cut_file_in_text = true;
+        self.items.push(record);
     }
 
     /// Adds a record. A closing record of another capped list adds its count.
@@ -169,11 +165,6 @@ mod tests {
         let mut list = Blockers::default();
         list.record(Path::new(&long()), &long(), 3, &long());
         let kept = list.finish();
-        assert!(
-            kept[0].file.capacity() < 2048,
-            "{}",
-            kept[0].file.capacity()
-        );
         for field in [&kept[0].key, &kept[0].reason] {
             assert!(field.capacity() < 2048, "{}", field.capacity());
         }
