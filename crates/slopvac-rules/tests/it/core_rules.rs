@@ -215,11 +215,33 @@ fn a_rule_without_a_pattern_has_no_spans() {
     assert_eq!(judgement.find_all("anything").unwrap(), no_spans());
 }
 
-/// The spans of every lexical core rule in every text of the parity corpus, pinned as a
-/// snapshot. It takes about 16 s, so it lives in this binary, which nightly runs and pull
-/// requests skip.
+/// The spans of every lexical core rule in every text of the parity corpus, pinned as one
+/// snapshot per rule category, so two rule PRs in different categories touch different files.
+/// A category without a finding still pins an empty snapshot. It takes about 16 s, so it lives
+/// in this binary, which nightly runs and pull requests skip.
 #[test]
 fn full_corpus() {
     let texts = texts("pattern-parity.json");
-    insta::assert_snapshot!("full_corpus", spans(&core(), &texts, 0..texts.len()));
+    let set = core();
+    let mut by_category: std::collections::BTreeMap<String, String> = set
+        .rules()
+        .filter(|r| r.matcher().is_some())
+        .map(|r| (r.category().as_str().to_owned(), String::new()))
+        .collect();
+    for line in spans(&set, &texts, 0..texts.len()).lines() {
+        let rule = line.split('\t').nth(1).expect("a span line has a rule id");
+        let category = rule
+            .strip_prefix("core:")
+            .and_then(|r| r.split_once('.'))
+            .map(|(category, _)| category)
+            .expect("a core rule id is core:<category>.<rule>");
+        let out = by_category
+            .get_mut(category)
+            .expect("every finding belongs to a lexical category");
+        out.push_str(line);
+        out.push('\n');
+    }
+    for (category, out) in &by_category {
+        insta::assert_snapshot!(format!("full_corpus__{category}"), out);
+    }
 }

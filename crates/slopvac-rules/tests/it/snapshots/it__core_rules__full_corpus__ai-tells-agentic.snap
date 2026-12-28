@@ -1,0 +1,17 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4	core:ai-tells-agentic.formulaic-universal-heading	0..31	"Every Number Traces To A Record"
+6	core:ai-tells-agentic.formulaic-universal-heading	0..26	"Every Change Tells A Story"
+8	core:ai-tells-agentic.formulaic-universal-heading	0..27	"Every Request Finds Its Way"
+768	core:ai-tells-agentic.formulaic-universal-heading	0..31	"EVERY NUMBER TRACES TO A RECORD"
+769	core:ai-tells-agentic.formulaic-universal-heading	0..31	"eVERY nUMBER tRACES tO a rECORD"
+770	core:ai-tells-agentic.formulaic-universal-heading	0..36	"Every\u{a0}Number\u{a0}Traces\u{a0}To\u{a0}A\u{a0}Record"
+771	core:ai-tells-agentic.formulaic-universal-heading	0..41	"Every\u{3000}Number\u{3000}Traces\u{3000}To\u{3000}A\u{3000}Record"
+775	core:ai-tells-agentic.formulaic-universal-heading	0..32	"Every Number Traceſ To A Record"
+779	core:ai-tells-agentic.formulaic-universal-heading	0..26	"EVERY CHANGE TELLS A STORY"
+780	core:ai-tells-agentic.formulaic-universal-heading	0..26	"eVERY cHANGE tELLS a sTORY"
+781	core:ai-tells-agentic.formulaic-universal-heading	0..30	"Every\u{a0}Change\u{a0}Tells\u{a0}A\u{a0}Story"
+782	core:ai-tells-agentic.formulaic-universal-heading	0..34	"Every\u{3000}Change\u{3000}Tells\u{3000}A\u{3000}Story"
+786	core:ai-tells-agentic.formulaic-universal-heading	0..27	"Every Change Tellſ A Story"
