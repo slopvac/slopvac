@@ -488,6 +488,37 @@ fn terms_check_requires_the_configured_terms_files() {
     assert_eq!(optional.status.code(), Some(0), "{optional:?}");
 }
 
+/// A source named through a symlink resolves once: its config and its dictionary are those of
+/// the file it leads to, not those of the directory that holds the link.
+#[cfg(unix)]
+#[test]
+fn terms_check_follows_the_config_of_the_file_a_link_leads_to() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"missing.toml\"]\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("child")).unwrap();
+    fs::write(
+        dir.path().join("child/slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"child-vocab.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("child/notes.md"), "Plain text.\n").unwrap();
+    std::os::unix::fs::symlink("child/notes.md", dir.path().join("notes.md")).unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("child-vocab.toml"), "{err}");
+    assert!(!err.contains("missing.toml"), "{err}");
+}
+
 /// A `.slopvac` directory that denies access is not a missing default file: `terms check`
 /// fails with `terms-io`, as `lint` does, where a missing file passes.
 #[cfg(unix)]

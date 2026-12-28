@@ -270,9 +270,12 @@ fn excludes(config: &slopvac_config::LoadedConfig, absolute: &Path) -> bool {
     config.is_excluded(rel)
 }
 
-/// The directory whose nearest config applies to `file`, as `lint` picks it.
+/// The directory whose nearest config applies to `file`: that of the file after its symlinks
+/// resolve, the same path that the dictionary and the exclude check use, so one file picks one
+/// config. A file that does not exist keeps the path as given.
 fn config_dir(root: &Path, file: &Path) -> PathBuf {
-    let absolute = root.join(file);
+    let joined = root.join(file);
+    let absolute = std::fs::canonicalize(&joined).unwrap_or(joined);
     match absolute.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
         _ => root.to_path_buf(),
