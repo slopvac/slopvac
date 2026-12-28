@@ -5,7 +5,9 @@ plus "then". The rule stays silent on that join and fires on a second ", then", 
 and on "then" without a comma. Recall items, the shapes the closed pattern does not catch: a
 third command after a ", then" pair when it joins with "and" and its verb is not in the rule's
 list ("Open the console, then check the file and archive the logs."), and a third command that
-a plain sentence or a semicolon separates. -->
+a plain sentence or a semicolon separates. A comma-separated third command before ", then" is
+caught only when its verb is in the list and the sentence does not open with a condition or
+place word such as "If" or "In". -->
 
 <!-- silent: tn, two commands joined by ", then" -->
 Open the dialog, then select Save.
@@ -38,6 +40,16 @@ Open the dialog, then select Save, then click Close.
 <!-- fires: tp, a third command with a listed verb after a ", then" pair -->
 <!-- matches: Open the console, then check the file and delete -->
 Open the console, then check the file and delete the logs.
+
+<!-- fires: tp, a comma-separated listed command before ", then" makes three commands -->
+<!-- matches: Open the console, check the file, then -->
+Open the console, check the file, then delete the logs.
+
+<!-- silent: tn, an opening condition is no command, so the sentence joins two commands -->
+If the job fails, check the log, then retry it.
+
+<!-- silent: tn, an opening place phrase is no command, so the sentence joins two commands -->
+In the console, stop the job, then start it.
 
 <!-- fires: tp, "then" without a comma is not the allowed join -->
 <!-- matches: Run the job then -->
