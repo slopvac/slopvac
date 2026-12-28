@@ -343,3 +343,4 @@ expression: out
 5619	core:ai-tells-formatting.title-case-heading	0..51	"We Picked Toml Over Yaml Because Yaml Is Ambiguous."
 5633	core:ai-tells-formatting.title-case-heading	0..31	"Don'T Worry, Your Data Is Safe."
 5798	core:ai-tells-formatting.title-case-heading	0..42	"The Old Readme Described A Different Flag."
+5845	core:ai-tells-formatting.title-case-heading	0..27	"The V2 Docs Are Superseded."
