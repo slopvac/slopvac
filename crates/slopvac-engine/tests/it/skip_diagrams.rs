@@ -423,7 +423,6 @@ impl DiagramChecker for EveryFragment {
                 span: f.span.clone(),
                 message: "label".into(),
                 matched: None,
-                paragraph: None,
             })
             .collect()
     }
@@ -523,7 +522,6 @@ impl DiagramChecker for Ranged {
             span: (self.0)(input.source.len()),
             message: "bad".into(),
             matched: None,
-            paragraph: None,
         }]
     }
 }
@@ -659,9 +657,8 @@ fn eval_sample(name: &str) -> String {
 
 /// The hard negatives of the eval set name every label and add a limit, a reason and a failure
 /// mode. Token overlap cannot tell that from a walk-through, so the rule reports them, as a
-/// suggestion that quotes the span from the first label word to the last. The overlap alone
-/// cannot say the text repeats the diagram, so the message states only that the label words
-/// recur.
+/// suggestion that quotes the paragraph. The overlap alone cannot say the text repeats the
+/// diagram, so the message states only that the label words recur.
 #[rstest]
 #[case::mermaid("mermaid-27-clean-hard-restates")]
 #[case::plantuml("plantuml-13-clean-hard-restates")]

@@ -608,7 +608,6 @@ impl DiagramChecker for Boom {
             span: input.source.len()..input.source.len() + 10,
             message: "bad".to_owned(),
             matched: None,
-            paragraph: None,
         }]
     }
 }

@@ -52,11 +52,6 @@ pub struct DiagramHit {
     /// The text the hit is about, when the span's source bytes do not show it, such as a
     /// label decoded from a compressed draw.io page. `None` means the span's text.
     pub matched: Option<String>,
-    /// Source bytes of the paragraph the hit belongs to, when it is reported once per
-    /// paragraph, in the same terms as `span`, whether that lies in the source or in nearby
-    /// prose: the diagrams beside one paragraph report it once, whatever part of it each
-    /// span quotes, and the first diagram's span is kept. `None` means the span identifies it.
-    pub paragraph: Option<Range<usize>>,
 }
 
 /// A group of diagram rules that run together.
@@ -140,7 +135,6 @@ impl DiagramChecker for SignalChecker {
                         span: hit.span.clone(),
                         message: hit.message.clone(),
                         matched: hit.matched.clone(),
-                        paragraph: hit.paragraph.clone(),
                     })
                     .collect::<Vec<_>>()
             })
