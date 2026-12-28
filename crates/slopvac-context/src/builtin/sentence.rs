@@ -153,8 +153,14 @@ fn previous_evidence(
     let Some(found) = &this.found[before] else {
         return Ok(None);
     };
-    Ok(covers(this.sentences[n].text, this.sentences[before].text)?
-        .then(|| format!("{found} (previous sentence)")))
+    Ok(
+        covers(this.sentences[n].text, this.sentences[before].text)?.then(|| {
+            ContextMessage::EvidencePreviousSentence {
+                found: found.clone(),
+            }
+            .to_string()
+        }),
+    )
 }
 
 fn sentence_tags(
