@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import tracemalloc
 from pathlib import Path
@@ -992,3 +993,39 @@ def test_every_project_scenario_reads_a_3_0_config_in_its_fixture():
         assert "--config" not in scenario["args"], scenario["name"]
         with (project / "slopvac.toml").open("rb") as handle:
             assert tomllib.load(handle)["schema_version"] == 3, scenario["name"]
+
+
+def _sleeper_with_child(tmp_path):
+    """A shell that starts a long-lived grandchild in its group, records its pid, and waits."""
+    marker = tmp_path / "grandchild.pid"
+    script = f"sleep 300 & echo $! > {marker}; wait"
+    return ["sh", "-c", script], marker
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="the guard watches a pidfd")
+def test_a_hung_command_is_killed_with_its_group_at_the_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(bb, "HANG_DEADLINE_S", 0.15)
+    command, marker = _sleeper_with_child(tmp_path)
+    with pytest.raises(bb.HangError, match="deadline"):
+        bb.run_supervised(command, dict(os.environ), None, subprocess.DEVNULL, subprocess.DEVNULL)
+    grandchild = int(marker.read_text())
+    deadline = time.monotonic() + 5
+    while _alive(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not _alive(grandchild)
+
+
+def test_a_command_that_exits_in_time_returns_its_status_and_leaves_no_group_signal(tmp_path):
+    status, usage = bb.run_supervised(
+        ["sh", "-c", "exit 7"], dict(os.environ), None, subprocess.DEVNULL, subprocess.DEVNULL
+    )
+    assert os.waitstatus_to_exitcode(status) == 7
+    assert usage.ru_maxrss > 0

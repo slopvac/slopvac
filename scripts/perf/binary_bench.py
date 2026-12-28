@@ -18,7 +18,9 @@ import math
 import os
 import platform
 import re
+import select
 import shutil
+import signal
 import stat
 import statistics
 import subprocess
@@ -76,6 +78,11 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
 # so a caller can report the tool as incomplete and still fail a broken target.
 EXIT_TOOLING = 3
 LAUNCH_CHECK_TIMEOUT_S = 5
+# The hang guard: every measured or setup command gets this long, counted from before its
+# launch. The CI job timeout stays the outer bound; the guard turns one hung command into a
+# named failure early. A command killed at the deadline gets REAP_GRACE_S to leave the kernel.
+HANG_DEADLINE_S = 120.0
+REAP_GRACE_S = 5.0
 
 
 class LauncherError(RuntimeError):
@@ -84,6 +91,83 @@ class LauncherError(RuntimeError):
 
 class ToolingError(LauncherError):
     """The measuring tool itself is missing or unusable, not the target."""
+
+
+class HangError(LauncherError):
+    """A command outlived its deadline and was killed: a failure of the target."""
+
+
+def _await_exit(pid: int, deadline: float) -> bool:
+    """Block until the unreaped child `pid` has exited (True) or the monotonic `deadline`
+    passes (False). Reaps nothing: the child stays a zombie, so its pid and group id stay
+    ours. Without os.pidfd_open (not Linux) it cannot watch the child without reaping it, so
+    it returns True at once and the caller's blocking wait4 is unguarded; the CI job timeout
+    bounds that case.
+    """
+    open_pidfd = getattr(os, "pidfd_open", None)
+    if open_pidfd is None:
+        return True
+    try:
+        descriptor = open_pidfd(pid)
+    except OSError:
+        return True
+    try:
+        poller = select.poll()
+        poller.register(descriptor, select.POLLIN)
+        while (remaining := deadline - time.monotonic()) > 0:
+            if poller.poll(math.ceil(remaining * 1000)):
+                return True
+        return False
+    finally:
+        os.close(descriptor)
+
+
+def _reap_supervised(
+    process: subprocess.Popen[bytes], deadline: float
+) -> tuple[int, Any]:
+    """Reap `process` once it exits; past the deadline kill its group first.
+
+    The leader is reaped only here, and only after the last signal to its group: while it
+    is unreaped (running or a zombie) its pid is not reusable, and it is the group id, so
+    the SIGKILL below can never reach an unrelated group. The group is killed once, then
+    the leader gets REAP_GRACE_S to exit; a leader that does not (a kernel stall) stays
+    unreaped and the guard reports it rather than block.
+    """
+    pid = process.pid
+    if not _await_exit(pid, deadline):
+        os.killpg(pid, signal.SIGKILL)
+        gone = _await_exit(pid, time.monotonic() + REAP_GRACE_S)
+        if gone:
+            os.wait4(pid, 0)
+        raise HangError(
+            f"{process.args!r} outlived its {HANG_DEADLINE_S:.0f} s deadline and was killed"
+            + ("" if gone else "; it did not exit after SIGKILL")
+        )
+    _, status, usage = os.wait4(pid, 0)
+    process.returncode = os.waitstatus_to_exitcode(status)
+    return status, usage
+
+
+def run_supervised(
+    command: list[str],
+    env: dict[str, str],
+    cwd: Path | None,
+    stdout: Any,
+    stderr: Any,
+) -> tuple[int, Any]:
+    """Run `command` in a group of its own under the hang deadline; return its wait status
+    and resource usage. The deadline starts before the launch."""
+    deadline = time.monotonic() + HANG_DEADLINE_S
+    # The command is built from the scenario file, not from untrusted input.
+    process = subprocess.Popen(
+        command,
+        stdout=stdout,
+        stderr=stderr,
+        env=env,
+        cwd=cwd,
+        start_new_session=True,
+    )
+    return _reap_supervised(process, deadline)
 
 
 def build_launcher(directory: Path) -> Path | None:
@@ -126,39 +210,34 @@ def run_once(
     if launcher is not None:
         return run_launched(launcher, command, env, cwd)
     start = time.perf_counter()
-    # The command is built from the scenario file, not from untrusted input.
-    process = subprocess.Popen(
-        command,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        cwd=cwd,
+    status, usage = run_supervised(
+        command, env, cwd, subprocess.DEVNULL, subprocess.DEVNULL
     )
-    _, status, usage = os.wait4(process.pid, 0)
     elapsed = (time.perf_counter() - start) * 1000
-    process.returncode = os.waitstatus_to_exitcode(status)
-    return elapsed, process.returncode, rss_kb(usage.ru_maxrss)
+    return elapsed, os.waitstatus_to_exitcode(status), rss_kb(usage.ru_maxrss)
 
 
 def run_launched(
     launcher: Path, command: list[str], env: dict[str, str], cwd: Path | None = None
 ) -> tuple[float, int, int]:
     """Run once through the shim, which times the command from fork to wait4."""
-    try:
-        out = subprocess.run(
-            [str(launcher), *command],
-            capture_output=True,
-            env=env,
-            cwd=cwd,
-            check=False,
-        )
-    except OSError as error:
-        raise ToolingError(f"cannot start the measuring shim: {error}") from error
-    record = RECORD.fullmatch(out.stdout)
-    if out.returncode != 0 or record is None:
+    with tempfile.TemporaryFile() as record_file, tempfile.TemporaryFile() as error_file:
+        try:
+            status, _ = run_supervised(
+                [str(launcher), *command], env, cwd, record_file, error_file
+            )
+        except OSError as error:
+            raise ToolingError(f"cannot start the measuring shim: {error}") from error
+        shim_code = os.waitstatus_to_exitcode(status)
+        record_file.seek(0)
+        stdout = record_file.read()
+        error_file.seek(0)
+        stderr = error_file.read()
+    record = RECORD.fullmatch(stdout)
+    if shim_code != 0 or record is None:
         # The shim's stderr can echo a path that is not valid UTF-8.
-        diagnostic = out.stderr.decode("utf-8", errors="replace").strip()
-        raise LauncherError(f"measuring shim exited {out.returncode}: {diagnostic}")
+        diagnostic = stderr.decode("utf-8", errors="replace").strip()
+        raise LauncherError(f"measuring shim exited {shim_code}: {diagnostic}")
     elapsed_ns, status, raw = (int(field) for field in record.groups())
     return elapsed_ns / 1_000_000, os.waitstatus_to_exitcode(status), rss_kb(raw)
 
@@ -198,14 +277,10 @@ def run_setup(
 ) -> int:
     """Run each setup step once, unmeasured; return the first nonzero exit code, else 0."""
     for step in steps:
-        code = subprocess.run(
-            [str(binary), *step],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            cwd=cwd,
-            check=False,
-        ).returncode
+        status, _ = run_supervised(
+            [str(binary), *step], env, cwd, subprocess.DEVNULL, subprocess.DEVNULL
+        )
+        code = os.waitstatus_to_exitcode(status)
         if code != 0:
             return code
     return 0
@@ -220,15 +295,8 @@ def count_output(
     printed, however busy the machine is, and the bench holds none of the bytes.
     """
     with tempfile.TemporaryFile() as sink:
-        # The command is built from the scenario file, not from untrusted input.
-        code = subprocess.run(
-            command,
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            env=env,
-            cwd=cwd,
-            check=False,
-        ).returncode
+        status, _ = run_supervised(command, env, cwd, sink, subprocess.STDOUT)
+        code = os.waitstatus_to_exitcode(status)
         return code, os.fstat(sink.fileno()).st_size
 
 
