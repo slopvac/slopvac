@@ -132,11 +132,12 @@ pub(crate) enum IoMessage {
         "No slopvac.toml applies to the working directory, so there is no default terms file. Pass --files, or run `slopvac init` first."
     )]
     TermsNoConfig,
-    /// A `terms` command that changes a file, given without `--files` under a config that sets
-    /// `terms.files`: lint reads those files and no default file.
+    /// A `terms` command that changes a file, given without `--files` under a config whose
+    /// `terms.files` lists two or more files, or one that an `[[overrides]]` block scopes
+    /// elsewhere: no one file is the target.
     #[code("cli-terms-files-listed")]
     #[text(
-        "{config} sets terms.files, so there is no default terms file. Pass --files with the file to change: {files}."
+        "{config} sets terms.files to {files}, so there is no one terms file to change. Pass --files with the file to change."
     )]
     TermsFilesListed {
         /// The config, as shown.

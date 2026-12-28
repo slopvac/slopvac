@@ -130,7 +130,7 @@ fn terms_without_files_and_without_a_config_changes_no_file() {
 }
 
 /// A config that sets `terms.files` names the files `lint` reads: `terms list` reads them, and
-/// a command that changes a file stops without `--files` and writes no default file.
+/// a command that changes a file writes the one listed file and no default file.
 #[test]
 fn terms_follows_the_terms_files_of_the_config() {
     let dir = tempfile::tempdir().unwrap();
@@ -151,19 +151,45 @@ fn terms_follows_the_terms_files_of_the_config() {
         .output()
         .unwrap();
 
-    assert_eq!(added.status.code(), Some(2));
+    assert_eq!(added.status.code(), Some(0));
     assert!(!dir.path().join(".slopvac").exists());
-    assert_eq!(
-        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
-        vocab
-    );
-    assert_eq!(listed.status.code(), Some(0));
     let rows: Vec<&str> = std::str::from_utf8(&listed.stdout)
         .unwrap()
         .lines()
         .filter_map(|row| row.split('\t').next())
         .collect();
     assert!(rows.contains(&"Zorblax"), "{rows:?}");
+    assert!(rows.contains(&"Foo"), "{rows:?}");
+}
+
+/// Two listed files have no one target: a change without `--files` stops and writes nothing.
+#[test]
+fn terms_refuses_a_change_when_terms_files_lists_two_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"a.toml\", \"b.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("a.toml"), vocab).unwrap();
+    fs::write(dir.path().join("b.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    assert_eq!(added.status.code(), Some(2));
+    assert!(!dir.path().join(".slopvac").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.toml")).unwrap(),
+        vocab
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("b.toml")).unwrap(),
+        vocab
+    );
 }
 
 /// The default file of a child directory's `terms add` is confined to the root of its

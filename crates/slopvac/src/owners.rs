@@ -431,11 +431,21 @@ fn terms_project(
                 .join(", "),
         })
     };
-    let project = slopvac_terms::cli::Project::new(m, (read, true), Err(refusal))?;
-    Ok(TermsTarget {
-        project,
-        default: None,
-    })
+    // One listed file is the unambiguous target; none or several have no default.
+    let single = match read.as_slice() {
+        [only] if crate::lint_terms::url_label(only).is_none() => Some(only.clone()),
+        _ => None,
+    };
+    let documentless = matches!(m.subcommand(), Some(("add" | "remove" | "import", _)));
+    let scoped = documentless && terms_paths::scoped_dictionary(config).is_some();
+    let default = single
+        .filter(|_| !scoped)
+        .map(|only| (only, config.root.clone()));
+    let write = default
+        .as_ref()
+        .map_or(Err(refusal), |(only, _)| Ok(only.clone()));
+    let project = slopvac_terms::cli::Project::new(m, (read, true), write)?;
+    Ok(TermsTarget { project, default })
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
