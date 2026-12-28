@@ -836,3 +836,6 @@ expression: out
 5754	core:prose-craft.spacing	23..28	"n.  T"
 5757	core:prose-craft.latinisms	58..62	"e.g."
 5768	core:prose-craft.relative-date	997..1005	"recently"
+5887	core:prose-craft.spacing	9302..9306	"t.Is"
+5887	core:prose-craft.versions	8623..8636	"newer version"
+5887	core:prose-craft.versions	8834..8842	"or older"

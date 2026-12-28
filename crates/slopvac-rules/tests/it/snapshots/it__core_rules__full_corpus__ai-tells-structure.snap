@@ -408,3 +408,5 @@ expression: out
 5746	core:ai-tells-structure.negative-inventory-core	8..20	"does not pin"
 5748	core:ai-tells-structure.negative-inventory-core	12..24	"does not pin"
 5764	core:ai-tells-structure.staccato-negative-parallel-frames	10103..10143	"not be confirmed. No issue was filed.\n  "
+5885	core:ai-tells-structure.staccato-negative-parallel-frames	10090..10130	"not be confirmed. No issue was filed.\n  "
+5885	core:ai-tells-structure.negative-guarantee-core	16438..16468	"A category level never reaches"
