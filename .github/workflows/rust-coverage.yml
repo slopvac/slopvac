@@ -41,7 +41,7 @@ jobs:
       - name: Install cargo-nextest and cargo-llvm-cov
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
-          tool: nextest@0.9.152,cargo-llvm-cov@0.9.1
+          tool: nextest@0.9.152,cargo-llvm-cov@0.9.4
 
       # Both tiers, as the old `ci` profile ran them: the `ci` profile, then the `nightly` profile
       # without the run copy's stress test, which no coverage run measured. The report merges both.
