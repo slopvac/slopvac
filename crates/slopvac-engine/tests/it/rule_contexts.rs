@@ -392,8 +392,9 @@ fn procedural_rule_engine(rule: &str) -> Engine {
     Engine::new(vec![set], settings()).unwrap()
 }
 
-/// The rule flags a comma and "then" between two commands, so its fix must not recommend that
-/// form: it recommends the two-sentence rewrite, which the rule does not flag.
+/// The rule flags a third command after a comma and "then", so its fix must not recommend that
+/// form: it recommends the two-sentence rewrite, which the rule does not flag. Two commands
+/// joined by a comma and "then" are allowed.
 #[test]
 fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
     let engine = procedural_rule_engine(ONE_INSTRUCTION);
@@ -407,10 +408,6 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
             .filter(|f| f.rule_id().as_str() == id)
             .count()
     };
-    assert_eq!(
-        count("Delete the stale branch, then push the new tag.\n"),
-        1
-    );
     assert_eq!(
         count("Delete the stale branch. Then push the new tag.\n"),
         0

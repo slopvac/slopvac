@@ -63,14 +63,14 @@
       "id": "multiple-instructions-per-sentence",
       "name": "Write one instruction per sentence",
       "message": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give one instruction per sentence",
-      "what": "Flags a step that gives two instructions in one sentence.",
+      "what": "Flags a step that gives two instructions in one sentence. Two commands joined by a comma and \"then\" are permitted.",
       "why": "A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.",
       "severity": "warning",
       "scope": "sentence",
       "text_type": "procedural",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,?\\s+(?:and\\s+then|then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b",
+        "pattern": "^\\s*(?:[A-Z][a-z]+)\\b(?:[^.:!?]*?,\\s+then\\b[^.:!?]*?,\\s+then\\b|[^.:!?]*?,?\\s+(?:and\\s+then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|(?:[^.:!?]*?[^,\\s.:!?])?\\s+then\\b)|^\\s*(?!(?:After|At|Before|For|From|If|In|On|Once|Under|Unless|Until|When|While|With)\\b)[A-Z][a-z]+\\b[^.:!?]*?,\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b[^.:!?]*?,\\s+then\\b",
         "ignore_case": false
       },
       "exceptions": [
@@ -105,7 +105,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.2",
-        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. Tested: both bad examples match; both good examples do not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list."
+        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. 3.x also permits exactly two commands joined by a comma and \"then\" (owner rule review, rule 54). The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. Tested: both bad examples match; both good examples do not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list."
       }
     },
     {
