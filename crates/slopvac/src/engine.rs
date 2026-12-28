@@ -2452,8 +2452,12 @@ fn config_or_skip(
                 Some(pattern) if file.named => {
                     run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
                 }
-                Some(_) => {}
-                None => run.config_failed(&err, &request.root),
+                // A file the diff scope leaves out reports no config failure either: its
+                // unchanged config is no part of the changed lines.
+                None if crate::diff_scope::in_scope(request, path) => {
+                    run.config_failed(&err, &request.root);
+                }
+                _ => {}
             }
             Err(())
         }

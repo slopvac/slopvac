@@ -869,3 +869,28 @@ fn fix_with_a_base_ignores_a_clean_flagged_file_outside_the_base_scope() {
     assert_eq!(code, Some(0), "{out}\n{err}");
     assert!(!err.contains("diff-scope-failed"), "{err}");
 }
+
+/// Under a prose-root `lint . --diff-working-tree`, a committed child config that does not load
+/// reports nothing while none of its documents changed: the diff scope applies before the
+/// config failure (policies.md 1.9). CI has git, so a skip there is a failure.
+#[test]
+fn an_unchanged_malformed_child_config_reports_no_failure_in_the_working_tree_scope() {
+    let Some((repo, _)) = repo_with(BASE) else {
+        assert!(std::env::var_os("CI").is_none(), "git is required in CI");
+        return;
+    };
+    repo.write("child/slopvac.toml", "not [ toml");
+    repo.write("child/b.md", BASE);
+    repo.commit("child");
+    repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
+
+    let (scoped, code) = report(&repo, &[".", "--diff-working-tree"]);
+
+    assert_eq!(
+        scoped["documents"].as_array().map(Vec::len),
+        Some(1),
+        "{scoped}"
+    );
+    assert_eq!(scoped["documents"][0]["path"], "a.md", "{scoped}");
+    assert_ne!(code, Some(2), "{scoped}");
+}
