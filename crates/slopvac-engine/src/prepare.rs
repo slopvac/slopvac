@@ -1283,6 +1283,7 @@ mod tests {
             html_blocks: Vec::new(),
             unindexed_code: Vec::new(),
             html_cells: Vec::new(),
+            container_spans: Vec::new(),
         }
     }
 

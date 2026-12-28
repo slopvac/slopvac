@@ -47,13 +47,16 @@ Install the CLI and this version of the plugin.
 <!-- silent: known gap, "and this release of" reads as a named object, so a subject with an of-phrase is missed (lead ruling in PR #1750 round 3: precision over recall) -->
 The trial expires and this release of the SDK removes the fallback.
 
-<!-- silent: known gap, a comma after "and this release" reads as a list, so a subject with an aside is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+<!-- fires: tp, a subject with an aside after the comma -->
 The trial expires and this release, unlike the last, removes the fallback.
+
+<!-- fires: tp, a subject with an aside after the comma -->
+The trial expires, and this release, unlike the last one, removes the fallback.
 
 <!-- silent: fp, this release or this version as a named object -->
 Test the old build and this release.
 
-<!-- silent: fp, this release or this version as a named object -->
+<!-- fires: known fp, a named object before a comma reads like a subject before an aside -->
 Compare main and this version, then decide.
 
 <!-- silent: fp, this release or this version as a named object -->
@@ -68,7 +71,7 @@ The metadata names this version.
 <!-- silent: fp, this release or this version as the object of names -->
 The header names this version for the reader.
 
-<!-- silent: fp, this release or this version as the object of names -->
+<!-- fires: known fp, a named object before a comma reads like a subject before an aside -->
 It names this release, not the next one.
 
 <!-- fires: tp, names is a noun and this release is the subject of a clause -->

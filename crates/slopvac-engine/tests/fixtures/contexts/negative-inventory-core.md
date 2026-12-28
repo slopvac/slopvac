@@ -149,3 +149,22 @@ Not included:
 <!-- fires: tp, a list item label with a sibling item after it -->
 - Excluded:
 - Deliberate tampering by a same-user attacker.
+
+<!-- fires: tp, a list item label whose sibling item holds only a nested list -->
+- Excluded:
+- - Deliberate tampering by a same-user attacker.
+
+<!-- fires: tp, a label before a list in a block quote it is not in -->
+Excluded:
+
+> - Deliberate tampering by a same-user attacker.
+
+<!-- fires: tp, a quoted label before a list in another block quote -->
+> Excluded:
+
+> - Deliberate tampering by a same-user attacker.
+
+<!-- silent: fp, a quoted label that opens a list in the same block quote -->
+> Excluded:
+>
+> - Deliberate tampering by a same-user attacker.

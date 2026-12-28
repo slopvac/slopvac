@@ -154,17 +154,20 @@ struct ListLabel;
 /// The labels `list-label` answers for, lowercase with single spaces.
 const LIST_LABELS: &[&str] = &["excluded", "not included", "out of scope"];
 
-/// How many lists hold `block`.
-fn list_depth(block: &Block) -> usize {
-    block
-        .containers
+/// Whether `next` is the start of a list in the container that holds `label`: the same list
+/// items and block quotes, then a list item. A container whose span the parser did not
+/// record cannot be told from its sibling, so it gives no list.
+fn opens_list_in_container_of(document: &Document, label: &Block, next: &Block) -> bool {
+    let holders = document
+        .container_spans
         .iter()
-        .filter_map(|container| match container {
-            Container::ListItem { depth, .. } => Some(*depth),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0)
+        .filter(|c| c.start() <= label.span.start() && label.span.end() <= c.end());
+    matches!(
+        next.containers.get(label.containers.len()),
+        Some(Container::ListItem { .. })
+    ) && next.containers.starts_with(&label.containers)
+        && holders.clone().count() == label.containers.len()
+        && holders.clone().all(|c| next.span.end() <= c.end())
 }
 
 impl Detector for ListLabel {
@@ -189,7 +192,7 @@ impl Detector for ListLabel {
         let (Some(own), Some(next)) = (after.checked_sub(1), blocks.get(after)) else {
             return false;
         };
-        list_depth(next) > list_depth(&blocks[own])
+        opens_list_in_container_of(site.document, &blocks[own], next)
     }
 }
 

@@ -37,6 +37,7 @@ pub(crate) fn finish(mut blocks: Vec<Block>, mut code_spans: Vec<Span>) -> Docum
         html_blocks: Vec::new(),
         unindexed_code: Vec::new(),
         html_cells: Vec::new(),
+        container_spans: Vec::new(),
     }
 }
 
@@ -87,10 +88,13 @@ fn parse_markdown_inner(source: &str, body: Span) -> Result<Document, ParseError
         mut blocks,
         code_spans,
         html_blocks,
+        container_spans,
         ..
     } = collector;
     blocks.extend(masked.admonitions.iter().cloned());
     let mut document = finish(blocks, code_spans);
+    // The events open containers in source order.
+    document.container_spans = container_spans;
     document.html_blocks = html_blocks
         .into_iter()
         .filter_map(|mut block| {
@@ -152,6 +156,8 @@ struct Collector<'a> {
     column: usize,
     /// The lists and block quotes the parser is inside.
     containers: Vec<Container>,
+    /// The source span of each list item and block quote opened so far.
+    container_spans: Vec<Span>,
     /// Whether each enclosing list is ordered.
     lists: Vec<bool>,
 }
@@ -171,6 +177,7 @@ impl<'a> Collector<'a> {
             row: 0,
             column: 0,
             containers: Vec::new(),
+            container_spans: Vec::new(),
             lists: Vec::new(),
         }
     }
@@ -408,6 +415,8 @@ impl<'a> Collector<'a> {
             }
             Tag::Item => {
                 self.flush();
+                self.container_spans
+                    .push(self.masked.span(range.start, range.end));
                 self.containers.push(Container::ListItem {
                     ordered: self.lists.last().copied().unwrap_or(false),
                     depth: self.lists.len(),
@@ -415,6 +424,8 @@ impl<'a> Collector<'a> {
             }
             Tag::BlockQuote(_) => {
                 self.flush();
+                self.container_spans
+                    .push(self.masked.span(range.start, range.end));
                 self.containers.push(Container::BlockQuote);
             }
             Tag::HtmlBlock => {

@@ -136,6 +136,10 @@ pub struct Document {
     /// The cells of a nested table sit inside their outer cell. In source order. Only the HTML
     /// parser fills this; a block's kind names a cell only when the block is no heading.
     pub html_cells: Vec<Span>,
+    /// The source span of each list item and block quote, which tells apart two containers
+    /// that [`Block::containers`] lists alike. In source order. The Markdown and MDX parsers
+    /// fill this for their own containers, not for those inside a raw HTML block.
+    pub container_spans: Vec<Span>,
 }
 
 fn body_text(source: &PositionError) -> String {

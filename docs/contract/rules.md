@@ -249,7 +249,7 @@ The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`
 
 ### Built-in detectors
 
-The engine has five built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term`.
+The engine has six built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun`, `declared-term` and `list-label`.
 A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
@@ -322,6 +322,17 @@ It reads the text the rule matched in and finds the occurrences of the engine's 
 It sets each occurrence aside and holds when the rest reads as sentence case: fewer than two capitalised words remain, or no word after the first is a plain `Xxxx` word.
 With no declared term in the text it never holds.
 The `title-case-heading` rule uses it.
+
+`list-label` is for a scope label that heads a list, such as `Out of scope:`.
+It holds when all of these are true:
+
+- The match is `Excluded`, `Not included` or `Out of scope`, in any case.
+- Nothing precedes the match in the text the rule matched in, and only `:` follows it.
+- The next block of the document opens a list in the container that holds the label. A list in a sibling item, or in a block quote that does not hold the label, is not in that container.
+
+The Markdown and MDX parsers record the list items and block quotes that the last condition compares.
+They record none inside a raw HTML block, and the reStructuredText parser records none, so a label inside a list item or block quote there keeps its finding.
+The `negative-inventory-core` rule uses it.
 
 ### Context tags as detectors
 

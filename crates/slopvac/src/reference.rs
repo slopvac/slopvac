@@ -518,6 +518,20 @@ fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
     .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {t}")))
 }
 
+/// The line that names the reasons of `exceptions`, then what each described one skips.
+fn suppression(exceptions: &[slopvac_rules::Exception]) -> Vec<String> {
+    let names: Vec<String> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
+    let mut lines = vec![format!(
+        "- **Suppressible with.** {}. Any other reason is reported, not honoured.",
+        names.join(", ")
+    )];
+    lines.extend(exceptions.iter().filter_map(|e| {
+        let description = slopvac_sanitize::line(&clean(e.description.as_ref()?));
+        Some(format!("  - `{}`: {description}", e.name))
+    }));
+    lines
+}
+
 /// The section of `rule`.
 fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     let r = rule.rule();
@@ -557,11 +571,7 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     }
     lines.extend(guidance(r));
     if let Some(exceptions) = &r.exceptions {
-        let names: Vec<String> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
-        lines.push(format!(
-            "- **Suppressible with.** {}. Any other reason is reported, not honoured.",
-            names.join(", ")
-        ));
+        lines.extend(suppression(exceptions));
     }
     if let Match::Judgement(j) = &r.match_ {
         lines.push(format!("- **Question.** {}", clean(j.question.as_str())));

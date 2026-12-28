@@ -1117,7 +1117,8 @@
         },
         {
           "name": "list-label",
-          "detector": "list-label"
+          "detector": "list-label",
+          "description": "Skips `Excluded:`, `Not included:` or `Out of scope:` alone on its line when a list opens next in the same container. The label still fires before any other block, before a list in another container, and with text after the colon, as in `Excluded: browser checks.`"
         }
       ],
       "examples": [
