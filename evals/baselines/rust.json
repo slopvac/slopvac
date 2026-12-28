@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "1e1d4d8261fe5658193356d8959bab68851a9faf",
+  "commit": "e74f29b8eb0dbfdd7ec174e03f6784c1f07e62ac",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -736,7 +736,7 @@
       "human_findings": 224
     },
     "core:prose-craft.versions": {
-      "human_findings": 14
+      "human_findings": 12
     },
     "core:prose-craft.wordiness": {
       "human_findings": 266
@@ -911,7 +911,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 147
+      "human_findings": 133
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
