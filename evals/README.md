@@ -67,7 +67,7 @@ A source with `trunc_bytes` keeps a file's first lines up to that size and recor
 
 ## Model twins
 
-A twin takes the following steps. No step calls a model on its own:
+A twin goes through these steps. No step calls a model on its own:
 
 1. `python -m evals.twins outline` derives an outline from the human parent. The manifest pins the outline hash. The outline copies no plain word of the parent. Its only parent text is topic anchors:
    - code spans of up to 3 words;
