@@ -987,6 +987,7 @@ lsp-method-unsupported error
 lsp-params-invalid error
 lsp-path-not-utf8 text
 lsp-protocol-error error
+lsp-rules-inputs-changed text
 lsp-setup-failed error
 lsp-unchecked text
 lsp-worker-panicked error

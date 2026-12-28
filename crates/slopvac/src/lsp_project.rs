@@ -1,5 +1,6 @@
 //! The language server's view of the project: the settings and the rules of each open
-//! document, and what a change to a config file, a plugin lock or the trust record drops.
+//! document, and what a change to a config file, a plugin lock or the per-user plugin state
+//! drops.
 //!
 //! A document gets the settings `slopvac lint` would give it: the nearest `slopvac.toml`
 //! of its directory, with the `[[overrides]]` and `[[genres]]` blocks that match its path
@@ -22,10 +23,23 @@
 //!
 //! A change to a watched file drops what was built from it: the catalogue of each config that
 //! read it (a config file, a file it extends, or the plugin lock it loaded through), with every
-//! engine and probe built from that catalogue. A change to the trust record drops every
-//! catalogue that loaded a plugin. Each reload also drops every catalogue that failed, so the
+//! engine and probe built from that catalogue. A change to the per-user files that every plugin
+//! load reads (the trust record, the revocation cache and the provenance floors) drops every
+//! catalogue that loaded a plugin, so a plugin revoked while the server runs is refused at the
+//! next lint. Each reload also drops every catalogue that failed, so the
 //! next lint tries it again, and it looks up the nearest config of each folder again. The
 //! other catalogues stay.
+//!
+//! Each file to watch keeps a stamp of what it held when it joined the list, and a catalogue
+//! keeps one of each file it read, taken as its build began ([`crate::lsp_stamp`]). A change
+//! made before the client took the watch of a file sends no event, so each time the client
+//! acknowledges a watch registration, the first one or a replacement, the server reloads for
+//! each file whose stamp differs from the disk, also one that a build still running reads.
+//! A catalogue decides which plugins load, so it is never used while a file it read differs
+//! from its stamp: a new one is compared with the disk before it joins the cache, and a
+//! cached one each time a lint uses it while the acknowledged watch does not cover every file
+//! it read. A lint whose catalogue differs reads its config again and builds the catalogue
+//! again, once; when that build differs too, the lint fails and nothing is cached.
 //!
 //! Every reload counts an epoch. Work that began under an earlier epoch (a config read, a
 //! catalogue or an engine build) may finish after a reload, and its result must not enter the
@@ -39,12 +53,12 @@
 //! goes in, and a dropped catalogue takes its engines and probes with it. Every entry can be
 //! built again from disk, and a lint that holds an engine keeps it alive through its `Arc`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, Presets};
 use slopvac_engine::{Input, Preparsed};
 use slopvac_lsp::{
     Check, ConfigFailure, Drained, EngineLinter, FailurePosition, LintError, Linted, Linter,
@@ -61,6 +75,7 @@ use crate::engine::{
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
+use crate::lsp_stamp::{self, Stamp};
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use slopvac_terms::TermsFile;
 
@@ -136,8 +151,28 @@ type ProbeKey = (ConfigKey, Option<SetKey>, Vec<PathBuf>);
 /// A notice and the key that shows it once.
 type Keyed = ((String, String), Notice);
 
+/// A cached catalogue, and whether the acknowledged watch covers every file it read.
+type Cached = (Arc<Built>, bool);
+
+/// What each of some files held, by name ([`lsp_stamp::stamp`]).
+type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
+
+/// As many reads of one directory's config as a lookup makes before it gives up on a config
+/// whose list of files keeps changing ([`read_stamped`]).
+const MAX_READS: usize = 3;
+
+/// A config as one read of its directory found it, with what each file the read went through
+/// held before that read began, under each name it has (see [`watch_all`]): a change made
+/// while the read ran differs from its stamp. The catalogue of the config carries these
+/// stamps ([`Built::inputs`]).
+#[derive(Clone)]
+struct ConfigRead {
+    config: Arc<LoadedConfig>,
+    stamps: Arc<Stamps>,
+}
+
 /// A warning that a catalogue gave and the server has not taken yet, with what drops it: the
-/// files whose change drops that catalogue, and whether a change of the trust record does. It
+/// files whose change drops that catalogue, and whether a change of the plugin state does. It
 /// outlives the catalogue when the cache evicts it, as the build that gave it finished.
 struct Pending {
     key: ConfigKey,
@@ -157,8 +192,14 @@ struct Built {
     /// The files whose change drops it: the config's own files, the files it extends, and the
     /// plugin lock its plugins load through, each under every name it has (see [`watch_all`]).
     watched: BTreeSet<PathBuf>,
-    /// Whether the config lists a plugin, so a change of the trust record drops it.
+    /// Whether the config lists a plugin, so a change of the plugin state drops it.
     plugins: bool,
+    /// What each file the build read held when it began: the files in `watched` and, for a
+    /// config that lists a plugin, each name of the plugin state. The config files keep the
+    /// stamps of the read that parsed them ([`ConfigRead`]). A file that differs once the
+    /// client's watch covers it changed unreported, and drops the catalogue
+    /// ([`Linter::reconcile`]).
+    inputs: Stamps,
 }
 
 impl Built {
@@ -169,6 +210,7 @@ impl Built {
             set: None,
             watched: BTreeSet::new(),
             plugins: false,
+            inputs: BTreeMap::new(),
         }
     }
 }
@@ -180,7 +222,7 @@ struct Ready {
     /// The catalogue of each config.
     catalogs: Bounded<ConfigKey, Arc<Built>>,
     /// The nearest config of each directory, as `slopvac lint` finds it.
-    configs: Bounded<PathBuf, Option<Arc<LoadedConfig>>>,
+    configs: Bounded<PathBuf, Option<ConfigRead>>,
     /// One engine for each config, distinct settings set and set of RST roots.
     engines: Bounded<EngineKey, Arc<EngineLinter>>,
     /// One engine for each config and set of RST roots, built from the settings before any
@@ -195,6 +237,16 @@ struct Ready {
     /// Failures of catalogues that linting built, not yet handed to the server, one for each
     /// file that failed.
     failures: Vec<ConfigFailure>,
+    /// The file that the failed config read of each directory shows its failure on, since the
+    /// last reload began.
+    read_failed: BTreeMap<PathBuf, PathBuf>,
+    /// The file that the failed catalogue of each config shows its failure on, since the last
+    /// reload began. It outlives the catalogue when the cache evicts it.
+    catalog_failed: BTreeMap<ConfigKey, PathBuf>,
+    /// The files whose failure a later read of the same directory's config, or a later build of
+    /// the same config's catalogue, no longer finds, and no other failed read or catalogue
+    /// still shows, not yet handed to the server.
+    cleared: Vec<PathBuf>,
 }
 
 impl Ready {
@@ -209,7 +261,44 @@ impl Ready {
             notified: HashSet::new(),
             pending: Vec::new(),
             failures: Vec::new(),
+            read_failed: BTreeMap::new(),
+            catalog_failed: BTreeMap::new(),
+            cleared: Vec::new(),
         }
+    }
+
+    /// Note what the new catalogue of `key` loaded to, `catalog`: a failure is queued for the
+    /// server, once for each file, and shows on its file until a catalogue of `key` loads or
+    /// fails on another file, which clears it ([`Self::release`]).
+    fn track_failure(&mut self, key: &ConfigKey, catalog: &Result<Arc<Catalog>, Arc<LoadFailure>>) {
+        let displaced = match catalog {
+            Err(failure) => {
+                if !self.failures.iter().any(|f| f.path == failure.path) {
+                    // One failure for each file: configs that extend one broken file queue its
+                    // text once, checked before the text is copied.
+                    self.failures.push(failure.shown());
+                }
+                self.catalog_failed
+                    .insert(key.clone(), failure.path.clone())
+                    .filter(|earlier| *earlier != failure.path)
+            }
+            Ok(_) => self.catalog_failed.remove(key),
+        };
+        if let Some(file) = displaced {
+            self.release(file);
+        }
+    }
+
+    /// Queue `file`, whose failure a later read or build no longer finds, to be cleared, unless
+    /// a failed read or catalogue still shows on it (config.md, section 2.2).
+    fn release(&mut self, file: PathBuf) {
+        if self.read_failed.values().any(|other| *other == file)
+            || self.catalog_failed.values().any(|other| *other == file)
+        {
+            return;
+        }
+        self.failures.retain(|failure| failure.path != file);
+        self.cleared.push(file);
     }
 
     /// Whether `scope` names the catalogue the cache holds now for its config, the very
@@ -235,32 +324,37 @@ impl Ready {
     }
 
     /// Start a reload after the files `changed` changed: drop what they invalidate, every
-    /// catalogue that failed, and every directory's config. `trust` holds the names of the
-    /// trust record. With no file named, nothing built is kept but the core catalogue.
+    /// catalogue that failed, and every directory's config. `plugin_state` holds the names of the
+    /// per-user plugin state files. With no file named, nothing built is kept but the core
+    /// catalogue.
     ///
     /// A warning not handed to the server yet stays queued while no change touches the files
     /// of the catalogue that gave it, also after the cache evicted that catalogue. One whose
     /// files changed is dropped with its mark, so the catalogue built again warns again when
     /// the warning still holds, and never twice.
-    fn reset(&mut self, changed: &[PathBuf], trust: &BTreeSet<PathBuf>) {
+    fn reset(&mut self, changed: &[PathBuf], plugin_state: &BTreeSet<PathBuf>) {
         let mut names = BTreeSet::new();
         watch_all(&mut names, changed);
         let names: BTreeSet<PathBuf> = names
             .into_iter()
             .map(|name| slopvac_fs::lexical_normalize(&name))
             .collect();
-        let trust_changed = trust.iter().any(|n| names.contains(n));
+        let state_changed = plugin_state.iter().any(|n| names.contains(n));
         // Whether a change of `names` drops what was built from `watched`; with no file named,
         // everything goes.
         let touched = |watched: &BTreeSet<PathBuf>, plugins: bool| {
             changed.is_empty()
-                || (plugins && trust_changed)
+                || (plugins && state_changed)
                 || watched.iter().any(|file| names.contains(file))
         };
         let stale: BTreeSet<ConfigKey> = self
             .catalogs
             .iter()
-            .filter(|(_, built)| built.catalog.is_err() || touched(&built.watched, built.plugins))
+            .filter(|(_, built)| {
+                built.catalog.is_err()
+                    || touched(&built.watched, built.plugins)
+                    || built.inputs.keys().any(|file| names.contains(file))
+            })
             .map(|(key, _)| key.clone())
             .collect();
         let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
@@ -284,6 +378,10 @@ impl Ready {
             self.forget(&stale);
             self.configs = Bounded::new(MAX_CONFIGS);
             self.failures.clear();
+            // The reload reads the config of each folder again and shows what fails.
+            self.read_failed.clear();
+            self.catalog_failed.clear();
+            self.cleared.clear();
         }
         self.notified = notified;
         self.pending = kept;
@@ -310,11 +408,34 @@ struct Loaded {
     /// Counts loads. Work that began under another value is stale.
     epoch: u64,
     /// Every config file the configs in use read or tried to read, the plugin lock under each
-    /// of their roots, and the trust record, absolute and normalised: the files to watch.
+    /// of their roots, and the per-user plugin state, absolute and normalised: the files to
+    /// watch.
     dependencies: BTreeSet<PathBuf>,
-    /// The names of the trust record that the files to watch hold, from the last load.
-    trust_names: BTreeSet<PathBuf>,
+    /// What each file to watch held when it joined them, or, for a file a build reads, when
+    /// that build began, also while it runs. A file that differs from its stamp once the
+    /// client's watch covers it changed unreported ([`Linter::reconcile`]).
+    stamps: Stamps,
+    /// The names of the per-user plugin state files that the files to watch hold, from the
+    /// last load.
+    state_names: BTreeSet<PathBuf>,
+    /// The files that the watch registration the client acknowledged last watches, less each
+    /// one that differed from its stamp at the check after that answer: a change of one of
+    /// them sends an event. Empty from the moment the server replaces that registration
+    /// ([`Linter::uncover`]) until the client acknowledges the replacement. A cached catalogue
+    /// that read any other file is compared with the disk each time a lint uses it
+    /// ([`Project::catalog`]).
+    covered: BTreeSet<PathBuf>,
     state: State,
+}
+
+impl Loaded {
+    /// Add the files of `stamps` to the files to watch, each with its stamp unless it has one.
+    fn watch(&mut self, stamps: Stamps) {
+        for (file, stamp) in stamps {
+            self.dependencies.insert(file.clone());
+            self.stamps.entry(file).or_insert(stamp);
+        }
+    }
 }
 
 /// A point in a lookup that a test can pause at, to interleave a reload there.
@@ -323,6 +444,8 @@ struct Loaded {
 enum Stage {
     /// A config was read from disk and is not in the cache yet.
     ConfigRead,
+    /// A catalogue was built and is not in the cache yet.
+    CatalogBuilt,
     /// An engine was built and is not in the cache yet.
     EngineBuilt,
     /// A probe engine was built and is not in the cache yet.
@@ -334,15 +457,21 @@ type Pause = Arc<dyn Fn(Stage) + Send + Sync>;
 
 struct Project {
     root: PathBuf,
-    /// The trust record, whose change drops every catalogue that loaded a plugin. `None`
-    /// when the per-user state directory cannot be resolved.
-    trust: Option<PathBuf>,
+    /// The per-user files that every plugin load reads: the trust record, the revocation cache
+    /// and the provenance floors. A change of one drops every catalogue that loaded a plugin.
+    /// Empty when the per-user state directory cannot be resolved. Each path is the one the
+    /// load opens, not normalised: through a link, `..` leaves the link's target, so only
+    /// [`names_of`] tells which files it names.
+    plugin_state: Vec<PathBuf>,
     loaded: Mutex<Loaded>,
     #[cfg(test)]
     pause: Mutex<Option<Pause>>,
     /// The RST options that tests give every engine of the project.
     #[cfg(test)]
     rst: Mutex<Option<slopvac_engine::rst::RstOptions>>,
+    /// The presets that tests give every config read of the project, in place of the core ones.
+    #[cfg(test)]
+    presets: std::sync::OnceLock<Arc<dyn Presets + Send + Sync>>,
 }
 
 /// A document's engine and what the engine needs to know about its place in the project.
@@ -387,20 +516,25 @@ struct ProjectCheck {
 /// configs of `root` that fail to load. A document under a config that fails reads as not
 /// linted until a reload lets that config load.
 pub(crate) fn project_linter(root: &Path) -> ProjectServer {
-    let trust = crate::run::plugin_dirs(&crate::env::SystemEnv, root.to_path_buf())
-        .ok()
-        .map(|dirs| {
-            slopvac_fs::lexical_normalize(
-                &slopvac_plugins::trust::TrustStore::open(&dirs.state_dir).path(),
-            )
+    let plugin_state = crate::run::plugin_dirs(&crate::env::SystemEnv, root.to_path_buf())
+        .map_or_default(|dirs| {
+            let state = &dirs.state_dir;
+            [
+                slopvac_plugins::trust::TrustStore::open(state).path(),
+                state.join(slopvac_plugins::revoke::CACHE_FILE),
+                state.join(slopvac_plugins::provenance::FILE_NAME),
+            ]
+            .into()
         });
     let project = Arc::new(Project {
         root: root.to_path_buf(),
-        trust,
+        plugin_state,
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
-            trust_names: BTreeSet::new(),
+            stamps: BTreeMap::new(),
+            state_names: BTreeSet::new(),
+            covered: BTreeSet::new(),
             // Replaced by the load below.
             state: State::Failed(String::new()),
         }),
@@ -408,6 +542,8 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         pause: Mutex::new(None),
         #[cfg(test)]
         rst: Mutex::new(None),
+        #[cfg(test)]
+        presets: std::sync::OnceLock::new(),
     });
     let (_, notices, failures) = project.load(&[], &[]);
     ProjectServer {
@@ -420,9 +556,59 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
     }
 }
 
-/// The nearest config of `dir`, found again from disk.
-fn nearest(dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-    Discovery::new(lint_settings::presets()).nearest(dir)
+/// The nearest config of `dir`, found again from disk with `presets`.
+fn nearest(presets: &dyn Presets, dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+    Discovery::new(presets).nearest(dir)
+}
+
+/// The nearest config of `dir`, kept from a read that began after each file it went through
+/// was stamped: `found` names the files, they are stamped, and the config is read again. A
+/// read that goes through a file with no stamp yet, as when an `extends` entry changed
+/// meanwhile, has its new files stamped and is read again, up to [`MAX_READS`] reads in all;
+/// then the answer is `None`. No config, or a read that fails, is the answer as it is: it
+/// builds nothing.
+fn read_stamped(
+    presets: &dyn Presets,
+    dir: &Path,
+    mut found: Result<Option<Arc<LoadedConfig>>, ConfigError>,
+) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+    let mut stamps = Stamps::new();
+    for reads in 1..=MAX_READS {
+        let config = match found {
+            Ok(Some(config)) => config,
+            Ok(None) => return Some(Ok(None)),
+            Err(error) => return Some(Err(error)),
+        };
+        let names = config_names(&config);
+        if names.iter().all(|name| stamps.contains_key(name)) {
+            stamps.retain(|name, _| names.contains(name));
+            return Some(Ok(Some(ConfigRead {
+                config,
+                stamps: Arc::new(stamps),
+            })));
+        }
+        if reads == MAX_READS {
+            break;
+        }
+        for name in names {
+            stamps
+                .entry(name)
+                .or_insert_with_key(|name| lsp_stamp::stamp(name));
+        }
+        found = nearest(presets, dir);
+    }
+    None
+}
+
+/// The files that `config` read, each under every name it has (see [`watch_all`]), absolute
+/// and normalised.
+fn config_names(config: &LoadedConfig) -> BTreeSet<PathBuf> {
+    let mut names = BTreeSet::new();
+    watch_all(&mut names, config.dependencies());
+    names
+        .iter()
+        .map(|name| slopvac_fs::lexical_normalize(name))
+        .collect()
 }
 
 /// Where `source` is in the config file at `path`, read again for it. `None` when the source
@@ -462,11 +648,12 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
     }
 }
 
-/// The names of `file`: the one given, each file a link there points to, also once that file
-/// is gone, so recreating it is still a change of the record, and the file of each of those
-/// names in the directory the parent's links lead to, so a record under a linked state
-/// directory is known by its real path too, also before it exists. A relative link points
-/// from the directory it is in on disk.
+/// The names of `file`: the one given, each link on the way to it, each file a link there
+/// points to, also once that file is gone, so recreating it is still a change of the record,
+/// each link that the target of such a link goes through, and the file of each of those names
+/// in the directory the parent's links lead to, so a record under a linked state directory is
+/// known by its real path too, also before it exists. A relative link points from the
+/// directory it is in on disk.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
     // As many links as a path lookup follows, so a loop of links ends.
     const MAX_LINKS: usize = 40;
@@ -477,28 +664,56 @@ fn names_of(file: &Path) -> BTreeSet<PathBuf> {
         if !names.insert(name.clone()) {
             break;
         }
-        if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
-            && let Ok(real) = std::fs::canonicalize(parent)
-        {
-            names.insert(real.join(base));
-        }
-        next = std::fs::read_link(&name).ok().map(|target| {
-            // A relative target starts in the directory the link is in on disk, and each link
-            // on the way is followed before a `..` after it applies, as the kernel resolves
-            // the path: through a linked parent, or a link inside the target, `..` leaves the
-            // real directory, not the link. The last component is not followed here; the
-            // next turn of the loop reads it.
-            let joined = name.parent().unwrap_or(Path::new("")).join(&target);
-            slopvac_fs::resolve_stepwise(Path::new("/"), &joined)
-                .ok()
-                .filter(|_| joined.is_absolute())
-                .map_or_else(|| slopvac_fs::lexical_normalize(&joined), |s| s.path)
-        });
+        names.extend(aliases_of(&name));
+        next = link_target(&name, &mut names);
     }
     if let Ok(real) = std::fs::canonicalize(file) {
         names.insert(real);
     }
     names
+}
+
+/// The other names of `name` in [`names_of`]: each link on the way to it, and the file of its
+/// name in the directory its parent's links lead to.
+fn aliases_of(name: &Path) -> Vec<PathBuf> {
+    let mut aliases = Vec::new();
+    // Each link on the way to the name is a name too: a state directory that is a link,
+    // pointed elsewhere, changes the file the record is, though the record itself is no link.
+    // The file the kernel opens for the name is one as well, also while its directory is
+    // missing.
+    if name.is_absolute()
+        && let Ok(stepwise) = slopvac_fs::resolve_stepwise(Path::new("/"), name)
+    {
+        aliases.extend(stepwise.followed);
+        aliases.push(stepwise.path);
+    }
+    if let (Some(parent), Some(base)) = (name.parent(), name.file_name())
+        && let Ok(real) = std::fs::canonicalize(parent)
+    {
+        aliases.push(real.join(base));
+    }
+    aliases
+}
+
+/// The path that the link `name` points to, `None` when `name` is no link, with each link on
+/// the way to that path added to `names`: pointing one elsewhere changes the file the record
+/// is. A relative target starts in the directory the link is in on disk, and each link on the
+/// way is followed before a `..` after it applies, as the kernel resolves the path: through a
+/// linked parent, or a link inside the target, `..` leaves the real directory, not the link.
+/// The last component is not followed here; the next turn of the loop in [`names_of`] reads
+/// it.
+fn link_target(name: &Path, names: &mut BTreeSet<PathBuf>) -> Option<PathBuf> {
+    let target = std::fs::read_link(name).ok()?;
+    let joined = name.parent().unwrap_or(Path::new("")).join(&target);
+    Some(
+        match slopvac_fs::resolve_stepwise(Path::new("/"), &joined) {
+            Ok(stepwise) if joined.is_absolute() => {
+                names.extend(stepwise.followed);
+                stepwise.path
+            }
+            _ => slopvac_fs::lexical_normalize(&joined),
+        },
+    )
 }
 
 fn notice_key(notice: &Notice) -> (String, String) {
@@ -571,6 +786,23 @@ impl Project {
         engine.with_project_roots(roots)
     }
 
+    /// The presets that each config read of the project loads with: the core ones, unless a
+    /// test gave others.
+    #[cfg(test)]
+    fn presets(&self) -> &dyn Presets {
+        match self.presets.get() {
+            Some(presets) => presets.as_ref(),
+            None => lint_settings::presets(),
+        }
+    }
+
+    /// The presets that each config read of the project loads with: the core ones.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the test build reads the project")]
+    fn presets(&self) -> &dyn Presets {
+        lint_settings::presets()
+    }
+
     #[cfg(test)]
     fn paused_at(&self, stage: Stage) {
         let hook = self
@@ -600,11 +832,13 @@ impl Project {
         let core = needs_core.then(|| Catalog::load_for(Purpose::Match));
         let epoch = self.begin(changed, core);
         // One discovery for the whole reload: folders that share a config read it once, and
-        // a failure shows once for each file, kept before its text is copied.
-        let discovery = Discovery::new(lint_settings::presets());
+        // a failure shows once for each file, kept before its text is copied. The stamped
+        // read of each config is shared the same way.
+        let discovery = Discovery::new(self.presets());
+        let mut stamped = BTreeMap::new();
         let mut failures = Vec::new();
         for dir in &active {
-            self.load_dir(epoch, dir, &discovery, &mut failures);
+            self.load_dir(epoch, dir, &discovery, &mut stamped, &mut failures);
         }
         let mut loaded = self.loaded();
         match &mut loaded.state {
@@ -627,21 +861,21 @@ impl Project {
         let mut loaded = self.loaded();
         let loaded = &mut *loaded;
         loaded.epoch += 1;
-        // A client can name the trust record by the real path of a linked state directory, or
-        // of the file it links to.
-        let trust_names: BTreeSet<PathBuf> = self
-            .trust
+        // A client can name a state file by the real path of a linked state directory, or of
+        // the file it links to.
+        let state_names: BTreeSet<PathBuf> = self
+            .plugin_state
             .iter()
-            .flat_map(|trust| names_of(trust))
+            .flat_map(|file| names_of(file))
             .collect();
         let previous = std::mem::replace(&mut loaded.state, State::Failed(String::new()));
         loaded.state = match (previous, core) {
             (State::Ready(mut ready), _) => {
-                // The names watched until now count too: once the file the record links to is
-                // gone, its name resolves no more, and a change under it still concerns the
-                // record.
-                let mut aliases = std::mem::take(&mut loaded.trust_names);
-                aliases.extend(trust_names.iter().cloned());
+                // The names watched until now count too: once the file a state file links to
+                // is gone, its name resolves no more, and a change under it still concerns the
+                // state.
+                let mut aliases = std::mem::take(&mut loaded.state_names);
+                aliases.extend(state_names.iter().cloned());
                 ready.reset(changed, &aliases);
                 State::Ready(ready)
             }
@@ -651,31 +885,46 @@ impl Project {
             (State::Failed(_), Some(Err(error))) => State::Failed(error.message),
             (State::Failed(why), None) => State::Failed(why),
         };
-        let mut dependencies = trust_names.clone();
-        loaded.trust_names = trust_names;
+        let mut dependencies = state_names.clone();
+        loaded.state_names = state_names;
+        // A kept catalogue keeps the stamps of what it read; every other file to watch is
+        // stamped now, before this load reads it.
+        let mut stamps = BTreeMap::new();
         if let State::Ready(ready) = &loaded.state {
             for (_, built) in ready.catalogs.iter() {
                 dependencies.extend(built.watched.iter().cloned());
+                stamps.extend(built.inputs.clone());
+            }
+        }
+        for file in &dependencies {
+            if !stamps.contains_key(file) {
+                stamps.insert(file.clone(), lsp_stamp::stamp(file));
             }
         }
         loaded.dependencies = dependencies;
+        loaded.stamps = stamps;
         loaded.epoch
     }
 
     /// Read the config of `dir` under `epoch` through `discovery` and build its catalogue,
     /// and add the failure of either to `failures`, unless one for the same file is there. A
     /// folder that is gone, with whatever was open in it, is no failure, unless it is the one
-    /// the server runs in.
+    /// the server runs in. `stamped` holds the stamped reads of this reload, by config.
     fn load_dir(
         &self,
         epoch: u64,
         dir: &Path,
         discovery: &Discovery<'_>,
+        stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
         failures: &mut Vec<ConfigFailure>,
     ) {
         let known =
             |failures: &[ConfigFailure], path: &Path| failures.iter().any(|f| f.path == path);
-        let found = match discovery.nearest(dir) {
+        // A config whose files keep changing while it is read is read again at the next lint.
+        let Some(found) = self.read_in_reload(dir, discovery, stamped) else {
+            return;
+        };
+        let found = match found {
             Ok(found) => found,
             Err(ConfigError::Io { file: None, .. }) if dir != self.root => return,
             Err(error) => {
@@ -690,7 +939,7 @@ impl Project {
         // The failure is returned here as well as queued for the server, so a drain of the
         // queue while the reload runs cannot take it from the reload.
         // The built-in rules may not have loaded, which the state reports.
-        if let Ok((_, built)) = self.catalog(epoch, found.as_deref())
+        if let Ok(Some((_, built))) = self.catalog(epoch, found.as_ref())
             && let Err(failure) = &built.catalog
             && !known(failures, &failure.path)
         {
@@ -698,29 +947,72 @@ impl Project {
         }
     }
 
+    /// The stamped read of the config of `dir` in a reload: the one that an earlier folder of
+    /// the reload made of the config `discovery` finds for `dir`, else a new one
+    /// ([`read_stamped`]), kept in `stamped` for the folders after it. Only a read that began
+    /// after its files were stamped is kept; the read of `discovery` is never one.
+    fn read_in_reload(
+        &self,
+        dir: &Path,
+        discovery: &Discovery<'_>,
+        stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
+    ) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+        let first = discovery.nearest(dir);
+        if let Ok(Some(config)) = &first
+            && let Some(read) = stamped.get(&ConfigKey::of(Some(config)))
+        {
+            return Some(Ok(Some(read.clone())));
+        }
+        let found = read_stamped(self.presets(), dir, first);
+        if let Some(Ok(Some(read))) = &found {
+            stamped.insert(ConfigKey::of(Some(&read.config)), read.clone());
+        }
+        found
+    }
+
     /// Keep what reading the config of `dir` found, unless a reload ran since `epoch`: the
     /// config in the cache and its files on the watch list, or, for a read that failed, the
-    /// files it read.
-    fn remember(
-        &self,
-        epoch: u64,
-        dir: &Path,
-        found: Result<Option<&Arc<LoadedConfig>>, &ConfigError>,
-    ) {
+    /// files it read and the file its failure shows on. A read that succeeds after one that
+    /// failed, or fails on another file than the one before it, queues the file of the earlier
+    /// failure to be cleared, unless the failed read of another folder still shows on it, and
+    /// drops that failure from the queue (config.md, section 2.2).
+    fn remember(&self, epoch: u64, dir: &Path, found: Result<Option<&ConfigRead>, &ConfigError>) {
+        let stamps = match found {
+            Ok(read) => read.map_or_default(|read| Stamps::clone(&read.stamps)),
+            Err(error) => {
+                let mut files = BTreeSet::new();
+                watch_all(&mut files, error.dependencies());
+                // Stamped without the lock, so a lint goes on meanwhile.
+                lsp_stamp::stamps(&files)
+            }
+        };
         let Some(mut loaded) = self.current(epoch) else {
             return;
         };
         let loaded = &mut *loaded;
-        match found {
+        loaded.watch(stamps);
+        let State::Ready(ready) = &mut loaded.state else {
+            return;
+        };
+        let displaced = match found {
             Ok(config) => {
-                if let Some(config) = config {
-                    watch_all(&mut loaded.dependencies, config.dependencies());
-                }
-                if let State::Ready(ready) = &mut loaded.state {
-                    ready.configs.insert(dir.to_path_buf(), config.cloned());
-                }
+                ready.configs.insert(dir.to_path_buf(), config.cloned());
+                ready.read_failed.remove(dir)
             }
-            Err(error) => watch_all(&mut loaded.dependencies, error.dependencies()),
+            Err(error) => {
+                let gone = matches!(error, ConfigError::Io { file: None, .. }) && dir != self.root;
+                if gone {
+                    return;
+                }
+                let path = self.failure_path(error);
+                ready
+                    .read_failed
+                    .insert(dir.to_path_buf(), path.clone())
+                    .filter(|earlier| *earlier != path)
+            }
+        };
+        if let Some(file) = displaced {
+            ready.release(file);
         }
     }
 
@@ -729,41 +1021,51 @@ impl Project {
     /// current, its warnings and its failure are queued for the server, and its files join
     /// the watch list.
     ///
+    /// A catalogue is the decision of what each plugin of the config may load, so it is never
+    /// used while a file it read differs from what the file held when its build began. A
+    /// cached one is compared with the disk at each use while the client's watch covers any
+    /// file it read no more ([`Loaded::covered`]), and a new one before it joins the cache.
+    /// One that differs is dropped with every directory's config, since the file can be a
+    /// config file, and the answer is `None`: the caller reads the config again.
+    ///
     /// # Errors
     /// Why the built-in rules did not load.
     fn catalog(
         &self,
         epoch: u64,
-        config: Option<&LoadedConfig>,
-    ) -> Result<(ConfigKey, Arc<Built>), LintError> {
-        let key = ConfigKey::of(config);
-        let core = {
-            let loaded = self.loaded();
-            let ready = match &loaded.state {
-                State::Ready(ready) => ready,
-                State::Failed(why) => return Err(LintError(why.clone())),
-            };
-            if let Some(built) = ready.catalogs.get(&key) {
-                return Ok((key, Arc::clone(built)));
+        config: Option<&ConfigRead>,
+    ) -> Result<Option<(ConfigKey, Arc<Built>)>, LintError> {
+        let key = ConfigKey::of(config.map(|read| &*read.config));
+        let (core, cached) = self.cached_catalog(&key)?;
+        if let Some((built, covered)) = cached {
+            // Compared without the lock, so a lint goes on meanwhile.
+            if covered || lsp_stamp::changed(&built.inputs).is_empty() {
+                return Ok(Some((key, built)));
             }
-            Arc::clone(&ready.core)
-        };
+            self.drop_stale(&key, Some(&built));
+            return Ok(None);
+        }
         let Some(config) = config else {
-            return Ok((key, Arc::new(Built::core(&core))));
+            return Ok(Some((key, Arc::new(Built::core(&core)))));
         };
-        let (built, notices) = self.build(&core, config);
+        let (built, notices) = self.build(epoch, &core, config);
+        #[cfg(test)]
+        self.paused_at(Stage::CatalogBuilt);
+        if !lsp_stamp::changed(&built.inputs).is_empty() {
+            self.drop_stale(&key, None);
+            return Ok(None);
+        }
         let built = Arc::new(built);
         let Some(mut loaded) = self.current(epoch) else {
-            return Ok((key, built));
+            return Ok(Some((key, built)));
         };
         let loaded = &mut *loaded;
         let State::Ready(ready) = &mut loaded.state else {
-            return Ok((key, built));
+            return Ok(Some((key, built)));
         };
         if let Some(existing) = ready.catalogs.get(&key) {
-            return Ok((key, Arc::clone(existing)));
+            return Ok(Some((key, Arc::clone(existing))));
         }
-        loaded.dependencies.extend(built.watched.iter().cloned());
         for (shown, notice) in notices {
             if ready.notified.insert(shown.clone()) {
                 ready.pending.push(Pending {
@@ -774,40 +1076,86 @@ impl Project {
                 });
             }
         }
-        if let Err(failure) = &built.catalog
-            && !ready.failures.iter().any(|f| f.path == failure.path)
-        {
-            // One failure for each file: configs that extend one broken file queue its text
-            // once, checked before the text is copied.
-            ready.failures.push(failure.shown());
-        }
+        ready.track_failure(&key, &built.catalog);
         if let Some(evicted) = ready
             .catalogs
             .insert_evicting(key.clone(), Arc::clone(&built))
         {
             ready.forget(&BTreeSet::from([evicted]));
         }
-        Ok((key, built))
+        Ok(Some((key, built)))
+    }
+
+    /// The core catalogue and the cached catalogue of `key`, if any, with whether the
+    /// acknowledged watch covers every file it read ([`Self::catalog`]).
+    ///
+    /// # Errors
+    /// Why the built-in rules did not load.
+    fn cached_catalog(&self, key: &ConfigKey) -> Result<(Arc<Catalog>, Option<Cached>), LintError> {
+        let loaded = self.loaded();
+        let ready = match &loaded.state {
+            State::Ready(ready) => ready,
+            State::Failed(why) => return Err(LintError(why.clone())),
+        };
+        let cached = ready.catalogs.get(key).map(|built| {
+            let covered = built
+                .inputs
+                .keys()
+                .all(|file| loaded.covered.contains(file));
+            (Arc::clone(built), covered)
+        });
+        Ok((Arc::clone(&ready.core), cached))
+    }
+
+    /// Drop what a catalogue of `key` whose files changed since its build began leaves: the
+    /// cached catalogue `stale`, with its engines and probes, when the cache still holds that
+    /// very one, and the config of every directory, which may have read the file that changed.
+    fn drop_stale(&self, key: &ConfigKey, stale: Option<&Arc<Built>>) {
+        let mut loaded = self.loaded();
+        let State::Ready(ready) = &mut loaded.state else {
+            return;
+        };
+        if let Some(stale) = stale
+            && ready
+                .catalogs
+                .get(key)
+                .is_some_and(|built| Arc::ptr_eq(built, stale))
+        {
+            ready.forget(&BTreeSet::from([key.clone()]));
+        }
+        ready.configs = Bounded::new(MAX_CONFIGS);
     }
 
     /// The catalogue of `config` over the built-in rules of `core`, and its warnings.
-    fn build(&self, core: &Catalog, config: &LoadedConfig) -> (Built, Vec<Keyed>) {
-        let mut watched = BTreeSet::new();
-        watch_all(&mut watched, config.dependencies());
+    fn build(&self, epoch: u64, core: &Catalog, read: &ConfigRead) -> (Built, Vec<Keyed>) {
+        let config = &*read.config;
         // The lock pins the plugins the config lists, so a change to it loads them again. It is
         // the lock the load reads: under the root that holds the lock of the config's list,
         // which for a list it keeps from the project config above is that config's root.
+        let mut lock = BTreeSet::new();
         watch_all(
-            &mut watched,
+            &mut lock,
             &[config
                 .plugins_root()
                 .join(slopvac_plugins::update::LOCK_PATH)],
         );
-        let watched = watched
-            .iter()
-            .map(|file| slopvac_fs::lexical_normalize(file))
-            .collect();
+        let mut watched: BTreeSet<PathBuf> = read.stamps.keys().cloned().collect();
+        watched.extend(lock.iter().map(|file| slopvac_fs::lexical_normalize(file)));
         let plugins = RunPlugins::of(Some(config), None).is_ok_and(|plugins| !plugins.is_empty());
+        // The config files keep the stamps of the read that parsed them. The rest are stamped
+        // before the load reads them, so a change from here on differs from the stamp.
+        let mut files = watched.clone();
+        if plugins {
+            files.extend(self.plugin_state.iter().flat_map(|file| names_of(file)));
+        }
+        files.retain(|file| !read.stamps.contains_key(file));
+        let mut inputs = lsp_stamp::stamps(&files);
+        inputs.extend(Stamps::clone(&read.stamps));
+        // The files join the watch list as the build begins, so the check after a watch the
+        // client took covers a build that runs meanwhile.
+        if let Some(mut loaded) = self.current(epoch) {
+            loaded.watch(inputs.clone());
+        }
         match self.load_catalog(core, config) {
             Ok((catalog, set, notices)) => (
                 Built {
@@ -815,6 +1163,7 @@ impl Project {
                     set,
                     watched,
                     plugins,
+                    inputs,
                 },
                 notices,
             ),
@@ -824,6 +1173,7 @@ impl Project {
                     set: None,
                     watched,
                     plugins,
+                    inputs,
                 },
                 Vec::new(),
             ),
@@ -941,19 +1291,50 @@ impl Project {
     }
 
     /// The config that applies to the files in `dir`: the nearest one, else none, so a buffer
-    /// with no config on its path gets the core defaults, as a file does in a lint run.
-    fn config_in(&self, dir: &Path, epoch: u64) -> Result<Option<Arc<LoadedConfig>>, CliError> {
+    /// with no config on its path gets the core defaults, as a file does in a lint run. It is
+    /// read with the stamps of its files taken before that read ([`read_stamped`]).
+    ///
+    /// # Errors
+    /// Why the config did not load, or that its files kept changing while it was read.
+    fn config_in(&self, dir: &Path, epoch: u64) -> Result<Option<ConfigRead>, LintError> {
         if let State::Ready(ready) = &self.loaded().state
             && let Some(found) = ready.configs.get(dir)
         {
             return Ok(found.clone());
         }
-        let found = nearest(dir);
+        let presets = self.presets();
+        let Some(found) = read_stamped(presets, dir, nearest(presets, dir)) else {
+            return Err(LintError(slopvac_messages::render(
+                &crate::lint_messages::LspLintReason::InputsChanged,
+            )));
+        };
         #[cfg(test)]
         self.paused_at(Stage::ConfigRead);
         // A reload that ran meanwhile keeps nothing of an answer for the old config.
         self.remember(epoch, dir, found.as_ref().map(Option::as_ref));
-        found.map_err(|e| config_error(&e, &self.root))
+        if let Err(error) = &found {
+            self.queue_failure(epoch, dir, error);
+        }
+        found.map_err(|e| LintError(config_error(&e, &self.root).message))
+    }
+
+    /// Queue the failure of reading the config of `dir` under `epoch` for the server, which
+    /// shows it on the file that failed, as a reload shows it ([`Self::load_dir`]): once for
+    /// each file, unless a reload ran since `epoch`. A folder that is gone is no failure,
+    /// unless it is the one the server runs in.
+    fn queue_failure(&self, epoch: u64, dir: &Path, error: &ConfigError) {
+        if matches!(error, ConfigError::Io { file: None, .. }) && dir != self.root {
+            return;
+        }
+        let path = self.failure_path(error);
+        let Some(mut loaded) = self.current(epoch) else {
+            return;
+        };
+        if let State::Ready(ready) = &mut loaded.state
+            && !ready.failures.iter().any(|f| f.path == path)
+        {
+            ready.failures.push(self.failure_of(error).shown());
+        }
     }
 
     /// Where the document at `path` sits: its canonical path, link resolved, and the directory
@@ -1104,8 +1485,7 @@ impl Project {
         let file = Path::new(path);
         let (absolute, dir) = self.locate(file);
         let roots = self.rst_roots(file, &dir);
-        let config = self.config_in(&dir, epoch).map_err(shown)?;
-        let scope = self.scope(epoch, config.as_deref())?;
+        let (config, scope) = self.configured(&dir, epoch)?;
         let none = LoadedConfig::without_files(self.root.clone());
         let (config_ref, rel) = match &config {
             Some(config) => (
@@ -1136,17 +1516,40 @@ impl Project {
         })
     }
 
-    /// The catalogue of `config`, or why it did not load.
-    fn scope(&self, epoch: u64, config: Option<&LoadedConfig>) -> Result<Scope, LintError> {
-        let (key, built) = self.catalog(epoch, config)?;
+    /// The catalogue of `config`, or why it did not load; `None` when it was stale
+    /// ([`Self::catalog`]).
+    fn scope(&self, epoch: u64, config: Option<&ConfigRead>) -> Result<Option<Scope>, LintError> {
+        let Some((key, built)) = self.catalog(epoch, config)? else {
+            return Ok(None);
+        };
         match &built.catalog {
-            Ok(catalog) => Ok(Scope {
+            Ok(catalog) => Ok(Some(Scope {
                 key,
                 set: built.set.clone(),
                 catalog: Arc::clone(catalog),
-            }),
+            })),
             Err(failure) => Err(LintError(failure.error.message.clone())),
         }
+    }
+
+    /// The config of the files in `dir` and its catalogue. A catalogue whose files changed
+    /// since its build began is not used ([`Self::catalog`]): the config is read again and
+    /// the catalogue built again, once. A lint whose second build is stale as well fails, and
+    /// leaves nothing cached of either build.
+    fn configured(
+        &self,
+        dir: &Path,
+        epoch: u64,
+    ) -> Result<(Option<Arc<LoadedConfig>>, Scope), LintError> {
+        for _ in 0..2 {
+            let config = self.config_in(dir, epoch)?;
+            if let Some(scope) = self.scope(epoch, config.as_ref())? {
+                return Ok((config.map(|read| read.config), scope));
+            }
+        }
+        Err(LintError(slopvac_messages::render(
+            &crate::lint_messages::LspLintReason::InputsChanged,
+        )))
     }
 
     /// The engine for the settings that `config` and `layers` give the document at `rel`,
@@ -1252,11 +1655,42 @@ impl Linter for ProjectLinter {
         }
     }
 
+    fn reconcile(&self, covered: &[PathBuf]) -> Vec<PathBuf> {
+        // Compared without the lock, so a lint goes on meanwhile. A file that two cached
+        // builds read keeps one stamp in the watch list, so each build compares its own too.
+        let (stamps, builds) = {
+            let loaded = self.project.loaded();
+            let builds: Vec<Arc<Built>> = match &loaded.state {
+                State::Ready(ready) => ready.catalogs.iter().map(|(_, b)| Arc::clone(b)).collect(),
+                State::Failed(_) => Vec::new(),
+            };
+            (loaded.stamps.clone(), builds)
+        };
+        let changed: BTreeSet<PathBuf> = builds
+            .iter()
+            .flat_map(|built| lsp_stamp::changed(&built.inputs))
+            .chain(lsp_stamp::changed(&stamps))
+            .collect();
+        // A changed file stays uncovered: until the reload for it drops what read it, a lint
+        // compares that with the disk.
+        self.project.loaded().covered = covered
+            .iter()
+            .filter(|file| !changed.contains(*file))
+            .cloned()
+            .collect();
+        changed.into_iter().collect()
+    }
+
+    fn uncover(&self) {
+        self.project.loaded().covered.clear();
+    }
+
     fn take_failures(&self) -> Drained {
         let mut loaded = self.project.loaded();
         let loaded = &mut *loaded;
         match &mut loaded.state {
-            State::Ready(ready) => Drained::new(loaded.epoch, std::mem::take(&mut ready.failures)),
+            State::Ready(ready) => Drained::new(loaded.epoch, std::mem::take(&mut ready.failures))
+                .with_cleared(std::mem::take(&mut ready.cleared)),
             State::Failed(_) => Drained::new(loaded.epoch, Vec::new()),
         }
     }
@@ -1273,8 +1707,8 @@ impl Check for ProjectCheck {
             return Vec::new();
         };
         let policy = config
-            .as_deref()
-            .map_or_else(Policy::core, Policy::from_config);
+            .as_ref()
+            .map_or_else(Policy::core, |read| Policy::from_config(&read.config));
         slopvac_lsp::FrontMatterCheck::new(policy).check(path, text)
     }
 }
@@ -1387,6 +1821,14 @@ mod tests {
         (reached, proceed)
     }
 
+    /// The scope of the core defaults, which reads no file, so no change makes it stale.
+    fn core_scope(project: &Project, epoch: u64) -> Scope {
+        project
+            .scope(epoch, None)
+            .expect("the core catalogue")
+            .expect("no file to change")
+    }
+
     fn lexicon_found(linter: &ProjectLinter, path: &Path) -> bool {
         let linted = linter
             .lint(&path.display().to_string(), SLOPPY)
@@ -1412,7 +1854,7 @@ mod tests {
         let detected = project.detected_genre(
             epoch,
             (path, "# Notes\n\nText.\n"),
-            &project.scope(epoch, None).expect("the core catalogue"),
+            &core_scope(&project, epoch),
             &config,
             Path::new(path),
             std::slice::from_ref(&root),
@@ -1490,7 +1932,7 @@ mod tests {
         let detected = project.detected_genre(
             epoch,
             (&path, SLOPPY),
-            &project.scope(epoch, None).expect("the core catalogue"),
+            &core_scope(&project, epoch),
             &config,
             Path::new("a.rst"),
             std::slice::from_ref(&root),
@@ -1524,7 +1966,7 @@ mod tests {
         let detected = project.detected_genre(
             epoch,
             ("doc.MDX", MDX_CHANGELOG),
-            &project.scope(epoch, None).expect("the core catalogue"),
+            &core_scope(&project, epoch),
             &config,
             Path::new("doc.MDX"),
             std::slice::from_ref(&root),
@@ -1549,7 +1991,7 @@ mod tests {
         let detected = project.detected_genre(
             epoch,
             ("doc.html", HTML_CHANGELOG),
-            &project.scope(epoch, None).expect("the core catalogue"),
+            &core_scope(&project, epoch),
             &config,
             Path::new("doc.html"),
             std::slice::from_ref(&root),
@@ -1626,6 +2068,150 @@ mod tests {
             assert!(!early.join().unwrap());
         });
         *project.pause.lock().unwrap() = None;
+        assert!(lexicon_found(&linter, &document));
+    }
+
+    /// A config file that changes while its first read is in progress, which no event reports,
+    /// is not certified by a stamp taken after that read: the stamps the catalogue carries
+    /// predate the read, so the lint reads the config again and follows the disk, and so does
+    /// the next one.
+    #[test]
+    fn a_config_that_changed_while_it_was_read_is_read_again() {
+        let (_dir, root, server) = nested_project();
+        let config = root.join("sub/slopvac.toml");
+        std::fs::write(&config, "schema_version = 3\n").unwrap();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let document = root.join("sub/a.md");
+        let (reached, proceed) = pause_at(&project, Stage::ConfigRead);
+        std::thread::scope(|scope| {
+            let lint = scope.spawn(|| lexicon_found(&linter, &document));
+            // The lookup has read the nested config, which leaves the lexicon on.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::write(&config, LEXICON_OFF).unwrap();
+            *project.pause.lock().unwrap() = None;
+            proceed.send(()).unwrap();
+            assert!(
+                !lint.join().unwrap(),
+                "the lint used the config it read first"
+            );
+        });
+        assert!(!lexicon_found(&linter, &document));
+    }
+
+    /// The check that follows a watch the client took covers a build still in progress: the
+    /// plugin lock that the catalogue of the root config read, created before that build
+    /// joined the cache, is named, though no cached build read it.
+    #[test]
+    fn the_check_of_the_watched_files_names_a_file_of_a_build_in_progress() {
+        let (_dir, root, server) = nested_project();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let lock = root.join(slopvac_plugins::update::LOCK_PATH);
+        let (reached, proceed) = pause_at(&project, Stage::CatalogBuilt);
+        std::thread::scope(|scope| {
+            let reload = scope.spawn(|| linter.reload(&[], &[]));
+            // The reload has built the root catalogue and is about to cache it.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+            std::fs::write(&lock, "").unwrap();
+            let changed = linter.reconcile(&[]);
+            proceed.send(()).unwrap();
+            reload.join().unwrap();
+            assert_eq!(changed, std::slice::from_ref(&lock));
+        });
+    }
+
+    /// A catalogue whose files changed after its build began is neither cached nor used by the
+    /// lint that built it: a change of the nested config while the build of its catalogue
+    /// runs, which no event reports, makes the lint read the config again and build anew, so
+    /// the lint and the cache follow the file on disk.
+    #[test]
+    fn a_catalogue_whose_config_changed_while_it_was_built_is_neither_cached_nor_used() {
+        let (_dir, root, server) = nested_project();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let document = root.join("sub/a.md");
+        let (reached, proceed) = pause_at(&project, Stage::CatalogBuilt);
+        std::thread::scope(|scope| {
+            let lint = scope.spawn(|| lexicon_found(&linter, &document));
+            // The lint built the catalogue of the nested config, which turns the lexicon off,
+            // and is about to cache it.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").unwrap();
+            *project.pause.lock().unwrap() = None;
+            proceed.send(()).unwrap();
+            assert!(lint.join().unwrap(), "the lint used the old catalogue");
+        });
+        let State::Ready(ready) = &project.loaded().state else {
+            panic!("the project is ready");
+        };
+        let built = ready
+            .catalogs
+            .get(&config_key(&root, "sub"))
+            .expect("the new catalogue");
+        assert_eq!(lsp_stamp::changed(&built.inputs), Vec::<PathBuf>::new());
+    }
+
+    /// A lint whose rebuild is stale too, as its first build was, fails rather than use either
+    /// catalogue, and caches neither: the next lint builds the catalogue of the file on disk.
+    #[test]
+    fn a_config_that_changes_during_both_builds_fails_the_lint_and_caches_nothing() {
+        let (_dir, root, server) = nested_project();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let document = root.join("sub/a.md");
+        let config = root.join("sub/slopvac.toml");
+        let (reached, proceed) = pause_at(&project, Stage::CatalogBuilt);
+        std::thread::scope(|scope| {
+            let lint = scope.spawn(|| linter.lint(&document.display().to_string(), SLOPPY));
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::write(&config, "schema_version = 3\n").unwrap();
+            proceed.send(()).unwrap();
+            // The rebuild reads the config as it is now, and the file changes again.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::write(&config, LEXICON_OFF).unwrap();
+            *project.pause.lock().unwrap() = None;
+            proceed.send(()).unwrap();
+            let error = lint.join().unwrap().expect_err("the lint fails");
+            assert_eq!(
+                error.0,
+                slopvac_messages::render(&crate::lint_messages::LspLintReason::InputsChanged)
+            );
+        });
+        let (catalogs, ..) = cached_configs(&project);
+        assert!(
+            !catalogs.contains(&config_key(&root, "sub")),
+            "{catalogs:?}"
+        );
+        assert!(!lexicon_found(&linter, &document));
+    }
+
+    /// While the client's watch covers none of its files, a cached catalogue is checked
+    /// against the disk each time a lint uses it: a change of the nested config that no event
+    /// reports drops it, and the lint reads the config again.
+    #[test]
+    fn a_cached_catalogue_whose_config_changed_unreported_is_not_used() {
+        let (_dir, root, server) = nested_project();
+        let document = root.join("sub/a.md");
+        assert!(!lexicon_found(&server.linter, &document));
+        std::fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").unwrap();
+        assert!(lexicon_found(&server.linter, &document));
+    }
+
+    /// An acknowledged watch covers the files it names, but not one that the check after the
+    /// acknowledgement found changed: the reload for that file has not run yet, so a lint
+    /// meanwhile still checks the catalogue that read it.
+    #[test]
+    fn a_file_that_the_check_after_an_acknowledgement_found_changed_stays_unconfirmed() {
+        let (_dir, root, server) = nested_project();
+        let linter = server.linter;
+        let document = root.join("sub/a.md");
+        assert!(!lexicon_found(&linter, &document));
+        let config = root.join("sub/slopvac.toml");
+        std::fs::write(&config, "schema_version = 3\n").unwrap();
+        let changed = linter.reconcile(&linter.watched());
+        assert!(changed.contains(&config), "{changed:?}");
         assert!(lexicon_found(&linter, &document));
     }
 
@@ -1764,7 +2350,7 @@ mod tests {
         let epoch = project.epoch().expect("a loaded project");
         let config = project.config_in(&root.join(dir), epoch).expect("a config");
         project
-            .catalog(epoch, config.as_deref())
+            .catalog(epoch, config.as_ref())
             .expect("a catalogue");
     }
 
@@ -2009,6 +2595,85 @@ mod tests {
         );
         assert_eq!(hooks_notices(&again.notices), 0, "{:?}", again.notices);
         assert_eq!(hooks_notices(&linter.take_notices()), 0);
+    }
+
+    /// The core presets, with a count of the config files the loader parsed that list `styles`:
+    /// the loader checks the list of each such file once for each parse.
+    #[derive(Default)]
+    struct CountingPresets {
+        parsed: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CountingPresets {
+        fn parsed(&self) -> usize {
+            self.parsed.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl Presets for CountingPresets {
+        fn style(&self, name: &str) -> Option<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().style(name)
+        }
+
+        fn style_layers(&self, listed: &[String]) -> Vec<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().style_layers(listed)
+        }
+
+        fn check_styles(&self, listed: &[String]) -> Result<(), slopvac_config::PresetFailure> {
+            self.parsed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            lint_settings::presets().check_styles(listed)
+        }
+
+        fn genre_settings(&self, listed: &[String]) -> bool {
+            lint_settings::presets().genre_settings(listed)
+        }
+
+        fn genre_chain(&self, name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().genre_chain(name)
+        }
+
+        fn pack_config(&self, name: &str) -> Option<slopvac_config::PackFile> {
+            lint_settings::presets().pack_config(name)
+        }
+    }
+
+    /// A reload reads a config that several open folders share once after the stamps of its
+    /// files, not once for each folder: the config of the folder the server runs in, which
+    /// extends a base that lists `styles`, serves three open folders below it, and the base is
+    /// parsed twice, by the reload's first read and by the stamped read that the folders share.
+    #[test]
+    fn folders_that_share_an_extends_chain_parse_it_once_after_its_stamps() {
+        let (_dir, root, server) = configs_project(&[]);
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"base.toml\"]\n",
+        )
+        .expect("config");
+        std::fs::write(root.join("base.toml"), "schema_version = 3\nstyles = []\n").expect("base");
+        let open: Vec<String> = ["a", "b", "c"]
+            .iter()
+            .map(|sub| {
+                std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+                root.join(sub).join("doc.md").display().to_string()
+            })
+            .collect();
+        let presets = Arc::new(CountingPresets::default());
+        let counted: Arc<dyn Presets + Send + Sync> = Arc::<CountingPresets>::clone(&presets);
+        assert!(server.linter.project.presets.set(counted).is_ok());
+
+        let reloaded = server.linter.reload(&[], &open);
+
+        assert!(reloaded.failures.is_empty(), "{:?}", reloaded.failures);
+        assert_eq!(presets.parsed(), 2);
+        for doc in &open {
+            assert!(lexicon_found(&server.linter, Path::new(doc)), "{doc}");
+        }
+        assert_eq!(
+            presets.parsed(),
+            2,
+            "the lints use the configs of the reload"
+        );
     }
 
     /// A config whose validation fails at a key, shared by the folder the server runs in and

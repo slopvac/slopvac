@@ -31,13 +31,26 @@ impl Session {
 
     /// A session whose server runs with `envs` set.
     fn start_with(dir: &Path, envs: &[(&str, &str)]) -> TestResult<Self> {
+        Self::spawn(dir, envs, &json!({}))
+    }
+
+    /// A session with a client that can register file watchers.
+    fn start_watching(dir: &Path) -> TestResult<Self> {
+        Self::spawn(
+            dir,
+            &[],
+            &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+        )
+    }
+
+    fn spawn(dir: &Path, envs: &[(&str, &str)], capabilities: &Value) -> TestResult<Self> {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
         cmd.arg("lsp")
             .current_dir(dir)
             .envs(envs.iter().copied())
             .env_remove("SLOPVAC_LOG")
             .env_remove("SLOPVAC_RST_CONVERTER");
-        let server = Server::spawn(cmd, &json!({}), WAIT)?;
+        let server = Server::spawn(cmd, capabilities, WAIT)?;
         Ok(Self { server })
     }
 
@@ -47,6 +60,16 @@ impl Session {
 
     fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Value> {
         self.server.wait_for(pred)
+    }
+
+    /// Every frame up to and including the first that satisfies `pred`.
+    fn frames_until(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Vec<Value>> {
+        let seen = std::cell::RefCell::new(Vec::new());
+        self.wait_for(|m| {
+            seen.borrow_mut().push(m.clone());
+            pred(m)
+        })?;
+        Ok(seen.into_inner())
     }
 
     fn open(&mut self, dir: &Path, rel: &str, text: &str) -> TestResult {
@@ -68,6 +91,11 @@ impl Session {
 
     fn finish(self) -> TestResult {
         self.server.finish()
+    }
+
+    /// Answer the server's request `request`, as a client that took it.
+    fn respond(&mut self, request: &Value) -> TestResult {
+        self.server.respond(request)
     }
 }
 
@@ -310,6 +338,10 @@ fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestRe
 /// hook: a nested config with a reporter route and its options lints its documents with the
 /// core rules, says once that hooks are command-line only, and shows no config failure
 /// (config.md, section 1.3.4). No plugin is installed, so a launch would fail the load.
+///
+/// The worker shows what a lint found about the configs after the batch that linted the
+/// document, so the frames are collected up to the publication of a document opened after
+/// it: the worker lints that one in a later batch, once it has shown everything of the first.
 #[test]
 fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> TestResult {
     const REPORTER: &str = "schema_version = 3\n\n[hooks]\nreporters = [\"acme:report\"]\n\n\
@@ -320,9 +352,10 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
     session.open(&root, "sub/a.md", SLOPPY)?;
     let config = uri_of(&root, "sub/slopvac.toml");
     let doc = uri_of(&root, "sub/a.md");
+    let marker = uri_of(&root, "marker.md");
     let notices = std::cell::Cell::new(0_usize);
     let on_config = std::cell::Cell::new(0_usize);
-    let published = session.wait_for(|m| {
+    let count = |m: &Value| {
         if m["method"] == "window/showMessage"
             && m["params"]["message"]
                 .as_str()
@@ -333,7 +366,15 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
         if m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == config {
             on_config.set(on_config.get() + 1);
         }
+    };
+    let published = session.wait_for(|m| {
+        count(m);
         m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == doc
+    })?;
+    session.open(&root, "marker.md", HISTORY)?;
+    session.wait_for(|m| {
+        count(m);
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == marker
     })?;
     let codes = codes_of(&published["params"]["diagnostics"])?;
     assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
@@ -342,14 +383,7 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
         "{codes:?}"
     );
     assert_eq!(on_config.get(), 0, "no failure shows on the config");
-    // The notice of a config that linting found follows the document's diagnostics.
-    if notices.get() == 0 {
-        let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
-        let message = shown["params"]["message"].as_str().expect("message");
-        assert!(message.contains("only the command line runs"), "{message}");
-    } else {
-        assert_eq!(notices.get(), 1);
-    }
+    assert_eq!(notices.get(), 1, "the hooks notice shows once");
     session.finish()?;
     Ok(())
 }
@@ -677,6 +711,189 @@ fn a_nested_config_that_breaks_stops_only_its_documents_and_a_fix_restores_them(
     assert!(fixed["sub/slopvac.toml"].is_empty(), "{fixed:?}");
     assert!(fixed["sub/a.md"].iter().any(|c| c == LEXICON), "{fixed:?}");
     assert!(fixed["top.md"].iter().any(|c| c == LEXICON), "{fixed:?}");
+    session.finish()?;
+    Ok(())
+}
+
+/// A nested config that fails to parse when the first document under it is linted shows its
+/// error on the config file at once, the same diagnostic that a reload shows for it, and the
+/// document reads as not linted (config.md, section 2.2). The diagnostic is zero-width, at the
+/// end of the line where the array is left open. Once the file is fixed on disk, an edit of
+/// the document, with no change reported, reads the config again: the document is linted, and
+/// the server clears the diagnostic on the config, also after a reload showed it.
+#[rstest::rstest]
+#[case::lint_only(false)]
+#[case::after_a_reload(true)]
+fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document_lints(
+    #[case] reload_first: bool,
+) -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\nprofile = [\n",
+    )
+    .expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let config = uri_of(&root, "sub/slopvac.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    let published = diagnostics_on(&session, &doc)?;
+    assert_eq!(codes_of(&published)?, ["lsp-lint-incomplete"]);
+    let first = diagnostics_on(&session, &config)?;
+    assert_eq!(codes_of(&first)?, ["config-parse"], "{first}");
+    assert_eq!(
+        first[0]["range"],
+        json!({"start": {"line": 1, "character": 11}, "end": {"line": 1, "character": 11}}),
+        "{first}"
+    );
+    if reload_first {
+        changed(&mut session, &config)?;
+        assert_eq!(diagnostics_on(&session, &config)?, first);
+        assert_eq!(
+            codes_of(&diagnostics_on(&session, &doc)?)?,
+            ["lsp-lint-incomplete"]
+        );
+    }
+
+    fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("fixed");
+    session.notify(
+        "textDocument/didChange",
+        &json!({"textDocument": {"uri": doc, "version": 2}, "contentChanges": [{"text": SLOPPY}]}),
+    )?;
+    let relinted = diagnostics_on(&session, &doc)?;
+    assert!(
+        codes_of(&relinted)?.iter().any(|c| c == LEXICON),
+        "{relinted}"
+    );
+    assert_eq!(diagnostics_on(&session, &config)?, json!([]));
+    session.finish()?;
+    Ok(())
+}
+
+/// A failed read of a folder's config that shows on another file than the failed read before
+/// it clears the first file: the nested config, fixed to extend a base that fails to parse,
+/// gets an empty list as the base gets the error, and once the base is fixed it gets an empty
+/// list too. No change is reported; an edit of the document reads the config again each time.
+/// The worker shows what a lint found about the configs after the batch of that lint, so the
+/// frames are collected up to the publication of a document opened after it.
+#[test]
+fn a_failed_read_that_moves_to_another_file_clears_the_first_one() -> TestResult {
+    const BROKEN: &str = "schema_version = 3\nprofile = [\n";
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(root.join("sub/slopvac.toml"), BROKEN).expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let nested = uri_of(&root, "sub/slopvac.toml");
+    let base = uri_of(&root, "sub/base.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    assert_eq!(
+        codes_of(&diagnostics_on(&session, &doc)?)?,
+        ["lsp-lint-incomplete"]
+    );
+    assert_eq!(
+        codes_of(&diagnostics_on(&session, &nested)?)?,
+        ["config-parse"]
+    );
+    // Each edit of the document, and the publications after its lint up to a marker.
+    let edit = |session: &mut Session, version: u64, marker: &str| -> TestResult<Vec<Value>> {
+        session.notify(
+            "textDocument/didChange",
+            &json!({"textDocument": {"uri": doc, "version": version}, "contentChanges": [{"text": SLOPPY}]}),
+        )?;
+        diagnostics_on(session, &doc)?;
+        session.open(&root, marker, SLOPPY)?;
+        let marker = uri_of(&root, marker);
+        session.frames_until(|m| {
+            m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == marker
+        })
+    };
+    let codes_on = |frames: &[Value], uri: &str| -> TestResult<Vec<Vec<String>>> {
+        frames
+            .iter()
+            .filter(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+            })
+            .map(|m| codes_of(&m["params"]["diagnostics"]))
+            .collect()
+    };
+
+    fs::write(root.join("sub/base.toml"), BROKEN).expect("base");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    )
+    .expect("extends the base");
+    let frames = edit(&mut session, 2, "b.md")?;
+    assert_eq!(codes_on(&frames, &nested)?, [Vec::<String>::new()]);
+    assert_eq!(codes_on(&frames, &base)?, [["config-parse"]]);
+
+    fs::write(root.join("sub/base.toml"), "schema_version = 3\n").expect("fixed");
+    let frames = edit(&mut session, 3, "c.md")?;
+    assert_eq!(codes_on(&frames, &base)?, [Vec::<String>::new()]);
+    assert_eq!(codes_on(&frames, &nested)?, Vec::<Vec<String>>::new());
+    session.finish()?;
+    Ok(())
+}
+
+/// The watch that the first lint under a broken nested config adds covers that file only once
+/// the client takes it. A fix made on disk before the client answered sends no event; the
+/// answer alone makes the server check the files it watches, so the error on the config
+/// clears and the open document is linted again (config.md, section 2.2).
+#[test]
+fn a_config_fixed_before_the_client_takes_its_watch_clears_on_the_answer() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    let nested = root.join("sub/slopvac.toml");
+    fs::write(&nested, "schema_version = 3\nprofile = [\n").expect("nested");
+    let mut session = Session::start_watching(&root)?;
+    let first = session.wait_for(|m| m["method"] == "client/registerCapability")?;
+    session.respond(&first)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let config = uri_of(&root, "sub/slopvac.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    let watches_nested = |m: &Value| {
+        m["method"] == "client/registerCapability"
+            && m["params"]["registrations"][0]["registerOptions"]["watchers"]
+                .as_array()
+                .is_some_and(|w| {
+                    w.iter()
+                        .any(|w| w["globPattern"] == nested.display().to_string())
+                })
+    };
+    let frames = session.frames_until(watches_nested)?;
+    let codes_on = |frames: &[Value], uri: &str| -> TestResult<Vec<Vec<String>>> {
+        frames
+            .iter()
+            .filter(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+            })
+            .map(|m| codes_of(&m["params"]["diagnostics"]))
+            .collect()
+    };
+    assert_eq!(codes_on(&frames, &doc)?, [["lsp-lint-incomplete"]]);
+    assert_eq!(codes_on(&frames, &config)?, [["config-parse"]]);
+    let replacement = frames.last().expect("the registration").clone();
+
+    fs::write(&nested, "schema_version = 3\n").expect("fixed");
+    session.respond(&replacement)?;
+    // The answer is handled before the next document opens, so whatever it shows comes first.
+    session.open(&root, "b.md", SLOPPY)?;
+    let barrier = uri_of(&root, "b.md");
+    let frames = session.frames_until(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == barrier
+    })?;
+    assert_eq!(codes_on(&frames, &config)?, [Vec::<String>::new()]);
+    // The reload lints the open document again, before or after the new one.
+    let relinted = match codes_on(&frames, &doc)?.pop() {
+        Some(codes) => codes,
+        None => codes_of(&diagnostics_on(&session, &doc)?)?,
+    };
+    assert!(relinted.iter().any(|c| c == LEXICON), "{relinted:?}");
     session.finish()?;
     Ok(())
 }

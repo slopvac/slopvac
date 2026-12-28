@@ -2222,13 +2222,9 @@ fn growing(on_reload: Option<&str>, on_lint: Option<&str>) -> Growing {
     }
 }
 
+/// The next two requests replace the registration `first`: the new one comes before the
+/// removal of the old one, so the old one watches until the client holds the new one.
 fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
-    let unregister = next_request(conn);
-    assert_eq!(unregister.method, "client/unregisterCapability");
-    assert_eq!(
-        unregister.params["unregisterations"][0]["id"],
-        first.params["registrations"][0]["id"]
-    );
     let register = next_request(conn);
     assert_eq!(register.method, "client/registerCapability");
     assert_ne!(
@@ -2238,6 +2234,12 @@ fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
     assert_eq!(
         globs_of(&register),
         ["**/slopvac.toml", "/work/slopvac.toml", extra]
+    );
+    let unregister = next_request(conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(
+        unregister.params["unregisterations"][0]["id"],
+        first.params["registrations"][0]["id"]
     );
 }
 
@@ -2266,21 +2268,6 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
             json!({"textDocument": {"uri": CONFIG_URI}}),
         )))
         .unwrap();
-    let unregister = next_request(&conn);
-    assert_eq!(
-        unregister.id,
-        RequestId::from("slopvac-unwatch-config-1".to_owned())
-    );
-    assert_eq!(unregister.method, "client/unregisterCapability");
-    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
-    // `unregisterations` is the spelling the protocol itself uses.
-    assert_eq!(
-        unregister.params,
-        json!({"unregisterations": [{
-            "id": "slopvac-watch-config-1",
-            "method": "workspace/didChangeWatchedFiles",
-        }]})
-    );
     let register = next_request(&conn);
     assert_eq!(
         register.id,
@@ -2300,7 +2287,213 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
             ]},
         }]})
     );
+    let unregister = next_request(&conn);
+    assert_eq!(
+        unregister.id,
+        RequestId::from("slopvac-unwatch-config-1".to_owned())
+    );
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
+    // `unregisterations` is the spelling the protocol itself uses.
+    assert_eq!(
+        unregister.params,
+        json!({"unregisterations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+        }]})
+    );
     end_session(&conn, handle);
+}
+
+/// What the server told a [`Drifting`] linter about the files the client's watch covers.
+#[derive(Debug, PartialEq, Eq)]
+enum Coverage {
+    /// [`Linter::reconcile`], with the files the answered registration watches.
+    Covered(Vec<PathBuf>),
+    /// [`Linter::uncover`].
+    Uncovered,
+}
+
+/// A linter whose files changed before the client's watch covered them: its check of the
+/// files it watches names `drifted` once each time the test sets it, it records what the
+/// server told it the watch covers, and each reload records what it was told changed and
+/// watches one more file, so the reload shows as a new registration.
+struct Drifting {
+    drifted: Arc<Mutex<Option<PathBuf>>>,
+    covered: Arc<Mutex<Vec<Coverage>>>,
+    reloads: Arc<Mutex<Vec<Vec<PathBuf>>>>,
+}
+
+impl Linter for Drifting {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        self.reloads.lock().unwrap().push(changed.to_vec());
+        Reloaded::default()
+    }
+
+    fn watched(&self) -> Vec<PathBuf> {
+        let reloads = self.reloads.lock().unwrap().len();
+        (0..=reloads)
+            .map(|n| PathBuf::from(format!("/work/{n}.toml")))
+            .collect()
+    }
+
+    fn reconcile(&self, covered: &[PathBuf]) -> Vec<PathBuf> {
+        self.covered
+            .lock()
+            .unwrap()
+            .push(Coverage::Covered(covered.to_vec()));
+        self.drifted.lock().unwrap().take().into_iter().collect()
+    }
+
+    fn uncover(&self) {
+        self.covered.lock().unwrap().push(Coverage::Uncovered);
+    }
+}
+
+fn respond(conn: &Connection, request: &Request) {
+    conn.sender
+        .send(Message::Response(lsp_server::Response::new_ok(
+            request.id.clone(),
+            Value::Null,
+        )))
+        .unwrap();
+}
+
+/// A registration covers changes only once the client acknowledged it: the acknowledgement
+/// of the one the client holds, the first one and each replacement, checks the files the
+/// linter watches and tells the linter the files that registration watches, and a file that
+/// changed meanwhile reloads, though no event reported it. The acknowledgement of a
+/// registration that was replaced checks nothing.
+#[test]
+fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
+    let reloads = Arc::new(Mutex::new(Vec::new()));
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let drifted = Arc::new(Mutex::new(Some(PathBuf::from("/state/provenance.json"))));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Arc::clone(&drifted),
+        covered: Arc::clone(&covered),
+        reloads: Arc::clone(&reloads),
+    });
+    let first = next_request(&conn);
+    assert_eq!(first.method, "client/registerCapability");
+    assert!(
+        reloads.lock().unwrap().is_empty(),
+        "no reload before the ack"
+    );
+    respond(&conn, &first);
+    let second = next_request(&conn);
+    assert_eq!(second.method, "client/registerCapability");
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [vec![PathBuf::from("/state/provenance.json")]]
+    );
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+
+    // The acknowledgement of the replacement checks again.
+    *drifted.lock().unwrap() = Some(PathBuf::from("/state/revocations.json"));
+    respond(&conn, &second);
+    let third = next_request(&conn);
+    assert_eq!(third.method, "client/registerCapability");
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [
+            vec![PathBuf::from("/state/provenance.json")],
+            vec![PathBuf::from("/state/revocations.json")],
+        ]
+    );
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+
+    // Both are replaced, so their late acknowledgements start no check; the shutdown answer
+    // after them is the barrier.
+    *reloads.lock().unwrap() = Vec::new();
+    *drifted.lock().unwrap() = Some(PathBuf::from("/state/trust.json"));
+    respond(&conn, &first);
+    respond(&conn, &second);
+    end_session(&conn, handle);
+    assert!(reloads.lock().unwrap().is_empty());
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [
+            Coverage::Covered(vec![PathBuf::from("/work/0.toml")]),
+            Coverage::Uncovered,
+            Coverage::Covered(vec![
+                PathBuf::from("/work/0.toml"),
+                PathBuf::from("/work/1.toml")
+            ]),
+            Coverage::Uncovered,
+        ]
+    );
+}
+
+/// A replacement takes the coverage of the registration it replaces before the server asks
+/// the client to remove that one: the client can remove it before it takes the replacement,
+/// and a change meanwhile sends no event. The linter is told so before the removal request
+/// reaches the client.
+#[test]
+fn replacing_an_acknowledged_watch_uncovers_its_files_before_the_removal_request() {
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Arc::new(Mutex::new(Some(PathBuf::from("/state/provenance.json")))),
+        covered: Arc::clone(&covered),
+        reloads: Arc::new(Mutex::new(Vec::new())),
+    });
+    let first = next_request(&conn);
+    respond(&conn, &first);
+    // The reload for the drifted file replaces the registration.
+    assert_eq!(next_request(&conn).method, "client/registerCapability");
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [
+            Coverage::Covered(vec![PathBuf::from("/work/0.toml")]),
+            Coverage::Uncovered,
+        ]
+    );
+    end_session(&conn, handle);
+}
+
+/// A client that refuses the watch registration covers no file, so the check after its
+/// answer tells the linter that no file is covered, and still reloads for what changed.
+#[test]
+fn a_refused_watch_registration_covers_no_file() {
+    let reloads = Arc::new(Mutex::new(Vec::new()));
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Arc::new(Mutex::new(Some(PathBuf::from("/state/trust.json")))),
+        covered: Arc::clone(&covered),
+        reloads: Arc::clone(&reloads),
+    });
+    let first = next_request(&conn);
+    assert_eq!(first.method, "client/registerCapability");
+    conn.sender
+        .send(Message::Response(lsp_server::Response::new_err(
+            first.id.clone(),
+            lsp_server::ErrorCode::RequestFailed as i32,
+            "refused".to_owned(),
+        )))
+        .unwrap();
+    // The reload replaces the registration, so the answer was handled.
+    assert_eq!(next_request(&conn).method, "client/registerCapability");
+    end_session(&conn, handle);
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [Coverage::Covered(Vec::new()), Coverage::Uncovered]
+    );
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [vec![PathBuf::from("/state/trust.json")]]
+    );
 }
 
 fn config_failure_published(path: &str, offered: &str, text: &str, offset: usize) -> Value {

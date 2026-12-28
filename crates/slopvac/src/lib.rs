@@ -30,6 +30,7 @@ pub mod lint_settings;
 pub mod lint_terms;
 pub mod logging;
 mod lsp_project;
+mod lsp_stamp;
 pub mod messages;
 mod migrate_lint;
 pub mod offline;

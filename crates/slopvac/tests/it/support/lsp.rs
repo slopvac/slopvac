@@ -114,6 +114,11 @@ impl Server {
         self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
     }
 
+    /// Answer the server's request `request` with a null result, as a client that took it.
+    pub(crate) fn respond(&mut self, request: &Value) -> TestResult {
+        self.send(&json!({"jsonrpc": "2.0", "id": request["id"], "result": null}))
+    }
+
     pub(crate) fn request(&mut self, method: &str, params: &Value) -> TestResult {
         self.next_id += 1;
         let id = self.next_id;

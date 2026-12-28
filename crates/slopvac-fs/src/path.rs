@@ -162,6 +162,9 @@ pub struct Stepwise {
     pub path: PathBuf,
     /// The directory that holds each link the path went through, in the order followed.
     pub links: Vec<PathBuf>,
+    /// Each link the path went through, under the path it was found at, in the order
+    /// followed: a change of one of them changes the file the path names.
+    pub followed: Vec<PathBuf>,
     /// Whether a directory before the last component did not exist. The kernel fails to open
     /// such a path, even when a later `..` leads back to a directory that exists, so a reader
     /// treats the file as missing. A writer that creates missing parents can still use
@@ -226,6 +229,7 @@ fn resolve(base: &Path, path: &Path, after_missing: AfterMissing) -> std::io::Re
     let mut missing = false;
     let mut through_missing = false;
     let mut links = Vec::new();
+    let mut followed = Vec::new();
     while let Some(name) = left.pop_front() {
         if name == ".." {
             at.pop();
@@ -263,6 +267,7 @@ fn resolve(base: &Path, path: &Path, after_missing: AfterMissing) -> std::io::Re
                     left.push_front(part);
                 }
                 links.push(at.clone());
+                followed.push(next);
             }
             Ok(_) => return Err(std::io::ErrorKind::NotADirectory.into()),
         }
@@ -270,6 +275,7 @@ fn resolve(base: &Path, path: &Path, after_missing: AfterMissing) -> std::io::Re
     Ok(Stepwise {
         path: at,
         links,
+        followed,
         through_missing,
     })
 }

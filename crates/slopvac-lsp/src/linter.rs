@@ -83,6 +83,25 @@ pub trait Linter: Send + Sync {
         Drained::default()
     }
 
+    /// The files the linter watches, or that its builds read, whose state on disk differs
+    /// from what they held when they joined the watch list or the build began, as absolute
+    /// paths. The server calls it each time the client answers the file watcher registration
+    /// it holds, the first one or a replacement, with the files that registration watches as
+    /// `covered`, or none when the client refused it: a change made before the watch covered a
+    /// file sends no event, so the server reloads for the files named here. A change of a
+    /// covered file from then on sends one. The default has none.
+    fn reconcile(&self, covered: &[PathBuf]) -> Vec<PathBuf> {
+        let _ = covered;
+        Vec::new()
+    }
+
+    /// Forget the files that the last [`Linter::reconcile`] named as covered. The server calls
+    /// it before it asks the client to remove the registration that covered them: the client
+    /// may remove that one before it takes the replacement, so no change is sure to send an
+    /// event until the client acknowledges the replacement and [`Linter::reconcile`] names what
+    /// it covers. The default has nothing to forget.
+    fn uncover(&self) {}
+
     /// Whether a change to the file at `path`, an absolute path as the client names it,
     /// concerns a config file the linter reads. The default compares with
     /// [`Linter::watched`] by equality. An implementation that knows how paths relate, such
@@ -213,8 +232,9 @@ impl Reloaded {
     }
 }
 
-/// What a [`Linter::take_failures`] took: the config `failures` found since the last call, and
-/// the `load` of the linter they were taken under (see [`Reloaded::load`]).
+/// What a [`Linter::take_failures`] took: the config `failures` found since the last call, the
+/// files whose failure a later read of the same config `cleared`, and the `load` of the linter
+/// they were taken under (see [`Reloaded::load`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Drained {
@@ -222,13 +242,28 @@ pub struct Drained {
     pub load: u64,
     /// The failures, about configs the linter loaded while it linted.
     pub failures: Vec<ConfigFailure>,
+    /// The config files that showed a failure of reading them and have since been read
+    /// without one, as absolute paths. The server clears their diagnostic before it shows
+    /// `failures`, so a failure found after the read shows.
+    pub cleared: Vec<PathBuf>,
 }
 
 impl Drained {
     /// The `failures` taken under `load`.
     #[must_use]
     pub const fn new(load: u64, failures: Vec<ConfigFailure>) -> Self {
-        Self { load, failures }
+        Self {
+            load,
+            failures,
+            cleared: Vec::new(),
+        }
+    }
+
+    /// The same result, with the files in `cleared` read without a failure since.
+    #[must_use]
+    pub fn with_cleared(mut self, cleared: Vec<PathBuf>) -> Self {
+        self.cleared = cleared;
+        self
     }
 }
 

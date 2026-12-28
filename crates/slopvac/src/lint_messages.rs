@@ -205,6 +205,17 @@ pub enum LintFixReason {
     },
 }
 
+/// Why the language server could not lint a document under its config, as the `reason` of
+/// its `lsp-lint-incomplete` notice.
+#[derive(Debug, Catalog)]
+pub enum LspLintReason {
+    /// A file that the catalogue of the config read changed while that catalogue was built,
+    /// and again while it was built a second time, so neither build matches the disk.
+    #[code("lsp-rules-inputs-changed")]
+    #[text("the config or the per-user plugin state changed while its rules loaded")]
+    InputsChanged,
+}
+
 /// Why the settings of a document were refused.
 #[derive(Debug, Catalog)]
 pub enum LintSettingsText {
