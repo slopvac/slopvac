@@ -255,8 +255,22 @@ def test_a_recorder_does_not_write_through_a_symbolic_link(
     assert out.read_bytes() == before
 
 
-def test_check_reads_the_out_file_instead_of_the_committed_corpus(
+def test_check_fails_on_an_empty_corpus_before_it_records(
     tmp_path, monkeypatch
+) -> None:
+    module, out = _stored_corpus(tmp_path, monkeypatch)
+    out.write_text('{"texts": [], "spans": {"r.x": {}}}', encoding="utf-8")
+    recorded = []
+    monkeypatch.setattr(
+        module, "record_spans", lambda texts: recorded.append(texts) or {"r.x": {}}
+    )
+    with pytest.raises(SystemExit, match="holds no texts"):
+        module.main(["--check", "--out", str(out)])
+    assert recorded == []
+
+
+def test_check_reads_the_out_file_instead_of_the_committed_corpus(
+    tmp_path, monkeypatch, capsys
 ) -> None:
     module, stale = _stored_corpus(
         tmp_path, monkeypatch, spans={"r.x": {"0": [[0, 1]]}}
@@ -266,6 +280,7 @@ def test_check_reads_the_out_file_instead_of_the_committed_corpus(
     monkeypatch.setattr(module, "PARITY", clean)
     assert module.main(["--check"]) == 0
     assert module.main(["--check", "--out", str(stale)]) == 1
+    assert f"--refresh --out {stale} " in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

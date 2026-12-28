@@ -42,6 +42,8 @@ The core category files in `crates/slopvac-plugin-loader/core/categories/` are g
 mise exec -- uv run --locked --extra dev python crates/slopvac-rules/tests/fixtures/record_parity.py --refresh
 ```
 
+A lock on the corpus directory serializes recorder runs, not editors. An edit or a `git restore` of the corpus that lands just before the recorder replaces the file is lost, so leave the file alone during a run. `git status` and `git diff` show what the file holds afterwards.
+
 A plain run, without `--refresh`, rebuilds the corpus from the rule examples in the category files, the repository prose and the probes, and drops stored texts that no source produces any more. It renumbers the texts, so every span snapshot changes; use it only on purpose.
 
 The README and design-doc paragraphs in the corpus are frozen copies by design. They are test inputs, so `--check` never reads the docs, and editing a doc does not fail it. Both modes collect new prose: an edited paragraph comes in as a new text. Only a plain run also drops the old copy and every other stored text that no source produces any more.

@@ -21,9 +21,11 @@ span does. ``scripts/generated.py`` runs ``--refresh`` to write and ``--refresh 
 and ``--check`` wins. ``--out FILE`` names another corpus file: the run writes it, and ``--refresh``
 and ``--check`` read the stored corpus from there.
 
-A write replaces the file in one step. It holds a lock on the file's directory, so two
-recorders run one after the other, and it stops when the file is a symbolic link or changed
-while the recorder ran.
+A write replaces the file in one step and stops when the file is a symbolic link or no longer
+holds what it held when the run started. It holds a lock on the file's directory, which
+serializes recorder runs, not editors: an edit or a `git restore` that lands between that last
+comparison and the replace is lost. `git status` and `git diff` show what the file holds after
+the run.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -237,7 +240,10 @@ def require_span_shape(path: Path, stored: dict) -> None:
 
 @contextmanager
 def writer_lock(directory: Path) -> Iterator[None]:
-    """One recorder at a time writes in `directory`; the lock leaves no file behind."""
+    """One recorder at a time writes in `directory`; the lock leaves no file behind.
+
+    It serializes recorder runs, not editors.
+    """
     held = os.open(directory, os.O_RDONLY)
     try:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -257,7 +263,10 @@ def read_destination(path: Path) -> bytes | None:
 
 
 def publish(path: Path, text: str, before: bytes | None) -> None:
-    """Replace `path` with `text` in one step, unless it no longer holds `before`."""
+    """Replace `path` with `text` in one step, unless it no longer holds `before`.
+
+    An edit made between the comparison and the replace is lost.
+    """
     mode = 0o644 if before is None else stat.S_IMODE(path.stat().st_mode)
     handle, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     staged = Path(name)
@@ -304,10 +313,15 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or PARITY
     if args.check:
         stored = json.loads(out.read_text(encoding="utf-8"))
+        if not stored["texts"]:
+            raise SystemExit(f"{out.name} holds no texts, so it checks nothing")
         require_span_shape(out, stored)
         if record_spans(stored["texts"]) != stored["spans"]:
+            repair = "--refresh"
+            if args.out:
+                repair += f" --out {shlex.quote(str(args.out))}"
             print(
-                f"{out.name} spans are stale: run {Path(__file__).name} --refresh and commit it",
+                f"{out.name} spans are stale: run {Path(__file__).name} {repair} and commit it",
                 file=sys.stderr,
             )
             return 1
