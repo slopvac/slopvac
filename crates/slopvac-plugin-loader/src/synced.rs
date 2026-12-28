@@ -893,7 +893,7 @@ pub fn installed_provides(
 
 /// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of the
 /// revocation, provenance, signature and trust checks that `plugins trust` makes itself: one
-/// pass reads the tree under [`PLUGIN_TREE_CAP`], the manifest is parsed and compared with the
+/// pass reads the tree under the load's cap of 32 MiB, the manifest is parsed and compared with the
 /// lock entry, and the pack's files are parsed and compiled from the bytes that pass kept.
 /// Nothing is run and no other plugin is loaded, so the requirements of the manifest on other
 /// plugins are not checked.
