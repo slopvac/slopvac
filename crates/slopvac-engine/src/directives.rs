@@ -555,17 +555,16 @@ fn reason_problem(
     exceptions: &[&str],
     old_reasons: &[&str],
 ) -> Option<String> {
-    let valid = if exceptions.is_empty() {
+    let mut accepted = exceptions.to_vec();
+    accepted.extend(old_reasons.iter().filter(|r| !exceptions.contains(r)));
+    let valid = if accepted.is_empty() {
         crate::messages::EnginePhrase::NoExceptions.text()
     } else {
-        exceptions.join(", ")
+        accepted.join(", ")
     };
     let details = match reason {
         None => crate::messages::EngineDetails::SuppressionNoReason { rule, valid },
-        Some(reason)
-            if !exceptions.contains(&reason.as_str())
-                && !old_reasons.contains(&reason.as_str()) =>
-        {
+        Some(reason) if !accepted.contains(&reason.as_str()) => {
             crate::messages::EngineDetails::SuppressionReason {
                 reason,
                 rule,

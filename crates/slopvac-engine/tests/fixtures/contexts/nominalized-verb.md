@@ -55,6 +55,9 @@ Make a backup before the upgrade.
 <!-- fires: an ing action noun with its object (review r5) -->
 Carry out a reading of each dial.
 
+<!-- silent: an ing word that modifies another noun names no action after perform (review r8) -->
+Perform a grounding check before startup.
+
 <!-- silent: a concrete object that ends in ing names no action (review r5) -->
 Take the ring from its case.
 
@@ -84,3 +87,6 @@ Provide a testing environment.
 
 <!-- fires: an ing action noun after a with no object -->
 Give the king a key, then take a reading.
+
+<!-- fires: "the following" stays flagged without the noun boundary, as in the 2.x parity record (review r8) -->
+The patch performs the following changes to the template.

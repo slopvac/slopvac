@@ -29,6 +29,13 @@
               "pointer": "/documents/0/findings",
               "count": 1,
               "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon"
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
                 "rule_id": "core:prose-inflation.slop-lexicon",
                 "severity": "error",
                 "span": {

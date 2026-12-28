@@ -307,6 +307,31 @@ fn an_allow_directive_with_a_merged_id_keeps_the_reasons_of_the_old_rule(
     );
 }
 
+/// The diagnostic for a directive lists every reason that the id it wrote accepts.
+#[rstest]
+#[case::old_id(NOMINALIZED.old, true)]
+#[case::survivor(NOMINALIZED.survivor, false)]
+fn an_invalid_reason_diagnostic_lists_the_old_reasons_only_for_the_old_id(
+    #[case] id: &str,
+    #[case] lists_old_reason: bool,
+) {
+    let doc = format!(
+        "# Notes\n\n<!-- slopvac-allow: rule={id} reason=bogus -->\n{}\n",
+        NOMINALIZED.sentence
+    );
+    let dir = project("schema_version = 3\n", &doc);
+    let report = lint(dir.path(), &[]);
+    let message = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .find(|f| f["rule_id"] == INVALID)
+        .and_then(|f| f["message"].as_str())
+        .unwrap_or_else(|| panic!("an invalid-suppression finding: {report}"));
+    assert!(message.contains("quotation"), "{message}");
+    assert_eq!(message.contains("api-name"), lists_old_reason, "{message}");
+}
+
 /// One `config-renamed-rule` notice for the one use of the flag, and no data position.
 fn assert_one_flag_notice(report: &Value, old: &str) {
     let found = notices(report, "config-renamed-rule");
