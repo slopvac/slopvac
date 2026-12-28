@@ -217,11 +217,11 @@ impl Language {
     /// No other language qualifies in slopvac 3.0. Each one misses a form or treats some
     /// comments as code:
     ///
-    /// - Rust: the check that re-reads an edited file uses the same lexer, so a lexer that
-    ///   is not total cannot catch its own errors, and the Rust lexer is not total. It
-    ///   misses a raw string after a non-ASCII byte, reads a shebang line as a comment, and
-    ///   reads each doc comment alone where rustdoc joins adjacent doc attributes into one
-    ///   doctest (slopvac-suh3.1).
+    /// - Rust: the lint report contract keeps Rust comments out of `--fix` in this release
+    ///   (slopvac-suh3.1). The Rust reader takes the decision `rustc_lexer` takes at each
+    ///   byte of code and calls a file it cannot read that way unclean, and
+    ///   [`crate::rust_docs`] finds the comments that `rustdoc` reads as code, so the guards
+    ///   a Rust fix needs are in place.
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
@@ -237,9 +237,8 @@ impl Language {
             // The lexer that reads Go without the grammar takes a backslash in a raw string
             // for an escape, so only a build with the grammar fixes Go comments.
             Self::Go => cfg!(feature = "lang-go"),
-            // Rust falls here too: the check that re-reads an edited file uses the same
-            // lexer, so a lexer that is not total cannot catch its own errors, and the Rust
-            // lexer is not total (slopvac-suh3.1).
+            // Rust falls here too: the lint report contract keeps Rust comments out of
+            // `--fix` in this release (slopvac-suh3.1).
             _ => false,
         }
     }

@@ -61,15 +61,21 @@ fn engines() -> Vec<Engine> {
 }
 
 /// `source` with each Go or Rust comment written as one NUL, so two files compare equal when
-/// only their comments differ. A string, a raw string and a Go rune are kept as they are; a
-/// block comment nests only in Rust (`nest`). The reader is a small one: a Rust raw string
-/// with a `#` is read as a plain string.
+/// only their comments differ. A string, a raw string and a Go rune are kept as they are; in
+/// Rust (`nest`), a block comment nests, and a raw string (`r#"..."#`) and a char literal are
+/// kept too, while a `'` that opens no char literal is a lifetime. The reader is a small one,
+/// written apart from the reader the fix uses, so the two do not share a mistake.
 fn strip_comments(source: &str, nest: bool) -> String {
     let b = source.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         let after = b.get(i + 1).copied();
+        if nest && let Some(end) = rust_literal_end(b, i) {
+            out.extend_from_slice(&b[i..end]);
+            i = end;
+            continue;
+        }
         i = match (b[i], after) {
             (b'/', Some(b'/')) => {
                 out.push(0);
@@ -91,6 +97,46 @@ fn strip_comments(source: &str, nest: bool) -> String {
         };
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Where the Rust raw string or char literal that opens at `at` in `b` ends, if one does. A
+/// raw string opens at an `r`, `br` or `cr` that no name character comes before; a char
+/// literal is a `'` with one character, or an escape, before the next `'`.
+fn rust_literal_end(b: &[u8], at: usize) -> Option<usize> {
+    let name = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80;
+    let name_before = |at: usize| at > 0 && name(b[at - 1]);
+    // A `b` or `c` right before the `r` is a prefix unless a name character comes before it.
+    let prefixed = name_before(at) && matches!(b[at - 1], b'b' | b'c');
+    let after_name = name_before(at) && (!prefixed || name_before(at - 1));
+    if b[at] == b'r' && !after_name {
+        let hashes = b[at + 1..].iter().take_while(|&&c| c == b'#').count();
+        if b.get(at + 1 + hashes) == Some(&b'"') {
+            let close: Vec<u8> = std::iter::once(b'"')
+                .chain(std::iter::repeat_n(b'#', hashes))
+                .collect();
+            let body = at + 2 + hashes;
+            return Some(
+                b[body..]
+                    .windows(close.len())
+                    .position(|w| w == close.as_slice())
+                    .map_or(b.len(), |p| body + p + close.len()),
+            );
+        }
+    }
+    if b[at] != b'\'' {
+        return None;
+    }
+    if b.get(at + 1) == Some(&b'\\') {
+        let close = b[at + 2..].iter().skip(1).position(|&c| c == b'\'')?;
+        return Some(at + 3 + close + 1);
+    }
+    let width = match b.get(at + 1)? {
+        c if *c < 0x80 => 1,
+        c if *c >= 0xF0 => 4,
+        c if *c >= 0xE0 => 3,
+        _ => 2,
+    };
+    (b.get(at + 1 + width) == Some(&b'\'')).then_some(at + 2 + width)
 }
 
 /// Where the block comment that opens at `at` in `b` ends; it nests when `nest` says so.

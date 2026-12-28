@@ -216,7 +216,7 @@ pub(crate) fn held(
     } else {
         Vec::new()
     };
-    let mut held = Vec::new();
+    let mut held = rust_held(source, language)?;
     for (at, shape) in shapes.iter().enumerate() {
         let text = source.get(shape.span.clone()).unwrap_or_default();
         let preamble = preamble_end.is_some_and(|end| shape.span.start < end);
@@ -236,6 +236,78 @@ pub(crate) fn held(
         }
     }
     Ok(held)
+}
+
+/// The comment text of a Rust `source` that `rustc` or `rustdoc` reads, as
+/// [`slopvac_comments::rust_docs`] finds it: the shebang line, the doc comments it holds whole,
+/// and each line of a doc text that `rustdoc` reads as part of a code block. A doc text is
+/// read as `rustdoc` reads it: its lines joined by line breaks, less the indent they share,
+/// as one Markdown text, so a fence on one `///` line opens a doc test that runs over blank
+/// lines and plain comments until the fence that closes it. Empty for another `language`.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit, and [`EngineError::Parse`] when
+/// the Markdown parser fails.
+fn rust_held(source: &str, language: Language) -> Result<Vec<Span>, EngineError> {
+    if language != Language::Rust {
+        return Ok(Vec::new());
+    }
+    let docs = slopvac_comments::rust_docs(source).map_err(EngineError::Comments)?;
+    let mut held = Vec::new();
+    for range in &docs.held {
+        held.push(model_span(range.start, range.end)?);
+    }
+    for group in &docs.groups {
+        for line in doc_code_lines(source, group)? {
+            held.push(model_span(line.start, line.end)?);
+        }
+    }
+    Ok(held)
+}
+
+/// The lines of one Rust doc text, `lines` (the text of each line after its marker), that
+/// lie in a code block once `rustdoc` joins them: the lines less the count of leading blanks
+/// they share (`unindent_doc_fragments`), joined by line breaks, read as Markdown.
+fn doc_code_lines(source: &str, lines: &[Range<usize>]) -> Result<Vec<Range<usize>>, EngineError> {
+    let texts: Vec<&str> = lines
+        .iter()
+        .map(|line| source.get(line.clone()).unwrap_or_default())
+        .collect();
+    let indent = texts
+        .iter()
+        .filter(|t| t.chars().any(|c| !c.is_whitespace()))
+        .map(|t| t.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count())
+        .min()
+        .unwrap_or(0);
+    let mut joined = String::new();
+    let mut starts = Vec::with_capacity(texts.len());
+    for text in &texts {
+        if !joined.is_empty() {
+            joined.push('\n');
+        }
+        starts.push(joined.len());
+        let blank = text.chars().all(char::is_whitespace);
+        joined.push_str(if blank {
+            text
+        } else {
+            text.get(indent..).unwrap_or_default()
+        });
+    }
+    let Ok(body) = Span::new(0, joined.len()) else {
+        return Ok(Vec::new());
+    };
+    let parsed = parse_markdown(&joined, body)?;
+    let line_of = |at: usize| starts.partition_point(|s| *s <= at).saturating_sub(1);
+    let mut code = Vec::new();
+    for block in &parsed.blocks {
+        if matches!(block.kind, BlockKind::CodeBlock { .. }) {
+            let last = block.span.end().saturating_sub(1).max(block.span.start());
+            for at in line_of(block.span.start())..=line_of(last) {
+                code.extend(lines.get(at).cloned());
+            }
+        }
+    }
+    Ok(code)
 }
 
 /// For each comment of `shapes`, whether its comment group holds an example output line
@@ -918,6 +990,34 @@ mod tests {
         let (source, masked) = lines();
         let got = quoted_lines_with(&source, &masked, |_, _| Err(ParseError::Parser));
         assert!(matches!(got, Err(ParseError::Parser)), "{got:?}");
+    }
+
+    /// The text of each span that [`rust_held`] holds in `source`.
+    fn rust_held_texts(source: &str) -> Vec<&str> {
+        rust_held(source, Language::Rust)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .iter()
+            .map(|s| source.get(s.start()..s.end()).unwrap_or_default())
+            .collect()
+    }
+
+    /// `rustdoc` joins the doc comments of one item, so a fence holds the lines after it
+    /// over a blank doc line and a plain comment, and only those lines.
+    #[test]
+    fn a_rust_doc_test_runs_over_blank_lines_and_plain_comments() {
+        let source = "/// Does it.\n///\n/// ```\n/// a();\n///\n// note\n/// b();\n/// ```\n/// Done.\nfn f() {}\n";
+        assert_eq!(
+            rust_held_texts(source),
+            [" ```", " a();", "", " b();", " ```"]
+        );
+    }
+
+    /// The shebang line and the doc comments of an item that a `doc` attribute also documents
+    /// are held whole.
+    #[test]
+    fn a_rust_shebang_and_a_doc_attribute_item_are_held() {
+        let source = "#!/bin/run x\n#[doc = \"```\"]\n/// a\nfn f() {}\n/// b\nfn g() {}\n";
+        assert_eq!(rust_held_texts(source), ["#!/bin/run x", "/// a"]);
     }
 
     #[test]
