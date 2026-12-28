@@ -459,7 +459,8 @@ fn genre_and_lint_beside_a_file_under_a_config_with_an_unknown_category(#[case] 
 }
 
 /// A config that excludes every input under it is reached by none, so only its `core:` keys are
-/// checked. `genre` records a refusal there without stopping the other inputs.
+/// checked. `genre` records a refusal there without stopping the other inputs. `lint` is
+/// refused for the whole run.
 #[test]
 fn genre_reports_a_healthy_file_beside_an_excluded_file_under_an_unknown_core_category() {
     let tree = Tree::new();
@@ -481,6 +482,21 @@ fn genre_reports_a_healthy_file_beside_an_excluded_file_under_an_unknown_core_ca
         ["config-unknown-category"],
         "{}",
         run.stderr
+    );
+
+    let lint = tree.lint("ok", &["x.md", "../out/y.md"]);
+    assert_eq!(lint.code, Some(2), "{}\n{}", lint.text, lint.stderr);
+    assert_eq!(
+        error_codes(&lint.stderr),
+        ["config-unknown-category"],
+        "{}",
+        lint.stderr
+    );
+    assert_eq!(
+        lint.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        lint.text
     );
 }
 
