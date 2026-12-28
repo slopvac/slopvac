@@ -7,7 +7,7 @@ The old README described a different flag.
 The README lists each flag.
 
 <!-- fires: example 2, bad -->
-The 2.x docs said to pin the version.
+The superseded 2.x docs said to pin the version.
 
 <!-- silent: example 2, good -->
 Pin the version in the config file.
@@ -41,9 +41,19 @@ The old README described a different flag.
 <!-- matches: the previous documentation -->
 Read the previous documentation for the old flags.
 
-<!-- fires: a v-prefixed release docs -->
-<!-- matches: The v2 docs -->
+<!-- silent: docs of a supported version (review finding) -->
+If you maintain a v2 deployment, use the v2 docs for the supported flags.
+
+<!-- silent: a versioned document with nothing that says it was superseded -->
 The v2 docs list the same flags.
+
+<!-- fires: an age word before a versioned document -->
+<!-- matches: The old v2 docs -->
+The old v2 docs list the same flags.
+
+<!-- fires: a versioned document the text calls superseded -->
+<!-- matches: The v2 docs -->
+The v2 docs are superseded.
 
 <!-- silent: the previous page of a tutorial series -->
 If the server from the previous page still runs, stop it.
@@ -89,5 +99,5 @@ The old README described a different flag.
 The old README described a different flag.
 
 <!-- fires: a v-prefixed version in the sentence is not a change note -->
-<!-- matches: The v2 docs -->
-The v2 docs said to pin the version.
+<!-- matches: The superseded v2 docs -->
+The superseded v2 docs said to pin the version.

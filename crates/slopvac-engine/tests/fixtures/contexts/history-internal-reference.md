@@ -61,12 +61,6 @@ Git blame shows the check came from the first port.
 <!-- silent: example 7, good -->
 The check rejects a file without a title.
 
-<!-- fires: example 8, bad -->
-The commit that added the cache also set its size.
-
-<!-- silent: example 8, good -->
-The cache holds 500 entries.
-
 <!-- fires: a lowercase tracker id with dotted children, owner probe -->
 <!-- matches: Bead slopvac-8l4.13.153 -->
 Bead slopvac-8l4.13.153 tracks this.
@@ -108,9 +102,12 @@ The record id is slopvac-8l4.
 <!-- silent: the commit that names a git object, not the history -->
 The commit that HEAD points to becomes the parent.
 
-<!-- fires: the commit that with a history verb -->
-<!-- matches: The commit that -->
-The commit that added the cache also set its size.
+<!-- fires: a commit SHA -->
+<!-- matches: commit 3f9a2c1 -->
+The conflict came from commit 3f9a2c1.
+
+<!-- silent: the commit that a reader sees on screen (review finding) -->
+The commit that caused the conflict appears at the top of the rebase editor.
 
 <!-- silent: landed in a queue is not a release -->
 The first packet landed in the dead-letter queue.

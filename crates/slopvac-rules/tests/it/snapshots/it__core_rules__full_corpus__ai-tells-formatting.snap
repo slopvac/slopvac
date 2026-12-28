@@ -342,3 +342,4 @@ expression: out
 5605	core:ai-tells-formatting.title-case-heading	0..31	"The Scan Takes 120 Ms Per File."
 5619	core:ai-tells-formatting.title-case-heading	0..51	"We Picked Toml Over Yaml Because Yaml Is Ambiguous."
 5633	core:ai-tells-formatting.title-case-heading	0..31	"Don'T Worry, Your Data Is Safe."
+5798	core:ai-tells-formatting.title-case-heading	0..42	"The Old Readme Described A Different Flag."
