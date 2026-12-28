@@ -53,7 +53,7 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
     }
 }
 
-const SYNC_VARIANTS: usize = 27;
+const SYNC_VARIANTS: usize = 28;
 const UPDATE_VARIANTS: usize = 9;
 const LOCK_READ_VARIANTS: usize = 2;
 
@@ -87,6 +87,7 @@ fn sync_index(e: &SyncError) -> usize {
         SyncError::Revocation(_) => 24,
         SyncError::LockMismatch(_) => 25,
         SyncError::PathLink { .. } => 26,
+        SyncError::ApiUnsupportedPublish { .. } => 27,
     }
 }
 
@@ -245,6 +246,14 @@ fn manifest_cases() -> Vec<(&'static str, SyncError)> {
                 version: Version::new(1, 0, 0),
                 api: 9,
                 locked: None,
+            },
+        ),
+        (
+            "ApiUnsupportedPublish",
+            SyncError::ApiUnsupportedPublish {
+                id: id(),
+                version: Version::new(1, 0, 0),
+                api: 9,
             },
         ),
         (

@@ -4087,3 +4087,12 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "Output schema: the notice now declares the data keys of plugin-env-nested-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
 approved_by = "lead ruling (slopvac-8l4.9.239)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/homepage/pattern"
+kind = "pattern-changed"
+from = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)"'
+to = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])"'
+reason = "The manifest homepage pattern now refuses white space and control characters, which the loader already refuses: the schema catches up with the loader so a manifest the schema accepts is one the loader accepts. No published plugin carries such a homepage."
+approved_by = "lead (bead slopvac-8l4.9.196, PR 1771)"
