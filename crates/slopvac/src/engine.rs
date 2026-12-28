@@ -3073,9 +3073,12 @@ fn fix_failure_reason(err: FixError) -> String {
     let reason = match err {
         FixError::NotUtf8(_) => LintFixReason::NotUtf8,
         FixError::Io { source, .. } => io_reason(&source),
-        other => LintFixReason::Io {
-            detail: other.to_string(),
-        },
+        FixError::Engine(_) => LintFixReason::Lint,
+        FixError::Parse(_) => LintFixReason::Parse,
+        FixError::Rst(_) => LintFixReason::Rst,
+        FixError::Edit(_) => LintFixReason::Edit,
+        // `FixError` is non-exhaustive: a cause added later has no reason text of its own.
+        _ => LintFixReason::Other,
     };
     slopvac_messages::render(&reason)
 }
@@ -4763,6 +4766,19 @@ mod fix_tests {
             ))),
             "permission denied"
         );
+    }
+
+    #[test]
+    fn a_fix_failure_that_is_not_io_gives_a_fixed_reason_with_no_engine_text() {
+        let rst = FixError::Rst(slopvac_engine::rst::RstError::ConverterMissing {
+            detail: "/secret/python".to_owned(),
+        });
+        assert_eq!(
+            fix_failure_reason(rst),
+            "the reStructuredText converter could not read the file"
+        );
+        let parse = FixError::Parse(slopvac_parse::ParseError::Parser);
+        assert_eq!(fix_failure_reason(parse), "the file did not parse");
     }
 
     #[test]
