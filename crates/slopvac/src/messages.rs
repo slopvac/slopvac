@@ -62,6 +62,7 @@ pub static ALL: &[Registered] = &[
     ("lint fix reason", lint_fix_reason_entries),
     ("diff scope reason", diff_scope_reason_entries),
     ("lint settings", lint_settings_entries),
+    ("lsp lint reason", lsp_lint_reason_entries),
     ("init", crate::init::message_entries),
     (
         "slopvac-plugin-loader-source-phrases",
@@ -127,6 +128,10 @@ fn diff_scope_reason_entries() -> &'static [Entry] {
 
 fn lint_settings_entries() -> &'static [Entry] {
     <crate::lint_messages::LintSettingsText as slopvac_messages::Catalog>::entries()
+}
+
+fn lsp_lint_reason_entries() -> &'static [Entry] {
+    <crate::lint_messages::LspLintReason as slopvac_messages::Catalog>::entries()
 }
 
 /// A code that no longer exists. Its meaning stays reserved and the reference page keeps it.

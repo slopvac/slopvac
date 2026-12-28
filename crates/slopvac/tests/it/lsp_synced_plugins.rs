@@ -241,11 +241,17 @@ impl Session {
     /// A running `slopvac lsp` in the project, started by a client that can register file
     /// watchers, and the first registration it asks for, which the client has not answered.
     fn watching(sandbox: &Sandbox) -> (Self, Value) {
-        let session = Self::start_with(
-            sandbox,
-            &sandbox.project(),
-            &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
-        );
+        Self::watching_by(sandbox.command())
+    }
+
+    /// As [`Session::watching`], with the server run by `cmd`, a command of the sandbox.
+    fn watching_by(mut cmd: Command) -> (Self, Value) {
+        cmd.arg("lsp");
+        let capabilities =
+            json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+        let session = Self {
+            server: Server::spawn(cmd, &capabilities, WAIT).unwrap(),
+        };
         let registration = session.wait_for(|m| m["method"] == "client/registerCapability");
         (session, registration)
     }
@@ -622,6 +628,8 @@ fn a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint
         watches(&registration, &file.display().to_string()),
         "{registration}"
     );
+    // The client takes the watch, so the lint trusts it to report each change.
+    session.respond(&registration);
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
@@ -987,6 +995,8 @@ fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
     );
     assert!(watches(&registration, &old), "{registration}");
     assert!(!watches(&registration, &new), "{registration}");
+    // The client takes the watch, so the lint trusts it to report each change.
+    session.respond(&registration);
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
@@ -1039,6 +1049,8 @@ fn retargeting_a_linked_state_directory_reloads_under_the_new_records() {
         "{registration}"
     );
     assert!(watches(&registration, &old), "{registration}");
+    // The client takes the watch, so the lint trusts it to report each change.
+    session.respond(&registration);
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
@@ -1070,10 +1082,61 @@ fn retargeting_a_linked_state_directory_reloads_under_the_new_records() {
     session.finish();
 }
 
+/// With `XDG_STATE_HOME` an absolute path through a link and `..` (`statelink/../state`), the
+/// plugin load reads the records where the kernel resolves that path: beside the target of the
+/// link, not beside the link. The server watches them there, so a provenance floor recorded
+/// in that directory, reported under its physical path alone, refuses the plugin on the next
+/// lint, with the refusal on the config.
+#[test]
+fn a_state_home_through_a_link_and_dot_dot_watches_the_records_the_load_reads() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let elsewhere = sandbox.base.join("elsewhere");
+    fs::create_dir_all(elsewhere.join("deep")).unwrap();
+    fs::rename(sandbox.home().join("state"), elsewhere.join("state")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("deep"), sandbox.home().join("statelink")).unwrap();
+    let floor = elsewhere.join("state/slopvac/provenance.json");
+    let mut cmd = sandbox.command();
+    cmd.env("XDG_STATE_HOME", sandbox.home().join("statelink/../state"));
+    let (mut session, registration) = Session::watching_by(cmd);
+    assert!(
+        watches(&registration, &floor.display().to_string()),
+        "{registration}"
+    );
+    // The client takes the watch, so the lint trusts it to report each change.
+    session.respond(&registration);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
+
+    fs::write(&floor, acme_floor(&sandbox)).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", floor.display()), "type": 1}]}),
+    );
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+
+    assert_eq!(
+        codes_on(&published, &doc),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_eq!(
+        uris_with(&published, "lock-provenance-downgrade"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// A registration covers a change only once the client took it. A provenance floor recorded
 /// after startup loaded the plugin, and before the client answered the registration, sends no
-/// event; the answer alone makes the server check what the cached catalogue read, so the
-/// first lint refuses the plugin.
+/// event. Until the answer, a lint checks what the cached catalogue read against the disk, so
+/// the first lint, before the answer, refuses the plugin. The answer makes the server check
+/// the files it watches, and a lint after it refuses the plugin too.
 #[test]
 fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_first_lint() {
     let sandbox = Sandbox::new();
@@ -1085,19 +1148,32 @@ fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_
         "{registration}"
     );
     replace(&floor, &acme_floor(&sandbox));
-    session.respond(&registration);
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let published = session.published_until(&doc);
-
     assert_eq!(
         codes_on(&published, &doc),
         [["lsp-lint-incomplete"]],
         "{published:?}"
     );
+    // The worker shows the refusal on the config after the batch of that lint, so the
+    // publications are collected up to a document it lints in a later batch.
+    let marker = sandbox.uri("marker.md");
+    session.open(&marker, DOC);
+    let published = session.published_until(&marker);
     assert_eq!(
         uris_with(&published, "lock-provenance-downgrade"),
         [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+
+    session.respond(&registration);
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+    assert_eq!(
+        codes_on(&published, &second),
+        [["lsp-lint-incomplete"]],
         "{published:?}"
     );
     session.finish();

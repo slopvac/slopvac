@@ -2306,11 +2306,12 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
 }
 
 /// A linter whose files changed before the client's watch covered them: its check of the
-/// files it watches names `drifted` once each time the test sets it, and each reload records
-/// what it was told changed and watches one more file, so the reload shows as a new
-/// registration.
+/// files it watches names `drifted` once each time the test sets it and records the files the
+/// acknowledged registration covers, and each reload records what it was told changed and
+/// watches one more file, so the reload shows as a new registration.
 struct Drifting {
     drifted: Arc<Mutex<Option<PathBuf>>>,
+    covered: Arc<Mutex<Vec<Vec<PathBuf>>>>,
     reloads: Arc<Mutex<Vec<Vec<PathBuf>>>>,
 }
 
@@ -2335,7 +2336,8 @@ impl Linter for Drifting {
             .collect()
     }
 
-    fn reconcile(&self) -> Vec<PathBuf> {
+    fn reconcile(&self, covered: &[PathBuf]) -> Vec<PathBuf> {
+        self.covered.lock().unwrap().push(covered.to_vec());
         self.drifted.lock().unwrap().take().into_iter().collect()
     }
 }
@@ -2351,14 +2353,17 @@ fn respond(conn: &Connection, request: &Request) {
 
 /// A registration covers changes only once the client acknowledged it: the acknowledgement
 /// of the one the client holds, the first one and each replacement, checks the files the
-/// linter watches, and a file that changed meanwhile reloads, though no event reported it.
-/// The acknowledgement of a registration that was replaced checks nothing.
+/// linter watches and tells the linter the files that registration watches, and a file that
+/// changed meanwhile reloads, though no event reported it. The acknowledgement of a
+/// registration that was replaced checks nothing.
 #[test]
 fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
     let reloads = Arc::new(Mutex::new(Vec::new()));
+    let covered = Arc::new(Mutex::new(Vec::new()));
     let drifted = Arc::new(Mutex::new(Some(PathBuf::from("/state/provenance.json"))));
     let (conn, handle) = watching_session(Drifting {
         drifted: Arc::clone(&drifted),
+        covered: Arc::clone(&covered),
         reloads: Arc::clone(&reloads),
     });
     let first = next_request(&conn);
@@ -2400,6 +2405,43 @@ fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
     respond(&conn, &second);
     end_session(&conn, handle);
     assert!(reloads.lock().unwrap().is_empty());
+    assert_eq!(
+        *covered.lock().unwrap(),
+        [
+            vec![PathBuf::from("/work/0.toml")],
+            vec![PathBuf::from("/work/0.toml"), PathBuf::from("/work/1.toml")],
+        ]
+    );
+}
+
+/// A client that refuses the watch registration covers no file, so the check after its
+/// answer tells the linter that no file is covered, and still reloads for what changed.
+#[test]
+fn a_refused_watch_registration_covers_no_file() {
+    let reloads = Arc::new(Mutex::new(Vec::new()));
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let (conn, handle) = watching_session(Drifting {
+        drifted: Arc::new(Mutex::new(Some(PathBuf::from("/state/trust.json")))),
+        covered: Arc::clone(&covered),
+        reloads: Arc::clone(&reloads),
+    });
+    let first = next_request(&conn);
+    assert_eq!(first.method, "client/registerCapability");
+    conn.sender
+        .send(Message::Response(lsp_server::Response::new_err(
+            first.id.clone(),
+            lsp_server::ErrorCode::RequestFailed as i32,
+            "refused".to_owned(),
+        )))
+        .unwrap();
+    // The reload replaces the registration, so the answer was handled.
+    assert_eq!(next_request(&conn).method, "client/registerCapability");
+    end_session(&conn, handle);
+    assert_eq!(*covered.lock().unwrap(), [Vec::<PathBuf>::new()]);
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [vec![PathBuf::from("/state/trust.json")]]
+    );
 }
 
 fn config_failure_published(path: &str, offered: &str, text: &str, offset: usize) -> Value {

@@ -322,6 +322,8 @@ struct Watch {
     registrations: u64,
     /// The globs of the current registration, once there is one.
     globs: Option<Vec<String>>,
+    /// The files the current registration watches, as the linter named them.
+    files: Vec<PathBuf>,
 }
 
 impl Shared {
@@ -466,14 +468,9 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
     if !shared.can_watch {
         return;
     }
+    let files = shared.linter.watched();
     let globs: Vec<String> = std::iter::once(format!("**/{CONFIG_NAME}"))
-        .chain(
-            shared
-                .linter
-                .watched()
-                .iter()
-                .map(|path| literal_glob(path)),
-        )
+        .chain(files.iter().map(|path| literal_glob(path)))
         .collect();
     let mut watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
     if watch.globs.as_ref() == Some(&globs) {
@@ -523,19 +520,38 @@ fn sync_watch(shared: &Shared, out: &Sender<Message>) {
         let _ = out.send(Message::Request(request));
     }
     watch.globs = Some(globs);
+    watch.files = files;
 }
 
-/// Whether `id` is the id of the watcher registration the client holds now.
-fn is_current_watch(shared: &Shared, id: &RequestId) -> bool {
+/// The files that the registration with `id` watches, when it is the one the client holds
+/// now.
+fn current_watch(shared: &Shared, id: &RequestId) -> Option<Vec<PathBuf>> {
     let watch = shared.watch.lock().unwrap_or_else(PoisonError::into_inner);
-    watch.globs.is_some() && *id == RequestId::from(watch_id(watch.registrations))
+    (watch.globs.is_some() && *id == RequestId::from(watch_id(watch.registrations)))
+        .then(|| watch.files.clone())
+}
+
+/// Handle the client's answer `response` to a request of the server. The answer to the watch
+/// registration the client holds starts the check of what changed before it
+/// ([`reconcile`]). A client that refused the registration watches nothing, and the check
+/// still finds what changed meanwhile.
+fn answered(shared: &Shared, response: &Response, jobs: &Sender<String>, out: &Sender<Message>) {
+    if let Some(files) = current_watch(shared, &response.id) {
+        let covered = if response.response_result.is_ok() {
+            &files[..]
+        } else {
+            &[]
+        };
+        reconcile(shared, covered, jobs, out);
+    }
 }
 
 /// Reload for the files that changed before the client's watch covered them: a registration
 /// is coverage only once the client acknowledged it, and a change before that sends no event.
-/// The linter compares what each cached build read with the disk ([`Linter::reconcile`]).
-fn reconcile(shared: &Shared, jobs: &Sender<String>, out: &Sender<Message>) {
-    let changed = shared.linter.reconcile();
+/// The linter learns which files the acknowledged registration watches, `covered`, and
+/// compares what each cached build read with the disk ([`Linter::reconcile`]).
+fn reconcile(shared: &Shared, covered: &[PathBuf], jobs: &Sender<String>, out: &Sender<Message>) {
+    let changed = shared.linter.reconcile(covered);
     if !changed.is_empty() {
         reload(shared, &changed, jobs, out);
     }
@@ -867,13 +883,7 @@ fn main_loop(
             Message::Notification(note) => {
                 handle_notification(shared, note, jobs, queue);
             }
-            Message::Response(response) => {
-                // A client that refused the registration watches nothing, and the check
-                // still finds what changed meanwhile.
-                if is_current_watch(shared, &response.id) {
-                    reconcile(shared, jobs, queue);
-                }
-            }
+            Message::Response(response) => answered(shared, &response, jobs, queue),
         }
     }
     Ok(Exit::WithoutShutdown)
