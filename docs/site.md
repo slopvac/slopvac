@@ -56,7 +56,7 @@ Run `task docs` to write the Markdown source tree to `build/site-src`. Nothing g
 
 Run `task docs-check` locally after `task docs` to check that `build/site-src` matches a fresh build. It builds the tree in memory, compares paths and contents, and reports each missing, changed, or obsolete file. It changes nothing. It is a local consistency check, not protection against drift in committed output, because no generated output is committed. Both commands fail on a broken link or a schema with the wrong `$id`.
 
-Both commands build the CLI into the default `target` directory (`scripts/docs/build_site.py`), which can replace the binary that concurrent tests use. Do not run them while nextest runs.
+`task docs`, `task docs-check`, and `task docs-site` build the CLI into the default `target` directory (`scripts/docs/build_site.py`), which can replace the binary that concurrent tests use. Do not run them while nextest runs.
 
 Run `task docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
 

@@ -37,6 +37,17 @@ def test_lint_hands_its_piped_bytes_to_cargo_and_keeps_exit_two(task_bin, tmp_pa
     assert calls[0]["stdin"].encode("latin-1") == document
 
 
+def test_lint_without_arguments_builds_both_runs_away_from_the_test_binary(task_bin, tmp_path):
+    done, calls = run_task(task_bin, tmp_path, ["lint"], tools=("cargo",))
+    assert done.returncode == 0, done.stderr
+    cargo = ["run", "--locked", "-q", "-p", "slopvac", "--target-dir", "target/prose", "--", "lint"]
+    assert [(c["tool"], c["argv"]) for c in calls] == [
+        ("cargo", [*cargo, "README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT_MODEL.md",
+                   "AGENTS.md", "SUPPORT.md", "docs"]),
+        ("cargo", [*cargo, "--mode", "code-comments", "crates/slopvac/templates/slopvac.toml"]),
+    ]  # fmt: skip
+
+
 def test_lint_keeps_an_argument_with_an_apostrophe_whole(task_bin, tmp_path):
     done, calls = run_task(
         task_bin, tmp_path, ["lint", "--", f"{APOSTROPHE}.md"], tools=("cargo",)
