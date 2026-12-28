@@ -97,6 +97,7 @@ def test_the_authored_report_holds_exactly_the_authored_documents(reported, prob
 
 from markdown_audit_harness import PIN as harness_pin  # noqa: E402
 from markdown_audit_harness import (  # noqa: E402
+    STALE_PIN,
     assert_output_contract,
     audit_script,
     run_audit,
@@ -371,8 +372,9 @@ def test_the_audit_loads_the_trust_pin_for_the_linter(tmp_path) -> None:
         harness_pin + "," + harness_pin + "\n",
         harness_pin + "\n" + harness_pin + "\n",
         harness_pin[:30] + "\n" + harness_pin[30:] + "\n",
+        STALE_PIN + "\n",
     ],
-    ids=["missing", "empty", "comma-list", "two-lines", "split"],
+    ids=["missing", "empty", "comma-list", "two-lines", "split", "stale"],
 )
 def test_the_audit_fails_before_linting_on_a_bad_pin(tmp_path, pin) -> None:
     case = {"files": {".slopvac/ci-trust.txt": pin}} if pin is not None else {"drop": [".slopvac/ci-trust.txt"]}

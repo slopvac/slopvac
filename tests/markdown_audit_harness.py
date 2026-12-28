@@ -21,7 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github" / "actions" / "markdown-audit" / "action.yml"
 HOSTILE_NAME = "::error::pwned::add-mask::x"
 
-PIN = "sha256:" + "ab12" * 16
+# The committed pin: the pin reader accepts only the trust hash that the binary computes for
+# the directory plugin at `plugins/terms`, so a made-up digest would stop the audit early.
+PIN = (ROOT / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8").strip()
+# A well-formed digest that the binary never computes for `plugins/terms`.
+STALE_PIN = "sha256:" + "ab12" * 16
 # An authored document that the root config excludes, as the repository config excludes
 # generated and fixture paths. The all-files and authored scans clear `exclude` and list it.
 EXCLUDED = "docs/excluded.md"

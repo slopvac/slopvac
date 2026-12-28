@@ -155,7 +155,8 @@ def test_the_audit_and_the_prose_gate_restore_the_key_that_the_writer_saves():
 GATE = "prose: gate this repo's own docs"
 
 
-PIN = "sha256:" + "ab12" * 16
+# The committed pin: the reader accepts only the trust hash that the binary computes.
+PIN = (Path(__file__).resolve().parents[1] / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8").strip()
 
 
 def _gate_run(tmp_path: Path, scope: dict | None, pin: str | None = PIN) -> subprocess.CompletedProcess:
@@ -205,8 +206,9 @@ def _gate_calls(tmp_path: Path, scope: dict | None) -> list[list[str]]:
         PIN + "\n" + PIN + "\n",
         PIN[:30] + "\n" + PIN[30:] + "\n",
         PIN[:30] + " " + PIN[30:] + "\n",
+        "sha256:" + "ab12" * 16 + "\n",
     ],
-    ids=["missing", "empty", "comma-list", "two-lines", "split-newline", "split-space"],
+    ids=["missing", "empty", "comma-list", "two-lines", "split-newline", "split-space", "stale"],
 )
 def test_the_prose_gate_fails_before_linting_on_a_bad_pin(tmp_path, pin):
     done = _gate_run(tmp_path, None, pin)
