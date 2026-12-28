@@ -133,19 +133,20 @@ fn inputs() -> Vec<Entry> {
         .collect()
 }
 
-/// The interpreter that reads the RST sample, or `None` without a usable docutils. It reads
-/// `SLOPVAC_RST_CONVERTER` as the binary does, and a run passes the path back to the binary in
-/// that variable, so the probe and the run use one converter. CI sets `SLOPVAC_RST_LIVE`, so a
-/// missing docutils fails there instead of skipping the sample.
+/// The interpreter that reads the RST sample, or `None` when discovery finds no usable docutils.
+/// It reads `SLOPVAC_RST_CONVERTER` as the binary does, and a run passes the path back to the
+/// binary in that variable, so the probe and the run use one converter. An unusable override
+/// fails. CI sets `SLOPVAC_RST_LIVE`, so a missing docutils fails there too.
 fn rst_converter(project: &Path) -> Option<PathBuf> {
     let mut options = RstOptions::from_env();
     options.project_roots = vec![project.to_path_buf()];
+    let overridden = options.interpreter.is_some();
     match RstAdapter::new(options).interpreter() {
         Ok(path) => Some(path.to_owned()),
         Err(error) => {
             assert!(
-                std::env::var_os("SLOPVAC_RST_LIVE").is_none(),
-                "SLOPVAC_RST_LIVE is set but there is no usable docutils: {error}"
+                !overridden && std::env::var_os("SLOPVAC_RST_LIVE").is_none(),
+                "SLOPVAC_RST_CONVERTER or SLOPVAC_RST_LIVE is set but there is no usable docutils: {error}"
             );
             eprintln!("skipped the RST sample: {error}");
             None
