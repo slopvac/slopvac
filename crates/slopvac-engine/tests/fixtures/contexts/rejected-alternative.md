@@ -2,11 +2,12 @@
 
 <!-- "the earlier version" and its kin before a version number, a version id or a variable name
 a version, which prose-craft.versions asks for, not a road not taken (dogfood
-slopvac-8l4.24.102). The rule skips "version" before a number, a "v"-prefixed id, a "$" variable
-an all-caps name or a single capital letter other than the pronoun "I". The id must be the whole
-token: a hyphen or a further letter, digit or dotted part after it makes it no version id. Recall
-items, shapes it still reports: a version id in inline code, which masking hides from the rule,
-and a hyphenated id such as "v2.0.0-rc.1". -->
+slopvac-8l4.24.102). The rule skips "version" before a number, a "v"-prefixed id, a SemVer
+id with a prerelease or build part, a "$" variable, an all-caps name or a single capital letter other than the pronoun "I". The id must be the whole
+token: a hyphen or a further letter, digit or dotted part after it makes it no version id. A
+prerelease part needs a digit or a dot, so "2.4-GHz" is no version id. Recall items, shapes it
+still reports: a version id in inline code, which masking hides from the rule, and a prerelease
+without a digit or a dot, such as "v2.0.0-alpha". -->
 
 <!-- silent: tn, a version variable names a version (dogfood slopvac-8l4.24.102) -->
 Then lock the earlier version J08_OLD_VERSION.
@@ -38,9 +39,11 @@ Install the old version A first.
 <!-- matches: The earlier version -->
 The earlier version I wrote crashed on empty input.
 
-<!-- fires: known-fp, recall item: a hyphenated id names a version; the id boundary stops at the hyphen -->
-<!-- matches: the previous version -->
+<!-- silent: tn, a prerelease id names a version -->
 Pin the previous version v2.0.0-rc.1 in the lockfile.
+
+<!-- silent: tn, a prerelease id with build metadata names a version -->
+Pin the previous version 3.0.0-rc.12+build.5 in the lockfile.
 
 <!-- fires: tp, a word that starts with a digit is no version id -->
 <!-- matches: The earlier version -->

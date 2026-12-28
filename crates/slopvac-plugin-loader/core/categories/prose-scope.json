@@ -56,7 +56,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:rather than|instead of) [^.!?]{3,60}\\bbecause\\b|\\bwe (?:chose|picked|selected|went with|settled on|opted for)\\b|\\bchosen over\\b|\\b(?:in favou?r of) [^.!?]{3,60}\\bbecause\\b|\\b(?:deliberately|intentionally|on purpose) (?:does not|doesn't|omits|avoids|skips)\\b|\\b(?:does not|doesn't) (?:run|use|do|call|spawn) [^.!?]{0,40}\\bbecause\\b|\\bfor the same reason\\b|\\bthe (?:earlier|first|original|previous|old|naive) (?:implementation|version(?!\\s+(?:v?\\d+(?:\\.\\d+)*|\\$\\w+|(?-i:[A-Z][A-Z0-9_]+|[A-HJ-Z]))(?![\\w-]|\\.\\w))|approach|design)\\b|\\bwould (?:have (?:been|required|meant|cost)|discard|break|force) [^.!?]{0,50}\\b(?:instead|so|which)\\b",
+        "pattern": "\\b(?:rather than|instead of) [^.!?]{3,60}\\bbecause\\b|\\bwe (?:chose|picked|selected|went with|settled on|opted for)\\b|\\bchosen over\\b|\\b(?:in favou?r of) [^.!?]{3,60}\\bbecause\\b|\\b(?:deliberately|intentionally|on purpose) (?:does not|doesn't|omits|avoids|skips)\\b|\\b(?:does not|doesn't) (?:run|use|do|call|spawn) [^.!?]{0,40}\\bbecause\\b|\\bfor the same reason\\b|\\bthe (?:earlier|first|original|previous|old|naive) (?:implementation|version(?!\\s+(?:\\$\\w+|(?-i:v?\\d+(?:\\.\\d+)*(?:-(?=[A-Za-z-]*(?:\\d|\\.[0-9A-Za-z-]))[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?|[A-Z][A-Z0-9_]+|[A-HJ-Z]))(?![\\w-]|\\.\\w))|approach|design)\\b|\\bwould (?:have (?:been|required|meant|cost)|discard|break|force) [^.!?]{0,50}\\b(?:instead|so|which)\\b",
         "ignore_case": true
       },
       "examples": [
