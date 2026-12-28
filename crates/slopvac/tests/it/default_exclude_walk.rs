@@ -211,10 +211,13 @@ fn a_directory_walk_selects_what_naming_the_file_selects_under_a_hash_prefix(#[c
 
 /// A named file and a directory walk meet the built-in list at different points. The walk
 /// leaves `vendor/b.md` out without a word. A named `vendor/a.md` is not walked: without a
-/// config nothing excludes it and it is linted, and under a config the `exclude` of that config
-/// leaves it out with an `input-excluded` notice.
+/// config or under one, the built-in list leaves it out with an `input-excluded` notice.
 #[rstest]
-#[case::no_config(None, &["docs/a.md", "vendor/a.md"], &[])]
+#[case::no_config(
+    None,
+    &["docs/a.md"],
+    &["vendor/a.md: not checked, the config's `exclude` pattern `**/vendor/**` covers it"]
+)]
 #[case::config(
     Some("schema_version = 3\n"),
     &["docs/a.md"],
@@ -357,4 +360,60 @@ fn a_directory_walk_selects_what_naming_the_files_selects_under_a_trailing_space
         "validate"
     );
     assert_eq!(code, Some(1), "{reported:?}");
+}
+
+/// With no `slopvac.toml` the built-in list still applies, as it does with an empty config
+/// (`docs/contract/config.md`, section 4): a named file under `vendor/` is not linted and
+/// gets the `input-excluded` notice, and `--explain-config` leaves it out of `inputs`.
+#[rstest]
+#[case::no_config(None)]
+#[case::empty_config(Some("schema_version = 3\n"))]
+fn a_named_default_excluded_file_is_excluded_with_or_without_a_config(
+    #[case] config: Option<&str>,
+) {
+    let dir = repository();
+    if let Some(text) = config {
+        write(dir.path(), "slopvac.toml", text);
+    }
+    write(dir.path(), "vendor/a.md", SLOPPY);
+
+    let out = slopvac(dir.path())
+        .args(["lint", "--format", "json", "vendor/a.md"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(report["notices"][0]["code"], "input-excluded", "{report}");
+    assert_eq!(out.status.code(), Some(0), "{report}");
+
+    let out = slopvac(dir.path())
+        .args([
+            "lint",
+            "--explain-config",
+            "--format",
+            "json",
+            "vendor/a.md",
+        ])
+        .output()
+        .unwrap();
+    let explained: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(explained["inputs"], serde_json::json!([]), "{explained}");
+    assert_eq!(out.status.code(), Some(0), "{explained}");
+}
+
+/// Without a config a file outside the request root is not matched against the built-in
+/// list by its absolute path, and the walk of a directory still prunes `vendor/`.
+#[test]
+fn without_a_config_the_walk_prunes_vendor_and_a_path_outside_the_root_stays_linted() {
+    let dir = repository();
+    write(dir.path(), "a.md", CLEAN);
+    write(dir.path(), "vendor/a.md", SLOPPY);
+    let (_, docs) = lint(dir.path(), &["."]);
+    assert_eq!(paths(&docs), ["a.md"], "{docs:?}");
+
+    let outer = tempfile::tempdir().unwrap();
+    write(outer.path(), "vendor/b.md", SLOPPY);
+    let target = outer.path().join("vendor/b.md");
+    let (_, docs) = lint(dir.path(), &[target.to_str().unwrap()]);
+    assert_eq!(docs.len(), 1, "{docs:?}");
 }

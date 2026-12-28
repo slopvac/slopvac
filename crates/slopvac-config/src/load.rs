@@ -348,6 +348,22 @@ impl LoadedConfig {
         })
     }
 
+    /// The built-in `exclude` pattern that puts `rel`, a path relative to the request root,
+    /// outside the lint run when no config applies, or `None` when none does. It is the list
+    /// of [`LoadedConfig::excluded_by`] without a config of its own, built once.
+    #[must_use]
+    pub fn default_excluded_by(rel: &Path) -> Option<String> {
+        static DEFAULT: std::sync::OnceLock<Gitignore> = std::sync::OnceLock::new();
+        if !is_under_root(rel) {
+            return None;
+        }
+        let matcher = DEFAULT.get_or_init(|| build_exclude(&[], Path::new(""), true));
+        match matcher.matched_path_or_any_parents(rel, false) {
+            ignore::Match::Ignore(glob) => Some(shown_pattern(glob)),
+            _ => None,
+        }
+    }
+
     /// The directory of the project config, which its project files such as
     /// `.slopvac/terms.toml` sit under. `None` for the core defaults of
     /// [`LoadedConfig::without_files`], which read no project file.
