@@ -1186,6 +1186,163 @@ fn a_revoked_archive_behind_a_path_entry_stops_sync_and_status_reports_it_revoke
     );
 }
 
+/// A loader that changes the project before it loads: `before` runs first, then the plugin is
+/// resolved as the binary's loader resolves it, through [`Store::installed_tree`], so a load
+/// after the change reads whichever tree the store then finds.
+struct ChangingLoader<F: Fn()> {
+    id: String,
+    project: PathBuf,
+    cache: PathBuf,
+    before: F,
+}
+
+impl<F: Fn()> PluginLoader for ChangingLoader<F> {
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        (self.before)();
+        if locked.id.as_str() != self.id {
+            return Err("no such plugin tree".to_owned().into());
+        }
+        let tree = slopvac_plugins::sync::Store::new(&self.cache)
+            .installed_tree(
+                &self.project,
+                locked,
+                slopvac_plugins::extract::Limits::default(),
+            )
+            .unwrap()
+            .expect("an installed tree");
+        let manifest = common::manifest_of(&tree.dir);
+        let in_place = tree
+            .opened
+            .as_ref()
+            .map(|_| slopvac_plugins::sync::InPlace {
+                project_root: self.project.clone(),
+                id: locked.id.clone(),
+                rel: "plugins/fake".to_owned(),
+            });
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
+            name: self.id.clone(),
+            version: Some("1.0.0".into()),
+            source: "test".into(),
+            runtime: Ok(loaded_runtime(&manifest)?),
+            manifest,
+            root: tree.dir.clone(),
+            tree: tree_hash_as(&tree.dir, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            // A path source has no manifest digest or key id: the list names it through the lock.
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            in_place,
+        };
+        let spec = PluginSpec {
+            name: self.id.clone(),
+            program: tree.dir.join("plugin"),
+            args: vec![],
+            cwd: tree.dir.clone(),
+            declaration: common::decl(),
+            path_env: std::env::temp_dir().to_string_lossy().into_owned(),
+            env: vec![],
+        };
+        Ok((vp, spec))
+    }
+}
+
+/// The inert code plugin `fake` as an archive, and its digest.
+fn fake_code_archive() -> (Vec<u8>, String) {
+    let manifest = common::plugin_manifest("fake", "1.0.0", "code");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("plugin", b"#!/bin/sh\nexit 0\n"),
+    ]);
+    let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
+    (archive, digest)
+}
+
+/// `plugins trust` of a code plugin takes the revocation exemption of a directory from the tree
+/// that its load read, not from an earlier look at the path. The directory is there when the
+/// command starts and gone when the loader resolves the entry, so the load reads the cached,
+/// revoked archive: trust is refused and nothing is recorded (plugins.md, section 5).
+#[test]
+fn trust_refuses_a_revoked_archive_that_the_load_reads_once_the_directory_is_gone() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir_all(&path).unwrap();
+    fs::write(
+        path.join("slopvac-plugin.toml"),
+        common::plugin_manifest("fake", "1.0.0", "code"),
+    )
+    .unwrap();
+    f.revoke(&[&digest]);
+    let loader = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || fs::remove_dir_all(&path).unwrap(),
+    };
+
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(loader))
+        .result
+        .unwrap_err();
+
+    assert_eq!(err.code(), "plugins-trust-revoked-plugin");
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+/// `plugins status` takes the revocation exemption of a directory from the tree that it
+/// inspected, not from a later look at the path. `style` is read from its cached, revoked archive;
+/// its directory appears only after that, while the code plugin `fake` sorted before it loads, so
+/// `style` is still reported revoked and the exit is 2 (plugins.md, section 5).
+#[test]
+fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears() {
+    let f = Fixture::new();
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
+    let style = f.project().join("plugins/style");
+    fs::create_dir_all(f.project().join("plugins/fake")).unwrap();
+    fs::write(&style, &archive).unwrap();
+    let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
+    let style_entry = path_entry("style", "1.0.0", "plugins/style", &digest);
+    f.write_lock(std::slice::from_ref(&style_entry));
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&style).unwrap();
+    f.write_lock(&[
+        code_path_entry("fake", "plugins/fake", OTHER_HASH),
+        style_entry,
+    ]);
+    f.revoke(&[&digest]);
+    let loader = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {
+            if !style.exists() {
+                fs::create_dir_all(&style).unwrap();
+                fs::write(style.join("slopvac-plugin.toml"), &manifest).unwrap();
+            }
+        },
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(loader));
+
+    assert_eq!(ran.result.unwrap(), 2, "{}", ran.out);
+    assert!(
+        ran.out
+            .contains("style 1.0.0 (data): installed; revoked; trust revoked\n"),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
     use std::os::unix::fs::PermissionsExt;

@@ -1727,10 +1727,12 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             continue;
         };
         let mut parts = vec![state_part(s)];
+        // The tree that `statuses` inspected decides the exemption: a later look at the path could
+        // find a directory where the inspection read an archive.
         let is_revoked = revoked(
             pack,
             &current.list,
-            opened_in_place(&runner.dirs.project_root, pack),
+            matches!(s.state, PackState::InPlace(_)),
         );
         if is_revoked {
             parts.push(CliText::PartRevoked);
@@ -2796,18 +2798,6 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
 /// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
 /// path source names, found by the walk from `root`, and the lock's digest for any other source.
 /// The lock's digest of a directory is never read (plugins.md, section 5).
-/// Whether the path source of `pack` names a project directory under `root` that a load reads
-/// in place. A path that names nothing, or something other than a directory, is read from an
-/// archive, and so is one that cannot be read, which then answers `false`.
-fn opened_in_place(root: &Path, pack: &LockedPack) -> bool {
-    match pack.source.kind() {
-        SourceKind::Path(rel) => {
-            matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
-        }
-        _ => false,
-    }
-}
-
 fn with_data_key<T>(
     root: &Path,
     pack: &LockedPack,
@@ -3253,12 +3243,9 @@ fn run_trust_code(
         .cached()
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
-    // The load that follows checks the tree it resolves again.
-    if revoked(
-        pack,
-        &current.list,
-        opened_in_place(&runner.dirs.project_root, pack),
-    ) {
+    // The signing key, and the digest of a source that is never read in place, come first. A
+    // path source's digest is matched once the load shows which tree it read.
+    if revoked(pack, &current.list, true) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
@@ -3296,6 +3283,10 @@ fn run_trust_code(
         load => load,
     };
     let (vp, spec) = load.map_err(|e| load_refusal(id, e))?;
+    // Only the directory that this load read in place is exempt; an archive it read is not.
+    if revoked(pack, &current.list, vp.in_place.is_some()) {
+        return Err(RunError::Revoked { id: line(id) });
+    }
     let signer = verify_cached()?;
     let (gate, spec) = runner
         .prepared(env, &vp, spec, TRUST_INPUTS)
