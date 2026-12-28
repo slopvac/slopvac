@@ -1,4 +1,5 @@
-//! The JSON that `slopvac claims` and `slopvac review` print, pinned as insta snapshots.
+//! The JSON that `slopvac claims` and `slopvac review` print, pinned byte for byte as insta
+//! binary snapshots (a text snapshot would trim trailing whitespace and normalize CRLF).
 //!
 //! The snapshots under `tests/it/snapshots` with the `wire_` prefix are the published wire
 //! format. A change that alters one is a contract change. Review the diff with
@@ -49,13 +50,15 @@ impl ModelProvider for Reporting {
     }
 }
 
-/// Pins `actual` as the snapshot `name`, in the directory that the `slopvac` crate also reads,
+/// Pins the bytes of `actual` as the binary snapshot `name`, in the directory that the `slopvac` crate also reads,
 /// under the bare name so that both crates compare against one file.
 fn assert_wire(name: &str, actual: &str) {
     let mut settings = insta::Settings::clone_current();
     settings.set_snapshot_path(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/snapshots"));
     settings.set_prepend_module_to_snapshot(false);
-    settings.bind(|| insta::assert_snapshot!(name, actual));
+    settings.bind(|| {
+        insta::assert_binary_snapshot!(name, actual.as_bytes().to_vec());
+    });
 }
 
 fn files(dir: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
@@ -93,7 +96,7 @@ fn plan_json(extra: &[&str], env: &ReviewEnv<'_>) -> Result<String, Box<dyn std:
 
 #[test]
 fn claims_report_bytes_are_stable() -> TestResult {
-    assert_wire("wire_claims", &claims_json()?);
+    assert_wire("wire_claims.json", &claims_json()?);
     Ok(())
 }
 
@@ -109,7 +112,7 @@ fn dry_run_plan_bytes_are_stable() -> TestResult {
         ],
         &ReviewEnv::default(),
     )?;
-    assert_wire("wire_plan_dry_run", &plan);
+    assert_wire("wire_plan_dry_run.json", &plan);
     Ok(())
 }
 
@@ -123,6 +126,6 @@ fn plan_with_a_reported_model_keeps_its_item_locations_byte_for_byte() -> TestRe
         &["--author-model", "gpt-5", "--reviewer-model", "claude-x"],
         &env,
     )?;
-    assert_wire("wire_plan_reported", &plan);
+    assert_wire("wire_plan_reported.json", &plan);
     Ok(())
 }

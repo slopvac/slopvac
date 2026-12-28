@@ -16,6 +16,7 @@
 
 use crate::common;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use common::{generated, manifest, published, spans, texts};
@@ -217,16 +218,17 @@ fn a_rule_without_a_pattern_has_no_spans() {
 
 /// The spans of every lexical core rule in every text of the parity corpus, pinned as one
 /// snapshot per rule category, so two rule PRs in different categories touch different files.
-/// A category without a finding still pins an empty snapshot. It takes about 16 s, so it lives
-/// in this binary, which nightly runs and pull requests skip.
+/// A category without a finding still pins an empty snapshot, and the committed snapshots must
+/// name exactly the loaded categories, so a category that disappears fails too. It takes about
+/// 16 s, so it lives in this binary, which nightly runs and pull requests skip.
 #[test]
 fn full_corpus() {
     let texts = texts("pattern-parity.json");
     let set = core();
-    let mut by_category: std::collections::BTreeMap<String, String> = set
-        .rules()
-        .filter(|r| r.matcher().is_some())
-        .map(|r| (r.category().as_str().to_owned(), String::new()))
+    let mut by_category: BTreeMap<String, String> = set
+        .categories()
+        .iter()
+        .map(|c| (c.id().as_str().to_owned(), String::new()))
         .collect();
     for line in spans(&set, &texts, 0..texts.len()).lines() {
         let rule = line.split('\t').nth(1).expect("a span line has a rule id");
@@ -237,11 +239,25 @@ fn full_corpus() {
             .expect("a core rule id is core:<category>.<rule>");
         let out = by_category
             .get_mut(category)
-            .expect("every finding belongs to a lexical category");
+            .expect("every finding belongs to a loaded category");
         out.push_str(line);
         out.push('\n');
     }
     for (category, out) in &by_category {
         insta::assert_snapshot!(format!("full_corpus__{category}"), out);
     }
+    // After the comparisons, so that insta can still write the snapshot of a new category.
+    let pinned: BTreeSet<String> = std::fs::read_dir(manifest().join("tests/it/snapshots"))
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let category = name.strip_prefix("it__core_rules__full_corpus__")?;
+            category.strip_suffix(".snap").map(str::to_owned)
+        })
+        .collect();
+    assert_eq!(
+        pinned,
+        by_category.into_keys().collect::<BTreeSet<_>>(),
+        "the full_corpus snapshots (left) must name exactly the loaded categories (right)"
+    );
 }
