@@ -222,6 +222,9 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("crates/slopvac-rules/tests/fixtures/pattern-parity.json",),
         check_flag="--check",
+        # The matcher compiles the Unicode tables, and `schemas` rewrites
+        # docs/migrate-2-to-3.md, whose paragraphs seed the corpus.
+        needs=("text-unicode-tables", "schemas"),
     ),
     Entry(
         "token-cover",

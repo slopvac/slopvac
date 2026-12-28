@@ -18,19 +18,28 @@ each text of the full rebuild that is not stored yet. ``--check`` writes nothing
 the spans of the stored texts again and exits 1 when they differ from the stored ones. It
 never reads the prose sources, so editing a doc does not fail it; a rule change that moves a
 span does. ``scripts/generated.py`` runs ``--refresh`` to write and ``--refresh --check`` to check,
-and ``--check`` wins. ``--out FILE`` writes the corpus to FILE instead, and ``--refresh`` then reads the
-stored corpus from there.
+and ``--check`` wins. ``--out FILE`` names another corpus file: the run writes it, and ``--refresh``
+and ``--check`` read the stored corpus from there.
+
+A write replaces the file in one step. It holds a lock on the file's directory, so two
+recorders run one after the other, and it stops when the file is a symbolic link or changed
+while the recorder ran.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import regex
@@ -203,6 +212,68 @@ def parity_text(texts: list[str], spans: dict[str, dict[str, list[list[int]]]]) 
     return "\n".join(lines) + "\n"
 
 
+def require_span_shape(path: Path, stored: dict) -> None:
+    """Stop unless every stored span is a pair of integers inside its text.
+
+    ``--check`` compares with ``==``, and Python holds ``False == 0`` and ``True == 1``.
+    """
+    texts, spans = stored["texts"], stored["spans"]
+    for rule, hits in spans.items():
+        for index, found in hits.items():
+            if not (index.isdecimal() and int(index) < len(texts)):
+                raise SystemExit(f"{path.name}: {rule} names no stored text: {index!r}")
+            length = len(texts[int(index)])
+            for span in found:
+                if not (
+                    isinstance(span, list)
+                    and len(span) == 2
+                    and all(type(offset) is int for offset in span)
+                    and 0 <= span[0] <= span[1] <= length
+                ):
+                    raise SystemExit(
+                        f"{path.name}: {rule} text {index} has a malformed span: {span!r}"
+                    )
+
+
+@contextmanager
+def writer_lock(directory: Path) -> Iterator[None]:
+    """One recorder at a time writes in `directory`; the lock leaves no file behind."""
+    held = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(held)
+
+
+def read_destination(path: Path) -> bytes | None:
+    """The bytes at `path`, None when nothing is there; a symbolic link stops the run."""
+    if path.is_symlink():
+        raise SystemExit(f"{path} is a symbolic link; name the file itself")
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def publish(path: Path, text: str, before: bytes | None) -> None:
+    """Replace `path` with `text` in one step, unless it no longer holds `before`."""
+    mode = 0o644 if before is None else stat.S_IMODE(path.stat().st_mode)
+    handle, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    staged = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            _ = file.write(text.encode("utf-8"))
+            file.flush()
+            os.fsync(file.fileno())
+        staged.chmod(mode)
+        if read_destination(path) != before:
+            raise SystemExit(f"{path} changed while the recorder ran; run it again")
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def _out_file(value: str) -> Path:
     """An --out value: any path but the empty string."""
     if not value:
@@ -223,30 +294,34 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="keep every stored text in order and append each new text of a full rebuild",
     )
     _ = parser.add_argument(
-        "--out", type=_out_file, metavar="FILE", help="write the corpus to FILE instead"
+        "--out", type=_out_file, metavar="FILE", help="use FILE as the corpus file"
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    out = args.out or PARITY
     if args.check:
-        stored = json.loads(PARITY.read_text(encoding="utf-8"))
+        stored = json.loads(out.read_text(encoding="utf-8"))
+        require_span_shape(out, stored)
         if record_spans(stored["texts"]) != stored["spans"]:
             print(
-                f"{PARITY.name} spans are stale: run {Path(__file__).name} --refresh and commit it",
+                f"{out.name} spans are stale: run {Path(__file__).name} --refresh and commit it",
                 file=sys.stderr,
             )
             return 1
         return 0
-    out = args.out or PARITY
-    built = build_corpus(lexical_examples())
-    if args.refresh:
-        stored = json.loads(out.read_text(encoding="utf-8"))["texts"]
-        texts = merge_corpus(stored, built)
-    else:
-        texts = built
-    _ = out.write_text(parity_text(texts, record_spans(texts)), encoding="utf-8")
+    with writer_lock(out.parent):
+        before = read_destination(out)
+        built = build_corpus(lexical_examples())
+        if args.refresh:
+            if before is None:
+                raise SystemExit(f"{out} does not exist; --refresh needs a stored corpus")
+            texts = merge_corpus(json.loads(before)["texts"], built)
+        else:
+            texts = built
+        publish(out, parity_text(texts, record_spans(texts)), before)
     print(f"{len(texts)} texts")
     return 0
 
