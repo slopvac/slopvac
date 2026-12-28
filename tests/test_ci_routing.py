@@ -4544,7 +4544,7 @@ ACCURACY_BUILD_INPUTS = [
     "scripts/ci/install-rust-toolchain.sh",
     ".github/workflows/accuracy.yml",
 ]
-WORKSPACE = json.loads(
+CARGO_METADATA = json.loads(
     subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
         cwd=ROOT,
@@ -4561,7 +4561,7 @@ def accuracy_crates() -> dict[str, Path]:
     The ratchet's crate brings its dev-dependencies; every crate brings its normal and build
     dependencies. A workspace dependency is one with a `path` in cargo metadata.
     """
-    packages = {p["name"]: p for p in WORKSPACE["packages"]}
+    packages = {p["name"]: p for p in CARGO_METADATA["packages"]}
     seen: set[str] = set()
     todo = [ACCURACY_CRATE]
     while todo:
