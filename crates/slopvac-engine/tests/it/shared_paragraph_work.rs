@@ -1,8 +1,10 @@
 //! One long paragraph beside many adjacent fences is analysed once and reported once.
 //!
-//! The tests count paragraph analyses and word splits (`test-counters`) and retained bytes rather than timing
-//! the lint, so a loaded runner cannot make them fail. The counters are per thread, so each
-//! test reads a difference that holds only the work of its own lint.
+//! The tests count paragraph analyses and word splits, filtered hits, mapping indexes and
+//! projection work (`test-counters`) and retained bytes rather than timing the lint, so a
+//! loaded runner cannot make them fail. The engine and diagram counters are per thread, so
+//! each test reads a difference that holds only the work of its own lint; nextest runs each
+//! test in its own process, so the process-wide projection counter holds only its own work.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -13,10 +15,14 @@
 use crate::common;
 
 use common::{category, ruleset, settings};
-use serde_json::json;
+use rstest::rstest;
+use serde_json::{Value, json};
 use slopvac_diagrams::{label_word_reads, paragraph_splits, prose_analyses};
-use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
-use slopvac_model::{Finding, PackId};
+use slopvac_engine::{
+    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input,
+    diagram_rule_set, prose_finding_bytes, prose_hits_filtered, prose_mapper_builds,
+};
+use slopvac_model::{Finding, PackId, RuleId, Severity};
 use slopvac_parse::scan_work;
 
 const FENCES: usize = 200;
@@ -313,6 +319,236 @@ fn a_suppressed_hit_beside_many_fences_does_not_rescan_its_paragraph() {
         &restatement_only("unrelated phrase"),
         "<!-- slopvac-disable -->\n\n",
     );
+}
+
+/// An engine with a restatement rule, `core:diagram.r`, and a meta-reference rule,
+/// `core:diagram.m`, each with an allowlist that holds none of their hits.
+fn restatement_and_meta_reference() -> Engine {
+    let fields = json!({"scope": "prose", "allowlist": ["unrelated phrase"]});
+    let restatement = common::rule(
+        "r",
+        &json!({"kind": "structure", "check": "diagram-prose-restates-labels"}),
+        &fields,
+    );
+    let meta = common::rule(
+        "m",
+        &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+        &fields,
+    );
+    Engine::new(
+        vec![ruleset(vec![category("diagram", &[restatement, meta])])],
+        settings(),
+    )
+    .unwrap()
+}
+
+/// A markup run that holds no word of [`LABELS`]; each one projects to several tokens.
+const FILLER_RUN: &str = "**filler** ";
+
+/// The projection work that [`FENCES`] fences add to a lint of one suppressed paragraph whose
+/// restatement quote holds `runs` of [`FILLER_RUN`] between its first and its last label
+/// word, after a lead-in and before a tail that hold none: the work, the findings of the
+/// lint with the fences and the indexes it built to map hits in the paragraph.
+fn interior_scan_work(engine: &Engine, runs: usize) -> (usize, usize, usize) {
+    let paragraph = format!(
+        "<!-- slopvac-disable -->\n\n{lead}As shown in the diagram below, the load balancer forwards each request to the API gateway. {interior}The auth service checks the token, and the user database returns the record. {lead}\n\n",
+        lead = FILLER.repeat(20),
+        interior = FILLER_RUN.repeat(runs),
+    );
+    let fenced = format!(
+        "{paragraph}{}",
+        format!("```mermaid\n{LABELS}```\n\n").repeat(FENCES)
+    );
+    let lint = |source: &str| {
+        let (before, builds_before) = (scan_work(), prose_mapper_builds());
+        let findings = engine
+            .lint(&Input::markdown("a.md", source))
+            .unwrap()
+            .findings
+            .len();
+        (
+            scan_work() - before,
+            findings,
+            prose_mapper_builds() - builds_before,
+        )
+    };
+    let (alone, _, _) = lint(&paragraph);
+    let (with_fences, findings, builds) = lint(&fenced);
+    (with_fences - alone, findings, builds)
+}
+
+/// A suppressed quote that starts after a lead-in and ends before a tail is mapped once, not
+/// once per fence: doubling the markup inside it adds work within a few reads of the added
+/// bytes, however many fences there are. Its paragraph's two hits share one index.
+#[test]
+fn a_suppressed_quote_beside_many_fences_maps_its_interior_once() {
+    const RUNS: usize = 100;
+    let engine = restatement_and_meta_reference();
+    let (short, short_findings, short_builds) = interior_scan_work(&engine, RUNS);
+    let (long, long_findings, long_builds) = interior_scan_work(&engine, 2 * RUNS);
+    assert_eq!((short_findings, long_findings), (0, 0));
+    assert_eq!((short_builds, long_builds), (1, 1));
+    let added = long.saturating_sub(short);
+    assert!(
+        added <= 4 * RUNS * FILLER_RUN.len(),
+        "{FENCES} fences read {added} more for {} more bytes",
+        RUNS * FILLER_RUN.len()
+    );
+}
+
+/// An engine whose one diagram rule, `core:diagram.m`, is the meta-reference check with
+/// `fields`.
+fn meta_reference_only(fields: &Value) -> Engine {
+    let rule = common::rule(
+        "m",
+        &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+        fields,
+    );
+    Engine::new(
+        vec![ruleset(vec![category("diagram", &[rule])])],
+        settings(),
+    )
+    .unwrap()
+}
+
+/// The work one lint of `engine` did on `paragraph` followed by `fences` fences.
+#[derive(Debug, PartialEq, Eq)]
+struct FanOut {
+    findings: usize,
+    /// Hits on the paragraph that the rule filters read.
+    filtered: usize,
+    /// Projection work, less that of a lint of the paragraph alone.
+    scanned: usize,
+}
+
+fn fan_out(engine: &Engine, paragraph: &str, fences: usize) -> FanOut {
+    let lint = |source: &str| {
+        let (scan_before, filtered_before) = (scan_work(), prose_hits_filtered());
+        let findings = engine
+            .lint(&Input::markdown("a.md", source))
+            .unwrap()
+            .findings
+            .len();
+        (
+            findings,
+            prose_hits_filtered() - filtered_before,
+            scan_work() - scan_before,
+        )
+    };
+    let alone = format!("{paragraph}\n\n");
+    let with_fences = format!(
+        "{alone}{}",
+        format!("```mermaid\n{LABELS}```\n\n").repeat(fences)
+    );
+    let (_, _, alone_scanned) = lint(&alone);
+    let (findings, filtered, scanned) = lint(&with_fences);
+    FanOut {
+        findings,
+        filtered,
+        scanned: scanned - alone_scanned,
+    }
+}
+
+/// A hit beside many fences runs the rule filters once, whichever filter drops it or when it
+/// is reported, and settling it again for another fence maps nothing: doubling the fences
+/// adds no work.
+#[rstest]
+#[case::allowlist(
+    json!({"scope": "prose", "allowlist": ["the diagram below"]}),
+    "See the diagram below for details.",
+    0
+)]
+#[case::text_type(
+    json!({"scope": "prose", "text_type": "procedural"}),
+    "The diagram below shows the request flow.",
+    0
+)]
+#[case::excluded_block(
+    json!({"scope": "prose", "exclude_blocks": ["quote"]}),
+    "> See the diagram below for details.",
+    0
+)]
+#[case::context(
+    json!({"scope": "prose", "contexts": {"skip": ["diagram-label"]}}),
+    "See the diagram below for details.",
+    0
+)]
+#[case::exception_detector(
+    json!({"scope": "prose", "exceptions": [{"name": "quotation", "detector": "quotation"}]}),
+    "Read \"the diagram below\" for details.",
+    0
+)]
+#[case::directive(
+    json!({"scope": "prose"}),
+    "<!-- slopvac-disable -->\n\nSee the diagram below for details.",
+    0
+)]
+#[case::reported(
+    json!({"scope": "prose"}),
+    "See the diagram below for details.",
+    1
+)]
+fn a_hit_beside_many_fences_is_filtered_once(
+    #[case] fields: Value,
+    #[case] paragraph: &str,
+    #[case] findings: usize,
+) {
+    let engine = meta_reference_only(&fields);
+    let fences = fan_out(&engine, paragraph, FENCES);
+    assert_eq!((fences.findings, fences.filtered), (findings, 1));
+    let doubled = fan_out(&engine, paragraph, 2 * FENCES);
+    assert_eq!(doubled, fences, "doubling {FENCES} fences adds work");
+}
+
+/// A checker that quotes two words of the paragraph [`PARAGRAPH`] in source bytes and names
+/// the paragraph's source bytes as the paragraph of both hits.
+struct SourceQuotes;
+
+const SOURCE_QUOTE_RULE: &str = "acme:diagram.quote";
+
+impl DiagramChecker for SourceQuotes {
+    fn rules(&self) -> Vec<DiagramRule> {
+        vec![DiagramRule {
+            id: RuleId::new(SOURCE_QUOTE_RULE).unwrap(),
+            severity: Severity::Suggestion,
+        }]
+    }
+
+    fn check(&self, input: &DiagramInput<'_>) -> Vec<DiagramHit> {
+        let Some(paragraph) = input.source.find(PARAGRAPH) else {
+            return Vec::new();
+        };
+        ["balancer", "gateway"]
+            .into_iter()
+            .map(|word| {
+                let at = paragraph + PARAGRAPH.find(word).unwrap();
+                DiagramHit {
+                    rule: RuleId::new(SOURCE_QUOTE_RULE).unwrap(),
+                    span: at..at + word.len(),
+                    message: "quoted".to_owned(),
+                    matched: None,
+                    paragraph: Some(paragraph..paragraph + PARAGRAPH.len()),
+                }
+            })
+            .collect()
+    }
+}
+
+/// A hit in source bytes that names its paragraph is reported once for the paragraph, as a
+/// hit in nearby prose is: the checker's second quote of it is not reported.
+#[test]
+fn a_source_byte_hit_that_names_its_paragraph_is_reported_once_per_paragraph() {
+    let engine = engine().with_diagram_checker(Box::new(SourceQuotes));
+    let source = format!("{PARAGRAPH}\n\n```mermaid\n{LABELS}```\n");
+    let quoted: Vec<String> = engine
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == SOURCE_QUOTE_RULE)
+        .map(|f| f.matched_text().to_owned())
+        .collect();
+    assert_eq!(quoted, ["balancer"]);
 }
 
 /// The work one lint did, as the counters of the thread that ran it report it.

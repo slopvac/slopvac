@@ -2142,6 +2142,68 @@ fn prose_at<'n, 'p>(
         .map(|n| (n, hit.start - n.base))
 }
 
+/// A checker's range, checked and not yet mapped: a span of the source, or a range of the
+/// projected text of one nearby paragraph.
+enum Located<'n, 'p> {
+    Source(Span),
+    Prose(&'n NearbyProse<'p>, Range<usize>),
+}
+
+impl Located<'_, '_> {
+    /// The place of the range, the same whichever diagram's nearby prose holds the paragraph.
+    fn place(&self) -> HitPlace {
+        match self {
+            Self::Source(span) => HitPlace::Source(*span),
+            Self::Prose(prose, range) => HitPlace::Prose {
+                paragraph: prose.block.span.start(),
+                range: range.clone(),
+            },
+        }
+    }
+}
+
+/// Where a checker's range lies, keyed without mapping it to the source: a span of the
+/// source, or a range of the projected text of the paragraph that starts at source byte
+/// `paragraph`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum HitPlace {
+    Source(Span),
+    Prose {
+        paragraph: usize,
+        range: Range<usize>,
+    },
+}
+
+/// The keys under which the diagram pass settles a hit that belongs to a paragraph.
+struct ParagraphHitKeys {
+    /// The rule and the paragraph (or the span, for a hit reported per span): once a finding
+    /// for it is reported, no other diagram's hit on it is.
+    paragraph: (RuleId, HitPlace),
+    /// The rule, the exact span and the matched text: once the filters drop the hit, the same
+    /// hit from another diagram is dropped without filtering it again.
+    hit: (RuleId, HitPlace, Option<String>),
+}
+
+/// The hits on paragraphs that the diagram pass has settled, across the diagrams beside them.
+#[derive(Default)]
+struct SettledHits {
+    /// The paragraph keys of the hits reported.
+    reported: HashSet<(RuleId, HitPlace)>,
+    /// The hit keys of the hits a filter dropped.
+    rejected: HashSet<(RuleId, HitPlace, Option<String>)>,
+}
+
+/// The error for a checker's range that is not a valid range of the source or the prose.
+fn bad_range(hit: &Range<usize>, why: &str) -> EngineError {
+    EngineError::BadRange(
+        crate::messages::EngineDetails::RangeInvalid {
+            range: format!("{hit:?}"),
+            reason: why.into(),
+        }
+        .to_string(),
+    )
+}
+
 /// The paragraphs next to a diagram and the analysis of each, one for one in the same order.
 fn prose_inputs<'a>(
     nearby: &'a [NearbyProse<'a>],
@@ -2300,6 +2362,51 @@ fn count_prose_finding_bytes(bytes: usize) {
 
 #[cfg(not(feature = "test-counters"))]
 fn count_prose_finding_bytes(_bytes: usize) {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Diagram hits on nearby prose that the rule filters read on this thread.
+    static PROSE_HITS_FILTERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Indexes built on this thread to map diagram hits in a paragraph to the source.
+    static PROSE_MAPPER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The diagram hits on nearby prose that the rule filters have read so far on this thread. A
+/// test that lints many diagrams around one paragraph and reads the difference shows whether
+/// a hit the filters drop is filtered once or once per diagram.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn prose_hits_filtered() -> usize {
+    PROSE_HITS_FILTERED.get()
+}
+
+/// Count a hit that the filters read, when it lies in nearby prose.
+#[cfg(feature = "test-counters")]
+fn count_prose_hit_filtered(in_prose: bool) {
+    PROSE_HITS_FILTERED.set(PROSE_HITS_FILTERED.get() + usize::from(in_prose));
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_prose_hit_filtered(_in_prose: bool) {}
+
+/// The indexes built so far on this thread to map diagram hits in a paragraph to the source.
+/// A test that lints many diagrams around one paragraph and reads the difference shows
+/// whether its hits share one index or build one each.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn prose_mapper_builds() -> usize {
+    PROSE_MAPPER_BUILDS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_prose_mapper_build() {
+    PROSE_MAPPER_BUILDS.set(PROSE_MAPPER_BUILDS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_prose_mapper_build() {}
 
 impl Run<'_> {
     fn finding(&self, c: Candidate<'_>) -> Result<Finding, EngineError> {
@@ -2911,10 +3018,6 @@ impl Run<'_> {
             })
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one pass extracts each diagram, runs every checker and files the notices, and splitting it would copy the shared state"
-    )]
     fn diagrams(&self) -> Result<DiagramResult, EngineError> {
         let engine = self.engine;
         // A checker none of whose rules applies to the document's genre does not run. One that
@@ -2982,7 +3085,7 @@ impl Run<'_> {
         let skips = self.diagram_skips(&inline_code);
         // The allowlist of each rule, prepared once for each paragraph beside a diagram.
         let mut allowlists = HashMap::new();
-        let mut reported = HashSet::new();
+        let mut settled = SettledHits::default();
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
         let mut notices = Vec::new();
@@ -3005,24 +3108,13 @@ impl Run<'_> {
             for checker in &checkers {
                 matcher_work::entered(MatchKind::Structure);
                 for hit in checker.check(&input) {
-                    // A hit on a paragraph belongs to the paragraph, not to the diagram that
-                    // found it, so the paragraphs shared by adjacent diagrams report once.
-                    // Decide that from the rule and the mapped paragraph (or span, for a hit
-                    // reported per span), before any finding with the paragraph's text is
-                    // built. The paragraph counts as reported only once a finding for it
-                    // survives the rule's filters: a hit its allowlist drops leaves the next
-                    // diagram's hit on the paragraph to be reported.
-                    let key = self.prose_hit_key(&hit, nearby)?;
-                    if key.as_ref().is_some_and(|k| reported.contains(k)) {
-                        continue;
-                    }
-                    let Some(finding) =
-                        self.diagram_finding(&hit, nearby, &skips, &mut allowlists)?
-                    else {
-                        continue;
-                    };
-                    reported.extend(key);
-                    out.push(finding);
+                    out.extend(self.settle_diagram_hit(
+                        &hit,
+                        nearby,
+                        &skips,
+                        &mut allowlists,
+                        &mut settled,
+                    )?);
                 }
             }
         }
@@ -3171,61 +3263,126 @@ impl Run<'_> {
         out
     }
 
-    /// The source span of a checker's hit: a source range as it is, or a range in the
-    /// projected prose mapped back to source bytes.
-    /// The key that identifies a hit on nearby prose across the diagrams beside it: the rule
-    /// and the source span of the hit's paragraph (or of its span, for a hit reported per
-    /// span). `None` for a hit in the diagram itself, which no other diagram can report.
-    fn prose_hit_key(
+    /// The finding for one hit, or `None` when a filter drops it or an earlier hit settled
+    /// it. A hit on a paragraph belongs to the paragraph, not to the diagram that found it, so
+    /// the paragraphs shared by adjacent diagrams report once. The keys place the hit without
+    /// mapping it to the source, so a hit that another diagram already settled costs a
+    /// lookup. The paragraph counts as reported only once a finding for it survives the rule's
+    /// filters: a hit a filter drops leaves the next diagram's hit on the paragraph eligible.
+    /// The filters read only the rule, the quote and its matched text, so a dropped hit is
+    /// dropped again by every diagram that finds the same one.
+    fn settle_diagram_hit<'r, 'p>(
+        &'r self,
+        hit: &DiagramHit,
+        nearby: &[NearbyProse<'p>],
+        skips: &HashMap<&RuleId, Cow<'_, SkipRanges>>,
+        allowlists: &mut HashMap<(&'r RuleId, usize), Allowlist<'p>>,
+        settled: &mut SettledHits,
+    ) -> Result<Option<Finding>, EngineError> {
+        let keys = self.paragraph_hit_keys(hit, nearby)?;
+        if keys.as_ref().is_some_and(|k| {
+            settled.reported.contains(&k.paragraph) || settled.rejected.contains(&k.hit)
+        }) {
+            return Ok(None);
+        }
+        let finding = self.diagram_finding(hit, nearby, skips, allowlists)?;
+        if let Some(k) = keys {
+            if finding.is_some() {
+                settled.reported.insert(k.paragraph);
+            } else {
+                settled.rejected.insert(k.hit);
+            }
+        }
+        Ok(finding)
+    }
+
+    /// The keys that identify a hit that belongs to a paragraph across the diagrams beside
+    /// it, or `None` for a hit in the diagram itself, which no other diagram can report. A
+    /// hit belongs to a paragraph when it lies in nearby prose or names its `paragraph`.
+    fn paragraph_hit_keys(
         &self,
         hit: &DiagramHit,
         nearby: &[NearbyProse<'_>],
-    ) -> Result<Option<(String, Span)>, EngineError> {
-        if hit.span.start <= self.input.source.len() {
+    ) -> Result<Option<ParagraphHitKeys>, EngineError> {
+        let in_prose = hit.span.start > self.input.source.len();
+        let Some(paragraph) = hit.paragraph.as_ref().or(in_prose.then_some(&hit.span)) else {
             return Ok(None);
-        }
-        let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
-        Ok(Some((
-            hit.rule.to_string(),
-            self.source_span(identity, nearby)?,
-        )))
+        };
+        Ok(Some(ParagraphHitKeys {
+            paragraph: (hit.rule.clone(), self.locate(paragraph, nearby)?.place()),
+            hit: (
+                hit.rule.clone(),
+                self.locate(&hit.span, nearby)?.place(),
+                hit.matched.clone(),
+            ),
+        }))
     }
 
+    /// Where a checker's range lies: a checked span of the source, or a range of the
+    /// projected text of one nearby paragraph. Nothing is mapped, so the cost does not grow
+    /// with the range.
+    fn locate<'n, 'p>(
+        &self,
+        hit: &Range<usize>,
+        nearby: &'n [NearbyProse<'p>],
+    ) -> Result<Located<'n, 'p>, EngineError> {
+        if hit.start > hit.end {
+            return Err(bad_range(
+                hit,
+                crate::messages::EnginePhrase::RangeReversed.as_static(),
+            ));
+        }
+        if hit.start <= self.input.source.len() {
+            if hit.end > self.input.source.len() {
+                return Err(bad_range(
+                    hit,
+                    crate::messages::EnginePhrase::RangePastEnd.as_static(),
+                ));
+            }
+            let span = Span::new(hit.start, hit.end).map_err(|e| bad_range(hit, &e.to_string()))?;
+            self.index.check_span(span)?;
+            return Ok(Located::Source(span));
+        }
+        let (prose, from) = prose_at(hit, nearby).ok_or_else(|| {
+            bad_range(hit, crate::messages::EnginePhrase::RangeOutside.as_static())
+        })?;
+        let to = hit.end - prose.base;
+        if !(prose.text().is_char_boundary(from) && prose.text().is_char_boundary(to)) {
+            return Err(bad_range(
+                hit,
+                crate::messages::EnginePhrase::RangeCharacter.as_static(),
+            ));
+        }
+        Ok(Located::Prose(prose, from..to))
+    }
+
+    /// The source span of a checker's hit: a source range as it is, or a range in the
+    /// projected prose mapped back to source bytes.
     fn source_span(
         &self,
         hit: &Range<usize>,
         nearby: &[NearbyProse<'_>],
     ) -> Result<Span, EngineError> {
-        let bad = |why: &str| {
-            EngineError::BadRange(
-                crate::messages::EngineDetails::RangeInvalid {
-                    range: format!("{hit:?}"),
-                    reason: why.into(),
-                }
-                .to_string(),
-            )
+        let (prose, range) = match self.locate(hit, nearby)? {
+            Located::Source(span) => return Ok(span),
+            Located::Prose(prose, range) => (prose, range),
         };
-        if hit.start > hit.end {
-            return Err(bad(crate::messages::EnginePhrase::RangeReversed.as_static()));
-        }
-        let span = if hit.start <= self.input.source.len() {
-            if hit.end > self.input.source.len() {
-                return Err(bad(crate::messages::EnginePhrase::RangePastEnd.as_static()));
-            }
-            Span::new(hit.start, hit.end).map_err(|e| bad(&e.to_string()))?
+        let span = if range.start == 0 && range.end == prose.text().len() {
+            prose.block.span
         } else {
-            let (prose, from) = prose_at(hit, nearby)
-                .ok_or_else(|| bad(crate::messages::EnginePhrase::RangeOutside.as_static()))?;
-            let to = hit.end - prose.base;
-            if from == 0 && to == prose.text().len() {
-                prose.block.span
-            } else {
-                prose
-                    .mapper
-                    .get_or_init(|| ByteMapper::new(prose.projection))
-                    .span(from, to)
-                    .ok_or_else(|| bad(crate::messages::EnginePhrase::RangeCharacter.as_static()))?
-            }
+            prose
+                .mapper
+                .get_or_init(|| {
+                    count_prose_mapper_build();
+                    ByteMapper::new(prose.projection)
+                })
+                .span(range.start, range.end)
+                .ok_or_else(|| {
+                    bad_range(
+                        hit,
+                        crate::messages::EnginePhrase::RangeCharacter.as_static(),
+                    )
+                })?
         };
         self.index.check_span(span)?;
         Ok(span)
@@ -3246,6 +3403,7 @@ impl Run<'_> {
         skips: &HashMap<&RuleId, Cow<'_, SkipRanges>>,
         allowlists: &mut HashMap<(&'r RuleId, usize), Allowlist<'p>>,
     ) -> Result<Option<Finding>, EngineError> {
+        count_prose_hit_filtered(hit.span.start > self.input.source.len());
         let Some((id, active)) = self.engine.diagram_rules.get_key_value(&hit.rule) else {
             return Ok(None);
         };
