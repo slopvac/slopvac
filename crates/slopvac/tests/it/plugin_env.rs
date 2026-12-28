@@ -342,8 +342,9 @@ fn a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
 
 /// A run reports `plugin-env-nested-ignored` once for each nested config whose `[[plugins]]`
 /// entries list variables, however many of its inputs the run reads, naming the config file
-/// and the plugin and no value. A nested config without `env` gets none, and the notice leaves
-/// the run complete.
+/// and the plugin and no value. Two such configs that list the same plugin each get their
+/// own notice, so the count is per config and not per plugin or per run. A nested config
+/// without `env` gets none, and the notice leaves the run complete.
 #[test]
 fn a_nested_config_with_env_entries_gets_one_notice() {
     let world = world(
@@ -353,15 +354,20 @@ fn a_nested_config_with_env_entries_gets_one_notice() {
     );
     trust_root(&world);
     world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
+    world.child("other", &nested_tail(Some(&["OTHER"])));
     world.child("plain", &nested_tail(None));
-    world.write("sub/a.md", "Some text.\n");
-    world.write("sub/b.md", "More text.\n");
-    world.write("plain/doc.md", "Some text.\n");
-    let run = world.lint(&["doc.md", "sub", "plain"]);
+    for dir in ["sub", "other", "plain"] {
+        world.write(&format!("{dir}/a.md"), "Some text.\n");
+        world.write(&format!("{dir}/b.md"), "More text.\n");
+    }
+    let run = world.lint(&["doc.md", "sub", "other", "plain"]);
     assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
     assert_eq!(
         env_ignored(&run.report),
-        [json!({"config": "sub/slopvac.toml", "plugins": ["acme"]})]
+        [
+            json!({"config": "sub/slopvac.toml", "plugins": ["acme"]}),
+            json!({"config": "other/slopvac.toml", "plugins": ["acme"]}),
+        ]
     );
     assert!(!run.report.to_string().contains(SECRET), "{}", run.report);
     assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
