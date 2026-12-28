@@ -1155,9 +1155,13 @@ fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_nor_status()
     );
 
     let status = f.run(&["status"], false, |s| s);
+    let env_hash = slopvac_plugins::trust::data_env_hash_in_place("style", "plugins/style");
     assert_eq!(
         status.out,
-        "style 1.0.0 (data): installed; not trusted; run `slopvac plugins trust style`\n"
+        format!(
+            "style 1.0.0 (data): installed; not trusted; run `slopvac plugins trust style`; \
+             SLOPVAC_TRUST hash: {env_hash}\n"
+        )
     );
 }
 

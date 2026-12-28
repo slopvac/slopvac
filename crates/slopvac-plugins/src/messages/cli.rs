@@ -557,6 +557,11 @@ pub(crate) enum CliText {
     #[code("plugins-trusted")]
     #[text("trusted `{id}` with content hash {hash}")]
     Trusted { id: String, hash: String },
+    /// The value that `SLOPVAC_TRUST` takes for a data plugin read in place from a project
+    /// directory, which is not the hash that the trust store records for it.
+    #[code("plugins-env-hash")]
+    #[text("SLOPVAC_TRUST hash: {hash}")]
+    EnvHash { hash: String },
     /// Where the trusted bytes of a signed plugin came from.
     #[code("plugins-trusted-signed")]
     #[text("source: {kind} {origin}; signed by {key_id}")]

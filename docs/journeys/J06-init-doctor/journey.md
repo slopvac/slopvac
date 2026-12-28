@@ -1,7 +1,7 @@
 ---
 id: J06
 title: Set up a project and check its health
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -185,7 +185,7 @@ sv_run "xml" "$JROOT/rc.out" "$SLOPVAC" doctor --format xml; "$VENV/bin/python" 
 sv_run "binary" "$JROOT/rc.out" "$SLOPVAC" doctor --binary vale; "$VENV/bin/python" "$JREP" codes "$JROOT/rc.out"
 ```
 
-- **Expect:** `format json exit=0` and `json exit=0` print, and `same bytes` prints. The first Python line is `3 True ['schema_version', 'ok', 'slopvac', 'platform', 'update', 'offline', 'config', 'plugins', 'trust', 'directories']`. The values are `true`, `"project"`, `"ok"`, `"absent"` and `"absent"`. `both exit=2` and `xml exit=2` print with the code `usage`. `binary exit=2` prints with the code `removed-option`, because `--binary` left with Vale.
+- **Expect:** `format json exit=0` and `json exit=0` print, and `same bytes` prints. The first Python line is `3 True ['schema_version', 'ok', 'slopvac', 'platform', 'update', 'offline', 'config', 'plugins', 'trust', 'revocations', 'directories', 'warnings']`: `revocations` reports the cached revocation list, and `warnings` holds `revocation-list-missing`, because no list is cached. The values are `true`, `"project"`, `"ok"`, `"absent"` and `"absent"`. `both exit=2` and `xml exit=2` print with the code `usage`. `binary exit=2` prints with the code `removed-option`, because `--binary` left with Vale.
 - **Expect (negative):** the JSON file holds no text outside the document, and a project with no `[hooks]` table has no `routes` key.
 - **Trace:** `docs/contract/doctor.md` sections 1 and 2 (`--json` cannot combine with `--format`), `docs/migrate-2-to-3.md` (`doctor --binary` is removed).
 
@@ -325,3 +325,6 @@ rc=0; "$SLOPVAC" doctor --json > d.json || rc=$?; echo "exit=$rc"
   harness and its files. `doctor --json` lists each `[hooks]` route with its status in `routes`
   and fails the report for a route that nothing claims. Evidence: PR #1618 (`90ee551f`), PR
   #1608 (`f721a090`), `docs/contract/doctor.md` section 2.4 · by: journey author (intent-gated)
+- **Δ3** 2026-12-28 · S9 · behavior-change
+  The doctor JSON report adds `revocations` and `warnings`; with no cached revocation list, `warnings` holds `revocation-list-missing`.
+  Evidence: commit `53859f3a2`, `docs/contract/doctor.md` sections 2.7 and 2.8 · by: journey sweep 2

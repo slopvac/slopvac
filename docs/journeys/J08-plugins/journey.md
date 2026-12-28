@@ -1,7 +1,7 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 8
+version: 9
 status: draft
 last_reviewed: 2026-12-25
 actors: [cli-user, plugin-author]
@@ -337,26 +337,33 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; ech
 
 ### S23 -- Untrust, and trust through SLOPVAC_TRUST {#S23}
 
-- **Do:** untrust the plugin, untrust it again, lint without trust, then lint with its hash in `SLOPVAC_TRUST` and with an invalid `SLOPVAC_TRUST`.
+- **Do:** read the `SLOPVAC_TRUST` value of the plugin, `env_hash`, from `plugins list --format json`. Untrust the plugin, untrust it again, lint without trust, then lint with that value in `SLOPVAC_TRUST` and with an invalid `SLOPVAC_TRUST`.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
 TS="$XDG_STATE_HOME/slopvac/trust.json"
 code() { grep -o '^error\[[a-z0-9-]*\]' "$1" | head -1; }
+sv_run "list" pl.json "$DENY" "$SLOPVAC" plugins list --format json
+"$VENV/bin/python" - <<'EOF'
+import json
+p = [p for p in json.load(open("pl.json"))["result"]["plugins"] if p["id"] == "demo-data"][0]
+print(p["env_hash"].startswith("sha256:"), p["env_hash"] != open("demo.hash").read())
+open("demo.env", "w").write(p["env_hash"])
+EOF
 sv_run "untrust" o.txt "$DENY" "$SLOPVAC" plugins untrust demo-data
 "$VENV/bin/python" -c 'import json,sys; print([r["name"] for r in json.load(open(sys.argv[1]))["records"]])' "$TS"
 sv_run "again" o.txt "$DENY" "$SLOPVAC" plugins untrust demo-data; code o.txt
 sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint u.md; code o.txt
-rc=0; env SLOPVAC_TRUST="$(cat demo.hash)" "$DENY" "$SLOPVAC" lint u.md --format json > e.json 2> e.err || rc=$?; echo "env exit=$rc"
+rc=0; env SLOPVAC_TRUST="$(cat demo.env)" "$DENY" "$SLOPVAC" lint u.md --format json > e.json 2> e.err || rc=$?; echo "env exit=$rc"
 "$VENV/bin/python" -c 'import json; d=json.load(open("e.json")); print(sorted({f["rule_id"] for f in d["documents"][0]["findings"] if f["plugin"] == "demo-data"}))'
 sv_run "envbad" o.txt env SLOPVAC_TRUST=bogus "$DENY" "$SLOPVAC" lint u.md; code o.txt
 "$VENV/bin/python" -c 'import json,sys; print([r["name"] for r in json.load(open(sys.argv[1]))["records"]])' "$TS"
 ```
 
-- **Expect:** `untrust exit=0` and the record list `[]`. `again exit=2` with `error[plugins-untrust-not-trusted]`. `lint exit=2` with `error[plugin-untrusted]`. `env exit=0` and the plugin rule line `['demo-data:words.utilize']`: the hash in `SLOPVAC_TRUST` authorizes the plugin, and its rule runs. `envbad exit=2` with `error[trust-env-invalid]`. The last record list is `[]`: `SLOPVAC_TRUST` records nothing.
+- **Expect:** `list exit=0` and `True True`: a data plugin read in place from a project directory has an `env_hash`, and it is not the hash that S22 recorded. The trust store keys such a plugin on its location, and `SLOPVAC_TRUST` keys it on its id and path text. `untrust exit=0` and the record list `[]`. `again exit=2` with `error[plugins-untrust-not-trusted]`. `lint exit=2` with `error[plugin-untrusted]`. `env exit=0` and the plugin rule line `['demo-data:words.utilize']`: the `env_hash` value in `SLOPVAC_TRUST` authorizes the plugin, and its rule runs. `envbad exit=2` with `error[trust-env-invalid]`. The last record list is `[]`: `SLOPVAC_TRUST` records nothing.
 - **Expect (negative):** an invalid `SLOPVAC_TRUST` trusts nothing, and no run writes a trust record.
-- **Trace:** `docs/contract/policies.md` (line 176: `SLOPVAC_TRUST` names the hashes to trust; `trust-env-invalid` refuses the whole variable), `crates/slopvac-plugins/src/cli.rs:3354-3364`. Behaviour of 3.0 after #1608.
+- **Trace:** `docs/contract/policies.md` section 1.6 (`SLOPVAC_TRUST` names the hashes to trust, a project directory by its portable hash, which `plugins trust`, `plugins status` and `plugins list --format json` print; `trust-env-invalid` refuses the whole variable), `docs/contract/plugins.md` section 8.1 (`env_hash`), `crates/slopvac-plugins/src/trust.rs` (`data_env_hash_in_place`). Behaviour of 3.0 after #1776.
 
 ### S24 -- Refuse invalid adds and an unknown plugin {#S24}
 
@@ -398,12 +405,13 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 
 ### S26 -- Load a changed path data plugin with no new trust {#S26}
 
-- **Do:** rename the rule of the locked data plugin in its project directory. Run `plugins sync`, `plugins status` and `lint` in JSON. Restore the file and sync again.
+- **Do:** trust the data plugin again, since S23 untrusted it. Rename the rule of the locked data plugin in its project directory. Run `plugins sync`, `plugins status` and `lint` in JSON. Restore the file and sync again.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
 test -s u.md && grep -q 'utilize' u.md && echo "u.md exists"
+sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust demo-data
 W=plug/demo-data/categories/words.json
 cp "$W" words.keep; sed 's/"id": "utilize"/"id": "leverage"/' words.keep > "$W"
 lock=$(shasum -a 256 .slopvac/plugins.lock)
@@ -416,7 +424,7 @@ cp words.keep "$W"
 sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 ```
 
-- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that S22 recorded for the directory. `lock unchanged`. `restored exit=0`.
+- **Expect:** `u.md exists` first: S20 wrote the document. `trust exit=0`. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that this step recorded for the directory before the edit. `lock unchanged`. `restored exit=0`.
 - **Expect (negative):** no run refuses the changed tree, asks for trust or rewrites the lock.
 - **Trace:** `docs/contract/plugins.md` section 7 (a path source that names a project directory pins that path and nothing else; a data plugin follows the working tree) and section 8 (the trust store records such a data plugin under its id and the canonical path of the directory, and no digest of the lock enters it), `docs/contract/threat-model.md` section 5.4, `crates/slopvac-plugins/src/trust.rs` (`data_trust_hash_in_place`, `DataKey`). Replaces the refusal of a changed tree that this step checked before #1776. Retired S10 (G14).
 
@@ -897,7 +905,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md flat/u.md --format json > l.json 2> 
 
 - SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names. 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
 - SC2: After S13 the user's trust file holds exactly 2 pins, `('example.com', 'acme')` and `('ghcr.io', 'acme')`.
-- SC3: S21 to S23 show the trust gate of a data plugin. `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the hash in `SLOPVAC_TRUST`.
+- SC3: S21 to S23 show the trust gate of a data plugin. `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the listed `env_hash` in `SLOPVAC_TRUST`.
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
 - SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step but S32 and S33 reaches the network. Every other step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
 - SC6: S26 loads a changed path data plugin under its earlier trust in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
@@ -966,3 +974,6 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md flat/u.md --format json > l.json 2> 
 - **Δ7** 2026-12-25 · S20, S26 · behavior-change
   A path source that names a project directory is used in place, and the lock holds no digest for it. S20 checks that the entry has no digest. S26 now shows that a changed path data plugin loads with no new trust, where it was refused before.
   Evidence: #1776, `docs/contract/plugins.md` sections 7 and 8, `docs/contract/threat-model.md` section 5.4 · by: agent (intent-gated)
+- **Δ9** 2026-12-28 · S23 · behavior-change
+  `plugins list --format json` gives a project-directory data plugin its `SLOPVAC_TRUST` value as `env_hash`, and `plugins trust` and `plugins status` print it as `SLOPVAC_TRUST hash: <hash>`. S23 copies `env_hash` into `SLOPVAC_TRUST`, because the hash that `plugins trust` records keys on the location.
+  Evidence: #1776, `docs/contract/policies.md` section 1.6, `docs/contract/plugins.md` sections 8 and 8.1 · by: journey sweep 2

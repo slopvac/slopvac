@@ -203,6 +203,13 @@ pub(crate) struct ListedPlugin {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null)]
     pub(crate) provides_failure: Option<ListedFailure>,
+    /// The value that `SLOPVAC_TRUST` takes to trust the plugin, when it is not the hash that
+    /// `plugins trust` records: a data plugin read in place from a project directory, whose
+    /// portable hash covers its id and path text (policies.md, section 1.6). Absent for any
+    /// other plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null)]
+    pub(crate) env_hash: Option<String>,
 }
 
 /// A listing that the loader could not produce for a pack.

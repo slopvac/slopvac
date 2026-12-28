@@ -1,7 +1,7 @@
 ---
 id: J18
 title: Route code plugins of each SDK through every hook kind
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-22
 actors: [plugin-author, project-owner]
@@ -382,9 +382,9 @@ jx "restored" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 "$VENV/bin/python" -c 'import json; d=json.load(open("doctor.json")); print(d["ok"], sorted({r["status"] for r in d["routes"]}))'
 ```
 
-- **Expect:** `options exit=2` and `error[config-hook-options-invalid]`: a config error stops the run before any report, so the step reads the code from standard error. `doctor exit=2` and `False ['hash-mismatch']`. `lint exit=2` and `['plugin-tampered'] []`. Then `no spawn`. `restored exit=0` and `True ['ready']`.
+- **Expect:** `options exit=2` and `error[config-hook-options-invalid]`: a config error stops the run before any report, so the step reads the code from standard error. `doctor exit=0` and `True ['untrusted']`: the lock pins no content for a project directory, so the changed tree has another trust hash, and an `untrusted` route needs no repair, so `ok` stays true. `lint exit=2` and `['plugin-untrusted'] []`. Then `no spawn`. `restored exit=0` and `True ['ready']`.
 - **Expect (negative):** neither refusal starts the plugin, and a changed tree never runs under the old trust.
-- **Trace:** `docs/contract/config.md` section 1.3.4 (`config-hook-options-invalid`; at spawn the host hashes the tree again), `docs/contract/doctor.md` section 2.4 (`hash-mismatch` makes `ok` false).
+- **Trace:** `docs/contract/config.md` section 1.3.4 (`config-hook-options-invalid`; at spawn the host hashes the tree again), `docs/contract/plugins.md` section 8 (a project directory's trust hash covers the tree as it is, and a change to it needs `plugins trust` again), `docs/contract/doctor.md` section 2.4 (an `untrusted` route leaves `ok` true). Behaviour of 3.0 after #1776.
 
 ### S12 -- Build the validation plugins of the three SDKs and pass the conformance suite {#S12}
 
@@ -927,3 +927,6 @@ unset J18_SECRET
 - **Δ3** 2026-12-24 · S1 to S22 · behavior-change
   The steps that expect a non-zero exit capture it with `jx`, which keeps JSON apart from stderr. S12 reads the 32 code packs from `examples/validation-plugins/index.toml`, including the 16 Python packs, and tells the harness exit 0 from the child exit 1 of P11 and P13. S21 runs the dependency pair.
   Evidence: PR #1613, #1646, #1647, #1648, `docs/contract/plugin-protocol.md` section 12.2 (P11, P13) · by: journey-scribe (intent-gated)
+- **Δ5** 2026-12-28 · S11 · behavior-change
+  A changed tree of a path code plugin is `untrusted`, not `hash-mismatch`: the lock pins no content for a project directory. `doctor` exits 0, as an `untrusted` route needs no repair, and `lint` refuses with `plugin-untrusted`.
+  Evidence: #1776, `docs/contract/plugins.md` section 8, `docs/contract/doctor.md` section 2.4 · by: journey sweep 2
