@@ -872,26 +872,25 @@ rc=0; "$DENY" "$SLOPVAC" lint sub/u.md other/u.md --format json > l.json 2> l.er
 - **Expect (negative):** the plugin of the nested config does not apply to a document outside that config, and no run reaches the network.
 - **Trace:** `docs/contract/config.md` section 1.3.5 (a data-plugin run: each input takes `[[plugins]]` from its own effective config and the lock under the root of its nearest config; inputs with one nearest config share one load). Behaviour of 3.0 after #1712 (per-file config slice 3).
 
-### S40 -- Let a nested config inherit the plugins of the root config (pending the cfg-defaults change) {#S40}
+### S40 -- Let a nested config that extends the root config use its plugins {#S40}
 
-- **Status:** pending. Do not run this step until the cfg-defaults change lands (the code and the contract change for the owner decision of 2026-12-25). On this head `docs/contract/config.md` section 1.3.5 and `crates/slopvac/src/engine/plugin_sets.rs` give each config its own plugin set, so the nested document gets 0 findings and the Expect below fails. S39 does not show the inheritance: it gives the nested document a plugin of its own. No replay of this step exists.
-
-- **Do:** put a data plugin in the root config, give a nested directory its own config that lists no plugin, trust the plugin, and lint a document under each config.
+- **Do:** put a data plugin in the root config, trust it, and give two nested directories their own configs that list no plugin: one extends the root config, the other does not. Lint a document in the root and in each nested directory.
 
 ```sh
 . "$JLIB"
 J="$JROOT/work/j08"; cd "$J" && rm -rf pi && mkdir pi && cd pi && git init -q || exit 1; printf 'schema_version = 3\n' > slopvac.toml
-mkdir sub; printf 'Utilize the tool.\n' > u.md; cp u.md sub/u.md
+mkdir sub flat; printf 'Utilize the tool.\n' > u.md; cp u.md sub/u.md; cp u.md flat/u.md
 "$SLOPVAC" plugins new demo-data --dir plug/demo-data > /dev/null
 sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data && sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust demo-data
-printf 'schema_version = 3\n' > sub/slopvac.toml
-rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || rc=$?
-"$VENV/bin/python" -c 'import json,sys; d=json.load(open("l.json")); print("both", sys.argv[1], [(x["path"], len([f for f in x["findings"] if f["plugin"] == "demo-data"])) for x in d["documents"]])' $rc
+printf 'schema_version = 3\nextends = ["../slopvac.toml"]\n' > sub/slopvac.toml
+printf 'schema_version = 3\n' > flat/slopvac.toml
+rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md flat/u.md --format json > l.json 2> l.err || rc=$?
+"$VENV/bin/python" -c 'import json,sys; d=json.load(open("l.json")); print("all", sys.argv[1], [(x["path"], len([f for f in x["findings"] if f["plugin"] == "demo-data"])) for x in d["documents"]])' $rc
 ```
 
-- **Expect:** `add exit=0`, `trust exit=0` and `both 0 [('u.md', 1), ('sub/u.md', 1)]`: the nested config lists no plugin, so its document takes the plugin of the root config.
-- **Expect (negative):** the nested config does not drop the plugin of the root config, and no run reaches the network.
-- **Trace:** owner decision of 2026-12-25 (a nested config inherits the plugins of the root config). `docs/contract/config.md` section 1.3.5 still says that each input takes `[[plugins]]` from its own effective config, so the contract needs the same change; the report of this sweep lists it.
+- **Expect:** `add exit=0`, `trust exit=0` and `all 0 [('u.md', 1), ('sub/u.md', 1), ('flat/u.md', 0)]`: the nested config that extends the root config keeps the plugin list of the root config, and uses its lock. The nested config that does not extend the root config takes none of its plugins.
+- **Expect (negative):** a nested config with no `extends` does not inherit the plugins of the root config, and no run reaches the network.
+- **Trace:** `docs/contract/config.md` section 1.3.5 ("A nested config can extend the `slopvac.toml` of a directory above its root and keep the effective list of that file" and "A child config that does not extend the root config takes none of its plugins, hooks or formats"), PR #1746 (a nested config that extends the root uses the root's lock), PR #1751 (each input takes its plugins from its own effective config).
 
 ## Success criteria
 
@@ -903,7 +902,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
 - SC10: S39 applies a data plugin of a nested config to the documents under that config and to no other document, in 1 run over both and in 2 separate runs.
-- SC11: Pending the cfg-defaults change, and not checked on this head. S40 applies the plugin of the root config to 2 of 2 documents, one under a nested config that lists no plugin.
+- SC11: S40 applies the plugin of the root config to 2 of 3 documents: the root's own and the one under a nested config that extends it. The one under a nested config without `extends` gets none.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
@@ -957,9 +956,9 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - **Δ6** 2026-12-25 · +S40 · behavior-change
   A nested config that lists no plugin inherits the plugins of the root config. The step states the 3.0 behaviour; the code does not do this yet.
   Evidence: owner decision 2026-12-25 · by: journey sweep
-- **Δ7** 2026-12-28 · S35 · behavior-change
-  S35 replays the statement and expects `rotation-invalid`, and adds a same-`notBefore` statement to a third key for `rotation-rollback`.
-  Evidence: `docs/contract/plugins.md` section 12 (K19) · by: journey sweep
+- **Δ7** 2026-12-28 · S35, S40 · behavior-change
+  S35 replays the statement and expects `rotation-invalid`, and adds a same-`notBefore` statement to a third key for `rotation-rollback`. S40 follows the contract: a nested config inherits the root's plugins through `extends`, not by listing none.
+  Evidence: `docs/contract/config.md` section 1.3.5, `docs/contract/plugins.md` section 12 (K19), PR #1746, PR #1751 · by: journey sweep
 - **Δ5** 2026-12-25 · +S39, S36 · behavior-change
   S39 covers the plugin sets of #1712, one data plugin set for each config. S36 now answers `initialize` with the object form of `pluginInfo` (`name` and `version`) that the schema requires.
   Evidence: `docs/contract/config.md` section 1.3.5, `schemas/v3/plugin-protocol.schema.json` · by: journey-scribe (intent-gated)
