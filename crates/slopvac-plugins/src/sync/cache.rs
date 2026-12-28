@@ -11,8 +11,8 @@ use sha2::{Digest as _, Sha256};
 use super::error::{CacheCause, SyncError};
 use super::verified::cause_of;
 use crate::extract::{
-    Evicted, ExecSource, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict,
-    verify_tree_capturing,
+    ExecSource, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict_in,
+    open_dir_at, verify_tree_capturing, verify_tree_capturing_in,
 };
 use crate::lock::{Digest as LockDigest, PackId};
 use crate::messages::sync as messages;
@@ -160,11 +160,12 @@ enum Verdict {
 
 /// The exclusive store lock. Dropping it releases the lock.
 ///
-/// It also holds the handles on `blobs`, `refs` and the staging area `blobs/.tmp` that this lock
-/// holder opened from the root it locked, after it took the lock, and the identity of `trees`
-/// there. Blob reads and writes, ref writes and staged copies of the holder go through those
-/// handles, so a root renamed or replaced while the holder waited, or a second caller that
-/// prepares the store, cannot redirect them. Tree writes check `trees` against that identity.
+/// It also holds the handles on `blobs`, `refs`, `trees` and the staging area `blobs/.tmp` that
+/// this lock holder opened from the root it locked, after it took the lock. Blob reads and
+/// writes, ref reads and writes, staged copies, and the extraction, install, verification and
+/// eviction of trees of the holder go through those handles, so a root renamed or replaced while
+/// the holder waited or after it took the lock, or a second caller that prepares the store,
+/// cannot redirect them.
 #[derive(Debug)]
 pub struct StoreLock {
     _file: File,
@@ -173,8 +174,6 @@ pub struct StoreLock {
     refs: Dir,
     /// The `trees` directory of the locked root, opened once the lock is held.
     trees_dir: Dir,
-    /// The device and inode of `trees` in the locked root.
-    trees: (u64, u64),
 }
 
 impl StoreLock {
@@ -507,26 +506,6 @@ impl Store {
         Ok(dir)
     }
 
-    /// The path of `trees`, once it is checked to be the `trees` directory of the root that
-    /// `lock` locked. Extraction writes trees by path, so a root replaced after the lock was
-    /// taken is refused here instead of written to.
-    ///
-    /// # Errors
-    /// [`SyncError::StoreMoved`] when `trees` is not that directory.
-    pub(super) fn locked_trees(&self, lock: &StoreLock) -> Result<PathBuf, SyncError> {
-        use std::os::unix::fs::MetadataExt as _;
-        let trees = self.trees();
-        if fs::symlink_metadata(&trees)
-            .is_ok_and(|m| m.is_dir() && (m.dev(), m.ino()) == lock.trees)
-        {
-            Ok(trees)
-        } else {
-            Err(SyncError::StoreMoved {
-                path: PathBuf::from(slopvac_fs::display_under_root(&self.root, Path::new("."))),
-            })
-        }
-    }
-
     /// A new empty copy for the archive `digest` of `id`, made through the staging handle of
     /// `lock` under a random name that must not exist, and the file to write it through.
     fn new_copy(
@@ -628,7 +607,6 @@ impl Store {
         let blobs = Self::open_private(&root, "blobs").map_err(opened)?;
         let refs = Self::open_private(&root, "refs").map_err(opened)?;
         let trees_dir = Self::open_private(&root, "trees").map_err(opened)?;
-        let trees = trees_dir.dir_metadata().map_err(opened)?;
         let staging = Self::open_private(&blobs, STAGING)
             .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
         Ok(StoreLock {
@@ -637,7 +615,6 @@ impl Store {
             blobs,
             refs,
             trees_dir,
-            trees: (trees.dev(), trees.ino()),
         })
     }
 
@@ -983,16 +960,21 @@ impl Store {
     /// A record is a hint for sync and status, never an authority (threat model E8): whoever
     /// can write the store can write one. Nothing that grants trust or loads a plugin may take
     /// a hash from it; [`Store::verified_tree`] derives the hash from the lock.
-    fn recorded(&self, locked: &LockDigest) -> Option<TreeHash> {
-        let rel = Path::new("refs").join(&locked.as_str()[7..]);
+    /// Under `lock` the record is read from its `refs` handle; without one the read walks
+    /// handles from the root path.
+    fn recorded(&self, lock: Option<&StoreLock>, locked: &LockDigest) -> Option<TreeHash> {
+        let name = Path::new(&locked.as_str()[7..]);
         // The handle is checked, not the name: a ref swapped for a FIFO cannot hang the read,
         // and no link in the store is followed.
         let mut text = String::new();
-        crate::extract::open_regular_under(&self.root, &rel)
-            .ok()?
-            .take(65)
-            .read_to_string(&mut text)
-            .ok()?;
+        match lock {
+            Some(lock) => crate::extract::open_regular_in(&lock.refs, name),
+            None => crate::extract::open_regular_under(&self.root, &Path::new("refs").join(name)),
+        }
+        .ok()?
+        .take(65)
+        .read_to_string(&mut text)
+        .ok()?;
         if text.len() > 64 {
             return None;
         }
@@ -1009,12 +991,35 @@ impl Store {
         locked: &LockDigest,
         exec: ExecSource,
     ) -> Result<TreeState, SyncError> {
-        match self.inspect_accepted(locked, exec) {
+        self.inspect_in(None, locked, exec)
+    }
+
+    /// [`Self::inspect_as`] under `lock`: the record and the tree are read through the handles
+    /// of the locked root.
+    ///
+    /// # Errors
+    /// As [`Self::inspect_as`].
+    pub(super) fn inspect_locked(
+        &self,
+        lock: &StoreLock,
+        locked: &LockDigest,
+        exec: ExecSource,
+    ) -> Result<TreeState, SyncError> {
+        self.inspect_in(Some(lock), locked, exec)
+    }
+
+    fn inspect_in(
+        &self,
+        lock: Option<&StoreLock>,
+        locked: &LockDigest,
+        exec: ExecSource,
+    ) -> Result<TreeState, SyncError> {
+        match self.inspect_accepted(lock, locked, exec) {
             Ok((state, _)) => Ok(state),
             // Sync repairs a recorded tree that the walk refuses as it repairs one that changed.
             Err(ExtractError::Refused(_)) => {
                 let dir = self
-                    .recorded(locked)
+                    .recorded(lock, locked)
                     .map_or_default(|hash| self.tree_dir(&hash));
                 Ok(TreeState::Tampered(dir))
             }
@@ -1031,28 +1036,31 @@ impl Store {
     /// [`TreeState::Tampered`], not an error.
     pub(super) fn inspect_accepted(
         &self,
+        lock: Option<&StoreLock>,
         locked: &LockDigest,
         exec: ExecSource,
     ) -> Result<(TreeState, Option<Accepted>), ExtractError> {
-        let Some(hash) = self.recorded(locked) else {
+        let Some(hash) = self.recorded(lock, locked) else {
             return Ok((TreeState::Absent, None));
         };
         let dir = self.tree_dir(&hash);
-        match fs::symlink_metadata(&dir) {
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((TreeState::Absent, None)),
-            // Only a tree that is not there is absent: a tree that cannot be inspected is an error.
-            Err(source) => {
-                return Err(ExtractError::Io {
-                    what: TransportText::ExtractInspecting {
-                        path: dir.display().to_string(),
-                    }
-                    .to_string(),
-                    source,
-                });
+        let verified = if let Some(lock) = lock {
+            match lock.open_tree(&hash) {
+                Ok(Some(opened)) => verify_tree_capturing_in(&opened, &dir, &hash, exec),
+                Ok(None) => return Ok((TreeState::Absent, None)),
+                Err(e) => Err(e),
             }
-        }
-        let verified = verify_tree_capturing(&dir, &hash, exec);
+        } else {
+            // Only a tree that is not there is absent: a tree that cannot be inspected is an
+            // error.
+            if let Err(e) = fs::symlink_metadata(&dir) {
+                if e.kind() == io::ErrorKind::NotFound {
+                    return Ok((TreeState::Absent, None));
+                }
+                return Err(inspecting(&dir, e));
+            }
+            verify_tree_capturing(&dir, &hash, exec)
+        };
         #[cfg(feature = "test-support")]
         self.observe(&dir);
         match verified {
@@ -1063,12 +1071,50 @@ impl Store {
     }
 }
 
-/// Remove a modified tree. Returns where it was moved when it was too large to delete.
-pub(super) fn evict_tree(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
-    match evict(dir).map_err(|e| SyncError::Store(e.unescaped()))? {
-        Evicted::Removed => Ok(None),
-        Evicted::Quarantined(aside) => Ok(Some(aside)),
+/// The error of a tree that cannot be inspected.
+fn inspecting(dir: &Path, source: io::Error) -> ExtractError {
+    ExtractError::Io {
+        what: TransportText::ExtractInspecting {
+            path: dir.display().to_string(),
+        }
+        .to_string(),
+        source,
     }
+}
+
+impl StoreLock {
+    /// The tree `hash` in the `trees` directory of the locked root, opened through its handle
+    /// without following a link, or `None` when there is none.
+    ///
+    /// # Errors
+    /// [`ExtractError::Refused`] when the name is a link or not a directory, which sync repairs
+    /// as a tree that changed, and [`ExtractError::Io`] when it cannot be opened.
+    pub(super) fn open_tree(&self, hash: &TreeHash) -> Result<Option<Dir>, ExtractError> {
+        let name = format!("tree-{}", hash.hex());
+        match open_dir_at(&self.trees_dir, &name) {
+            Ok(dir) => Ok(Some(dir)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => Err(ExtractError::Refused(
+                crate::messages::transport::TransportPhrase::ExtractRootType
+                    .as_static()
+                    .into(),
+            )),
+            Err(e) => Err(inspecting(Path::new(&name), e)),
+        }
+    }
+}
+
+/// Remove the modified tree `dir`, a tree directory of `store`, through the `trees` handle of
+/// `lock`. Returns where it was moved when it was too large to delete.
+pub(super) fn evict_tree(
+    store: &Store,
+    lock: &StoreLock,
+    dir: &Path,
+) -> Result<Option<PathBuf>, SyncError> {
+    let Some(name) = dir.file_name() else {
+        return Ok(None);
+    };
+    evict_in(lock.trees_dir(), &store.trees(), name).map_err(|e| SyncError::Store(e.unescaped()))
 }
 
 /// `sha256` of everything `f` yields, streamed.
@@ -1128,15 +1174,5 @@ mod tests {
         store.evict_blob(&lock, &id, &digest).unwrap();
 
         assert!(store.take_repaired(&id));
-    }
-
-    #[test]
-    fn a_tree_write_under_the_lock_uses_the_trees_of_an_unchanged_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("s"));
-
-        let lock = store.lock().unwrap();
-
-        assert_eq!(store.locked_trees(&lock).unwrap(), store.trees());
     }
 }

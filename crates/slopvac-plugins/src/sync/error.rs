@@ -343,6 +343,10 @@ pub enum SyncError {
     Store(String),
     /// The store root was replaced after sync took its lock. The path is redacted when the
     /// error is made, so no text of the error holds an absolute path.
+    ///
+    /// Sync no longer returns it: every tree operation under the lock goes through the handles
+    /// of the locked root, so a replaced root is not written to. The variant and its message id
+    /// stay, as the error codes are a stable set.
     #[error("{}", messages::store_moved(path))]
     StoreMoved {
         /// The store root, as shown to the user.

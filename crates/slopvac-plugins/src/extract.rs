@@ -8,6 +8,7 @@
 //! creation, hashes the tree, and renames it atomically into the store.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,14 @@ use crate::manifest_head::entry_point;
 use crate::messages::transport::{TransportPhrase, TransportText};
 use crate::pyenv::MANIFEST_FILE;
 use crate::redacted::ExternalPath;
+
+mod handle;
+
+pub(crate) use handle::TreeWriter;
+use handle::{
+    EvictedAt, StagingRun, create_file_at, create_private_dir_at, ensure_private_child_at,
+    evict_at, seal_at,
+};
 
 /// Limits from the threat model, section 5.5.
 #[derive(Debug, Clone, Copy)]
@@ -467,28 +476,6 @@ fn claim_with_parents(
 pub use slopvac_plugin::hooks::collision_keys;
 
 #[cfg(unix)]
-fn create_file(path: &Path, executable: bool) -> io::Result<File> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let mode = if executable { 0o755 } else { 0o644 };
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(path)?;
-    // The mode of `open` is cut by the umask. The execute bit is part of the tree hash of a git
-    // or directory tree, so set it on the handle, whatever the umask is.
-    if executable {
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-    }
-    Ok(file)
-}
-
-#[cfg(not(unix))]
-fn create_file(path: &Path, _executable: bool) -> io::Result<File> {
-    OpenOptions::new().write(true).create_new(true).open(path)
-}
-
-#[cfg(unix)]
 pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
@@ -509,36 +496,6 @@ pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     set_mode(path, 0o700)?;
     Ok(())
-}
-
-/// Create `dir` and every missing directory above it, each through `create_private_dir`, so a
-/// umask that clears an owner bit cannot stop the next one being created. A directory that
-/// exists is left as it is.
-fn create_private_dir_all(dir: &Path) -> io::Result<()> {
-    let mut missing = Vec::new();
-    for ancestor in dir.ancestors() {
-        if ancestor.as_os_str().is_empty() || ancestor.exists() {
-            break;
-        }
-        missing.push(ancestor);
-    }
-    for path in missing.into_iter().rev() {
-        match create_private_dir(path) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Create a staging directory under `parent`. `tempfile` 3.27 creates it with mode 0777 less
-/// the umask, so on Unix it is set to 0700 again: a umask such as 0177 would leave it without
-/// owner search permission.
-fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
-    let dir = tempfile::Builder::new().prefix("x-").tempdir_in(parent)?;
-    #[cfg(unix)]
-    set_mode(dir.path(), 0o700)?;
-    Ok(dir)
 }
 
 /// Create the store and restrict it to the owner. The caller chose this path, so
@@ -729,52 +686,72 @@ pub fn extract_targz(
     store: &Path,
     limits: Limits,
 ) -> Result<Extracted, ExtractError> {
-    extract_targz_accepting(archive, store, None, limits, |_| {
+    let dir = open_store(store)?;
+    extract_targz_accepting(archive, &dir, store, limits, |_| {
         Ok::<(), std::convert::Infallible>(())
     })?
     .map_err(|never| match never {})
 }
 
-/// As [`extract_targz`], with `accept` asked about the manifest at the root of the archive, as
-/// the extraction pass read it, before the tree reaches the store. When `accept` refuses, the
-/// staged tree is removed, nothing is published, and its error is returned in the inner
-/// `Result`. The expired quarantines of the store are swept through `store_dir`, a handle on
-/// `store` that the caller has verified, or by opening `store` when it is `None`.
+/// Create the store at `store`, a path the caller chose, restrict it to the owner as
+/// [`ensure_private_dir`] does, and open it once. Everything after that works from the handle.
+fn open_store(store: &Path) -> Result<cap_std::fs::Dir, ExtractError> {
+    ensure_private_dir(store)?;
+    cap_std::fs::Dir::open_ambient_dir(store, cap_std::ambient_authority()).map_err(io_err(
+        TransportText::ExtractOpening {
+            path: store.display().to_string(),
+        }
+        .to_string(),
+    ))
+}
+
+/// As [`extract_targz`] into the store `trees`, a handle on a private directory that the caller
+/// has verified, whose path is `trees_path`. Every file and directory is created, sealed,
+/// renamed and removed through `trees` and handles opened from it without following a link,
+/// so a directory put in place of `trees_path` after the handle was opened receives nothing.
+/// `trees_path` only names the trees in the result and in errors.
+///
+/// `accept` is asked about the manifest at the root of the archive, as the extraction pass read
+/// it, before the tree reaches the store. When `accept` refuses, the staged tree is removed,
+/// nothing is published, and its error is returned in the inner `Result`. The expired
+/// quarantines of the store are then swept through `trees`.
 ///
 /// # Errors
 /// As [`extract_targz`].
 pub(crate) fn extract_targz_accepting<E>(
     archive: impl Read,
-    store: &Path,
-    store_dir: Option<&cap_std::fs::Dir>,
+    trees: &cap_std::fs::Dir,
+    trees_path: &Path,
     limits: Limits,
     accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
 ) -> Result<Result<Extracted, E>, ExtractError> {
-    ensure_private_dir(store)?;
-    let staging_parent = store.join(".staging");
-    ensure_private_child(&staging_parent)?;
-    let staging = staging_dir(&staging_parent)
-        .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
-    let root = staging.path().join("tree");
-    create_private_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
-
-    let result = unpack(archive, &root, store, limits, accept);
-    // Discarded copies (a duplicate of a stored tree, or a failed install) can be
-    // sealed, which TempDir cannot delete. Unseal and remove them here.
-    let leftover = if root.exists() {
-        evict(&root).map(drop)
-    } else {
-        Ok(())
+    let staging_path = trees_path.join(".staging");
+    let staging = ensure_private_child_at(trees, ".staging", &staging_path)?;
+    let run = StagingRun::create(staging, &staging_path)?;
+    let tree = create_private_dir_at(run.dir(), STAGED_TREE_DIR)
+        .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    let store = Target {
+        dir: trees,
+        path: trees_path,
     };
-    let closed = staging
-        .close()
-        .map_err(io_err(TransportPhrase::ExtractRemoveStaging.as_static()));
+    let result = unpack(archive, &run, &tree, &store, limits, accept);
+    drop(tree);
+    // Discarded copies (a duplicate of a stored tree, or a failed install) can be sealed, which
+    // the closing removal unseals.
+    let closed = run.close();
     // After the install's own work, so a sweep never delays it.
-    sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
+    sweep_quarantines(trees, QUARANTINE_RETENTION, SystemTime::now());
     let out = result?;
-    leftover?;
     closed?;
     Ok(out)
+}
+
+/// The store a tree is published into: the handle on its `trees` directory and the path that
+/// names it.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    dir: &'a cap_std::fs::Dir,
+    path: &'a Path,
 }
 
 /// A tree built file by file in a private staging directory, for sources that
@@ -789,9 +766,13 @@ pub(crate) fn extract_targz_accepting<E>(
 /// `.slopvac-exec` list, and [`tree_hash_as`] refuses a tree whose file modes
 /// disagree with it. A git or directory tree keeps the modes of its source, and
 /// its `.slopvac-exec` sidecar is optional.
+///
+/// The staging directory is created, written, hashed and removed through handles opened from
+/// the store's handle, never by path.
 #[derive(Debug)]
 pub struct StagedTree {
-    staging: tempfile::TempDir,
+    run: StagingRun,
+    tree: TreeWriter,
     root: PathBuf,
     executable: HashSet<String>,
     files: usize,
@@ -809,28 +790,27 @@ impl StagedTree {
     /// [`ExtractError::Io`] when the staging directory cannot be made, or
     /// [`ExtractError::Refused`] when `store` is not a private directory.
     pub fn new(store: &Path, limits: Limits) -> Result<Self, ExtractError> {
-        Self::new_in(store, None, limits)
+        Self::new_at(&open_store(store)?, store, limits)
     }
 
-    /// [`StagedTree::new`], with the expired quarantines of the store swept through
-    /// `store_dir`, a handle on `store` that the caller has verified, or by opening `store` when
-    /// it is `None`.
-    pub(crate) fn new_in(
-        store: &Path,
-        store_dir: Option<&cap_std::fs::Dir>,
+    /// [`StagedTree::new`] in the store `trees`, a handle on a private directory that the caller
+    /// has verified, whose path is `trees_path`. The expired quarantines of the store are swept
+    /// through `trees`.
+    pub(crate) fn new_at(
+        trees: &cap_std::fs::Dir,
+        trees_path: &Path,
         limits: Limits,
     ) -> Result<Self, ExtractError> {
-        ensure_private_dir(store)?;
-        let staging_parent = store.join(".staging");
-        ensure_private_child(&staging_parent)?;
-        sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
-        let staging = staging_dir(&staging_parent)
-            .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
-        let root = staging.path().join("tree");
-        create_private_dir(&root)
+        let staging_path = trees_path.join(".staging");
+        let staging = ensure_private_child_at(trees, ".staging", &staging_path)?;
+        sweep_quarantines(trees, QUARANTINE_RETENTION, SystemTime::now());
+        let run = StagingRun::create(staging, &staging_path)?;
+        let tree = create_private_dir_at(run.dir(), STAGED_TREE_DIR)
             .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+        let root = run.path().join(STAGED_TREE_DIR);
         Ok(Self {
-            staging,
+            run,
+            tree: TreeWriter::new(tree),
             root,
             executable: HashSet::new(),
             files: 0,
@@ -861,14 +841,9 @@ impl StagedTree {
         let parents = new_parents(&self.dirs, &rel);
         self.budget.charge(parents.len() + 1)?;
         self.dirs.extend(parents);
-        let target = self.root.join(&rel);
-        if let Some(dir) = target.parent() {
-            create_private_dir_all(dir)
-                .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
-        }
-        let mut out = create_file(&target, executable).map_err(io_err(
-            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
-        ))?;
+        let mut out = self.tree.create(&rel, executable, || {
+            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string()
+        })?;
         let (_, len) = hash_stream(content, Some(&mut out), &rel, None)?;
         self.bytes += len;
         self.files += 1;
@@ -889,7 +864,7 @@ impl StagedTree {
     /// # Errors
     /// As [`tree_hash_as`].
     pub fn hash(&self) -> Result<TreeHash, ExtractError> {
-        tree_hash_capturing_as(&self.root, MANIFEST_FILE, ExecSource::Modes).map(|(hash, _)| hash)
+        self.hash_capturing().map(|(hash, _)| hash)
     }
 
     /// [`Self::hash`], and the content of the manifest at the root as the same pass read it, or
@@ -898,15 +873,20 @@ impl StagedTree {
     /// # Errors
     /// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
     pub fn hash_capturing(&self) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
-        tree_hash_capturing_as(&self.root, MANIFEST_FILE, ExecSource::Modes)
+        tree_hash_capturing_in(
+            self.tree.root(),
+            &self.root,
+            MANIFEST_FILE,
+            ExecSource::Modes,
+        )
     }
 
-    /// Seal a tree that a pass has accepted under `accepted`, and move it into `store` under that
-    /// hash. The tree is hashed again to seal it, and a hash that differs from `accepted` is
-    /// refused with [`ExtractError::Tampered`] before anything is moved, so no tree is published
-    /// under a hash nobody compared. The caller keeps the manifest of the accepting pass; the one
-    /// in the returned [`Extracted`] is that of the second pass, and equal to it whenever the
-    /// hashes agree.
+    /// Seal a tree that a pass has accepted under `accepted`, and move it into the store `trees`,
+    /// whose path is `trees_path`, under that hash. The tree is hashed again to seal it, and a
+    /// hash that differs from `accepted` is refused with [`ExtractError::Tampered`] before
+    /// anything is moved, so no tree is published under a hash nobody compared. The caller keeps
+    /// the manifest of the accepting pass; the one in the returned [`Extracted`] is that of the
+    /// second pass, and equal to it whenever the hashes agree.
     ///
     /// The only caller is the git source of `sync`.
     ///
@@ -917,15 +897,11 @@ impl StagedTree {
     /// the move fails.
     pub(crate) fn install(
         self,
-        store: &Path,
+        trees: &cap_std::fs::Dir,
+        trees_path: &Path,
         accepted: &TreeHash,
     ) -> Result<Extracted, ExtractError> {
-        let (hash, manifest) = hash_walk_as(
-            &self.root,
-            &Keep::File(MANIFEST_FILE),
-            ExecSource::Modes,
-            &mut |_, _| {},
-        )?;
+        let (hash, manifest) = self.hash_capturing()?;
         if hash != *accepted {
             return Err(ExtractError::Tampered {
                 // The staging directory is private to this run; only its shape is shown.
@@ -933,35 +909,29 @@ impl StagedTree {
                     .into(),
             });
         }
-        let manifest = manifest.into_iter().next().map(|(_, bytes)| bytes);
-        self.install_hashed(store, hash, manifest)
-    }
-
-    fn install_hashed(
-        self,
-        store: &Path,
-        hash: TreeHash,
-        manifest: Option<Vec<u8>>,
-    ) -> Result<Extracted, ExtractError> {
-        let exec: HashSet<&str> = self.executable.iter().map(String::as_str).collect();
-        let result = install(&self.root, store, &hash, &exec, ExecSource::Modes);
-        let leftover = if self.root.exists() {
-            evict(&self.root).map(drop)
-        } else {
-            Ok(())
+        let Self {
+            run,
+            tree,
+            executable,
+            files,
+            bytes,
+            ..
+        } = self;
+        let exec: HashSet<&str> = executable.iter().map(String::as_str).collect();
+        let store = Target {
+            dir: trees,
+            path: trees_path,
         };
-        let closed = self
-            .staging
-            .close()
-            .map_err(io_err(TransportPhrase::ExtractRemoveStaging.as_static()));
+        let result = install(&run, tree.root(), &store, &hash, &exec, ExecSource::Modes);
+        drop(tree);
+        let closed = run.close();
         let (root, quarantined) = result?;
-        leftover?;
         closed?;
         Ok(Extracted {
             root,
             hash,
-            files: self.files,
-            bytes: self.bytes,
+            files,
+            bytes,
             quarantined,
             manifest,
         })
@@ -970,7 +940,7 @@ impl StagedTree {
 
 fn scan_archive(
     archive: impl Read,
-    root: Option<&Path>,
+    mut root: Option<TreeWriter>,
     limits: Limits,
 ) -> Result<Scanned, ExtractError> {
     let seen = Arc::new(AtomicU64::new(0));
@@ -1053,7 +1023,7 @@ fn scan_archive(
         dirs.extend(parents);
         let is_manifest = rel == MANIFEST_FILE;
         // Every file is written as not executable: the set is known only once the stream ends.
-        let (rec, kept) = write_entry(&mut entry, root, rel, is_manifest)?;
+        let (rec, kept) = write_entry(&mut entry, root.as_mut(), rel, is_manifest)?;
         if is_manifest {
             manifest = kept;
         }
@@ -1070,7 +1040,7 @@ fn scan_archive(
     io::copy(&mut rest, &mut io::sink()).map_err(malformed)?;
 
     Ok(Scanned {
-        root: root.map(Path::to_path_buf),
+        root,
         files,
         budget,
         bytes,
@@ -1083,7 +1053,7 @@ fn scan_archive(
 /// and only then is the tree hash known.
 pub(crate) struct Scanned {
     /// The staged tree that the stream wrote, or `None` for a pass that only hashes.
-    root: Option<PathBuf>,
+    root: Option<TreeWriter>,
     files: Vec<FileRecord>,
     budget: NodeBudget,
     bytes: u64,
@@ -1125,7 +1095,7 @@ impl Scanned {
         if !exec_paths.is_empty() {
             self.budget.charge(1)?;
         }
-        if let Some(rec) = write_sidecar(self.root.as_deref(), &mut exec_paths)? {
+        if let Some(rec) = write_sidecar(self.root.as_mut(), &mut exec_paths)? {
             self.files.push(rec);
         }
         Ok(Finished {
@@ -1140,17 +1110,23 @@ impl Scanned {
 
 fn unpack<E>(
     archive: impl Read,
-    root: &Path,
-    store: &Path,
+    run: &StagingRun,
+    tree: &cap_std::fs::Dir,
+    store: &Target<'_>,
     limits: Limits,
     accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
 ) -> Result<Result<Extracted, E>, ExtractError> {
-    let done = scan_archive(archive, Some(root), limits)?.finish()?;
+    let writer = TreeWriter::new(
+        tree.try_clone()
+            .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?,
+    );
+    let done = scan_archive(archive, Some(writer), limits)?.finish()?;
     if let Err(refusal) = accept(done.manifest.as_deref()) {
         return Ok(Err(refusal));
     }
     let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
-    let (final_dir, quarantined) = install(root, store, &done.hash, &exec_set, ExecSource::Listed)?;
+    let (final_dir, quarantined) =
+        install(run, tree, store, &done.hash, &exec_set, ExecSource::Listed)?;
     Ok(Ok(Extracted {
         quarantined,
         root: final_dir,
@@ -1199,7 +1175,7 @@ pub(crate) fn manifest_of_targz(
 
 /// Write the executable list into the staged tree and return its record.
 fn write_sidecar(
-    root: Option<&Path>,
+    root: Option<&mut TreeWriter>,
     exec_paths: &mut [String],
 ) -> Result<Option<FileRecord>, ExtractError> {
     if exec_paths.is_empty() {
@@ -1208,9 +1184,11 @@ fn write_sidecar(
     exec_paths.sort();
     let sidecar = sidecar_bytes(exec_paths);
     if let Some(root) = root {
-        let mut out = create_file(&root.join(EXEC_SIDECAR), false).map_err(io_err(
-            TransportPhrase::ExtractCreateExecutableList.as_static(),
-        ))?;
+        let mut out = root.create(EXEC_SIDECAR, false, || {
+            TransportPhrase::ExtractCreateExecutableList
+                .as_static()
+                .to_owned()
+        })?;
         out.write_all(&sidecar).map_err(io_err(
             TransportPhrase::ExtractWriteExecutableList.as_static(),
         ))?;
@@ -1249,21 +1227,16 @@ fn pax_paths(block: &[u8]) -> Result<Vec<Vec<u8>>, ExtractError> {
 /// Write one regular file into the staged tree and record its digest.
 fn write_entry(
     entry: &mut tar::Entry<'_, impl Read>,
-    root: Option<&Path>,
+    root: Option<&mut TreeWriter>,
     rel: String,
     keep: bool,
 ) -> Result<(FileRecord, Option<Vec<u8>>), ExtractError> {
     // With no root the entry is only hashed.
     let mut out = None;
     if let Some(root) = root {
-        let target = root.join(&rel);
-        if let Some(dir) = target.parent() {
-            create_private_dir_all(dir)
-                .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
-        }
-        out = Some(create_file(&target, false).map_err(io_err(
-            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
-        ))?);
+        out = Some(root.create(&rel, false, || {
+            TransportText::ExtractCreatingFile { path: rel.clone() }.to_string()
+        })?);
     }
     let declared = entry
         .header()
@@ -1332,19 +1305,21 @@ fn read_meta(entry: &mut impl Read) -> Result<Vec<u8>, ExtractError> {
     Ok(buf)
 }
 
-/// Seal the staged tree and move it to its content-addressed place. Returns the
-/// final directory and, if a corrupt cached tree had to be set aside, where.
+/// Seal the staged tree `tree`, in the staging directory `run`, and move it to its
+/// content-addressed place in `store`. Returns the final directory and, if a corrupt cached tree
+/// had to be set aside, where.
 fn install(
-    root: &Path,
-    store: &Path,
+    run: &StagingRun,
+    tree: &cap_std::fs::Dir,
+    store: &Target<'_>,
     hash: &TreeHash,
     exec: &HashSet<&str>,
     source: ExecSource,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
-    install_observed(root, store, hash, exec, source, &mut |_, _| Ok(()))
+    publish_snapshot(run, tree, store, hash, exec, source, &mut |_, _| Ok(()))
 }
 
-/// A point in [`install_observed`] at which its observer runs.
+/// A point in [`publish_snapshot`] at which its observer runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     /// The tree that is published has been hashed and accepted, and nothing is sealed or moved
@@ -1359,6 +1334,9 @@ enum Stage {
     Reading,
 }
 
+/// The name of the snapshot directory, beside the staged tree in its private staging directory.
+const SNAPSHOT_DIR: &str = "snapshot";
+
 /// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
 /// tree at the moments a same-user writer could.
 ///
@@ -1368,69 +1346,67 @@ enum Stage {
 /// file reaches no published file. Once published, the tree is hashed again, and a tree that no
 /// longer has `hash` is removed and refused. A same-user writer that opens the snapshot by path
 /// inside the private staging directory is the accepted residual risk (threat model R6).
-fn install_observed(
-    root: &Path,
-    store: &Path,
-    hash: &TreeHash,
-    exec: &HashSet<&str>,
-    source: ExecSource,
-    observe: &mut dyn FnMut(Stage, &Path) -> io::Result<()>,
-) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
-    let snapshot = root.with_file_name(SNAPSHOT_DIR);
-    let result = publish_snapshot(root, &snapshot, store, hash, exec, source, observe);
-    // A snapshot that was not published (refused, or a duplicate of a stored tree) can be
-    // sealed, which the caller's staging cleanup cannot delete.
-    let leftover = if fs::symlink_metadata(&snapshot).is_ok() {
-        evict(&snapshot).map(drop)
-    } else {
-        Ok(())
-    };
-    let out = result?;
-    leftover?;
-    Ok(out)
-}
-
-/// The name of the snapshot directory, beside the staged tree in its private staging directory.
-const SNAPSHOT_DIR: &str = "snapshot";
-
+///
+/// Every step goes through handles: the seal, the copy and the hash from the handles of the
+/// staged tree and the snapshot, the move with `renameat` from the staging directory into
+/// `store`, and the second hash and any removal from `store`. The paths only name the trees.
 fn publish_snapshot(
-    root: &Path,
-    snapshot: &Path,
-    store: &Path,
+    run: &StagingRun,
+    tree: &cap_std::fs::Dir,
+    store: &Target<'_>,
     hash: &TreeHash,
     exec: &HashSet<&str>,
     source: ExecSource,
     observe: &mut dyn FnMut(Stage, &Path) -> io::Result<()>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    let root = run.path().join(STAGED_TREE_DIR);
     // The staging directory is private to this run; only its shape is shown.
     let tampered = || ExtractError::Tampered {
-        path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))).into(),
+        path: PathBuf::from(slopvac_fs::display_under_root(&root, Path::new("."))).into(),
     };
-    seal(root, root, exec)?;
-    create_private_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
-    match snapshot_copy(root, snapshot, source) {
+    seal_at(tree, "", exec)?;
+    let snapshot = create_private_dir_at(run.dir(), SNAPSHOT_DIR)
+        .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    match snapshot_copy(tree, &root, &snapshot, source) {
         Ok(copied) if copied == *hash => {}
         Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
         Err(e) => return Err(e),
     }
     // Only `Stage::Reading` acts on what the observer returns.
-    drop(observe(Stage::Accepted, root));
-    seal(snapshot, snapshot, exec)?;
-    let final_dir = store.join(format!("tree-{}", hash.hex()));
+    drop(observe(Stage::Accepted, &root));
+    seal_at(&snapshot, "", exec)?;
+    drop(snapshot);
+    let name = format!("tree-{}", hash.hex());
+    let final_dir = store.path.join(&name);
     let mut quarantined = None;
     let mut published = true;
-    match fs::rename(snapshot, &final_dir) {
+    match run.dir().rename(SNAPSHOT_DIR, store.dir, &name) {
         Ok(()) => {}
-        Err(_) if final_dir.exists() => {
+        Err(_) if store.dir.symlink_metadata(&name).is_ok() => {
             // Another process stored the same tree first. Keep it only if it verifies.
-            if verify_tree_as(&final_dir, hash, source).is_err() {
-                if let Evicted::Quarantined(aside) = evict(&final_dir)? {
-                    quarantined = Some(aside);
-                }
-                fs::rename(snapshot, &final_dir)
-                    .map_err(io_err(TransportPhrase::ExtractStoreTree.as_static()))?;
-            } else {
+            let intact = open_dir_at(store.dir, &name).is_ok_and(|dir| {
+                verify_tree_inner(
+                    &final_dir,
+                    Some(&dir),
+                    hash,
+                    source,
+                    None,
+                    None,
+                    &mut Hooks::default(),
+                )
+                .is_ok()
+            });
+            if intact {
                 published = false;
+            } else {
+                if let EvictedAt::Quarantined(aside) =
+                    evict_at(store.dir, OsStr::new(&name), &[], &final_dir)?
+                {
+                    quarantined = Some(store.path.join(aside));
+                }
+                run.dir()
+                    .rename(SNAPSHOT_DIR, store.dir, &name)
+                    .map_err(io_err(TransportPhrase::ExtractStoreTree.as_static()))?;
             }
         }
         Err(e) => {
@@ -1441,17 +1417,30 @@ fn publish_snapshot(
         }
     }
     // Renaming a directory needs write access to it, so the root is sealed last.
-    set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
+    let stored = open_dir_at(store.dir, &name)
+        .map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
+    crate::run_copy::set_mode(&stored, 0o555)
+        .map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
     drop(observe(Stage::Published, &final_dir));
     // The second check: what the store now holds under `hash` must still have it. Only a
     // confirmed mismatch removes the tree. A tree that cannot be read may be valid, so the
     // install fails closed with the I/O error and leaves it in place.
     if published {
         let mut before_read = |_: &str, file: &Path| observe(Stage::Reading, file);
-        match verify_tree_hooked(&final_dir, hash, source, &mut walk_hooks(&mut before_read)) {
-            Ok(()) => {}
+        let checked = verify_tree_inner(
+            &final_dir,
+            Some(&stored),
+            hash,
+            source,
+            None,
+            None,
+            &mut walk_hooks(&mut before_read),
+        );
+        match checked {
+            Ok(_) => {}
             Err(ExtractError::Tampered { .. }) => {
-                evict(&final_dir)?;
+                drop(stored);
+                evict_at(store.dir, OsStr::new(&name), &[], &final_dir)?;
                 return Err(ExtractError::Tampered {
                     path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new(".")))
                         .into(),
@@ -1498,38 +1487,6 @@ fn hash_stream(
         }
     }
     Ok((hasher.finalize().into(), len))
-}
-
-/// Make files read-only and directories non-writable, bottom-up. The base
-/// directory itself is left for the caller, which seals it last.
-fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractError> {
-    for entry in
-        fs::read_dir(dir).map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
-    {
-        let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
-        let path = entry.path();
-        let ty = entry
-            .file_type()
-            .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
-        if ty.is_dir() {
-            seal(base, &path, exec)?;
-            set_mode(&path, 0o555)
-                .map_err(io_err(TransportPhrase::ExtractSealDirectory.as_static()))?;
-        } else {
-            let rel = path
-                .strip_prefix(base)
-                .ok()
-                .and_then(Path::to_str)
-                .map_or_default(|r| r.replace('\\', "/"));
-            let mode = if exec.contains(rel.as_str()) {
-                0o555
-            } else {
-                0o444
-            };
-            set_mode(&path, mode).map_err(io_err(TransportPhrase::ExtractSealFile.as_static()))?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(unix)]
@@ -2151,7 +2108,36 @@ pub fn verify_tree_capturing(
     expected: &TreeHash,
     exec: ExecSource,
 ) -> Result<Option<Vec<u8>>, ExtractError> {
-    match hash_walk_as(dir, &Keep::File(MANIFEST_FILE), exec, &mut |_, _| {}) {
+    verify_capturing(dir, None, expected, exec)
+}
+
+/// [`verify_tree_capturing`] from the open directory `opened`, whose path is `dir`, as
+/// [`tree_hash_capturing_files_in`] walks it.
+///
+/// # Errors
+/// As [`verify_tree_capturing`].
+pub(crate) fn verify_tree_capturing_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    expected: &TreeHash,
+    exec: ExecSource,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    verify_capturing(dir, Some(opened), expected, exec)
+}
+
+fn verify_capturing(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    expected: &TreeHash,
+    exec: ExecSource,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    match hash_walk_in(
+        dir,
+        opened,
+        &Keep::File(MANIFEST_FILE),
+        exec,
+        &mut |_, _| {},
+    ) {
         Ok((actual, mut kept)) if actual == *expected => Ok(kept.remove(MANIFEST_FILE)),
         Ok(_) => Err(ExtractError::Tampered { path: dir.into() }),
         // A walk that refused did not finish a hash, so nothing was compared: the refusal is
@@ -2431,7 +2417,7 @@ fn hash_walk_in(
 struct Walk<'a> {
     exec: ExecSource,
     tree_budget: u64,
-    copy_to: Option<&'a Path>,
+    copy_to: Option<&'a cap_std::fs::Dir>,
     opened: Option<&'a cap_std::fs::Dir>,
 }
 
@@ -2454,6 +2440,8 @@ struct Level {
     entries: std::vec::IntoIter<std::ffi::OsString>,
     path: PathBuf,
     prefix: String,
+    /// The directory of the copy that receives this directory's entries, when the walk copies.
+    copy: Option<cap_std::fs::Dir>,
 }
 
 impl Level {
@@ -2461,6 +2449,7 @@ impl Level {
         dir: cap_std::fs::Dir,
         path: PathBuf,
         prefix: String,
+        copy: Option<cap_std::fs::Dir>,
         nodes: &mut NodeBudget,
     ) -> Result<Self, ExtractError> {
         let mut names = Vec::new();
@@ -2477,6 +2466,7 @@ impl Level {
             entries: names.into_iter(),
             path,
             prefix,
+            copy,
         })
     }
 }
@@ -2492,10 +2482,16 @@ struct Walked {
     executable: Vec<String>,
 }
 
-/// Copy the tree at `dir` into the new, empty directory `to` while hashing it, with the rules
-/// and bounds of [`tree_hash_as`], and return the hash of the bytes that were copied. The copy is a
-/// set of new files, so a handle open on a file of `dir` cannot reach it.
-fn snapshot_copy(dir: &Path, to: &Path, exec: ExecSource) -> Result<TreeHash, ExtractError> {
+/// Copy the tree open at `opened`, whose path is `dir`, into the new, empty directory `to`
+/// while hashing it, with the rules and bounds of [`tree_hash_as`], and return the hash of the
+/// bytes that were copied. The copy is a set of new files created through the handles of `to`
+/// and its directories, so a handle open on a file of the tree cannot reach it.
+fn snapshot_copy(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    to: &cap_std::fs::Dir,
+    exec: ExecSource,
+) -> Result<TreeHash, ExtractError> {
     hash_walk_with(
         dir,
         &Keep::Nothing,
@@ -2503,6 +2499,7 @@ fn snapshot_copy(dir: &Path, to: &Path, exec: ExecSource) -> Result<TreeHash, Ex
         &mut Hooks::default(),
         &Walk {
             copy_to: Some(to),
+            opened: Some(opened),
             ..Walk::new(exec)
         },
         None,
@@ -2556,10 +2553,15 @@ fn hash_walk_with(
     // depth bound of the names bounds the descriptors it holds. The paths only name the files
     // for the test seams.
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
+    let copy_root = copy_to
+        .map(cap_std::fs::Dir::try_clone)
+        .transpose()
+        .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
     let mut stack = vec![Level::open(
         root,
         dir.to_owned(),
         String::new(),
+        copy_root,
         &mut nodes,
     )?];
     let mut budget = tree_budget;
@@ -2576,7 +2578,8 @@ fn hash_walk_with(
             stack.pop();
             continue;
         };
-        let (handle, path, prefix) = (&level.dir, &level.path, &level.prefix);
+        let (handle, path, prefix, copy) =
+            (&level.dir, &level.path, &level.prefix, level.copy.as_ref());
         let mut descend = None;
         let name = name
             .into_string()
@@ -2601,10 +2604,10 @@ fn hash_walk_with(
             .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
         if meta.is_dir() {
             claim(&mut names, &rel, true)?;
-            if let Some(to) = copy_to {
-                create_private_dir(&to.join(&rel))
-                    .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
-            }
+            let sub_copy = copy
+                .map(|to| create_private_dir_at(to, &name))
+                .transpose()
+                .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
             let sub = open_dir_at(handle, &name).map_err(|e| {
                 if e.kind() == io::ErrorKind::InvalidInput {
                     refused(TransportText::ExtractSpecialFile { path: rel.clone() }.to_string())
@@ -2612,7 +2615,7 @@ fn hash_walk_with(
                     io_err(TransportPhrase::ExtractReadDirectory.as_static())(e)
                 }
             })?;
-            descend = Some(Level::open(sub, child, rel, &mut nodes)?);
+            descend = Some(Level::open(sub, child, rel, sub_copy, &mut nodes)?);
         } else if meta.is_file() {
             claim(&mut names, &rel, false)?;
             let wanted = match keep {
@@ -2665,12 +2668,12 @@ fn hash_walk_with(
             if is_executable(&f) {
                 on_disk_exec.insert(rel.clone());
             }
-            let mut out = match copy_to {
-                Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
+            let mut out = copy
+                .map(|to| create_file_at(to, &name, false))
+                .transpose()
+                .map_err(io_err(
                     TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
-                ))?),
-                None => None,
-            };
+                ))?;
             let (sha, len) = if wanted || rel == EXEC_SIDECAR {
                 // The list is bounded by the tree, and so is a file whose growth is listed. A
                 // file kept for the caller is bounded by what the caller allows.
@@ -2841,7 +2844,7 @@ pub fn verify_tree_as(
     expected: &TreeHash,
     exec: ExecSource,
 ) -> Result<(), ExtractError> {
-    verify_tree_inner(dir, expected, exec, None, None, &mut Hooks::default()).map(|_| ())
+    verify_tree_inner(dir, None, expected, exec, None, None, &mut Hooks::default()).map(|_| ())
 }
 
 /// The sha256 of each file of a tree, by relative path, as one hash pass read it.
@@ -2863,6 +2866,7 @@ pub(crate) fn verify_tree_recording(
     let mut digests = FileDigests::new();
     let kept = verify_tree_inner(
         dir,
+        None,
         expected,
         exec,
         keep,
@@ -2870,16 +2874,6 @@ pub(crate) fn verify_tree_recording(
         &mut Hooks::default(),
     )?;
     Ok((kept, digests))
-}
-
-/// [`verify_tree_as`] with the hooks of the walk, for [`install_observed`]'s second check.
-fn verify_tree_hooked(
-    dir: &Path,
-    expected: &TreeHash,
-    exec: ExecSource,
-    hooks: &mut Hooks<'_>,
-) -> Result<(), ExtractError> {
-    verify_tree_inner(dir, expected, exec, None, None, hooks).map(|_| ())
 }
 
 /// The hooks of a walk that call `before_read` for each file. Without `test-support` the hooks
@@ -2897,8 +2891,11 @@ fn walk_hooks(_before_read: &mut dyn FnMut(&str, &Path) -> io::Result<()>) -> Ho
     Hooks::default()
 }
 
+/// The walk behind the verifying calls, from the open directory `opened` when one is given,
+/// else from `dir`.
 fn verify_tree_inner(
     dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
     expected: &TreeHash,
     exec: ExecSource,
     keep: Option<(&str, u64)>,
@@ -2906,7 +2903,11 @@ fn verify_tree_inner(
     hooks: &mut Hooks<'_>,
 ) -> Result<Option<Vec<u8>>, ExtractError> {
     let rule = keep.map_or(Keep::Nothing, |(name, cap)| Keep::Sized(name, cap));
-    match hash_walk_with(dir, &rule, &mut |_, _| {}, hooks, &Walk::new(exec), digests) {
+    let walk = Walk {
+        opened,
+        ..Walk::new(exec)
+    };
+    match hash_walk_with(dir, &rule, &mut |_, _| {}, hooks, &walk, digests) {
         Ok(mut walked) if walked.hash == *expected => {
             Ok(keep.and_then(|(name, _)| walked.kept.remove(name)))
         }
@@ -2936,53 +2937,21 @@ pub const QUARANTINE_SWEEP_ENTRIES: usize = MAX_TREE_NODES;
 /// bound.
 pub const QUARANTINE_SWEEP_LISTED: usize = QUARANTINE_SWEEP_ENTRIES / 2;
 
-/// [`sweep_quarantines`] through `store_dir`, or through a handle opened on `store` when it is
-/// `None`.
-fn sweep_store_quarantines(
-    store: &Path,
-    store_dir: Option<&cap_std::fs::Dir>,
-    max_age: Duration,
-) -> usize {
-    sweep_store_quarantines_at(store, store_dir, max_age, SystemTime::now())
-}
-
-/// [`sweep_store_quarantines`] with the clock at `now`.
-fn sweep_store_quarantines_at(
-    store: &Path,
-    store_dir: Option<&cap_std::fs::Dir>,
-    max_age: Duration,
-    now: SystemTime,
-) -> usize {
-    if let Some(dir) = store_dir {
-        return sweep_quarantines(dir, max_age, now);
-    }
-    match cap_std::fs::Dir::open_ambient_dir(store, cap_std::ambient_authority()) {
-        Ok(dir) => sweep_quarantines(&dir, max_age, now),
-        Err(e) => {
-            if e.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(
-                    kind = %e.kind(),
-                    "{}",
-                    TransportPhrase::ExtractQuarantineStoreNotOpened.as_static()
-                );
-            }
-            0
-        }
-    }
-}
-
 /// The sweep that an install and [`clean_staging`] run on `store`, with the clock at `now` and a
 /// retention of [`QUARANTINE_RETENTION`], so a test can place a quarantine exactly at its
 /// retention. Returns how many trees were deleted.
 #[cfg(feature = "test-support")]
 #[must_use]
 pub fn sweep_quarantines_at(store: &Path, now: SystemTime) -> usize {
-    sweep_store_quarantines_at(store, None, QUARANTINE_RETENTION, now)
+    match cap_std::fs::Dir::open_ambient_dir(store, cap_std::ambient_authority()) {
+        Ok(dir) => sweep_quarantines(&dir, QUARANTINE_RETENTION, now),
+        Err(_) => 0,
+    }
 }
 
 /// Delete the `.quarantine-*` trees directly under `store` and under its `.staging` that were
 /// quarantined at least `max_age` before `now`, within [`QUARANTINE_SWEEP_ENTRIES`] of work. Only
-/// a name in the form [`quarantine`] writes counts, and its age is the timestamp in it; any other
+/// a name in the form [`evict`] writes counts, and its age is the timestamp in it; any other
 /// name is kept. The sweep first lists `.staging` and then the store, within
 /// [`QUARANTINE_SWEEP_LISTED`], and then deletes what it found with the rest of the work. Every
 /// open and removal goes through directory handles relative to `store` and follows no link. A
@@ -3120,7 +3089,7 @@ fn list_expired<E: SweepEntry>(
 }
 
 /// When the tree named `name` was quarantined, read from the
-/// `.quarantine-<name>-<pid>-<serial>-<nanos>` form that [`quarantine`] writes: a nonempty
+/// `.quarantine-<name>-<pid>-<serial>-<nanos>` form that [`evict`] writes: a nonempty
 /// `<name>`, and each of the three numbers in ASCII digits with no sign and no leading zero, as
 /// `format!` writes them. `None` for any other name.
 fn quarantined_at(name: &str) -> Option<SystemTime> {
@@ -3156,112 +3125,59 @@ fn quarantined_at(name: &str) -> Option<SystemTime> {
 /// each. Nothing below such a tree is touched past the bound. A link
 /// at `dir` is removed itself, never followed.
 ///
+/// The parent of `dir` is opened once, and the tree is walked, unsealed, renamed and removed
+/// through handles from there, never by path.
+///
 /// # Errors
 /// [`ExtractError::Io`] when removal or quarantine fails.
 pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
-    evict_bounded(dir, &[])
+    let dir = normalised(dir);
+    let removing = |e: io::Error| {
+        io_err(
+            TransportText::ExtractRemoving {
+                path: dir.display().to_string(),
+            }
+            .to_string(),
+        )(e)
+    };
+    let Some(name) = dir.file_name() else {
+        return Err(removing(io::Error::from(io::ErrorKind::InvalidInput)));
+    };
+    let parent_path = match dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let parent = match cap_std::fs::Dir::open_ambient_dir(parent_path, cap_std::ambient_authority())
+    {
+        Ok(parent) => parent,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Evicted::Removed),
+        Err(e) => return Err(removing(e)),
+    };
+    Ok(match evict_at(&parent, name, &[], &dir)? {
+        EvictedAt::Removed => Evicted::Removed,
+        EvictedAt::Quarantined(aside) => Evicted::Quarantined(parent_path.join(aside)),
+    })
 }
 
-/// [`evict`] for one directory under `.staging`. An install that was interrupted can leave both
-/// its staged tree and its snapshot there, each a tree within the node and depth bounds, so each
-/// of those two children is charged to a node budget of its own and its depth counts from its
-/// own root. Everything else in the directory shares the budget of the directory, and its depth
-/// counts from the directory, as in [`evict`].
-fn evict_staging_run(dir: &Path) -> Result<Evicted, ExtractError> {
-    evict_bounded(dir, &[STAGED_TREE_DIR, SNAPSHOT_DIR])
+/// Remove the tree `tree-<hex>` named `name` in the store `trees`, whose path is `trees_path`,
+/// through the handle, as [`evict`] removes a tree. Returns where it was moved when it was too
+/// large to delete.
+///
+/// # Errors
+/// As [`evict`].
+pub(crate) fn evict_in(
+    trees: &cap_std::fs::Dir,
+    trees_path: &Path,
+    name: &std::ffi::OsStr,
+) -> Result<Option<PathBuf>, ExtractError> {
+    Ok(match evict_at(trees, name, &[], &trees_path.join(name))? {
+        EvictedAt::Removed => None,
+        EvictedAt::Quarantined(aside) => Some(trees_path.join(aside)),
+    })
 }
 
 /// The name of the staged tree in its private staging directory.
 const STAGED_TREE_DIR: &str = "tree";
-
-/// [`evict`], with each child of `dir` named in `own_budget` walked under a node budget of its
-/// own, so the walk reads at most `MAX_TREE_NODES` nodes for each of them and for the rest.
-fn evict_bounded(dir: &Path, own_budget: &[&str]) -> Result<Evicted, ExtractError> {
-    let dir = normalised(dir);
-    let dir = dir.as_path();
-    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
-        return remove_tree(dir).map(|()| Evicted::Removed);
-    }
-    // (directory, depth, budget); the root is depth 0, as in verification.
-    let mut stack = vec![(dir.to_owned(), 0usize, 0usize)];
-    let mut budgets = vec![NodeBudget::new(MAX_TREE_NODES)];
-    while let Some((path, depth, budget)) = stack.pop() {
-        let _ = set_mode(&path, 0o700);
-        let Ok(rd) = fs::read_dir(&path) else {
-            continue;
-        };
-        let mut oversized = false;
-        for e in rd.flatten() {
-            let Ok(ty) = e.file_type() else { continue };
-            if budgets[budget].charge(1).is_err() || (ty.is_dir() && depth >= MAX_TREE_DEPTH) {
-                oversized = true;
-                break;
-            }
-            if ty.is_dir() {
-                let own = depth == 0
-                    && own_budget
-                        .iter()
-                        .any(|n| e.file_name().to_str() == Some(*n));
-                let next = if own {
-                    budgets.push(NodeBudget::new(MAX_TREE_NODES));
-                    budgets.len() - 1
-                } else {
-                    budget
-                };
-                // A tree with a budget of its own is also a root for the depth bound, as it was
-                // when it was verified on its own.
-                let next_depth = if own { 0 } else { depth + 1 };
-                stack.push((e.path(), next_depth, next));
-            } else if cfg!(windows) && ty.is_file() {
-                // Windows refuses to delete read-only files.
-                let _ = set_mode(&e.path(), 0o600);
-            }
-        }
-        if oversized {
-            // `rd` ended with the loop above: Windows refuses to rename a
-            // directory while a handle is open on it or below it.
-            return quarantine(dir).map(Evicted::Quarantined);
-        }
-    }
-    remove_tree(dir).map(|()| Evicted::Removed)
-}
-
-fn remove_tree(dir: &Path) -> Result<(), ExtractError> {
-    match fs::remove_dir_all(dir) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(ExtractError::Io {
-            what: TransportText::ExtractRemoving {
-                path: dir.display().to_string(),
-            }
-            .to_string(),
-            source: e,
-        }),
-    }
-}
-
-/// Rename `dir` to a unique sibling without reading it.
-fn quarantine(dir: &Path) -> Result<PathBuf, ExtractError> {
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let name = dir
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let nanos = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let aside = dir.with_file_name(format!(
-        "{QUARANTINE_PREFIX}{name}-{}-{}-{nanos}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::rename(dir, &aside).map_err(io_err(
-        TransportText::ExtractQuarantining {
-            path: dir.display().to_string(),
-        }
-        .to_string(),
-    ))?;
-    Ok(aside)
-}
 
 /// Remove staging directories older than `max_age`, for example left by a killed run.
 ///
@@ -3273,6 +3189,10 @@ fn quarantine(dir: &Path) -> Result<PathBuf, ExtractError> {
 /// does at most [`QUARANTINE_SWEEP_ENTRIES`] entries of that work. A stale entry too large to walk
 /// is renamed aside and listed in [`StagingReport::quarantined`].
 ///
+/// An install that was interrupted can leave both its staged tree and its snapshot in a staging
+/// directory, each a tree within the node and depth bounds, so each of those two children is
+/// charged to a node budget of its own and its depth counts from its own root.
+///
 /// # Errors
 /// [`ExtractError::Refused`] for an unsafe `.staging` directory. Entries that
 /// cannot be removed are skipped.
@@ -3280,30 +3200,51 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
     let parent = store.join(".staging");
     let mut report = StagingReport::default();
     let staging = inspect_private_child(&parent)?;
-    report.swept = sweep_store_quarantines(store, None, QUARANTINE_RETENTION);
+    let store_dir = match cap_std::fs::Dir::open_ambient_dir(store, cap_std::ambient_authority()) {
+        Ok(dir) => dir,
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound {
+                tracing::warn!(
+                    kind = %e.kind(),
+                    "{}",
+                    TransportPhrase::ExtractQuarantineStoreNotOpened.as_static()
+                );
+            }
+            return Ok(report);
+        }
+    };
+    report.swept = sweep_quarantines(&store_dir, QUARANTINE_RETENTION, SystemTime::now());
     if staging.is_none() {
         return Ok(report);
     }
-    let Ok(rd) = fs::read_dir(&parent) else {
+    let Ok(staging) = open_dir_at(&store_dir, ".staging") else {
         return Ok(report);
     };
-    for e in rd.flatten() {
-        if e.file_name()
-            .to_string_lossy()
-            .starts_with(QUARANTINE_PREFIX)
-        {
+    let Ok(entries) = staging.entries() else {
+        return Ok(report);
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if name.to_string_lossy().starts_with(QUARANTINE_PREFIX) {
             continue;
         }
-        let old = e
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() >= max_age);
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| {
+            SystemTime::now()
+                .duration_since(t.into_std())
+                .unwrap_or_default()
+                >= max_age
+        });
         if !old {
             continue;
         }
-        match evict_staging_run(&e.path()) {
-            Ok(Evicted::Removed) => report.removed += 1,
-            Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
+        match evict_at(
+            &staging,
+            &name,
+            &[STAGED_TREE_DIR, SNAPSHOT_DIR],
+            &parent.join(&name),
+        ) {
+            Ok(EvictedAt::Removed) => report.removed += 1,
+            Ok(EvictedAt::Quarantined(aside)) => report.quarantined.push(parent.join(aside)),
             Err(_) => {}
         }
     }
@@ -3770,7 +3711,9 @@ mod single_read_tests {
         fs::write(other.join("a"), b"y").unwrap();
         let wrong = tree_hash_as(&other, ExecSource::Listed).unwrap();
 
-        let err = staged.install(&store, &wrong).unwrap_err();
+        let trees =
+            cap_std::fs::Dir::open_ambient_dir(&store, cap_std::ambient_authority()).unwrap();
+        let err = staged.install(&trees, &store, &wrong).unwrap_err();
 
         assert!(matches!(err, ExtractError::Tampered { .. }), "{err:?}");
         let text = err.to_string();
@@ -4248,16 +4191,62 @@ mod publish_tests {
         }
     }
 
-    /// A staged tree under `scratch`, its hash, and the store to publish it into.
-    fn staged(scratch: &Path) -> (PathBuf, PathBuf, TreeHash) {
-        let root = scratch.join("staging/tree");
+    /// A staged tree under `scratch`: its staging directory, the handle on the tree, the store
+    /// to publish it into and its path, and the hash of the tree.
+    struct Staged {
+        run: StagingRun,
+        tree: cap_std::fs::Dir,
+        trees: cap_std::fs::Dir,
+        store: PathBuf,
+        hash: TreeHash,
+    }
+
+    impl Staged {
+        fn root(&self) -> PathBuf {
+            self.run.path().join(STAGED_TREE_DIR)
+        }
+
+        fn publish(
+            &self,
+            observe: &mut dyn FnMut(Stage, &Path) -> io::Result<()>,
+        ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+            let target = Target {
+                dir: &self.trees,
+                path: &self.store,
+            };
+            publish_snapshot(
+                &self.run,
+                &self.tree,
+                &target,
+                &self.hash,
+                &HashSet::new(),
+                ExecSource::Listed,
+                observe,
+            )
+        }
+    }
+
+    fn staged(scratch: &Path) -> Staged {
+        let open =
+            |p: &Path| cap_std::fs::Dir::open_ambient_dir(p, cap_std::ambient_authority()).unwrap();
+        let staging = scratch.join("staging");
+        fs::create_dir(&staging).unwrap();
+        let run = StagingRun::create(open(&staging), &staging).unwrap();
+        let tree = create_private_dir_at(run.dir(), STAGED_TREE_DIR).unwrap();
+        let root = run.path().join(STAGED_TREE_DIR);
         fs::create_dir_all(root.join("sub")).unwrap();
         fs::write(root.join("a.txt"), b"honest").unwrap();
         fs::write(root.join("sub/b.txt"), b"also honest").unwrap();
         let store = scratch.join("trees");
         fs::create_dir(&store).unwrap();
         let hash = tree_hash_as(&root, ExecSource::Listed).unwrap();
-        (root, store, hash)
+        Staged {
+            run,
+            tree,
+            trees: open(&store),
+            store,
+            hash,
+        }
     }
 
     /// A handle opened on a staged file before the seal can still write after the tree was
@@ -4265,30 +4254,24 @@ mod publish_tests {
     #[test]
     fn a_write_through_a_handle_opened_before_the_seal_does_not_reach_the_store() {
         let scratch = Scratch::new();
-        let (root, store, hash) = staged(scratch.path());
+        let staged = staged(scratch.path());
         let mut held = OpenOptions::new()
             .write(true)
-            .open(root.join("a.txt"))
+            .open(staged.root().join("a.txt"))
             .unwrap();
 
-        let (published, _) = install_observed(
-            &root,
-            &store,
-            &hash,
-            &HashSet::new(),
-            ExecSource::Listed,
-            &mut |at, _| {
+        let (published, _) = staged
+            .publish(&mut |at, _| {
                 if at == Stage::Accepted {
                     held.rewind().unwrap();
                     held.write_all(b"swapped").unwrap();
                 }
                 Ok(())
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
 
         assert_eq!(fs::read(published.join("a.txt")).unwrap(), b"honest");
-        verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
+        verify_tree_as(&published, &staged.hash, ExecSource::Listed).unwrap();
     }
 
     /// A tree that changes once it is in the store, before the install returns, is refused and
@@ -4297,25 +4280,18 @@ mod publish_tests {
     fn a_tree_changed_after_it_was_published_is_refused_and_removed() {
         use std::os::unix::fs::PermissionsExt as _;
         let scratch = Scratch::new();
-        let (root, store, hash) = staged(scratch.path());
+        let staged = staged(scratch.path());
         let mut seen = None;
 
-        let result = install_observed(
-            &root,
-            &store,
-            &hash,
-            &HashSet::new(),
-            ExecSource::Listed,
-            &mut |at, dir| {
-                if at == Stage::Published {
-                    let file = dir.join("a.txt");
-                    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
-                    fs::write(&file, b"swapped").unwrap();
-                    seen = Some(dir.to_owned());
-                }
-                Ok(())
-            },
-        );
+        let result = staged.publish(&mut |at, dir| {
+            if at == Stage::Published {
+                let file = dir.join("a.txt");
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                fs::write(&file, b"swapped").unwrap();
+                seen = Some(dir.to_owned());
+            }
+            Ok(())
+        });
 
         assert!(
             matches!(result, Err(ExtractError::Tampered { .. })),
@@ -4331,27 +4307,20 @@ mod publish_tests {
     #[test]
     fn a_read_failure_after_publish_is_an_io_error_and_keeps_the_tree() {
         let scratch = Scratch::new();
-        let (root, store, hash) = staged(scratch.path());
+        let staged = staged(scratch.path());
         let mut seen = None;
 
-        let result = install_observed(
-            &root,
-            &store,
-            &hash,
-            &HashSet::new(),
-            ExecSource::Listed,
-            &mut |at, dir| {
-                if at == Stage::Published {
-                    seen = Some(dir.to_owned());
-                }
-                // The open fails whoever runs the test; mode 000 would not fail for a user that
-                // overrides permissions.
-                if at == Stage::Reading {
-                    return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-                }
-                Ok(())
-            },
-        );
+        let result = staged.publish(&mut |at, dir| {
+            if at == Stage::Published {
+                seen = Some(dir.to_owned());
+            }
+            // The open fails whoever runs the test; mode 000 would not fail for a user that
+            // overrides permissions.
+            if at == Stage::Reading {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            Ok(())
+        });
 
         match &result {
             Err(ExtractError::Io { source, .. }) => {
@@ -4364,7 +4333,7 @@ mod publish_tests {
             published.exists(),
             "a tree that could not be read was removed"
         );
-        verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
+        verify_tree_as(&published, &staged.hash, ExecSource::Listed).unwrap();
     }
 
     /// `count` empty files in a new directory `dir`.
@@ -4429,6 +4398,46 @@ mod publish_tests {
         assert!(!run.exists(), "the interrupted install is left in staging");
     }
 
+    /// A staged tree is built, installed and evicted through the store handle it was given, so a
+    /// store put in place of the store's path after the handle was opened receives nothing, and
+    /// the tree lands in, and leaves, the store the handle names (slopvac-8l4.9.185).
+    #[test]
+    fn a_store_put_in_place_of_the_handle_receives_no_staged_tree_install_or_eviction() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = Scratch::new();
+        let private = |dir: &Path| {
+            fs::create_dir(dir).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        let store = scratch.path().join("trees");
+        private(&store);
+        let verified =
+            cap_std::fs::Dir::open_ambient_dir(&store, cap_std::ambient_authority()).unwrap();
+        let moved = scratch.path().join("moved");
+        fs::rename(&store, &moved).unwrap();
+        private(&store);
+
+        let mut staged = StagedTree::new_at(&verified, &store, Limits::default()).unwrap();
+        staged
+            .write_file("sub/a.txt", &mut &b"honest"[..], true)
+            .unwrap();
+        let hash = staged.hash().unwrap();
+        let done = staged.install(&verified, &store, &hash).unwrap();
+        let name = done.root.file_name().unwrap().to_owned();
+        let installed: Vec<_> = fs::read_dir(&moved)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        let replacement = || fs::read_dir(&store).unwrap().count();
+
+        assert!(installed.contains(&name), "{installed:?}");
+        verify_tree_as(&moved.join(&name), &hash, ExecSource::Modes).unwrap();
+        assert_eq!(replacement(), 0, "the replacement received the install");
+        assert_eq!(evict_in(&verified, &store, &name).unwrap(), None);
+        assert!(!moved.join(&name).exists(), "the tree was not evicted");
+        assert_eq!(replacement(), 0, "the replacement was touched");
+    }
+
     /// Sync verifies its `trees` handle and passes it on. A store put in place of that path after
     /// the check is not swept: only the verified store is (#1408 review).
     #[test]
@@ -4453,8 +4462,8 @@ mod publish_tests {
 
         let _ = extract_targz_accepting(
             &b"not a gzip stream"[..],
+            &verified,
             &store,
-            Some(&verified),
             Limits::default(),
             |_| Ok::<(), ()>(()),
         );

@@ -74,7 +74,7 @@ pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_di
 
 use crate::extract::{
     ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
-    open_regular_at, tree_hash_capturing_in, verify_tree_capturing,
+    open_regular_at, tree_hash_capturing_in, verify_tree_capturing_in,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -958,13 +958,14 @@ impl<'a> Syncer<'a> {
         let mut states = Vec::with_capacity(acquired.len());
         for (pack, how) in &acquired {
             if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
-                let state = self
-                    .store
-                    .inspect_as(&pack.digest, exec_source_of(pack.source.kind(), false))?;
+                let state = self.store.inspect_locked(
+                    &store_lock,
+                    &pack.digest,
+                    exec_source_of(pack.source.kind(), false),
+                )?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
-                    self.store.locked_trees(&store_lock)?;
-                    let aside = cache::evict_tree(dir)?;
+                    let aside = cache::evict_tree(self.store, &store_lock, dir)?;
                     set_aside.clone_from(&aside);
                     if matches!(self.network, Network::Offline) {
                         return Err(SyncError::CacheTampered {
@@ -1040,8 +1041,7 @@ impl<'a> Syncer<'a> {
     /// way before the install, so the plugin is left uninstalled.
     fn withdraw(&self, lock: &StoreLock, outcome: &PackOutcome) -> Result<(), SyncError> {
         if matches!(outcome.change, Change::Installed | Change::Reinstalled) {
-            self.store.locked_trees(lock)?;
-            cache::evict_tree(&outcome.tree)?;
+            cache::evict_tree(self.store, lock, &outcome.tree)?;
         }
         Ok(())
     }
@@ -1142,7 +1142,7 @@ impl<'a> Syncer<'a> {
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
-                    .install(&self.store.locked_trees(lock)?, &accepted.hash)
+                    .install(lock.trees_dir(), &self.store.trees(), &accepted.hash)
                     .map_err(extract)?;
                 Store::record(lock, &pack.digest, &done.hash)?;
                 let change = match before {
@@ -1157,11 +1157,10 @@ impl<'a> Syncer<'a> {
         // again through the staging handle, extracted from that handle, and dropped (removed)
         // when this function returns.
         let file = archive.open()?;
-        let trees = self.store.locked_trees(lock)?;
         let done = extract_targz_accepting(
             &file,
-            &trees,
-            Some(lock.trees_dir()),
+            lock.trees_dir(),
+            &self.store.trees(),
             self.limits,
             |manifest| Self::check_manifest(pack, manifest),
         )
@@ -1330,8 +1329,19 @@ impl<'a> Syncer<'a> {
         };
         let expected = Self::locked_tree_hash(pack)?;
         let dir = self.store.tree_dir(&expected);
-        if fs::symlink_metadata(&dir).is_ok() {
-            let verified = verify_tree_capturing(&dir, &expected, ExecSource::Modes);
+        // The stored tree is opened and verified through the `trees` handle of the lock. A name
+        // that is a link or not a directory is repaired as a tree that changed.
+        let stored = match lock.open_tree(&expected) {
+            Ok(Some(opened)) => Some(verify_tree_capturing_in(
+                &opened,
+                &dir,
+                &expected,
+                ExecSource::Modes,
+            )),
+            Err(e @ ExtractError::Refused(_)) => Some(Err(e)),
+            Ok(None) | Err(_) => None,
+        };
+        if let Some(verified) = stored {
             #[cfg(feature = "test-support")]
             self.store.observe(&dir);
             match verified {
@@ -1339,8 +1349,7 @@ impl<'a> Syncer<'a> {
                 // A stored tree the walk refuses is repaired like one that changed.
                 Err(ExtractError::Tampered { .. } | ExtractError::Refused(_)) => {
                     if matches!(self.network, Network::Offline) {
-                        self.store.locked_trees(lock)?;
-                        let aside = cache::evict_tree(&dir)?;
+                        let aside = cache::evict_tree(self.store, lock, &dir)?;
                         return Err(SyncError::CacheTampered {
                             id: id.clone(),
                             path: aside.unwrap_or(dir),
@@ -1397,12 +1406,8 @@ impl<'a> Syncer<'a> {
         let program = git::find_git(self.project_root)
             .ok_or_else(|| git_failed(SyncPhrase::GitNotFound.as_static().into()))?;
         let scratch = self.store.scratch_dir()?;
-        let mut staged = StagedTree::new_in(
-            &self.store.locked_trees(lock)?,
-            Some(lock.trees_dir()),
-            self.limits,
-        )
-        .map_err(extract)?;
+        let mut staged = StagedTree::new_at(lock.trees_dir(), &self.store.trees(), self.limits)
+            .map_err(extract)?;
         let request = git::Request {
             git: &program,
             url: &url,
@@ -1662,16 +1667,20 @@ impl<'a> Syncer<'a> {
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         let mut manifest = None;
         // The pass refuses its own tree once it has the manifest, so nothing is published.
-        let trees = self.store.locked_trees(lock)?;
-        let staged =
-            extract_targz_accepting(file, &trees, Some(lock.trees_dir()), self.limits, |read| {
+        let staged = extract_targz_accepting(
+            file,
+            lock.trees_dir(),
+            &self.store.trees(),
+            self.limits,
+            |read| {
                 manifest = read.map(<[u8]>::to_vec);
                 Err(())
-            })
-            .map_err(|source| SyncError::Extract {
-                id: id.clone(),
-                source,
-            })?;
+            },
+        )
+        .map_err(|source| SyncError::Extract {
+            id: id.clone(),
+            source,
+        })?;
         debug_assert!(staged.is_err(), "the staging pass publishes no tree");
         Content::new(
             id,
@@ -1946,7 +1955,11 @@ pub fn status_each<'a>(
                 PackState::InPlace(dir)
             }
             None => match store
-                .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
+                .inspect_accepted(
+                    None,
+                    &pack.digest,
+                    exec_source_of(pack.source.kind(), false),
+                )
                 .map_err(|source| SyncError::Extract {
                     id: pack.id.clone(),
                     source,

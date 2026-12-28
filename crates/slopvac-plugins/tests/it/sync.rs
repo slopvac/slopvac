@@ -2441,8 +2441,9 @@ mod io_boundary {
     #[test]
     fn a_tree_that_cannot_be_removed_names_its_hostile_path_escaped_once() {
         let i = installed();
-        // A regular file where the tree directory belongs: verification calls it
-        // tampered, and removing it as a directory fails with ENOTDIR.
+        // A regular file where the tree directory belongs: verification calls it tampered. The
+        // `trees` directory is made read-only once the store is prepared, so removing the file
+        // fails with EACCES.
         let trees = i.tree.parent().unwrap().to_owned();
         // The tree is installed sealed (read-only); some systems refuse to move a
         // read-only directory, so unseal it and its parent first.
@@ -2451,9 +2452,27 @@ mod io_boundary {
         }
         fs::rename(&i.tree, trees.join("moved")).unwrap();
         fs::write(&i.tree, b"x").unwrap();
-        let msg = sync_offline(&i).to_string();
+        let store = i.store.clone().with_lock_hook({
+            let trees = trees.clone();
+            std::sync::Arc::new(move || {
+                fs::set_permissions(&trees, fs::Permissions::from_mode(0o500)).unwrap();
+            })
+        });
+        let revs = i.env.revocations(NOW);
+        let result = Syncer::new(
+            &store,
+            Network::Offline,
+            &i.pol,
+            i.env.project.path(),
+            &revs,
+        )
+        .sync(&i.lock);
+        fs::set_permissions(&trees, fs::Permissions::from_mode(0o700)).unwrap();
+        // A user that overrides modes (root) removes the file, and the sync then fails as
+        // tampered instead.
+        let msg = result.unwrap_err().to_string();
         let name = i.tree.file_name().unwrap().to_string_lossy().into_owned();
-        let tail = format!("/{ROOT_SHOWN}/trees/{name}: Not a directory (os error 20)");
+        let tail = format!("/{ROOT_SHOWN}/trees/{name}: Permission denied (os error 13)");
         assert!(msg.starts_with("data directory: removing "), "{msg}");
         assert!(msg.ends_with(&tail), "{msg}");
     }
@@ -4014,6 +4033,59 @@ mod cache_reads {
             return; // the test runs with rights that ignore modes
         }
         assert!(result.is_err(), "{result:?}");
+    }
+
+    /// A `trees` directory replaced after sync took the store lock does not redirect the install:
+    /// the tree is written, sealed and checked through the handle on the locked root's `trees`,
+    /// and nothing reaches the directory put in its place (slopvac-8l4.9.185).
+    #[test]
+    fn a_trees_directory_swapped_after_the_lock_does_not_redirect_the_install() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let env = Env::new();
+        let (entry, _) = archive_entry(&env, "a", &[("a.txt", b"honest")]);
+        let lock = lock_text(&[entry]);
+        let trees = env.data.path().join("slopvac/trees");
+        let moved = env.data.path().join("slopvac/trees.locked");
+        let swapped = std::sync::Arc::new(AtomicBool::new(false));
+        // The resolve hook runs under the store lock, before the install.
+        let store = env.store().with_resolve_hook({
+            let (trees, moved, swapped) = (
+                trees.clone(),
+                moved.clone(),
+                std::sync::Arc::clone(&swapped),
+            );
+            std::sync::Arc::new(move |_: &Path| {
+                if !swapped.swap(true, Ordering::SeqCst) {
+                    fs::rename(&trees, &moved).unwrap();
+                    fs::create_dir(&trees).unwrap();
+                    fs::set_permissions(&trees, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        let report = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .sync(&lock)
+            .unwrap();
+
+        assert!(swapped.load(Ordering::SeqCst), "the hook never ran");
+        let name = report.packs[0].tree.file_name().unwrap().to_owned();
+        let hash = slopvac_plugins::extract::TreeHash::from_hex(
+            name.to_str().unwrap().strip_prefix("tree-").unwrap(),
+        )
+        .unwrap();
+        slopvac_plugins::extract::verify_tree_as(
+            &moved.join(&name),
+            &hash,
+            slopvac_plugins::extract::ExecSource::Listed,
+        )
+        .unwrap();
+        let replacement: Vec<_> = fs::read_dir(&trees)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(replacement.is_empty(), "{replacement:?}");
     }
 
     /// Every file or directory in the staging area of the store.
