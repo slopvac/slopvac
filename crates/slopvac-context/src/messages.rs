@@ -58,7 +58,10 @@ pub(crate) enum ContextMessage {
         #[display_path]
         path: String,
     },
-    /// A YAML data file did not parse. The reason is the parser's own message.
+    /// A YAML data file did not parse, or a value does not fit its field: a unit-enum field
+    /// refuses any node but a plain, quoted or `!!str` name. The reason is the parser's own
+    /// message, and the error carries the line of the value it refuses. Its column is the
+    /// parser's: a place on that line, often its start, not the column of the value.
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
     YamlInvalid { reason: String },
@@ -242,6 +245,18 @@ pub(crate) enum ContextMessage {
     #[code("context-one-of-names")]
     #[text("one of {names}")]
     OneOfNames { names: String },
+    /// What the string reader expects.
+    #[code("context-string-expected")]
+    #[text("a string")]
+    StringExpected,
+    /// What the category settings reader expects.
+    #[code("context-category-settings-expected")]
+    #[text("a rule level or a table of category settings")]
+    CategorySettingsExpected,
+    /// What the budget reader expects.
+    #[code("context-number-or-budget-none")]
+    #[text("a number or `{none}`")]
+    NumberOrBudgetNone { none: &'static str },
     /// The evidence of a context tag that a genre declares.
     #[code("context-evidence-declared")]
     #[text("declared by genre `{genre}`")]
@@ -290,6 +305,12 @@ pub(crate) enum ContextMessage {
     #[code("context-genre-assign-help")]
     #[text("Assign a genre to files that match a glob, as a `[[genres]]` block would")]
     GenreAssignHelp,
+    /// Help for the `FILE` operands of `genre`, which classifies plain text only.
+    #[code("context-genre-files-help")]
+    #[text(
+        "Plain-text files and directories, selected as lint selects them. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A file whose own config sets code-comments mode is refused with genre-code-comments-mode"
+    )]
+    GenreFilesHelp,
     /// The source label of an explicit genre.
     #[code("context-genre-source-explicit")]
     #[text("explicit")]
@@ -441,6 +462,11 @@ mod tests {
     #[test]
     fn migrated_evidence_and_schema_messages_render_their_former_text() {
         check(vec![
+            (StringExpected, "a string"),
+            (
+                CategorySettingsExpected,
+                "a rule level or a table of category settings",
+            ),
             (
                 GenreSignalFieldEmpty,
                 "signal fields need at least one character",
@@ -505,6 +531,7 @@ mod tests {
                 },
                 r#"one of ["a"]"#,
             ),
+            (NumberOrBudgetNone { none: "none" }, "a number or `none`"),
             (
                 EvidenceDeclared { genre: "g".into() },
                 "declared by genre `g`",

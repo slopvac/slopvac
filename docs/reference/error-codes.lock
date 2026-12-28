@@ -186,6 +186,7 @@ cli-init-wrote text
 cli-input-changed text
 cli-input-no-parser text
 cli-input-not-utf8 text
+cli-input-text-only text
 cli-inspect-category-unknown text
 cli-inspect-explain-configured text
 cli-inspect-explain-examples text
@@ -569,6 +570,7 @@ config-version-newer text
 config-version-unsupported text
 context-assign-missing-equals text
 context-budget-exceeded error
+context-category-settings-expected text
 context-data-invalid text
 context-declared-genre-unknown text
 context-evidence-declared text
@@ -597,6 +599,7 @@ context-genre-extends-entry-invalid text
 context-genre-extends-repeats text
 context-genre-extends-unknown text
 context-genre-field-empty text
+context-genre-files-help text
 context-genre-id-not-slug text
 context-genre-invalid text
 context-genre-key-invalid text
@@ -620,6 +623,7 @@ context-genre-unknown text
 context-glob-invalid text
 context-glob-set-invalid text
 context-match-failed text
+context-number-or-budget-none text
 context-one-of-names text
 context-pattern-budget-stopped text
 context-pattern-invalid text
@@ -630,6 +634,7 @@ context-reason-path-glob text
 context-schema-version-mismatch text
 context-sentence-limit text
 context-signal-glob-invalid text
+context-string-expected text
 context-tag-limit text
 context-tagger-duplicate text
 context-unknown-field text
@@ -933,6 +938,7 @@ fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
 genre-assign-glob-invalid text
+genre-code-comments-mode error
 genre-failed error
 hook-not-allowed error
 hook-reporter-failed text

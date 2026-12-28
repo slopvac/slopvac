@@ -523,6 +523,23 @@ pub(crate) fn validate_core_keys(
     rule_notices(notes)
 }
 
+/// The notices of a config check. A declarative run hands a refusal to `record` and goes on
+/// with no notice, so one refused config does not stop the inputs of the others. Any other run
+/// stops at the refusal.
+pub(crate) fn notices_or_record(
+    checked: Result<Vec<Notice>, CliError>,
+    declarative: bool,
+    record: impl FnOnce(&CliError),
+) -> Result<Vec<Notice>, CliError> {
+    match checked {
+        Err(err) if declarative => {
+            record(&err);
+            Ok(Vec::new())
+        }
+        checked => checked,
+    }
+}
+
 /// As [`validate`], with the place of a failure.
 ///
 /// # Errors

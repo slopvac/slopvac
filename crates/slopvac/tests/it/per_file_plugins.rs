@@ -345,7 +345,8 @@ fn explain_config_names_the_plugin_set_of_each_input() {
 
 /// `genre` takes the plugins of each file's own config (config.md, section 1.3.5), and its
 /// preflight reads no config: from a third directory whose own config does not parse, `a/x.md`
-/// and `b/y.md` each name a genre of their own plugin, and neither is refused.
+/// and `b/y.md` each name a genre of their own plugin, and neither is refused. Each file is
+/// shown as `lint` shows it, outside the working directory as `<external>/`.
 #[test]
 fn genre_takes_the_plugins_of_each_files_own_config() {
     let tree = Tree::new();
@@ -379,8 +380,8 @@ fn genre_takes_the_plugins_of_each_files_own_config() {
     assert_eq!(
         chosen,
         [
-            ("../a/x.md", "alpha:g (explicit)"),
-            ("../b/y.md", "beta:g (explicit)")
+            ("<external>/x.md", "alpha:g (explicit)"),
+            ("<external>/y.md", "beta:g (explicit)")
         ],
         "{}",
         run.text
@@ -404,29 +405,125 @@ fn genre_reports_a_healthy_file_beside_a_file_under_a_broken_config(#[case] file
     let run = tree.run("ok", &[&["genre"][..], files].concat());
 
     assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
-    let stdout = run
-        .text
+    assert_eq!(chosen_paths(&run), ["x.md"], "{}", run.text);
+    assert_eq!(error_codes(&run.stderr), ["config-parse"], "{}", run.stderr);
+}
+
+/// A config that parses but names an unknown category is refused as one that does not parse
+/// is, by `genre`: only the files under it have no result. `lint` is refused for the whole run.
+#[rstest::rstest]
+#[case::healthy_first(&["x.md", "../bad/y.md"])]
+#[case::broken_first(&["../bad/y.md", "x.md"])]
+fn genre_and_lint_beside_a_file_under_a_config_with_an_unknown_category(#[case] files: &[&str]) {
+    let tree = Tree::new();
+    tree.write("ok/slopvac.toml", "schema_version = 3\n");
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write(
+        "bad/slopvac.toml",
+        "schema_version = 3\n\n[categories]\ndoes-not-exist = \"error\"\n",
+    );
+    tree.write("bad/y.md", "# Title\n\nPlain words.\n");
+
+    let genre = tree.run("ok", &[&["genre"][..], files].concat());
+
+    assert_eq!(genre.code, Some(2), "{}\n{}", genre.text, genre.stderr);
+    assert_eq!(chosen_paths(&genre), ["x.md"], "{}", genre.text);
+    assert_eq!(
+        error_codes(&genre.stderr),
+        ["config-unknown-category"],
+        "{}",
+        genre.stderr
+    );
+
+    let lint = tree.lint("ok", files);
+    assert_eq!(lint.code, Some(2), "{}\n{}", lint.text, lint.stderr);
+    assert_eq!(
+        error_codes(&lint.stderr),
+        ["config-unknown-category"],
+        "{}",
+        lint.stderr
+    );
+    assert_eq!(
+        lint.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        lint.text
+    );
+    let notices: Vec<&str> = lint.report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert_eq!(notices, ["config-unknown-category"], "{}", lint.text);
+}
+
+/// A config that excludes every input under it is reached by none, so only its `core:` keys are
+/// checked. `genre` records a refusal there without stopping the other inputs. `lint` is
+/// refused for the whole run.
+#[test]
+fn genre_reports_a_healthy_file_beside_an_excluded_file_under_an_unknown_core_category() {
+    let tree = Tree::new();
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write(
+        "out/slopvac.toml",
+        &format!(
+            "schema_version = 3\nexclude = [\"y.md\"]\n\n[categories]\n\"core:nope\" = \"off\"\n{GAMMA}"
+        ),
+    );
+    tree.write("out/y.md", "# Title\n\nPlain words.\n");
+
+    let run = tree.run("ok", &["genre", "x.md", "../out/y.md"]);
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
+    assert_eq!(chosen_paths(&run), ["x.md"], "{}", run.text);
+    assert_eq!(
+        error_codes(&run.stderr),
+        ["config-unknown-category"],
+        "{}",
+        run.stderr
+    );
+
+    let lint = tree.lint("ok", &["x.md", "../out/y.md"]);
+    assert_eq!(lint.code, Some(2), "{}\n{}", lint.text, lint.stderr);
+    assert_eq!(
+        error_codes(&lint.stderr),
+        ["config-unknown-category"],
+        "{}",
+        lint.stderr
+    );
+    assert_eq!(
+        lint.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        lint.text
+    );
+}
+
+/// The paths `genre` gave a result for.
+fn chosen_paths(run: &Run) -> Vec<&str> {
+    run.text
         .strip_suffix(run.stderr.as_str())
-        .unwrap_or(&run.text);
-    let chosen: Vec<&str> = stdout
+        .unwrap_or(&run.text)
         .lines()
         .filter(|line| !line.starts_with(' '))
         .filter_map(|line| line.split_once(": ").map(|(path, _)| path))
-        .collect();
-    assert_eq!(chosen, ["x.md"], "{}", run.text);
-    let errors: Vec<&str> = run
-        .stderr
+        .collect()
+}
+
+/// The code of each `error[..]` line of standard error.
+fn error_codes(stderr: &str) -> Vec<&str> {
+    stderr
         .lines()
         .filter_map(|line| line.strip_prefix("error["))
         .filter_map(|rest| rest.split_once(']').map(|(code, _)| code))
-        .collect();
-    assert_eq!(errors, ["config-parse"], "{}", run.stderr);
+        .collect()
 }
 
 /// `validate` checks each document's genre against the plugins of its own config: from a
 /// third directory, `a/x.md` and `b/y.md` each name a genre of their own plugin, and neither
-/// is refused. With `--config a/slopvac.toml`, `b/y.md` takes `a/`'s plugins, and its genre is
-/// unknown.
+/// is refused, and `lint` and `genre` read each as explicit. With `--config a/slopvac.toml`,
+/// `b/y.md` takes `a/`'s plugins, and its genre is unknown.
 #[test]
 fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_its_own_plugin() {
     let tree = Tree::new();
@@ -463,6 +560,41 @@ fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_i
     assert_eq!(own.code, Some(0), "{}", own.text);
     assert_eq!(forced.code, Some(1), "{}", forced.text);
     assert!(forced.text.contains("y.md"), "{}", forced.text);
+
+    // `lint` and `genre` read each document under its own config's plugins as `validate`
+    // does: both name the genre of their own plugin, and neither is refused.
+    let both = [
+        ("alpha:g".to_owned(), "explicit".to_owned()),
+        ("beta:g".to_owned(), "explicit".to_owned()),
+    ];
+    let lint = tree.lint("third", &["../a/x.md", "../b/y.md"]);
+    assert_eq!(lint.code, Some(0), "{}", lint.text);
+    let linted: Vec<(String, String)> = lint.report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let text = |key: &str| d["genre"][key].as_str().unwrap_or_default().to_owned();
+            (text("id"), text("source"))
+        })
+        .collect();
+    assert_eq!(linted, both, "{}", lint.report);
+    let genre = tree.run("third", &["genre", "../a/x.md", "../b/y.md"]);
+    assert_eq!(genre.code, Some(0), "{}", genre.text);
+    assert_eq!(genre_choices(&genre.text), both, "{}", genre.text);
+}
+
+/// The `(genre, source)` of each file in the text of `slopvac genre`, in output order: each
+/// file's line is `<path>: <genre> (<source>)`, and its detail lines are indented.
+fn genre_choices(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter(|l| !l.starts_with(' ') && l.ends_with(')'))
+        .filter_map(|l| {
+            let (_, choice) = l.rsplit_once(": ")?;
+            let (id, source) = choice.strip_suffix(')')?.split_once(" (")?;
+            Some((id.to_owned(), source.to_owned()))
+        })
+        .collect()
 }
 
 /// `validate` from a working directory whose config does not parse still checks a document's

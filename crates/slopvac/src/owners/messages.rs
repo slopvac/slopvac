@@ -85,6 +85,16 @@ pub(crate) enum OwnersMessage {
         /// The one-based position of the `--assign` argument.
         position: usize,
     },
+    /// The config of one input sets `mode = "code-comments"`, under which `lint` reads only the
+    /// comments of a source file. `genre` classifies plain text, so it refuses that input.
+    #[code("genre-code-comments-mode")]
+    #[message(
+        "{shown}: genre classifies prose only, and the config of this file sets mode = \"code-comments\""
+    )]
+    GenreCodeCommentsMode {
+        /// The input as `lint` shows it.
+        shown: String,
+    },
     /// The output could not be written.
     #[code("cli-owners-output-failed")]
     #[text("cannot write output: {kind}")]

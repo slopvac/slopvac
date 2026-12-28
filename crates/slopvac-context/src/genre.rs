@@ -19,7 +19,8 @@ use slopvac_model::is_slug;
 use crate::messages::ContextMessage;
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, check_schema_version, present, unit_variant,
+    MAPPING_TAGS, MIN_SIGNALS, NUMBER_TAGS, check_schema_version, plain_name_enum, present,
+    unit_variant, untagged, untagged_by,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
@@ -27,14 +28,13 @@ use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_pa
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
 /// share one list of names.
 ///
-/// It deserializes from the plain name: `severity: error`. The genre reader also takes the
-/// one-entry map form `{"error": null}` (YAML `{error: ~}`) for now, which was never documented
-/// and which the config reader and both schemas refuse. Bead `slopvac-wrz4` makes the reader
-/// refuse it at enum fields.
+/// It deserializes from the plain name: `severity: error`. The genre reader refuses the
+/// one-entry map form `{"error": null}` (YAML `{error: ~}`) with an error that names the plain
+/// form, as the config reader and both schemas do.
 pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
 pub enum Profile {
@@ -45,6 +45,8 @@ pub enum Profile {
     /// Relaxed.
     Relaxed,
 }
+
+plain_name_enum!(Profile, [Strict => "strict", Normal => "normal", Relaxed => "relaxed"]);
 
 impl Profile {
     /// The profile name as written in data files.
@@ -59,13 +61,70 @@ impl Profile {
 }
 
 /// A density budget: a number, or `none` to clear a budget from a lower layer.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Budget {
     /// Findings per 100 words, at least 0.
     Limit(f64),
     /// No budget.
     None(NoBudget),
+}
+
+/// What both budget readers name as the expected value.
+fn number_or_budget_none() -> String {
+    ContextMessage::NumberOrBudgetNone { none: BUDGET_NONE }.to_string()
+}
+
+/// A budget as the node reads, before its tag is checked.
+struct AnyBudget(Budget);
+
+impl<'de> Deserialize<'de> for AnyBudget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Budget;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&number_or_budget_none())
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v))
+            }
+
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a budget is a small count; serde reads a whole number as f64 the same way"
+            )]
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v as f64))
+            }
+
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a budget is a small count; serde reads a whole number as f64 the same way"
+            )]
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v as f64))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Budget, E> {
+                if v == BUDGET_NONE {
+                    Ok(Budget::None(NoBudget::None))
+                } else {
+                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+        }
+        d.deserialize_any(V).map(AnyBudget)
+    }
+}
+
+/// A number, or `none` as a string; the one-entry map form and any other tag are refused.
+impl<'de> Deserialize<'de> for Budget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let expected = number_or_budget_none();
+        untagged(d, NUMBER_TAGS, &expected.as_str()).map(|AnyBudget(budget)| budget)
+    }
 }
 
 /// The string `none`, spelled as `slopvac_config::BUDGET_NONE`.
@@ -77,19 +136,25 @@ pub enum NoBudget {
 
 impl<'de> Deserialize<'de> for NoBudget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "NoBudget", &[BUDGET_NONE], |name| {
+        unit_variant(d, &[BUDGET_NONE], |name| {
             (name == BUDGET_NONE).then_some(NoBudget::None)
         })
     }
 }
 
-/// Read a level. `Level` takes the plain name only, because `ConfigLevel::from_value` relies on
-/// that. A genre file has always taken the one-entry map form too, so this reads the name through
-/// `unit_variant` and `Level`'s own spellings.
+/// Read a level through `unit_variant` and `Level`'s own spellings, so a genre file checks the
+/// YAML node the way every other enum field does.
 fn level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RuleLevel, D::Error> {
-    unit_variant(d, "RuleLevel", RULE_LEVELS, |name| {
-        RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
-    })
+    unit_variant(d, RULE_LEVELS, find_level)
+}
+
+fn find_level(name: &str) -> Option<RuleLevel> {
+    RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
+}
+
+/// The level of a name the caller has read, or the refusal that [`level`] gives.
+fn named_level<E: de::Error>(name: &str) -> Result<RuleLevel, E> {
+    find_level(name).ok_or_else(|| E::unknown_variant(name, RULE_LEVELS))
 }
 
 /// `deserialize_with` for an optional level: absent is `None`, and a present `null` is an error.
@@ -141,18 +206,21 @@ pub enum CategorySettings {
     Table(CategoryTable),
 }
 
-impl<'de> Deserialize<'de> for CategorySettings {
+/// Category settings as the node reads, before its tag is checked.
+struct Settings(CategorySettings);
+
+impl<'de> Deserialize<'de> for Settings {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
         impl<'de> Visitor<'de> for V {
             type Value = CategorySettings;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a rule level or a table of category settings")
+                f.write_str(&ContextMessage::CategorySettingsExpected.to_string())
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
-                level(de::value::StrDeserializer::new(v)).map(CategorySettings::Level)
+                named_level(v).map(CategorySettings::Level)
             }
 
             fn visit_map<A: de::MapAccess<'de>>(
@@ -163,7 +231,25 @@ impl<'de> Deserialize<'de> for CategorySettings {
                     .map(CategorySettings::Table)
             }
         }
-        d.deserialize_any(V)
+        d.deserialize_any(V).map(Settings)
+    }
+}
+
+/// A bare level or a table. A bare `off` reads as the boolean `false` when the parser is asked
+/// for any value, so it is refused as a boolean; write `"off"` or `severity: off`.
+impl<'de> Deserialize<'de> for CategorySettings {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // The mapping tag is a table's alone, so the check reads which arm the node took.
+        let expected = ContextMessage::CategorySettingsExpected.to_string();
+        untagged_by(d, settings_tags, &expected.as_str()).map(|Settings(settings)| settings)
+    }
+}
+
+/// The tags, besides the string tags, that the node of `settings` may carry.
+fn settings_tags(settings: &Settings) -> &'static [&'static str] {
+    match settings.0 {
+        CategorySettings::Level(_) => &[],
+        CategorySettings::Table(_) => MAPPING_TAGS,
     }
 }
 
@@ -218,7 +304,7 @@ impl SignalKind {
 
 impl<'de> Deserialize<'de> for SignalKind {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "SignalKind", &SIGNAL_KIND_NAMES, |name| {
+        unit_variant(d, &SIGNAL_KIND_NAMES, |name| {
             Self::ALL.into_iter().find(|kind| kind.as_str() == name)
         })
     }

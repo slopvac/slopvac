@@ -39,7 +39,7 @@ use crate::severity::messages::SeverityMessage;
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod plugin_sets;
 mod reporter;
 use messages::{EngineMessage, InputPhrase};
@@ -196,12 +196,18 @@ struct Item {
     dir: Option<PathBuf>,
     /// The file, canonical. Not set for standard input. `--fix` writes here.
     path: Option<PathBuf>,
+    /// The path discovery found the file by, as built from the target and not canonical: for
+    /// a named link, the link. Not set for standard input.
+    operand: Option<PathBuf>,
     /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
     /// container has no text of its own to read, fix or show.
     container: Option<Container>,
     /// The extractor hook that reads the file, when `[hooks.extractors]` maps its suffix. The
     /// file is read as text, and the hook splits it into the segments that are linted.
     extracted: Option<ExtractorRoute>,
+    /// A file whose suffix `[hooks.extractors]` maps, selected by a [`Hooks::Declare`] run,
+    /// which has no route to read it with. `text` is empty: the file is not read.
+    unrouted: bool,
 }
 
 /// A binary container to lint, as discovery found it.
@@ -237,6 +243,18 @@ impl Fingerprint {
     }
 }
 
+/// Whether a run calls the hooks that its configs route.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Hooks {
+    /// `lint`: each routed plugin is preflighted, and the run calls its hooks.
+    #[default]
+    Call,
+    /// `slopvac genre`: the catalogues hold the genres of each config and no route, so no
+    /// plugin is preflighted or started. A file of a mapped suffix is selected unread
+    /// ([`Item::unrouted`]).
+    Declare,
+}
+
 /// The run so far.
 #[derive(Default)]
 struct Run {
@@ -252,6 +270,8 @@ struct Run {
     refusal: Option<CliError>,
     /// The network policy of the run, once its participating configs are known.
     network: Option<crate::preflight::Network>,
+    /// Whether the run calls the hooks that its configs route.
+    hooks: Hooks,
     /// The notices and incomplete entries spliced in at collection slots so far, as
     /// `(notice slot, notices, incomplete slot, entries)`, so a later set's splice lands at
     /// its own place.
@@ -472,7 +492,7 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
 }
 
 /// [`kind_of_file`] for the file at `path`, which names the dialect.
-fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
+pub(crate) fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
     kind_of_file(kind, &file_name(path))
 }
 
@@ -1054,6 +1074,75 @@ fn prepare(
     Ok((sets, items))
 }
 
+/// One input that `lint` selects and reads, as another command reads it.
+pub(crate) struct SelectedInput {
+    /// The path as `lint` shows it.
+    pub(crate) shown: String,
+    /// The text, read and checked as UTF-8 as `lint` reads it. Empty for a container.
+    pub(crate) text: String,
+    /// The engine kind `lint` gives the file.
+    pub(crate) kind: Kind,
+    /// The path discovery found the file by, before it resolves: for a named link, the link.
+    pub(crate) operand: Option<PathBuf>,
+    /// Whether `lint` reads the input through a reader of its own: a binary container's
+    /// extractor, or the extractor hook of a mapped suffix. `text` is then not what it lints.
+    pub(crate) read_by_extractor: bool,
+    /// The config `lint` read the file under, and the file's path relative to the config
+    /// root, as the one lookup of the run found them. `None` under no config.
+    pub(crate) config: Option<(Arc<LoadedConfig>, PathBuf)>,
+}
+
+/// What `lint` selects for a request: the inputs it reads, the errors of the inputs it
+/// refuses, the notices of the run, in run order, and the catalogue of each input's config.
+pub(crate) struct SelectedInputs {
+    pub(crate) inputs: Vec<SelectedInput>,
+    pub(crate) refused: Vec<CliError>,
+    pub(crate) notices: Vec<Notice>,
+    /// The catalogues the run built: [`PluginSets::of`] the config of an input gives the
+    /// catalogue `lint` reads it with.
+    pub(crate) sets: PluginSets,
+    /// The network policy `lint` takes from the configs of the same inputs.
+    pub(crate) network: Option<crate::preflight::Network>,
+    /// The directories no RST interpreter is taken from in the run, as `lint` computes them:
+    /// [`project_roots`], which also covers each named directory.
+    pub(crate) roots: Vec<PathBuf>,
+}
+
+/// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
+/// each operand, the kind table, config exclusions and the UTF-8 read, before any command
+/// reads a document of its own.
+pub(crate) fn select_inputs(
+    request: &LintRequest,
+    hooks: Hooks,
+) -> Result<SelectedInputs, CliError> {
+    let mut run = Run {
+        hooks,
+        ..Run::default()
+    };
+    let (sets, items) = prepare(request, &mut run, Purpose::Match)?;
+    let roots = project_roots(request, &items);
+    Ok(SelectedInputs {
+        inputs: items
+            .into_iter()
+            .map(|item| SelectedInput {
+                shown: item.shown,
+                text: item.text,
+                kind: item.kind,
+                operand: item.operand,
+                read_by_extractor: item.container.is_some()
+                    || item.extracted.is_some()
+                    || item.unrouted,
+                config: item.config,
+            })
+            .collect(),
+        refused: run.incomplete,
+        notices: run.notices,
+        sets,
+        network: run.network,
+        roots,
+    })
+}
+
 /// The config lookup of a run: the `--config` file, or discovery.
 fn configs_of(request: &LintRequest) -> Result<Configs<'static>, CliError> {
     let mut configs = Configs {
@@ -1153,8 +1242,12 @@ fn plugin_sets(
     }
     let reached = reached_configs(request, &found, configs);
     // Document hooks are offline when any participating config is (config.md, section 1.3.5).
-    let mut sets =
-        PluginSets::per_config(purpose, network.offline, request.upgrade.clone(), run_root)?;
+    let mut sets = match run.hooks {
+        Hooks::Call => {
+            PluginSets::per_config(purpose, network.offline, request.upgrade.clone(), run_root)?
+        }
+        Hooks::Declare => PluginSets::declarative(purpose, request.upgrade.clone())?,
+    };
     let shown = |path: &Path| redact::shown_path(path, &request.root);
     sets.prepare(None, &shown);
     for config in &reached {
@@ -1631,12 +1724,20 @@ fn validate_configs(
         // A config that no input of the run reaches has no catalogue unless it takes the core
         // one; its keys qualified with `core:` are checked against the core catalogue.
         let Some(catalog) = sets.for_validation(&config) else {
-            notices.extend(lint_settings::validate_core_keys(&config, sets.first())?);
+            notices.extend(lint_settings::notices_or_record(
+                lint_settings::validate_core_keys(&config, sets.first()),
+                run.hooks == Hooks::Declare,
+                |err| run.catalogue_failed(err, Some(&config), &request.root),
+            )?);
             continue;
         };
         match catalog {
             Ok((_, rules)) => {
-                notices.extend(validate_one(&config, rules)?);
+                notices.extend(lint_settings::notices_or_record(
+                    validate_one(&config, rules),
+                    run.hooks == Hooks::Declare,
+                    |err| run.catalogue_failed(err, Some(&config), &request.root),
+                )?);
                 notices.extend(style_conflicts_once(&config, rules, &mut pairs));
             }
             Err(err) if named => run.catalogue_failed(&err, Some(&config), &request.root),
@@ -1901,8 +2002,10 @@ fn collect_stdin(
                 config,
                 dir: None,
                 path: None,
+                operand: None,
                 container: None,
                 extracted: None,
+                unrouted: false,
             });
         }
         (Err(why), _) => run.skip_unsupported(shown, why),
@@ -2203,6 +2306,7 @@ fn binary_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: Some(Container {
             name: file_name(&file.path),
             named: file.named,
@@ -2212,6 +2316,7 @@ fn binary_item(
             },
         }),
         extracted: None,
+        unrouted: false,
     })
 }
 
@@ -2226,6 +2331,9 @@ fn text_item(
     run: &mut Run,
 ) -> Option<Item> {
     let extracted = match file.kind {
+        FileKind::Extracted if run.hooks == Hooks::Declare => {
+            return unrouted_item(file, shown, config, canonical, run);
+        }
         FileKind::Extracted => Some(rules.extractor_for(&file_name(&file.path))?.clone()),
         _ => None,
     };
@@ -2248,8 +2356,37 @@ fn text_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: None,
         extracted,
+        unrouted: false,
+    })
+}
+
+/// The item of a mapped-suffix file in a [`Hooks::Declare`] run: checked as `lint` checks a
+/// document before it reads one, and not read.
+fn unrouted_item(
+    file: &DiscoveredFile,
+    shown: String,
+    config: ItemConfig,
+    canonical: PathBuf,
+    run: &mut Run,
+) -> Option<Item> {
+    if !check_document(&canonical, &shown, run) {
+        return None;
+    }
+    Some(Item {
+        shown,
+        text: String::new(),
+        // Unused: the file is not read.
+        kind: Kind::Markdown,
+        config,
+        dir: canonical.parent().map(Path::to_path_buf),
+        path: Some(canonical),
+        operand: Some(file.path.clone()),
+        container: None,
+        extracted: None,
+        unrouted: true,
     })
 }
 
@@ -4691,8 +4828,10 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(path),
+            operand: None,
             container: None,
             extracted: None,
+            unrouted: false,
         }];
         let request = LintRequest {
             root,

@@ -21,7 +21,8 @@ pub fn command() -> Command {
             Arg::new("files")
                 .num_args(1..)
                 .required(true)
-                .value_name("FILE"),
+                .value_name("FILE")
+                .help(ContextMessage::GenreFilesHelp.to_string()),
         )
         .arg(
             Arg::new("assign")
