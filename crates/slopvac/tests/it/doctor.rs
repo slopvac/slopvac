@@ -293,6 +293,8 @@ fn a_failing_source_has_the_code_lint_reports(#[case] args: &[&str]) {
     assert_eq!(failing["code"], lint_code(&w, args), "{doc}");
 }
 
+/// PR-justified: four binary runs, about 1.0 s on a debug build. It holds that doctor's JSON
+/// report gives each broken config its status and echoes none of its content.
 #[test]
 fn broken_config_files_get_a_status_and_never_echo_their_content() {
     let w = World::new();

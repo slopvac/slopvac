@@ -100,6 +100,9 @@ fn terms_add_writes_the_default_file_at_the_config_root() {
 /// A working directory under no config has no default terms file, as a configless file reads
 /// none in `lint`: a command that changes the file stops and writes nothing, and a listing
 /// still shows the built-in terms.
+///
+/// PR-justified: five binary runs, about 1.2 s on a debug build. Each command that changes a
+/// file has its own path to the refusal.
 #[test]
 fn terms_without_files_and_without_a_config_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();

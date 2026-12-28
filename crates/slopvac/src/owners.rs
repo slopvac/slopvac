@@ -1479,6 +1479,10 @@ mod tests {
         std::fs::create_dir(root.join("b")).unwrap();
         std::fs::write(root.join("b/slopvac.toml"), "schema_version = 3\n").unwrap();
         std::os::unix::fs::symlink("b/notes.md", root.join("alias.md")).unwrap();
+        // The lock is taken only for a dictionary that is there, so one is there.
+        std::fs::create_dir(root.join(".slopvac")).unwrap();
+        std::fs::write(root.join(".slopvac/terms.toml"), "").unwrap();
+        let lock = root.join(".slopvac/.terms.toml.lock");
 
         let (result, approved) = accept_across(&root, "alias.md", || {
             std::fs::write(root.join("b/notes.md"), CHILD_NOTES).unwrap();
@@ -1487,11 +1491,8 @@ mod tests {
         let refused = result.unwrap_err();
         assert_eq!(refused.code, "terms-io", "{}", refused.message);
         assert!(refused.message.contains("alias.md"), "{}", refused.message);
-        assert!(!approved.exists());
-        assert!(
-            !root.join(".slopvac").exists(),
-            "a lock or a dictionary was made"
-        );
+        assert!(!lock.exists(), "the lock was taken before the refusal");
+        assert_eq!(std::fs::read_to_string(&approved).unwrap(), "");
     }
 
     /// Review r2, P1: `suggest --accept` reads each file at exactly the path its check approved.
