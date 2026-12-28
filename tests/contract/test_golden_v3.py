@@ -1270,6 +1270,19 @@ def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(
         "uncited ('issue-254', 'normal', 'document', None): moves ['document.score']"
     )
 
+    # A citation without its date names no ruling; the dated one does.
+    _cite_last_derived("Awaiting lead ruling")
+    assert audit.main() == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "uncited ('issue-254', 'normal', 'document', None): moves ['document.score']"
+    )
+    text = golden.DELTAS_TOML.read_text(encoding="utf-8")
+    golden.DELTAS_TOML.write_text(
+        text.replace('"Awaiting lead ruling"', golden.toml_value(reviewed)), encoding="utf-8"
+    )
+    assert audit.main() == 0
+    capsys.readouterr()
+
     # Only the candidate moves (80 to 85) under the approved baseline: also uncited.
     _ = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
     _cite_last_derived(reviewed)
@@ -1280,6 +1293,37 @@ def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(
         ("issue-254", {"score": 85.0})
     ]
     assert golden.RULING_CITATION not in golden.DERIVED_REASON
+
+
+@pytest.mark.parametrize(
+    ("base_reason", "status"),
+    [
+        ("Per rule 134 (lead ruling 2026-12-25).", 0),
+        ("Reviewed move (lead ruling 2026-12-25).", 1),
+    ],
+    ids=["inherited", "added-on-head"],
+)
+def test_audit_reports_an_unmoved_delta_only_when_it_gains_the_citation(
+    monkeypatch, tmp_path, capsys, base_reason, status
+):
+    _deltas_copy(monkeypatch, tmp_path)
+    _ = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    _cite_last_derived("Per rule 134 (lead ruling 2026-12-25).")
+    audit = _load_audit(monkeypatch)
+    monkeypatch.setattr(audit, "golden", golden)
+    head = golden.DELTAS_TOML.read_text(encoding="utf-8")
+    base = audit.transitions(
+        head.replace("Per rule 134 (lead ruling 2026-12-25).", base_reason)
+    )
+    monkeypatch.setattr(audit, "base_transitions", lambda _: base)
+    monkeypatch.setattr(sys, "argv", ["audit_ruling_citations.py"])
+    capsys.readouterr()
+
+    assert audit.main() == status
+    rows = capsys.readouterr().out.splitlines()[:-1]
+    assert rows == [
+        "unchanged ('issue-254', 'normal', 'document', None): cites 'rule 134' and moves nothing"
+    ][:status]
 
 
 # --- flavor isolation through compare ---------------------------------------

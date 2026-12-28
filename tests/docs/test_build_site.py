@@ -1251,13 +1251,16 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
         exact_id = re.compile(rf"(?<![\w.-]){re.escape(key)}(?![\w-])")
         link = f"{category}/{rule}.md"
         assert not [p for p, t in pages.items() if exact_id.search(t) or link in t], key
+    # 3.0 builds before this one listed ``ste-words.spelling`` under this id.
+    assert "rules/spelling/locale-variant.md" not in pages
+    assert "](locale-variant.md)" not in pages.get("rules/spelling/index.md", "")
+    assert not [p for p, t in pages.items() if "spelling/locale-variant.md" in t]
     # A rule next to the removed ones is still listed.
-    kept = next(
-        r["id"].split(":", 1)[1]
-        for r in build_site.page_rules(listing)
-        if r["category"] == "ste-words"
+    assert "rules/ste-words/approved-word-substitution.md" in pages
+    assert (
+        "](approved-word-substitution.md): `ste-words.approved-word-substitution`"
+        in pages["rules/ste-words/index.md"]
     )
-    assert f"`{kept}`" in pages["rules/ste-words/index.md"]
 
 
 def test_removed_rules_fails_when_the_contract_file_is_missing(

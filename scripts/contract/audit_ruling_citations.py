@@ -8,7 +8,7 @@ read from each revision's own goldens). It prints three kinds of row:
 - ``unchanged``: a delta with the same transition as on the base whose reason cites a
   ruling the base reason lacks; nothing moved, so the new ruling is credited falsely.
 - ``uncited``: a delta with a transition that the base lacks whose reason cites no ruling
-  (``golden.RULING_CITATION``), such as one ``derive`` rewrote with its default reason.
+  by date (``golden.RULING_PATTERN``), such as one ``derive`` rewrote with its default reason.
 - ``mixed``: a delta whose reason contains ``--cite`` (default ``rule 134``) and names the
   values that citation moves in backticks, when that list is not exactly the values whose
   transition differs from the base.
@@ -116,7 +116,7 @@ def row(where: tuple, d: dict, moves: dict, old: tuple, cite: str) -> str | None
     old_rulings = set(golden.RULING_PATTERN.findall(old_d.get("reason", ""))) if old_d else set()
     if old_d is not None and moves == old_moves and rulings - old_rulings:
         return f"unchanged {where}: gains {sorted(rulings - old_rulings)}"
-    if moves != old_moves and golden.RULING_CITATION not in reason:
+    if moves != old_moves and not rulings:
         return f"uncited {where}: moves {sorted(set(map(group_of, moves)))}"
     if cite not in reason:
         return None
@@ -124,6 +124,9 @@ def row(where: tuple, d: dict, moves: dict, old: tuple, cite: str) -> str | None
     changed |= {group_of(p) for p in old_moves if p not in moves}
     named = set(NAMED_PATH.findall(reason))
     if old_d is not None and not changed:
+        # An inherited citation claims nothing new.
+        if cite in old_d.get("reason", ""):
+            return None
         return f"unchanged {where}: cites {cite!r} and moves nothing"
     if named and named != changed:
         return f"mixed {where}: names {sorted(named)}, moves {sorted(changed)}"
