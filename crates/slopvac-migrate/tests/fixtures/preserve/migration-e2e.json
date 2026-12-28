@@ -240,14 +240,15 @@
      },
      "profile": "normal",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "suggestion",
-      "ste-practices.word-sense-incorrect": "suggestion",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-verbs.nominalized-action": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "notes.md": {
@@ -485,14 +486,15 @@
      },
      "profile": "normal",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "suggestion",
-      "ste-practices.word-sense-incorrect": "suggestion",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-verbs.nominalized-action": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     }
    }
@@ -735,14 +737,15 @@
      },
      "profile": "strict",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "warning",
-      "ste-practices.word-sense-incorrect": "error",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-verbs.nominalized-action": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     },
     "docs/notes.md": {
@@ -980,14 +983,15 @@
      },
      "profile": "strict",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "warning",
-      "ste-practices.word-sense-incorrect": "error",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-verbs.nominalized-action": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     }
    }
@@ -1230,14 +1234,15 @@
      },
      "profile": "relaxed",
      "removed": {
-      "orwell.unsupported-evaluative": "suggestion",
       "ste-practices.inconsistent-wording-for-same-step": "off",
-      "ste-practices.word-sense-incorrect": "off",
       "ste-safety.safety-block-missing-consequence": "warning",
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
-      "ste-verbs.nominalized-action": "off",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "suggestion",
+      "ste-practices.word-sense-incorrect": "off",
+      "ste-verbs.nominalized-action": "off"
      }
     },
     "docs/api/reference.md": {
@@ -1475,14 +1480,15 @@
      },
      "profile": "strict",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "warning",
-      "ste-practices.word-sense-incorrect": "error",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-verbs.nominalized-action": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     },
     "docs/intro.md": {
@@ -1720,14 +1726,15 @@
      },
      "profile": "relaxed",
      "removed": {
-      "orwell.unsupported-evaluative": "suggestion",
       "ste-practices.inconsistent-wording-for-same-step": "off",
-      "ste-practices.word-sense-incorrect": "off",
       "ste-safety.safety-block-missing-consequence": "warning",
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
-      "ste-verbs.nominalized-action": "off",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "suggestion",
+      "ste-practices.word-sense-incorrect": "off",
+      "ste-verbs.nominalized-action": "off"
      }
     }
    }
@@ -1970,14 +1977,15 @@
      },
      "profile": "normal",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "suggestion",
-      "ste-practices.word-sense-incorrect": "suggestion",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-verbs.nominalized-action": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "docs/reference.md": {
@@ -2215,14 +2223,15 @@
      },
      "profile": "normal",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "suggestion",
-      "ste-practices.word-sense-incorrect": "suggestion",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-verbs.nominalized-action": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "notes.md": {
@@ -2460,14 +2469,15 @@
      },
      "profile": "normal",
      "removed": {
-      "orwell.unsupported-evaluative": "error",
       "ste-practices.inconsistent-wording-for-same-step": "suggestion",
-      "ste-practices.word-sense-incorrect": "suggestion",
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-verbs.nominalized-action": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     }
    }
