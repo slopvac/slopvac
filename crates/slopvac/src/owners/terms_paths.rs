@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use slopvac_config::load::BlockKind;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, WalkPruner};
 use slopvac_engine::discover::{Options, Selection, discover};
 use slopvac_terms::TermsError;
 use slopvac_terms::cli::{SuggestFile, resolve_document};
@@ -97,10 +97,11 @@ impl<'a> Walk<'a> {
             self.reads_dictionary(&file.resolved, Path::new(operand))?;
             return Ok(vec![file]);
         }
-        let found = discover(
-            &[operand],
-            Options::default().with_selection(Selection::Prose),
-        )
+        let mut options = Options::default().with_selection(Selection::Prose);
+        if let Some(config) = &self.explicit {
+            options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
+        }
+        let found = discover(&[operand], options)
         .map_err(|e| TermsError::Io {
             path: operand.to_owned(),
             message: e.to_string(),

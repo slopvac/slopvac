@@ -780,6 +780,33 @@ fn terms_suggest_with_config_walks_no_nested_config() {
     }
 }
 
+/// `terms suggest --config` hands the config to the walk, as `lint --config` does, so an
+/// `exclude` re-include of a built-in skipped directory reaches the files under it.
+#[test]
+fn terms_suggest_with_config_walks_a_reincluded_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("custom.toml"),
+        "schema_version = 3\nexclude = [\"!vendor/\"]\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("vendor")).unwrap();
+    fs::write(
+        dir.path().join("vendor/notes.md"),
+        "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "suggest", ".", "--config", "custom.toml"])
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let rows = String::from_utf8_lossy(&out.stdout);
+    assert!(rows.starts_with("Zorblax\t3\t1\t"), "{rows}");
+}
+
 /// `terms suggest --accept` under `--config` refuses a file whose dictionary the given config
 /// scopes elsewhere, as it does under the nearest config, and writes no file.
 #[test]
