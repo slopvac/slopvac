@@ -125,6 +125,7 @@ jobs:
       release-workflow: ${{ steps.filter.outputs.release-workflow }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
+      accuracy: ${{ steps.filter.outputs.accuracy }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
       action: ${{ steps.filter.outputs.action }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -315,6 +316,7 @@ jobs:
           DOCS: ${{ steps.filter.outputs.docs }}
           DIAGRAM_ADAPTER: ${{ steps.filter.outputs.diagram-adapter }}
           A11Y: ${{ steps.filter.outputs.a11y }}
+          ACCURACY: ${{ steps.filter.outputs.accuracy }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
           OS_LEGS: ${{ steps.os.outputs.os_legs }}
@@ -2231,6 +2233,27 @@ jobs:
       contents: read
     uses: ./.github/workflows/a11y.yml
 
+  # The offline accuracy gate on a change to what the ratchet builds or reads (the `accuracy`
+  # class). The ci-pr and ci nextest profiles exclude
+  # `accuracy::no_rule_regressed_against_the_baseline`, so this job is where a pull request and
+  # the merge queue run it; accuracy.yml holds the steps and also runs on a push to main and in
+  # nightly.yml. It follows its class in the queue too, not `force_all`, so a docs-only batch
+  # skips it; a dispatch has no diff and runs it (scripts/ci/ci_plan.py).
+  accuracy:
+    name: Offline accuracy gate
+    needs: changes
+    if: >-
+      !cancelled() &&
+      github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        needs.changes.outputs.accuracy == 'true'
+      )
+    uses: ./.github/workflows/accuracy.yml
+    permissions:
+      contents: read
+
   action-contract:
     name: Composite action contract
     needs: changes
@@ -2376,6 +2399,7 @@ jobs:
       - pytest
       - test-tools
       - a11y
+      - accuracy
       - rust-static
       - rust-cache-warm
       - rust

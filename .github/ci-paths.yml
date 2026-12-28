@@ -269,6 +269,65 @@ plugins:
   - 'scripts/install_minisign.sh'
   - 'keys/slopvac-release.pub'
 
+# The offline accuracy gate (accuracy::no_rule_regressed_against_the_baseline, which the ci-pr
+# and ci nextest profiles exclude): what its build and its run read. tests/test_ci_routing.py
+# derives that closure from cargo metadata (the workspace crates that slopvac-engine's test
+# binary builds) and from the paths their sources name, so a new dependency or a new embedded
+# file fails the routing tests until this class covers it.
+accuracy:
+  - '.github/workflows/**'
+  # The build: the workspace manifest and lock, the toolchain pin and its installer, and the
+  # cargo and nextest config.
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - '.cargo/**'
+  - '.config/nextest.toml'
+  - 'scripts/ci/install-rust-toolchain.sh'
+  # slopvac-engine's library, its data and manifest, and its tests. The ratchet's filter
+  # selects one test, but the whole `it` binary compiles: every module, the fixtures the
+  # modules embed and the shared test-support modules they name by `#[path]`.
+  - 'crates/slopvac-engine/Cargo.toml'
+  - 'crates/slopvac-engine/src/**'
+  - 'crates/slopvac-engine/data/**'
+  - 'crates/slopvac-engine/tests/**'
+  - 'test-support/**'
+  # The workspace crates that slopvac-engine depends on, directly or not.
+  - 'crates/frontmatter-spans/**'
+  - 'crates/slopvac-comments/**'
+  - 'crates/slopvac-config/**'
+  - 'crates/slopvac-context/**'
+  - 'crates/slopvac-diagrams/**'
+  - 'crates/slopvac-extract/**'
+  - 'crates/slopvac-fs/**'
+  - 'crates/slopvac-messages/**'
+  - 'crates/slopvac-messages-derive/**'
+  - 'crates/slopvac-model/**'
+  - 'crates/slopvac-office/**'
+  - 'crates/slopvac-parse/**'
+  - 'crates/slopvac-pcre2/**'
+  - 'crates/slopvac-plugin/**'
+  - 'crates/slopvac-pos/**'
+  - 'crates/slopvac-report/**'
+  - 'crates/slopvac-rules/**'
+  - 'crates/slopvac-sanitize/**'
+  - 'crates/slopvac-terms/**'
+  - 'crates/slopvac-text/**'
+  # What those crates read outside their directories: the build scripts of slopvac-model and
+  # slopvac-report read docs/site.toml, slopvac-config embeds the v3 schemas, and a unit test of
+  # slopvac-diagrams embeds its guide.
+  - 'docs/site.toml'
+  - 'docs/guides/diagram-rules.md'
+  - 'schemas/v3/config.schema.json'
+  - 'schemas/v3/frontmatter.schema.json'
+  - 'schemas/v3/style.schema.json'
+  # The run: the core rules, and the eval corpus, labels and baseline.
+  - 'crates/slopvac-plugin-loader/core/**'
+  - 'evals/**'
+  # The converter that writes the core rules.
+  - 'scripts/contract/v3_rule_overrides.json'
+  - 'scripts/contract/convert_rules_v2_to_v3.py'
+
 # axe-core run on the HTML report snapshots (tests/a11y).
 a11y:
   - '.github/workflows/**'

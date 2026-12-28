@@ -53,6 +53,44 @@ def test_the_routing_hook_runs_on_the_fuzz_crate_route(path: str, runs: bool) ->
     assert bool(re.search(HOOKS["ci-gate-routing"]["files"], path)) is runs
 
 
+# The offline routing of the accuracy gate: its class against the ratchet's input closure, and
+# the job and the plan for each event. Neither builds Rust nor fetches anything.
+ACCURACY_ROUTING_TESTS = (
+    "test_every_crate_the_accuracy_ratchet_builds_routes_to_the_accuracy_gate",
+    "test_every_path_the_accuracy_ratchet_reads_routes_to_the_accuracy_gate",
+    "test_every_build_input_of_the_accuracy_job_routes_to_the_accuracy_gate",
+    "test_the_accuracy_job_and_the_plan_follow_the_accuracy_class",
+    "test_a_dispatch_runs_and_requires_the_accuracy_gate",
+)
+
+
+@pytest.mark.parametrize("name", ACCURACY_ROUTING_TESTS)
+def test_the_routing_hook_runs_the_accuracy_routing_tests(name: str) -> None:
+    assert _selects("ci-gate-routing", name)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/ci-paths.yml",
+        ".github/workflows/test.yml",
+        ".github/workflows/accuracy.yml",
+        "scripts/ci/ci_plan.py",
+        # A new workspace dependency changes the closure the class must cover.
+        "crates/slopvac-text/Cargo.toml",
+        "crates/slopvac-engine/Cargo.toml",
+        "Cargo.toml",
+        # A source names the files it embeds, so a source change can widen the closure.
+        "crates/slopvac-text/src/lib.rs",
+        "crates/slopvac-model/build.rs",
+        "crates/slopvac-engine/tests/it/diff_scope.rs",
+        "test-support/child_writer.rs",
+    ],
+)
+def test_the_routing_hook_runs_on_the_accuracy_route(path: str) -> None:
+    assert re.search(HOOKS["ci-gate-routing"]["files"], path)
+
+
 def test_the_fuzz_fmt_hook_checks_the_fuzz_manifest() -> None:
     argv = shlex.split(HOOKS["cargo-fmt-fuzz"]["entry"])
     assert argv == ["cargo", "fmt", "--manifest-path", "fuzz/Cargo.toml", "--check"]
