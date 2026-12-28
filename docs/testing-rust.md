@@ -161,7 +161,7 @@ Declare test tools once under `[workspace.dependencies]` and use `.workspace = t
 
 ## Coverage
 
-Install `cargo-llvm-cov` 0.9.1 with `cargo install --locked cargo-llvm-cov@0.9.1`. Add the LLVM tools with `rustup component add llvm-tools-preview`. Then run `task coverage`.
+Install `cargo-llvm-cov` 0.9.4 with `cargo install --locked cargo-llvm-cov@0.9.4`. Add the LLVM tools with `rustup component add llvm-tools-preview`. Then run `task coverage`.
 
 The recipe runs the nextest suite under instrumentation. It writes `target/llvm-cov/lcov.info` and prints a per-file summary. Run `cargo llvm-cov nextest --workspace --html` for an HTML report at `target/llvm-cov/html/index.html`. Run doctests separately with `cargo test --doc`.
 
