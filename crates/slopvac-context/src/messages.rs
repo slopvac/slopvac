@@ -269,10 +269,6 @@ pub(crate) enum ContextMessage {
     #[code("context-evidence-next-sentence")]
     #[text("{found} (next sentence)")]
     EvidenceNextSentence { found: String },
-    /// The evidence of a tag taken from the previous sentence.
-    #[code("context-evidence-previous-sentence")]
-    #[text("{found} (previous sentence)")]
-    EvidencePreviousSentence { found: String },
     /// The evidence of a tag that an expectation label sets.
     #[code("context-evidence-label")]
     #[text("{kind}: expectation label")]
@@ -556,10 +552,6 @@ mod tests {
             (
                 EvidenceNextSentence { found: "f".into() },
                 "f (next sentence)",
-            ),
-            (
-                EvidencePreviousSentence { found: "f".into() },
-                "f (previous sentence)",
             ),
             (EvidenceLabel { kind: "k".into() }, "k: expectation label"),
             (

@@ -75,3 +75,12 @@ Take the reading of each dial.
 
 <!-- fires: perform takes an ing action noun after the -->
 Perform the indexing at night.
+
+<!-- silent: a drawing is an object, although an article and of surround it (review r7) -->
+Provide a drawing of the assembly.
+
+<!-- silent: a listed action noun that modifies another noun names no action (review r7) -->
+Provide a testing environment.
+
+<!-- fires: an ing action noun after a with no object -->
+Give the king a key, then take a reading.

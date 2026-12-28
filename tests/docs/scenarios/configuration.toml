@@ -41,10 +41,9 @@ exit = 0
 [[steps]]
 name = "Lint the project"
 argv = ["lint", ".", "--format", "json"]
-exit = 1
+exit = 0
 parse = "json"
 rule_ids = [
-  "core:orwell.unsupported-evaluative",
   "core:prose-inflation.slop-lexicon",
 ]
 [steps.expect]

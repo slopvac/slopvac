@@ -70,7 +70,7 @@ fn tags_that_fit_the_ceiling_but_split_into_pieces_past_it_are_not_checked() {
 #[test]
 fn a_normal_document_is_checked_and_builds_its_index_once() {
     // 2000 sentences of 68 bytes, each a requirement: far under the ceiling of 100 thousand.
-    let sentence = "The service must run and always rejects every unsigned request now.";
+    let sentence = "The service must reject every unsigned request before it parses one.";
     let source = paragraph(sentence, 2_000);
     let _ = take_build_elements();
     let doc = engine()

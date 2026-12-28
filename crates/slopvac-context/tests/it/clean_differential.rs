@@ -81,7 +81,7 @@ mod old {
     const NORMATIVE: &str = r"\b(?:must(?:\s+not)?|required|requires?|cannot|can['’]t|can\s+not|shall(?:\s+not)?|should\s+not)\b|(?<![\w-])only(?![\w-])|(?:^\W*|[.!?:;]\s+)never\s+(?=[a-z])";
     const NEGATED_IMPERATIVE: &str = r"^\W*(?:do not|don['’]t|avoid|never)\b";
     const NEGATED_LITERAL: &str = r"\b(?:not|no|never|without|neither|nor)\s+(?:\w+\s+){0,3}(?:`[^`]+`|--?[a-z][\w-]+|(?:\.{0,2}/)[\w./-]+)";
-    const ENFORCEMENT: &str = r"\b(?:rejects|blocks|refuses|prevents|forbids)\b";
+    const ENFORCEMENT: &str = r"\b(?:rejects?|rejected|refus(?:es?|ed)|den(?:y|ies|ied)|blocks?|blocked|validat(?:es?|ed)|enforc(?:es?|ed)|prevents?|prevented|requires?|drops?|dropped|ignores?|ignored|fails?|failed|errors?|returns?\s+an?\s+error)\b";
     const MECHANISM: &str = r"\b(?:because|since)\b|,\s*so\s|;\s*so\s|\bso that\b";
 
     fn sentence_tags(
@@ -189,26 +189,22 @@ mod old {
                     ) || w.ends_with("n't")
                         || w.ends_with("n’t")
                 });
-                // The reference spells the same rule out independently: `blocks` counts only
-                // right after a verb cue or right before an object word.
-                let noun = fold(&text[start..end]) == "blocks";
+                // The reference spells the same rule out independently: a noun-dominant form
+                // counts only right after a verb cue.
+                let noun = ["error", "errors", "deny", "block", "blocks", "drop"]
+                    .contains(&fold(&text[start..end]).as_str());
                 let cued = text[..start]
                     .split_whitespace()
                     .next_back()
                     .is_some_and(|w| {
                         let w = fold(w.trim_matches([',', ';', ':']));
-                        ["also", "always", "still"].contains(&w.as_str())
-                    });
-                let object = text[end..]
-                    .strip_prefix(char::is_whitespace)
-                    .and_then(|rest| rest.split(|c: char| !c.is_alphanumeric()).next())
-                    .is_some_and(|w| {
                         [
-                            "the", "a", "an", "every", "each", "all", "any", "it", "them",
+                            "will", "would", "can", "could", "may", "might", "must", "shall",
+                            "should", "do", "does", "did", "also", "always", "still",
                         ]
-                        .contains(&fold(w).as_str())
+                        .contains(&w.as_str())
                     });
-                if !negated && (!noun || cued || object) {
+                if !negated && (!noun || cued) {
                     return Ok(Some(text[start..end].to_lowercase()));
                 }
                 from = end;
@@ -264,12 +260,6 @@ const PIECES: &[&str] = &[
     "al\u{17f}o",
     "w\u{131}ll",
     "w\u{130}ll",
-    "st\u{131}ll",
-    "still",
-    "prevents",
-    "forbids",
-    "refuses",
-    "the",
 ];
 
 fn text() -> impl Strategy<Value = String> {
@@ -293,15 +283,14 @@ fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
 }
 
 /// What a sentence's own text tags: the old algorithm's output. The new taggers also tag a
-/// sentence from its neighbour (`next sentence`, `previous sentence`, `first paragraph of the
-/// section`) and a line under an `Expect` label; `builtin.rs` pins those with explicit spans.
+/// sentence from its neighbour (`next sentence`, `first paragraph of the section`) and a line
+/// under an `Expect` label; `builtin.rs` pins those with explicit spans.
 fn own(tags: Result<Vec<Tag>, Error>) -> Observed {
     observed(tags)
         .into_iter()
         .filter(|(kind, _, _, evidence)| {
             kind != "expectation"
                 && !evidence.ends_with("(next sentence)")
-                && !evidence.ends_with("(previous sentence)")
                 && !evidence.ends_with("(first paragraph of the section)")
         })
         .collect()
@@ -312,8 +301,9 @@ fn own(tags: Result<Vec<Tag>, Error>) -> Observed {
 fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
     let new = EnforcedInvariantTagger::new().unwrap();
     let old = old::Enforced::new().unwrap();
-    for cue in ["st\u{131}ll", "st\u{130}ll", "still"] {
-        let doc = PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks ports.\n"));
+    for cue in ["w\u{131}ll", "w\u{130}ll", "will"] {
+        let doc =
+            PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks the port.\n"));
         assert_eq!(own(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
     }
 }

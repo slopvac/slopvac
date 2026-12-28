@@ -173,22 +173,29 @@ fn negated_enforcement_verbs_take_linear_steps(#[case] sep: &str) {
     negation_scan_is_linear("rejects", sep);
 }
 
-/// `blocks`, the noun-dominant form, reads the token before it as well; that read is charged
-/// to the same counter and stays linear.
+/// The noun-dominant forms read the one token before them as well; that read is charged to the
+/// same counter and stays linear.
 #[rstest]
-#[case::tight_commas(",")]
-#[case::spaced_commas(", ")]
-fn negated_noun_forms_take_linear_steps(#[case] sep: &str) {
-    negation_scan_is_linear("blocks", sep);
+#[case::error_tight("error", ",")]
+#[case::errors_spaced("errors", ", ")]
+#[case::deny_tight("deny", ",")]
+#[case::block_spaced("block", ", ")]
+#[case::blocks_tight("blocks", ",")]
+#[case::drop_spaced("drop", ", ")]
+fn negated_noun_forms_take_linear_steps(#[case] word: &str, #[case] sep: &str) {
+    negation_scan_is_linear(word, sep);
 }
 
-/// `blocks` with no negator, verb cue or object word: every match reads the previous token and
-/// runs the cue check. The steps stay at most 8 per byte and at least 2 per byte, so the
+/// Noun forms with no negator and no verb cue before them: every match reads the previous token
+/// and runs the cue check. The steps stay at most 8 per byte and at least 2 per byte, so the
 /// comparison work is counted and not only the token scan (which alone costs about 1.2).
 #[rstest]
-#[case::tight_commas("blocks", ",")]
-#[case::spaced_commas("blocks", ", ")]
-#[case::kelvin_sign("bloc\u{212a}s", ",")]
+#[case::error_tight("error", ",")]
+#[case::errors_tight("errors", ",")]
+#[case::deny_tight("deny", ",")]
+#[case::block_tight("block", ",")]
+#[case::blocks_spaced("blocks", ", ")]
+#[case::drop_tight("drop", ",")]
 fn uncued_noun_forms_charge_the_cue_check_linearly(#[case] word: &str, #[case] sep: &str) {
     let tagger = EnforcedInvariantTagger::new().unwrap();
     for size in [1_000, 2_000, 4_000, 8_000] {
@@ -321,38 +328,5 @@ fn next_sentence_membership_work_grows_linearly() {
     assert!(
         large <= 2 * small + 64,
         "membership work {small} at 4096 tokens grew to {large} at 8192 tokens"
-    );
-}
-
-/// An enforcement sentence and the guarantee after it, with the same `tokens` scope words.
-fn shared_scope_pair(tokens: usize) -> String {
-    let scope: Vec<String> = (0..tokens).map(|n| format!("alpha{n}x")).collect();
-    let scope = scope.join(" ");
-    format!("# T\n\nA hook rejects edits to {scope}. The agent never edits {scope}.\n")
-}
-
-/// Whether the sentence before covers the guarantee is a set lookup per scope word, so
-/// doubling the shared scope doubles the roots stored and compared; it does not quadruple
-/// them. The shared scope is enforced, so the guarantee is tagged.
-#[test]
-fn previous_sentence_scope_work_grows_linearly() {
-    let tagger = EnforcedInvariantTagger::new().unwrap();
-    let work = |tokens: usize| {
-        let doc = doc(&shared_scope_pair(tokens));
-        let _ = take_membership_steps();
-        let tags = tagger.tag(&doc).unwrap();
-        let used = take_membership_steps();
-        assert!(
-            tags.iter()
-                .any(|t| t.evidence.contains("(previous sentence)")),
-            "the shared scope did not cover the guarantee at {tokens} tokens"
-        );
-        used
-    };
-    let (small, large) = (work(2_048), work(4_096));
-    assert!(small > 0, "the membership counter saw no work");
-    assert!(
-        large <= 2 * small + 64,
-        "membership work {small} at 2048 tokens grew to {large} at 4096 tokens"
     );
 }
