@@ -1,13 +1,13 @@
 name: Accuracy
 
 # The offline accuracy gate: `accuracy::no_rule_regressed_against_the_baseline` lints the eval
-# corpus and compares each rule's precision and recall with evals/baselines/rust.json. Pull
-# requests and the merge queue leave it out, even when rule data changes: the `ci-pr` and `ci`
-# nextest profiles exclude it (.config/nextest.toml). heavy.yml's nightly tier runs it on a night
-# when main moved, and the release gate before a release; until one of them runs, a baseline that
-# went stale after a merge stays unseen (slopvac-8l4.23.177.83). This workflow runs it on every
-# push to main and, as a called workflow, in nightly.yml on a night whose heavy tier is skipped;
-# the nightly tracking issue reports a failure there.
+# corpus and compares each rule's precision and recall with evals/baselines/rust.json. The `ci-pr`
+# and `ci` nextest profiles exclude it (.config/nextest.toml), so test.yml's `accuracy` job calls
+# this workflow on a pull request and in the merge queue when the `accuracy` path class matches
+# (what the ratchet builds and reads: slopvac-engine and its workspace dependencies, the build
+# inputs, the core rules and the evals; .github/ci-paths.yml). It also runs on every push to main
+# and, as a called workflow, in nightly.yml on a night whose heavy tier is skipped; the nightly
+# tracking issue reports a failure there.
 on:
   push:
     branches: [main]

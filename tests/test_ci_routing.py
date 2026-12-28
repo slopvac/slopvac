@@ -1380,6 +1380,7 @@ FLAG_ENV = {
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
     "A11Y": "a11y",
+    "ACCURACY": "accuracy",
 }
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
@@ -1397,11 +1398,14 @@ EVENT_ONLY = {
 # Gated jobs that the changed files route on every event, forced or not: the OS-surface legs
 # (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
 DIFF_ROUTED = {"rust-os"}
+# Gated jobs that only their own path class routes: a forced run does not select them. A dispatch
+# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there.
+CLASS_ROUTED = {"accuracy"}
 
 
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
-    jobs = set(PLAN_KEYS) - DIFF_ROUTED
+    jobs = set(PLAN_KEYS) - DIFF_ROUTED - CLASS_ROUTED
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
     return jobs
 
@@ -1528,6 +1532,7 @@ RUST_JOBS = {
         # The plugin checks are steps of fast-checks, which always runs.
         ({"plugins"}, set()),
         ({"a11y"}, {"a11y"}),
+        ({"accuracy"}, {"accuracy"}),
         # The fuzz-lock check, the generated files, the lint suites and the Markdown audit
         # are parts of fast-checks, which always runs.
         ({"fuzz-locks"}, set()),
@@ -1840,7 +1845,7 @@ def test_no_gate_runs_on_a_push(job):
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
 # `heavy` is no diff-routed suite: it runs on a dispatch and the `ci:heavy` label only.
 ROUTED_JOBS = sorted(
-    PLAN_KEYS - ALWAYS - DIFF_ROUTED - {"codeql", "heavy", "rust-cache-warm"}
+    PLAN_KEYS - ALWAYS - DIFF_ROUTED - CLASS_ROUTED - {"codeql", "heavy", "rust-cache-warm"}
 )
 
 
@@ -3127,6 +3132,7 @@ INCLUDE = re.compile(
     r'|concat!\(\s*env!\("CARGO_MANIFEST_DIR"\)\s*,\s*"(?P<tail>[^"]+)"\s*,?\s*\))',
 )
 PARENT_LITERAL = re.compile(r'"(?P<path>(?:\.\./)+[\w./-]+)"')
+MODULE_PATH = re.compile(r'#\[path\s*=\s*"(?P<path>[^"]+)"')
 
 
 def crate_sources() -> list[Path]:
@@ -3144,33 +3150,52 @@ def crate_of(source: Path) -> Path:
     return ROOT / "crates" / source.relative_to(ROOT / "crates").parts[0]
 
 
-def embedded_inputs() -> set[str]:
-    """Repository paths outside crates/ that a crate source embeds or reads.
+def _included(source: Path, crate: Path) -> list[Path]:
+    """The targets of `include_str!`/`include_bytes!` in a source."""
+    return [
+        source.parent / m["plain"] if m["plain"] else crate / m["tail"].lstrip("/")
+        for m in INCLUDE.finditer(source.read_text(encoding="utf-8"))
+    ]
 
-    `include_str!`/`include_bytes!` resolve against the including file. Other
-    `../` literals (manifest-dir reads in tests and build scripts) resolve
-    against the crate directory.
-    """
-    found: set[str] = set()
-    for source in crate_sources():
-        text = source.read_text(encoding="utf-8")
-        resolved: list[Path] = []
-        for match in INCLUDE.finditer(text):
-            if match["plain"]:
-                resolved.append(source.parent / match["plain"])
-            else:
-                resolved.append(crate_of(source) / match["tail"].lstrip("/"))
-        resolved += [crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)]
-        for path in resolved:
-            normal = Path(os.path.normpath(path))
-            if (
-                normal == ROOT
-                or not normal.exists()
-                or normal.is_relative_to(ROOT / "crates")
-            ):
-                continue
+
+def _in_repository(resolved: list[Path]) -> set[str]:
+    found = set()
+    for path in resolved:
+        normal = Path(os.path.normpath(path))
+        if normal != ROOT and normal.exists():
             found.add(normal.relative_to(ROOT).as_posix())
     return found
+
+
+def named_paths(source: Path, crate: Path | None = None) -> set[str]:
+    """The repository paths that a Rust source embeds or reads by a relative literal.
+
+    `include_str!`/`include_bytes!` resolve against the including file; other `../` literals
+    (manifest-dir reads in tests and build scripts) resolve against `crate`, the crate
+    directory, which a source outside crates/ must be given.
+    """
+    crate = crate or crate_of(source)
+    text = source.read_text(encoding="utf-8")
+    literals = [crate / m["path"] for m in PARENT_LITERAL.finditer(text)]
+    return _in_repository(_included(source, crate) + literals)
+
+
+def compiled_paths(source: Path, crate: Path) -> set[str]:
+    """The repository paths that compiling a Rust source reads: what it includes and the
+    module files it names by `#[path]`."""
+    text = source.read_text(encoding="utf-8")
+    modules = [source.parent / m["path"] for m in MODULE_PATH.finditer(text)]
+    return _in_repository(_included(source, crate) + modules)
+
+
+def embedded_inputs() -> set[str]:
+    """Repository paths outside crates/ that a crate source embeds or reads (`named_paths`)."""
+    return {
+        path
+        for source in crate_sources()
+        for path in named_paths(source)
+        if not path.startswith("crates/")
+    }
 
 
 def covered(patterns: list[str], path: str) -> bool:
@@ -3601,6 +3626,7 @@ SLOW_KEYS = frozenset(
         "rust-build-checks",
         "docs-site",
         "a11y",
+        "accuracy",
         "action-contract",
         "codeql",
         "rust-os",
@@ -4487,3 +4513,223 @@ def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
         path == p or path.startswith(p.rstrip("/") + "/")
         for p in (*entry.inputs, *entry.outputs)
     )
+
+
+# --- the offline accuracy gate --------------------------------------------------
+
+# The crate whose `it` test binary holds the ratchet; accuracy.yml runs it with `-p`.
+ACCURACY_CRATE = "slopvac-engine"
+# The fixtures that integration targets share by `#[path]`. The nextest filter selects the test
+# that runs, not the modules that compile: the whole `it` binary builds, with its crate's
+# tests/ directory and these.
+TEST_SUPPORT = "test-support"
+# Files that only a dependency's unit tests embed: the ratchet builds that crate as a library,
+# without `cfg(test)`, so its build never reads them.
+DEPENDENCY_UNIT_TEST_INPUTS = {"docs/guides/diagram-rules.md"}
+# The modules of that binary whose code the ratchet runs; the others only compile.
+RATCHET_SOURCES = tuple(
+    f"crates/{ACCURACY_CRATE}/tests/it/{name}"
+    for name in ("main.rs", "common/", "accuracy.rs", "accuracy/")
+)
+# The directories of a crate that no library target builds from.
+NOT_LIBRARY = ("tests/", "benches/", "examples/", "proptest-regressions/")
+# What accuracy.yml's job reads besides the crates and the files they name: the workspace
+# manifest and lock, the toolchain pin and its installer, and the cargo and nextest config.
+ACCURACY_BUILD_INPUTS = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+    ".config/nextest.toml",
+    "scripts/ci/install-rust-toolchain.sh",
+    ".github/workflows/accuracy.yml",
+]
+CARGO_METADATA = json.loads(
+    subprocess.run(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+)
+
+
+def accuracy_crates() -> dict[str, Path]:
+    """The workspace crates the ratchet's test binary builds, by name, with their directories.
+
+    The ratchet's crate brings its dev-dependencies; every crate brings its normal and build
+    dependencies. A workspace dependency is one with a `path` in cargo metadata.
+    """
+    packages = {p["name"]: p for p in CARGO_METADATA["packages"]}
+    seen: set[str] = set()
+    todo = [ACCURACY_CRATE]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        todo += [
+            dep["name"]
+            for dep in packages[name]["dependencies"]
+            if "path" in dep and (dep["kind"] != "dev" or name == ACCURACY_CRATE)
+        ]
+    return {name: Path(packages[name]["manifest_path"]).parent for name in seen}
+
+
+def tracked_under(directory: str) -> list[str]:
+    return subprocess.run(
+        ["git", "ls-files", "--", directory],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+
+
+def accuracy_crate_files(name: str, directory: Path) -> list[str]:
+    """The tracked files of a crate that the ratchet's build reads: its library, its build
+    script and its manifest, and for the ratchet's crate everything its test binary builds."""
+    crate = directory.relative_to(ROOT).as_posix()
+    tracked = tracked_under(crate)
+    if name != ACCURACY_CRATE:
+        return [p for p in tracked if not p.removeprefix(f"{crate}/").startswith(NOT_LIBRARY)]
+    not_built = tuple(d for d in NOT_LIBRARY if d != "tests/")
+    built = [p for p in tracked if not p.removeprefix(f"{crate}/").startswith(not_built)]
+    return built + tracked_under(TEST_SUPPORT)
+
+
+def accuracy_source_inputs(path: str, crate: Path) -> set[str]:
+    """What the accuracy job reads because of one source. A module that only compiles gives
+    its compile-time inputs; a file its tests read at run time is not one."""
+    compiled = compiled_paths(ROOT / path, crate)
+    test_module = path.startswith(f"crates/{ACCURACY_CRATE}/tests/it/")
+    if test_module and not path.startswith(RATCHET_SOURCES):
+        return compiled
+    return compiled | named_paths(ROOT / path, crate)
+
+
+ACCURACY_CRATE_DIRS = dict(sorted(accuracy_crates().items()))
+ACCURACY_CRATE_FILES = {
+    name: accuracy_crate_files(name, directory) for name, directory in ACCURACY_CRATE_DIRS.items()
+}
+ACCURACY_NAMED_PATHS = sorted(
+    {
+        named
+        for name, files in ACCURACY_CRATE_FILES.items()
+        for path in files
+        if path.endswith(".rs")
+        for named in accuracy_source_inputs(path, ACCURACY_CRATE_DIRS[name])
+    }
+    - DEPENDENCY_UNIT_TEST_INPUTS
+)
+
+
+def test_the_accuracy_closure_holds_the_crates_the_ratchet_is_known_to_build():
+    # Guards the walk itself: a broken walk would make the coverage tests below vacuous.
+    assert {
+        "slopvac-engine",
+        "slopvac-rules",
+        "slopvac-parse",
+        "slopvac-text",
+        "slopvac-config",
+        "slopvac-model",
+    } <= set(ACCURACY_CRATE_FILES)
+    assert "slopvac-agents" not in ACCURACY_CRATE_FILES
+    assert {
+        "evals",
+        "crates/slopvac-plugin-loader/core/categories",
+        "crates/slopvac-engine/tests/fixtures/deflated-paragraphs.docx",
+        "test-support/child_writer.rs",
+    } <= set(ACCURACY_NAMED_PATHS)
+    assert {
+        "crates/slopvac-engine/tests/it/accuracy.rs",
+        "crates/slopvac-engine/tests/it/diff_scope.rs",
+        "test-support/child_writer.rs",
+    } <= set(ACCURACY_CRATE_FILES[ACCURACY_CRATE])
+
+
+# A new workspace dependency of a crate in the closure adds its files here, so the class must
+# cover it before the change can pass.
+@pytest.mark.parametrize("name", sorted(ACCURACY_CRATE_FILES))
+def test_every_crate_the_accuracy_ratchet_builds_routes_to_the_accuracy_gate(name):
+    assert [f for f in ACCURACY_CRATE_FILES[name] if not in_class("accuracy", f)] == []
+
+
+@pytest.mark.parametrize("path", ACCURACY_NAMED_PATHS)
+def test_every_path_the_accuracy_ratchet_reads_routes_to_the_accuracy_gate(path):
+    assert covered(CLASSES["accuracy"], path)
+
+
+@pytest.mark.parametrize("path", ACCURACY_BUILD_INPUTS)
+def test_every_build_input_of_the_accuracy_job_routes_to_the_accuracy_gate(path):
+    assert in_class("accuracy", path)
+
+
+BOOTSTRAP_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "bootstrap")
+ROUTING_FILES = yaml.safe_load(BOOTSTRAP_STEP["with"]["filters"])["force_all"]
+
+
+@functools.cache
+def accuracy_forced(event: str, routing_changed: bool) -> bool:
+    with tempfile.TemporaryDirectory() as out:
+        return force_all_for(event, routing_changed, Path(out)) == "force_all=true"
+
+
+def accuracy_routed(paths: list[str], event: str) -> tuple[bool, bool]:
+    """Whether the `accuracy` job runs and whether the plan requires it, for a change to
+    `paths` on `event`, with `force_all` from the `changes` job's own force step."""
+    routing_changed = any(p in ROUTING_FILES for p in paths)
+    forced = accuracy_forced(event, routing_changed)
+    outputs = classes_of(paths) | ({"force_all"} if forced else set())
+    runs = evaluate(JOBS["accuracy"]["if"], outputs, event)
+    return runs, "accuracy" in selected(outputs, event)
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+@pytest.mark.parametrize(
+    ("path", "routed"),
+    [
+        ("crates/slopvac-plugin-loader/core/categories/ai-tells-agentic.json", True),
+        ("crates/slopvac-rules/src/lib.rs", True),
+        ("crates/slopvac-engine/src/matching.rs", True),
+        ("crates/slopvac-engine/src/lint/casing.rs", True),
+        ("crates/slopvac-engine/src/prepare.rs", True),
+        ("crates/slopvac-engine/src/settings.rs", True),
+        ("crates/slopvac-engine/tests/it/accuracy.rs", True),
+        # Other modules of the `it` binary and what they embed: they compile with the ratchet.
+        ("crates/slopvac-engine/tests/it/fix.rs", True),
+        ("crates/slopvac-engine/tests/it/binary.rs", True),
+        ("crates/slopvac-engine/tests/fixtures/deflated-paragraphs.docx", True),
+        ("test-support/child_writer.rs", True),
+        ("crates/slopvac-parse/src/align.rs", True),
+        ("crates/slopvac-text/src/lib.rs", True),
+        ("Cargo.lock", True),
+        ("evals/baselines/rust.json", True),
+        ("scripts/contract/v3_rule_overrides.json", True),
+        ("scripts/contract/convert_rules_v2_to_v3.py", True),
+        ("docs/engineering.md", False),
+        # Only a unit test of slopvac-diagrams embeds it.
+        ("docs/guides/diagram-rules.md", False),
+        ("README.md", False),
+        ("crates/slopvac-engine/benches/lint.rs", False),
+        ("crates/slopvac-agents/src/block.rs", False),
+        ("crates/slopvac/src/bounded.rs", False),
+        # A routing edit forces every other suite; the accuracy gate still follows its class.
+        (".github/ci-paths.yml", False),
+    ],
+)
+def test_the_accuracy_job_and_the_plan_follow_the_accuracy_class(path, routed, event):
+    assert accuracy_routed([path], event) == (routed, routed)
+
+
+def test_a_dispatch_leaves_the_accuracy_ratchet_to_the_heavy_tier():
+    # heavy.yml's linux-x64 legs run the `nightly` profile, which holds the ratchet.
+    assert accuracy_routed([], "workflow_dispatch") == (False, False)
+    assert "heavy" in selected({"force_all"}, "workflow_dispatch")
+
+
+def test_the_accuracy_job_calls_the_accuracy_workflow_and_the_gate_needs_it():
+    job = load("test.yml")["jobs"]["accuracy"]
+    assert job["uses"] == "./.github/workflows/accuracy.yml"
+    assert "accuracy" in load("test.yml")["jobs"]["ci-gate"]["needs"]
