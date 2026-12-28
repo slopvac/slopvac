@@ -281,18 +281,19 @@ printf 'We utilize the cache.\n' > a.md
 sv_run "watch" o.out LSP init=utf-16+watch initialized open=a.md wait=2 shutdown exit
 grep -c '^server-request client/registerCapability workspace/didChangeWatchedFiles ' o.out || true
 "$VENV/bin/python" - <<'EOF'
-import json, pathlib
+import json, os, pathlib
 line = [l for l in open("o.out") if l.startswith("server-request client/registerCapability")][0]
 globs = json.loads(line.split("globs=", 1)[1])
 print(sorted(g.rsplit("/", 1)[-1] for g in globs), "**/slopvac.toml" in globs)
-want = sorted(str(pathlib.Path(p).resolve()) for p in ("slopvac.toml", ".slopvac/plugins.lock"))
+state = os.path.join(os.environ["XDG_STATE_HOME"], "slopvac", "trust.json")
+want = sorted(str(pathlib.Path(p).resolve()) for p in ("slopvac.toml", ".slopvac/plugins.lock", state))
 print(sorted(g for g in globs if g.startswith("/")) == want)
 EOF
 sv_run "plain" o.out LSP init initialized open=a.md wait=2 shutdown exit
 grep -c '^server-request' o.out || true
 ```
 
-- **Expect:** `watch exit=0`, the count `1`, and the lines `['plugins.lock', 'slopvac.toml', 'slopvac.toml'] True` and `True`: one registration for `workspace/didChangeWatchedFiles`, whose globs are the pattern `**/slopvac.toml` and the absolute paths of the project config and of `.slopvac/plugins.lock`. `plain exit=0` and the count `0`: a client without dynamic registration gets no request.
+- **Expect:** `watch exit=0`, the count `1`, and the lines `['plugins.lock', 'slopvac.toml', 'slopvac.toml', 'trust.json'] True` and `True`: one registration for `workspace/didChangeWatchedFiles`, whose globs are the pattern `**/slopvac.toml` and the absolute paths of the project config, of `.slopvac/plugins.lock` and of the trust store (`$XDG_STATE_HOME/slopvac/trust.json`), so a change to a trust record reloads the plugins. `plain exit=0` and the count `0`: a client without dynamic registration gets no request.
 - **Expect (negative):** the server sends no registration to the client that did not offer it, and the `plain` session still publishes diagnostics.
 - **Trace:** `docs/contract/config.md` section 2 (the server asks for file watching only when the client supports dynamic registration of it), `crates/slopvac-lsp/src/server.rs:435-490` (`sync_watch`). The client script prints each registration as a `server-request` line.
 

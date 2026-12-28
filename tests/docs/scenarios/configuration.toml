@@ -9,16 +9,7 @@ hooks = ["built-in core rules"]
 schema_version = 3
 profile = "strict"
 locale = "en-GB"
-exclude = [
-  "**/node_modules/**",
-  "**/apm_modules/**",
-  "**/.venv/**",
-  "**/dist/**",
-  "**/build/**",
-  "**/CHANGELOG.md",
-  "**/.git/**",
-  "drafts/**",
-]
+exclude = ["drafts/**"]
 
 [thresholds]
 min_score = 80

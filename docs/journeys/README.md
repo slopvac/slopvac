@@ -95,7 +95,7 @@ case "$(uname -s)" in
       SETENV=$(env | sed -n 's/^\([A-Za-z][A-Za-z0-9_]*\)=.*/--setenv=\1/p' | sort -u)
       # shellcheck disable=SC2086 # SETENV holds one option per word, none with a space.
       systemd-run --user --pipe --wait --quiet --collect --same-dir \
-        -p RestrictAddressFamilies=AF_UNIX $SETENV -- sh -c "$INNER" "$MARK" "$@"
+        -p RestrictAddressFamilies=AF_UNIX -p KillMode=process $SETENV -- sh -c "$INNER" "$MARK" "$@"
     fi ;;
   *) echo "deny: no egress denial for this host" >&2; exit 125 ;;
 esac
@@ -138,6 +138,7 @@ cd "$JROOT/work"
 shasum -a 256 "$SLOPVAC"
 ```
 
+- On Linux the denial wraps the command in a transient systemd unit. `KillMode=process` keeps the unit from killing a child that the command starts detached, such as the browser opener of `report bug --open` (J11 S10), when the command exits.
 - What the launch redirects: `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `TMPDIR` point into `$JROOT`, and the loop strips every `UV_*` variable. What it still inherits, on purpose, because corporate networks need it: `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case forms). `PIP_*` variables are inherited as well; uv does not read them. The launch does not strip them, so a validator who sets one of these records it as part of the environment.
 
 - The validator sets `REPO` to the checkout under test before the recipe runs, and the recipe stops with `REPO: set REPO ...` when it is unset. The recipe derives `JLIB` (`docs/journeys/lib/sv.sh`), `JFIX` (`docs/journeys/lib/jfixtures.py`) and `JDIR` (`docs/journeys/J09-lsp`) from it as absolute paths, and stops when one of those files is missing. A journey's Preconditions name these variables and do not set them.

@@ -64,9 +64,9 @@ An unknown rule id is a warning notice and does not change the exit code. An unk
 
 ## Choose which files are read
 
-`exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example lists all seven default patterns and adds `drafts/**`, so `build/**` and the other default directories stay excluded.
+`exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example adds `drafts/**`. The built-in list still applies, so `build/**` and the other default directories stay excluded.
 
-A list replaces the lower list. The default `exclude` covers `node_modules`, `apm_modules`, `.venv`, `dist`, `build`, `CHANGELOG.md` and `.git`, so a project that wants the defaults plus one pattern restates the defaults, as the example does. The generated `slopvac.toml` lists them in a comment.
+A config that sets `exclude` extends the built-in list, and `--explain-config` shows both. The built-in list covers `node_modules`, `apm_modules`, `.venv`, `venv`, `dist`, `build`, `vendor`, `target`, `__pycache__`, `.git` and `CHANGELOG.md`. To lint one of them, add a `!` pattern: `exclude = ["!vendor/"]` lints `vendor`. The generated `slopvac.toml` lists the built-in entries in a comment.
 
 The `exclude` of a config also reaches every file below a nested config. A nested config cannot undo it: a `!` pattern or a longer list in the nested config removes only what that config's own list excluded. A nested repository is the exception: its `.git` ends the walk up, so the `exclude` of the project root does not reach its documents.
 
@@ -118,6 +118,8 @@ Two cases decide which plugins a file gets:
 - A run with a `[hooks]` route or a `[formats]` mapping to a plugin hook, or with a plugin reporter selected by `--format`, gives every file the plugins, hooks and formats of the root config. The root config is the `--config` file when you pass one, or else the nearest config of the working directory. With `--config`, the named file supplies the plugins, hooks and formats, and the config of the working directory supplies none. A route in any config that the run reaches, a nested config included, switches the run to the root set. Below a nested config that does not extend the root config, the plugins of the nested config then do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
 
 In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
+
+A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. A nested config grants nothing. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
 
 ## Check the result
 
