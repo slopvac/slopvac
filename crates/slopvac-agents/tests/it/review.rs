@@ -268,6 +268,24 @@ fn dry_run_prints_the_payload_and_never_calls_the_provider() {
     assert_eq!(mock.calls.get(), 0);
 }
 
+/// The revised bytes come from the file the caller resolved, not from the operand again, so the
+/// config chosen for that file and the document sent cannot come from two different files.
+#[test]
+fn the_revised_bytes_come_from_the_resolved_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let matches = args(dir.path(), &["--dry-run"]);
+    let resolved = dir.path().join("resolved.md");
+    fs::write(&resolved, "Resolved sentinel text.\n").unwrap();
+    let env = ReviewEnv {
+        revised: Some(resolved),
+        ..ReviewEnv::default()
+    };
+
+    let out = run(&matches, &env).unwrap();
+
+    assert!(out.contains("Resolved sentinel text."), "{out}");
+}
+
 #[test]
 fn a_run_needs_a_trusted_provider_and_an_online_session() {
     let dir = tempfile::tempdir().unwrap();

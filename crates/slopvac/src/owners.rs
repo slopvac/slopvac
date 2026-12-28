@@ -905,7 +905,8 @@ pub(crate) fn review(
     err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let root = cwd();
-    let config = revised_config(m, &root, upgrade)?;
+    let revised = resolved_revised(m, &root);
+    let config = revised_config(m, &root, revised.as_deref(), upgrade)?;
     let value = |key: &str| {
         config
             .as_ref()
@@ -920,6 +921,7 @@ pub(crate) fn review(
         provider: provider.as_ref().map(|p| p as &dyn review::ModelProvider),
         author_model: value("author_model"),
         reviewer_model: value("model"),
+        revised,
     };
     match review::run(m, &review_env) {
         Ok(text) => {
@@ -930,14 +932,22 @@ pub(crate) fn review(
     }
 }
 
+/// The `REVISED` operand resolved once: its symlinks followed, as the one path that picks the
+/// config and that the review reads. `None` when the operand is absent or does not resolve, so
+/// the review reports the missing file from the operand itself.
+fn resolved_revised(m: &ArgMatches, root: &Path) -> Option<PathBuf> {
+    let given = m.get_one::<PathBuf>("revised")?;
+    std::fs::canonicalize(root.join(given)).ok()
+}
+
 /// The config of `review`: the `--config` file, else the effective config of its `REVISED`
-/// operand, the nearest config of the
-/// directory that holds the revised file, after its symlinks resolve, or `None` when no
-/// `slopvac.toml` is on that path. A revised file that does not exist takes the config of the
-/// directory named before its last component; the review then reports the missing file.
+/// operand, the nearest config of the directory that holds the resolved revised file, or `None`
+/// when no `slopvac.toml` is on that path. A revised file that does not exist takes the config
+/// of the directory named before its last component; the review then reports the missing file.
 fn revised_config(
     m: &ArgMatches,
     root: &Path,
+    resolved: Option<&Path>,
     upgrade: &UpgradeHelp,
 ) -> Result<Option<std::sync::Arc<slopvac_config::LoadedConfig>>, CliError> {
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
@@ -947,10 +957,13 @@ fn revised_config(
             .map(Some)
             .map_err(|e| engine::config_error(&e, root));
     }
-    let revised = m
-        .get_one::<PathBuf>("revised")
-        .map_or_else(|| root.to_path_buf(), |p| root.join(p));
-    let file = std::fs::canonicalize(&revised).unwrap_or(revised);
+    let file = resolved.map_or_else(
+        || {
+            m.get_one::<PathBuf>("revised")
+                .map_or_else(|| root.to_path_buf(), |p| root.join(p))
+        },
+        Path::to_path_buf,
+    );
     let dir = file.parent().unwrap_or(root);
     discovery
         .nearest(dir)
