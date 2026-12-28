@@ -1835,6 +1835,11 @@ fn status_line(
     };
     let source_changed = matches!(trust, CliText::PartSourceChanged);
     parts.push(trust);
+    if let Some(hash) = inspected.and_then(|_| in_place_env_hash(pack)) {
+        parts.push(CliText::EnvHash {
+            hash: hash.to_string(),
+        });
+    }
     match &s.python {
         PythonState::NotChecked => {}
         PythonState::Verified(_) => parts.push(CliText::PartPythonVerified),
@@ -2250,6 +2255,10 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
             id: line(s.id.as_str()),
             version: s.version.to_string(),
             kind: kind_name(pack.kind),
+            env_hash: matches!(s.state, PackState::InPlace(_))
+                .then(|| in_place_env_hash(pack))
+                .flatten()
+                .map(|hash| hash.to_string()),
             state,
             provides,
             provides_failure,
@@ -3489,6 +3498,14 @@ fn run_trust_data(
             hash: record.hash,
         },
     )?;
+    if let Some(hash) = DataKey::of(&pack, &tree).portable_env_hash(pack.id.as_str()) {
+        say(
+            out,
+            &CliText::EnvHash {
+                hash: hash.to_string(),
+            },
+        )?;
+    }
     say(
         out,
         &match &pack.signature {
@@ -3543,6 +3560,18 @@ fn verify_data_tree(
             id: pack.id.clone(),
             source,
         })),
+    }
+}
+
+/// The portable `SLOPVAC_TRUST` hash of the data plugin `pack` from a path source, for a caller
+/// that found its project directory read in place (policies.md, section 1.6). `None` for a code
+/// plugin or any other source, whose `SLOPVAC_TRUST` value is the hash `plugins trust` records.
+fn in_place_env_hash(pack: &LockedPack) -> Option<Digest> {
+    match (pack.kind, pack.source.kind()) {
+        (PackKind::Data, SourceKind::Path(rel)) => {
+            Some(crate::trust::data_env_hash_in_place(pack.id.as_str(), rel))
+        }
+        _ => None,
     }
 }
 

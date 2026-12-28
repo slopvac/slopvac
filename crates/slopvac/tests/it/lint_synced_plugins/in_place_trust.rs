@@ -195,6 +195,36 @@ fn the_portable_env_hash_trusts_a_directory_plugin_wherever_it_is(#[case] digest
     }
 }
 
+/// `plugins list --format json` gives a directory plugin's `SLOPVAC_TRUST` value as `env_hash`,
+/// apart from the location hash that the trust store records: copied into `SLOPVAC_TRUST` after
+/// `plugins untrust`, it trusts the plugin (policies.md, section 1.6).
+#[test]
+fn the_listed_env_hash_trusts_a_directory_plugin_after_untrust() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    let out = sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "list", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let listed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let env_hash = listed["result"]["plugins"][0]["env_hash"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no env_hash: {listed}"))
+        .to_owned();
+    sandbox.ok_in(
+        &sandbox.project(),
+        &["--offline", "plugins", "untrust", "acme"],
+    );
+
+    assert_acme_loaded(&sandbox.lint_in(&sandbox.project(), Some(&env_hash)), "hit");
+}
+
 /// Every file under `dir` with its bytes, by path; empty when `dir` does not exist.
 fn files_under(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();

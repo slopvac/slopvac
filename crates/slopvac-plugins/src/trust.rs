@@ -528,6 +528,15 @@ pub fn data_trust_hash_in_place(name: &str, location: &str) -> Digest {
     Digest::of(&canonical_json_of(&doc))
 }
 
+/// The portable hash that `SLOPVAC_TRUST` names for the data plugin `name` read in place from
+/// the project directory at the path source text `rel`: [`data_trust_hash`] of the stand-in
+/// [`crate::lock::Digest::of_path_source`]. It covers the id and the path text only, so one value
+/// trusts the plugin in every checkout (policies.md, section 1.6).
+#[must_use]
+pub fn data_env_hash_in_place(name: &str, rel: &str) -> Digest {
+    data_trust_hash(name, crate::lock::Digest::of_path_source(rel).as_str())
+}
+
 /// What the trust hash of a data plugin covers.
 #[derive(Debug, Clone, Copy)]
 pub enum DataKey<'a> {
@@ -568,9 +577,17 @@ impl DataKey<'_> {
     pub fn env_hash(&self, name: &str) -> Digest {
         match self {
             Self::Locked(tree) => data_trust_hash(name, tree),
-            Self::InPlace { rel, .. } => {
-                data_trust_hash(name, crate::lock::Digest::of_path_source(rel).as_str())
-            }
+            Self::InPlace { rel, .. } => data_env_hash_in_place(name, rel),
+        }
+    }
+
+    /// The hash that `SLOPVAC_TRUST` names for the plugin `name` when it differs from the one
+    /// the trust store records: for a directory read in place, and `None` for any other key.
+    #[must_use]
+    pub fn portable_env_hash(&self, name: &str) -> Option<Digest> {
+        match self {
+            Self::Locked(_) => None,
+            Self::InPlace { rel, .. } => Some(data_env_hash_in_place(name, rel)),
         }
     }
 

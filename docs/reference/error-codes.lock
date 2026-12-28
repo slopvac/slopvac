@@ -1435,6 +1435,7 @@ plugins-config-range-invalid text
 plugins-config-source-invalid text
 plugins-config-write-failed error
 plugins-detail-withheld text
+plugins-env-hash text
 plugins-extract-capture-alloc text
 plugins-extract-capture-limit text
 plugins-extract-changed text

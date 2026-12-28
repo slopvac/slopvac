@@ -300,6 +300,10 @@
         "^x-": true
       },
       "properties": {
+        "env_hash": {
+          "description": "The value that `SLOPVAC_TRUST` takes to trust the plugin, when it is not the hash that `plugins trust` records: a data plugin read in place from a project directory, whose portable hash covers its id and path text (policies.md, section 1.6). Absent for any other plugin.",
+          "type": "string"
+        },
         "id": {
           "description": "The plugin id.",
           "type": "string"
