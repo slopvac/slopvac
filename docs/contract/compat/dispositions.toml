@@ -128,7 +128,7 @@
 "behavior:onboard-output" = { summary = "onboard.", disposition = "preserve", owner = "slopvac-8l4.12.10", note = "onboard prints the agent onboarding text." }
 "behavior:init-flags" = { summary = "init flags.", disposition = "preserve", owner = "slopvac-8l4.12.8", note = "init flags select profile, path, harnesses and skills." }
 "behavior:init-idempotence" = { summary = "init idempotence.", disposition = "preserve", owner = "slopvac-8l4.12.8", note = "A second init leaves files unchanged unless --force." }
-"behavior:setup-list-remove-check" = { summary = "setup actions.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --list, --remove and --check; remove deletes only what setup wrote." }
+"behavior:setup-list-remove-check" = { summary = "setup actions.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership." }
 "behavior:setup-root" = { summary = "setup --root.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --root targets another directory." }
 "behavior:prime-topics" = { summary = "prime topics.", disposition = "preserve", owner = "slopvac-8l4.11.1", note = "prime write, review and report keep their text contract; new topics join." }
 "behavior:inspection-filters" = { summary = "rules/explain filters.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules filters by category, kind, genre and profile." }
