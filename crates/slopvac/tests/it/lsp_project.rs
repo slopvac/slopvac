@@ -31,13 +31,26 @@ impl Session {
 
     /// A session whose server runs with `envs` set.
     fn start_with(dir: &Path, envs: &[(&str, &str)]) -> TestResult<Self> {
+        Self::spawn(dir, envs, &json!({}))
+    }
+
+    /// A session with a client that can register file watchers.
+    fn start_watching(dir: &Path) -> TestResult<Self> {
+        Self::spawn(
+            dir,
+            &[],
+            &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+        )
+    }
+
+    fn spawn(dir: &Path, envs: &[(&str, &str)], capabilities: &Value) -> TestResult<Self> {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
         cmd.arg("lsp")
             .current_dir(dir)
             .envs(envs.iter().copied())
             .env_remove("SLOPVAC_LOG")
             .env_remove("SLOPVAC_RST_CONVERTER");
-        let server = Server::spawn(cmd, &json!({}), WAIT)?;
+        let server = Server::spawn(cmd, capabilities, WAIT)?;
         Ok(Self { server })
     }
 
@@ -47,6 +60,16 @@ impl Session {
 
     fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Value> {
         self.server.wait_for(pred)
+    }
+
+    /// Every frame up to and including the first that satisfies `pred`.
+    fn frames_until(&self, pred: impl Fn(&Value) -> bool) -> TestResult<Vec<Value>> {
+        let seen = std::cell::RefCell::new(Vec::new());
+        self.wait_for(|m| {
+            seen.borrow_mut().push(m.clone());
+            pred(m)
+        })?;
+        Ok(seen.into_inner())
     }
 
     fn open(&mut self, dir: &Path, rel: &str, text: &str) -> TestResult {
@@ -68,6 +91,11 @@ impl Session {
 
     fn finish(self) -> TestResult {
         self.server.finish()
+    }
+
+    /// Answer the server's request `request`, as a client that took it.
+    fn respond(&mut self, request: &Value) -> TestResult {
+        self.server.respond(request)
     }
 }
 
@@ -740,6 +768,65 @@ fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document
         "{relinted}"
     );
     assert_eq!(diagnostics_on(&session, &config)?, json!([]));
+    session.finish()?;
+    Ok(())
+}
+
+/// The watch that the first lint under a broken nested config adds covers that file only once
+/// the client takes it. A fix made on disk before the client answered sends no event; the
+/// answer alone makes the server check the files it watches, so the error on the config
+/// clears and the open document is linted again (config.md, section 2.2).
+#[test]
+fn a_config_fixed_before_the_client_takes_its_watch_clears_on_the_answer() -> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    let nested = root.join("sub/slopvac.toml");
+    fs::write(&nested, "schema_version = 3\nprofile = [\n").expect("nested");
+    let mut session = Session::start_watching(&root)?;
+    let first = session.wait_for(|m| m["method"] == "client/registerCapability")?;
+    session.respond(&first)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let config = uri_of(&root, "sub/slopvac.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    let watches_nested = |m: &Value| {
+        m["method"] == "client/registerCapability"
+            && m["params"]["registrations"][0]["registerOptions"]["watchers"]
+                .as_array()
+                .is_some_and(|w| {
+                    w.iter()
+                        .any(|w| w["globPattern"] == nested.display().to_string())
+                })
+    };
+    let frames = session.frames_until(watches_nested)?;
+    let codes_on = |frames: &[Value], uri: &str| -> TestResult<Vec<Vec<String>>> {
+        frames
+            .iter()
+            .filter(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+            })
+            .map(|m| codes_of(&m["params"]["diagnostics"]))
+            .collect()
+    };
+    assert_eq!(codes_on(&frames, &doc)?, [["lsp-lint-incomplete"]]);
+    assert_eq!(codes_on(&frames, &config)?, [["config-parse"]]);
+    let replacement = frames.last().expect("the registration").clone();
+
+    fs::write(&nested, "schema_version = 3\n").expect("fixed");
+    session.respond(&replacement)?;
+    // The answer is handled before the next document opens, so whatever it shows comes first.
+    session.open(&root, "b.md", SLOPPY)?;
+    let barrier = uri_of(&root, "b.md");
+    let frames = session.frames_until(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == barrier
+    })?;
+    assert_eq!(codes_on(&frames, &config)?, [Vec::<String>::new()]);
+    // The reload lints the open document again, before or after the new one.
+    let relinted = match codes_on(&frames, &doc)?.pop() {
+        Some(codes) => codes,
+        None => codes_of(&diagnostics_on(&session, &doc)?)?,
+    };
+    assert!(relinted.iter().any(|c| c == LEXICON), "{relinted:?}");
     session.finish()?;
     Ok(())
 }

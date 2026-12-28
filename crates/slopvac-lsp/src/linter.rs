@@ -83,11 +83,12 @@ pub trait Linter: Send + Sync {
         Drained::default()
     }
 
-    /// The files the cached builds read whose state on disk differs from what each build
-    /// found when it began, as absolute paths. The server calls it once the client
-    /// acknowledges a file watcher registration: a change made before the watch covered a
-    /// file sends no event, so the server reloads for the files named here. The default has
-    /// none.
+    /// The files the linter watches, or that its builds read, whose state on disk differs
+    /// from what they held when they joined the watch list or the build began, as absolute
+    /// paths. The server calls it each time the client acknowledges the file watcher
+    /// registration it holds, the first one or a replacement: a change made before the watch
+    /// covered a file sends no event, so the server reloads for the files named here. The
+    /// default has none.
     fn reconcile(&self) -> Vec<PathBuf> {
         Vec::new()
     }

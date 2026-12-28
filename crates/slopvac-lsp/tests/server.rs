@@ -2306,10 +2306,11 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
 }
 
 /// A linter whose files changed before the client's watch covered them: its check of the
-/// cached builds names `drifted` once, and each reload records what it was told changed and
-/// watches one more file, so the reload shows as a new registration.
+/// files it watches names `drifted` once each time the test sets it, and each reload records
+/// what it was told changed and watches one more file, so the reload shows as a new
+/// registration.
 struct Drifting {
-    drifted: Mutex<Option<PathBuf>>,
+    drifted: Arc<Mutex<Option<PathBuf>>>,
     reloads: Arc<Mutex<Vec<Vec<PathBuf>>>>,
 }
 
@@ -2349,14 +2350,15 @@ fn respond(conn: &Connection, request: &Request) {
 }
 
 /// A registration covers changes only once the client acknowledged it: the acknowledgement
-/// of the one the client holds checks what the cached builds read, and a file that changed
-/// meanwhile reloads, though no event reported it. The acknowledgement of a registration that
-/// was replaced checks nothing.
+/// of the one the client holds, the first one and each replacement, checks the files the
+/// linter watches, and a file that changed meanwhile reloads, though no event reported it.
+/// The acknowledgement of a registration that was replaced checks nothing.
 #[test]
 fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
     let reloads = Arc::new(Mutex::new(Vec::new()));
+    let drifted = Arc::new(Mutex::new(Some(PathBuf::from("/state/provenance.json"))));
     let (conn, handle) = watching_session(Drifting {
-        drifted: Mutex::new(Some(PathBuf::from("/state/provenance.json"))),
+        drifted: Arc::clone(&drifted),
         reloads: Arc::clone(&reloads),
     });
     let first = next_request(&conn);
@@ -2374,10 +2376,28 @@ fn acknowledging_the_watch_reloads_for_a_file_that_changed_before_it() {
     );
     let unregister = next_request(&conn);
     assert_eq!(unregister.method, "client/unregisterCapability");
-    // The first registration is replaced, so its late acknowledgement starts no check; the
-    // shutdown answer after it is the barrier.
+
+    // The acknowledgement of the replacement checks again.
+    *drifted.lock().unwrap() = Some(PathBuf::from("/state/revocations.json"));
+    respond(&conn, &second);
+    let third = next_request(&conn);
+    assert_eq!(third.method, "client/registerCapability");
+    assert_eq!(
+        *reloads.lock().unwrap(),
+        [
+            vec![PathBuf::from("/state/provenance.json")],
+            vec![PathBuf::from("/state/revocations.json")],
+        ]
+    );
+    let unregister = next_request(&conn);
+    assert_eq!(unregister.method, "client/unregisterCapability");
+
+    // Both are replaced, so their late acknowledgements start no check; the shutdown answer
+    // after them is the barrier.
     *reloads.lock().unwrap() = Vec::new();
+    *drifted.lock().unwrap() = Some(PathBuf::from("/state/trust.json"));
     respond(&conn, &first);
+    respond(&conn, &second);
     end_session(&conn, handle);
     assert!(reloads.lock().unwrap().is_empty());
 }

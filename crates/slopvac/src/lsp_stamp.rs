@@ -1,10 +1,10 @@
-//! What the language server found of each file a build read, so it can tell later that the
-//! file changed meanwhile, also when no watch reported the change.
+//! What the language server found of each file it watches or a build read, so it can tell later
+//! that the file changed meanwhile, also when no watch reported the change.
 //!
 //! A client watches a file only once it has taken the registration for it: a change made
 //! before that sends no event. When the client acknowledges a registration, the server
-//! compares the stamp of each file a cached build read with the file on disk, and drops the
-//! builds whose files differ (see `lsp_project`).
+//! compares the stamp of each file it watches, and of each file a cached build read, with the
+//! file on disk, and reloads for the files that differ (see `lsp_project`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::FileType;
@@ -49,7 +49,7 @@ pub(crate) fn changed(stamps: &BTreeMap<PathBuf, Option<Stamp>>) -> Vec<PathBuf>
 }
 
 /// The stamp of the name `path`, not followed; `None` when nothing has that name.
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     let kind = meta.file_type();
     let target = if kind.is_symlink() {

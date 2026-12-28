@@ -30,9 +30,11 @@
 //! next lint tries it again, and it looks up the nearest config of each folder again. The
 //! other catalogues stay.
 //!
-//! A catalogue also keeps a stamp of each file it read ([`crate::lsp_stamp`]). A change made
-//! before the client took the watch of a file sends no event, so once the client acknowledges
-//! a watch registration, the server reloads for each file whose stamp differs from the disk.
+//! Each file to watch keeps a stamp of what it held when it joined the list, and a catalogue
+//! keeps one of each file it read, taken as its build began ([`crate::lsp_stamp`]). A change
+//! made before the client took the watch of a file sends no event, so each time the client
+//! acknowledges a watch registration, the first one or a replacement, the server reloads for
+//! each file whose stamp differs from the disk, also one that a build still running reads.
 //!
 //! Every reload counts an epoch. Work that began under an earlier epoch (a config read, a
 //! catalogue or an engine build) may finish after a reload, and its result must not enter the
@@ -343,10 +345,24 @@ struct Loaded {
     /// of their roots, and the per-user plugin state, absolute and normalised: the files to
     /// watch.
     dependencies: BTreeSet<PathBuf>,
+    /// What each file to watch held when it joined them, or, for a file a build reads, when
+    /// that build began, also while it runs. A file that differs from its stamp once the
+    /// client's watch covers it changed unreported ([`Linter::reconcile`]).
+    stamps: BTreeMap<PathBuf, Option<Stamp>>,
     /// The names of the per-user plugin state files that the files to watch hold, from the
     /// last load.
     state_names: BTreeSet<PathBuf>,
     state: State,
+}
+
+impl Loaded {
+    /// Add the files of `stamps` to the files to watch, each with its stamp unless it has one.
+    fn watch(&mut self, stamps: BTreeMap<PathBuf, Option<Stamp>>) {
+        for (file, stamp) in stamps {
+            self.dependencies.insert(file.clone());
+            self.stamps.entry(file).or_insert(stamp);
+        }
+    }
 }
 
 /// A point in a lookup that a test can pause at, to interleave a reload there.
@@ -355,6 +371,8 @@ struct Loaded {
 enum Stage {
     /// A config was read from disk and is not in the cache yet.
     ConfigRead,
+    /// A catalogue was built and is not in the cache yet.
+    CatalogBuilt,
     /// An engine was built and is not in the cache yet.
     EngineBuilt,
     /// A probe engine was built and is not in the cache yet.
@@ -438,6 +456,7 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
+            stamps: BTreeMap::new(),
             state_names: BTreeSet::new(),
             // Replaced by the load below.
             state: State::Failed(String::new()),
@@ -505,8 +524,7 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
 /// each link that the target of such a link goes through, and the file of each of those names
 /// in the directory the parent's links lead to, so a record under a linked state directory is
 /// known by its real path too, also before it exists. A relative link points from the
-/// directory it is in on
-/// disk.
+/// directory it is in on disk.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
     // As many links as a path lookup follows, so a loop of links ends.
     const MAX_LINKS: usize = 40;
@@ -705,12 +723,22 @@ impl Project {
         };
         let mut dependencies = state_names.clone();
         loaded.state_names = state_names;
+        // A kept catalogue keeps the stamps of what it read; every other file to watch is
+        // stamped now, before this load reads it.
+        let mut stamps = BTreeMap::new();
         if let State::Ready(ready) = &loaded.state {
             for (_, built) in ready.catalogs.iter() {
                 dependencies.extend(built.watched.iter().cloned());
+                stamps.extend(built.inputs.clone());
+            }
+        }
+        for file in &dependencies {
+            if !stamps.contains_key(file) {
+                stamps.insert(file.clone(), lsp_stamp::stamp(file));
             }
         }
         loaded.dependencies = dependencies;
+        loaded.stamps = stamps;
         loaded.epoch
     }
 
@@ -761,15 +789,21 @@ impl Project {
         dir: &Path,
         found: Result<Option<&Arc<LoadedConfig>>, &ConfigError>,
     ) {
+        let read = match found {
+            Ok(config) => config.map_or(&[][..], |config| config.dependencies()),
+            Err(error) => error.dependencies(),
+        };
+        let mut files = BTreeSet::new();
+        watch_all(&mut files, read);
+        // Stamped without the lock, so a lint goes on meanwhile.
+        let stamps = lsp_stamp::stamps(&files);
         let Some(mut loaded) = self.current(epoch) else {
             return;
         };
         let loaded = &mut *loaded;
+        loaded.watch(stamps);
         match found {
             Ok(config) => {
-                if let Some(config) = config {
-                    watch_all(&mut loaded.dependencies, config.dependencies());
-                }
                 if let State::Ready(ready) = &mut loaded.state {
                     ready.configs.insert(dir.to_path_buf(), config.cloned());
                     if let Some(file) = ready.read_failed.remove(dir)
@@ -781,7 +815,6 @@ impl Project {
                 }
             }
             Err(error) => {
-                watch_all(&mut loaded.dependencies, error.dependencies());
                 let gone = matches!(error, ConfigError::Io { file: None, .. }) && dir != self.root;
                 if let State::Ready(ready) = &mut loaded.state
                     && !gone
@@ -821,7 +854,9 @@ impl Project {
         let Some(config) = config else {
             return Ok((key, Arc::new(Built::core(&core))));
         };
-        let (built, notices) = self.build(&core, config);
+        let (built, notices) = self.build(epoch, &core, config);
+        #[cfg(test)]
+        self.paused_at(Stage::CatalogBuilt);
         let built = Arc::new(built);
         let Some(mut loaded) = self.current(epoch) else {
             return Ok((key, built));
@@ -833,7 +868,6 @@ impl Project {
         if let Some(existing) = ready.catalogs.get(&key) {
             return Ok((key, Arc::clone(existing)));
         }
-        loaded.dependencies.extend(built.watched.iter().cloned());
         for (shown, notice) in notices {
             if ready.notified.insert(shown.clone()) {
                 ready.pending.push(Pending {
@@ -861,7 +895,7 @@ impl Project {
     }
 
     /// The catalogue of `config` over the built-in rules of `core`, and its warnings.
-    fn build(&self, core: &Catalog, config: &LoadedConfig) -> (Built, Vec<Keyed>) {
+    fn build(&self, epoch: u64, core: &Catalog, config: &LoadedConfig) -> (Built, Vec<Keyed>) {
         let mut watched = BTreeSet::new();
         watch_all(&mut watched, config.dependencies());
         // The lock pins the plugins the config lists, so a change to it loads them again. It is
@@ -884,6 +918,11 @@ impl Project {
             read.extend(self.plugin_state.iter().flat_map(|file| names_of(file)));
         }
         let inputs = lsp_stamp::stamps(&read);
+        // The files join the watch list as the build begins, so the check after a watch the
+        // client took covers a build that runs meanwhile.
+        if let Some(mut loaded) = self.current(epoch) {
+            loaded.watch(inputs.clone());
+        }
         match self.load_catalog(core, config) {
             Ok((catalog, set, notices)) => (
                 Built {
@@ -1353,14 +1392,20 @@ impl Linter for ProjectLinter {
     }
 
     fn reconcile(&self) -> Vec<PathBuf> {
-        // Compared without the lock, so a lint goes on meanwhile.
-        let builds: Vec<Arc<Built>> = match &self.project.loaded().state {
-            State::Ready(ready) => ready.catalogs.iter().map(|(_, b)| Arc::clone(b)).collect(),
-            State::Failed(_) => Vec::new(),
+        // Compared without the lock, so a lint goes on meanwhile. A file that two cached
+        // builds read keeps one stamp in the watch list, so each build compares its own too.
+        let (stamps, builds) = {
+            let loaded = self.project.loaded();
+            let builds: Vec<Arc<Built>> = match &loaded.state {
+                State::Ready(ready) => ready.catalogs.iter().map(|(_, b)| Arc::clone(b)).collect(),
+                State::Failed(_) => Vec::new(),
+            };
+            (loaded.stamps.clone(), builds)
         };
         let changed: BTreeSet<PathBuf> = builds
             .iter()
             .flat_map(|built| lsp_stamp::changed(&built.inputs))
+            .chain(lsp_stamp::changed(&stamps))
             .collect();
         changed.into_iter().collect()
     }
@@ -1741,6 +1786,29 @@ mod tests {
         });
         *project.pause.lock().unwrap() = None;
         assert!(lexicon_found(&linter, &document));
+    }
+
+    /// The check that follows a watch the client took covers a build still in progress: the
+    /// plugin lock that the catalogue of the root config read, created before that build
+    /// joined the cache, is named, though no cached build read it.
+    #[test]
+    fn the_check_of_the_watched_files_names_a_file_of_a_build_in_progress() {
+        let (_dir, root, server) = nested_project();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let lock = root.join(slopvac_plugins::update::LOCK_PATH);
+        let (reached, proceed) = pause_at(&project, Stage::CatalogBuilt);
+        std::thread::scope(|scope| {
+            let reload = scope.spawn(|| linter.reload(&[], &[]));
+            // The reload has built the root catalogue and is about to cache it.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+            std::fs::write(&lock, "").unwrap();
+            let changed = linter.reconcile();
+            proceed.send(()).unwrap();
+            reload.join().unwrap();
+            assert_eq!(changed, [lock.clone()]);
+        });
     }
 
     #[test]
