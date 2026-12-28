@@ -533,9 +533,48 @@ fn an_extended_file_outside_the_project_is_watched_and_shows_its_own_error() -> 
     changed(&mut session, &uri_of(&root, "../shared/base.toml"))?;
     let shown = diagnostics_on(&session, &base)?;
     assert_eq!(shown.as_array().map(Vec::len), Some(1), "{shown}");
+    // The reload lints the open document again, which reads the file, and `fs::write`
+    // truncates before it writes: a fix written during that read can leave it empty for the
+    // lint, which shows it as a 2.x config until the reload for the fix. The lint has read the
+    // file once the document is published.
+    assert_eq!(session.codes(&root, "a.md")?, ["lsp-lint-incomplete"]);
     fs::write(top.join("shared/base.toml"), "schema_version = 3\n").expect("fix");
     changed(&mut session, &base)?;
     assert_eq!(diagnostics_on(&session, &base)?, json!([]));
+    session.finish()?;
+    Ok(())
+}
+
+/// The error from a lint's read of a half written extended file clears after a repair.
+/// `fs::write` truncates before it writes, and an empty file is a 2.x config, so the test leaves
+/// the file empty and edits the document to have it read.
+#[test]
+fn the_error_from_a_half_written_extended_file_clears_after_a_repair() -> TestResult {
+    let dir = project("schema_version = 3\nextends = [\"base.toml\"]\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::write(root.join("base.toml"), "schema_version = 3\nprofile = [\n").expect("base");
+    let mut session = Session::start(&root)?;
+    let base = uri_of(&root, "base.toml");
+    assert_eq!(
+        codes_of(&diagnostics_on(&session, &base)?)?,
+        ["config-parse"]
+    );
+    session.open(&root, "a.md", SLOPPY)?;
+    assert_eq!(session.codes(&root, "a.md")?, ["lsp-lint-incomplete"]);
+    fs::write(root.join("base.toml"), "").expect("truncate");
+    session.notify(
+        "textDocument/didChange",
+        &json!({"textDocument": {"uri": uri_of(&root, "a.md"), "version": 2}, "contentChanges": [{"text": SLOPPY}]}),
+    )?;
+    assert_eq!(session.codes(&root, "a.md")?, ["lsp-lint-incomplete"]);
+    assert_eq!(
+        codes_of(&diagnostics_on(&session, &base)?)?,
+        ["config-legacy-version"]
+    );
+    fs::write(root.join("base.toml"), "schema_version = 3\n").expect("fix");
+    changed(&mut session, &base)?;
+    assert_eq!(diagnostics_on(&session, &base)?, json!([]));
+    assert!(session.codes(&root, "a.md")?.iter().any(|c| c == LEXICON));
     session.finish()?;
     Ok(())
 }
