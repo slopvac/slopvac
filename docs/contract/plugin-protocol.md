@@ -681,7 +681,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H33 | A frame whose body stops halfway. | The request deadline expires, `plugin-timeout`. |
 | H34 | Request ids after completion and after cancel. | No id repeats. At the maximum id the host reports `request-id-exhausted` and sends no wrapped id. |
 | H35 | Integer fields given as `1.0`, `1e2` and `9007199254740992`. | Rejected. |
-| H20 | An untrusted plugin, and a plugin whose files changed after trust. | No spawn. The error names `slopvac plugins trust`. (N8) |
+| H20 | A listed plugin with no trust, and a trusted plugin whose installed tree changes before the spawn gate rechecks it. | No spawn. The first case is `plugin-untrusted` and the second is `plugin-hash-mismatch`. Each error names `slopvac plugins trust`. (N8) |
 | H21 | A document with a path outside the root, and `document-path` granted. | The plugin sees `<external>/<file name>`. |
 | H22 | A recipe returns an absolute path, a `..` path, and a symlink target outside the root. | All three are refused. Nothing is written. |
 | H23 | Two documents whose batch exceeds `maxMessageBytes`. | The host sends two messages. |
