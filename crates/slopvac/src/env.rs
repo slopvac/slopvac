@@ -50,6 +50,21 @@ pub trait Env {
     }
 }
 
+/// The per-user directory `kind` as every command resolves it: the variables of `env`, and the
+/// account home of [`Env::home_dir`] when `HOME` is unset or empty. Reads no file and opens no
+/// connection.
+///
+/// # Errors
+/// As [`slopvac_fs::resolve_dir_with`]: a variable that is not Unicode, or no home at all.
+pub fn user_dir(
+    env: &dyn Env,
+    kind: slopvac_fs::DirKind,
+) -> slopvac_fs::Result<slopvac_fs::ResolvedDir> {
+    let lookup = |name: &str| env.lookup(name);
+    let home = || env.home_dir();
+    slopvac_fs::resolve_dir_with(kind, &lookup, &home)
+}
+
 /// The real process environment.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemEnv;

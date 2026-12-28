@@ -239,6 +239,29 @@ fn a_list_verified_against_caller_supplied_roots_gives_no_verified_revocations()
     assert!(source.verified_cached().is_none());
 }
 
+/// The cache is read from the descriptor that the caller opened: a file that replaces the path
+/// after that open is never read, so a caller that checked the descriptor reads what it checked.
+#[test]
+fn a_cache_read_from_an_opened_file_ignores_a_file_that_replaced_the_path() {
+    let env = Env::new();
+    env.warm(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[]));
+    let revs = env.offline("2026-11-02T00:00:00Z");
+    let path = revs.cache_file();
+    let opened = fs::File::open(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, "not json").unwrap();
+
+    let current = revs.cached_from(opened).unwrap();
+    assert!(current.list.revokes_key(OLD_KEY_ID));
+    assert_eq!(current.fetched_at.as_deref(), Some(FETCHED));
+    assert_eq!(current.notices, vec![]);
+    // The path itself now holds the replacement, which does not verify.
+    assert!(matches!(
+        revs.cached(),
+        Err(RevocationError::CacheInvalid { .. })
+    ));
+}
+
 #[test]
 fn refresh_verifies_and_caches_the_list_for_offline_use() {
     let env = Env::new();

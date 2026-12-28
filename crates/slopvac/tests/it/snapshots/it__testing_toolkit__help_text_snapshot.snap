@@ -13,7 +13,7 @@ Commands:
   explain      Explain a rule.
   rules        List rules.
   init         Write a commented slopvac.toml and set up agent steering.
-  doctor       Check the binary, configuration and plugin health.
+  doctor       Check the binary, configuration, plugins, reviewer agents and the revocation list.
   self         Manage this installation.
   lsp          Run the language server on standard input and output.
   migrate      Migrate a 2.x project to 3.0: config, inline directives and steering blocks

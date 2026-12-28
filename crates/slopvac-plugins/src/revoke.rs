@@ -709,12 +709,31 @@ impl Revocations {
     pub fn cached(&self) -> Result<Current, RevocationError> {
         #[cfg(feature = "test-support")]
         self.touch();
-        let Some((list, fetched_at)) = self.read_cache()? else {
-            return Ok(Current {
+        let cache = self.read_cache()?;
+        Ok(self.current(cache))
+    }
+
+    /// [`Revocations::cached`] from the cache file that the caller already opened and checked,
+    /// so the bytes come from that descriptor and the path is never opened again. Never uses
+    /// the network.
+    ///
+    /// # Errors
+    /// [`RevocationError::CacheInvalid`] when the file cannot be read or does not hold a list
+    /// a root key signed.
+    pub fn cached_from(&self, file: File) -> Result<Current, RevocationError> {
+        #[cfg(feature = "test-support")]
+        self.touch();
+        let cache = self.read_cache_from(file)?;
+        Ok(self.current(Some(cache)))
+    }
+
+    fn current(&self, cache: Option<(RevocationList, String)>) -> Current {
+        let Some((list, fetched_at)) = cache else {
+            return Current {
                 list: RevocationList::default(),
                 fetched_at: None,
                 notices: vec![RevocationNotice::Missing],
-            });
+            };
         };
         let notices = if list.expired_at(self.now_at) {
             vec![RevocationNotice::Stale {
@@ -724,11 +743,11 @@ impl Revocations {
         } else {
             vec![]
         };
-        Ok(Current {
+        Current {
             list,
             fetched_at: Some(fetched_at),
             notices,
-        })
+        }
     }
 
     /// The cached list as a [`VerifiedRevocations`]: `Some` only when this source has the
@@ -875,16 +894,24 @@ impl Revocations {
     }
 
     fn read_cache(&self) -> Result<Option<(RevocationList, String)>, RevocationError> {
-        let path = self.cache_file();
-        let invalid = |why: String| RevocationError::CacheInvalid {
-            path: path.as_path().into(),
-            why,
-        };
-        let file = match File::open(&path) {
+        let file = match File::open(self.cache_file()) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(invalid(e.to_string())),
+            Err(e) => return Err(self.cache_invalid(e.to_string())),
         };
+        self.read_cache_from(file).map(Some)
+    }
+
+    fn cache_invalid(&self, why: String) -> RevocationError {
+        RevocationError::CacheInvalid {
+            path: self.cache_file().as_path().into(),
+            why,
+        }
+    }
+
+    /// The list in the cache file `file`, which the caller opened. The path is not opened.
+    fn read_cache_from(&self, file: File) -> Result<(RevocationList, String), RevocationError> {
+        let invalid = |why: String| self.cache_invalid(why);
         let mut raw = Vec::new();
         file.take(MAX_CACHE_BYTES + 1)
             .read_to_end(&mut raw)
@@ -899,7 +926,7 @@ impl Revocations {
         }
         let list = RevocationList::verify(doc.statement.as_bytes(), &doc.minisig, &self.roots)
             .map_err(|e| invalid(raw_reason(e)))?;
-        Ok(Some((list, doc.fetched_at)))
+        Ok((list, doc.fetched_at))
     }
 
     fn floor_file(&self) -> PathBuf {

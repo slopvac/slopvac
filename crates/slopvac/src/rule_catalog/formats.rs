@@ -771,6 +771,53 @@ mod tests {
         FormatMap::of(Some(&config)).with_reporter(PluginFormat::parse(selector))
     }
 
+    /// The doctor routes of a config that lists the code plugins `p0` to `p{n-1}` and routes a
+    /// tagger of each, none of them locked.
+    fn doctor_routes(dir: &Path, n: usize) -> Vec<crate::doctor::RouteLine> {
+        use std::fmt::Write as _;
+        let mut text = String::from("schema_version = 3\n");
+        for i in 0..n {
+            write!(
+                text,
+                "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
+            )
+            .unwrap();
+        }
+        let taggers: Vec<String> = (0..n).map(|i| format!("\"p{i}:t\"")).collect();
+        write!(text, "[hooks]\ntaggers = [{}]\n", taggers.join(", ")).unwrap();
+        let config = slopvac_config::load_text(
+            &dir.join("slopvac.toml"),
+            "slopvac.toml",
+            text,
+            crate::lint_settings::presets(),
+        )
+        .expect("the config loads");
+        crate::doctor::RouteProbe::routes(&ConfigRoutes::new(Some(Arc::new(config)), false))
+    }
+
+    /// Past the limit on live hosts a run stops with `config-budget-exceeded` before it checks
+    /// any route, so doctor refuses every route that lint calls with that code. At the limit each
+    /// route keeps its own status.
+    #[rstest::rstest]
+    #[case::past_the_limit(9, true)]
+    #[case::at_the_limit(8, false)]
+    fn doctor_refuses_every_lint_route_past_the_plugin_hosts_limit(
+        #[case] plugins: usize,
+        #[case] refused: bool,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let routes = doctor_routes(dir.path(), plugins);
+        assert_eq!(routes.len(), plugins);
+        for route in &routes {
+            if refused {
+                assert_eq!(route.status, "refused", "{route:?}");
+                assert_eq!(route.code, Some("config-budget-exceeded"), "{route:?}");
+            } else {
+                assert_ne!(route.code, Some("config-budget-exceeded"), "{route:?}");
+            }
+        }
+    }
+
     fn code(routing: Result<Routing, CliError>) -> Option<&'static str> {
         routing.err().map(|e| e.code)
     }

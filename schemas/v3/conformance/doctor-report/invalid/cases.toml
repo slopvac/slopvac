@@ -21,3 +21,7 @@
 "pin-registry-host-too-long.json" = "/trust/pinned_keys/0/registry"
 "pin-registry-uppercase.json" = "/trust/pinned_keys/0/registry"
 "pin-registry-port-leading-zero.json" = "/trust/pinned_keys/0/registry"
+"warning-code-not-a-code.json" = "/warnings/0/code"
+"reviewer-model-not-printable.json" = "/reviewers/0/model"
+"revocations-status-unknown.json" = "/revocations/status"
+"revocations-null.json" = "/revocations"

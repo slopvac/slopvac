@@ -146,6 +146,49 @@ pub(super) fn plugin_load_status(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+/// A stable kebab-case code.
+pub(super) fn code(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])"
+    })
+}
+
+/// What the revocation list cache holds. The set grows.
+pub(super) fn revocations_status(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "enum": ["ok", "expired", "absent", "invalid"],
+        "x-slopvac-extensible": true
+    })
+}
+
+/// A UTC time as `YYYY-MM-DDTHH:MM:SSZ`, or `null`.
+pub(super) fn nullable_utc_time(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "oneOf": [
+            {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-9]))T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?![\\s\\S])"
+            },
+            { "type": "null" }
+        ]
+    })
+}
+
+/// A model name that doctor prints, or `null`.
+pub(super) fn nullable_model(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "oneOf": [
+            {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}(?![\\s\\S])"
+            },
+            { "type": "null" }
+        ]
+    })
+}
+
 /// A stable kebab-case code, or `null` when there is no refusal.
 pub(super) fn nullable_code(_: &mut SchemaGenerator) -> Schema {
     json_schema!({

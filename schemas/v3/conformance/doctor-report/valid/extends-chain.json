@@ -8,7 +8,7 @@
   "config": {"ok": false, "sources": [
     {"layer": "project", "file": "slopvac.toml", "status": "ok", "error": null},
     {"layer": "extends", "file": "conf/base.toml", "status": "ok", "error": null},
-    {"layer": "extends", "file": "<external>/team.toml", "status": "missing", "error": "file not found"}
+    {"layer": "extends", "file": "<external>/team.toml", "status": "missing", "error": "file not found", "code": "config-extends-missing"}
   ]},
   "plugins": {"lockfile": {"file": ".slopvac/plugins.lock", "status": "absent", "error": null}, "items": []},
   "trust": {"status": "absent", "error": null, "trusted_plugins": 0, "pinned_keys": []},

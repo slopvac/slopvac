@@ -91,9 +91,11 @@ impl World {
 /// or state directory. The cache directory exists and is empty.
 const QUIET_TAIL: &str = "plugins: .slopvac/plugins.lock absent\n\
 trust: absent (0 plugin approvals, 0 pinned keys)\n\
-cache dir: <external>/cache (exists, 0 bytes)\n\
-data dir: <external>/slopvac (absent)\n\
-state dir: <external>/slopvac (absent)\n";
+revocations: absent\n\
+cache dir: $SLOPVAC_CACHE_DIR (exists, 0 bytes)\n\
+data dir: $XDG_DATA_HOME/slopvac (absent)\n\
+state dir: $XDG_STATE_HOME/slopvac (absent)\n\
+warning[revocation-list-missing]: no revocation list has been fetched; run `slopvac plugins sync` online\n";
 
 #[test]
 fn an_install_receipt_names_the_channel_in_the_first_line() {
@@ -197,7 +199,7 @@ fn a_failing_config_file_is_listed_with_its_fixed_message() {
         format!(
             "update: no cached check\n\
 update checks: off (env)\n\
-config project: slopvac.toml invalid: not valid TOML (line 2)\n\
+config project: slopvac.toml invalid: not valid TOML (line 2) [config-parse]\n\
 {QUIET_TAIL}problems found\n"
         )
     );
@@ -216,9 +218,11 @@ update checks: off (env)\n\
 config: none found, defaults apply\n\
 plugins: .slopvac/plugins.lock unreadable: not a regular file\n\
 trust: absent (0 plugin approvals, 0 pinned keys)\n\
-cache dir: <external>/cache (exists, 0 bytes)\n\
-data dir: <external>/slopvac (absent)\n\
-state dir: <external>/slopvac (absent)\n\
+revocations: absent\n\
+cache dir: $SLOPVAC_CACHE_DIR (exists, 0 bytes)\n\
+data dir: $XDG_DATA_HOME/slopvac (absent)\n\
+state dir: $XDG_STATE_HOME/slopvac (absent)\n\
+warning[revocation-list-missing]: no revocation list has been fetched; run `slopvac plugins sync` online\n\
 problems found\n"
     );
 }
@@ -240,9 +244,11 @@ config: none found, defaults apply\n\
 plugins: .slopvac/plugins.lock ok\n\
 \u{20}\u{20}acme-tagger 0.3.1 (code) not-installed\n\
 trust: absent (0 plugin approvals, 0 pinned keys)\n\
-cache dir: <external>/cache (exists, 0 bytes)\n\
-data dir: <external>/slopvac (absent)\n\
-state dir: <external>/slopvac (absent)\n\
+revocations: absent\n\
+cache dir: $SLOPVAC_CACHE_DIR (exists, 0 bytes)\n\
+data dir: $XDG_DATA_HOME/slopvac (absent)\n\
+state dir: $XDG_STATE_HOME/slopvac (absent)\n\
+warning[revocation-list-missing]: no revocation list has been fetched; run `slopvac plugins sync` online\n\
 ok\n"
     );
 }
@@ -253,7 +259,7 @@ fn a_directory_with_files_reports_its_size() {
     fs::write(w.root.path().join("cache").join("a"), b"12345").expect("file");
     let (_, rest) = w.report(&[]);
     assert!(
-        rest.contains("cache dir: <external>/cache (exists, 5 bytes)\n"),
+        rest.contains("cache dir: $SLOPVAC_CACHE_DIR (exists, 5 bytes)\n"),
         "{rest}"
     );
 }
