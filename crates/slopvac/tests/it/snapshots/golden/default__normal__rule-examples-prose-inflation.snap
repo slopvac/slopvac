@@ -129,12 +129,12 @@ expression: document
     {
       "budget": null,
       "category": "orwell",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 1.775,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.592,
       "over_budget": false,
-      "per_100_words": 1.775,
-      "score": 82.2,
+      "per_100_words": 0.592,
+      "score": 94.1,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 19,
+  "errors": 17,
   "findings": [
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 9,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 8,
-        "start": 2
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 8,
         "start": 2
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 11,
-      "end_column": 24,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 23,
-        "start": 10
       }
     },
     {
@@ -804,26 +772,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "19 error(s), limit 0",
-      "13.61 severity-weighted findings per 100 words, budget 3.0",
+      "17 error(s), limit 0",
+      "12.43 severity-weighted findings per 100 words, budget 3.0",
       "score 0.0, minimum 70.0",
       "prose-discipline at 0.89 severity-weighted findings per 100 words, budget 0.8"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-inflation.md",
-  "per_100_words": 15.976,
+  "per_100_words": 14.793,
   "profile": "normal",
   "prose": {
-    "errors": 19,
-    "findings": 27,
-    "per_100_words": 15.976,
+    "errors": 17,
+    "findings": 25,
+    "per_100_words": 14.793,
     "warnings": 8
   },
   "score": 0.0,
   "sentences": 28,
   "suggestions": 0,
-  "total_findings": 27,
+  "total_findings": 25,
   "unchecked": [],
   "warnings": 8,
   "words": 169

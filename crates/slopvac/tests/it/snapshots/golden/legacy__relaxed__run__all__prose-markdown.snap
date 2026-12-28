@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 1,
@@ -8,8 +8,8 @@ expression: "run_record(code, summary)"
     "ai_register": {
       "strong": {
         "errors": 0,
-        "findings": 10,
-        "per_100_words": 0.065,
+        "findings": 9,
+        "per_100_words": 0.058,
         "warnings": 0
       },
       "weak": {
@@ -68,10 +68,10 @@ expression: "run_record(code, summary)"
       {
         "category": "ai-tells-register",
         "errors": 0,
-        "findings": 14,
-        "per_100_words": 0.09,
+        "findings": 13,
+        "per_100_words": 0.084,
         "score": 99.4,
-        "suggestions": 11,
+        "suggestions": 10,
         "warnings": 3
       },
       {
@@ -104,10 +104,10 @@ expression: "run_record(code, summary)"
       {
         "category": "orwell",
         "errors": 0,
-        "findings": 10,
-        "per_100_words": 0.065,
-        "score": 99.6,
-        "suggestions": 10,
+        "findings": 3,
+        "per_100_words": 0.019,
+        "score": 99.8,
+        "suggestions": 3,
         "warnings": 0
       },
       {
@@ -158,10 +158,10 @@ expression: "run_record(code, summary)"
       {
         "category": "prose-inflation",
         "errors": 0,
-        "findings": 29,
-        "per_100_words": 0.187,
-        "score": 97.4,
-        "suggestions": 11,
+        "findings": 40,
+        "per_100_words": 0.258,
+        "score": 97.2,
+        "suggestions": 22,
         "warnings": 18
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, summary)"
     ],
     "documents": 47,
     "errors": 3,
-    "findings": 208,
+    "findings": 211,
     "passed": false,
-    "per_100_words": 1.342,
+    "per_100_words": 1.361,
     "prose": {
       "errors": 3,
-      "findings": 135,
-      "per_100_words": 0.871,
+      "findings": 139,
+      "per_100_words": 0.897,
       "warnings": 26
     },
     "score": 96.9,
-    "suggestions": 170,
+    "suggestions": 173,
     "warnings": 35,
     "words": 15500
   }

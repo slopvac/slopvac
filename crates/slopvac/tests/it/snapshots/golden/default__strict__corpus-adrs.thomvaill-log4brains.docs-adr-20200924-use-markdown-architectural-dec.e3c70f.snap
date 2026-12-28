@@ -201,12 +201,12 @@ expression: document
     {
       "budget": null,
       "category": "prose-inflation",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.552,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.552,
+      "score": 94.5,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 5,
+  "errors": 6,
   "findings": [
     {
       "ai_signal": "weak",
@@ -548,31 +548,47 @@ expression: document
         "end": 1441,
         "start": 1437
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 24,
+      "end_column": 46,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "performs the following",
+      "message": "nominalisation: performs the following -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 1543,
+        "start": 1521
+      }
     }
   ],
   "gate": {
     "passed": false,
     "reasons": [
-      "5 error(s), limit 0",
+      "6 error(s), limit 0",
       "4 Unicode dash(es), limit 0",
-      "4.70 severity-weighted findings per 100 words, budget 1.5",
-      "score 20.3, minimum 85.0"
+      "5.25 severity-weighted findings per 100 words, budget 1.5",
+      "score 11.7, minimum 85.0"
     ]
   },
   "paragraphs": 3,
   "path": "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f.md",
-  "per_100_words": 6.63,
+  "per_100_words": 7.182,
   "profile": "strict",
   "prose": {
-    "errors": 5,
-    "findings": 8,
-    "per_100_words": 4.42,
+    "errors": 6,
+    "findings": 9,
+    "per_100_words": 4.972,
     "warnings": 3
   },
-  "score": 20.3,
+  "score": 11.7,
   "sentences": 27,
   "suggestions": 0,
-  "total_findings": 12,
+  "total_findings": 13,
   "unchecked": [],
   "warnings": 7,
   "words": 181

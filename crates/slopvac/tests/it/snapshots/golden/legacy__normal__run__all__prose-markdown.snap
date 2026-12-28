@@ -7,9 +7,9 @@ expression: "run_record(code, &summary)"
   "summary": {
     "ai_register": {
       "strong": {
-        "errors": 10,
-        "findings": 14,
-        "per_100_words": 0.09,
+        "errors": 9,
+        "findings": 13,
+        "per_100_words": 0.084,
         "warnings": 0
       },
       "weak": {
@@ -67,9 +67,9 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ai-tells-register",
-        "errors": 14,
-        "findings": 14,
-        "per_100_words": 0.09,
+        "errors": 13,
+        "findings": 13,
+        "per_100_words": 0.084,
         "score": 97.9,
         "suggestions": 0,
         "warnings": 0
@@ -103,10 +103,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "orwell",
-        "errors": 11,
-        "findings": 16,
-        "per_100_words": 0.103,
-        "score": 96.0,
+        "errors": 4,
+        "findings": 9,
+        "per_100_words": 0.058,
+        "score": 96.9,
         "suggestions": 0,
         "warnings": 5
       },
@@ -157,10 +157,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 30,
-        "findings": 41,
-        "per_100_words": 0.265,
-        "score": 92.3,
+        "errors": 41,
+        "findings": 52,
+        "per_100_words": 0.335,
+        "score": 89.9,
         "suggestions": 11,
         "warnings": 0
       },
@@ -248,10 +248,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-verbs",
         "errors": 0,
-        "findings": 159,
-        "per_100_words": 1.026,
-        "score": 97.5,
-        "suggestions": 159,
+        "findings": 145,
+        "per_100_words": 0.935,
+        "score": 97.7,
+        "suggestions": 145,
         "warnings": 0
       },
       {
@@ -274,18 +274,18 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 47,
-    "errors": 132,
-    "findings": 928,
+    "errors": 135,
+    "findings": 917,
     "passed": false,
-    "per_100_words": 5.987,
+    "per_100_words": 5.916,
     "prose": {
-      "errors": 86,
-      "findings": 782,
-      "per_100_words": 5.045,
+      "errors": 90,
+      "findings": 772,
+      "per_100_words": 4.981,
       "warnings": 245
     },
-    "score": 76.4,
-    "suggestions": 498,
+    "score": 76.0,
+    "suggestions": 484,
     "warnings": 298,
     "words": 15500
   }

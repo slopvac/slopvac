@@ -129,11 +129,11 @@ expression: document
     {
       "budget": 0.4,
       "category": "orwell",
-      "errors": 8,
-      "findings": 8,
-      "gating_per_100_words": 9.195,
+      "errors": 4,
+      "findings": 4,
+      "gating_per_100_words": 4.598,
       "over_budget": true,
-      "per_100_words": 9.195,
+      "per_100_words": 4.598,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 17,
+  "errors": 13,
   "findings": [
     {
       "ai_signal": "none",
@@ -568,22 +568,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 9,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 317,
-        "start": 311
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 3,
       "end_column": 9,
@@ -596,22 +580,6 @@ expression: document
       "span": {
         "end": 317,
         "start": 311
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 22,
-      "end_column": 35,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 343,
-        "start": 330
       }
     },
     {
@@ -675,22 +643,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 11,
-      "end_line": 21,
-      "line": 21,
-      "matched_text": "seamless",
-      "message": "\"seamless\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 426,
-        "start": 418
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 3,
       "end_column": 11,
@@ -703,22 +655,6 @@ expression: document
       "span": {
         "end": 426,
         "start": 418
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 13,
-      "end_column": 21,
-      "end_line": 21,
-      "line": 21,
-      "matched_text": "powerful",
-      "message": "\"powerful\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 436,
-        "start": 428
       }
     },
     {
@@ -741,10 +677,10 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "17 error(s), limit 0",
-      "21.84 severity-weighted findings per 100 words, budget 1.5",
+      "13 error(s), limit 0",
+      "17.24 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
-      "orwell at 9.20 severity-weighted findings per 100 words, budget 0.4",
+      "orwell at 4.60 severity-weighted findings per 100 words, budget 0.4",
       "prose-craft at 1.15 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.3",
       "ste-practices at 0.57 severity-weighted findings per 100 words, budget 0.5",
@@ -755,18 +691,18 @@ expression: document
   },
   "paragraphs": 12,
   "path": "rule-examples-orwell.md",
-  "per_100_words": 24.138,
+  "per_100_words": 19.54,
   "profile": "strict",
   "prose": {
-    "errors": 17,
-    "findings": 21,
-    "per_100_words": 24.138,
+    "errors": 13,
+    "findings": 17,
+    "per_100_words": 19.54,
     "warnings": 4
   },
   "score": 0.0,
   "sentences": 12,
   "suggestions": 0,
-  "total_findings": 21,
+  "total_findings": 17,
   "unchecked": [],
   "warnings": 4,
   "words": 87

@@ -202,12 +202,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-inflation",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.028,
+      "score": 99.9,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -631,6 +631,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 25,
+      "end_column": 40,
+      "end_line": 500,
+      "line": 500,
+      "matched_text": "take precedence",
+      "message": "nominalisation: take precedence -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 24353,
+        "start": 24338
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 1,
       "end_column": 64,
@@ -668,18 +684,18 @@ expression: document
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 0.525,
+  "per_100_words": 0.552,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 15,
-    "per_100_words": 0.414,
+    "findings": 16,
+    "per_100_words": 0.442,
     "warnings": 0
   },
-  "score": 98.7,
+  "score": 98.6,
   "sentences": 312,
-  "suggestions": 19,
-  "total_findings": 19,
+  "suggestions": 20,
+  "total_findings": 20,
   "unchecked": [],
   "warnings": 0,
   "words": 3621

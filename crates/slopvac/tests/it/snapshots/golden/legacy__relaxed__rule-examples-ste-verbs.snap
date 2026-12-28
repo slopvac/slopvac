@@ -202,12 +202,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-inflation",
       "errors": 0,
-      "findings": 1,
+      "findings": 3,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.402,
-      "score": 99.0,
-      "suggestions": 1,
+      "per_100_words": 1.205,
+      "score": 97.0,
+      "suggestions": 3,
       "warnings": 0
     },
     {
@@ -407,6 +407,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "message": "nominalisation: Do a verification -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 10,
       "end_column": 29,
@@ -420,6 +436,22 @@ expression: document
         "end": 1446,
         "start": 1427
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "provides protection",
+      "message": "nominalisation: provides protection -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
     }
   ],
   "gate": {
@@ -428,18 +460,18 @@ expression: document
   },
   "paragraphs": 30,
   "path": "rule-examples-ste-verbs.md",
-  "per_100_words": 1.606,
+  "per_100_words": 2.41,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 4,
-    "per_100_words": 1.606,
+    "findings": 6,
+    "per_100_words": 2.41,
     "warnings": 0
   },
-  "score": 96.0,
+  "score": 94.0,
   "sentences": 30,
-  "suggestions": 4,
-  "total_findings": 4,
+  "suggestions": 6,
+  "total_findings": 6,
   "unchecked": [],
   "warnings": 0,
   "words": 249

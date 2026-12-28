@@ -129,12 +129,12 @@ expression: document
     {
       "budget": null,
       "category": "orwell",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.122,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.122,
-      "score": 98.8,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 13,
+  "errors": 12,
   "findings": [
     {
       "ai_signal": "strong",
@@ -675,22 +675,6 @@ expression: document
       "span": {
         "end": 1850,
         "start": 1817
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 35,
-      "end_column": 48,
-      "end_line": 69,
-      "line": 69,
-      "matched_text": "battle-tested",
-      "message": "\"battle-tested\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 1850,
-        "start": 1837
       }
     },
     {
@@ -1273,25 +1257,25 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "13 error(s), limit 0",
-      "4.28 severity-weighted findings per 100 words, budget 3.0",
-      "score 60.1, minimum 70.0"
+      "12 error(s), limit 0",
+      "4.16 severity-weighted findings per 100 words, budget 3.0",
+      "score 61.0, minimum 70.0"
     ]
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 6.968,
+  "per_100_words": 6.846,
   "profile": "normal",
   "prose": {
-    "errors": 3,
-    "findings": 6,
-    "per_100_words": 0.733,
+    "errors": 2,
+    "findings": 5,
+    "per_100_words": 0.611,
     "warnings": 3
   },
-  "score": 60.1,
+  "score": 61.0,
   "sentences": 111,
   "suggestions": 0,
-  "total_findings": 57,
+  "total_findings": 56,
   "unchecked": [],
   "warnings": 44,
   "words": 818

@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 1,
@@ -8,8 +8,8 @@ expression: "run_record(code, summary)"
     "ai_register": {
       "strong": {
         "errors": 0,
-        "findings": 9,
-        "per_100_words": 0.183,
+        "findings": 8,
+        "per_100_words": 0.163,
         "warnings": 0
       },
       "weak": {
@@ -68,10 +68,10 @@ expression: "run_record(code, summary)"
       {
         "category": "ai-tells-register",
         "errors": 0,
-        "findings": 14,
-        "per_100_words": 0.285,
-        "score": 98.9,
-        "suggestions": 11,
+        "findings": 13,
+        "per_100_words": 0.265,
+        "score": 99.0,
+        "suggestions": 10,
         "warnings": 3
       },
       {
@@ -104,10 +104,10 @@ expression: "run_record(code, summary)"
       {
         "category": "orwell",
         "errors": 0,
-        "findings": 10,
-        "per_100_words": 0.204,
-        "score": 99.2,
-        "suggestions": 10,
+        "findings": 3,
+        "per_100_words": 0.061,
+        "score": 99.7,
+        "suggestions": 3,
         "warnings": 0
       },
       {
@@ -158,10 +158,10 @@ expression: "run_record(code, summary)"
       {
         "category": "prose-inflation",
         "errors": 0,
-        "findings": 27,
-        "per_100_words": 0.549,
-        "score": 95.4,
-        "suggestions": 9,
+        "findings": 35,
+        "per_100_words": 0.712,
+        "score": 95.1,
+        "suggestions": 17,
         "warnings": 18
       },
       {
@@ -280,11 +280,11 @@ expression: "run_record(code, summary)"
     "per_100_words": 3.114,
     "prose": {
       "errors": 3,
-      "findings": 92,
-      "per_100_words": 1.872,
+      "findings": 93,
+      "per_100_words": 1.893,
       "warnings": 26
     },
-    "score": 92.9,
+    "score": 93.1,
     "suggestions": 116,
     "warnings": 34,
     "words": 4914

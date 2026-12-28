@@ -202,12 +202,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-inflation",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.552,
+      "score": 98.6,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -420,6 +420,22 @@ expression: document
         "end": 831,
         "start": 828
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 24,
+      "end_column": 46,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "performs the following",
+      "message": "nominalisation: performs the following -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1543,
+        "start": 1521
+      }
     }
   ],
   "gate": {
@@ -430,18 +446,18 @@ expression: document
   },
   "paragraphs": 3,
   "path": "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f.md",
-  "per_100_words": 2.21,
+  "per_100_words": 2.762,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 4,
-    "per_100_words": 2.21,
+    "findings": 5,
+    "per_100_words": 2.762,
     "warnings": 0
   },
-  "score": 94.5,
+  "score": 93.1,
   "sentences": 27,
-  "suggestions": 4,
-  "total_findings": 4,
+  "suggestions": 5,
+  "total_findings": 5,
   "unchecked": [],
   "warnings": 0,
   "words": 181

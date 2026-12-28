@@ -130,12 +130,12 @@ expression: document
       "budget": 2.0,
       "category": "orwell",
       "errors": 0,
-      "findings": 2,
+      "findings": 0,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 95.0,
-      "suggestions": 2,
+      "score": 100.0,
+      "suggestions": 0,
       "warnings": 0
     },
     {
@@ -359,22 +359,6 @@ expression: document
   "findings": [
     {
       "ai_signal": "none",
-      "category": "orwell",
-      "column": 6,
-      "end_column": 12,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 11,
-        "start": 5
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 6,
       "end_column": 12,
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 11,
         "start": 5
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 14,
-      "end_column": 27,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 26,
-        "start": 13
       }
     },
     {
@@ -496,14 +464,14 @@ expression: document
   "profile": "relaxed",
   "prose": {
     "errors": 2,
-    "findings": 8,
+    "findings": 6,
     "per_100_words": 0.0,
     "warnings": 3
   },
-  "score": 22.5,
+  "score": 27.5,
   "sentences": 5,
-  "suggestions": 3,
-  "total_findings": 8,
+  "suggestions": 1,
+  "total_findings": 6,
   "unchecked": [
     {
       "code": "comment-rules-not-run",

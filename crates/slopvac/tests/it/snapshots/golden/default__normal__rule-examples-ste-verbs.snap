@@ -201,12 +201,12 @@ expression: document
     {
       "budget": null,
       "category": "prose-inflation",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.402,
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 1.205,
       "over_budget": false,
-      "per_100_words": 0.402,
-      "score": 96.0,
+      "per_100_words": 1.205,
+      "score": 88.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 4,
+  "errors": 6,
   "findings": [
     {
       "ai_signal": "none",
@@ -471,6 +471,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 1,
+      "end_column": 18,
+      "end_line": 53,
+      "line": 53,
+      "matched_text": "Do a verification",
+      "message": "nominalisation: Do a verification -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 1339,
+        "start": 1322
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 10,
       "end_column": 29,
@@ -484,29 +500,47 @@ expression: document
         "end": 1446,
         "start": 1427
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 57,
+      "line": 57,
+      "matched_text": "provides protection",
+      "message": "nominalisation: provides protection -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
+      "span": {
+        "end": 1446,
+        "start": 1427
+      }
     }
   ],
   "gate": {
     "passed": false,
     "reasons": [
-      "4 error(s), limit 0",
+      "6 error(s), limit 0",
+      "3.21 severity-weighted findings per 100 words, budget 3.0",
+      "score 68.3, minimum 70.0",
       "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.8"
     ]
   },
   "paragraphs": 30,
   "path": "rule-examples-ste-verbs.md",
-  "per_100_words": 3.213,
+  "per_100_words": 4.016,
   "profile": "normal",
   "prose": {
-    "errors": 4,
-    "findings": 8,
-    "per_100_words": 3.213,
+    "errors": 6,
+    "findings": 10,
+    "per_100_words": 4.016,
     "warnings": 4
   },
-  "score": 75.9,
+  "score": 68.3,
   "sentences": 30,
   "suggestions": 0,
-  "total_findings": 8,
+  "total_findings": 10,
   "unchecked": [],
   "warnings": 4,
   "words": 249
