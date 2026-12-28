@@ -10,6 +10,21 @@
 <!-- fires: tp, title case that has a declared term in it -->
 ## Install The Plugin With Vale
 
+<!-- silent: fp, a public identifier (a standards-body prefix and a number) is no capitalised word (slopvac-8l4.24.149) -->
+## RFC 9110 Semantics
+
+<!-- silent: fp, a hyphenated public identifier -->
+## CVE-2024-3094 Timeline
+
+<!-- silent: fp, a two-part public identifier -->
+## ISO/IEC 27001 Controls
+
+<!-- fires: tp, title case that has a public identifier in it -->
+## RFC 9110 Semantics And Content
+
+<!-- fires: tp, a prefix with no number is no identifier -->
+## ISO Semantics Guide
+
 <!-- fires: tp, title case with no declared term -->
 ## Getting Started Quickly
 

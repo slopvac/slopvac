@@ -456,7 +456,8 @@ impl ProperNoun {
 /// reads two capitalised words as title case, and the name of a product, such as `MegaLinter`
 /// or `Vale`, is no such word. The detector holds when the heading reads as sentence case
 /// once each occurrence of a declared term is set aside: fewer than two capitalised words
-/// remain, or none after the first is a plain `Xxxx` word.
+/// remain, or none after the first is a plain `Xxxx` word. A public identifier such as
+/// `RFC 9110` or `CVE-2024-3094` is set aside the same way.
 ///
 /// The terms are the engine's term set, which [`Detectors::with_terms`] hands over. A match
 /// in a text with no declared term is left in place.
@@ -473,6 +474,13 @@ impl Default for DeclaredTerm {
     }
 }
 
+/// The prefixes of the public identifiers that `declared-term` sets aside, longest first:
+/// the numbered documents of standards bodies and vulnerability catalogues.
+const IDENTIFIER_PREFIXES: [&str; 14] = [
+    "ISO/IEC", "CAPEC", "FIPS", "IEEE", "ECMA", "RFC", "BCP", "STD", "ISO", "IEC", "CVE", "CWE",
+    "PEP", "JEP",
+];
+
 impl DeclaredTerm {
     /// The heading with each declared term replaced by a lower-case filler of its length.
     fn without_terms(text: &str, spans: &[Range<usize>]) -> String {
@@ -485,6 +493,55 @@ impl DeclaredTerm {
                 }
             })
             .collect()
+    }
+
+    /// The public identifiers in `text`: a prefix of the closed list `IDENTIFIER_PREFIXES`,
+    /// written in capitals, then a space or a hyphen and a number such as `9110`, `2024-3094`
+    /// or `8.1`. A prefix with no number, and a prefix inside a longer word, are no match.
+    fn identifier_spans(text: &str) -> Vec<Range<usize>> {
+        let bytes = text.as_bytes();
+        let mut spans = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let word_start = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+            let end = word_start.then(|| Self::identifier_end(text, at)).flatten();
+            if let Some(end) = end {
+                spans.push(at..end);
+                at = end;
+            } else {
+                at += 1;
+            }
+        }
+        spans
+    }
+
+    /// The end of the public identifier that starts at `at`, if one does.
+    fn identifier_end(text: &str, at: usize) -> Option<usize> {
+        let rest = &text.as_bytes()[at..];
+        let prefix = IDENTIFIER_PREFIXES
+            .iter()
+            .find(|p| rest.starts_with(p.as_bytes()))?;
+        let number = &rest[prefix.len()..];
+        let digits_at = usize::from(matches!(number.first(), Some(b' ' | b'-')));
+        if digits_at == 0 || !number.get(digits_at).is_some_and(u8::is_ascii_digit) {
+            return None;
+        }
+        // Digits, and the dots, colons and hyphens that sit between digits.
+        let mut len = digits_at;
+        while let Some(&b) = number.get(len) {
+            let joins = matches!(b, b'.' | b':' | b'-')
+                && number.get(len + 1).is_some_and(u8::is_ascii_digit);
+            if b.is_ascii_digit() || joins {
+                len += 1;
+            } else {
+                break;
+            }
+        }
+        let end = at + prefix.len() + len;
+        let after = text.as_bytes().get(end);
+        after
+            .is_none_or(|b| !b.is_ascii_alphanumeric())
+            .then_some(end)
     }
 
     /// Whether `text` still reads as Title Case: two capitalised words, and one after the
@@ -512,7 +569,8 @@ impl Detector for DeclaredTerm {
     }
 
     fn detects(&self, site: &MatchSite<'_>) -> bool {
-        let spans = self.terms.exempt_spans(site.text);
+        let mut spans = self.terms.exempt_spans(site.text);
+        spans.extend(Self::identifier_spans(site.text));
         if spans.is_empty() {
             return false;
         }
