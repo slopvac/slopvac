@@ -362,29 +362,69 @@ fn a_directory_walk_selects_what_naming_the_files_selects_under_a_trailing_space
     assert_eq!(code, Some(1), "{reported:?}");
 }
 
-/// With no `slopvac.toml` the built-in list still applies, as it does with an empty config
-/// (`docs/contract/config.md`, section 4): a named file under `vendor/` is not linted and
-/// gets the `input-excluded` notice, and `--explain-config` leaves it out of `inputs`.
+/// Without a `slopvac.toml` the built-in list selects what an empty config selects
+/// (`docs/contract/config.md`, section 4): for a named file, and for the walks that reach
+/// `vendor/a.md` and `CHANGELOG.md`.
+#[rstest]
+#[case::named_file("vendor/a.md", &[], &["input-excluded"])]
+#[case::walked_vendor("vendor", &[], &[])]
+#[case::walked_root(".", &["notes.md"], &[])]
+fn without_a_config_lint_reports_what_an_empty_config_reports(
+    #[case] target: &str,
+    #[case] linted: &[&str],
+    #[case] notice_codes: &[&str],
+) {
+    let dir = repository();
+    write(dir.path(), "vendor/a.md", SLOPPY);
+    write(dir.path(), "CHANGELOG.md", SLOPPY);
+    write(dir.path(), "notes.md", CLEAN);
+    let report = || {
+        let out = slopvac(dir.path())
+            .args(["lint", "--format", "json", target])
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let mut documents = report["documents"].as_array().unwrap().clone();
+        // The one field that has to differ: it names the config file.
+        for document in &mut documents {
+            document.as_object_mut().unwrap().remove("config_sources");
+        }
+        (
+            out.status.code(),
+            documents,
+            report["notices"].as_array().unwrap().clone(),
+        )
+    };
+    let without_config = report();
+    write(dir.path(), "slopvac.toml", "schema_version = 3\n");
+    assert_eq!(without_config, report());
+
+    let (code, documents, notices) = without_config;
+    let paths: Vec<&str> = documents
+        .iter()
+        .map(|d| d["path"].as_str().unwrap())
+        .map(|p| p.strip_prefix("./").unwrap_or(p))
+        .collect();
+    let codes: Vec<&str> = notices
+        .iter()
+        .map(|n| n["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, linted, "{documents:?}");
+    assert_eq!(codes, notice_codes, "{notices:?}");
+    assert_eq!(code, Some(0), "{documents:?} {notices:?}");
+}
+
+/// `--explain-config` leaves a named file under `vendor/` out of `inputs`, with a config or
+/// without one.
 #[rstest]
 #[case::no_config(None)]
 #[case::empty_config(Some("schema_version = 3\n"))]
-fn a_named_default_excluded_file_is_excluded_with_or_without_a_config(
-    #[case] config: Option<&str>,
-) {
+fn explain_config_leaves_out_a_named_default_excluded_file(#[case] config: Option<&str>) {
     let dir = repository();
     if let Some(text) = config {
         write(dir.path(), "slopvac.toml", text);
     }
     write(dir.path(), "vendor/a.md", SLOPPY);
-
-    let out = slopvac(dir.path())
-        .args(["lint", "--format", "json", "vendor/a.md"])
-        .output()
-        .unwrap();
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
-    assert_eq!(report["notices"][0]["code"], "input-excluded", "{report}");
-    assert_eq!(out.status.code(), Some(0), "{report}");
 
     let out = slopvac(dir.path())
         .args([
@@ -402,15 +442,10 @@ fn a_named_default_excluded_file_is_excluded_with_or_without_a_config(
 }
 
 /// Without a config a file outside the request root is not matched against the built-in
-/// list by its absolute path, and the walk of a directory still prunes `vendor/`.
+/// list by its absolute path.
 #[test]
-fn without_a_config_the_walk_prunes_vendor_and_a_path_outside_the_root_stays_linted() {
+fn without_a_config_a_path_outside_the_root_stays_linted() {
     let dir = repository();
-    write(dir.path(), "a.md", CLEAN);
-    write(dir.path(), "vendor/a.md", SLOPPY);
-    let (_, docs) = lint(dir.path(), &["."]);
-    assert_eq!(paths(&docs), ["a.md"], "{docs:?}");
-
     let outer = tempfile::tempdir().unwrap();
     write(outer.path(), "vendor/b.md", SLOPPY);
     let target = outer.path().join("vendor/b.md");
