@@ -1,9 +1,11 @@
-//! The JSON that `slopvac claims` and `slopvac review` print, pinned byte for byte.
+//! The JSON that `slopvac claims` and `slopvac review` print, pinned byte for byte as insta
+//! binary snapshots (a text snapshot would trim trailing whitespace and normalize CRLF).
 //!
-//! The files under `fixtures/wire` are the published wire format. A change that alters one is
-//! a contract change. Write them again with `SLOPVAC_BLESS_WIRE=1`, review the diff, and
-//! never bless to make a failing test pass. The binary's own stdout is pinned against the same
-//! files in the `slopvac` crate (`tests/agents_wire.rs`); the provider-backed plan stays here.
+//! The snapshots under `tests/it/snapshots` with the `wire_` prefix are the published wire
+//! format. A change that alters one is a contract change. Review the diff with
+//! `cargo insta review`, and never accept one to make a failing test pass. The binary's own
+//! stdout is pinned against the same files in the `slopvac` crate (`tests/agents_wire.rs`); the
+//! provider-backed plan stays here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,20 +50,15 @@ impl ModelProvider for Reporting {
     }
 }
 
-fn golden(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/wire")
-        .join(name)
-}
-
-fn assert_golden(name: &str, actual: &str) -> TestResult {
-    let path = golden(name);
-    if std::env::var_os("SLOPVAC_BLESS_WIRE").is_some() {
-        fs::write(&path, actual)?;
-    }
-    let expected = fs::read_to_string(&path).unwrap_or_default();
-    assert_eq!(actual, expected, "{name} changed on the wire");
-    Ok(())
+/// Pins the bytes of `actual` as the binary snapshot `name`, in the directory that the `slopvac` crate also reads,
+/// under the bare name so that both crates compare against one file.
+fn assert_wire(name: &str, actual: &str) {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_snapshot_path(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/snapshots"));
+    settings.set_prepend_module_to_snapshot(false);
+    settings.bind(|| {
+        insta::assert_binary_snapshot!(name, actual.as_bytes().to_vec());
+    });
 }
 
 fn files(dir: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
@@ -99,7 +96,8 @@ fn plan_json(extra: &[&str], env: &ReviewEnv<'_>) -> Result<String, Box<dyn std:
 
 #[test]
 fn claims_report_bytes_are_stable() -> TestResult {
-    assert_golden("claims.json", &claims_json()?)
+    assert_wire("wire_claims.json", &claims_json()?);
+    Ok(())
 }
 
 #[test]
@@ -114,7 +112,8 @@ fn dry_run_plan_bytes_are_stable() -> TestResult {
         ],
         &ReviewEnv::default(),
     )?;
-    assert_golden("plan-dry-run.json", &plan)
+    assert_wire("wire_plan_dry_run.json", &plan);
+    Ok(())
 }
 
 #[test]
@@ -127,5 +126,6 @@ fn plan_with_a_reported_model_keeps_its_item_locations_byte_for_byte() -> TestRe
         &["--author-model", "gpt-5", "--reviewer-model", "claude-x"],
         &env,
     )?;
-    assert_golden("plan-reported.json", &plan)
+    assert_wire("wire_plan_reported.json", &plan);
+    Ok(())
 }

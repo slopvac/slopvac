@@ -55,6 +55,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 divan.workspace = true
+insta.workspace = true
 proptest.workspace = true
 pulldown-cmark.workspace = true
 rstest.workspace = true

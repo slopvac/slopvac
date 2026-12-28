@@ -92,6 +92,9 @@ setup = "stage-validation-plugins-ts"
 # - the heavy list, the first group: the tests that pull requests leave out;
 # - the queue list, the second group: the heavy tests that took under 1 s in the linux-x64 JUnit
 #   of nightly run 51569786147. The queue runs them; pull requests still leave them out.
+#   The 74 heavy tests that a local `nightly` run measured under 1 s (JUnit, 16 tests in
+#   parallel) and that have no `tier:nightly` test-challenge verdict joined the list in
+#   slopvac-8l4.23.177.93, so a change that breaks one fails the merge queue.
 # `ci` runs every test but the heavy list minus the queue list, and `nightly` runs the rest of
 # the heavy list. The perf, TypeScript referee and validation plugin selections run in
 # their own profiles. Every test runs in `ci` or `nightly`, or in one of those.
@@ -945,7 +948,11 @@ not (
 (
   (binary_id(slopvac-engine::it) & (
     test(=golden::golden::corpus_documents::profile_3___relaxed__) |
-    test(=golden::golden::stacklok_pages::profile_3___relaxed__)
+    test(=golden::golden::stacklok_pages::profile_3___relaxed__) |
+    test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context) |
+    test(=golden::golden::corpus_documents::profile_1___strict__) |
+    test(=golden::golden::corpus_documents::profile_2___normal__) |
+    test(=tagging_work::mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)
   )) |
   (binary_id(slopvac-rules::it) & (
     test(=core_rules::every_core_category_file_validates_against_both_schemas) |
@@ -991,7 +998,81 @@ not (
     test(=hooks_s5_write::check_of_a_merge_target_needs_the_block) |
     test(=hooks_s6_plan::a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists) |
     test(=hooks_s6_plan::remove_handles_only_the_entries_of_its_plugin_and_harness) |
-    test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove)
+    test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_1_by_path) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_2_by_link) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_2_by_link) |
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_2_by_link) |
+    test(=enclosing_exclude::a_root_exclude_reaches_a_nested_config_linked_from_outside) |
+    test(=hooks_s3_reporter::an_offline_fallback_config_refuses_a_network_reporter_in_a_clean_tree) |
+    test(=hooks_s3_reporter::an_options_table_for_an_unlisted_reporter_is_refused) |
+    test(=hooks_s4_enable::a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes) |
+    test(=hooks_s4_enable::a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed) |
+    test(=hooks_s4_enable::the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it) |
+    test(=hooks_s4_protected::a_built_in_fix_still_applies_in_a_protected_file) |
+    test(=hooks_s4_protected::a_protected_path_is_withheld_from_any_working_directory::case_2_from_the_file_directory) |
+    test(=hooks_s4_select::a_metric_finding_with_a_span_is_not_sent) |
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant) |
+    test(=hooks_s6_plan::a_cap_crossed_by_the_final_drain_refuses_the_plan::case_1_at_the_cap) |
+    test(=hooks_s6_plan::a_cap_crossed_by_the_final_drain_refuses_the_plan::case_2_past_the_cap) |
+    test(=lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::case_1_working_tree) |
+    test(=lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::case_2_base) |
+    test(=lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::case_1_at_the_cap) |
+    test(=lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::case_2_past_the_cap) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
+    test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again) |
+    test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads) |
+    test(=migrate_enclosing::a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints::case_3_no_source) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_1_oversized) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_2_malformed) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_3_too_deep) |
+    test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored) |
+    test(=migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::case_1_valid) |
+    test(=migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::case_2_malformed) |
+    test(=migrate_lint_sides::a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read) |
+    test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config) |
+    test(=per_file_plugins::a_named_config_failure_precedes_the_config_warnings) |
+    test(=per_file_plugins::a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector) |
+    test(=per_file_plugins::review_takes_the_provider_and_offline_mode_of_the_revised_files_config) |
+    test(=per_file_plugins::the_plugin_hosts_limit_is_checked_before_any_plugin_is_read::case_2_at_the_limit) |
+    test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
+    test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
+    test(=per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::case_1_root_first) |
+    test(=per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::case_2_link_first) |
+    test(=per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::case_1_root_first) |
+    test(=per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::case_2_child_first) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_1_neither_side) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_2_the_config_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_3_the_manifest_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_5_both_sides_but_one_unset) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_6_each_side_another_name) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_7_a_locale_category) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::an_extended_config_grants_no_variable) |
+    test(=testing_toolkit::arbitrary_arguments_never_crash)
+  )) |
+  (binary_id(slopvac) & (
+    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
+    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
+    test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
+    test(=lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::case_1_by_reload) |
+    test(=lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::case_2_by_lints) |
+    test(=rule_catalog::synced::lock_handoff_tests::a_lock_committed_between_the_catalogue_load_and_the_preflight_refuses_the_start) |
+    test(=rule_catalog::synced::lock_handoff_tests::the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded)
+  )) |
+  (binary_id(slopvac-pcre2::limits) & test(=find_all_find_and_captures_report_the_same_limit)) |
+  (binary_id(slopvac-plugin-loader::it) & test(=synced::a_code_plugin_whose_program_is_over_32_mib_loads)) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_2_a_locale_category)
   ))
 )
 )
@@ -2806,7 +2887,11 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 (
   (binary_id(slopvac-engine::it) & (
     test(=golden::golden::corpus_documents::profile_3___relaxed__) |
-    test(=golden::golden::stacklok_pages::profile_3___relaxed__)
+    test(=golden::golden::stacklok_pages::profile_3___relaxed__) |
+    test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context) |
+    test(=golden::golden::corpus_documents::profile_1___strict__) |
+    test(=golden::golden::corpus_documents::profile_2___normal__) |
+    test(=tagging_work::mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)
   )) |
   (binary_id(slopvac-rules::it) & (
     test(=core_rules::every_core_category_file_validates_against_both_schemas) |
@@ -2852,7 +2937,81 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=hooks_s5_write::check_of_a_merge_target_needs_the_block) |
     test(=hooks_s6_plan::a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists) |
     test(=hooks_s6_plan::remove_handles_only_the_entries_of_its_plugin_and_harness) |
-    test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove)
+    test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_1_by_path) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_2_by_link) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_2_by_link) |
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_2_by_link) |
+    test(=enclosing_exclude::a_root_exclude_reaches_a_nested_config_linked_from_outside) |
+    test(=hooks_s3_reporter::an_offline_fallback_config_refuses_a_network_reporter_in_a_clean_tree) |
+    test(=hooks_s3_reporter::an_options_table_for_an_unlisted_reporter_is_refused) |
+    test(=hooks_s4_enable::a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes) |
+    test(=hooks_s4_enable::a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed) |
+    test(=hooks_s4_enable::the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it) |
+    test(=hooks_s4_protected::a_built_in_fix_still_applies_in_a_protected_file) |
+    test(=hooks_s4_protected::a_protected_path_is_withheld_from_any_working_directory::case_2_from_the_file_directory) |
+    test(=hooks_s4_select::a_metric_finding_with_a_span_is_not_sent) |
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant) |
+    test(=hooks_s6_plan::a_cap_crossed_by_the_final_drain_refuses_the_plan::case_1_at_the_cap) |
+    test(=hooks_s6_plan::a_cap_crossed_by_the_final_drain_refuses_the_plan::case_2_past_the_cap) |
+    test(=lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::case_1_working_tree) |
+    test(=lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::case_2_base) |
+    test(=lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::case_1_at_the_cap) |
+    test(=lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::case_2_past_the_cap) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
+    test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again) |
+    test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads) |
+    test(=migrate_enclosing::a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints::case_3_no_source) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_1_oversized) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_2_malformed) |
+    test(=migrate_enclosing::a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate::case_3_too_deep) |
+    test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored) |
+    test(=migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::case_1_valid) |
+    test(=migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::case_2_malformed) |
+    test(=migrate_lint_sides::a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read) |
+    test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config) |
+    test(=per_file_plugins::a_named_config_failure_precedes_the_config_warnings) |
+    test(=per_file_plugins::a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector) |
+    test(=per_file_plugins::review_takes_the_provider_and_offline_mode_of_the_revised_files_config) |
+    test(=per_file_plugins::the_plugin_hosts_limit_is_checked_before_any_plugin_is_read::case_2_at_the_limit) |
+    test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
+    test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
+    test(=per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::case_1_root_first) |
+    test(=per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::case_2_link_first) |
+    test(=per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::case_1_root_first) |
+    test(=per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::case_2_child_first) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_1_neither_side) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_2_the_config_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_3_the_manifest_only) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_5_both_sides_but_one_unset) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_6_each_side_another_name) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_7_a_locale_category) |
+    test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::an_extended_config_grants_no_variable) |
+    test(=testing_toolkit::arbitrary_arguments_never_crash)
+  )) |
+  (binary_id(slopvac) & (
+    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
+    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
+    test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
+    test(=lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::case_1_by_reload) |
+    test(=lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::case_2_by_lints) |
+    test(=rule_catalog::synced::lock_handoff_tests::a_lock_committed_between_the_catalogue_load_and_the_preflight_refuses_the_start) |
+    test(=rule_catalog::synced::lock_handoff_tests::the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded)
+  )) |
+  (binary_id(slopvac-pcre2::limits) & test(=find_all_find_and_captures_report_the_same_limit)) |
+  (binary_id(slopvac-plugin-loader::it) & test(=synced::a_code_plugin_whose_program_is_over_32_mib_loads)) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
+    test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_2_a_locale_category)
   ))
 )
 '''

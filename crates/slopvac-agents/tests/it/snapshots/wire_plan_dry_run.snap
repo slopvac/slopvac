@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-agents/tests/it/wire_output.rs
+expression: actual.as_bytes().to_vec()
+extension: json
+snapshot_kind: binary
+---

@@ -1,0 +1,6 @@
+---
+source: crates/slopvac/tests/it/agents_wire.rs
+expression: out.stdout
+extension: json
+snapshot_kind: binary
+---
