@@ -92,7 +92,7 @@ Build the wheel and this version from the same commit.
 <!-- silent: fp, this release or this version as a named object -->
 Pin the action and this version in the lock file.
 
-<!-- fires: known fp, a named object before a parenthesis reads like a subject before an aside -->
+<!-- fires: known fp, a named object before a parenthesis reads like a subject before an aside (slopvac-sc49.57) -->
 The diff spans 3.0.0 and this release (rc.12).
 
 <!-- silent: fp, this release or this version as a named object -->

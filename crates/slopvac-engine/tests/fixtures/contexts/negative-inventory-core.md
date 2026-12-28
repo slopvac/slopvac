@@ -61,7 +61,7 @@ The step does not pin the text that fills an empty section of the body.
 <!-- fires: known fp, a relative clause that closes with a comma: a closed test for it needs a variable-length lookbehind (PR #1750 review) -->
 A key that the trust store does not pin, gives signature-invalid.
 
-<!-- fires: known fp, a bare label that opens a list -->
+<!-- fires: known fp, a bare label that opens a list (slopvac-sc49.56) -->
 Out of scope:
 
 - Deliberate tampering by a same-user attacker.
@@ -129,7 +129,7 @@ A base image the build does not pin, gets the newest patch.
 <!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 The plugin that the config does not pin, loads from main.
 
-<!-- fires: known fp, a bare label that opens a list -->
+<!-- fires: known fp, a bare label that opens a list (slopvac-sc49.56) -->
 Excluded:
 
 - Deliberate tampering by a same-user attacker.
