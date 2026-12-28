@@ -17,6 +17,7 @@ use serde_json::json;
 use slopvac_diagrams::{label_word_reads, paragraph_splits, prose_analyses};
 use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
 use slopvac_model::{Finding, PackId};
+use slopvac_parse::scan_work;
 
 const FENCES: usize = 200;
 
@@ -257,6 +258,60 @@ fn an_allowlisted_paragraph_beside_many_fences_builds_no_finding_text() {
     assert_eq!(
         (findings.len(), prose_finding_bytes() - built_before),
         (0, 0)
+    );
+}
+
+/// The projection work that [`FENCES`] fences add to a lint of one paragraph that opens with
+/// `prefix` sentences of [`FILLER`], in a document that starts with `head`, and the findings
+/// of the lint with the fences.
+fn fence_scan_work(engine: &Engine, head: &str, prefix: usize) -> (usize, usize) {
+    let paragraph = format!("{head}{}{PARAGRAPH}\n\n", FILLER.repeat(prefix));
+    let fenced = format!(
+        "{paragraph}{}",
+        format!("```mermaid\n{LABELS}```\n\n").repeat(FENCES)
+    );
+    let lint = |source: &str| {
+        let before = scan_work();
+        let findings = engine
+            .lint(&Input::markdown("a.md", source))
+            .unwrap()
+            .findings
+            .len();
+        (scan_work() - before, findings)
+    };
+    let (alone, _) = lint(&paragraph);
+    let (with_fences, findings) = lint(&fenced);
+    (with_fences - alone, findings)
+}
+
+/// Doubling the text before the hit must not cost a scan of it for each fence: the work it
+/// adds stays within a few reads of the added bytes, however many fences there are.
+fn assert_fences_do_not_rescan_the_prefix(engine: &Engine, head: &str) {
+    const PREFIX: usize = 100;
+    let (short, short_findings) = fence_scan_work(engine, head, PREFIX);
+    let (long, long_findings) = fence_scan_work(engine, head, 2 * PREFIX);
+    assert_eq!((short_findings, long_findings), (0, 0));
+    let added = long.saturating_sub(short);
+    assert!(
+        added <= 4 * PREFIX * FILLER.len(),
+        "{FENCES} fences read {added} more for {} more bytes",
+        PREFIX * FILLER.len()
+    );
+}
+
+/// An allowlisted hit is dropped before it is mapped to the source.
+#[test]
+fn an_allowlisted_hit_beside_many_fences_does_not_rescan_its_paragraph() {
+    assert_fences_do_not_rescan_the_prefix(&restatement_only(PARAGRAPH), "");
+}
+
+/// A hit that a filter drops after it is mapped, here a directive, is mapped through the
+/// index of its paragraph, not by a scan from the start of the paragraph.
+#[test]
+fn a_suppressed_hit_beside_many_fences_does_not_rescan_its_paragraph() {
+    assert_fences_do_not_rescan_the_prefix(
+        &restatement_only("unrelated phrase"),
+        "<!-- slopvac-disable -->\n\n",
     );
 }
 

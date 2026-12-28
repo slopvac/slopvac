@@ -6,7 +6,7 @@
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::ops::{Range, RangeInclusive};
@@ -29,7 +29,9 @@ use slopvac_model::{
     KebabName, LineCol, NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError,
     RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
-use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
+use slopvac_parse::{
+    BlockKind, ByteMapper, Document as Parsed, ParseError, parse_markdown, parse_mdx,
+};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
 use slopvac_terms::{Blocklist, TermSet};
 use slopvac_text::{Sentence, TextError, TextType};
@@ -2031,6 +2033,8 @@ struct NearbyProse<'a> {
     base: usize,
     block: &'a slopvac_parse::Block,
     projection: &'a slopvac_parse::Projection,
+    /// The index that maps the paragraph's ranges to the source, shared like `analysis`.
+    mapper: &'a OnceCell<ByteMapper<'a>>,
     /// The sentences of the projection, in its offsets, for a rule limited to a text type.
     sentences: &'a [Sentence],
     /// What the prose checks read from the paragraph, shared by every diagram beside it.
@@ -2117,6 +2121,7 @@ struct Paragraph<'a> {
     projection: &'a slopvac_parse::Projection,
     sentences: &'a [Sentence],
     analysis: slopvac_diagrams::ProseAnalysis<'a>,
+    mapper: OnceCell<ByteMapper<'a>>,
 }
 
 impl NearbyProse<'_> {
@@ -3136,6 +3141,7 @@ impl Run<'_> {
                     projection,
                     sentences,
                     analysis: slopvac_diagrams::ProseAnalysis::new(projection.text()),
+                    mapper: OnceCell::new(),
                 })
             })
             .collect()
@@ -3158,6 +3164,7 @@ impl Run<'_> {
                 projection: paragraph.projection,
                 sentences: paragraph.sentences,
                 analysis: &paragraph.analysis,
+                mapper: &paragraph.mapper,
             });
             base += paragraph.projection.text().len() + 1;
         }
@@ -3212,12 +3219,12 @@ impl Run<'_> {
             let to = hit.end - prose.base;
             if from == 0 && to == prose.text().len() {
                 prose.block.span
-            } else if prose.text().is_char_boundary(from) && prose.text().is_char_boundary(to) {
-                prose.projection.span_for_bytes(from, to)
             } else {
-                return Err(bad(
-                    crate::messages::EnginePhrase::RangeCharacter.as_static()
-                ));
+                prose
+                    .mapper
+                    .get_or_init(|| ByteMapper::new(prose.projection))
+                    .span(from, to)
+                    .ok_or_else(|| bad(crate::messages::EnginePhrase::RangeCharacter.as_static()))?
             }
         };
         self.index.check_span(span)?;
@@ -3245,10 +3252,28 @@ impl Run<'_> {
         if !self.diagram_rule_applies(&hit.rule) {
             return Ok(None);
         }
-        let span = self.source_span(&hit.span, nearby)?;
         let loaded = active
             .at
             .map(|(s, c, r)| &self.engine.sets[s].categories()[c].rules()[r]);
+        // A prose hit is matched against the allowlist in the projected paragraph, as a
+        // lexical match is: a longer allowlisted phrase around it holds, and markup does not
+        // break a phrase. It is matched before the hit is mapped to the source, so a dropped
+        // hit maps nothing. The allowlist of a rule is prepared once for each paragraph,
+        // keyed by where the paragraph starts in the source, and every hit in it queries it.
+        let in_prose = if hit.span.start > self.input.source.len() {
+            prose_at(&hit.span, nearby)
+        } else {
+            None
+        };
+        if let (Some(l), Some((prose, from))) = (loaded, in_prose)
+            && allowlists
+                .entry((id, prose.block.span.start()))
+                .or_insert_with(|| Allowlist::new(l, prose.projection.text()))
+                .holds(&(from..hit.span.end - prose.base))
+        {
+            return Ok(None);
+        }
+        let span = self.source_span(&hit.span, nearby)?;
         let rule = loaded.map(LoadedRule::rule);
         let exceptions: Vec<&str> = rule.map_or_else(Vec::new, |r| {
             r.exceptions().iter().map(|e| e.name.as_str()).collect()
@@ -3277,18 +3302,9 @@ impl Run<'_> {
         {
             return Ok(None);
         }
-        // A prose hit is matched against the allowlist in the projected paragraph, as a
-        // lexical match is: a longer allowlisted phrase around it holds, and markup does not
-        // break a phrase. A label hit is matched against its own text.
-        // The allowlist of a rule is prepared once for each paragraph, keyed by where the
-        // paragraph starts in the source, and every hit in the paragraph queries it.
-        let allowed = loaded.is_some_and(|l| match prose_at(&hit.span, nearby) {
-            Some((prose, from)) if hit.span.start > self.input.source.len() => allowlists
-                .entry((id, prose.block.span.start()))
-                .or_insert_with(|| Allowlist::new(l, prose.projection.text()))
-                .holds(&(from..hit.span.end - prose.base)),
-            _ => allowlisted(l, matched, &(0..matched.len())),
-        });
+        // A label hit is matched against its own text.
+        let allowed = in_prose.is_none()
+            && loaded.is_some_and(|l| allowlisted(l, matched, &(0..matched.len())));
         if allowed || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span)) {
             return Ok(None);
         }

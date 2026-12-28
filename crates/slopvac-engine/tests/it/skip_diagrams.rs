@@ -680,9 +680,9 @@ fn prose_that_names_the_labels_and_adds_reasons_is_an_overlap_suggestion(#[case]
     assert_eq!(
         finding.message().as_str(),
         format!(
-            "diagram label words recur in the text: {} -- text that only names the labels adds \
-             nothing the diagram does not show. Say what the diagram cannot show, such as \
-             reasons, limits, numbers and failure modes.",
+            "diagram label words recur in the text: {} -- if the text only repeats the diagram, \
+             say what the diagram cannot show, such as reasons, limits, numbers and failure \
+             modes.",
             finding.matched_text()
         )
     );

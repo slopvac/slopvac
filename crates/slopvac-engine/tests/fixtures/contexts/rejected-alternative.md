@@ -30,7 +30,7 @@ The earlier version 2FA replaced was slower.
 <!-- matches: The earlier version -->
 The earlier version `refresh()` replaced was slower.
 
-<!-- fires: tp, inline code after the version is masked, so it cannot be read as a version id -->
+<!-- fires: known-fp, a version id in inline code names a version; masking hides it from the rule -->
 <!-- matches: the previous version -->
 Pin the previous version `v1.8.0` in the lockfile.
 
