@@ -73,6 +73,7 @@ FLAGS = (
     "docs",
     "diagram-adapter",
     "a11y",
+    "accuracy",
     "docs-site",
     "plugins",
 )
@@ -152,6 +153,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "test-tools": lanes["test-tools"],
         "pytest": lanes["test-sdk"] or lanes["test-contracts"] or on("diagram-adapter"),
         "a11y": on("a11y"),
+        "accuracy": on("accuracy"),
         "rust-static": on("rust"),
         # Only a push to main warms the cache; the gate skips on a push and never waits on it.
         "rust-cache-warm": event == "push" and on("rust"),

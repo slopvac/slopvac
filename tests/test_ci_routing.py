@@ -1378,6 +1378,7 @@ FLAG_ENV = {
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
     "A11Y": "a11y",
+    "ACCURACY": "accuracy",
 }
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
@@ -1526,6 +1527,7 @@ RUST_JOBS = {
         # The plugin checks are steps of fast-checks, which always runs.
         ({"plugins"}, set()),
         ({"a11y"}, {"a11y"}),
+        ({"accuracy"}, {"accuracy"}),
         # The fuzz-lock check, the generated files, the lint suites and the Markdown audit
         # are parts of fast-checks, which always runs.
         ({"fuzz-locks"}, set()),
@@ -3599,6 +3601,7 @@ SLOW_KEYS = frozenset(
         "rust-build-checks",
         "docs-site",
         "a11y",
+        "accuracy",
         "action-contract",
         "codeql",
         "rust-os",
@@ -4485,3 +4488,41 @@ def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
         path == p or path.startswith(p.rstrip("/") + "/")
         for p in (*entry.inputs, *entry.outputs)
     )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "crates/slopvac-plugin-loader/core/categories/hedging.toml",
+        "crates/slopvac-rules/src/lib.rs",
+        "crates/slopvac-engine/src/matching.rs",
+        "crates/slopvac-engine/src/lint.rs",
+        "crates/slopvac-engine/src/lint/walk.rs",
+        "crates/slopvac-engine/src/metrics.rs",
+        "evals/baselines/rust.json",
+        "scripts/contract/v3_rule_overrides.json",
+        "scripts/contract/convert_rules_v2_to_v3.py",
+    ],
+)
+def test_a_rule_data_change_selects_the_accuracy_gate(path):
+    assert in_class("accuracy", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["README.md", "docs/guide.md", "crates/slopvac-engine/src/fix.rs", "Cargo.lock"],
+)
+def test_a_docs_or_unrelated_engine_change_skips_the_accuracy_gate(path):
+    assert not in_class("accuracy", path)
+
+
+def test_the_accuracy_gate_is_planned_for_rule_data_and_not_for_docs():
+    assert "accuracy" in selected({"accuracy"})
+    assert "accuracy" not in selected({"docs"})
+    assert "accuracy" not in selected({"docs", "lint"})
+
+
+def test_the_accuracy_job_calls_the_accuracy_workflow_under_the_plan_condition():
+    job = load("test.yml")["jobs"]["accuracy"]
+    assert job["uses"] == "./.github/workflows/accuracy.yml"
+    assert "accuracy" in load("test.yml")["jobs"]["ci-gate"]["needs"]

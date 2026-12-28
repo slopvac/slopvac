@@ -267,6 +267,23 @@ plugins:
   - 'scripts/install_minisign.sh'
   - 'keys/slopvac-release.pub'
 
+# The offline accuracy gate (accuracy::no_rule_regressed_against_the_baseline, which the ci-pr
+# and ci nextest profiles exclude): rule data, the matcher and the metrics, the evals and the
+# rule converter. Kept apart from `rust` so a change elsewhere in the engine adds no job.
+accuracy:
+  - '.github/workflows/**'
+  - 'crates/slopvac-plugin-loader/core/**'
+  - 'crates/slopvac-rules/**'
+  - 'crates/slopvac-engine/src/matching*'
+  - 'crates/slopvac-engine/src/lint*'
+  - 'crates/slopvac-engine/src/lint/**'
+  - 'crates/slopvac-engine/src/metrics*'
+  - 'crates/slopvac-engine/tests/it/accuracy*'
+  - 'crates/slopvac-engine/tests/it/accuracy/**'
+  - 'evals/**'
+  - 'scripts/contract/v3_rule_overrides.json'
+  - 'scripts/contract/convert_rules_v2_to_v3.py'
+
 # axe-core run on the HTML report snapshots (tests/a11y).
 a11y:
   - '.github/workflows/**'
