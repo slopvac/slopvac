@@ -1,0 +1,19 @@
+schema_version: 3
+id: decision-record
+extends: [internal]
+description: Decision records under adr/ and decisions/, or named in front matter. A record narrates the past on purpose.
+profile: normal
+detect:
+  min_score: 3
+  signals:
+    # Above 4.5, the score of `internal` for its own adr/ or decisions/ path plus one of its
+    # headings, such as `Status`, so an ordinary record under those paths is detected.
+    - { kind: path, glob: '**/{adr,adrs,decisions,decision-records}/**', weight: 5 }
+    # The MADR headings are one signal below the threshold: they widen the lead on a record
+    # path, and no file elsewhere becomes a record, whatever its file name or headings.
+    - { kind: heading, pattern: '^\W*(?:context and problem statement|decision outcome|decision drivers|considered options|pros and cons of the options|positive consequences|negative consequences)\W*$', weight: 1.5 }
+rules:
+  docs-discipline.history-internal-reference: suggestion
+  docs-discipline.history-narration: suggestion
+  docs-discipline.internal-refs: 'off'
+  prose-scope.implementation-leak: suggestion

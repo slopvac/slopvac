@@ -29,7 +29,7 @@ macro_rules! yaml_files {
 /// is the tie-break order of detection, so keep it.
 pub const GENRE_FILES: &[BuiltinFile] = yaml_files!("genres":
     "consumer", "reference", "change-comms", "internal", "informal", "security", "ui-copy",
-    "agent-instructions", "tutorial", "how-to", "reference-page", "explanation",
+    "agent-instructions", "tutorial", "how-to", "reference-page", "explanation", "decision-record",
 );
 
 /// The built-in declarative tagger files in registration order, one tagger per file. The
