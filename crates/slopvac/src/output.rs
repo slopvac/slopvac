@@ -347,7 +347,9 @@ pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
 /// standard output through [`slopvac_sanitize::terminal`], so a control character, a backslash
 /// and a workflow-command introducer are escaped. `--out` is the only raw path: the file gets
 /// the bytes of `output`, and standard output gets the `report: <path>` line. A run with no
-/// reporter, which stopped before it linted, renders nothing. [`refuse_open_with_plugin`]
+/// reporter, which stopped before it linted, renders nothing, and writes each warning notice
+/// of its report to `err_out` as a `warning:` line, so no warning is lost with the report.
+/// [`refuse_open_with_plugin`]
 /// has already refused `--open`, before the run began.
 ///
 /// # Errors
@@ -365,6 +367,14 @@ fn deliver_plugin(
 ) -> Result<(), CliError> {
     let Some(reporter) = &outcome.reporter else {
         tracing::debug!("no reporter ran: the run stopped before it linted");
+        for notice in &outcome.report.notices {
+            if notice.level == slopvac_model::NoticeLevel::Warning {
+                let line = IoMessage::NoticeWarning {
+                    text: slopvac_sanitize::line(notice.message.as_str()),
+                };
+                let _ = writeln!(err_out, "{}", line.text());
+            }
+        }
         return Ok(());
     };
     let failed = |err: std::io::Error| {

@@ -781,3 +781,50 @@ fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
         granted.report
     );
 }
+
+/// The lines of standard error that start with `warning: ` and name `config`.
+fn warnings_naming<'a>(stderr: &'a str, config: &str) -> Vec<&'a str> {
+    stderr
+        .lines()
+        .filter(|l| l.starts_with("warning: ") && l.contains(config))
+        .collect()
+}
+
+/// A nested reporter trusted with a grant from its own directory is refused from above:
+/// the run from the parent gives it the baseline, which that trust does not cover. The run
+/// stops before any reporter renders, so the `plugin-env-nested-ignored` warning goes to
+/// standard error, once, beside the refusal, and the plugin never starts.
+#[test]
+fn a_refused_nested_reporter_keeps_the_nested_env_warning() {
+    use hooks_s2_support::reporter;
+    let world = World::with_plugin_lines(
+        &[tagger("domain", &["acme-sentinel"]), reporter("html")],
+        &root_config("", &entry("plugins/acme", None), false),
+        &[],
+        "",
+        &manifest_env(Some(&["TOKEN"])),
+    )
+    .with_parent_env(&[("TOKEN", SECRET)]);
+    world.sync();
+    world.child_trusted_as_root(
+        "sub",
+        "env = [\"TOKEN\"]\n\n[hooks]\nreporters = [\"acme:html\"]\n",
+    );
+    world.write("sub/doc.md", "Some text.\n");
+    let run = world.run(&["lint", "--format", "plugin:acme:html", "sub/doc.md"]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(
+        error_codes(&run.stderr),
+        ["plugin-untrusted"],
+        "{}",
+        run.stderr
+    );
+    assert_eq!(world.spawns(), 0, "a refused reporter started");
+    assert_eq!(
+        warnings_naming(&run.stderr, "sub/slopvac.toml").len(),
+        1,
+        "{}",
+        run.stderr
+    );
+    assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
+}

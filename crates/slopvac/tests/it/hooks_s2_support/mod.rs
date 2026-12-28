@@ -75,6 +75,15 @@ pub fn scorer(id: &str) -> Hook {
     }
 }
 
+/// A reporter hook `id`.
+pub fn reporter(id: &str) -> Hook {
+    Hook {
+        kind: "reporter",
+        id: id.to_owned(),
+        claim: None,
+    }
+}
+
 impl Hook {
     fn toml(&self) -> String {
         let mut out = format!("{{ kind = \"{}\", id = \"{}\"", self.kind, self.id);
@@ -354,6 +363,20 @@ impl World {
         fs::write(child.join("slopvac.toml"), config("", "")).unwrap();
         self.step_in(dir, &["--offline", "plugins", "trust", "acme"]);
         fs::write(child.join("slopvac.toml"), config("", tail)).unwrap();
+    }
+
+    /// Like [`World::child`], with the plugin trusted under the nested config with `tail`
+    /// itself, its directory the run root: a grant that `tail` lists is in the recorded trust,
+    /// and the baseline launch of a run from above is not.
+    pub fn child_trusted_as_root(&self, dir: &str, tail: &str) {
+        let child = self.project().join(dir);
+        copy_tree(
+            &self.project().join("plugins/acme"),
+            &child.join("plugins/acme"),
+        );
+        copy_tree(&self.project().join(".slopvac"), &child.join(".slopvac"));
+        fs::write(child.join("slopvac.toml"), config("", tail)).unwrap();
+        self.step_in(dir, &["--offline", "plugins", "trust", "acme"]);
     }
 
     /// Run the command `args` in the directory `dir` of the project, which must succeed.

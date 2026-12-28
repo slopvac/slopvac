@@ -373,11 +373,13 @@ impl Run {
     /// that the run did not grant: a warning notice at the root of the report, once per config.
     /// It leaves the run complete: the plugins ran, with the baseline environment.
     fn env_ignored(&mut self, sets: &PluginSets) {
-        self.notices.extend(
-            sets.env_ignored()
-                .iter()
-                .map(crate::rule_catalog::env_nested_notice),
-        );
+        self.env_ignored_of(sets.env_ignored());
+    }
+
+    /// The `plugin-env-nested-ignored` warning for each config of `ignored`.
+    fn env_ignored_of(&mut self, ignored: &[slopvac_model::PluginEnvNestedIgnoredNoticeData]) {
+        self.notices
+            .extend(ignored.iter().map(crate::rule_catalog::env_nested_notice));
     }
 
     /// Report each listed synced plugin whose files of some kinds the run does not apply: a
@@ -1236,7 +1238,7 @@ fn plugin_sets(
             }
         }
         return Ok((
-            reporter_sets(request, root.as_deref(), run_root.as_deref(), purpose)?,
+            reporter_sets(request, root.as_deref(), run_root.as_deref(), purpose, run)?,
             found,
         ));
     }
@@ -1259,18 +1261,21 @@ fn plugin_sets(
 /// The one catalogue of a run that selects a plugin reporter: the plugins, `[hooks]` and
 /// `[formats]` of `root`, the run's one config, with the reporter preflighted. Its `env`
 /// entries grant only when it is the run's root config, whose nearest file is `run_root`.
+/// When the load or the reporter's preflight fails, `run` keeps the
+/// `plugin-env-nested-ignored` warning for the refusal.
 fn reporter_sets(
     request: &LintRequest,
     root: Option<&LoadedConfig>,
     run_root: Option<&Path>,
     purpose: Purpose,
+    run: &mut Run,
 ) -> Result<PluginSets, CliError> {
     // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
     // extractor to read a binary input, so the limit on routed code plugins applies to both.
     let offline = request.offline || root.is_some_and(|c| crate::preflight::Network::of(c).offline);
     let plugins = RunPlugins::of(root, run_root)?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
-    let ignored = root
+    let ignored: Vec<_> = root
         .and_then(|config| plugin_sets::env_ignored(config, &plugins, &shown))
         .into_iter()
         .collect();
@@ -1279,8 +1284,12 @@ fn reporter_sets(
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone())
         .calling_hooks();
-    let (rules, lock) =
-        Catalog::load_with_lock(&plugins, &lint_settings::declared_contexts(), purpose)?;
+    let loaded = Catalog::load_with_lock(&plugins, &lint_settings::declared_contexts(), purpose);
+    if loaded.is_err() {
+        // The run stops here, so the warning goes with the refusal: no set carries it.
+        run.env_ignored_of(&ignored);
+    }
+    let (rules, lock) = loaded?;
     Ok(PluginSets::single(
         rules,
         SetInfo::of(root, &plugins, lock.as_ref()),
