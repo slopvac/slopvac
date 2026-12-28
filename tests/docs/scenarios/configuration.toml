@@ -43,9 +43,7 @@ name = "Lint the project"
 argv = ["lint", ".", "--format", "json"]
 exit = 0
 parse = "json"
-rule_ids = [
-  "core:prose-inflation.slop-lexicon",
-]
+rule_ids = ["core:prose-inflation.slop-lexicon"]
 [steps.expect]
 "summary.documents" = 2
 "documents.0.path" = "docs/guide.md"
