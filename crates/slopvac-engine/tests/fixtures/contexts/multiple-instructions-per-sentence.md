@@ -1,40 +1,50 @@
 <!-- rule: core:ste-procedural.multiple-instructions-per-sentence -->
 
-<!-- Known false positives, kept firing on purpose. The owner rule review of 2026-12-24 (rule 54)
-allows exactly two commands joined by a comma plus "then", but the rule matches as on 2.x and
-counts every ", then" join as a second instruction. Each case below fires today and is a
-recall/FP follow-up: rule 54 counts two commands as more than one on these sentences. When
-the rule learns the exemption, each case turns silent and this file must change with it. -->
+<!-- The owner rule review of 2026-12-24 (rule 54) allows exactly two commands joined by a comma
+plus "then". The rule stays silent on that join and fires on a second ", then", on "and then",
+and on "then" without a comma. Recall items, the shapes the closed pattern does not catch: a
+third command after a ", then" pair when it joins with "and" and its verb is not in the rule's
+list ("Open the console, then check the file and archive the logs."), and a third command that
+a plain sentence or a semicolon separates. -->
 
-<!-- fires: known-fp, two commands joined by ", then" (owner rule review 2026-12-24, rule 54) -->
-<!-- matches: Open the dialog, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Open the dialog, then select Save.
 
-<!-- fires: known-fp, two commands joined by ", then" (owner rule review 2026-12-24, rule 54) -->
-<!-- matches: Delete the stale branch, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Delete the stale branch, then push the new tag.
 
-<!-- fires: known-fp, two commands joined by ", then" (owner rule review 2026-12-24, rule 54) -->
-<!-- matches: Run the job, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Run the job, then verify it.
 
-<!-- fires: known-fp, two commands joined by ", then" (owner rule review 2026-12-24, rule 54) -->
-<!-- matches: Select Save, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Select Save, then click Close.
 
-<!-- fires: known-fp, two commands joined by ", then" (owner rule review 2026-12-24, rule 54) -->
-<!-- matches: Type the name, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Type the name, then confirm.
 
-<!-- fires: known-fp, two commands joined by ", then" around inline code -->
+<!-- silent: tn, two commands joined by ", then" -->
 Run `make build`, then deploy it.
 
-<!-- fires: known-fp, two commands joined by ", then", as in the STE goldens -->
-<!-- matches: Show the user the target, then -->
+<!-- silent: tn, two commands joined by ", then" -->
 Show the user the target, then recommend the upgrade.
 
-<!-- fires: known-fp, a parenthetical inside a ", then" pair -->
+<!-- silent: tn, two commands joined by ", then" -->
 Open the dialog, then select Save (or, on macOS, Done).
+
+<!-- fires: tp, three commands joined by two ", then" -->
+<!-- matches: Open the dialog, then select Save, then -->
+Open the dialog, then select Save, then click Close.
+
+<!-- fires: tp, a third command with a listed verb after a ", then" pair -->
+<!-- matches: Open the console, then check the file and delete -->
+Open the console, then check the file and delete the logs.
+
+<!-- fires: tp, "then" without a comma is not the allowed join -->
+<!-- matches: Run the job then -->
+Run the job then verify it.
+
+<!-- silent: fn, recall item: an unlisted third verb after a ", then" pair (slopvac-sc49.37) -->
+Open the console, then check the file and archive the logs.
 
 <!-- fires: tp, two commands joined by "and then" -->
 <!-- matches: Delete the stale branch and then -->

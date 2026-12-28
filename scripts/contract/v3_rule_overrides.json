@@ -3480,7 +3480,9 @@
     }
   },
   "ste-procedural.multiple-instructions-per-sentence": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 54) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 54) sets the rule text, which the frozen 2.x YAML does not carry. The pattern also lets exactly two commands join with a comma and \"then\"; a second \", then\" still fires.",
+    "source_pattern_sha256": "a6ed0c656aa119e537e678f4e8ce89e855880c2b732a4541552896277277e086",
+    "pattern": "^\\s*(?:[A-Z][a-z]+)\\b(?:[^.:!?]*?,\\s+then\\b[^.:!?]*?,\\s+then\\b|[^.:!?]*?,?\\s+(?:and\\s+then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|(?:[^.:!?]*?[^,\\s])?\\s+then\\b)",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -7504,7 +7506,7 @@
     }
   },
   "prose-scope.rejected-alternative": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 200) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 200) sets the rule text, which the frozen 2.x YAML does not carry. The pattern skips \"version\" before a version number, id or variable name, which prose-craft.versions asks for.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
