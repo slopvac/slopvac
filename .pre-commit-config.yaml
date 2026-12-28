@@ -136,7 +136,7 @@ repos:
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_nextest_tiers.py tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
-          tests/test_nightly_rerun.py
+          tests/test_nightly_rerun.py tests/test_gitleaks_cache.py
         language: system
         pass_filenames: false
         files: |
@@ -148,7 +148,8 @@ repos:
             scripts/release_gate\.py|
             tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
-              test_workflow_write_permissions|test_nightly_rerun)\.py
+              test_workflow_write_permissions|test_nightly_rerun|test_gitleaks_cache|
+              workflow_files)\.py
           )$
       # The offline order of the ts-sdk contents job: the packed-set assertion runs after the pack
       # step and before the checker. actionlint does not enforce it; the check reads parsed YAML.

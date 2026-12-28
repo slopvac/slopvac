@@ -1043,7 +1043,9 @@ def test_the_security_checks_run_before_any_code_from_the_checkout():
     # directly. The steps are matched by what they run, not only their names, so a renamed
     # or replaced scan cannot pass for one.
     checkout = _checkout_index(QUICK_STEPS)
-    (install,) = QUICK_STEPS[:checkout]
+    restore, install = QUICK_STEPS[:checkout]
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert_scans_on_every_event(restore)
     assert install["name"] == "Install gitleaks"
     assert "uses" not in install
     assert_scans_on_every_event(install)
