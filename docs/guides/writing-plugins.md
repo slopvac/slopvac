@@ -83,11 +83,10 @@ Whatever the kind, the files of a plugin must follow these rules:
 
 ## Try it in a project
 
-To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Run these commands from the project directory:
+To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Run these two commands from the project directory, and run `slopvac plugins trust acme-style` after the first and before the second:
 
 ```sh
 slopvac plugins add acme-style --source ./acme-style
-slopvac plugins trust acme-style
 slopvac lint README.md
 ```
 
