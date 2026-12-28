@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,65 @@ def test_task_building_is_deterministic_and_covers_every_type(corpus):
         ("update", "reviewer"),
     }
     assert len({t["id"] for t in a}) == len(a)
+
+
+def _eligible_corpus(cache, documents):
+    """A manifest of `documents` documents per task source, each of which yields tasks."""
+    paragraph = (
+        "The importer retries 3 times before it writes `state.json` to disk.\n"
+        "It never deletes a row from the `ledger` table on a failed run.\n"
+        "The operator starts it with `--offline` when the network is down.\n"
+        "Each run records 12 counters in the audit log for the on-call engineer.\n"
+        "A second run of the same day reads the counters and skips the finished rows."
+    )
+    flagged, first = paragraph.split("\n")[:2]
+    (cache / "docs").mkdir()
+    manifest = []
+    for n in range(documents):
+        docs = [
+            ("human", {}),
+            (
+                "seeded-defect",
+                {"defects": [{"line": 1, "rule": "core:x.y", "text": flagged}]},
+            ),
+            (
+                "rewrite-pair",
+                {
+                    "parents": [f"human-{n}"],
+                    "edits": [
+                        {
+                            "kind": "number",
+                            "detail": "3 -> 4",
+                            "line": 1,
+                            "original_sentence": flagged,
+                        }
+                    ],
+                },
+            ),
+        ]
+        for origin, source in docs:
+            ident = f"{origin}-{n}"
+            (cache / "docs" / f"{ident}.txt").write_text(paragraph, "utf-8")
+            manifest.append(
+                {
+                    "id": ident,
+                    "origin": origin,
+                    "format": "markdown",
+                    "genre": "docs",
+                    "source": source,
+                }
+            )
+    return {"documents": manifest}
+
+
+def test_a_low_cap_still_yields_every_task_type(tmp_path):
+    tasks = models.build_tasks(_eligible_corpus(tmp_path, 6), tmp_path, per_type=4)
+    counts = Counter((t["type"], t["role"]) for t in tasks)
+    for kind in ("mechanical", "update"):
+        assert counts[(kind, "author")] == 4, counts
+        assert counts[(kind, "reviewer")] >= 4, counts
+    assert counts[("rewrite", "author")] == 4, counts
+    assert counts[("rewrite", "reviewer")] >= 4, counts
 
 
 def test_planted_review_tasks_carry_both_texts_a_quote_may_come_from(corpus):

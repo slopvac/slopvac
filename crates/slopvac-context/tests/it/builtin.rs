@@ -69,8 +69,9 @@ fn enforced_invariant_sentences() {
     }
 }
 
-/// Noun-dominant forms (`error`, `deny`, `block`, `drop`) count only right after a verb cue.
-/// Rows marked `loss_` and `misfire_` document accepted recall losses and misfires.
+/// Only `rejects`, `blocks`, `refuses`, `prevents` and `forbids` count, and `blocks` only
+/// after `also`, `always` or `still`, or before `the`, `a`, `an`, `every`, `each`, `all`,
+/// `any`, `it` or `them`. Rows marked `loss_` document accepted recall losses.
 #[rstest]
 #[case::noun_after_a_verb_phrase(
     "The agent never edits the lockfile or prints the error message.",
@@ -124,33 +125,33 @@ fn enforced_invariant_sentences() {
     "The proxy al\u{17f}o blocks path traversal; it never writes the lockfile.",
     true
 )]
-#[case::dotless_i_does_not_spell_a_verb_cue("It w\u{131}ll blocks the port.", false)]
-#[case::dotted_capital_i_does_not_spell_a_verb_cue("It w\u{130}ll blocks the port.", false)]
-#[case::verb_after_a_modal(
-    "The proxy will block path traversal; it never writes the lockfile.",
-    true
-)]
+#[case::dotless_i_does_not_spell_a_verb_cue("It st\u{131}ll blocks ports.", false)]
+#[case::dotted_capital_i_does_not_spell_a_verb_cue("It st\u{130}ll blocks ports.", false)]
+#[case::still_before_blocks_is_a_cue("It still blocks ports.", true)]
 #[case::rejects("The loader rejects a bad file.", true)]
-#[case::denies("The proxy denies unsigned requests.", true)]
-#[case::loss_blocks_after_a_noun("The firewall blocks the port.", false)]
-#[case::fails("Validation fails and the run errors.", true)]
-#[case::loss_errors_after_a_noun("The parser errors on a stray quote.", false)]
-#[case::returns_an_error("The call returns an error.", true)]
-#[case::also_block_plural_subject("The filters also block path traversal.", true)]
-#[case::some_reject_that_request("Some reject that request.", true)]
+#[case::refuses("The loader refuses a bad file.", true)]
+#[case::prevents("The lock prevents concurrent writes.", true)]
+#[case::forbids("The policy forbids direct pushes.", true)]
+#[case::blocks_before_an_object("The firewall blocks the port.", true)]
+#[case::blocks_before_a_pronoun("The hook blocks it.", true)]
+#[case::loss_blocks_before_a_bare_noun("The proxy blocks path traversal.", false)]
+#[case::noun_blocks_before_a_relative_clause("Code blocks that run stay local.", false)]
+#[case::a_modal_is_no_promise("A hook may reject edits to the lockfile.", false)]
+#[case::a_modal_before_block_is_no_promise("The proxy will block the port.", false)]
+#[case::validates_prohibits_nothing("A hook validates edits to the lockfile.", false)]
+#[case::loss_plural_subject("Some reject that request.", false)]
+#[case::loss_past_tense("The hook rejected the edit.", false)]
+#[case::loss_passive("The edit is rejected by the hook.", false)]
+#[case::loss_denies("The proxy denies unsigned requests.", false)]
+#[case::loss_fails("Validation fails and the run errors.", false)]
+#[case::loss_returns_an_error("The call returns an error.", false)]
+#[case::loss_drops("The server drops unsigned requests.", false)]
 #[case::print_error_file_paths("Print error file path(s) to stderr.", false)]
-#[case::prints_error_file_paths("It prints error file paths.", false)]
 #[case::link_text_is_a_verb("The [rejects](http://x) page loads.", true)]
 #[case::negated_block("The server does not block requests.", false)]
 #[case::negated_rejects("The server never rejects requests.", false)]
 #[case::code_blocks_never_run("Code blocks never run.", false)]
-#[case::misfire_configured_to_block("The proxy is configured to block path traversal.", false)]
-#[case::misfire_the_proxy_blocks("The proxy blocks path traversal.", false)]
-#[case::misfire_error_checks("It also error-checks every file.", true)]
-#[case::hyphen_compound_is_a_noun("The error-prone step is skipped.", false)]
-#[case::drop_in_is_a_noun("A drop-in fix is available.", false)]
-#[case::drops_is_a_verb("The server drops unsigned requests.", true)]
-fn enforced_invariant_needs_a_verb_cue_before_noun_forms(
+fn enforced_invariant_takes_only_indicative_prohibiting_verbs(
     #[case] sentence: &str,
     #[case] want: bool,
 ) {
@@ -425,7 +426,7 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     false
 )]
 #[case::next_sentence_unrelated_enforcement(
-    "# T\n\nThe agent never edits the lockfile. The UI validates theme names.\n",
+    "# T\n\nThe agent never edits the lockfile. The UI rejects theme names.\n",
     "The agent never edits the lockfile.",
     "enforced-invariant",
     false
@@ -442,6 +443,18 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "enforced-invariant",
     true
 )]
+#[case::previous_sentence_possible_rejection_is_no_enforcement(
+    "# T\n\nA hook may reject edits to the lockfile. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_validation_is_no_enforcement(
+    "# T\n\nA hook validates edits to the lockfile. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
 #[case::previous_sentence_names_the_same_object(
     "# T\n\nA hook rejects every edit to the lockfile. The agent never edits the lockfile.\n",
     "The agent never edits the lockfile.",
@@ -449,7 +462,7 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     true
 )]
 #[case::previous_sentence_unrelated_enforcement(
-    "# T\n\nThe UI validates theme names. The agent never edits the lockfile.\n",
+    "# T\n\nThe UI rejects theme names. The agent never edits the lockfile.\n",
     "The agent never edits the lockfile.",
     "enforced-invariant",
     false
@@ -509,19 +522,19 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     false
 )]
 #[case::next_sentence_demonstrative_pronoun(
-    "# T\n\nThe agent never edits the lockfile. This is rejected by a hook.\n",
+    "# T\n\nThe agent never edits the lockfile. This also prevents it.\n",
     "The agent never edits the lockfile.",
     "enforced-invariant",
     true
 )]
 #[case::next_sentence_demonstrative_pronoun_before_the_verb(
-    "# T\n\nThe agent never edits the lockfile. That fails the build.\n",
+    "# T\n\nThe agent never edits the lockfile. That rejects the push.\n",
     "The agent never edits the lockfile.",
     "enforced-invariant",
     true
 )]
 #[case::heading_unrelated_enforcement(
-    "# T\n\n## The agent never edits the lockfile\n\nThe UI validates theme names.\n",
+    "# T\n\n## The agent never edits the lockfile\n\nThe UI rejects theme names.\n",
     "The agent never edits the lockfile",
     "enforced-invariant",
     false

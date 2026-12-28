@@ -218,6 +218,8 @@ pub(crate) struct Invalid {
 struct Allow {
     rule: String,
     reason: Option<String>,
+    /// The reasons the old id of a renamed rule accepted, when the directive wrote that id.
+    old_reasons: &'static [&'static str],
 }
 
 /// The directives of one document.
@@ -248,9 +250,9 @@ impl Directives {
             || self.allows.get(&line).is_some_and(|entries| {
                 entries.iter().any(|e| {
                     e.rule == rule
-                        && e.reason
-                            .as_deref()
-                            .is_some_and(|reason| exceptions.contains(&reason))
+                        && e.reason.as_deref().is_some_and(|reason| {
+                            exceptions.contains(&reason) || e.old_reasons.contains(&reason)
+                        })
                 })
             })
     }
@@ -500,6 +502,7 @@ pub(crate) fn scan_lines<'a>(
             };
             // A renamed id is read as the new one, so the directive suppresses the rule as it did.
             // Only the qualified form counts: a directive never takes a bare id.
+            let old_reasons = slopvac_model::renamed_rule_allow_reasons(&rule);
             let rule = match slopvac_model::renamed_rule(&rule).filter(|_| rule.contains(':')) {
                 Some(to) => {
                     // The notice points at the id, which follows the first `rule=`.
@@ -519,6 +522,7 @@ pub(crate) fn scan_lines<'a>(
                 out.allows.entry(target).or_default().push(Allow {
                     rule: rule.clone(),
                     reason: reason.clone(),
+                    old_reasons,
                 });
             }
             if !rule.contains(':') {
@@ -535,28 +539,42 @@ pub(crate) fn scan_lines<'a>(
                 Target::Inactive => continue,
                 Target::Active(exceptions) => exceptions,
             };
-            let valid = if exceptions.is_empty() {
-                crate::messages::EnginePhrase::NoExceptions.text()
-            } else {
-                exceptions.join(", ")
-            };
-            match reason {
-                None => invalid(
-                    crate::messages::EngineDetails::SuppressionNoReason { rule, valid }.to_string(),
-                ),
-                Some(reason) if !exceptions.contains(&reason.as_str()) => invalid(
-                    crate::messages::EngineDetails::SuppressionReason {
-                        reason,
-                        rule,
-                        valid,
-                    }
-                    .to_string(),
-                ),
-                Some(_) => {}
+            if let Some(message) = reason_problem(rule, reason, &exceptions, old_reasons) {
+                invalid(message);
             }
         }
     }
     out
+}
+
+/// Why `reason` does not suppress `rule`, which lists `exceptions`: it is absent, or neither
+/// the rule nor the old id the directive wrote (`old_reasons`) accepts it.
+fn reason_problem(
+    rule: String,
+    reason: Option<String>,
+    exceptions: &[&str],
+    old_reasons: &[&str],
+) -> Option<String> {
+    let valid = if exceptions.is_empty() {
+        crate::messages::EnginePhrase::NoExceptions.text()
+    } else {
+        exceptions.join(", ")
+    };
+    let details = match reason {
+        None => crate::messages::EngineDetails::SuppressionNoReason { rule, valid },
+        Some(reason)
+            if !exceptions.contains(&reason.as_str())
+                && !old_reasons.contains(&reason.as_str()) =>
+        {
+            crate::messages::EngineDetails::SuppressionReason {
+                reason,
+                rule,
+                valid,
+            }
+        }
+        Some(_) => return None,
+    };
+    Some(details.to_string())
 }
 
 #[cfg(test)]

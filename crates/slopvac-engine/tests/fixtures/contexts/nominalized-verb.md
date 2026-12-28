@@ -66,3 +66,12 @@ Give the string a tug.
 
 <!-- silent: a listed concrete ing noun -->
 Take the morning off.
+
+<!-- silent: a concrete thing that ends in ing names no action (review r6) -->
+Take the railing off the truck.
+
+<!-- fires: an ing action noun after take and the, with its object -->
+Take the reading of each dial.
+
+<!-- fires: perform takes an ing action noun after the -->
+Perform the indexing at night.

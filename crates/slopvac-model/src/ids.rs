@@ -288,6 +288,28 @@ pub const RENAMED_RULES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The `slopvac-allow` reasons that a merged rule accepted and the rule that holds its check now
+/// does not list, per old id. A directive that names the old id may still give one of them.
+const RENAMED_RULE_ALLOW_REASONS: &[(&str, &[&str])] = &[
+    (
+        "core:ste-verbs.nominalized-action",
+        &["api-name", "code-span"],
+    ),
+    (
+        "core:orwell.unsupported-evaluative",
+        &["quantified", "defined-term-of-art", "identifier"],
+    ),
+];
+
+/// The allow reasons that only the old id `old` accepts, none for another id.
+#[must_use]
+pub fn renamed_rule_allow_reasons(old: &str) -> &'static [&'static str] {
+    RENAMED_RULE_ALLOW_REASONS
+        .iter()
+        .find_map(|(id, reasons)| (*id == old).then_some(*reasons))
+        .unwrap_or_default()
+}
+
 /// The id that replaced `key`, or `None` when `key` is not an old id.
 #[must_use]
 pub fn renamed_rule(key: &str) -> Option<&'static str> {

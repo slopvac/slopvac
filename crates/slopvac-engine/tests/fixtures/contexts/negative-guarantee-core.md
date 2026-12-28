@@ -34,7 +34,7 @@ The index never grants access. It is a plain file.
 **Expect (negative):** the index never grants access.
 
 <!-- fires: tp, the next sentence enforces something else (the lockfile is not its subject or object) -->
-The agent never edits the lockfile. The UI validates theme names.
+The agent never edits the lockfile. The UI rejects theme names.
 
 <!-- silent: fp, the next sentence names the lockfile as what it enforces -->
 The agent never edits the lockfile. A hook rejects every edit to the lockfile.
@@ -49,7 +49,7 @@ A hook rejects every edit to the lockfile. The agent never edits the lockfile.
 The server rejects every grant. The index never grants access.
 
 <!-- fires: tp, the sentence before enforces something else -->
-The UI validates theme names. The agent never edits the lockfile.
+The UI rejects theme names. The agent never edits the lockfile.
 
 <!-- fires: tp, the enforcement is two sentences before -->
 A hook rejects every edit to the lockfile. The agent runs in CI. It never edits the lockfile.
@@ -78,8 +78,11 @@ The store rejects deletion of snapshots. The agent never deletes a snapshot.
 <!-- fires: tp, the enforced action has no target to match the guarantee's -->
 The cache rejects writes. The worker never writes to the cache.
 
-<!-- silent: fp, block after a modal enforces the same push -->
+<!-- fires: tp, a block after a modal is no promise that the push is stopped -->
 A hook will block every push to main. The agent never pushes to main.
+
+<!-- silent: fp, the hook blocks the same push -->
+A hook blocks every push to main. The agent never pushes to main.
 
 <!-- fires: tp, the target after the enforcement verb is the build, not the lockfile -->
 Every edit to the lockfile fails the build. The agent never edits the lockfile.
@@ -180,8 +183,8 @@ A policy prevents logging tokens. The agent never logs tokens.
 <!-- fires: tp, the guarantee coordinates two targets -->
 A hook rejects edits to the ledger. The agent never edits the ledger and the cache.
 
-<!-- silent: fp, a modal enforcement of the same qualified target -->
-A hook will reject every push to the release branch. The agent never pushes to the release branch.
+<!-- silent: fp, the hook rejects the same qualified target -->
+A hook rejects every push to the release branch. The agent never pushes to the release branch.
 
 <!-- fires: tp, the same target under another preposition -->
 The server rejects uploads from the mirror. The client never uploads to the mirror.
@@ -240,3 +243,18 @@ The release agent never merges a pull request. It runs no deploy step before the
 
 <!-- silent: the rewrite of a former rule example -->
 A maintainer merges the release pull request. CI starts the deploy job after the release gate resolves.
+
+<!-- fires: tp, a possible rejection does not say the edit is stopped -->
+A hook may reject edits to the lockfile. The agent never edits the lockfile.
+
+<!-- fires: tp, the same possible rejection in the next sentence -->
+The agent never edits the lockfile. A hook may reject edits to the lockfile.
+
+<!-- fires: tp, validation does not say the edit is stopped -->
+A hook validates edits to the lockfile. The agent never edits the lockfile.
+
+<!-- fires: tp, the same validation in the next sentence -->
+The agent never edits the lockfile. A hook validates edits to the lockfile.
+
+<!-- silent: fp, the hook rejects the edit -->
+A hook rejects edits to the lockfile. The agent never edits the lockfile.

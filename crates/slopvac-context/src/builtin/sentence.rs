@@ -16,7 +16,10 @@ use crate::messages::ContextMessage;
 const NORMATIVE: &str = r"\b(?:must(?:\s+not)?|required|requires?|cannot|can['’]t|can\s+not|shall(?:\s+not)?|should\s+not)\b|(?<![\w-])only(?![\w-])|(?:^\W*|[.!?:;]\s+)never\s+(?=[a-z])";
 const NEGATED_IMPERATIVE: &str = r"^\W*(?:do not|don['’]t|avoid|never)\b";
 const NEGATED_LITERAL: &str = r"\b(?:not|no|never|without|neither|nor)\s+(?:\w+\s+){0,3}(?:`[^`]+`|--?[a-z][\w-]+|(?:\.{0,2}/)[\w./-]+)";
-const ENFORCEMENT: &str = r"\b(?:rejects?|rejected|refus(?:es?|ed)|den(?:y|ies|ied)|blocks?|blocked|validat(?:es?|ed)|enforc(?:es?|ed)|prevents?|prevented|requires?|drops?|dropped|ignores?|ignored|fails?|failed|errors?|returns?\s+an?\s+error)\b";
+/// The verbs that say a mechanism stops something, a closed list in the indicative. A base
+/// form (`may reject`), a passive (`is rejected`) and a verb that only checks (`validates`)
+/// promise no prohibition, so they do not exempt a guarantee.
+const ENFORCEMENT: &str = r"\b(?:rejects|blocks|refuses|prevents|forbids)\b";
 const MECHANISM: &str = r"\b(?:because|since)\b|,\s*so\s|;\s*so\s|\bso that\b";
 
 /// A line that opens with an `Expect` label (`**Expect:**`, `**Expect (negative):**`).
@@ -593,8 +596,9 @@ pub struct EnforcedInvariantTagger {
     enforcement: Pattern,
     enforcement_word: Pattern,
     mechanism: Pattern,
-    noun_forms: Pattern,
+    noun_form: Pattern,
     verb_cues: Pattern,
+    blocked_objects: Pattern,
 }
 
 impl EnforcedInvariantTagger {
@@ -604,16 +608,17 @@ impl EnforcedInvariantTagger {
             enforcement: Pattern::new_caseless(ENFORCEMENT)?,
             enforcement_word: Pattern::new_caseless(&format!(r"\A(?:{ENFORCEMENT})\z"))?,
             mechanism: Pattern::new_caseless(MECHANISM)?,
-            noun_forms: Pattern::new_caseless(NOUN_FORMS)?,
+            noun_form: Pattern::new_caseless(NOUN_FORM)?,
             verb_cues: Pattern::new_caseless(VERB_CUES)?,
+            blocked_objects: Pattern::new_caseless(BLOCKED_OBJECTS)?,
         })
     }
 
     /// Whether `evidence` is about what `guarantee` promises: it names the same subject or
     /// object (a content word they share), or it refers back to the guarantee with a pronoun
-    /// (`It rejects the edit`, `A hook checks it`, `They fail`, `This is rejected`). A leading
+    /// (`It rejects the edit`, `A hook checks it`, `They fail`, `This is why`). A leading
     /// `this`, `that`, `these` or `those` refers back only when no new noun follows it: the
-    /// next word is an enforcement verb other than a [`NOUN_FORMS`] spelling, or one of the
+    /// next word is an enforcement verb other than the [`NOUN_FORM`], or one of the
     /// [`PRONOUN_FOLLOWERS`]. `This validator rejects themes` is about the validator.
     /// Enforcement of something else does not count.
     fn addresses_guarantee(&self, guarantee: &str, evidence: &str) -> Result<bool, Error> {
@@ -627,7 +632,7 @@ impl EnforcedInvariantTagger {
             (Some(first), None) => is(first, &["this", "that", "these", "those"]),
             (Some(first), Some(next)) if is(first, &["this", "that", "these", "those"]) => {
                 is(next, &PRONOUN_FOLLOWERS)
-                    || (self.enforcement_word.is_match(next)? && !self.noun_forms.is_match(next)?)
+                    || (self.enforcement_word.is_match(next)? && !self.noun_form.is_match(next)?)
             }
             _ => false,
         };
@@ -656,7 +661,9 @@ impl EnforcedInvariantTagger {
             let start = from + m.start;
             let end = from + m.end;
             preceding.advance_to(start);
-            if !preceding.negated() && self.cue_allows(&text[start..end], preceding.previous())? {
+            if !preceding.negated()
+                && self.verb_use(&text[start..end], preceding.previous(), &text[end..])?
+            {
                 return Ok(Some((start, end)));
             }
             from = end;
@@ -714,34 +721,54 @@ impl EnforcedInvariantTagger {
             }))
     }
 
-    /// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
-    /// always may. Both reads are charged to the negation work counter by the bytes read. That
-    /// counter is test instrumentation: it is a no-op without the `work-counters` feature,
-    /// and the charge bounds nothing at run time. The bytes read are bounded by
-    /// [`FOLD_BYTES`] for each; a token longer than that cannot be a cue.
-    fn cue_allows(&self, matched: &str, previous: &str) -> Result<bool, Error> {
+    /// Whether a match is used as a verb. `blocks` is mostly a noun in prose ("code
+    /// blocks"), so it counts only right after one of [`VERB_CUES`] or right before one of
+    /// [`BLOCKED_OBJECTS`]; the other forms always count. All three reads are charged to the
+    /// negation work counter by the bytes read. That counter is test instrumentation: it is
+    /// a no-op without the `work-counters` feature, and the charge bounds nothing at run
+    /// time. The bytes read are bounded by [`FOLD_BYTES`] for each; a token longer than
+    /// that is neither a cue nor an object.
+    fn verb_use(&self, matched: &str, previous: &str, rest: &str) -> Result<bool, Error> {
         crate::work::negation(matched.len().min(FOLD_BYTES));
-        if !self.noun_forms.is_match(matched)? {
+        if !self.noun_form.is_match(matched)? {
             return Ok(true);
         }
         crate::work::negation(previous.len().min(FOLD_BYTES) + 1);
-        Ok(previous.len() <= FOLD_BYTES && self.verb_cues.is_match(previous)?)
+        if previous.len() <= FOLD_BYTES && self.verb_cues.is_match(previous)? {
+            return Ok(true);
+        }
+        let next = next_word(rest);
+        crate::work::negation(next.len() + 1);
+        self.blocked_objects.is_match(next)
     }
 }
 
-/// Enforcement forms that are mostly nouns in prose ("the error message", "a deny", "code
-/// blocks"), as a whole-token pattern. It is compiled caseless with the same flags as
-/// [`ENFORCEMENT`], so a spelling the enforcement pattern matches by Unicode case folding
-/// (`blocKs` with U+212A KELVIN SIGN) is a noun form too. `error-prone` and `drop-in` match
-/// as `error` and `drop`.
-const NOUN_FORMS: &str = r"\A(?:errors?|deny|blocks?|drop)\z";
+/// The word after the one whitespace character that starts `rest`, or `""` when `rest`
+/// starts otherwise. Reads at most [`FOLD_BYTES`] bytes of it, plus one character.
+fn next_word(rest: &str) -> &str {
+    let Some(rest) = rest.strip_prefix(char::is_whitespace) else {
+        return "";
+    };
+    let end = rest
+        .char_indices()
+        .find(|&(at, c)| !c.is_alphanumeric() || at + c.len_utf8() > FOLD_BYTES)
+        .map_or(rest.len(), |(at, _)| at);
+    &rest[..end]
+}
 
-/// Words that make the next word a verb. A noun-dominant form counts only right after one.
-/// `to`, `just` and `only` are left out on purpose ("writes to block devices", "just error
-/// messages"). Compared as a whole token with the same caseless Unicode folding as
-/// [`ENFORCEMENT`].
-const VERB_CUES: &str =
-    r"\A(?:will|would|can|could|may|might|must|shall|should|do|does|did|also|always|still)\z";
+/// `blocks`, the one enforcement form that is mostly a noun in prose ("code blocks"), as a
+/// whole-token pattern. It is compiled caseless with the same flags as [`ENFORCEMENT`], so
+/// a spelling the enforcement pattern matches by Unicode case folding (`blocKs` with U+212A
+/// KELVIN SIGN) is the noun form too.
+const NOUN_FORM: &str = r"\Ablocks\z";
+
+/// Words that make the `blocks` after them a verb. Compared as a whole token with the same
+/// caseless Unicode folding as [`ENFORCEMENT`].
+const VERB_CUES: &str = r"\A(?:also|always|still)\z";
+
+/// Words that start the object of the verb `blocks` (`blocks every push`). `this` and
+/// `that` are left out: they start a relative clause after the noun ("code blocks that").
+const BLOCKED_OBJECTS: &str = r"\A(?:the|a|an|every|each|all|any|it|them)\z";
 
 /// The most bytes a token can have and still fold to a six-letter word: three bytes per letter.
 /// A longer token is not read.
