@@ -656,7 +656,7 @@ enum AtPath {
 /// A path entry whose lock digest names a cached archive that the revocation list names. With
 /// nothing at the path the load reads that archive, so the list refuses it with `plugin-revoked`,
 /// trusted or not. A project directory at the path is read in place, its lock digest is never
-/// read, and the same list does not stop it (plugins.md, section 5).
+/// read, and the same list does not stop it (plugins.md, section 7).
 #[rstest::rstest]
 #[case::archive_from_the_cache(AtPath::Nothing)]
 #[case::directory_read_in_place(AtPath::Directory)]

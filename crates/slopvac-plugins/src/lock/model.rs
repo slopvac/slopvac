@@ -484,10 +484,10 @@ impl LockedPack {
 
     /// The digest that the revocation list can name for this entry. `in_place` says that the
     /// caller opened the path source as a project directory that is read in place; it is ignored
-    /// for every other source. Only such a directory has none: its lock digest is never read, and
-    /// that includes a content digest that a lock written before the path alone was recorded still
-    /// holds (plugins.md, section 5). Every tree read from an archive has its digest matched: an
-    /// OCI, archive or git source, and a path source that names a project archive or that names
+    /// for every other source. A directory has no digest, so it gives none, also when a lock
+    /// written before the path alone was recorded still holds a content digest for it (plugins.md,
+    /// section 7). Every other tree is identified by its digest, so the list can name it: an OCI,
+    /// archive or git source, and a path source that names a project archive or that names
     /// nothing, whose tree is the cached archive of its digest. The list can still name the key
     /// of a signature that the entry records.
     #[must_use]

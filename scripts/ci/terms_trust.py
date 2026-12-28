@@ -2,18 +2,22 @@
 """Lock the repository's own `terms` plugin again and write the CI trust pin.
 
 The prose gate of test.yml and the assembled-guide lint run in a fresh state directory that
-records no trust, so they name the trust hash of the plugin in `SLOPVAC_TRUST`
-(docs/contract/policies.md, section 1.6). That hash changes with every edit under
-`plugins/terms`, which release-please also edits on each release. So this script derives it
-and `scripts/generated.py` keeps it in step, instead of a hand-kept value in the workflow.
+records no trust, so they name the plugin in `SLOPVAC_TRUST` (docs/contract/policies.md,
+section 1.6). `plugins/terms` is a project directory, so the value is its portable hash: it
+covers the id and the path text, never the files, and an edit under `plugins/terms`, such as
+the one release-please makes on each release, leaves it unchanged. This script derives it and
+`scripts/generated.py` keeps it in step, instead of a hand-kept value in the workflow.
 
 It runs the documented re-lock sequence (docs/contract/plugins.md, section 8) in a scratch
 project that holds a copy of `plugins/terms` and an empty config, so the real config and its
 lock are never moved by a failed run: `plugins add terms --source ./plugins/terms` writes the
-lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the hash that
-`plugins trust terms` records for a data plugin: the digest of the canonical JSON document
-`{"kind": "data", "name": "terms", "tree": <lock digest>, "v": 3}`
-(`data_trust_hash`, crates/slopvac-plugins/src/trust.rs). That hash is public, not a secret.
+lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the portable
+hash of the directory plugin: the digest of the canonical JSON document
+`{"kind": "data", "name": "terms", "tree": <path stand-in>, "v": 3}`, where the stand-in is
+`sha256:` and the hex SHA-256 of `slopvac-path-source:plugins/terms` (`data_trust_hash`,
+crates/slopvac-plugins/src/trust.rs). It is not the location hash that `plugins trust terms`
+records in the user's trust store, and no lock digest enters it. That hash is public, not a
+secret.
 
 Usage: python3 scripts/ci/terms_trust.py [--check]
        python3 scripts/ci/terms_trust.py --print-validated [FILE]
