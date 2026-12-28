@@ -644,6 +644,31 @@ mod alignment_work {
     }
 
     #[test]
+    fn a_revision_with_every_sentence_aligned_is_not_tokenized_for_dropped_facts() {
+        // One sentence changes and no sentence is lost, so no coverage is asked of the
+        // revision. A revision of mostly blank lines costs nothing to tokenize in whole.
+        let blanks = "\n".repeat(1_000);
+        let (done, report) = measured(
+            &format!("The server listens on port 80.\n{blanks}"),
+            &format!("The server now listens on port 80.\n{blanks}"),
+        );
+        let report = report.expect("within budget");
+        assert_eq!((report.summary.changed, report.summary.dropped), (1, 0));
+        assert_eq!(done.revision_tokenizations, 0);
+    }
+
+    #[test]
+    fn a_lost_sentence_asks_for_one_tokenization_of_the_revision() {
+        let (done, report) = measured(
+            "Keep this one here.\n\nThe cache holds 90 entries.\n",
+            "Keep this one here.\n",
+        );
+        let report = report.expect("within budget");
+        assert_eq!(report.summary.dropped, 1);
+        assert_eq!(done.revision_tokenizations, 1);
+    }
+
+    #[test]
     fn a_long_fenced_listing_that_the_revision_removes_is_a_dropped_fact() {
         // One literal of 6,000 bytes is one pattern: its construction costs its bytes, not the
         // square of them, so the comparison completes.
