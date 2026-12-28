@@ -1,9 +1,9 @@
 """The generated-file manifest names only files that exist.
 
 `scripts/generated.py` runs every entry's command and compares its outputs. An entry whose
-script or outputs were deleted fails only when its group runs, and the `pre-release-once`
-group runs by hand or in the pre-3.0 workflow, so a stale entry can sit unnoticed. This test
-reads every entry, in every group, and checks each repository path it names.
+script or outputs were deleted fails only when the generators run, which `--only` and
+`--changed` can skip, so a stale entry can sit unnoticed. This test reads every entry and
+checks each repository path it names.
 """
 
 from __future__ import annotations
@@ -40,8 +40,3 @@ def test_entry_names_existing_paths(entry) -> None:
         "outputs": [p for p in entry.outputs if _missing(p)],
     }
     assert missing == {"scripts": [], "inputs": [], "outputs": []}
-
-
-def test_both_groups_are_covered() -> None:
-    groups = {entry.group for entry in generated.ENTRIES}
-    assert groups == {generated.RECURRING, generated.PRE_RELEASE_ONCE}
