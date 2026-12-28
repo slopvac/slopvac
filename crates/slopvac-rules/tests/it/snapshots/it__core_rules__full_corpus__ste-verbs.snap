@@ -1227,3 +1227,6 @@ expression: out
 5891	core:ste-verbs.passive-voice	6118..6128	"is matched"
 5891	core:ste-verbs.passive-voice	6327..6335	"is taken"
 5891	core:ste-verbs.passive-voice	7670..7681	"is compared"
+5894	core:ste-verbs.passive-voice	71..81	"is trusted"
+5894	core:ste-verbs.passive-voice	1906..1912	"is set"
+5894	core:ste-verbs.passive-voice	3678..3689	"is reserved"
