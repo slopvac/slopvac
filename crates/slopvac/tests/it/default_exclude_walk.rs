@@ -216,12 +216,12 @@ fn a_directory_walk_selects_what_naming_the_file_selects_under_a_hash_prefix(#[c
 #[case::no_config(
     None,
     &["docs/a.md"],
-    &["vendor/a.md: not checked, the config's `exclude` pattern `**/vendor/**` covers it"]
+    &["vendor/a.md: not checked, the `exclude` pattern `**/vendor/**` covers it"]
 )]
 #[case::config(
     Some("schema_version = 3\n"),
     &["docs/a.md"],
-    &["vendor/a.md: not checked, the config's `exclude` pattern `**/vendor/**` covers it"]
+    &["vendor/a.md: not checked, the `exclude` pattern `**/vendor/**` covers it"]
 )]
 fn a_named_file_and_a_walked_directory_meet_the_built_in_list_apart(
     #[case] config: Option<&str>,
@@ -290,7 +290,7 @@ fn a_nested_config_inside_a_built_in_directory_stays_excluded() {
         .collect();
     assert_eq!(
         excluded,
-        ["vendor/pkg/doc.md: not checked, the config's `exclude` pattern `**/vendor/**` covers it"]
+        ["vendor/pkg/doc.md: not checked, the `exclude` pattern `**/vendor/**` covers it"]
     );
 }
 
