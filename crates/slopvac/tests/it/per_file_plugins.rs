@@ -194,7 +194,10 @@ fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
 
 /// Compatibility assertion (review r4, P2 #4): validation emits two groups. A named config
 /// that fails to load is reported at once, and the warnings of the configs that loaded follow
-/// the whole group, so a failure under `z/` precedes a warning under `a/`.
+/// the whole group, so a failure under `z/` precedes a warning under `a/`. The operand is an
+/// empty directory under `z/`: a config that does not load keeps the files of either mode, so
+/// the operand `z` reaches `z/slopvac.toml`, and its failure is reported with that file
+/// (config.md, section 1.3, and section 2, rule 12).
 #[test]
 fn a_named_config_failure_precedes_the_config_warnings() {
     let tree = Tree::new();
@@ -204,8 +207,9 @@ fn a_named_config_failure_precedes_the_config_warnings() {
     );
     tree.write("a/y.md", "# Title\n");
     tree.write("z/slopvac.toml", "schema_version = 3\nbogus = [\n");
+    fs_dir(&tree, "z/empty");
 
-    let run = tree.lint(".", &["a/y.md", "z"]);
+    let run = tree.lint(".", &["a/y.md", "z/empty"]);
 
     let order: Vec<String> = run
         .codes()
