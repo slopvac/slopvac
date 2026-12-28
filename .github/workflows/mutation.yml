@@ -45,7 +45,7 @@ jobs:
     with:
       tool: cargo-mutants
       mode: pr
-      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.152"}'
+      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.154"}'
 
   full:
     if: ${{ github.event_name != 'pull_request' }}
@@ -56,4 +56,4 @@ jobs:
       tool: cargo-mutants
       mode: release
       timeout-minutes: 360
-      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.152"}'
+      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.154"}'

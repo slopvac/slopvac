@@ -14,7 +14,7 @@ node = "24.24.0"                     # docs site (site/); Astro needs 22.23.4 or
 "aqua:jedisct1/minisign" = "0.12"    # release signing tests; keep in step with scripts/install_minisign.sh
 # Keep in step with rust-toolchain.toml (version, components, profile); quick-lint checks both.
 rust = { version = "1.100.1", components = "clippy,rustfmt", profile = "minimal" }
-"cargo:cargo-nextest" = "0.9.152"
+"cargo:cargo-nextest" = "0.9.154"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "github:Boshen/cargo-shear" = "1.14.1"
 # Built from crates.io: the GitHub release has no linux-arm64 asset.
