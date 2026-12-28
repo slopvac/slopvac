@@ -474,7 +474,9 @@ fn cmd_check(
     let mut sets: Vec<(Dictionary, TermSet)> = Vec::new();
     let mut found = 0;
     for p in required_many(m, "paths") {
-        let dictionary = dictionary_of(m, source, Path::new(p), read)?;
+        // One resolution: the dictionary and the read take the same file.
+        let path = resolve_document(cwd, Path::new(p));
+        let dictionary = dictionary_of(m, source, &path, read)?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
             let mut entries = TermsFile::builtin().terms;
             let project = load_project((files, *must_exist), cwd)?;
@@ -483,7 +485,11 @@ fn cmd_check(
             Ok(TermSet::new(entries))
         })?;
         let set = &sets[at].1;
-        let text = read_input(cwd, p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
+        let text = crate::read::read_existing(
+            &path,
+            &label(cwd, &cwd.join(p)),
+            slopvac_fs::MAX_DOCUMENT_BYTES,
+        )?;
         let index = SourceIndex::new(&text, BomMode::Disk);
         for f in set.check_casing(&text, &markdown_code_ranges(&text)) {
             let (line, col) = line_col(&index, f.span.start);
@@ -564,13 +570,18 @@ fn read_suggest_inputs(
     let mut left = source.budget;
     for given in required_many(m, "paths") {
         for file in (source.expand)(given)? {
-            let path = cwd.join(&file.path);
+            let path = cwd.join(&file.resolved);
             if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
                 continue;
             }
-            let text = read_within(&path, &label(cwd, &path), left, source.budget)?;
+            let text = read_within(
+                &path,
+                &label(cwd, &cwd.join(&file.path)),
+                left,
+                source.budget,
+            )?;
             left = left.saturating_sub(text.len() as u64);
-            texts.push((file.path, file.shown, text));
+            texts.push((file.resolved, file.shown, text));
         }
     }
     Ok(texts)
@@ -759,23 +770,37 @@ impl<'a> SuggestSource<'a> {
 /// One file that `terms suggest` reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggestFile {
-    /// Where the file is, relative to the working directory or absolute. It is read by this
-    /// path, so a name that is not UTF-8 reads.
+    /// The file as the operand or the walk names it, relative to the working directory or
+    /// absolute. A read failure is labelled with it.
     pub path: PathBuf,
     /// The name that the output rows show. It must stay on one line, so a walked name has its
     /// tabs and newlines escaped.
     pub shown: String,
+    /// Where the file is read, and the path whose dictionary it takes: its symlinks resolved
+    /// once, by [`resolve_document`], so a link that moves after its check is not read again. A
+    /// name that is not UTF-8 reads.
+    pub resolved: PathBuf,
 }
 
 impl SuggestFile {
-    /// The file named by an operand as given, shown as given.
+    /// The file named by an operand as given, shown and read as given.
     #[must_use]
     pub fn given(operand: &str) -> Self {
         Self {
             path: PathBuf::from(operand),
             shown: operand.to_owned(),
+            resolved: PathBuf::from(operand),
         }
     }
+}
+
+/// The document at `path`, relative to `cwd` or absolute, after its symlinks resolve: the one
+/// path whose dictionary `terms check` and `terms suggest` choose and that they read. A path
+/// that does not resolve keeps its lexical form, so its read reports the failure.
+#[must_use]
+pub fn resolve_document(cwd: &Path, path: &Path) -> PathBuf {
+    let joined = cwd.join(path);
+    std::fs::canonicalize(&joined).unwrap_or(joined)
 }
 
 /// How `terms suggest` turns one `PATHS` operand into the files to read. [`run`] reads each

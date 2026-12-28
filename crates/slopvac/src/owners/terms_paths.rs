@@ -20,7 +20,7 @@ use slopvac_config::load::BlockKind;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::discover::{Options, Selection, discover};
 use slopvac_terms::TermsError;
-use slopvac_terms::cli::SuggestFile;
+use slopvac_terms::cli::{SuggestFile, resolve_document};
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
@@ -93,8 +93,12 @@ impl<'a> Walk<'a> {
             .root
             .join(slopvac_engine::discover::resolve_target(Path::new(operand)));
         if !target.is_dir() {
-            self.reads_dictionary(Path::new(operand))?;
-            return Ok(vec![SuggestFile::given(operand)]);
+            let resolved = resolve_document(self.root, Path::new(operand));
+            self.reads_dictionary(&resolved, Path::new(operand))?;
+            return Ok(vec![SuggestFile {
+                resolved,
+                ..SuggestFile::given(operand)
+            }]);
         }
         let found = discover(
             &[operand],
@@ -106,26 +110,30 @@ impl<'a> Walk<'a> {
         })?;
         let mut files = Vec::new();
         for file in found.files {
-            if self.excluded(&file.path)? {
+            // One resolution: the exclude, the dictionary and the read take the same file.
+            let resolved = resolve_document(self.root, &file.path);
+            if self.excluded(&resolved)? {
                 continue;
             }
-            self.reads_dictionary(&file.path)?;
+            self.reads_dictionary(&resolved, &file.path)?;
             files.push(SuggestFile {
                 shown: slopvac_sanitize::line(&file.path.to_string_lossy()),
                 path: file.path,
+                resolved,
             });
         }
         Ok(files)
     }
 
-    /// The config that `file`, relative to the root, follows: the `--config` file, else its
-    /// nearest config. A config that does not load is kept for the caller and stops the run.
+    /// The config that `file`, resolved by [`resolve_document`], follows: the `--config` file,
+    /// else its nearest config. A config that does not load is kept for the caller and stops
+    /// the run.
     fn config_of(&self, file: &Path) -> Result<Option<Arc<LoadedConfig>>, TermsError> {
         if let Some(explicit) = &self.explicit {
             return Ok(Some(Arc::clone(explicit)));
         }
         self.discovery
-            .nearest(&config_dir(self.root, file))
+            .nearest(&config_dir(self.root, &self.root.join(file)))
             .map_err(|err| self.stop(&err))
     }
 
@@ -138,24 +146,24 @@ impl<'a> Walk<'a> {
         failed(err, shown)
     }
 
-    /// The terms files that `lint` reads for the document `file`, relative to the root or
-    /// absolute, and whether each must exist: the files its config, with the `[[overrides]]`
-    /// that match it, lists, else that config's default file, skipped when it is missing. A
-    /// file under no config reads none. A config that does not load stops the run.
+    /// The terms files that `lint` reads for the document `file`, resolved by
+    /// [`resolve_document`], and whether each must exist: the files its config, with the
+    /// `[[overrides]]` that match it, lists, else that config's default file, skipped when it is
+    /// missing. A file under no config reads none. A config that does not load stops the run.
+    /// The path is not resolved again, so the caller reads the file whose dictionary this is.
     pub(super) fn dictionary_of(&self, file: &Path) -> Result<(Vec<PathBuf>, bool), TermsError> {
         let Some(config) = self.config_of(file)? else {
             return Ok((Vec::new(), false));
         };
-        let joined = self.root.join(file);
-        let absolute = std::fs::canonicalize(&joined).unwrap_or(joined);
-        Ok(dictionary(&config, &absolute))
+        Ok(dictionary(&config, &self.root.join(file)))
     }
 
     /// Stop the run, keeping the refusal for the caller, when the dictionary of
-    /// [`Walk::accepting_into`] is set and `file`, relative to the root, does not read it: its
-    /// config lists other terms files, or has another root, or there is none. A config that
-    /// does not load stops the run as [`Walk::excluded`] stops it.
-    fn reads_dictionary(&self, file: &Path) -> Result<(), TermsError> {
+    /// [`Walk::accepting_into`] is set and `resolved`, the file `named` resolved by
+    /// [`resolve_document`], does not read it: its config lists other terms files, or has
+    /// another root, or there is none. The refusal names `named`. A config that does not load
+    /// stops the run as [`Walk::excluded`] stops it.
+    fn reads_dictionary(&self, resolved: &Path, named: &Path) -> Result<(), TermsError> {
         let Some(dictionary) = &self.dictionary else {
             return Ok(());
         };
@@ -164,31 +172,35 @@ impl<'a> Walk<'a> {
                 || std::fs::canonicalize(path).ok() == std::fs::canonicalize(dictionary).ok()
                     && path.exists()
         };
-        if self.dictionary_of(file)?.0.iter().any(|path| same(path)) {
+        if self
+            .dictionary_of(resolved)?
+            .0
+            .iter()
+            .any(|path| same(path))
+        {
             return Ok(());
         }
         let shown = |path: &Path| crate::redact::shown_path(path, self.root);
         let refusal = IoMessage::usage(&IoMessage::TermsAcceptOtherDictionary {
-            file: shown(&self.root.join(file)),
+            file: shown(&self.root.join(named)),
             dictionary: shown(dictionary),
         });
         self.failure.borrow_mut().get_or_insert(refusal);
         Err(TermsError::Io {
-            path: file.display().to_string(),
+            path: named.display().to_string(),
             message: String::new(),
         })
     }
 
-    /// Whether the nearest config of `file` excludes it. A config that does not load excludes
-    /// the file only when the config above it does; otherwise its failure is kept for the
-    /// caller and the run stops.
+    /// Whether the nearest config of `file`, resolved by [`resolve_document`], excludes it. A
+    /// config that does not load excludes the file only when the config above it does;
+    /// otherwise its failure is kept for the caller and the run stops.
     fn excluded(&self, file: &Path) -> Result<bool, TermsError> {
-        let joined = self.root.join(file);
-        let absolute = std::fs::canonicalize(&joined).unwrap_or(joined);
+        let absolute = self.root.join(file);
         if let Some(explicit) = &self.explicit {
             return Ok(excludes(explicit, &absolute));
         }
-        let dir = config_dir(self.root, file);
+        let dir = config_dir(self.root, &absolute);
         match self.discovery.nearest(&dir) {
             Ok(None) => Ok(false),
             Ok(Some(config)) => Ok(excludes(&config, &absolute)),
@@ -270,12 +282,10 @@ fn excludes(config: &slopvac_config::LoadedConfig, absolute: &Path) -> bool {
     config.is_excluded(rel)
 }
 
-/// The directory whose nearest config applies to `file`: that of the file after its symlinks
-/// resolve, the same path that the dictionary and the exclude check use, so one file picks one
-/// config. A file that does not exist keeps the path as given.
-fn config_dir(root: &Path, file: &Path) -> PathBuf {
-    let joined = root.join(file);
-    let absolute = std::fs::canonicalize(&joined).unwrap_or(joined);
+/// The directory whose nearest config applies to the file at `absolute`, resolved by
+/// [`resolve_document`]: the same path that the dictionary and the exclude check use, so one
+/// file picks one config.
+fn config_dir(root: &Path, absolute: &Path) -> PathBuf {
     match absolute.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
         _ => root.to_path_buf(),

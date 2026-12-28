@@ -610,7 +610,8 @@ pub struct ReviewEnv<'a> {
     pub reviewer_model: Option<String>,
     /// The revised file, resolved once by the caller: the file whose config was chosen. The
     /// run reads its bytes from this path and not from the operand, so the policy and the
-    /// document come from one file even when a symlink on the operand changes.
+    /// document come from one file even when a symlink on the operand changes. A read failure
+    /// still names the operand.
     pub revised: Option<PathBuf>,
 }
 
@@ -772,11 +773,12 @@ pub fn command() -> Command {
 pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stopped>> {
     let read = |id: &str| -> Result<String, AgentsError> {
         let given = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
+        // The resolved file is read; a failure names the operand the user gave.
         let path = match (id, &env.revised) {
             ("revised", Some(resolved)) => resolved.clone(),
-            _ => given,
+            _ => given.clone(),
         };
-        std::fs::read_to_string(&path).map_err(|e| AgentsError::io_named(&path, e))
+        std::fs::read_to_string(&path).map_err(|e| AgentsError::io_named(&given, e))
     };
     let (original, revised) = (read("original")?, read("revised")?);
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();

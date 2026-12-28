@@ -1059,3 +1059,45 @@ fn suggest_refuses_one_file_over_its_input_budget() {
     };
     assert_eq!(code, slopvac_terms::inputs_too_large_code());
 }
+
+/// Review r1, P1: `terms check` reads a document from the path whose dictionary it took, with
+/// the operand as its name. The dictionary lookup moves the link, as a sync could between the
+/// lookup and the read, and the check still reads the file the lookup was given.
+#[cfg(unix)]
+#[test]
+fn check_reads_the_file_whose_dictionary_it_took() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(dir.join("a.md"), "We ship zorblax.\n").unwrap();
+    std::fs::write(dir.join("b.md"), "Plain words.\n").unwrap();
+    let vocab = dir.join("vocab.toml");
+    std::fs::write(
+        &vocab,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+    )
+    .unwrap();
+    let link = dir.join("alias.md");
+    std::os::unix::fs::symlink("a.md", &link).unwrap();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let moving = |path: &Path| {
+        asked.borrow_mut().push(path.to_path_buf());
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("b.md", &link).unwrap();
+        Ok((vec![vocab.clone()], true))
+    };
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(path)]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_dictionary(&moving);
+    let m = command()
+        .try_get_matches_from(["terms", "check", "alias.md"])
+        .unwrap();
+    let mut buf = Vec::new();
+
+    let code = slopvac_terms::cli::run_expanding(&m, &dir, &mut buf, &source).unwrap();
+
+    let out = String::from_utf8(buf).unwrap();
+    assert_eq!(asked.borrow().as_slice(), [dir.join("a.md")]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.starts_with("alias.md:1:"), "{out}");
+}

@@ -153,6 +153,7 @@ fn terms_follows_the_terms_files_of_the_config() {
 
     assert_eq!(added.status.code(), Some(0));
     assert!(!dir.path().join(".slopvac").exists());
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
     let rows: Vec<&str> = std::str::from_utf8(&listed.stdout)
         .unwrap()
         .lines()
@@ -188,6 +189,39 @@ fn terms_refuses_a_change_when_terms_files_lists_two_files() {
     );
     assert_eq!(
         fs::read_to_string(dir.path().join("b.toml")).unwrap(),
+        vocab
+    );
+}
+
+/// One listed file is no one target when an `[[overrides]]` block scopes `terms.files`: a
+/// change without a document stops with `cli-terms-files-scoped`, which names the override,
+/// and the listed file keeps its bytes.
+#[test]
+fn terms_refuses_a_change_to_the_one_listed_file_when_an_override_scopes_terms_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\n[overrides.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("vocab.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&added.stderr);
+    assert_eq!(added.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: slopvac.toml scopes terms.files to docs/** in an [[overrides]] block, so there is no one terms file to change."
+        ),
+        "{err}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
         vocab
     );
 }

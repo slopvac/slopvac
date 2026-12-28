@@ -306,7 +306,7 @@ fn broken_config_files_get_a_status_and_never_echo_their_content() {
         (
             "schema_version = 4\n",
             "invalid",
-            "unsupported schema_version: run `slopvac lint <config path>`",
+            "unsupported schema_version: run `slopvac lint --config <entry config path> .`",
         ),
         ("password = \"hunter2\"\n{{{\n", "invalid", "line 2"),
     ] {
@@ -459,7 +459,7 @@ fn a_plugin_config_is_not_listed() {
             "slopvac.toml",
             "invalid",
             Some((
-                "an `extends` entry names a plugin config that is not available (line 2): run `slopvac lint <config path>`",
+                "an `extends` entry names a plugin config that is not available (line 2): run `slopvac lint --config <entry config path> .`",
                 "config-extends-missing"
             ))
         )])
@@ -486,7 +486,7 @@ fn a_file_refused_on_a_later_extends_entry_keeps_the_file_it_already_loaded() {
                 "slopvac.toml",
                 "invalid",
                 Some((
-                    "the `extends` entries form a loop (line 2): run `slopvac lint <config path>`",
+                    "the `extends` entries form a loop (line 2): run `slopvac lint --config <entry config path> .`",
                     "config-extends-cycle"
                 ))
             ),
@@ -576,7 +576,7 @@ fn an_extends_target_is_classified_from_the_diagnostic_code(
 #[case::not_toml(
     "schema_version = 3\n{{{\n",
     "invalid",
-    "not valid TOML (line 2): run `slopvac lint <config path>`",
+    "not valid TOML (line 2): run `slopvac lint --config <entry config path> .`",
     "config-parse"
 )]
 #[case::legacy(
@@ -588,25 +588,25 @@ fn an_extends_target_is_classified_from_the_diagnostic_code(
 #[case::newer(
     "schema_version = 4\n",
     "invalid",
-    "unsupported schema_version: run `slopvac lint <config path>`",
+    "unsupported schema_version: run `slopvac lint --config <entry config path> .`",
     "config-unsupported-version"
 )]
 #[case::unknown_key(
     "schema_version = 3\nbogus = 1\n",
     "invalid",
-    "unknown key (line 2): run `slopvac lint <config path>`",
+    "unknown key (line 2): run `slopvac lint --config <entry config path> .`",
     "config-unknown-key"
 )]
 #[case::bad_value(
     "schema_version = 3\n[network]\noffline = \"yes\"\n",
     "invalid",
-    "invalid configuration (line 3): run `slopvac lint <config path>`",
+    "invalid configuration (line 3): run `slopvac lint --config <entry config path> .`",
     "config-invalid-type"
 )]
 #[case::extends_loop(
     "schema_version = 3\nextends = [\"slopvac.toml\"]\n",
     "invalid",
-    "the `extends` entries form a loop (line 2): run `slopvac lint <config path>`",
+    "the `extends` entries form a loop (line 2): run `slopvac lint --config <entry config path> .`",
     "config-extends-cycle"
 )]
 fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
@@ -652,7 +652,7 @@ fn a_chain_over_its_depth_budget_makes_the_file_that_passes_it_invalid() {
     assert_eq!(last["status"], "invalid");
     assert_eq!(
         last["error"],
-        "the `extends` chain is over its budget (line 2): run `slopvac lint <config path>`"
+        "the `extends` chain is over its budget (line 2): run `slopvac lint --config <entry config path> .`"
     );
     assert!(before.iter().all(|s| s["status"] == "ok"), "{sources:?}");
     assert_eq!(sources[0]["layer"], "project");

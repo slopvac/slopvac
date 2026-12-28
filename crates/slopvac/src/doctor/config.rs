@@ -43,7 +43,7 @@ enum SourceError {
     Legacy,
     /// The file is not valid TOML.
     #[code("doctor-config-not-toml")]
-    #[text("not valid TOML (line {line}): run `slopvac lint <config path>`")]
+    #[text("not valid TOML (line {line}): run `slopvac lint --config <entry config path> .`")]
     NotToml {
         /// The one-based line of the first problem.
         line: String,
@@ -54,25 +54,29 @@ enum SourceError {
     ParserFailed,
     /// A `schema_version` newer than this build reads.
     #[code("doctor-config-unsupported-version")]
-    #[text("unsupported schema_version: run `slopvac lint <config path>`")]
+    #[text("unsupported schema_version: run `slopvac lint --config <entry config path> .`")]
     UnsupportedVersion,
     /// A key the schema does not define.
     #[code("doctor-config-unknown-key")]
-    #[text("unknown key (line {line}): run `slopvac lint <config path>`")]
+    #[text("unknown key (line {line}): run `slopvac lint --config <entry config path> .`")]
     UnknownKey {
         /// The one-based line of the first problem.
         line: String,
     },
     /// Any other validation failure.
     #[code("doctor-config-invalid")]
-    #[text("invalid configuration (line {line}): run `slopvac lint <config path>`")]
+    #[text(
+        "invalid configuration (line {line}): run `slopvac lint --config <entry config path> .`"
+    )]
     Invalid {
         /// The one-based line of the first problem.
         line: String,
     },
     /// The `extends` entries form a loop.
     #[code("doctor-config-extends-loop")]
-    #[text("the `extends` entries form a loop (line {line}): run `slopvac lint <config path>`")]
+    #[text(
+        "the `extends` entries form a loop (line {line}): run `slopvac lint --config <entry config path> .`"
+    )]
     ExtendsLoop {
         /// The one-based line of the entry that closes the loop.
         line: String,
@@ -80,7 +84,7 @@ enum SourceError {
     /// An `extends` budget is passed.
     #[code("doctor-config-extends-budget")]
     #[text(
-        "the `extends` chain is over its budget (line {line}): run `slopvac lint <config path>`"
+        "the `extends` chain is over its budget (line {line}): run `slopvac lint --config <entry config path> .`"
     )]
     ExtendsBudget {
         /// The one-based line of the entry that passes the budget.
@@ -89,7 +93,7 @@ enum SourceError {
     /// An `extends` entry names a plugin config that is not available.
     #[code("doctor-config-extends-no-plugin")]
     #[text(
-        "an `extends` entry names a plugin config that is not available (line {line}): run `slopvac lint <config path>`"
+        "an `extends` entry names a plugin config that is not available (line {line}): run `slopvac lint --config <entry config path> .`"
     )]
     ExtendsNoPlugin {
         /// The one-based line of the entry.

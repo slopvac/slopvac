@@ -65,7 +65,7 @@ Each entry has a `layer`, a `file` and a `status`. The layer is `explicit` for t
 
 Resolution stops at the first failure, and the files after it in the read order are not read or listed. Each entry keeps its place in the read order. The failing file is the one entry that is not `ok`. A file is checked before the files it extends are read, so every entry read before it is `ok`. A file whose later `extends` entry is refused has already loaded the files that its earlier entries name. Those files follow it in the list and are `ok`. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
 
-The `error` text is one of these fixed messages. It holds no file content and no accepted values. `<line>` is the one-based line of the first problem in the file. The hint ``run `slopvac lint <config path>` `` is fixed text: `<config path>` stays as written, and the file's own path is in the entry's `file`, redacted as policies.md, section 1.7 requires.
+The `error` text is one of these fixed messages. It holds no file content and no accepted values. `<line>` is the one-based line of the first problem in the file. The hint ``run `slopvac lint --config <entry config path> .` `` is fixed text: `<entry config path>` stays as written. It stands for the first entry of the list, the `explicit` or `project` file, and not for the file that holds the problem. A file that an `extends` entry names can sit outside the entry config's directory. A loop or a budget also belongs to the chain that the entry config starts. So pass the entry config to `--config`, not the failing file. The failing file's own path is in its entry's `file`, redacted as policies.md, section 1.7 requires.
 
 | Case | `error` |
 |---|---|
@@ -74,14 +74,14 @@ The `error` text is one of these fixed messages. It holds no file content and no
 | The file is not valid UTF-8. | `not valid UTF-8` |
 | Any other read failure. | `cannot read the file` |
 | A 2.x file. | ``2.x configuration: run `slopvac migrate` `` |
-| Not valid TOML. | `` not valid TOML (line <line>): run `slopvac lint <config path>` `` |
+| Not valid TOML. | `` not valid TOML (line <line>): run `slopvac lint --config <entry config path> .` `` |
 | The TOML parser failed on the file, so no line caused it. The source is `invalid`, and doctor exits 2 like any other refused file. | `the TOML parser failed on this file` |
-| An unsupported `schema_version`. | `` unsupported schema_version: run `slopvac lint <config path>` `` |
-| An unknown key. | `` unknown key (line <line>): run `slopvac lint <config path>` `` |
-| Any other validation failure. | `` invalid configuration (line <line>): run `slopvac lint <config path>` `` |
-| The `extends` entries form a loop. | `` the `extends` entries form a loop (line <line>): run `slopvac lint <config path>` `` |
-| An `extends` budget is passed. | `` the `extends` chain is over its budget (line <line>): run `slopvac lint <config path>` `` |
-| An `extends` entry names a plugin config that is not available. | `` an `extends` entry names a plugin config that is not available (line <line>): run `slopvac lint <config path>` `` |
+| An unsupported `schema_version`. | `` unsupported schema_version: run `slopvac lint --config <entry config path> .` `` |
+| An unknown key. | `` unknown key (line <line>): run `slopvac lint --config <entry config path> .` `` |
+| Any other validation failure. | `` invalid configuration (line <line>): run `slopvac lint --config <entry config path> .` `` |
+| The `extends` entries form a loop. | `` the `extends` entries form a loop (line <line>): run `slopvac lint --config <entry config path> .` `` |
+| An `extends` budget is passed. | `` the `extends` chain is over its budget (line <line>): run `slopvac lint --config <entry config path> .` `` |
+| An `extends` entry names a plugin config that is not available. | `` an `extends` entry names a plugin config that is not available (line <line>): run `slopvac lint --config <entry config path> .` `` |
 
 A file that an `extends` entry names and that cannot be read shows `file not found` when it does not exist, the size message when it is too large, and `cannot read the file` for any other cause. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. A report from an earlier 3.0 build can lack it, so the schema keeps it optional; this build gives it on every entry that is not `ok`. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
 

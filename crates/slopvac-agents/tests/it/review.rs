@@ -283,7 +283,48 @@ fn the_revised_bytes_come_from_the_resolved_file() {
 
     let out = run(&matches, &env).unwrap();
 
-    assert!(out.contains("Resolved sentinel text."), "{out}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let revised: Vec<&str> = json["payload"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["role"] == "revised_document")
+        .filter_map(|item| item["text"].as_str())
+        .collect();
+    assert_eq!(revised, ["Resolved sentinel text.\n"], "{out}");
+}
+
+/// A revised file that cannot be read is named by the operand the user gave, not by the file
+/// it resolved to: the review reads the resolved path and labels its failure with the operand.
+#[cfg(unix)]
+#[test]
+fn a_revised_link_that_does_not_read_is_named_by_its_operand() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.md");
+    fs::write(&target, b"\xff\xfe not UTF-8\n").unwrap();
+    let alias = dir.path().join("alias.md");
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    fs::write(dir.path().join("old.md"), ORIGINAL).unwrap();
+    let matches = command()
+        .try_get_matches_from([
+            "review".to_owned(),
+            alias.display().to_string(),
+            "--original".into(),
+            dir.path().join("old.md").display().to_string(),
+            "--dry-run".into(),
+        ])
+        .unwrap();
+    let env = ReviewEnv {
+        revised: Some(target),
+        ..ReviewEnv::default()
+    };
+
+    let stopped = run(&matches, &env).unwrap_err();
+
+    let AgentsError::IoNamed { label, .. } = &stopped.error else {
+        panic!("expected a named read failure: {:?}", stopped.error);
+    };
+    assert!(label.ends_with("alias.md"), "{label}");
 }
 
 #[test]

@@ -253,6 +253,19 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
         walk = walk.accepting_into(file);
         accept_check(m, &walk, upgrade)?;
     }
+    run_walked(m, &root, &target, walk, upgrade, out)
+}
+
+/// Run the `terms` command `m` in `root` on the files of `walk`, after an implicit accept has
+/// checked them: the run reads the files of that check.
+fn run_walked(
+    m: &ArgMatches,
+    root: &Path,
+    target: &TermsTarget,
+    walk: terms_paths::Walk<'_>,
+    upgrade: &UpgradeHelp,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
     let named = m
         .subcommand()
         .is_some_and(|(_, sub)| sub.try_get_many::<String>("files").ok().flatten().is_some());
@@ -263,7 +276,7 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
         }
         None => terms_write::WriteTarget::None,
     });
-    hold_target(m, &root, &target, &saver).map_err(|e| terms_error(&e, upgrade))?;
+    hold_target(m, root, target, &saver).map_err(|e| terms_error(&e, upgrade))?;
     let result = {
         let expand = |path: &str| walk.expand(path);
         let dictionary = |path: &Path| walk.dictionary_of(path);
@@ -272,7 +285,7 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
         )
         .with_dictionary(&dictionary);
-        slopvac_terms::cli::run_in_project(m, &root, &target.project, &saver, out, &source)
+        slopvac_terms::cli::run_in_project(m, root, &target.project, &saver, out, &source)
     };
     // A config that stopped the walk, or a file of another dictionary, is reported in place of
     // the terms error that stopped the run.
@@ -388,6 +401,19 @@ fn terms_project(
         });
     };
     let shown = |path: &Path| redact::shown_path(path, root);
+    // A change without a document has no one dictionary when an override scopes one.
+    let documentless = matches!(m.subcommand(), Some(("add" | "remove" | "import", _)));
+    let scoped = || {
+        terms_paths::scoped_dictionary(config)
+            .filter(|_| documentless)
+            .map(|(source, files)| {
+                IoMessage::usage(&IoMessage::TermsFilesScoped {
+                    config: source
+                        .map_or_else(|| shown(&config.root.join("slopvac.toml")), |p| shown(&p)),
+                    files,
+                })
+            })
+    };
     let resolved = crate::lint_settings::resolve(
         config,
         Path::new("."),
@@ -396,18 +422,7 @@ fn terms_project(
     );
     if resolved.get(&["terms", "files"]).is_none() {
         let file = config.root.join(slopvac_terms::cli::DEFAULT_FILE);
-        // A change without a document has no one dictionary when an override scopes one.
-        let documentless = matches!(m.subcommand(), Some(("add" | "remove" | "import", _)));
-        let write = match terms_paths::scoped_dictionary(config) {
-            Some((source, files)) if documentless => {
-                Err(IoMessage::usage(&IoMessage::TermsFilesScoped {
-                    config: source
-                        .map_or_else(|| shown(&config.root.join("slopvac.toml")), |p| shown(&p)),
-                    files,
-                }))
-            }
-            _ => Ok(file.clone()),
-        };
+        let write = scoped().map_or_else(|| Ok(file.clone()), Err);
         let default = write.is_ok().then(|| (file.clone(), config.root.clone()));
         let project = slopvac_terms::cli::Project::new(m, (vec![file], false), write)?;
         return Ok(TermsTarget { project, default });
@@ -431,19 +446,17 @@ fn terms_project(
                 .join(", "),
         })
     };
-    // One listed file is the unambiguous target; none or several have no default.
+    // One listed file is the unambiguous target, unless an override scopes another dictionary;
+    // none or several have no default.
     let single = match read.as_slice() {
         [only] if crate::lint_terms::url_label(only).is_none() => Some(only.clone()),
         _ => None,
     };
-    let documentless = matches!(m.subcommand(), Some(("add" | "remove" | "import", _)));
-    let scoped = documentless && terms_paths::scoped_dictionary(config).is_some();
-    let default = single
-        .filter(|_| !scoped)
-        .map(|only| (only, config.root.clone()));
-    let write = default
-        .as_ref()
-        .map_or(Err(refusal), |(only, _)| Ok(only.clone()));
+    let (default, write) = match (single, scoped()) {
+        (Some(_), Some(scoped)) => (None, Err(scoped)),
+        (Some(only), None) => (Some((only.clone(), config.root.clone())), Ok(only)),
+        (None, _) => (None, Err(refusal)),
+    };
     let project = slopvac_terms::cli::Project::new(m, (read, true), write)?;
     Ok(TermsTarget { project, default })
 }
@@ -1387,5 +1400,51 @@ mod tests {
         let tmp = dir.path().to_string_lossy().into_owned();
         assert!(!message.contains(&tmp), "{message}");
         assert!(!message.contains('\u{1b}'), "{message:?}");
+    }
+
+    /// Review r1, P1: `suggest --accept` reads each file from the path that its acceptance
+    /// check approved. A link that moves to a file of another dictionary after the check, and
+    /// before the read, cannot get a term found only in that file into the approved dictionary.
+    #[cfg(unix)]
+    #[test]
+    fn an_accept_reads_the_file_it_approved_when_a_link_moves_after_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        std::fs::write(root.join("a.md"), "Plain words here.\n").unwrap();
+        std::fs::create_dir(root.join("b")).unwrap();
+        std::fs::write(root.join("b/slopvac.toml"), "schema_version = 3\n").unwrap();
+        std::fs::write(
+            root.join("b/notes.md"),
+            "We use Zorblax here. They like Zorblax too. Ask Zorblax now.\n",
+        )
+        .unwrap();
+        let link = root.join("alias.md");
+        std::os::unix::fs::symlink("a.md", &link).unwrap();
+        let matches = crate::cli::command()
+            .try_get_matches_from([
+                "slopvac", "terms", "suggest", "alias.md", "--accept", "Zorblax",
+            ])
+            .unwrap();
+        let m = matches.subcommand_matches("terms").unwrap();
+        let upgrade = UpgradeHelp::default();
+        let discovery = Discovery::new(crate::lint_settings::presets());
+        let config = discovery.nearest(&root).unwrap();
+        let target = terms_project(m, &root, config.as_deref()).unwrap();
+        let approved = implicit_accept(m, &target).unwrap();
+        let walk = terms_paths::Walk::new(&root, discovery, None).accepting_into(approved.clone());
+        accept_check(m, &walk, &upgrade).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("b/notes.md", &link).unwrap();
+
+        let mut out = Vec::new();
+        let refused = run_walked(m, &root, &target, walk, &upgrade, &mut out).unwrap_err();
+
+        assert_eq!(refused.code, "terms-entry", "{}", refused.message);
+        assert!(
+            !approved.exists(),
+            "{}",
+            std::fs::read_to_string(&approved).unwrap()
+        );
     }
 }

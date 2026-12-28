@@ -133,8 +133,7 @@ pub(crate) enum IoMessage {
     )]
     TermsNoConfig,
     /// A `terms` command that changes a file, given without `--files` under a config whose
-    /// `terms.files` lists two or more files, or one that an `[[overrides]]` block scopes
-    /// elsewhere: no one file is the target.
+    /// `terms.files` lists two or more files: no one file is the target.
     #[code("cli-terms-files-listed")]
     #[text(
         "{config} sets terms.files to {files}, so there is no one terms file to change. Pass --files with the file to change."
@@ -156,8 +155,9 @@ pub(crate) enum IoMessage {
         config: String,
     },
     /// `terms add`, `remove` or `import`, given without `--files` under a config whose
-    /// `[[overrides]]` block sets `terms.files`: the documents that block matches read another
-    /// dictionary, so no one default file is the target.
+    /// `[[overrides]]` block sets `terms.files`, where the default file or the one listed file
+    /// would be the target: the documents that block matches read another dictionary, so no
+    /// one file is the target.
     #[code("cli-terms-files-scoped")]
     #[text(
         "{config} scopes terms.files to {files} in an [[overrides]] block, so there is no one terms file to change. Pass --files with the file to change."
