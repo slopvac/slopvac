@@ -270,6 +270,8 @@ impl World {
             "SLOPVAC_CACHE_DIR",
             "SLOPVAC_TRUST",
             "CI",
+            // Set, it escapes every stderr line a second time, for the job log (TM-13).
+            "GITHUB_ACTIONS",
             "FORCE_COLOR",
             "CLICOLOR_FORCE",
         ] {
