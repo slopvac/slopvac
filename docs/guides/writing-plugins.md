@@ -90,4 +90,4 @@ slopvac plugins add acme-style --source ./acme-style
 slopvac lint README.md
 ```
 
-`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it, so the next lint loads it. For a code plugin, run `slopvac plugins trust <id>` afterwards, or its hooks do not run.
+`plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it, so the next lint loads it. For a code plugin, run `slopvac plugins trust <id>` afterwards, or its hooks do not run. If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.

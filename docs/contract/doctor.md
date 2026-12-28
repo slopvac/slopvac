@@ -102,7 +102,7 @@ Doctor reads the trust file like every other project file: without blocking, onl
 - `offline-refused`: the plugin declares network use and the run is offline.
 - `untrusted`, `revoked` or `hash-mismatch`: its trust hash is not authorized, the revocation list names it, or its tree differs from the lock or from what trust recorded.
 - `unsupported`: every other check passes, but slopvac does not call a hook of the route's kind yet, so a run stops with `config-hook-unsupported`.
-- `refused`: a check refuses the route with a code that no other status names, such as `trust-env-invalid` for a malformed `SLOPVAC_TRUST`. `code` is the code a run reports for the refusal.
+- `refused`: a check refuses the route with a code that no other status names, such as `trust-env-invalid` for a malformed `SLOPVAC_TRUST`, or `config-budget-exceeded` for a config that routes the hooks of more than 8 code plugins. `code` is the code a run reports for the refusal.
 - `ready`: every check passes, and the plugin may start.
 
 `code` is null for every status except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
