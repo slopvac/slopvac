@@ -10,6 +10,7 @@ exact-key lookup, its rights read-only, its runs serialized and free of a retry.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 
 from tests.workflow_files import WORKFLOWS, load
@@ -146,3 +147,49 @@ def test_pull_request_and_queue_runs_only_restore_the_registry():
             assert action == RESTORE.rstrip("@"), (file, name)
         else:
             assert (file, name) == (WRITER_FILE, WRITER_JOB)
+
+
+def _check_module():
+    path = WORKFLOWS.parent.parent / "scripts" / "ci" / "check_aqua_registry_key.py"
+    spec = importlib.util.spec_from_file_location("check_aqua_registry_key", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_writer_checks_its_key_against_the_pinned_registry_on_every_run():
+    job = _writer()["jobs"][WRITER_JOB]
+    names = [s.get("name") for s in job["steps"]]
+    (check,) = [s for s in job["steps"] if "check_aqua_registry_key.py" in s.get("run", "")]
+    assert "if" not in check
+    # It needs the checkout, and it comes before any step that a cache hit skips.
+    assert names.index("Checkout") < job["steps"].index(check)
+    assert "if" not in next(s for s in job["steps"] if s.get("name") == "Checkout")
+
+
+def test_the_key_check_reads_the_registry_ref_of_the_standard_registry():
+    check = _check_module()
+
+    yaml = "registries:\n  - type: standard\n    ref: v4.600.1 # renovate\npackages: []\n"
+    assert check.registry_ref(yaml) == "v4.600.1"
+    assert check.registry_ref("registries: []\n") is None
+
+
+def test_the_key_check_flags_a_key_that_drifted_from_the_pinned_ref():
+    check = _check_module()
+
+    same = {"a.yml": {"v4.1.0"}, "b.yml": {"v4.1.0"}}
+    assert check.problems("v4.1.0", same) == []
+    drifted = check.problems("v4.2.0", same)
+    assert len(drifted) == 2
+    assert check.problems("v4.1.0", {"a.yml": set()}) == ["a.yml names no registry version"]
+    assert check.problems(None, same)
+
+
+def test_the_workflows_name_one_registry_version_in_every_place():
+    check = _check_module()
+
+    root = WORKFLOWS.parent.parent
+    files = {name: (root / name).read_text() for name in check.KEY_FILES}
+    versions = set().union(*check.named_versions(files).values())
+    assert len(versions) == 1

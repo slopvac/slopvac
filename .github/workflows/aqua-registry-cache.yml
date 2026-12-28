@@ -35,10 +35,14 @@ jobs:
           key: aqua-registry-${{ runner.os }}-v4.581.0
           lookup-only: true
       - name: Checkout
-        if: ${{ steps.registry.outputs.cache-hit != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Runs on a key hit too: a pinact bump that moves the registry ref leaves the old key,
+      # which hits and skips the steps below, so this check is what turns the run red
+      # (slopvac-8l4.23.177.85).
+      - name: Check the key names the pinned registry
+        run: python3 scripts/ci/check_aqua_registry_key.py
       # The same pin as `fast-checks`, so aqua fetches the registry version in the key.
       - name: "pinact: fetch the registry"
         if: ${{ steps.registry.outputs.cache-hit != 'true' }}
