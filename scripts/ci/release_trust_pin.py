@@ -195,8 +195,9 @@ def validated(directory: Path) -> dict[str, bytes]:
         sys.exit(f"the build artifact holds {entries}, expected exactly {sorted(FILES)}")
     files = {path: capped(directory / name) for name, path in FILES.items()}
     pin = terms_trust.parse_pin(files[PIN], "ci-trust.txt")
-    if terms_trust.trust_hash(lock_digest(files[LOCK])) != pin:
-        sys.exit("the trust pin does not match the lock digest of the terms plugin")
+    lock_digest(files[LOCK])
+    if terms_trust.portable_pin() != pin:
+        sys.exit("the trust pin is not the portable pin of the terms plugin at plugins/terms")
     return files
 
 
@@ -234,7 +235,9 @@ def schema_error(lock: dict) -> str | None:
 
 
 def lock_digest(data: bytes) -> str:
-    """The tree digest of the one `terms` entry of a plugin lock; exits on any other shape."""
+    """The tree value of the pin for the one `terms` entry of a plugin lock: the stand-in of its
+    path source, which the binary reads in place. A digest that an older lock still holds is
+    ignored, as the binary ignores it. Exits on any other shape."""
     try:
         lock = tomllib.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
@@ -246,12 +249,10 @@ def lock_digest(data: bytes) -> str:
     if not isinstance(plugins, list) or len(plugins) != 1 or not isinstance(plugins[0], dict):
         sys.exit("plugins.lock must lock exactly one plugin")
     entry = plugins[0]
-    digest = str(entry.get("digest", ""))
     if entry.get("id") != "terms" or entry.get("source") != "plugins/terms":
         sys.exit("plugins.lock must lock the terms plugin from plugins/terms")
-    if not terms_trust.DIGEST.fullmatch(digest):
-        sys.exit("plugins.lock carries no sha256 tree digest")
-    return digest
+    # A directory source is never content-locked: the binary reads no digest for it.
+    return terms_trust.path_digest("plugins/terms")
 
 
 def current(repo: str, sha: str, path: str, api: Api) -> bytes | None:

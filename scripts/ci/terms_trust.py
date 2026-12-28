@@ -2,26 +2,32 @@
 """Lock the repository's own `terms` plugin again and write the CI trust pin.
 
 The prose gate of test.yml and the assembled-guide lint run in a fresh state directory that
-records no trust, so they name the trust hash of the plugin in `SLOPVAC_TRUST`
-(docs/contract/policies.md, section 1.6). That hash changes with every edit under
-`plugins/terms`, which release-please also edits on each release. So this script derives it
-and `scripts/generated.py` keeps it in step, instead of a hand-kept value in the workflow.
+records no trust, so they name the plugin in `SLOPVAC_TRUST` (docs/contract/policies.md,
+section 1.6). `plugins/terms` is a project directory, so the value is its portable hash: it
+covers the id and the path text, never the files, and an edit under `plugins/terms`, such as
+the one release-please makes on each release, leaves it unchanged. This script derives it and
+`scripts/generated.py` keeps it in step, instead of a hand-kept value in the workflow.
 
 It runs the documented re-lock sequence (docs/contract/plugins.md, section 8) in a scratch
 project that holds a copy of `plugins/terms` and an empty config, so the real config and its
 lock are never moved by a failed run: `plugins add terms --source ./plugins/terms` writes the
-lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the hash that
-`plugins trust terms` records for a data plugin: the digest of the canonical JSON document
-`{"kind": "data", "name": "terms", "tree": <lock digest>, "v": 3}`
-(`data_trust_hash`, crates/slopvac-plugins/src/trust.rs). That hash is public, not a secret.
+lock, and the script copies it to `.slopvac/plugins.lock`. The pin is then the portable
+hash of the directory plugin: the digest of the canonical JSON document
+`{"kind": "data", "name": "terms", "tree": <path stand-in>, "v": 3}`, where the stand-in is
+`sha256:` and the hex SHA-256 of `slopvac-path-source:plugins/terms` (`data_trust_hash`,
+crates/slopvac-plugins/src/trust.rs). It is not the location hash that `plugins trust terms`
+records in the user's trust store, and no lock digest enters it. That hash is public, not a
+secret.
 
 Usage: python3 scripts/ci/terms_trust.py [--check]
        python3 scripts/ci/terms_trust.py --print-validated [FILE]
 
 `--print-validated` is the one reader of the pin. The binary parses `SLOPVAC_TRUST` as a list,
 so the file must hold exactly one `sha256:<64 lowercase hex>` line: a split, a comma-separated
-or a second digest fails here, before any lint runs. The gate step of test.yml, the composite
-Markdown audit and `scripts/docs/lint_guides.py` all read the pin through it.
+or a second digest fails here, before any lint runs. That line must also be the trust hash the
+binary computes for the directory plugin (`portable_pin`), so a stale pin fails here as well.
+The gate step of test.yml, the composite Markdown audit and `scripts/docs/lint_guides.py` all
+read the pin through it.
 """
 
 from __future__ import annotations
@@ -127,12 +133,26 @@ def relock(binary: list[str], scratch: Path, source: Path = ROOT / SOURCE) -> st
     return (project / ".slopvac" / "plugins.lock").read_text(encoding="utf-8")
 
 
+def path_digest(source: str) -> str:
+    """The digest that stands for a path source, which the lock pins by its path alone."""
+    return "sha256:" + hashlib.sha256(f"slopvac-path-source:{source}".encode()).hexdigest()
+
+
+def portable_pin() -> str:
+    """The `SLOPVAC_TRUST` value of the directory plugin `terms` at `plugins/terms`.
+
+    The binary reads `plugins/terms` in place and never reads a lock digest for it, so the pin
+    hashes the path text alone, whatever digest a lock written by an older version still holds.
+    """
+    return trust_hash(path_digest(SOURCE))
+
+
 def tree_digest(lock_text: str) -> str:
+    """The tree value of the pin: the stand-in of the path source; a lock digest is ignored."""
     (entry,) = tomllib.loads(lock_text)["plugins"]
-    digest = entry["digest"]
-    if entry["id"] != PLUGIN or not DIGEST.fullmatch(digest):
-        sys.exit(f"the lock does not hold one sha256 entry for {PLUGIN!r}")
-    return digest
+    if entry["id"] != PLUGIN or entry.get("source") != SOURCE:
+        sys.exit(f"the lock does not hold one entry for {PLUGIN!r} from {SOURCE}")
+    return path_digest(SOURCE)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -144,7 +164,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.print_validated is not None:
-        print(read_pin(Path(args.print_validated)))
+        pin = read_pin(Path(args.print_validated))
+        if pin != portable_pin():
+            sys.exit(
+                f"{Path(args.print_validated).name} does not hold the trust hash the binary computes "
+                "for plugins/terms; run python3 scripts/ci/terms_trust.py"
+            )
+        print(pin)
         return 0
     binary = [os.environ.get("SLOPVAC_BIN") or build()]
     with tempfile.TemporaryDirectory() as scratch:

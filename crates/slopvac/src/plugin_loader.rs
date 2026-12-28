@@ -17,14 +17,14 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, LivePins, SourceCause, SyncedError, TooLargePart, Trust,
     TrustQuery, TrustQueryError, TrustSubject, checked_signer, load_code_plugin,
 };
-use slopvac_plugins::extract::{ExtractError, Limits};
+use slopvac_plugins::extract::{ExecSource, ExtractError, Limits, TreeHash};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree};
+use slopvac_plugins::sync::{InPlace, InspectedDir, Store, SyncError, VerifiedTree};
 use slopvac_plugins::trust::{
-    TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+    DataKey, TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
 use slopvac_plugins::{EnvValue, LoadError, PluginLoader};
 
@@ -338,6 +338,9 @@ impl<'a> InstalledPlugins<'a> {
         // before anything is parsed, and the parse reads only the kept bytes. A directory used
         // in place is hashed from the handle that resolved it.
         let (hash, manifest) = match tree.hash_capturing("slopvac-plugin.toml") {
+            Ok((hash, _)) if !tree.holds(&hash) => {
+                return Err(SyncedError::Tampered { id: name }.into());
+            }
             Ok(done) => done,
             Err(ExtractError::CaptureLimit { cap, .. }) => {
                 return Err(SyncedError::TooLarge {
@@ -362,20 +365,63 @@ impl<'a> InstalledPlugins<'a> {
         };
         let VerifiedTree {
             dir: root,
-            hash: expected,
             exec,
             opened,
             ..
         } = tree;
-        if hash != expected {
-            return Err(SyncedError::Tampered { id: name }.into());
-        }
-        let mut context =
-            CodePluginContext::new(expected, slopvac_plugins::host::plugin_path_env())
-                .with_exec(exec)
-                .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
+        // A directory read in place pins no content: this pass gives its hash.
+        self.built(
+            locked,
+            &root,
+            exec,
+            opened.is_some(),
+            hash,
+            manifest.as_deref(),
+            fingerprint,
+        )
+    }
+
+    /// Load the plugin of the directory that `plugins status` read in place as `inspected`, from
+    /// the hash and the manifest bytes of that read, with the cause of a refusal kept typed. No
+    /// file is read and the path is not resolved again.
+    pub(crate) fn try_load_inspected(
+        &self,
+        locked: &LockedPack,
+        inspected: &InspectedDir,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
+        let fingerprint = self.fingerprint(locked)?;
+        self.built(
+            locked,
+            &inspected.dir,
+            ExecSource::Modes,
+            true,
+            inspected.hash.clone(),
+            inspected.manifest.as_deref(),
+            fingerprint,
+        )
+    }
+
+    /// The plugin of the tree at `root`, whose one pass gave `hash` and `manifest`, with execute
+    /// bits from `exec`. `in_place` says that `root` is a project directory read in place.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a build takes the entry, the tree, its pass and the checked signer apart"
+    )]
+    fn built(
+        &self,
+        locked: &LockedPack,
+        root: &Path,
+        exec: ExecSource,
+        in_place: bool,
+        hash: TreeHash,
+        manifest: Option<&[u8]>,
+        fingerprint: Option<String>,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
+        let mut context = CodePluginContext::new(hash, slopvac_plugins::host::plugin_path_env())
+            .with_exec(exec)
+            .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
         // A directory used in place is resolved again through handles when a spawn snapshots it.
-        if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
+        if let (true, SourceKind::Path(rel)) = (in_place, locked.source.kind()) {
             context = context.with_in_place(InPlace {
                 project_root: self.project_root.clone(),
                 id: locked.id.clone(),
@@ -385,12 +431,7 @@ impl<'a> InstalledPlugins<'a> {
         if let Some(fingerprint) = fingerprint {
             context = context.with_key_fingerprint(fingerprint);
         }
-        Ok(load_code_plugin(
-            locked,
-            &root,
-            manifest.as_deref(),
-            &context,
-        )?)
+        Ok(load_code_plugin(locked, root, manifest, &context)?)
     }
 }
 
@@ -480,9 +521,11 @@ impl TrustQuery for RecordedTrust {
         };
         // The read that finds a match gives the refusal, with the matched entry, and nothing
         // reads the cache again after it. A cache that does not verify gives its own code.
-        if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
-        {
+        if let Err(refusal) = slopvac_plugins::sync::refuse_revoked(
+            subject.locked,
+            subject.in_place.is_some(),
+            &self.revocations,
+        ) {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
             } else {
@@ -544,28 +587,41 @@ impl TrustQuery for RecordedTrust {
 }
 
 impl RecordedTrust {
-    /// The trust answer for a data plugin: its content hash, the lock's digest that the load
-    /// verified the tree against, named in `SLOPVAC_TRUST` or recorded by `plugins trust`, and
-    /// the lock entry not revoked.
+    /// The trust answer for a data plugin: its trust hash named in `SLOPVAC_TRUST` or recorded by
+    /// `plugins trust`, and the lock entry not revoked. The hash covers the lock's digest, which
+    /// the load verified the tree against, or, for a project directory read in place, its
+    /// location ([`DataKey`]).
     fn data_trust(
         &self,
         subject: &TrustSubject<'_>,
         trusted_env: &[slopvac_plugins::oci::Digest],
     ) -> Result<Trust, TrustQueryError> {
-        if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
-        {
+        if let Err(refusal) = slopvac_plugins::sync::refuse_revoked(
+            subject.locked,
+            subject.in_place.is_some(),
+            &self.revocations,
+        ) {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
             } else {
                 Err(TrustQueryError::RevocationInvalid(refusal))
             };
         }
+        // A project directory read in place is keyed on its location and path text, never on
+        // the lock's digest, which a lock can copy from another plugin (plugins.md, section 5).
+        let key = match (subject.locked.source.kind(), subject.in_place) {
+            (slopvac_plugins::lock::SourceKind::Path(rel), Some(opened)) => DataKey::InPlace {
+                rel,
+                dir: subject.root,
+                opened: opened.dir(),
+            },
+            _ => DataKey::Locked(subject.locked.digest.as_str()),
+        };
         let state = slopvac_plugins::trust::data_state(
             &TrustStore::open(&self.trust_dir),
             trusted_env,
             subject.locked.id.as_str(),
-            subject.locked.digest.as_str(),
+            &key,
         );
         match state {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
@@ -585,30 +641,63 @@ impl PluginLoader for InstalledPlugins<'_> {
     /// The command withholds the text of a refusal, so the cause is logged here, as a code and a
     /// plugin id only.
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
-        self.try_load(locked).map_err(|refusal| {
-            tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
-            // A cache that cannot be read and a manifest that differs from the lock are
-            // reported under their own codes. Every other refusal is logged above and reaches
-            // the command as an opaque refusal.
-            match refusal {
-                LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
-                    LoadError::store_unreadable(&locked.id)
+        self.try_load(locked)
+            .map_err(|refusal| load_error(locked, refusal))
+    }
+
+    /// The cause of a refusal is logged here, as for [`PluginLoader::load`].
+    fn load_inspected(
+        &self,
+        locked: &LockedPack,
+        inspected: &InspectedDir,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        self.try_load_inspected(locked, inspected)
+            .map_err(|refusal| load_error(locked, refusal))
+    }
+
+    /// The cause of a refusal is logged here, as a code and a plugin id only, as for
+    /// [`PluginLoader::load`].
+    fn check_data(
+        &self,
+        locked: &LockedPack,
+        tree: &slopvac_plugins::sync::VerifiedTree,
+    ) -> Result<(), LoadError> {
+        slopvac_plugin_loader::check_installed_data(locked, tree)
+            .map_err(|refusal| {
+                tracing::debug!(code = ?refusal.code(), plugin = %locked.id, "data plugin check refused");
+                match refusal {
+                    SyncedError::StoreUnreadable { .. } => LoadError::store_unreadable(&locked.id),
+                    SyncedError::ManifestMismatch { field, .. } => {
+                        LoadError::manifest_mismatch(&locked.id, field)
+                    }
+                    _ => LoadError::from(refusal.to_string()),
                 }
-                LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
-                    LoadError::manifest_mismatch(&locked.id, field)
-                }
-                LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
-                // The pins could not be read for the signature check: a trust store failure,
-                // under its own code, whose text names no path.
-                LoadRefusal::Synced(
-                    e @ SyncedError::TrustUnchecked {
-                        source: TrustQueryError::PinsUnreadable,
-                        ..
-                    },
-                ) => LoadError::trust_store(e.to_string()),
-                _ => LoadError::from(refusal.to_string()),
-            }
-        })
+            })
+    }
+}
+
+/// The refusal that the command reports for the load of `locked`, logged here as a code and a
+/// plugin id only. A cache that cannot be read and a manifest that differs from the lock are
+/// reported under their own codes; every other refusal reaches the command as an opaque refusal.
+fn load_error(locked: &LockedPack, refusal: LoadRefusal) -> LoadError {
+    tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
+    match refusal {
+        LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
+            LoadError::store_unreadable(&locked.id)
+        }
+        LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
+            LoadError::manifest_mismatch(&locked.id, field)
+        }
+        LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
+        // The pins could not be read for the signature check: a trust store failure, under its
+        // own code, whose text names no path.
+        LoadRefusal::Synced(
+            e @ SyncedError::TrustUnchecked {
+                source: TrustQueryError::PinsUnreadable,
+                ..
+            },
+        ) => LoadError::trust_store(e.to_string()),
+        _ => LoadError::from(refusal.to_string()),
     }
 }
 
@@ -1842,10 +1931,10 @@ mod tests {
         }
     }
 
-    /// The hash comes before any parse, so a manifest broken after sync is tampering and not a
-    /// manifest error.
+    /// An in-place plugin has no locked hash to compare first, so a manifest broken after sync
+    /// is a manifest error and not tampering.
     #[test]
-    fn a_manifest_broken_after_sync_is_refused_as_tampered_before_it_is_parsed() {
+    fn a_manifest_broken_after_sync_in_a_path_plugin_is_refused_as_a_manifest_error() {
         let world = World::new();
         world.path_plugin();
         fs::write(
@@ -1855,9 +1944,10 @@ mod tests {
         .unwrap();
         let refusal = world.loader().try_load(&world.fmt()).unwrap_err();
         assert!(
-            matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
+            !matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
             "{refusal:?}"
         );
+        assert_eq!(refusal.code(), "plugin-loader-manifest-invalid");
     }
 
     /// The cap that stops a code plugin is the one on its manifest, so the message names the
@@ -1955,16 +2045,22 @@ mod tests {
         assert_eq!(in_place.rel, "plugins/fmt");
     }
 
+    /// The lock pins the path of an in-place plugin, not its content, so a change since sync
+    /// loads. The plugin carries the hash of the tree as it is now, which the trust check of a
+    /// code plugin then holds against its records.
     #[test]
-    fn an_in_place_plugin_that_changed_since_the_lock_is_refused_as_tampered() {
+    fn an_in_place_plugin_that_changed_since_sync_carries_the_hash_it_has_now() {
         let world = World::new();
-        world.path_plugin();
+        let before = world.path_plugin();
         let manifest = world.project().join("plugins/fmt/slopvac-plugin.toml");
         fs::write(&manifest, PLUGIN_TOML.replace("--serve", "--other")).unwrap();
-        let refusal = world.loader().try_load(&world.fmt()).unwrap_err();
-        assert!(
-            matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
-            "{refusal:?}"
-        );
+        let (plugin, _) = world.loader().try_load(&world.fmt()).unwrap();
+        let now = slopvac_plugins::extract::tree_hash_as(
+            &world.project().join("plugins/fmt"),
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        assert_eq!(plugin.tree, now);
+        assert_ne!(plugin.tree.as_str(), before);
     }
 }

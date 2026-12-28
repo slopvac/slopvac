@@ -93,8 +93,10 @@ impl Tree {
             ),
         )
         .unwrap();
+        // A plugin read in place is trusted by its id and path text (policies.md, section 1.6).
+        let stand_in = slopvac_plugins::lock::Digest::of_path_source(&format!("plugins/{id}"));
         self.trust
-            .push(slopvac_plugins::trust::data_trust_hash(id, &digest).to_string());
+            .push(slopvac_plugins::trust::data_trust_hash(id, stand_in.as_str()).to_string());
     }
 
     /// The loaded config of project `project`.

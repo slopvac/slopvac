@@ -18,8 +18,8 @@ use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_plugin_loader::{
     Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
-    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, core_source,
-    load_synced, load_synced_within,
+    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
+    check_installed_data, core_source, load_synced, load_synced_within,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash_as};
 use slopvac_plugins::lock::Lockfile;
@@ -577,6 +577,142 @@ fn a_link_planted_in_an_installed_tree_is_a_store_failure_and_not_tampering() {
 
     assert!(matches!(err, SyncedError::StoreUnreadable { .. }), "{err}");
     assert_eq!(err.code(), Some("plugin-store-unreadable"));
+}
+
+/// The project directory `plugins/acme` of the data plugin `acme`, with its manifest and the
+/// sparse file `big.bin` that brings the tree to `tree_bytes` bytes, and its lock entry.
+fn in_place_data_plugin_of(w: &mut World, tree_bytes: u64) -> PathBuf {
+    let spec = Spec::new("acme");
+    let dir = w.tmp.path().join("plugins/acme");
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = spec.manifest();
+    fs::write(dir.join("slopvac-plugin.toml"), &manifest).unwrap();
+    let big = dir.join("big.bin");
+    fs::File::create(&big)
+        .unwrap()
+        .set_len(tree_bytes - manifest.len() as u64)
+        .unwrap();
+    w.entries.push(
+        "\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"plugins/acme\"\n"
+            .to_owned(),
+    );
+    big
+}
+
+/// A data plugin read in place from a project directory is read in one pass under the load's
+/// 32 MiB cap, not first walked under the 256 MiB budget of extraction: a file over the cap, or
+/// past both, is `plugin-too-large` (policies.md, section 1.9), and the pass refuses it from its
+/// size without opening it, so the big file has no read permission (bead slopvac-8l4.9.238). The
+/// file is over the cap on its own, so the refusal does not depend on the order in which the walk
+/// visits the directory. A process that opens the file anyway, such as root, could not tell an
+/// open from none, so the test skips there with a message rather than pass without checking.
+#[rstest]
+#[case::over_the_load_cap((32 << 20) + 4096)]
+#[case::past_the_extraction_budget((256 << 20) + 1)]
+fn an_in_place_data_plugin_with_a_file_over_the_load_cap_is_too_large_and_it_is_not_opened(
+    #[case] tree_bytes: u64,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut w = World::new();
+    let big = in_place_data_plugin_of(&mut w, tree_bytes);
+    assert!(fs::metadata(&big).unwrap().len() > 32 << 20);
+    fs::set_permissions(&big, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&big).is_ok() {
+        eprintln!("skipped: needs a user that file permissions apply to, not root");
+        return;
+    }
+
+    let err = w.load(&["acme"]).unwrap_err();
+
+    fs::set_permissions(&big, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(err.code(), Some("plugin-too-large"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
+    );
+}
+
+/// A data plugin read in place whose files are each under the load's 32 MiB cap but together one
+/// byte over it is `plugin-too-large`. The walk may read the big file before it reaches the
+/// manifest, so the file is readable.
+#[test]
+fn an_in_place_data_plugin_one_byte_over_the_load_cap_is_too_large() {
+    let mut w = World::new();
+    in_place_data_plugin_of(&mut w, (32 << 20) + 1);
+
+    let err = w.load(&["acme"]).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-too-large"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
+    );
+}
+
+/// A data plugin read in place whose tree is exactly the load's 32 MiB cap loads: the cap is the
+/// most a tree may hold, not the first size refused.
+#[test]
+fn an_in_place_data_plugin_at_the_load_cap_loads() {
+    let mut w = World::new();
+    in_place_data_plugin_of(&mut w, 32 << 20);
+
+    let packs = w.load(&["acme"]).unwrap();
+
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].manifest().id.as_str(), "acme");
+}
+
+/// The check that `plugins trust` runs before it records a directory plugin reads the tree it is
+/// given, through the handle that the walk from the project root opened, and never opens the path
+/// again: after the path is pointed at another directory, the tree that was opened still decides
+/// (bead slopvac-8l4.9.238). The check takes no path, so it has nothing to open.
+#[test]
+fn the_data_check_reads_the_opened_tree_and_never_the_path_again() {
+    let mut w = World::new();
+    let plugins = w.tmp.path().join("plugins");
+    let write = |dir: &Path, spec: &Spec| {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("slopvac-plugin.toml"), spec.manifest()).unwrap();
+    };
+    let valid = Spec::new("acme");
+    let other_version = Spec {
+        version: "9.9.9",
+        ..Spec::new("acme")
+    };
+    write(&plugins.join("acme"), &other_version);
+    w.entries.push(
+        "\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"plugins/acme\"\n"
+            .to_owned(),
+    );
+    let lock = w.lock();
+    let pack = &lock.packs()[0];
+    let opened = |w: &World| {
+        w.store()
+            .installed_tree(
+                w.tmp.path(),
+                pack,
+                slopvac_plugins::extract::Limits::default(),
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let refused = opened(&w);
+    fs::rename(plugins.join("acme"), plugins.join("moved")).unwrap();
+    write(&plugins.join("acme"), &valid);
+    let accepted = opened(&w);
+
+    let err = check_installed_data(pack, &refused).unwrap_err();
+    let checked = check_installed_data(pack, &accepted);
+
+    assert_eq!(err.code(), Some("plugin-manifest-mismatch"), "{err}");
+    assert_eq!(checked.ok(), Some(()));
+    // The check takes the tree and nothing it could open a directory from.
+    let _: fn(
+        &slopvac_plugins::lock::LockedPack,
+        &slopvac_plugins::sync::VerifiedTree,
+    ) -> Result<(), SyncedError> = check_installed_data;
 }
 
 /// A tree over the cap is refused before any file is parsed, and the message names the tree.

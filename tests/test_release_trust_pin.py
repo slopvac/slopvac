@@ -37,6 +37,9 @@ TERMS_SHA = "2" * 40
 MOVED_SHA = "3" * 40
 TREE = "sha256:" + "ab" * 32
 OLD_TREE = "sha256:" + "cd" * 32
+# The portable pin of `terms` at `plugins/terms`, written out rather than derived, so a drift of the
+# script and the binary from the formula on both sides still fails.
+PORTABLE = "sha256:47885372da813087c48609ec5bd04d950d7540cf6abe2d14e7e648efdcca69e1"
 BUILD, PUBLISH, SELECT = "trust-pin-build", "trust-pin-publish", "trust-pin-select"
 MINT = "actions/create-github-app-token@"
 CHECKOUT = "actions/checkout@"
@@ -68,15 +71,18 @@ def pr(number: int, branch: str, sha: str, *, login: str = BOT, repo: str = REPO
     }
 
 
-def lock(tree: str) -> bytes:
+def lock(tree: str | None = None, version: str = "0.1.1") -> bytes:
+    """The lock of `terms`: by its path alone, or with the content digest `tree` of an older lock."""
+    digest = f'digest = "{tree}"\n' if tree else ""
     return (
-        'schema_version = 3\n\n[[plugins]]\nid = "terms"\nkind = "data"\nversion = "0.1.0"\n'
-        f'slopvac_api = 1\nsource = "plugins/terms"\ndigest = "{tree}"\n'
+        f'schema_version = 3\n\n[[plugins]]\nid = "terms"\nkind = "data"\nversion = "{version}"\n'
+        f'slopvac_api = 1\nsource = "plugins/terms"\n{digest}'
     ).encode()
 
 
-def pin_file(tree: str) -> bytes:
-    return (pin.terms_trust.trust_hash(tree) + "\n").encode()
+def pin_file(tree: str | None = None) -> bytes:
+    """The portable pin, or the pin an older release derived from the content digest `tree`."""
+    return ((pin.terms_trust.trust_hash(tree) if tree else PORTABLE) + "\n").encode()
 
 
 class FakeApi:
@@ -139,14 +145,14 @@ def release_prs() -> FakeApi:
         [pr(1742, ROOT_BRANCH, ROOT_SHA), pr(1736, TERMS_BRANCH, TERMS_SHA)],
         {1742: ROOT_FILES, 1736: TERMS_FILES},
         heads={TERMS_BRANCH: TERMS_SHA},
-        contents={pin.PIN: pin_file(OLD_TREE), pin.LOCK: lock(OLD_TREE)},
+        contents={pin.PIN: pin_file(OLD_TREE), pin.LOCK: lock(OLD_TREE, "0.1.0")},
     )
 
 
 @pytest.fixture
 def artifact(tmp_path: Path) -> Path:
-    (tmp_path / "ci-trust.txt").write_bytes(pin_file(TREE))
-    (tmp_path / "plugins.lock").write_bytes(lock(TREE))
+    (tmp_path / "ci-trust.txt").write_bytes(pin_file())
+    (tmp_path / "plugins.lock").write_bytes(lock())
     return tmp_path
 
 
@@ -269,13 +275,13 @@ def test_the_terms_branch_gets_both_files_at_the_selected_head(artifact):
     assert mutation["branch"] == {"repositoryNameWithOwner": REPO, "branchName": TERMS_BRANCH}
     assert mutation["expectedHeadOid"] == TERMS_SHA
     added = {a["path"]: base64.b64decode(a["contents"]) for a in mutation["fileChanges"]["additions"]}
-    assert added == {".slopvac/ci-trust.txt": pin_file(TREE), ".slopvac/plugins.lock": lock(TREE)}
+    assert added == {".slopvac/ci-trust.txt": pin_file(), ".slopvac/plugins.lock": lock()}
     assert set(mutation["fileChanges"]) == {"additions"}
 
 
 def test_a_current_pin_makes_no_commit(artifact):
     api = release_prs()
-    api.contents = {pin.PIN: pin_file(TREE), pin.LOCK: lock(TREE)}
+    api.contents = {pin.PIN: pin_file(), pin.LOCK: lock()}
     assert pin.publish(args(artifact), api) == "current"
     assert api.mutations == []
 
@@ -331,14 +337,36 @@ def test_a_damaged_artifact_publishes_nothing(artifact, damage):
     elif damage == "mismatched-pin":
         (artifact / "ci-trust.txt").write_bytes(pin_file(OLD_TREE))
     elif damage == "two-plugins":
-        text = lock(TREE).decode()
+        text = lock().decode()
         (artifact / "plugins.lock").write_text(text + text.split("\n\n", 1)[1])
     else:
-        (artifact / "plugins.lock").write_bytes(lock(TREE).replace(b"plugins/terms", b"x"))
+        (artifact / "plugins.lock").write_bytes(lock().replace(b"plugins/terms", b"x"))
     api = release_prs()
     with pytest.raises(SystemExit):
         pin.publish(args(artifact), api)
     assert api.mutations == []
+
+
+def test_a_digest_free_artifact_with_the_portable_pin_is_accepted(artifact):
+    # The pin validated is the literal portable pin, which the script derives from the path.
+    assert pin.terms_trust.portable_pin() == PORTABLE
+    assert pin.validated(artifact) == {".slopvac/ci-trust.txt": (PORTABLE + "\n").encode(),
+                                       ".slopvac/plugins.lock": lock()}
+
+
+def test_a_legacy_lock_with_the_pin_of_its_digest_publishes_nothing(artifact):
+    # The binary never reads the digest of a directory source, so it would not honour this pin.
+    (artifact / "plugins.lock").write_bytes(lock(TREE))
+    (artifact / "ci-trust.txt").write_bytes(pin_file(TREE))
+    api = release_prs()
+    with pytest.raises(SystemExit, match="portable pin"):
+        pin.publish(args(artifact), api)
+    assert api.mutations == []
+
+
+def test_a_legacy_lock_with_the_portable_pin_is_accepted_as_the_binary_ignores_its_digest(artifact):
+    (artifact / "plugins.lock").write_bytes(lock(TREE))
+    assert pin.validated(artifact)[".slopvac/ci-trust.txt"] == pin_file()
 
 
 @pytest.mark.parametrize(
@@ -350,7 +378,7 @@ def test_a_damaged_artifact_publishes_nothing(artifact, damage):
     ],
 )
 def test_a_lock_outside_the_schema_publishes_nothing_even_with_a_matching_pin(artifact, damage):
-    (artifact / "plugins.lock").write_text(damage(lock(TREE).decode()))
+    (artifact / "plugins.lock").write_text(damage(lock().decode()))
     api = release_prs()
     with pytest.raises(SystemExit, match="plugins-lock.schema.json"):
         pin.verify(args(artifact), api)
@@ -417,12 +445,12 @@ def test_each_artifact_file_is_read_once_and_no_further_than_the_cap(artifact, m
     monkeypatch.setattr(Path, "open", recorded(Path.open))
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     monkeypatch.setattr(pin, "MAX_BYTES", 8)
-    (artifact / "plugins.lock").write_bytes(lock(TREE) * 100)
+    (artifact / "plugins.lock").write_bytes(lock() * 100)
     with pytest.raises(SystemExit, match="exceeds"):
         pin.validated(artifact)
     assert reads and all(size == 9 for _, size in reads)
     monkeypatch.setattr(pin, "MAX_BYTES", 64 * 1024)
-    (artifact / "plugins.lock").write_bytes(lock(TREE))
+    (artifact / "plugins.lock").write_bytes(lock())
     reads.clear()
     pin.validated(artifact)
     assert sorted(reads) == [("ci-trust.txt", 64 * 1024 + 1), ("plugins.lock", 64 * 1024 + 1)]
@@ -433,11 +461,11 @@ def test_each_artifact_file_is_read_once_and_no_further_than_the_cap(artifact, m
 
 def test_a_missing_pin_file_is_created_and_its_current_sibling_left_alone(artifact):
     api = release_prs()
-    api.contents = {".slopvac/ci-trust.txt": pin_file(TREE)}  # the lock is absent at the head
+    api.contents = {".slopvac/ci-trust.txt": pin_file()}  # the lock is absent at the head
     assert pin.publish(args(artifact), api).startswith("committed")
     [mutation] = api.mutations
     added = {a["path"]: base64.b64decode(a["contents"]) for a in mutation["fileChanges"]["additions"]}
-    assert added == {".slopvac/plugins.lock": lock(TREE)}
+    assert added == {".slopvac/plugins.lock": lock()}
 
 
 def test_a_failed_file_lookup_other_than_a_404_publishes_nothing(artifact):

@@ -181,7 +181,7 @@ unconfirmed: the step S11 is retired, so the only evidence is the earlier run, i
 
 **Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S11, at commit `bf612c931c` (removed from the tree with the retirement of S11).
 
-**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry); `docs/contract/plugins.md:44` and `:149` say that `plugins add` of a valid path plugin succeeds. The earlier run disagrees with both, as far as the step checked it: the config. A maintainer reproduces it before it is treated as a regression.
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source. The digest of a git plugin covers them, and so does the trust hash of a code plugin from either source") and section 8 (`plugins add` writes one `[[plugins]]` entry); `docs/contract/plugins.md:44` and `:149` say that `plugins add` of a valid path plugin succeeds. The earlier run disagrees with both, as far as the step checked it: the config. A maintainer reproduces it before it is treated as a regression.
 
 **Recheck 2026-12-22.** Not reproduced offline. Step J08/S27, which replaces the retired S11 and runs under `"$DENY"` with `SLOPVAC_OFFLINE=1`, adds a code plugin whose command has mode 0755 with exit 0 and a `code` lock entry, on `3.0.0rc10` and on a local build of origin/main `dc1da624` (`docs/journeys/J08-plugins/runs/2026-12-22T19-40Z.md`, section S27). The earlier run was online, where `plugins add` refreshes the revocation list first, so the finding stays open until an online run or a maintainer confirms the cause.
 
@@ -243,6 +243,8 @@ unconfirmed: the step S16a is retired, so the only evidence is the earlier run, 
 **Triage rationale.** `docs/contract/plugins.md` section 8 states the pass-over rule for `plugins validate` and `plugins build` only. Section 7 does not say which files the digest of a path source covers. A plugin author who builds in the working tree of a plugin that the same project locks may get a mismatch. A maintainer decides whether the digest passes over `target` too.
 
 **Recheck 2026-12-22.** Reproduced with egress denied: on `3.0.0rc10` and on a local build of origin/main `dc1da624`, `plugins build` of a locked path plugin in place, then `"$DENY" slopvac plugins sync`, exits 2 with `digest-mismatch`. No step asserts it, because the expected answer is the product decision (J08 G8).
+
+**Recheck 2026-12-25.** #1776 answers the product question: the lock pins the path of a project directory and holds no digest for it, so `plugins sync` no longer hashes a path plugin against the lock, and a build in place no longer fails it. A code plugin needs `plugins trust` again after the build. Close this entry once #1776 merges.
 
 
 ## JV-0010 -- `plugins search` cannot read the default index `slopvac`

@@ -568,7 +568,7 @@ Each entry has these fields:
 
 | Field | Value |
 |---|---|
-| `plugin`, `harness`, `trust_hash` | The recipe that wrote the entry. |
+| `plugin`, `harness`, `trust_hash` | The recipe that wrote the entry. `trust_hash` is the trust hash of the launch whose plan the entry carries out, so a plugin that changed and was trusted again records another one. |
 | `path` | The target, relative to the root. |
 | `action` | `create`, `replace`, `merge`, `remove` or `unmerge`. |
 | `state` | `pending`, `done` or `abandoned`. |

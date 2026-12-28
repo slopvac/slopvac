@@ -133,7 +133,9 @@ def _seed_pin(tmp_path: Path) -> None:
     """
     (tmp_path / "scripts").symlink_to(Path(__file__).resolve().parents[1] / "scripts")
     (tmp_path / ".slopvac").mkdir()
-    (tmp_path / ".slopvac" / "ci-trust.txt").write_text("sha256:" + "ab12" * 16 + "\n", encoding="utf-8")
+    # The committed pin: the reader accepts only the trust hash that the binary computes.
+    pin = (Path(__file__).resolve().parents[1] / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8")
+    (tmp_path / ".slopvac" / "ci-trust.txt").write_text(pin, encoding="utf-8")
 
 
 def _run_gate(script: str, tmp_path: Path, code: int) -> int:

@@ -772,13 +772,15 @@ def test_a_braced_match_arm_still_counts_as_wired(tmp_path: Path) -> None:
 
 
 def test_the_guide_lint_reads_its_trust_pin_through_the_one_validating_reader(monkeypatch, tmp_path):
-    good = "sha256:" + "ab12" * 16
+    # The committed pin: the reader accepts only the trust hash that the binary computes.
+    good = (ROOT / ".slopvac" / "ci-trust.txt").read_text(encoding="utf-8").strip()
+    stale = "sha256:" + "ab12" * 16
     pin = tmp_path / ".slopvac" / "ci-trust.txt"
     pin.parent.mkdir()
     monkeypatch.setattr(lint_guides.build_site, "ROOT", tmp_path)
     pin.write_text(good + "\n", encoding="utf-8")
     assert lint_guides.pinned_trust() == good
-    for bad in (good + "," + good + "\n", good[:30] + "\n" + good[30:] + "\n", ""):
+    for bad in (good + "," + good + "\n", good[:30] + "\n" + good[30:] + "\n", "", stale + "\n"):
         pin.write_text(bad, encoding="utf-8")
         with pytest.raises(SystemExit):
             lint_guides.pinned_trust()
