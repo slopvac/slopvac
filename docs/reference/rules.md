@@ -693,7 +693,7 @@ Cut low-value negative inventory
 - **What.** Flags a statement of what's missing, with no behaviour or action.
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.
-- **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `list-label`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.rhetorical-question-transition`
@@ -1420,7 +1420,7 @@ One hedge or none
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names the cases.
+- **What.** Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names a case after it. `in certain cases`, `in many cases` and `in most cases` are flagged with or without a bracket.
 - **Why.** A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.
 - **Fix.** Delete the hedging verbs and the quantifier, then name what changes.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`. Any other reason is reported, not honoured.

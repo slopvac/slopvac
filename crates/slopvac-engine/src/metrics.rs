@@ -521,42 +521,27 @@ impl<'a> Subject<'a> {
 }
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_bold_label_is_the_strong_span_that_opens_the_paragraph() {
-        let got: Vec<(&str, Option<usize>)> = [
-            "**Expect:** text",
-            "- **Expect (negative):** text",
-            "__Note__: text",
-            "1. **Step**: text",
-            "**Build: a, b:** text",
-            "**Build: _a_ b:** text",
-            "**Build _b:_** text",
-            "**a:__ text",
-            "**bold** text: more",
-            "Text **Expect:** more",
-            "Expect: text",
-        ]
-        .into_iter()
-        .map(|markup| (markup, bold_label_end(markup)))
-        .collect();
-        assert_eq!(
-            got,
-            [
-                ("**Expect:** text", Some(11)),
-                ("- **Expect (negative):** text", Some(24)),
-                ("__Note__: text", Some(9)),
-                ("1. **Step**: text", Some(12)),
-                ("**Build: a, b:** text", Some(16)),
-                ("**Build: _a_ b:** text", Some(17)),
-                ("**Build _b:_** text", Some(14)),
-                ("**a:__ text", None),
-                ("**bold** text: more", None),
-                ("Text **Expect:** more", None),
-                ("Expect: text", None),
-            ]
-        );
+    #[rstest]
+    #[case::star("**Expect:** text", Some(11))]
+    #[case::list_item("- **Expect (negative):** text", Some(24))]
+    #[case::underscore("__Note__: text", Some(9))]
+    #[case::ordered_item("1. **Step**: text", Some(12))]
+    #[case::inner_colon("**Build: a, b:** text", Some(16))]
+    #[case::nested_emphasis("**Build: _a_ b:** text", Some(17))]
+    #[case::nested_emphasis_before_the_close("**Build _b:_** text", Some(14))]
+    #[case::mismatched_delimiters("**a:__ text", None)]
+    #[case::bold_without_a_colon("**bold** text: more", None)]
+    #[case::bold_after_text("Text **Expect:** more", None)]
+    #[case::no_bold("Expect: text", None)]
+    fn a_bold_label_is_the_strong_span_that_opens_the_paragraph(
+        #[case] markup: &str,
+        #[case] end: Option<usize>,
+    ) {
+        assert_eq!(bold_label_end(markup), end);
     }
 
     #[test]
@@ -597,43 +582,38 @@ mod tests {
         bold_spans(subject.markup().unwrap(), &subject.cell_starts()).unwrap()
     }
 
-    #[test]
-    fn a_bold_key_counts_only_where_the_parser_opens_a_table_cell_with_it() {
-        let counted = [
-            ("Use | **fast** for this mode.", 1),
-            ("A | B **c** |", 1),
-            ("**one** and **two**.", 2),
-            ("| a | b |\n|---|---|\n| x **y** | z |\n", 1),
-            ("| `code` **b** | z |\n|---|---|\n", 1),
-            ("Text with `|` then **b**.", 1),
-            ("- **Item** text | **more**", 2),
-            ("> | **q** |", 1),
-            ("| a |\n|---|\n\n**after** the table.", 1),
-            ("Line one\r\n| **k** |", 1),
-            ("```\n| **k** |\n|---|\n```\n\n**b** here.", 1),
-            ("| <!-- c --> **k** | v |\n|---|---|\n", 1),
-            ("| **k** a **b** |\n|---|\n", 1),
-            ("<!-- 中 -->\n| A | x **B** |\n|---|---|\n", 1),
-            ("| <!-- 中 --> x **B** | v |\n|---|---|\n", 1),
-        ];
-        let skipped = [
-            "| **Mapping.** | text |\n|---|---|\n",
-            "| a | b |\n|---|---|\n| **K** | **V** |\n",
-            "|**tight**|x|\n|---|---|\n",
-            "| `c` | **k** |\n|---|---|\n",
-            "> | **q** | r |\n> |---|---|\n",
-            "- | **k** | v |\n  |---|---|\n",
-            "Intro\r\n\r\n| **k** | v |\r\n|---|---|\r\n",
-            "```\nx\n```\n\n| **k** | v |\n|---|---|\n",
-            "| é | **k** |\n|---|---|\n",
-            "| **a** |\n|---|\n| **b** |\n| **c** |\n",
-            "<!-- 中 -->\n| **A** | v |\n|---|---|\n",
-            "| a | b |\n|---|---|\n| <!-- 中 --> | **K** |\n",
-        ];
-        let cases = counted
-            .into_iter()
-            .chain(skipped.into_iter().map(|source| (source, 0)));
-        let got: Vec<(&str, usize)> = cases.clone().map(|(s, _)| (s, bold_count(s))).collect();
-        assert_eq!(got, cases.collect::<Vec<_>>());
+    #[rstest]
+    #[case::pipe_in_prose("Use | **fast** for this mode.", 1)]
+    #[case::pipes_without_a_table("A | B **c** |", 1)]
+    #[case::two_spans_in_a_sentence("**one** and **two**.", 2)]
+    #[case::bold_inside_a_cell("| a | b |\n|---|---|\n| x **y** | z |\n", 1)]
+    #[case::bold_after_code_in_a_cell("| `code` **b** | z |\n|---|---|\n", 1)]
+    #[case::pipe_in_a_code_span("Text with `|` then **b**.", 1)]
+    #[case::list_item_with_a_pipe("- **Item** text | **more**", 2)]
+    #[case::quoted_pipe_line("> | **q** |", 1)]
+    #[case::bold_after_a_table("| a |\n|---|\n\n**after** the table.", 1)]
+    #[case::crlf_pipe_line("Line one\r\n| **k** |", 1)]
+    #[case::table_inside_a_fence("```\n| **k** |\n|---|\n```\n\n**b** here.", 1)]
+    #[case::comment_before_a_cell_key("| <!-- c --> **k** | v |\n|---|---|\n", 1)]
+    #[case::second_span_in_a_cell("| **k** a **b** |\n|---|\n", 1)]
+    #[case::multibyte_comment_before_a_table("<!-- 中 -->\n| A | x **B** |\n|---|---|\n", 1)]
+    #[case::multibyte_comment_inside_a_cell("| <!-- 中 --> x **B** | v |\n|---|---|\n", 1)]
+    #[case::header_key("| **Mapping.** | text |\n|---|---|\n", 0)]
+    #[case::body_row_keys("| a | b |\n|---|---|\n| **K** | **V** |\n", 0)]
+    #[case::tight_key("|**tight**|x|\n|---|---|\n", 0)]
+    #[case::key_after_a_code_cell("| `c` | **k** |\n|---|---|\n", 0)]
+    #[case::quoted_table_key("> | **q** | r |\n> |---|---|\n", 0)]
+    #[case::list_table_key("- | **k** | v |\n  |---|---|\n", 0)]
+    #[case::crlf_table_key("Intro\r\n\r\n| **k** | v |\r\n|---|---|\r\n", 0)]
+    #[case::key_after_a_fence("```\nx\n```\n\n| **k** | v |\n|---|---|\n", 0)]
+    #[case::key_after_a_multibyte_cell("| é | **k** |\n|---|---|\n", 0)]
+    #[case::keys_in_one_column("| **a** |\n|---|\n| **b** |\n| **c** |\n", 0)]
+    #[case::key_after_a_multibyte_comment("<!-- 中 -->\n| **A** | v |\n|---|---|\n", 0)]
+    #[case::key_after_a_comment_only_cell("| a | b |\n|---|---|\n| <!-- 中 --> | **K** |\n", 0)]
+    fn a_bold_key_counts_only_where_the_parser_opens_a_table_cell_with_it(
+        #[case] source: &str,
+        #[case] counted: usize,
+    ) {
+        assert_eq!(bold_count(source), counted);
     }
 }

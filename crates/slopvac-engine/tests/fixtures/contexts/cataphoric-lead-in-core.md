@@ -107,3 +107,10 @@ Start with two steps. Then: run it.
 
 <!-- silent: fp, a semicolon ends the clause before the colon -->
 The folder holds four types of fixture; each has a README: read it.
+
+<!-- fires: tp, a word that only ends in holds -->
+The policy upholds three principles.
+
+<!-- silent: fp, a count the page holds -->
+The policy holds three principles.
+

@@ -638,117 +638,73 @@ fn html_comments_in_prose_are_masked() {
 }
 
 /// A comment takes out one separator, never a space the source has in surplus, and a break
-/// after a space adds none. Each case gives the source and the projected text.
-#[test]
-fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
-    let one_space = [
-        ("A. <!-- c --> B.", "A. B."),
-        (
-            "It names a version. <!-- note --> This block installs it.",
-            "It names a version. This block installs it.",
-        ),
-        ("A.<!-- c --> B.", "A. B."),
-        ("A. <!-- c -->B.", "A. B."),
-        ("A. <!-- c --> <!-- d --> B.", "A. B."),
-        ("A. <!-- c -->\nB.", "A. B."),
-        ("A. <!-- c -->  \nB.", "A. B."),
-        ("A. <!-- c -->\\\nB.", "A. B."),
-        ("A. \\\nB.", "A. B."),
-        ("A.  \nB.", "A. B."),
-        ("A.\\\nB.", "A. B."),
-        ("A. *<!-- c -->* B.", "A. B."),
-    ];
-    let surplus = [
-        ("A. <!-- c -->  B.", "A.  B."),
-        ("A.  <!-- c --> B.", "A.  B."),
-        ("A. <!-- c -->   B.", "A.   B."),
-        ("A.  <!-- c -->  B.", "A.   B."),
-        ("A.  B.", "A.  B."),
-        ("A. <!-- c --> <!-- d -->  B.", "A.  B."),
-        ("A.  <!-- c -->\nB.", "A.  B."),
-        ("A.  <!-- c -->  \nB.", "A.  B."),
-        (
-            "Run the job. <!-- note -->  Then check the log.",
-            "Run the job.  Then check the log.",
-        ),
-        (
-            "Run the job. <!-- note --> &#32;Then check the log.",
-            "Run the job.  Then check the log.",
-        ),
-        // The comment gap (#1783) drops only a space before a comment, so after a tab both
-        // source bytes stay.
-        ("A.\t<!-- c --> B.", "A.\t B."),
-    ];
-    let got: Vec<(&str, String)> = one_space
-        .iter()
-        .chain(&surplus)
-        .map(|&(source, _)| {
-            let text = md(source).blocks[0]
-                .projection
-                .clone()
-                .unwrap()
-                .text()
-                .to_owned();
-            (source, text)
-        })
-        .collect();
-    let want: Vec<(&str, String)> = one_space
-        .iter()
-        .chain(&surplus)
-        .map(|&(source, text)| (source, text.to_owned()))
-        .collect();
-    assert_eq!(got, want);
+/// after a space adds none. The comment gap (#1783) drops only a space before a comment,
+/// so after a tab both source bytes stay.
+#[rstest::rstest]
+#[case::comment_between_spaces("A. <!-- c --> B.", "A. B.")]
+#[case::comment_between_sentences(
+    "It names a version. <!-- note --> This block installs it.",
+    "It names a version. This block installs it."
+)]
+#[case::comment_without_a_space_before("A.<!-- c --> B.", "A. B.")]
+#[case::comment_without_a_space_after("A. <!-- c -->B.", "A. B.")]
+#[case::two_comments("A. <!-- c --> <!-- d --> B.", "A. B.")]
+#[case::comment_then_a_soft_break("A. <!-- c -->\nB.", "A. B.")]
+#[case::comment_then_a_hard_break("A. <!-- c -->  \nB.", "A. B.")]
+#[case::comment_then_a_backslash_break("A. <!-- c -->\\\nB.", "A. B.")]
+#[case::backslash_break_after_a_space("A. \\\nB.", "A. B.")]
+#[case::space_hard_break("A.  \nB.", "A. B.")]
+#[case::backslash_break("A.\\\nB.", "A. B.")]
+#[case::emphasized_comment("A. *<!-- c -->* B.", "A. B.")]
+#[case::surplus_after_a_comment("A. <!-- c -->  B.", "A.  B.")]
+#[case::surplus_before_a_comment("A.  <!-- c --> B.", "A.  B.")]
+#[case::two_surplus_after_a_comment("A. <!-- c -->   B.", "A.   B.")]
+#[case::surplus_on_both_sides("A.  <!-- c -->  B.", "A.   B.")]
+#[case::surplus_without_a_comment("A.  B.", "A.  B.")]
+#[case::surplus_after_two_comments("A. <!-- c --> <!-- d -->  B.", "A.  B.")]
+#[case::surplus_then_a_soft_break("A.  <!-- c -->\nB.", "A.  B.")]
+#[case::surplus_then_a_hard_break("A.  <!-- c -->  \nB.", "A.  B.")]
+#[case::surplus_after_a_comment_in_prose(
+    "Run the job. <!-- note -->  Then check the log.",
+    "Run the job.  Then check the log."
+)]
+#[case::entity_after_a_comment_and_a_space(
+    "Run the job. <!-- note --> &#32;Then check the log.",
+    "Run the job.  Then check the log."
+)]
+#[case::tab_before_a_comment("A.\t<!-- c --> B.", "A.\t B.")]
+fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none(
+    #[case] source: &str,
+    #[case] projected: &str,
+) {
+    let document = md(source);
+    let text = document.blocks[0].projection.as_ref().unwrap().text();
+    assert_eq!(text, projected);
 }
 
 /// A space entity right after a comment is not the comment's gap: the gap is a literal
 /// source space. The entity keeps its decoded text and its whole source range.
-#[test]
-fn a_space_entity_right_after_a_comment_stays_a_whole_entity() {
-    // The entity, the projected text, and each entity token's kind, text and source.
-    type Case<'a> = (&'a str, String, Vec<(TokenKind, &'a str, &'a str)>);
-    let got: Vec<Case<'_>> = ["&#32;", "&#x20;", "&nbsp;"]
-        .into_iter()
-        .map(|entity| {
-            let source = format!("Run the job. <!-- note -->{entity}Then check the log.");
-            let projection = md(&source).blocks[0].projection.clone().unwrap();
-            let entities = projection
-                .tokens()
-                .iter()
-                .filter(|t| t.kind == TokenKind::Entity)
-                .map(|t| {
-                    let text = if t.text == " " { " " } else { "\u{a0}" };
-                    let at = source.find(entity).unwrap_or_default();
-                    let src = if (t.src.start(), t.src.end()) == (at, at + entity.len()) {
-                        entity
-                    } else {
-                        "partial"
-                    };
-                    (t.kind, text, src)
-                })
-                .collect();
-            (entity, projection.text().to_owned(), entities)
-        })
+#[rstest::rstest]
+#[case::decimal_space("&#32;", " ", "Run the job.  Then check the log.")]
+#[case::hexadecimal_space("&#x20;", " ", "Run the job.  Then check the log.")]
+#[case::non_breaking_space("&nbsp;", "\u{a0}", "Run the job. \u{a0}Then check the log.")]
+fn a_space_entity_right_after_a_comment_stays_a_whole_entity(
+    #[case] entity: &str,
+    #[case] decoded: &str,
+    #[case] projected: &str,
+) {
+    let source = format!("Run the job. <!-- note -->{entity}Then check the log.");
+    let projection = md(&source).blocks[0].projection.clone().unwrap();
+    let at = source.find(entity).unwrap();
+    let entities: Vec<(&str, usize, usize)> = projection
+        .tokens()
+        .iter()
+        .filter(|t| t.kind == TokenKind::Entity)
+        .map(|t| (&*t.text, t.src.start(), t.src.end()))
         .collect();
-    assert_eq!(
-        got,
-        [
-            (
-                "&#32;",
-                "Run the job.  Then check the log.".to_owned(),
-                vec![(TokenKind::Entity, " ", "&#32;")]
-            ),
-            (
-                "&#x20;",
-                "Run the job.  Then check the log.".to_owned(),
-                vec![(TokenKind::Entity, " ", "&#x20;")]
-            ),
-            (
-                "&nbsp;",
-                "Run the job. \u{a0}Then check the log.".to_owned(),
-                vec![(TokenKind::Entity, "\u{a0}", "&nbsp;")]
-            ),
-        ]
-    );
+
+    assert_eq!(projection.text(), projected);
+    assert_eq!(entities, [(decoded, at, at + entity.len())]);
 }
 
 #[test]

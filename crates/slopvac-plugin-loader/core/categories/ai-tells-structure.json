@@ -896,7 +896,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:(?<!with )(?<!under )(?<!holds )(?<!hold )(?<!\\(the )|(?=(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b[^.!?;:,\\n]*?(?:\\s*:|,?\\s+(?:below|as\\s+follows|that\\s+follows?)\\b)))(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
+        "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:(?<!\\bwith )(?<!\\bunder )(?<!\\bholds )(?<!\\bhold )(?<!\\(the )|(?=(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b[^.!?;:,\\n]*?(?:\\s*:|,?\\s+(?:below|as\\s+follows|that\\s+follows?)\\b)))(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
         "ignore_case": true
       },
       "examples": [
@@ -1107,13 +1107,17 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?!\\s*:\\s*$)(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
+        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
         "ignore_case": true
       },
       "exceptions": [
         {
           "name": "quotation",
           "detector": "quotation"
+        },
+        {
+          "name": "list-label",
+          "detector": "list-label"
         }
       ],
       "examples": [

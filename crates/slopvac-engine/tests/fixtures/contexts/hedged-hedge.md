@@ -78,10 +78,10 @@ The fallback runs in some cases (see the logs, the trace).
 <!-- fires: known fp, a bracket that lists cases with no marker: a conjunction alone does not tell a case list from an instruction (PR #1750 review) -->
 It fails in certain cases (empty input or a closed pipe).
 
-<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+<!-- fires: known fp, the bracket skip covers `some` alone (PR #1750 review) -->
 The cache misses in many cases (e.g. cold start and eviction).
 
-<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+<!-- fires: known fp, the bracket skip covers `some` alone (PR #1750 review) -->
 It stalls in most cases (such as slow disks, full queues, lost locks).
 
 <!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
@@ -96,10 +96,10 @@ The parser warns in some cases (if the file has tabs, CRs or a BOM).
 <!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
 The check skips in some cases (for example a draft, a fork).
 
-<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+<!-- fires: known fp, the bracket skip covers `some` alone (PR #1750 review) -->
 It falls back in certain cases (i.e. no TTY or NO_COLOR).
 
-<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+<!-- fires: known fp, the bracket skip covers `some` alone (PR #1750 review) -->
 The import stops in many cases (namely a bad row, a lock).
 
 <!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
@@ -116,3 +116,13 @@ The fallback runs in some cases (consult the logs, then retry).
 
 <!-- fires: tp, a marker later in the bracket does not open it -->
 The cache misses in some cases (see the docs, e.g. the FAQ).
+
+<!-- fires: tp, a case marker with no case after it -->
+The fallback runs in some cases (e.g.).
+
+<!-- silent: fp, a bracket that names the case -->
+The fallback runs in some cases (e.g. when the cache is cold).
+
+<!-- fires: tp, the bracket skip covers `some` alone -->
+The fallback runs in many cases (e.g. when the cache is cold).
+
