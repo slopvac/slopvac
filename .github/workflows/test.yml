@@ -1319,9 +1319,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
       # It is set on the step that uses it, not on the job: rust-cache hashes RUST_*
@@ -1379,9 +1379,9 @@ jobs:
           save-if: "false"
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # The RST adapter runs docutils. With SLOPVAC_RST_LIVE set, its live tests fail
       # instead of skipping when docutils is missing. The generated part of fast-checks checks that the
@@ -1504,9 +1504,9 @@ jobs:
           save-if: "false"
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
       - name: Doctests
@@ -1720,9 +1720,9 @@ jobs:
           save-if: false
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # The nextest setup script build-plugin-py-env builds the uv environment that the plugin
       # host's SDK tests run on.
@@ -1804,9 +1804,9 @@ jobs:
           save-if: false
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # The nextest setup script build-plugin-py-env builds the uv environment that the plugin
       # host's SDK tests run on.
@@ -1981,9 +1981,9 @@ jobs:
         if: >-
           ${{ !cancelled() && github.event_name != 'push' && (
           needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       - name: Cache cargo artifacts
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
@@ -2108,9 +2108,9 @@ jobs:
           enable-cache: true
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # mise reads the Task pin from mise.toml and verifies the download through its aqua backend.
       # Only Task's bin directory joins PATH, linked below, as for ast-grep in the rust job.

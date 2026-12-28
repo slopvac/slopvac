@@ -133,9 +133,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
 
       # The linux-x64 legs run the tests that need a live docutils and uv: the pyenv tests
       # are among the heavy ones. With the variables set, those tests fail instead of skipping

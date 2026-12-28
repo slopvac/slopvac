@@ -1117,7 +1117,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The build step gets none.
   - `actions/checkout` has a `token` input that defaults to the same token, and `persist-credentials: false` keeps it out of the checkout.
   - `taiki-e/install-action` at the pinned commit has no `token` input.
-  - Its `action.yml` maps `github.token` to `DEFAULT_GITHUB_TOKEN` for the `cargo-binstall` fallback ([`action.yml` at `ab49d3c`](https://github.com/taiki-e/install-action/blob/ab49d3c64680143e184118bed66a46419fc15519/action.yml), lines 57 and 93).
+  - Its `action.yml` maps `github.token` to `DEFAULT_GITHUB_TOKEN` for the `cargo-binstall` fallback ([`action.yml` at `501bf35`](https://github.com/taiki-e/install-action/blob/501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c/action.yml), lines 57 and 93).
   - GitHub marks package deletion from workflows as a public preview, so the call can change.
   - Revisit when GHCR accepts GitHub App tokens, or when GitHub ends the preview of package deletion from workflows.
 - Source: [`oci-live.yml`](../.github/workflows/oci-live.yml), [`oci_live_cleanup.py`](../scripts/ci/oci_live_cleanup.py)

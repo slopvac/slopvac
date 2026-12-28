@@ -93,9 +93,9 @@ jobs:
       # The deploy build (docs-deploy.yml, upload set) needs nextest for the gate tests below.
       - name: Install cargo-nextest
         if: github.event_name != 'push' || inputs.upload
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest@0.9.152
+          tool: nextest@0.9.154
       # A recipe section of the guides is published only when the host tests that prove it
       # passed (docs/host-gates.toml). Run exactly those tests with the `ci` profile from this
       # checkout, and hand this run's JUnit report to both builds of the site below. The report
