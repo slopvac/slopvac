@@ -176,6 +176,11 @@ fn is_whitespace(c: char) -> bool {
     )
 }
 
+/// Whether `c` is horizontal whitespace to `rustc_lexer`: a tab or a space.
+fn is_horizontal_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t')
+}
+
 /// Scan `source` for comments as `rustc` reads them, within `max_steps` steps. The shebang
 /// line is a comment of the scan, so a lint reads its text; [`docs`] holds it from fixes.
 pub(crate) fn scan(source: &str, max_steps: usize) -> Result<Scan, OverBudget> {
@@ -287,48 +292,66 @@ fn attribute_follows(c: &mut Cursor<'_>) -> Result<bool, OverBudget> {
 
 /// A Cargo script's frontmatter at the cursor, which is at a `---`, as
 /// `rustc_lexer::Cursor::frontmatter` reads it: the opening run of `-`, an infostring, and
-/// the body up to a run of as many `-` that only whitespace comes before on its line, then
-/// the rest of that line. An infostring that is not one name, or a frontmatter that does not
-/// close, makes the scan unsure; one that does not close runs to the end of the source,
-/// where `rustc` recovers at a line it takes for Rust.
+/// the body up to the first line that starts with as many `-`, then the rest of that line.
+/// Only a source with no such line is recovered, as [`frontmatter_recovery`] finds it. An
+/// infostring that is not one name, or a recovered frontmatter, is an error `rustc`
+/// reports, so it makes the scan unsure.
 fn frontmatter(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
     let open = c.at;
     c.eat_while(|ch| ch == '-')?;
     let dashes = c.at - open;
-    c.eat_while(|ch| ch != '\n' && is_whitespace(ch))?;
+    c.eat_while(is_horizontal_whitespace)?;
     let first = c.first();
     if c.id_start(first) {
         c.bump()?;
         loop {
             c.eat_id_continue()?;
-            if c.first() != Some('.') {
+            if !matches!(c.first(), Some('-' | '.')) {
                 break;
             }
             c.bump()?;
         }
     }
-    c.eat_while(|ch| ch != '\n' && is_whitespace(ch))?;
-    c.unsure |= c.first() != Some('\n');
-    let fence = "-".repeat(dashes);
-    let mut from = c.at;
+    c.eat_while(is_horizontal_whitespace)?;
+    // `rustc` turns each CRLF into a LF before it lexes.
+    c.unsure |= !(c.rest().starts_with('\n') || c.rest().starts_with("\r\n"));
+    let fence = format!("\n{}", "-".repeat(dashes));
+    let body = c.rest();
+    let end = if let Some(at) = body.find(&fence) {
+        at + fence.len()
+    } else {
+        c.unsure = true;
+        frontmatter_recovery(body).unwrap_or(body.len())
+    };
+    c.charge(end)?;
+    c.at += end;
+    c.eat_while(|ch| ch != '\n')
+}
+
+/// Where `rustc_lexer` recovers in `body`, a frontmatter with no closing fence: at a shorter
+/// fence, else before a line it takes for Rust, else at a `---` that only tabs and spaces
+/// come before on its line.
+fn frontmatter_recovery(body: &str) -> Option<usize> {
+    if let Some(at) = body.find("\n---") {
+        return Some(at + 1);
+    }
+    let code = ["\nuse ", "\n//!", "\n#!["]
+        .iter()
+        .find_map(|line| body.find(line));
+    if code.is_some() {
+        return code;
+    }
+    let mut from = 0;
     loop {
-        let rest = c.text.get(from..).unwrap_or_default();
-        let Some(found) = rest.find(&fence) else {
-            c.charge(rest.len())?;
-            c.at = c.text.len();
-            c.unsure = true;
-            return Ok(());
-        };
-        c.charge(found + dashes)?;
-        let before = rest.get(..found).unwrap_or_default();
-        let line = before
-            .rfind('\n')
-            .map_or(before, |at| before.get(at + 1..).unwrap_or_default());
-        if line.chars().all(is_whitespace) {
-            c.at = from + found;
-            return c.eat_while(|ch| ch != '\n');
+        let rest = body.get(from..)?;
+        let at = rest.find("---")?;
+        let before = rest.get(..at)?;
+        // As `rustc_lexer`, take the line from where this search began, not from `body`.
+        let line = before.rsplit('\n').next().unwrap_or(before);
+        if line.chars().all(is_horizontal_whitespace) {
+            return Some(from + at);
         }
-        from += found + dashes;
+        from += at + "---".len();
     }
 }
 
@@ -1013,6 +1036,30 @@ mod tests {
                 false
             )
         );
+        // An indented fence in the body does not close it: the fence at column zero does.
+        let indented = "---cargo\n[package]\ndescription = \"\"\"\n  ---\n// We utilize the embedded library.\n\"\"\"\n---\nfn main() {}\n// We utilize the runtime library.\n";
+        assert_eq!(
+            comments(indented),
+            (vec!["// We utilize the runtime library."], false)
+        );
+        // An infostring holds `-` and `.` after its first character.
+        assert_eq!(
+            comments("--- cargo-x.toml\r\n---\r\n// a\n"),
+            (vec!["// a"], false)
+        );
+        // With no fence at column zero `rustc` reports an error and recovers: at a shorter
+        // fence, else at a line it takes for Rust, else at an indented fence.
+        for source in [
+            "----\n// a\n---\n// b\n",
+            "---\n  ---\n// a\nuse x; // b\n",
+            "---\n  ---\n// a\n//! b\n",
+            "---\n  ---\n// b\n",
+        ] {
+            let (found, unsure) = comments(source);
+            assert!(unsure, "{source:?}");
+            assert_eq!(found.len(), 1, "{source:?}");
+            assert!(found.iter().all(|c| c.ends_with(" b")), "{source:?}");
+        }
         // An unclosed frontmatter runs to the end of the file, an error `rustc` reports.
         assert_eq!(comments("---\n// a\n"), (vec![], true));
         assert_eq!(
