@@ -282,7 +282,7 @@ fn checked_in_cli_reference_is_current() {
         .replace("\r\n", "\n");
     assert!(
         String::from_utf8(generated).expect("utf-8") == committed,
-        "docs/reference/cli.md is stale; run `cargo run -p slopvac -- cli-reference > docs/reference/cli.md`"
+        "docs/reference/cli.md is stale; run `cargo run -p slopvac --target-dir target/prose -- cli-reference > docs/reference/cli.md`"
     );
 }
 

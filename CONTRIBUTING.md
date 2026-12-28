@@ -55,10 +55,10 @@ A first-party plugin under `plugins/<name>/` needs its own release-please packag
 Run Slopvac's repository prose gate on the files you changed:
 
 ```sh
-cargo run -p slopvac -- lint <files>
+cargo run -p slopvac --target-dir target/prose -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`, which lists the first-party `terms` plugin. A state directory that has not trusted the plugin makes lint exit 2 with `plugin-untrusted`. Trust it once on your machine with `cargo run -p slopvac -- plugins trust terms`. The plugin lock is `.slopvac/plugins.lock`. CI names the trust hash in `SLOPVAC_TRUST` instead, read from `.slopvac/ci-trust.txt`. Do not export that value locally: record trust in your own state directory. After a change under `plugins/terms`, run `python3 scripts/generated.py --write --only terms-trust`. It locks the plugin again and rewrites both files, and `scripts/generated.py` fails on stale ones. Release-please also edits that tree, so the `trust-pin` jobs of `release-please.yml` do the same on its release pull requests:
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`, which lists the first-party `terms` plugin. A state directory that has not trusted the plugin makes lint exit 2 with `plugin-untrusted`. Trust it once on your machine with `cargo run -p slopvac --target-dir target/prose -- plugins trust terms`, which builds into the same separate target directory as the gate. The plugin lock is `.slopvac/plugins.lock`. CI names the trust hash in `SLOPVAC_TRUST` instead, read from `.slopvac/ci-trust.txt`. Do not export that value locally: record trust in your own state directory. After a change under `plugins/terms`, run `python3 scripts/generated.py --write --only terms-trust`. It locks the plugin again and rewrites both files, and `scripts/generated.py` fails on stale ones. Release-please also edits that tree, so the `trust-pin` jobs of `release-please.yml` do the same on its release pull requests:
 
 - After each run of the workflow, they regenerate both files on every open release pull request that edits `plugins/terms`. They commit to its branch only the files that differ from the head or are missing from it.
 - A head that an earlier run on `main` already verified is skipped, so an unchanged release pull request is not rebuilt on every push.
@@ -139,6 +139,13 @@ Bot accounts that the maintainer allowlists in CLA Assistant don't sign.
 Use [Conventional Commits](https://www.conventionalcommits.org/). Release-please reads the commit message to prepare releases. Examples: `feat(rules): add a rule`, `fix: correct a rule`, and `docs: clarify setup`.
 
 Open a pull request with a concise description and a list of checks you ran. CI must pass before merge. Maintainers squash-merge pull requests.
+
+### Review and CI
+
+- Review rounds happen on the local commit. Push only a reviewed head that is ready for the merge queue, so that each review cycle costs one PR CI run.
+- Bundle related changes into one pull request before its first review. Never combine pull requests that are already approved, because the combination is a new head that nobody reviewed.
+- While a merge-group run waits for a runner, hold review pushes.
+- Re-run a cancelled required check once before you enqueue. Fix a flaky test at its cause: a job-level retry is not allowed, and a manual re-run needs a bead.
 
 ## Report a problem or propose a rule
 
