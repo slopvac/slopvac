@@ -2,10 +2,6 @@
 source: crates/slopvac-rules/tests/it/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-1065	core:ai-tells-structure.negative-guarantee-core	1254..1279	"The message never repeats"
-1065	core:ste-verbs.passive-voice	216..226	"is refused"
-1065	core:ste-verbs.passive-voice	726..737	"are refused"
-1065	core:ste-verbs.passive-voice	1113..1124	"is reported"
 1066	core:ste-verbs.passive-voice	747..764	"are still checked"
 1067	core:ste-punctuation.hyphen-group-too-long	1930..1963	"explain-config-format-unsupported"
 1067	core:ste-punctuation.hyphen-group-too-long	2148..2181	"explain-config-option-unsupported"
