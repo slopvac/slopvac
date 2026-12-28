@@ -58,7 +58,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, Presets};
 use slopvac_engine::{Input, Preparsed};
 use slopvac_lsp::{
     Check, ConfigFailure, Drained, EngineLinter, FailurePosition, LintError, Linted, Linter,
@@ -469,6 +469,9 @@ struct Project {
     /// The RST options that tests give every engine of the project.
     #[cfg(test)]
     rst: Mutex<Option<slopvac_engine::rst::RstOptions>>,
+    /// The presets that tests give every config read of the project, in place of the core ones.
+    #[cfg(test)]
+    presets: std::sync::OnceLock<Arc<dyn Presets + Send + Sync>>,
 }
 
 /// A document's engine and what the engine needs to know about its place in the project.
@@ -539,6 +542,8 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         pause: Mutex::new(None),
         #[cfg(test)]
         rst: Mutex::new(None),
+        #[cfg(test)]
+        presets: std::sync::OnceLock::new(),
     });
     let (_, notices, failures) = project.load(&[], &[]);
     ProjectServer {
@@ -551,9 +556,9 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
     }
 }
 
-/// The nearest config of `dir`, found again from disk.
-fn nearest(dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-    Discovery::new(lint_settings::presets()).nearest(dir)
+/// The nearest config of `dir`, found again from disk with `presets`.
+fn nearest(presets: &dyn Presets, dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+    Discovery::new(presets).nearest(dir)
 }
 
 /// The nearest config of `dir`, kept from a read that began after each file it went through
@@ -563,6 +568,7 @@ fn nearest(dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
 /// then the answer is `None`. No config, or a read that fails, is the answer as it is: it
 /// builds nothing.
 fn read_stamped(
+    presets: &dyn Presets,
     dir: &Path,
     mut found: Result<Option<Arc<LoadedConfig>>, ConfigError>,
 ) -> Option<Result<Option<ConfigRead>, ConfigError>> {
@@ -589,7 +595,7 @@ fn read_stamped(
                 .entry(name)
                 .or_insert_with_key(|name| lsp_stamp::stamp(name));
         }
-        found = nearest(dir);
+        found = nearest(presets, dir);
     }
     None
 }
@@ -780,6 +786,23 @@ impl Project {
         engine.with_project_roots(roots)
     }
 
+    /// The presets that each config read of the project loads with: the core ones, unless a
+    /// test gave others.
+    #[cfg(test)]
+    fn presets(&self) -> &dyn Presets {
+        match self.presets.get() {
+            Some(presets) => presets.as_ref(),
+            None => lint_settings::presets(),
+        }
+    }
+
+    /// The presets that each config read of the project loads with: the core ones.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the test build reads the project")]
+    fn presets(&self) -> &dyn Presets {
+        lint_settings::presets()
+    }
+
     #[cfg(test)]
     fn paused_at(&self, stage: Stage) {
         let hook = self
@@ -809,11 +832,13 @@ impl Project {
         let core = needs_core.then(|| Catalog::load_for(Purpose::Match));
         let epoch = self.begin(changed, core);
         // One discovery for the whole reload: folders that share a config read it once, and
-        // a failure shows once for each file, kept before its text is copied.
-        let discovery = Discovery::new(lint_settings::presets());
+        // a failure shows once for each file, kept before its text is copied. The stamped
+        // read of each config is shared the same way.
+        let discovery = Discovery::new(self.presets());
+        let mut stamped = BTreeMap::new();
         let mut failures = Vec::new();
         for dir in &active {
-            self.load_dir(epoch, dir, &discovery, &mut failures);
+            self.load_dir(epoch, dir, &discovery, &mut stamped, &mut failures);
         }
         let mut loaded = self.loaded();
         match &mut loaded.state {
@@ -884,18 +909,19 @@ impl Project {
     /// Read the config of `dir` under `epoch` through `discovery` and build its catalogue,
     /// and add the failure of either to `failures`, unless one for the same file is there. A
     /// folder that is gone, with whatever was open in it, is no failure, unless it is the one
-    /// the server runs in.
+    /// the server runs in. `stamped` holds the stamped reads of this reload, by config.
     fn load_dir(
         &self,
         epoch: u64,
         dir: &Path,
         discovery: &Discovery<'_>,
+        stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
         failures: &mut Vec<ConfigFailure>,
     ) {
         let known =
             |failures: &[ConfigFailure], path: &Path| failures.iter().any(|f| f.path == path);
         // A config whose files keep changing while it is read is read again at the next lint.
-        let Some(found) = read_stamped(dir, discovery.nearest(dir)) else {
+        let Some(found) = self.read_in_reload(dir, discovery, stamped) else {
             return;
         };
         let found = match found {
@@ -919,6 +945,29 @@ impl Project {
         {
             failures.push(failure.shown());
         }
+    }
+
+    /// The stamped read of the config of `dir` in a reload: the one that an earlier folder of
+    /// the reload made of the config `discovery` finds for `dir`, else a new one
+    /// ([`read_stamped`]), kept in `stamped` for the folders after it. Only a read that began
+    /// after its files were stamped is kept; the read of `discovery` is never one.
+    fn read_in_reload(
+        &self,
+        dir: &Path,
+        discovery: &Discovery<'_>,
+        stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
+    ) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+        let first = discovery.nearest(dir);
+        if let Ok(Some(config)) = &first
+            && let Some(read) = stamped.get(&ConfigKey::of(Some(config)))
+        {
+            return Some(Ok(Some(read.clone())));
+        }
+        let found = read_stamped(self.presets(), dir, first);
+        if let Some(Ok(Some(read))) = &found {
+            stamped.insert(ConfigKey::of(Some(&read.config)), read.clone());
+        }
+        found
     }
 
     /// Keep what reading the config of `dir` found, unless a reload ran since `epoch`: the
@@ -1253,7 +1302,8 @@ impl Project {
         {
             return Ok(found.clone());
         }
-        let Some(found) = read_stamped(dir, nearest(dir)) else {
+        let presets = self.presets();
+        let Some(found) = read_stamped(presets, dir, nearest(presets, dir)) else {
             return Err(LintError(slopvac_messages::render(
                 &crate::lint_messages::LspLintReason::InputsChanged,
             )));
@@ -2545,6 +2595,85 @@ mod tests {
         );
         assert_eq!(hooks_notices(&again.notices), 0, "{:?}", again.notices);
         assert_eq!(hooks_notices(&linter.take_notices()), 0);
+    }
+
+    /// The core presets, with a count of the config files the loader parsed that list `styles`:
+    /// the loader checks the list of each such file once for each parse.
+    #[derive(Default)]
+    struct CountingPresets {
+        parsed: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CountingPresets {
+        fn parsed(&self) -> usize {
+            self.parsed.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl Presets for CountingPresets {
+        fn style(&self, name: &str) -> Option<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().style(name)
+        }
+
+        fn style_layers(&self, listed: &[String]) -> Vec<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().style_layers(listed)
+        }
+
+        fn check_styles(&self, listed: &[String]) -> Result<(), slopvac_config::PresetFailure> {
+            self.parsed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            lint_settings::presets().check_styles(listed)
+        }
+
+        fn genre_settings(&self, listed: &[String]) -> bool {
+            lint_settings::presets().genre_settings(listed)
+        }
+
+        fn genre_chain(&self, name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+            lint_settings::presets().genre_chain(name)
+        }
+
+        fn pack_config(&self, name: &str) -> Option<slopvac_config::PackFile> {
+            lint_settings::presets().pack_config(name)
+        }
+    }
+
+    /// A reload reads a config that several open folders share once after the stamps of its
+    /// files, not once for each folder: the config of the folder the server runs in, which
+    /// extends a base that lists `styles`, serves three open folders below it, and the base is
+    /// parsed twice, by the reload's first read and by the stamped read that the folders share.
+    #[test]
+    fn folders_that_share_an_extends_chain_parse_it_once_after_its_stamps() {
+        let (_dir, root, server) = configs_project(&[]);
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"base.toml\"]\n",
+        )
+        .expect("config");
+        std::fs::write(root.join("base.toml"), "schema_version = 3\nstyles = []\n").expect("base");
+        let open: Vec<String> = ["a", "b", "c"]
+            .iter()
+            .map(|sub| {
+                std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+                root.join(sub).join("doc.md").display().to_string()
+            })
+            .collect();
+        let presets = Arc::new(CountingPresets::default());
+        let counted: Arc<dyn Presets + Send + Sync> = Arc::<CountingPresets>::clone(&presets);
+        assert!(server.linter.project.presets.set(counted).is_ok());
+
+        let reloaded = server.linter.reload(&[], &open);
+
+        assert!(reloaded.failures.is_empty(), "{:?}", reloaded.failures);
+        assert_eq!(presets.parsed(), 2);
+        for doc in &open {
+            assert!(lexicon_found(&server.linter, Path::new(doc)), "{doc}");
+        }
+        assert_eq!(
+            presets.parsed(),
+            2,
+            "the lints use the configs of the reload"
+        );
     }
 
     /// A config whose validation fails at a key, shared by the folder the server runs in and

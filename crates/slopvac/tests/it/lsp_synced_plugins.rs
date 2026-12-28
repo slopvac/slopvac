@@ -1030,6 +1030,11 @@ fn retargeting_a_link_that_the_trust_link_goes_through_reloads() {
 /// provenance floor refuses the plugin, and reporting only the change of the link, reloads:
 /// the open document reads as not linted, the refusal shows on the config, and the new
 /// registration watches the records of the new directory in place of the old ones.
+///
+/// PR-justified: about 1.3 s (a data plugin is synced and trusted through the CLI before the
+/// server starts). Only the built server shows that the registration a real client receives
+/// names the state-directory link, and a PR that changes the watch list must catch a stale
+/// plugin decision before merge.
 #[test]
 fn retargeting_a_linked_state_directory_reloads_under_the_new_records() {
     let sandbox = Sandbox::new();
@@ -1087,6 +1092,11 @@ fn retargeting_a_linked_state_directory_reloads_under_the_new_records() {
 /// link, not beside the link. The server watches them there, so a provenance floor recorded
 /// in that directory, reported under its physical path alone, refuses the plugin on the next
 /// lint, with the refusal on the config.
+///
+/// PR-justified: about 1.3 s (a data plugin is synced and trusted through the CLI before the
+/// server starts). Only the built server reads `XDG_STATE_HOME` as the plugin load does, so
+/// only it shows that the watch and the read resolve the link and `..` alike; a PR that changes
+/// either must catch an unwatched record before merge.
 #[test]
 fn a_state_home_through_a_link_and_dot_dot_watches_the_records_the_load_reads() {
     let sandbox = Sandbox::new();
@@ -1137,6 +1147,11 @@ fn a_state_home_through_a_link_and_dot_dot_watches_the_records_the_load_reads() 
 /// event. Until the answer, a lint checks what the cached catalogue read against the disk, so
 /// the first lint, before the answer, refuses the plugin. The answer makes the server check
 /// the files it watches, and a lint after it refuses the plugin too.
+///
+/// PR-justified: about 1.4 s (a data plugin is synced and trusted through the CLI before the
+/// server starts). The refusal before the client's answer is a trust boundary of the server
+/// over the real protocol, and a PR that changes watch coverage must catch a plugin that loads
+/// against a newer floor before merge.
 #[test]
 fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_first_lint() {
     let sandbox = Sandbox::new();
@@ -1183,6 +1198,11 @@ fn a_floor_recorded_before_the_client_takes_the_watch_refuses_the_plugin_on_the_
 /// replaces covers nothing once the server asks to remove it: the client may drop the old
 /// watch before it takes the new one. A floor recorded in that gap sends no event, so the
 /// next lint checks the cached catalogue against the disk and refuses the plugin.
+///
+/// PR-justified: about 1.5 s (a data plugin is synced and trusted through the CLI before the
+/// server starts). Only the real protocol orders the replacement, the removal and the client's
+/// answers as a client sends them, and a PR that changes watch coverage must catch a plugin
+/// that loads in that gap before merge.
 #[test]
 fn a_floor_recorded_while_a_replacement_watch_is_pending_refuses_the_plugin() {
     let sandbox = Sandbox::new();
@@ -1224,6 +1244,11 @@ fn a_floor_recorded_while_a_replacement_watch_is_pending_refuses_the_plugin() {
 /// A refused plugin load that shows on the config clears once the catalogue of that config
 /// loads again, also when no event reported the repair: the lint that rebuilds the catalogue
 /// clears the diagnostic on the config, as a reload would (config.md, section 2.2).
+///
+/// PR-justified: about 1.5 s (a data plugin is synced and trusted through the CLI before the
+/// server starts). Only the built server publishes the clear on the config to the client, and
+/// a PR that changes the failure queue must catch a refusal that outlives its repair before
+/// merge.
 #[test]
 fn a_refusal_repaired_with_no_event_clears_on_the_config_at_the_next_lint() {
     let sandbox = Sandbox::new();
