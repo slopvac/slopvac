@@ -185,6 +185,8 @@ pub struct RedactingWriter<W: Write> {
     inner: W,
     held: Vec<u8>,
     poisoned: Option<io::ErrorKind>,
+    /// Whether bytes went to `inner` since its last flush.
+    unflushed: bool,
 }
 
 impl<W: Write> RedactingWriter<W> {
@@ -194,6 +196,7 @@ impl<W: Write> RedactingWriter<W> {
             inner,
             held: Vec::new(),
             poisoned: None,
+            unflushed: false,
         }
     }
 
@@ -221,7 +224,12 @@ impl<W: Write> RedactingWriter<W> {
         loop {
             match self.inner.flush() {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-                done => return done,
+                done => {
+                    if done.is_ok() {
+                        self.unflushed = false;
+                    }
+                    return done;
+                }
             }
         }
     }
@@ -240,12 +248,18 @@ impl<W: Write> RedactingWriter<W> {
         };
         drop(granted);
         let (ready, rest) = redacted.split_at(redacted.len() - keep);
-        self.inner.write_all(ready)?;
+        if !ready.is_empty() {
+            self.unflushed = true;
+            self.inner.write_all(ready)?;
+        }
         self.held = rest.to_vec();
         Ok(())
     }
 
-    /// End the stream: pass on what is held, redacted, and flush `inner`.
+    /// End the stream: pass on what is held, redacted, and flush `inner` when bytes went to
+    /// it since its last flush. A writer with nothing new leaves `inner` alone, so ending it
+    /// never waits on a stream that another thread holds, such as standard output while the
+    /// `lsp` stdout writer is blocked on a client that stopped reading.
     ///
     /// # Errors
     ///
@@ -253,7 +267,10 @@ impl<W: Write> RedactingWriter<W> {
     pub fn finish(&mut self) -> io::Result<()> {
         self.guard(|w| {
             w.pass_on(true)?;
-            w.flush_inner()
+            if w.unflushed {
+                w.flush_inner()?;
+            }
+            Ok(())
         })
     }
 }
@@ -752,6 +769,31 @@ mod tests {
             w.write_all(b"two").unwrap();
             w.finish().unwrap();
         });
-        assert_eq!(got, (false, "one two".to_owned(), 2, 4));
+        assert_eq!(got, (false, "one two".to_owned(), 2, 3));
+    }
+
+    /// A writer that passed nothing on since its last flush leaves `inner` alone at the end,
+    /// so its drop never waits on a stream that another thread holds, as the stdout writer of
+    /// `slopvac lsp` does while the client stopped reading.
+    #[test]
+    fn an_end_with_nothing_new_does_not_flush() {
+        register(&[("PANICV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let untouched = Panicky {
+            first: usize::MAX,
+            panic_flush: 1,
+            ..Panicky::default()
+        };
+        assert_eq!(unwind(untouched, |_| {}), (false, String::new(), 0, 0));
+        let flushed = Panicky {
+            first: usize::MAX,
+            panic_flush: 2,
+            ..Panicky::default()
+        };
+        let got = unwind(flushed, |w| {
+            w.write_all(b"one").unwrap();
+            w.flush().unwrap();
+            w.finish().unwrap();
+        });
+        assert_eq!(got, (false, "one".to_owned(), 1, 1));
     }
 }
