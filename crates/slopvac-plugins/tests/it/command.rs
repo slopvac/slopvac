@@ -269,6 +269,9 @@ impl Fixture {
         if setup.lock_write_fault {
             runner = runner.with_update_lock_write_fault();
         }
+        if let Some(observer) = setup.status_observer {
+            runner = runner.with_status_observer_for_tests(observer);
+        }
         if let Some(hooks) = setup.provenance_hooks {
             runner = runner.with_provenance_hooks(hooks);
         }
@@ -294,7 +297,11 @@ struct Setup<'a> {
     lock_write_fault: bool,
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
     index_cache_unavailable: Option<&'static str>,
+    status_observer: Option<StatusObserver>,
 }
+
+/// What `status` calls with each tree right after it inspected it.
+type StatusObserver = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
 
 impl<'a> Setup<'a> {
     /// The binary could not resolve the index cache directory, for `detail`.
@@ -338,6 +345,12 @@ impl<'a> Setup<'a> {
             source,
             range.map(|r| parse_version_req(r).unwrap()),
         ));
+        self
+    }
+
+    /// `status` calls `observer` with each tree right after it inspected it.
+    fn status_observer(mut self, observer: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+        self.status_observer = Some(std::sync::Arc::new(observer));
         self
     }
 
@@ -1196,6 +1209,50 @@ struct ChangingLoader<F: Fn()> {
     before: F,
 }
 
+impl<F: Fn()> ChangingLoader<F> {
+    /// The plugin of the tree at `root`, whose pass gave `tree` and `manifest`, as the binary's
+    /// loader builds it.
+    fn built(
+        &self,
+        root: &Path,
+        tree: slopvac_plugins::extract::TreeHash,
+        manifest: Vec<u8>,
+        in_place: bool,
+        locked: &LockedPack,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let in_place = in_place.then(|| slopvac_plugins::sync::InPlace {
+            project_root: self.project.clone(),
+            id: locked.id.clone(),
+            rel: "plugins/fake".to_owned(),
+        });
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
+            name: self.id.clone(),
+            version: Some("1.0.0".into()),
+            source: "test".into(),
+            runtime: Ok(loaded_runtime(&manifest)?),
+            manifest,
+            root: root.to_path_buf(),
+            tree,
+            // A path source has no manifest digest or key id: the list names it through the lock.
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            in_place,
+        };
+        let spec = PluginSpec {
+            name: self.id.clone(),
+            program: root.join("plugin"),
+            args: vec![],
+            cwd: root.to_path_buf(),
+            declaration: common::decl(),
+            path_env: std::env::temp_dir().to_string_lossy().into_owned(),
+            env: vec![],
+        };
+        Ok((vp, spec))
+    }
+}
+
 impl<F: Fn()> PluginLoader for ChangingLoader<F> {
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         (self.before)();
@@ -1210,40 +1267,29 @@ impl<F: Fn()> PluginLoader for ChangingLoader<F> {
             )
             .unwrap()
             .expect("an installed tree");
+        let hash = tree_hash_as(&tree.dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         let manifest = common::manifest_of(&tree.dir);
-        let in_place = tree
-            .opened
-            .as_ref()
-            .map(|_| slopvac_plugins::sync::InPlace {
-                project_root: self.project.clone(),
-                id: locked.id.clone(),
-                rel: "plugins/fake".to_owned(),
-            });
-        let vp = VerifiedPlugin {
-            exec: slopvac_plugins::extract::ExecSource::Listed,
-            name: self.id.clone(),
-            version: Some("1.0.0".into()),
-            source: "test".into(),
-            runtime: Ok(loaded_runtime(&manifest)?),
+        self.built(&tree.dir, hash, manifest, tree.opened.is_some(), locked)
+    }
+
+    /// As the binary's loader: the plugin is built from the inspection's pass and reads nothing.
+    fn load_inspected(
+        &self,
+        locked: &LockedPack,
+        inspected: &slopvac_plugins::sync::InspectedDir,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        (self.before)();
+        if locked.id.as_str() != self.id {
+            return Err("no such plugin tree".to_owned().into());
+        }
+        let manifest = inspected.manifest.clone().unwrap_or_default();
+        self.built(
+            &inspected.dir,
+            inspected.hash.clone(),
             manifest,
-            root: tree.dir.clone(),
-            tree: tree_hash_as(&tree.dir, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
-            // A path source has no manifest digest or key id: the list names it through the lock.
-            manifest_digest: None,
-            key_fingerprint: None,
-            key_id: None,
-            in_place,
-        };
-        let spec = PluginSpec {
-            name: self.id.clone(),
-            program: tree.dir.join("plugin"),
-            args: vec![],
-            cwd: tree.dir.clone(),
-            declaration: common::decl(),
-            path_env: std::env::temp_dir().to_string_lossy().into_owned(),
-            env: vec![],
-        };
-        Ok((vp, spec))
+            true,
+            locked,
+        )
     }
 }
 
@@ -1297,8 +1343,8 @@ fn trust_refuses_a_revoked_archive_that_the_load_reads_once_the_directory_is_gon
 
 /// `plugins status` takes the revocation exemption of a directory from the tree that it
 /// inspected, not from a later look at the path. `style` is read from its cached, revoked archive;
-/// its directory appears only after that, while the code plugin `fake` sorted before it loads, so
-/// `style` is still reported revoked and the exit is 2 (plugins.md, section 7).
+/// its directory appears right after that inspection, so `style` is still reported revoked and the
+/// exit is 2 (plugins.md, section 7).
 #[test]
 fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears() {
     let f = Fixture::new();
@@ -1308,46 +1354,34 @@ fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears
         ("rules.yml", b"a: b\n"),
     ]);
     let style = f.project().join("plugins/style");
-    fs::create_dir_all(f.project().join("plugins/fake")).unwrap();
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
     fs::write(&style, &archive).unwrap();
     let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
-    let style_entry = path_entry("style", "1.0.0", "plugins/style", &digest);
-    f.write_lock(std::slice::from_ref(&style_entry));
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
     assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
     fs::remove_file(&style).unwrap();
-    f.write_lock(&[
-        code_path_entry("fake", "plugins/fake", OTHER_HASH),
-        style_entry,
-    ]);
     f.revoke(&[&digest]);
-    let loader = ChangingLoader {
-        id: "fake".to_owned(),
-        project: f.project(),
-        cache: f.cache(),
-        before: || {
-            if !style.exists() {
-                fs::create_dir_all(&style).unwrap();
-                fs::write(style.join("slopvac-plugin.toml"), &manifest).unwrap();
-            }
-        },
+    let appear = move |_: &Path| {
+        if !style.exists() {
+            fs::create_dir_all(&style).unwrap();
+            fs::write(style.join("slopvac-plugin.toml"), &manifest).unwrap();
+        }
     };
 
-    let ran = f.run(&["status"], false, |s| s.loader(loader));
+    let ran = f.run(&["status"], false, |s| s.status_observer(appear));
 
     assert_eq!(ran.result.unwrap(), 2, "{}", ran.out);
-    assert!(
-        ran.out
-            .contains("style 1.0.0 (data): installed; revoked; trust revoked\n"),
-        "{}",
-        ran.out
+    assert_eq!(
+        ran.out,
+        "style 1.0.0 (data): installed; revoked; trust revoked\n"
     );
+    assert!(f.project().join("plugins/style").is_dir());
 }
 
 /// `plugins status` keys the trust of a data plugin on the tree that it inspected. `style` is an
-/// untrusted directory when the status reads it; the directory is gone before its trust is looked
-/// up, while the code plugin `fake` sorted before it loads, and the cached archive of the lock
-/// digest is trusted. The trust of that archive is not the directory's, so `style` is not reported
-/// trusted (plugins.md, section 8).
+/// untrusted directory when the status reads it; the directory is gone right after that
+/// inspection, and the cached archive of the lock digest is trusted. The trust of that archive is
+/// not the directory's, so `style` is not reported trusted (plugins.md, section 8).
 #[test]
 fn status_keys_a_data_plugin_on_the_directory_it_inspected_once_the_directory_is_gone() {
     let f = Fixture::new();
@@ -1357,11 +1391,10 @@ fn status_keys_a_data_plugin_on_the_directory_it_inspected_once_the_directory_is
         ("rules.yml", b"a: b\n"),
     ]);
     let style = f.project().join("plugins/style");
-    fs::create_dir_all(f.project().join("plugins/fake")).unwrap();
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
     fs::write(&style, &archive).unwrap();
     let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
-    let style_entry = path_entry("style", "1.0.0", "plugins/style", &digest);
-    f.write_lock(std::slice::from_ref(&style_entry));
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
     assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
     assert_eq!(f.run(&["trust", "style"], false, |s| s).result.unwrap(), 0);
     assert_eq!(
@@ -1371,43 +1404,32 @@ fn status_keys_a_data_plugin_on_the_directory_it_inspected_once_the_directory_is
     fs::remove_file(&style).unwrap();
     fs::create_dir_all(&style).unwrap();
     fs::write(style.join("slopvac-plugin.toml"), &manifest).unwrap();
-    f.write_lock(&[
-        code_path_entry("fake", "plugins/fake", OTHER_HASH),
-        style_entry,
-    ]);
-    let loader = ChangingLoader {
-        id: "fake".to_owned(),
-        project: f.project(),
-        cache: f.cache(),
-        before: || {
-            if style.exists() {
-                fs::remove_dir_all(&style).unwrap();
-            }
-        },
+    let removed = style.clone();
+    let remove = move |_: &Path| {
+        if removed.exists() {
+            fs::remove_dir_all(&removed).unwrap();
+        }
     };
 
-    let ran = f.run(&["status"], false, |s| s.loader(loader));
+    let ran = f.run(&["status"], false, |s| s.status_observer(remove));
 
-    let line = ran
-        .out
-        .lines()
-        .find(|l| l.starts_with("style "))
-        .unwrap_or_default()
-        .to_owned();
     assert!(
-        line.starts_with("style 1.0.0 (data): installed; trust state unknown: "),
+        ran.out
+            .starts_with("style 1.0.0 (data): installed; trust state unknown: "),
         "{}",
         ran.out
     );
+    assert!(!style.exists());
 }
 
-/// `plugins status` gives no trust state for a code plugin whose load read another kind of tree
-/// than the status inspected. `fake` is an untrusted directory when the status reads it, and gone
-/// when the loader resolves the entry, so the load reads the cached archive, which is trusted. The
-/// trust of that archive is not reported for the directory: the line says the source changed and
-/// the exit is 2 (plugins.md, section 8).
+/// `plugins status` takes the trust state of a code plugin read in place from the directory that
+/// it inspected, not from a second read of the path. `fake` is an untrusted directory when the
+/// status reads it, and gone when its trust is looked up, while the cached archive of the lock
+/// digest is trusted. The trust of that archive is not reported for the directory: the trust hash
+/// of the inspected tree covers its location, which no longer resolves, so the trust state is
+/// unknown (plugins.md, section 8).
 #[test]
-fn status_reports_a_code_plugin_whose_source_changed_before_its_load_as_incomplete() {
+fn status_reports_the_code_directory_it_inspected_once_the_directory_is_gone() {
     let f = Fixture::new();
     let (archive, digest) = fake_code_archive();
     let path = f.project().join("plugins/fake");
@@ -1438,6 +1460,92 @@ fn status_reports_a_code_plugin_whose_source_changed_before_its_load_as_incomple
     };
 
     let ran = f.run(&["status"], false, |s| s.loader(removing));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; trust state unknown: plugins-trust-inputs-failed: \
+         resolving the plugin tree: entity not found\n"
+    );
+    assert_eq!(ran.result.unwrap(), 0);
+}
+
+/// `plugins status` takes the trust state of a code plugin read in place from the revision of the
+/// directory that it inspected. Revision B of `plugins/fake` is trusted; revision A, which is not,
+/// is there when the status reads the directory, and B is back when its trust is looked up. The
+/// line gives A's state, never B's trust (plugins.md, section 8).
+#[test]
+fn status_reports_the_code_revision_it_inspected_when_the_directory_changes_before_its_trust() {
+    let f = Fixture::new();
+    let path = f.project().join("plugins/fake");
+    let write_revision = |program: &str| {
+        fs::create_dir_all(&path).unwrap();
+        fs::write(
+            path.join("slopvac-plugin.toml"),
+            common::plugin_manifest("fake", "1.0.0", "code"),
+        )
+        .unwrap();
+        fs::write(path.join("plugin"), program).unwrap();
+    };
+    let revision_a = "#!/bin/sh\nexit 1\n";
+    let revision_b = "#!/bin/sh\nexit 0\n";
+    write_revision(revision_b);
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    let unchanged = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {},
+    };
+    let trusted = f.run(&["trust", "fake"], false, |s| s.loader(unchanged));
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    write_revision(revision_a);
+    let back_to_b = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || write_revision(revision_b),
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(back_to_b));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; not trusted; run `slopvac plugins trust fake`\n"
+    );
+    assert_eq!(ran.result.unwrap(), 0);
+}
+
+/// `plugins status` gives no trust state for a code plugin whose load read a directory in place
+/// where the inspection read the cached archive. `fake` is installed from its archive when the
+/// status reads it; a directory appears at its path before the load, so the load reads that
+/// directory. Its trust is not reported for the archive: the line says the source changed and the
+/// exit is 2 (plugins.md, section 8).
+#[test]
+fn status_reports_a_code_plugin_whose_directory_appeared_before_its_load_as_incomplete() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&path).unwrap();
+    let appearing = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {
+            fs::create_dir_all(&path).unwrap();
+            fs::write(
+                path.join("slopvac-plugin.toml"),
+                common::plugin_manifest("fake", "1.0.0", "code"),
+            )
+            .unwrap();
+        },
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(appearing));
 
     assert_eq!(
         ran.out,
@@ -4599,4 +4707,90 @@ fn a_search_without_an_index_cache_directory_reports_plugins_setup_failed() {
         RunError::setup_failed("x").code(),
         RunError::store_failed("x").code()
     );
+}
+
+/// Set in the child that [`status_and_list_hold_one_directory_handle_at_a_time`] starts.
+#[cfg(target_os = "linux")]
+const LOW_FILES_CHILD: &str = "SLOPVAC_TEST_LOW_FILES_CHILD";
+
+/// `plugins status` and `plugins list` read a lock of more directory plugins than the process may
+/// hold open descriptors: each entry's handle is closed before the next entry is read. The child
+/// lowers its own descriptor limit to 32 above what it holds; this process keeps its own.
+#[cfg(target_os = "linux")]
+#[test]
+fn status_and_list_hold_one_directory_handle_at_a_time() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "command::low_files_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(LOW_FILES_CHILD, "1")
+        .output_fenced()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(
+        shown.contains("LOW_FILES_CHECKED"),
+        "the child ran no check: {shown}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn low_files_child() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    const PLUGINS: usize = 100;
+    if std::env::var_os(LOW_FILES_CHILD).is_none() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut entries = Vec::new();
+    for n in 0..PLUGINS {
+        let id = format!("p-{n:03}");
+        let rel = format!("plugins/{id}");
+        let dir = f.project().join(&rel);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("slopvac-plugin.toml"),
+            common::plugin_manifest(&id, "1.0.0", "data"),
+        )
+        .unwrap();
+        let stand_in = slopvac_plugins::lock::Digest::of_path_source(&rel);
+        entries.push(path_entry(&id, "1.0.0", &rel, stand_in.as_str()));
+    }
+    f.write_lock(&entries);
+    let held = fs::read_dir("/proc/self/fd").unwrap().count();
+    let hard = getrlimit(Resource::Nofile).maximum;
+    let low = u64::try_from(held + 32).unwrap();
+    setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: Some(low),
+            maximum: hard,
+        },
+    )
+    .unwrap();
+
+    let status = f.run(&["status"], false, |s| s);
+    let list = f.run(&["list"], false, |s| s);
+
+    assert_eq!(status.result.unwrap(), 0, "{}", status.out);
+    assert_eq!(
+        status
+            .out
+            .lines()
+            .filter(|l| l.contains("(data): installed; "))
+            .count(),
+        PLUGINS,
+        "{}",
+        status.out
+    );
+    assert_eq!(list.result.unwrap(), 0, "{}", list.out);
+    println!("LOW_FILES_CHECKED");
 }

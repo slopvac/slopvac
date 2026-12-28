@@ -17,12 +17,12 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, LivePins, SourceCause, SyncedError, TooLargePart, Trust,
     TrustQuery, TrustQueryError, TrustSubject, checked_signer, load_code_plugin,
 };
-use slopvac_plugins::extract::{ExtractError, Limits};
+use slopvac_plugins::extract::{ExecSource, ExtractError, Limits, TreeHash};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree};
+use slopvac_plugins::sync::{InPlace, InspectedDir, Store, SyncError, VerifiedTree};
 use slopvac_plugins::trust::{
     DataKey, TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
@@ -370,11 +370,58 @@ impl<'a> InstalledPlugins<'a> {
             ..
         } = tree;
         // A directory read in place pins no content: this pass gives its hash.
+        self.built(
+            locked,
+            &root,
+            exec,
+            opened.is_some(),
+            hash,
+            manifest.as_deref(),
+            fingerprint,
+        )
+    }
+
+    /// Load the plugin of the directory that `plugins status` read in place as `inspected`, from
+    /// the hash and the manifest bytes of that read, with the cause of a refusal kept typed. No
+    /// file is read and the path is not resolved again.
+    pub(crate) fn try_load_inspected(
+        &self,
+        locked: &LockedPack,
+        inspected: &InspectedDir,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
+        let fingerprint = self.fingerprint(locked)?;
+        self.built(
+            locked,
+            &inspected.dir,
+            ExecSource::Modes,
+            true,
+            inspected.hash.clone(),
+            inspected.manifest.as_deref(),
+            fingerprint,
+        )
+    }
+
+    /// The plugin of the tree at `root`, whose one pass gave `hash` and `manifest`, with execute
+    /// bits from `exec`. `in_place` says that `root` is a project directory read in place.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a build takes the entry, the tree, its pass and the checked signer apart"
+    )]
+    fn built(
+        &self,
+        locked: &LockedPack,
+        root: &Path,
+        exec: ExecSource,
+        in_place: bool,
+        hash: TreeHash,
+        manifest: Option<&[u8]>,
+        fingerprint: Option<String>,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
         let mut context = CodePluginContext::new(hash, slopvac_plugins::host::plugin_path_env())
             .with_exec(exec)
             .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
         // A directory used in place is resolved again through handles when a spawn snapshots it.
-        if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
+        if let (true, SourceKind::Path(rel)) = (in_place, locked.source.kind()) {
             context = context.with_in_place(InPlace {
                 project_root: self.project_root.clone(),
                 id: locked.id.clone(),
@@ -384,12 +431,7 @@ impl<'a> InstalledPlugins<'a> {
         if let Some(fingerprint) = fingerprint {
             context = context.with_key_fingerprint(fingerprint);
         }
-        Ok(load_code_plugin(
-            locked,
-            &root,
-            manifest.as_deref(),
-            &context,
-        )?)
+        Ok(load_code_plugin(locked, root, manifest, &context)?)
     }
 }
 
@@ -599,30 +641,18 @@ impl PluginLoader for InstalledPlugins<'_> {
     /// The command withholds the text of a refusal, so the cause is logged here, as a code and a
     /// plugin id only.
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
-        self.try_load(locked).map_err(|refusal| {
-            tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
-            // A cache that cannot be read and a manifest that differs from the lock are
-            // reported under their own codes. Every other refusal is logged above and reaches
-            // the command as an opaque refusal.
-            match refusal {
-                LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
-                    LoadError::store_unreadable(&locked.id)
-                }
-                LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
-                    LoadError::manifest_mismatch(&locked.id, field)
-                }
-                LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
-                // The pins could not be read for the signature check: a trust store failure,
-                // under its own code, whose text names no path.
-                LoadRefusal::Synced(
-                    e @ SyncedError::TrustUnchecked {
-                        source: TrustQueryError::PinsUnreadable,
-                        ..
-                    },
-                ) => LoadError::trust_store(e.to_string()),
-                _ => LoadError::from(refusal.to_string()),
-            }
-        })
+        self.try_load(locked)
+            .map_err(|refusal| load_error(locked, refusal))
+    }
+
+    /// The cause of a refusal is logged here, as for [`PluginLoader::load`].
+    fn load_inspected(
+        &self,
+        locked: &LockedPack,
+        inspected: &InspectedDir,
+    ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        self.try_load_inspected(locked, inspected)
+            .map_err(|refusal| load_error(locked, refusal))
     }
 
     /// The cause of a refusal is logged here, as a code and a plugin id only, as for
@@ -643,6 +673,31 @@ impl PluginLoader for InstalledPlugins<'_> {
                     _ => LoadError::from(refusal.to_string()),
                 }
             })
+    }
+}
+
+/// The refusal that the command reports for the load of `locked`, logged here as a code and a
+/// plugin id only. A cache that cannot be read and a manifest that differs from the lock are
+/// reported under their own codes; every other refusal reaches the command as an opaque refusal.
+fn load_error(locked: &LockedPack, refusal: LoadRefusal) -> LoadError {
+    tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
+    match refusal {
+        LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
+            LoadError::store_unreadable(&locked.id)
+        }
+        LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
+            LoadError::manifest_mismatch(&locked.id, field)
+        }
+        LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
+        // The pins could not be read for the signature check: a trust store failure, under its
+        // own code, whose text names no path.
+        LoadRefusal::Synced(
+            e @ SyncedError::TrustUnchecked {
+                source: TrustQueryError::PinsUnreadable,
+                ..
+            },
+        ) => LoadError::trust_store(e.to_string()),
+        _ => LoadError::from(refusal.to_string()),
     }
 }
 

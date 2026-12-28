@@ -808,7 +808,8 @@ impl<'a> Updater<'a> {
     /// # Errors
     /// [`AddError::NoVersion`] when `range` does not allow the version, and
     /// [`AddError::Refused`] for a manifest that a lock entry cannot follow, an extension API
-    /// this slopvac does not implement, or a digest that `revoked` names.
+    /// this slopvac does not implement, or a digest that `revoked` names. A project directory used
+    /// in place has no digest that the list can name.
     fn content_entry<E>(
         &self,
         id: &PackId,
@@ -860,7 +861,9 @@ impl<'a> Updater<'a> {
             signature: None,
             requires,
         };
-        refuse_listed_artifact(&entry, revoked, false)?;
+        // A directory is exempt by the classification of the read that opened it, as in sync and
+        // the load; an archive stays revocable by its digest.
+        refuse_listed_artifact(&entry, revoked, content.in_place())?;
         Ok(entry)
     }
 

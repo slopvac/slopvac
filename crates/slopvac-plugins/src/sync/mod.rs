@@ -1725,6 +1725,13 @@ pub(crate) struct FetchedTree {
 }
 
 impl Content {
+    /// Whether the source is a project directory that is used in place, which the revocation
+    /// list cannot name by digest (plugins.md, section 7): the read opened a directory and
+    /// fetched nothing.
+    pub(crate) fn in_place(&self) -> bool {
+        matches!(self.held, Held::Nothing)
+    }
+
     fn new(
         id: &PackId,
         digest: &str,
@@ -1757,11 +1764,24 @@ pub enum PackState {
     Recorded(PathBuf),
     /// Installed, but the tree differs from its record. `sync` repairs it.
     Tampered(PathBuf),
-    /// A project directory that a load reads in place, and the handle that the inspection opened
-    /// it through. The lock pins its path, not its content. `plugins status` derives the trust key
-    /// of a data plugin from this handle, so the install state and the trust state describe one
-    /// tree.
-    InPlace(PathBuf, OpenedDir),
+    /// A project directory that a load reads in place. The lock pins its path, not its content.
+    InPlace(PathBuf),
+}
+
+/// A project directory that [`status_each`] read in place: the handle that the inspection opened
+/// and what its one pass over that handle gave. `plugins status` takes the trust state of the
+/// plugin from these values and never resolves the path again, so the install state and the
+/// trust state describe one tree.
+#[derive(Debug)]
+pub struct InspectedDir {
+    /// The path that the walk from the project root took.
+    pub dir: PathBuf,
+    /// The handle that the walk opened, which the pass read the tree through.
+    pub opened: OpenedDir,
+    /// The tree hash that the pass computed.
+    pub hash: TreeHash,
+    /// The bytes of `slopvac-plugin.toml` that the pass read, or `None` when the tree has none.
+    pub manifest: Option<Vec<u8>>,
 }
 
 /// How the managed Python environment of a pack stands. `status` leaves it at
@@ -1800,7 +1820,7 @@ impl PackStatus {
     /// [`check_lock`].
     #[must_use]
     pub fn is_recorded(&self) -> bool {
-        matches!(self.state, PackState::Recorded(_) | PackState::InPlace(..))
+        matches!(self.state, PackState::Recorded(_) | PackState::InPlace(_))
     }
 }
 
@@ -1874,63 +1894,87 @@ fn status_in(
     project_root: &Path,
     lock: &Lockfile,
 ) -> Result<Vec<PackStatus>, SyncError> {
-    lock.packs()
-        .iter()
-        .map(|pack| {
-            let mut accepted = None;
-            // An in-place directory is resolved from the project root through handles, as sync
-            // resolves it, and hashed from the last one, so a linked ancestor is refused.
-            let in_place = match pack.source.kind() {
-                SourceKind::Path(rel) => verified::in_place_tree(project_root, &pack.id, rel)?,
-                _ => None,
-            };
-            let state = match in_place {
-                Some((dir, opened)) => {
-                    #[cfg(feature = "test-support")]
-                    store.resolved(&dir);
-                    let passed =
-                        tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
-                    #[cfg(feature = "test-support")]
-                    store.observe(&dir);
-                    // The lock pins no content for a directory, so it has no change to report. A
-                    // pass that could not finish keeps its typed cause.
-                    let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
-                        id: pack.id.clone(),
-                        source,
-                    })?;
-                    accepted = Some(Accepted { hash, manifest });
-                    PackState::InPlace(dir, OpenedDir::new(opened))
-                }
-                None => match store
-                    .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
-                    .map_err(|source| SyncError::Extract {
-                        id: pack.id.clone(),
-                        source,
-                    })? {
-                    (TreeState::Absent, _) => PackState::NotInstalled,
-                    (TreeState::Intact(dir), seen) => {
-                        accepted = seen;
-                        PackState::Recorded(dir)
-                    }
-                    (TreeState::Tampered(dir), _) => PackState::Tampered(dir),
-                },
-            };
-            let python = match (&state, envs, &accepted) {
-                (
-                    PackState::Recorded(dir) | PackState::InPlace(dir, _),
-                    Some((envs, manifests)),
-                    Some(seen),
-                ) => python_state(envs, manifests, dir, seen),
-                _ => PythonState::NotChecked,
-            };
-            Ok(PackStatus {
-                id: pack.id.clone(),
-                version: pack.version.clone(),
-                state,
-                python,
-            })
-        })
+    // Each handle is dropped once its entry is read, so a lock of many directories holds one.
+    status_each(store, envs, project_root, lock)
+        .map(|read| read.map(|(status, _)| status))
         .collect()
+}
+
+/// The state of each pack of `lock`, as [`status`] or, with `envs`, [`status_with_python`]
+/// reads it, one entry at a time, with the [`InspectedDir`] of a directory read in place. An
+/// entry is read when the iterator reaches it, so a caller that drops each item before the next
+/// holds one directory handle at a time.
+///
+/// # Errors
+/// Each item as [`status`].
+pub fn status_each<'a>(
+    store: &'a Store,
+    envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
+    project_root: &'a Path,
+    lock: &'a Lockfile,
+) -> impl Iterator<Item = Result<(PackStatus, Option<InspectedDir>), SyncError>> + 'a {
+    lock.packs().iter().map(move |pack| {
+        let mut accepted = None;
+        // An in-place directory is resolved from the project root through handles, as sync
+        // resolves it, and hashed from the last one, so a linked ancestor is refused.
+        let in_place = match pack.source.kind() {
+            SourceKind::Path(rel) => verified::in_place_tree(project_root, &pack.id, rel)?,
+            _ => None,
+        };
+        let mut inspected = None;
+        let state = match in_place {
+            Some((dir, opened)) => {
+                #[cfg(feature = "test-support")]
+                store.resolved(&dir);
+                let passed =
+                    tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
+                #[cfg(feature = "test-support")]
+                store.observe(&dir);
+                // The lock pins no content for a directory, so it has no change to report. A
+                // pass that could not finish keeps its typed cause.
+                let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
+                    id: pack.id.clone(),
+                    source,
+                })?;
+                inspected = Some(InspectedDir {
+                    dir: dir.clone(),
+                    opened: OpenedDir::new(opened),
+                    hash: hash.clone(),
+                    manifest: manifest.clone(),
+                });
+                accepted = Some(Accepted { hash, manifest });
+                PackState::InPlace(dir)
+            }
+            None => match store
+                .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
+                .map_err(|source| SyncError::Extract {
+                    id: pack.id.clone(),
+                    source,
+                })? {
+                (TreeState::Absent, _) => PackState::NotInstalled,
+                (TreeState::Intact(dir), seen) => {
+                    accepted = seen;
+                    PackState::Recorded(dir)
+                }
+                (TreeState::Tampered(dir), _) => PackState::Tampered(dir),
+            },
+        };
+        let python = match (&state, envs, &accepted) {
+            (
+                PackState::Recorded(dir) | PackState::InPlace(dir),
+                Some((envs, manifests)),
+                Some(seen),
+            ) => python_state(envs, manifests, dir, seen),
+            _ => PythonState::NotChecked,
+        };
+        let status = PackStatus {
+            id: pack.id.clone(),
+            version: pack.version.clone(),
+            state,
+            python,
+        };
+        Ok((status, inspected))
+    })
 }
 
 /// The CI check: the resolved packs must be exactly the lock (policies.md N7).

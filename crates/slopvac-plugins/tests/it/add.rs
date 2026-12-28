@@ -158,6 +158,24 @@ impl Fixture {
         self.base.path().join("project")
     }
 
+    /// Cache a list that revokes `digests`, as a refresh before the run would, so an offline add
+    /// reads it.
+    fn revoke(&self, digests: &[&str]) {
+        self.list.serve(Some(Signed::by(
+            &self.root,
+            list_json("2026-11-10T00:00:00Z", "2026-12-10T00:00:00Z", &[], digests),
+        )));
+        Revocations::with_root_for_tests(
+            self.base.path().join("state"),
+            self.root.public(),
+            self.list.source(),
+            NOW,
+        )
+        .unwrap()
+        .refresh(&client())
+        .unwrap();
+    }
+
     fn config_path(&self) -> PathBuf {
         self.project().join("slopvac.toml")
     }
@@ -879,6 +897,45 @@ fn a_path_source_is_locked_by_its_path_alone_offline_and_synced_unchanged() {
     let locked: toml::Table = fs::read_to_string(f.lock_path()).unwrap().parse().unwrap();
     let entries = locked["plugins"].as_array().unwrap();
     assert!(entries[0].as_table().unwrap().get("digest").is_none());
+}
+
+/// `plugins add` takes the revocation exemption of a path source from the read that opened it,
+/// as sync and the load do (plugins.md, section 7). A directory is used in place and has no
+/// digest, so a list that names its path-derived stand-in does not refuse it. A project archive is
+/// identified by its digest, so a list that names that digest refuses it and nothing is written.
+#[rstest::rstest]
+#[case::directory(true)]
+#[case::archive(false)]
+fn an_add_matches_the_list_against_an_archive_and_not_a_directory(#[case] directory: bool) {
+    let f = Fixture::new();
+    f.write_config("schema_version = 3\n");
+    let files = acme_files();
+    let (source, digest) = if directory {
+        write_files(&f.project().join("plugins/acme"), &files);
+        let stand_in = slopvac_plugins::lock::Digest::of_path_source("plugins/acme");
+        ("plugins/acme", stand_in.as_str().to_owned())
+    } else {
+        let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+        let archive = signed_fixture::targz(&named);
+        write_files(
+            &f.project().join("dist"),
+            &[("acme.tar.gz", archive.clone())],
+        );
+        ("dist/acme.tar.gz", Digest::of(&archive).to_string())
+    };
+    f.revoke(&[&digest]);
+
+    let ran = f.add(&["acme", "--source", source], &[], &Config::Own);
+
+    if directory {
+        assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+        assert!(f.lock_path().exists());
+    } else {
+        let err = ran.result.unwrap_err();
+        assert_eq!(err.code(), "plugin-revoked", "{err}");
+        assert!(!f.lock_path().exists());
+        assert_eq!(f.config(), "schema_version = 3\n");
+    }
 }
 
 #[test]

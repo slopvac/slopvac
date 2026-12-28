@@ -314,12 +314,22 @@ fn an_entry_records_plugin_harness_and_action() {
 
 /// > Each entry records: plugin id, harness and trust hash
 ///
-/// The trust hash is the one of the launch that planned the writes. The lock of a directory plugin
-/// holds no content hash, so a rebuilt and trusted again plugin records another hash, never the
-/// lock's digest (plugin-protocol.md, section 11.3).
+/// The trust hash is the one of the launch that planned the writes: the hash that `plugins trust`
+/// recorded for it. The lock of a directory plugin holds no content hash, so a rebuilt and trusted
+/// again plugin records the hash of its new approval, never the lock's digest (plugin-protocol.md,
+/// section 11.3).
 #[test]
 fn a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
     let world = World::new();
+    let approved = |world: &World| -> Vec<String> {
+        slopvac_plugins::trust::TrustStore::open(world.home().join("state/slopvac"))
+            .records()
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.name == "acme")
+            .map(|r| r.hash)
+            .collect()
+    };
     let trust_hash = |world: &World| {
         let entries = world.journal();
         let raw = &entries.iter().find(|e| e.path == "c.md").unwrap().raw;
@@ -328,6 +338,7 @@ fn a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
     world.plan(&[write("c.md", "1\n")]);
     world.setup(&["--apply"]).assert_ok();
     let before = trust_hash(&world);
+    let first = approved(&world);
 
     fs::write(world.project().join("plugins/acme/notes.txt"), "rebuilt\n").unwrap();
     assert!(
@@ -337,7 +348,21 @@ fn a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
     world.plan(&[write("c.md", "2\n")]);
     world.setup(&["--apply"]).assert_ok();
     let after = trust_hash(&world);
+    let second: Vec<String> = approved(&world)
+        .into_iter()
+        .filter(|h| !first.contains(h))
+        .collect();
 
+    assert_eq!(
+        first,
+        std::slice::from_ref(&before),
+        "the first run's hash is its approval"
+    );
+    assert_eq!(
+        second,
+        std::slice::from_ref(&after),
+        "the second run's hash is the new approval"
+    );
     assert_ne!(before, after);
     let lock = fs::read_to_string(world.project().join(".slopvac/plugins.lock")).unwrap();
     for hash in [&before, &after] {
