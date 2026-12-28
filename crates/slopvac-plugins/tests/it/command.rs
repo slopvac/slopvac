@@ -1121,7 +1121,7 @@ fn sync_installs_the_lock_and_tells_a_missing_revocation_list() {
 
 /// A directory's lock digest is never read, so a list that names the digest an older lock still
 /// holds for it stops neither sync, which reaches its ignored-digest notice, nor `status`, which
-/// says nothing of a revocation (plugins.md, section 5). The load's side is the directory case of
+/// says nothing of a revocation (plugins.md, section 7). The load's side is the directory case of
 /// `a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place` in the
 /// `slopvac` suite, which runs the real loader.
 #[test]
@@ -1152,7 +1152,7 @@ fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_nor_status()
 /// the cached archive of its digest once nothing is there. Only a directory opened in place is
 /// exempt from the revocation list, so a list that names that archive stops sync with the file
 /// present, and `status` reports the plugin revoked once the file is gone, also when its trust was
-/// recorded (plugins.md, section 5).
+/// recorded (plugins.md, section 7).
 #[test]
 fn a_revoked_archive_behind_a_path_entry_stops_sync_and_status_reports_it_revoked() {
     let f = Fixture::new();
@@ -1261,7 +1261,7 @@ fn fake_code_archive() -> (Vec<u8>, String) {
 /// `plugins trust` of a code plugin takes the revocation exemption of a directory from the tree
 /// that its load read, not from an earlier look at the path. The directory is there when the
 /// command starts and gone when the loader resolves the entry, so the load reads the cached,
-/// revoked archive: trust is refused and nothing is recorded (plugins.md, section 5).
+/// revoked archive: trust is refused and nothing is recorded (plugins.md, section 7).
 #[test]
 fn trust_refuses_a_revoked_archive_that_the_load_reads_once_the_directory_is_gone() {
     let f = Fixture::new();
@@ -1298,7 +1298,7 @@ fn trust_refuses_a_revoked_archive_that_the_load_reads_once_the_directory_is_gon
 /// `plugins status` takes the revocation exemption of a directory from the tree that it
 /// inspected, not from a later look at the path. `style` is read from its cached, revoked archive;
 /// its directory appears only after that, while the code plugin `fake` sorted before it loads, so
-/// `style` is still reported revoked and the exit is 2 (plugins.md, section 5).
+/// `style` is still reported revoked and the exit is 2 (plugins.md, section 7).
 #[test]
 fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears() {
     let f = Fixture::new();
@@ -1341,6 +1341,110 @@ fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears
         "{}",
         ran.out
     );
+}
+
+/// `plugins status` keys the trust of a data plugin on the tree that it inspected. `style` is an
+/// untrusted directory when the status reads it; the directory is gone before its trust is looked
+/// up, while the code plugin `fake` sorted before it loads, and the cached archive of the lock
+/// digest is trusted. The trust of that archive is not the directory's, so `style` is not reported
+/// trusted (plugins.md, section 8).
+#[test]
+fn status_keys_a_data_plugin_on_the_directory_it_inspected_once_the_directory_is_gone() {
+    let f = Fixture::new();
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
+    let style = f.project().join("plugins/style");
+    fs::create_dir_all(f.project().join("plugins/fake")).unwrap();
+    fs::write(&style, &archive).unwrap();
+    let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
+    let style_entry = path_entry("style", "1.0.0", "plugins/style", &digest);
+    f.write_lock(std::slice::from_ref(&style_entry));
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    assert_eq!(f.run(&["trust", "style"], false, |s| s).result.unwrap(), 0);
+    assert_eq!(
+        f.run(&["status"], false, |s| s).out,
+        "style 1.0.0 (data): installed; trusted\n"
+    );
+    fs::remove_file(&style).unwrap();
+    fs::create_dir_all(&style).unwrap();
+    fs::write(style.join("slopvac-plugin.toml"), &manifest).unwrap();
+    f.write_lock(&[
+        code_path_entry("fake", "plugins/fake", OTHER_HASH),
+        style_entry,
+    ]);
+    let loader = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {
+            if style.exists() {
+                fs::remove_dir_all(&style).unwrap();
+            }
+        },
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(loader));
+
+    let line = ran
+        .out
+        .lines()
+        .find(|l| l.starts_with("style "))
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        line.starts_with("style 1.0.0 (data): installed; trust state unknown: "),
+        "{}",
+        ran.out
+    );
+}
+
+/// `plugins status` gives no trust state for a code plugin whose load read another kind of tree
+/// than the status inspected. `fake` is an untrusted directory when the status reads it, and gone
+/// when the loader resolves the entry, so the load reads the cached archive, which is trusted. The
+/// trust of that archive is not reported for the directory: the line says the source changed and
+/// the exit is 2 (plugins.md, section 8).
+#[test]
+fn status_reports_a_code_plugin_whose_source_changed_before_its_load_as_incomplete() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    let unchanged = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {},
+    };
+    let trusted = f.run(&["trust", "fake"], false, |s| s.loader(unchanged));
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir_all(&path).unwrap();
+    fs::write(
+        path.join("slopvac-plugin.toml"),
+        common::plugin_manifest("fake", "1.0.0", "code"),
+    )
+    .unwrap();
+    let removing = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || fs::remove_dir_all(&path).unwrap(),
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(removing));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; trust state unknown: the source changed while status read \
+         it; run `slopvac plugins status` again\n"
+    );
+    assert_eq!(ran.result.unwrap(), 2);
 }
 
 #[test]

@@ -1757,8 +1757,11 @@ pub enum PackState {
     Recorded(PathBuf),
     /// Installed, but the tree differs from its record. `sync` repairs it.
     Tampered(PathBuf),
-    /// A project directory that a load reads in place. The lock pins its path, not its content.
-    InPlace(PathBuf),
+    /// A project directory that a load reads in place, and the handle that the inspection opened
+    /// it through. The lock pins its path, not its content. `plugins status` derives the trust key
+    /// of a data plugin from this handle, so the install state and the trust state describe one
+    /// tree.
+    InPlace(PathBuf, OpenedDir),
 }
 
 /// How the managed Python environment of a pack stands. `status` leaves it at
@@ -1797,7 +1800,7 @@ impl PackStatus {
     /// [`check_lock`].
     #[must_use]
     pub fn is_recorded(&self) -> bool {
-        matches!(self.state, PackState::Recorded(_) | PackState::InPlace(_))
+        matches!(self.state, PackState::Recorded(_) | PackState::InPlace(..))
     }
 }
 
@@ -1896,7 +1899,7 @@ fn status_in(
                         source,
                     })?;
                     accepted = Some(Accepted { hash, manifest });
-                    PackState::InPlace(dir)
+                    PackState::InPlace(dir, OpenedDir::new(opened))
                 }
                 None => match store
                     .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
@@ -1914,7 +1917,7 @@ fn status_in(
             };
             let python = match (&state, envs, &accepted) {
                 (
-                    PackState::Recorded(dir) | PackState::InPlace(dir),
+                    PackState::Recorded(dir) | PackState::InPlace(dir, _),
                     Some((envs, manifests)),
                     Some(seen),
                 ) => python_state(envs, manifests, dir, seen),

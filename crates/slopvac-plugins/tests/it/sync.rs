@@ -1189,14 +1189,14 @@ fn a_path_source_directory_is_used_in_place_whatever_its_content() {
     assert_eq!(report.packs[0].change, Change::InPlace);
     assert_eq!(report.packs[0].tree, dir);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+    assert!(matches!(&states[0].state, PackState::InPlace(d, _) if *d == dir));
 
     // An edit, such as a rebuild, is not a change that the lock refuses.
     fs::write(dir.join("rules/a.yml"), b"rule: changed\n").unwrap();
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
     assert_eq!(report.packs[0].change, Change::InPlace);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+    assert!(matches!(&states[0].state, PackState::InPlace(d, _) if *d == dir));
 
     // A lock from before the path alone was pinned holds a digest that no longer matches. It is
     // ignored.
@@ -1204,7 +1204,7 @@ fn a_path_source_directory_is_used_in_place_whatever_its_content() {
     let report = run(&env, Network::Offline, &pol, &old).unwrap();
     assert_eq!(report.packs[0].change, Change::InPlace);
     let states = status(&env.store(), env.project.path(), &old).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir));
+    assert!(matches!(&states[0].state, PackState::InPlace(d, _) if *d == dir));
 }
 
 /// `plugins status` resolves an in-place directory from the project root through handles, as
@@ -1326,7 +1326,7 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
         "the hook ran once, between the resolve and the hash"
     );
     assert!(
-        matches!(&states[0].state, PackState::InPlace(_)),
+        matches!(&states[0].state, PackState::InPlace(..)),
         "status hashes the tree it opened in the project: {:?}",
         states[0].state
     );

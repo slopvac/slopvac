@@ -1876,6 +1876,7 @@ plugins-part-python-failed text
 plugins-part-python-missing text
 plugins-part-python-verified text
 plugins-part-revoked text
+plugins-part-source-changed text
 plugins-part-trust-revoked text
 plugins-part-trust-unknown text
 plugins-part-trusted text

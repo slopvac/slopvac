@@ -886,7 +886,7 @@ fn pack_state(state: &PackState) -> &'static str {
         PackState::NotInstalled => "not-installed",
         PackState::Recorded(_) => "recorded",
         PackState::Tampered(_) => "tampered",
-        PackState::InPlace(_) => "in-place",
+        PackState::InPlace(..) => "in-place",
     }
 }
 
@@ -947,7 +947,7 @@ fn packs_report(
                         PackKind::Code => "code",
                     },
                     state: pack_state(&s.state),
-                    load: matches!(s.state, PackState::Recorded(_) | PackState::InPlace(_))
+                    load: matches!(s.state, PackState::Recorded(_) | PackState::InPlace(..))
                         .then(|| Load::of(plugin_load.load(project_root, &pack.id))),
                 })
                 .collect(),

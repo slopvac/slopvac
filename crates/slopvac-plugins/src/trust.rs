@@ -516,7 +516,7 @@ pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
 /// canonical absolute path of the directory. The lock pins no content for such a plugin and its
 /// digest never enters the hash, so a digest that a lock copies from another plugin trusts
 /// nothing, and the same id and relative path in another project is another hash
-/// (plugins.md, section 5).
+/// (plugins.md, section 8).
 #[must_use]
 pub fn data_trust_hash_in_place(name: &str, location: &str) -> Digest {
     let doc = DataInPlaceTrustDoc {

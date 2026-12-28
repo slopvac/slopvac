@@ -295,6 +295,13 @@ pub(crate) enum CliText {
     #[code("plugins-part-trust-unknown")]
     #[text("trust state unknown: {why}")]
     PartTrustUnknown { why: String },
+    /// The load of a code plugin read another kind of tree than the status inspected: a
+    /// directory in place where it inspected an archive, or the reverse.
+    #[code("plugins-part-source-changed")]
+    #[text(
+        "trust state unknown: the source changed while status read it; run `slopvac plugins status` again"
+    )]
+    PartSourceChanged,
     /// The managed Python environment passes its full check.
     #[code("plugins-part-python-verified")]
     #[text("python environment verified")]

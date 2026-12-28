@@ -52,6 +52,11 @@ pub struct VerifiedTree {
 pub struct OpenedDir(Arc<cap_std::fs::Dir>);
 
 impl OpenedDir {
+    /// A handle that clones share.
+    pub(super) fn new(dir: cap_std::fs::Dir) -> Self {
+        Self(Arc::new(dir))
+    }
+
     /// The open directory.
     #[must_use]
     pub fn dir(&self) -> &cap_std::fs::Dir {
@@ -278,7 +283,7 @@ impl Store {
                 dir,
                 hash: None,
                 exec: ExecSource::Modes,
-                opened: Some(OpenedDir(Arc::new(opened))),
+                opened: Some(OpenedDir::new(opened)),
             }));
         }
         self.verified_tree(pack, limits)

@@ -1636,7 +1636,12 @@ fn revoked(pack: &LockedPack, list: &crate::revoke::RevocationList, in_place: bo
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> Result<CliText, RunError> {
+fn trust_part(
+    runner: &Runner<'_>,
+    env: &[Digest],
+    pack: &LockedPack,
+    inspected: &PackState,
+) -> Result<CliText, RunError> {
     let id = pack.id.clone();
     let Some(loader) = runner.loader else {
         return Ok(CliText::PartTrustUnknown {
@@ -1648,6 +1653,14 @@ fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> Result<
         Err(LoadError::TrustStore { refusal }) => return Err(RunError::Failed { source: refusal }),
         other => other,
     };
+    // The load resolves the path source again. When it read a directory in place and the
+    // inspection did not, or the reverse, the trust state would describe another tree than the
+    // install and revocation states, so none is given.
+    if let Ok((vp, _)) = &result
+        && vp.in_place.is_some() != matches!(inspected, PackState::InPlace(..))
+    {
+        return Ok(CliText::PartSourceChanged);
+    }
     let state = result
         .map_err(|_| withheld(TRUST_UNKNOWN))
         .and_then(|(vp, spec)| {
@@ -1681,7 +1694,7 @@ fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> Result<
 
 fn state_part(s: &PackStatus) -> CliText {
     match s.state {
-        PackState::Recorded(_) | PackState::InPlace(_) => CliText::PartInstalled,
+        PackState::Recorded(_) | PackState::InPlace(..) => CliText::PartInstalled,
         PackState::NotInstalled => CliText::PartNotInstalled,
         PackState::Tampered(_) => CliText::PartChanged,
     }
@@ -1727,21 +1740,24 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             continue;
         };
         let mut parts = vec![state_part(s)];
-        // The tree that `statuses` inspected decides the exemption: a later look at the path could
-        // find a directory where the inspection read an archive.
+        // The tree that `statuses` inspected decides the exemption and the trust state: a later
+        // look at the path could find a directory where the inspection read an archive, or none
+        // where it read a directory.
         let is_revoked = revoked(
             pack,
             &current.list,
-            matches!(s.state, PackState::InPlace(_)),
+            matches!(s.state, PackState::InPlace(..)),
         );
         if is_revoked {
             parts.push(CliText::PartRevoked);
         }
-        parts.push(match pack.kind {
-            PackKind::Code => trust_part(runner, env, pack)?,
+        let trust = match pack.kind {
+            PackKind::Code => trust_part(runner, env, pack, &s.state)?,
             PackKind::Data if is_revoked => CliText::PartTrustRevoked,
-            PackKind::Data => data_trust_part(runner, env, pack),
-        });
+            PackKind::Data => data_trust_part(runner, env, pack, &s.state),
+        };
+        let source_changed = matches!(trust, CliText::PartSourceChanged);
+        parts.push(trust);
         match &s.python {
             PythonState::NotChecked => {}
             PythonState::Verified(_) => parts.push(CliText::PartPythonVerified),
@@ -1750,6 +1766,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
         }
         complete &= s.is_recorded()
             && !is_revoked
+            && !source_changed
             && !matches!(s.python, PythonState::Missing | PythonState::Failed(_));
         say(
             out,
@@ -2149,7 +2166,7 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
             continue;
         };
         let state = match s.state {
-            PackState::Recorded(_) | PackState::InPlace(_) => ListedState::Installed,
+            PackState::Recorded(_) | PackState::InPlace(..) => ListedState::Installed,
             PackState::NotInstalled => ListedState::NotInstalled,
             PackState::Tampered(_) => ListedState::Changed,
         };
@@ -2797,7 +2814,7 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
 
 /// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
 /// path source names, found by the walk from `root`, and the lock's digest for any other source.
-/// The lock's digest of a directory is never read (plugins.md, section 5).
+/// The lock's digest of a directory is never read (plugins.md, section 7).
 fn with_data_key<T>(
     root: &Path,
     pack: &LockedPack,
@@ -3326,10 +3343,11 @@ fn run_trust_code(
     Ok(0)
 }
 
-/// `plugins trust` for the data plugin `id`: record its content hash, the digest the lock pins,
-/// once the installed tree still matches the lock, the provenance floor holds and the
-/// revocation list does not name it (plugins.md, section 5). A data plugin runs no code, so no
-/// launch is loaded or hashed.
+/// `plugins trust` for the data plugin `id`: record its trust hash, which covers the digest the
+/// lock pins, or for a project directory its location (plugins.md, section 8). It records once
+/// the installed tree still matches the lock, the provenance floor holds and the revocation list
+/// does not name it (plugins.md, section 7). A data plugin runs no code, so no launch is loaded
+/// or hashed.
 fn run_trust_data(
     runner: &Runner<'_>,
     lock: &Lockfile,
@@ -3455,22 +3473,26 @@ fn verify_data_tree(
     }
 }
 
-/// The trust state of the data plugin `pack`, for `plugins status`: its content hash named in
-/// `env` or recorded in the store.
-fn data_trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
+/// The trust state of the data plugin `pack`, for `plugins status`: its trust hash named in `env`
+/// or recorded in the store. The key comes from `inspected`, the tree that the status read: a
+/// directory read in place is keyed on its location through the handle the inspection opened, and
+/// the path is not resolved again.
+fn data_trust_part(
+    runner: &Runner<'_>,
+    env: &[Digest],
+    pack: &LockedPack,
+    inspected: &PackState,
+) -> CliText {
     let store = runner.trust_store();
-    let state = with_data_key(&runner.dirs.project_root, pack, |key| {
-        crate::trust::data_state(&store, env, pack.id.as_str(), key)
-    });
-    let state = match state {
-        Ok(state) => state,
-        Err(e) => {
-            return CliText::PartTrustUnknown {
-                why: cause::sync(&runner.dirs.project_root, &e).to_string(),
-            };
-        }
+    let key = match (inspected, pack.source.kind()) {
+        (PackState::InPlace(dir, opened), SourceKind::Path(rel)) => DataKey::InPlace {
+            rel,
+            dir,
+            opened: opened.dir(),
+        },
+        _ => DataKey::Locked(pack.digest.as_str()),
     };
-    match state {
+    match crate::trust::data_state(&store, env, pack.id.as_str(), &key) {
         Ok((_, TrustState::Trusted)) => CliText::PartTrusted,
         Ok((_, TrustState::TrustedByEnv)) => CliText::PartTrustedEnv,
         Ok((_, TrustState::Revoked)) => CliText::PartTrustRevoked,
