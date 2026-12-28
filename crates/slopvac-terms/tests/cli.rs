@@ -1016,7 +1016,7 @@ fn suggest_within(
     let mut argv = vec!["terms", "suggest"];
     argv.extend_from_slice(cli_args);
     let m = command().try_get_matches_from(argv).unwrap();
-    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(path)]);
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(dir, path)?]);
     let source = slopvac_terms::cli::SuggestSource::new(&given, budget);
     let mut buf = Vec::new();
     slopvac_terms::cli::run_expanding(&m, dir, &mut buf, &source)?;
@@ -1058,4 +1058,133 @@ fn suggest_refuses_one_file_over_its_input_budget() {
         panic!("expected the budget error: {err:?}");
     };
     assert_eq!(code, slopvac_terms::inputs_too_large_code());
+}
+
+/// Review r1, P1: `terms check` reads a document from the path whose dictionary it took, with
+/// the operand as its name. The dictionary lookup moves the link, as a sync could between the
+/// lookup and the read, and the check still reads the file the lookup was given.
+#[cfg(unix)]
+#[test]
+fn check_reads_the_file_whose_dictionary_it_took() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(dir.join("a.md"), "We ship zorblax.\n").unwrap();
+    std::fs::write(dir.join("b.md"), "Plain words.\n").unwrap();
+    let vocab = dir.join("vocab.toml");
+    std::fs::write(
+        &vocab,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+    )
+    .unwrap();
+    let link = dir.join("alias.md");
+    std::os::unix::fs::symlink("a.md", &link).unwrap();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let moving = |path: &Path| {
+        asked.borrow_mut().push(path.to_path_buf());
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("b.md", &link).unwrap();
+        Ok((vec![vocab.clone()], true))
+    };
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(&dir, path)?]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_dictionary(&moving);
+    let m = command()
+        .try_get_matches_from(["terms", "check", "alias.md"])
+        .unwrap();
+    let mut buf = Vec::new();
+
+    let code = slopvac_terms::cli::run_expanding(&m, &dir, &mut buf, &source).unwrap();
+
+    let out = String::from_utf8(buf).unwrap();
+    assert_eq!(asked.borrow().as_slice(), [dir.join("a.md")]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.starts_with("alias.md:1:"), "{out}");
+}
+
+/// `terms check` of `operand` in `dir`, with `dictionary` as the dictionary of each document.
+fn check_with(
+    dir: &Path,
+    operand: &str,
+    dictionary: slopvac_terms::cli::DictionaryOf<'_>,
+) -> (Result<i32, slopvac_terms::TermsError>, String) {
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(dir, path)?]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_dictionary(dictionary);
+    let m = command()
+        .try_get_matches_from(["terms", "check", operand])
+        .unwrap();
+    let mut buf = Vec::new();
+    let result = slopvac_terms::cli::run_expanding(&m, dir, &mut buf, &source);
+    (result, String::from_utf8(buf).unwrap())
+}
+
+/// Review r2, P1: `terms check` refuses a link whose target is missing, naming the link, before
+/// it takes a dictionary. The dictionary lookup would create the target, as a sync could, and
+/// that file would then be read under the dictionary of the link's own path.
+#[cfg(unix)]
+#[test]
+fn check_refuses_a_link_to_a_missing_file_before_it_takes_a_dictionary() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::create_dir(dir.join("b")).unwrap();
+    let vocab = dir.join("vocab.toml");
+    std::fs::write(
+        &vocab,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("b/notes.md", dir.join("alias.md")).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let creating = |_: &Path| {
+        asked.set(asked.get() + 1);
+        std::fs::write(dir.join("b/notes.md"), "We ship zorblax.\n").unwrap();
+        Ok((vec![vocab.clone()], true))
+    };
+
+    let (result, out) = check_with(&dir, "alias.md", &creating);
+
+    assert_eq!(asked.get(), 0, "{out}");
+    let Err(slopvac_terms::TermsError::Io { path, .. }) = result else {
+        panic!("expected a read error: {result:?} {out}");
+    };
+    assert_eq!(path, "alias.md");
+    assert!(out.is_empty(), "{out}");
+}
+
+/// Review r2, P1: `terms check` reads the document at exactly the path whose dictionary it
+/// took. The dictionary lookup turns a directory on that path into a link to another
+/// directory, as a sync could, and the read is refused: the file the link leads to is not read.
+#[cfg(unix)]
+#[test]
+fn check_refuses_a_document_whose_directory_becomes_a_link_after_its_dictionary() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::create_dir(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/a.md"), "Plain words.\n").unwrap();
+    std::fs::create_dir(dir.join("other")).unwrap();
+    std::fs::write(dir.join("other/a.md"), "We ship zorblax.\n").unwrap();
+    let vocab = dir.join("vocab.toml");
+    std::fs::write(
+        &vocab,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+    )
+    .unwrap();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let swapping = |path: &Path| {
+        asked.borrow_mut().push(path.to_path_buf());
+        std::fs::rename(dir.join("docs"), dir.join("docs-old")).unwrap();
+        std::os::unix::fs::symlink("other", dir.join("docs")).unwrap();
+        Ok((vec![vocab.clone()], true))
+    };
+
+    let (result, out) = check_with(&dir, "docs/a.md", &swapping);
+
+    assert_eq!(asked.borrow().as_slice(), [dir.join("docs/a.md")]);
+    let Err(slopvac_terms::TermsError::Io { path, .. }) = result else {
+        panic!("expected a read error: {result:?} {out}");
+    };
+    assert_eq!(path, "docs/a.md");
+    assert!(out.is_empty(), "{out}");
 }

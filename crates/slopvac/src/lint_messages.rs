@@ -195,6 +195,26 @@ pub enum LintFixReason {
     #[code("lint-fix-reason-root-changed")]
     #[text("the project root was replaced while it was opened")]
     RootChanged,
+    /// Linting the file failed, so no fix was taken.
+    #[code("lint-fix-reason-lint")]
+    #[text("linting the file failed")]
+    Lint,
+    /// The file did not parse.
+    #[code("lint-fix-reason-parse")]
+    #[text("the file did not parse")]
+    Parse,
+    /// The reStructuredText converter could not read the file.
+    #[code("lint-fix-reason-rst")]
+    #[text("the reStructuredText converter could not read the file")]
+    Rst,
+    /// The accepted edits did not apply, which is a defect in slopvac.
+    #[code("lint-fix-reason-edit")]
+    #[text("the accepted edits did not apply, which is a defect in slopvac")]
+    Edit,
+    /// A cause of failure with no reason text of its own.
+    #[code("lint-fix-reason-other")]
+    #[text("the fix failed")]
+    Other,
     /// A read or write failed. The detail names only the kind of the error, such as
     /// `permission denied`, never the system's own text, which can hold a path.
     #[code("lint-fix-reason-io")]

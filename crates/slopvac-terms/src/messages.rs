@@ -407,7 +407,7 @@ pub(crate) enum TermsPhrase {
     /// Help for the `--files` option.
     #[code("terms-files-help")]
     #[text(
-        "Terms file (default: the files lint reads for each document, or .slopvac/terms.toml of the config for a change)"
+        "Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config)"
     )]
     FilesHelp,
     /// Help for the `--builtin` flag.

@@ -10,8 +10,8 @@ use cap_std::fs::Dir;
 use rstest::rstest;
 use slopvac_fs::{
     InputKind, MAX_DOCUMENT_BYTES, ReadOptions, read_capped_regular, read_capped_regular_in,
-    read_capped_regular_in_with, read_capped_regular_to_string, read_capped_regular_to_string_in,
-    read_regular_prefix,
+    read_capped_regular_in_with, read_capped_regular_nofollow_to_string,
+    read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
 
 fn root(dir: &tempfile::TempDir) -> Dir {
@@ -262,6 +262,31 @@ fn plain_reader_follows_symlinked_directories_above_the_file() {
         read_capped_regular(&path, 100, ReadOptions::new()).unwrap(),
         b"nested"
     );
+}
+
+/// The no-follow reader reads the file at a resolved path, and refuses a link anywhere on it,
+/// the last component included, instead of following it.
+#[rstest]
+#[case::plain("d/e/f.txt", Ok("nested"))]
+#[case::final_symlink("link", Err(InputKind::Symlink))]
+#[case::ancestor_symlink("dlink/e/f.txt", Err(InputKind::Symlink))]
+#[case::parent_component("d/../a.txt", Err(InputKind::UnsafePath))]
+#[case::missing("d/nope", Err(InputKind::NotFound))]
+fn nofollow_reader_reads_only_the_file_at_the_path(
+    #[case] rel: &str,
+    #[case] want: std::result::Result<&str, InputKind>,
+) {
+    let t = tree();
+    let path = std::fs::canonicalize(t.path()).unwrap().join(rel);
+    let got = read_capped_regular_nofollow_to_string(&path, 100, ReadOptions::new());
+    match want {
+        Ok(text) => assert_eq!(got.unwrap(), text),
+        Err(kind) => {
+            let err = got.unwrap_err();
+            assert_eq!(err.input_kind(), Some(kind), "{err:?}");
+            assert_eq!(err.path(), Some(path.as_path()));
+        }
+    }
 }
 
 #[test]

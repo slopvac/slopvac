@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::io::{ErrorKind, Read as _};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -136,6 +136,46 @@ enum Limit {
 /// [`read_capped_regular`] returning the content as UTF-8, or [`InputKind::NotUtf8`].
 pub fn read_capped_regular_to_string(path: &Path, cap: u64, opts: ReadOptions) -> Result<String> {
     into_string(read_capped_regular(path, cap, opts)?, path)
+}
+
+/// Read the regular file at `path` without following a link anywhere on it, failing when it
+/// holds more than `cap` bytes, and return the content as UTF-8, or [`InputKind::NotUtf8`].
+///
+/// This is for a path whose links the caller has already resolved, such as the result of
+/// [`std::fs::canonicalize`], so the file read is the one at that path. Each component is
+/// opened through a directory handle as [`read_capped_regular_in`] opens it, from the root of
+/// `path`, or from the current directory when `path` is relative. So a link put anywhere on
+/// the path after it resolved fails with [`InputKind::Symlink`] and is not followed, and a `..`
+/// component is refused with [`InputKind::UnsafePath`]. The checks on the file are those of
+/// [`read_capped_regular`].
+pub fn read_capped_regular_nofollow_to_string(
+    path: &Path,
+    cap: u64,
+    opts: ReadOptions,
+) -> Result<String> {
+    let mut base = PathBuf::new();
+    let mut rel = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => base.push(component),
+            other => rel.push(other),
+        }
+    }
+    if base.as_os_str().is_empty() {
+        base.push(".");
+    }
+    let (name, ancestors) = split_plain(&rel).map_err(|_| unsafe_path(path))?;
+    let root =
+        Dir::open_ambient_dir(&base, ambient_authority()).map_err(|e| classify_open(&e, path))?;
+    let bytes = read_in(
+        &root,
+        &ancestors,
+        name,
+        path,
+        Limit::Refuse(cap),
+        opts.reject_multiply_linked,
+    )?;
+    into_string(bytes, path)
 }
 
 fn unsafe_path(path: &Path) -> Error {

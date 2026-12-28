@@ -100,6 +100,9 @@ fn terms_add_writes_the_default_file_at_the_config_root() {
 /// A working directory under no config has no default terms file, as a configless file reads
 /// none in `lint`: a command that changes the file stops and writes nothing, and a listing
 /// still shows the built-in terms.
+///
+/// PR-justified: five binary runs, about 1.2 s on a debug build. Each command that changes a
+/// file has its own path to the refusal.
 #[test]
 fn terms_without_files_and_without_a_config_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -130,7 +133,7 @@ fn terms_without_files_and_without_a_config_changes_no_file() {
 }
 
 /// A config that sets `terms.files` names the files `lint` reads: `terms list` reads them, and
-/// a command that changes a file stops without `--files` and writes no default file.
+/// a command that changes a file writes the one listed file and no default file.
 #[test]
 fn terms_follows_the_terms_files_of_the_config() {
     let dir = tempfile::tempdir().unwrap();
@@ -151,19 +154,79 @@ fn terms_follows_the_terms_files_of_the_config() {
         .output()
         .unwrap();
 
-    assert_eq!(added.status.code(), Some(2));
+    assert_eq!(added.status.code(), Some(0));
     assert!(!dir.path().join(".slopvac").exists());
-    assert_eq!(
-        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
-        vocab
-    );
-    assert_eq!(listed.status.code(), Some(0));
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
     let rows: Vec<&str> = std::str::from_utf8(&listed.stdout)
         .unwrap()
         .lines()
         .filter_map(|row| row.split('\t').next())
         .collect();
     assert!(rows.contains(&"Zorblax"), "{rows:?}");
+    assert!(rows.contains(&"Foo"), "{rows:?}");
+}
+
+/// Two listed files have no one target: a change without `--files` stops and writes nothing.
+#[test]
+fn terms_refuses_a_change_when_terms_files_lists_two_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"a.toml\", \"b.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("a.toml"), vocab).unwrap();
+    fs::write(dir.path().join("b.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    assert_eq!(added.status.code(), Some(2));
+    assert!(!dir.path().join(".slopvac").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.toml")).unwrap(),
+        vocab
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("b.toml")).unwrap(),
+        vocab
+    );
+}
+
+/// One listed file is no one target when an `[[overrides]]` block scopes `terms.files`: a
+/// change without a document stops with `cli-terms-files-scoped`, which names the override,
+/// and the listed file keeps its bytes.
+#[test]
+fn terms_refuses_a_change_to_the_one_listed_file_when_an_override_scopes_terms_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"vocab.toml\"]\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\n[overrides.terms]\nfiles = [\"docs/terms.toml\"]\n",
+    )
+    .unwrap();
+    let vocab = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    fs::write(dir.path().join("vocab.toml"), vocab).unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&added.stderr);
+    assert_eq!(added.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(
+            "error[usage]: slopvac.toml scopes terms.files to docs/** in an [[overrides]] block, so there is no one terms file to change."
+        ),
+        "{err}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vocab.toml")).unwrap(),
+        vocab
+    );
 }
 
 /// The default file of a child directory's `terms add` is confined to the root of its
@@ -460,6 +523,37 @@ fn terms_check_requires_the_configured_terms_files() {
     assert!(err.starts_with("error[terms-io]: "), "{err}");
     assert!(err.contains("vocab.toml"), "{err}");
     assert_eq!(optional.status.code(), Some(0), "{optional:?}");
+}
+
+/// A source named through a symlink resolves once: its config and its dictionary are those of
+/// the file it leads to, not those of the directory that holds the link.
+#[cfg(unix)]
+#[test]
+fn terms_check_follows_the_config_of_the_file_a_link_leads_to() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"missing.toml\"]\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("child")).unwrap();
+    fs::write(
+        dir.path().join("child/slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"child-vocab.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("child/notes.md"), "Plain text.\n").unwrap();
+    std::os::unix::fs::symlink("child/notes.md", dir.path().join("notes.md")).unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("child-vocab.toml"), "{err}");
+    assert!(!err.contains("missing.toml"), "{err}");
 }
 
 /// A `.slopvac` directory that denies access is not a missing default file: `terms check`

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use schemars::JsonSchema;
@@ -608,6 +608,50 @@ pub struct ReviewEnv<'a> {
     pub author_model: Option<String>,
     /// The reviewer model from `[review] model`, if set. `--reviewer-model` wins.
     pub reviewer_model: Option<String>,
+    /// The revised file, resolved once by the caller with [`resolve_revised`]: the file whose
+    /// config was chosen. The run reads its bytes from this path, following no link on it, and
+    /// not from the operand, so the policy and the document come from one file even when a
+    /// symlink on the operand, or a directory on this path, changes. A read failure still names
+    /// the operand.
+    pub revised: Option<PathBuf>,
+}
+
+/// The text of the operand `id` of `matches`. The revised file is read at
+/// [`ReviewEnv::revised`], following no link, when the caller resolved it; a failure names the
+/// operand the user gave.
+fn read_operand(
+    matches: &ArgMatches,
+    env: &ReviewEnv<'_>,
+    id: &str,
+) -> Result<String, AgentsError> {
+    let given = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
+    match (id, &env.revised) {
+        ("revised", Some(resolved)) => slopvac_fs::read_capped_regular_nofollow_to_string(
+            resolved,
+            u64::MAX,
+            slopvac_fs::ReadOptions::new(),
+        )
+        .map_err(|e| AgentsError::io_named(&given, crate::fsx::read_failure(&e))),
+        _ => std::fs::read_to_string(&given).map_err(|e| AgentsError::io_named(&given, e)),
+    }
+}
+
+/// The `REVISED` operand `given`, relative to `cwd` or absolute, with its symlinks resolved
+/// once: the one path whose config the caller chooses and that [`run`] reads, through
+/// [`ReviewEnv::revised`]. A path that fails to resolve for any reason but a missing file keeps
+/// its lexical form, so the read reports the failure.
+///
+/// # Errors
+/// [`AgentsError::IoNamed`], naming `given`, when it names nothing, such as a link whose
+/// target is missing: no config is chosen for it, so a file that appears there later is not
+/// reviewed under the config of the link's own directory.
+pub fn resolve_revised(cwd: &Path, given: &Path) -> Result<PathBuf, AgentsError> {
+    let joined = cwd.join(given);
+    match std::fs::canonicalize(&joined) {
+        Ok(resolved) => Ok(resolved),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(AgentsError::io_named(given, e)),
+        Err(_) => Ok(joined),
+    }
 }
 
 /// Why a review stopped, with the notices that were known before it stopped.
@@ -766,10 +810,7 @@ pub fn command() -> Command {
 /// # Errors
 /// Why the review stopped, with the notices known before it stopped.
 pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stopped>> {
-    let read = |id: &str| -> Result<String, AgentsError> {
-        let path = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-        std::fs::read_to_string(&path).map_err(|e| AgentsError::io_named(&path, e))
-    };
+    let read = |id: &str| read_operand(matches, env, id);
     let (original, revised) = (read("original")?, read("revised")?);
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
     let report = claims::compare_files(
