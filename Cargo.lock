@@ -3154,6 +3154,7 @@ dependencies = [
  "clap",
  "codspeed-divan-compat",
  "divan",
+ "insta",
  "minijinja",
  "proptest",
  "pulldown-cmark",
