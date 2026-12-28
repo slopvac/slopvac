@@ -601,20 +601,22 @@ fn in_place_data_plugin_of(w: &mut World, tree_bytes: u64) -> PathBuf {
 }
 
 /// A data plugin read in place from a project directory is read in one pass under the load's
-/// 32 MiB cap, not first walked under the 256 MiB budget of extraction: a tree one byte over the
-/// cap, or past both, is `plugin-too-large` (policies.md, section 1.9), and the pass refuses it
-/// from its size without opening the big file, which has no read permission (bead
-/// slopvac-8l4.9.238). A process that opens the file anyway, such as root, could not tell an open
-/// from none, so the test skips there with a message rather than pass without checking.
+/// 32 MiB cap, not first walked under the 256 MiB budget of extraction: a file over the cap, or
+/// past both, is `plugin-too-large` (policies.md, section 1.9), and the pass refuses it from its
+/// size without opening it, so the big file has no read permission (bead slopvac-8l4.9.238). The
+/// file is over the cap on its own, so the refusal does not depend on the order in which the walk
+/// visits the directory. A process that opens the file anyway, such as root, could not tell an
+/// open from none, so the test skips there with a message rather than pass without checking.
 #[rstest]
-#[case::one_byte_over_the_load_cap((32 << 20) + 1)]
+#[case::over_the_load_cap((32 << 20) + 4096)]
 #[case::past_the_extraction_budget((256 << 20) + 1)]
-fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_not_opened(
+fn an_in_place_data_plugin_with_a_file_over_the_load_cap_is_too_large_and_it_is_not_opened(
     #[case] tree_bytes: u64,
 ) {
     use std::os::unix::fs::PermissionsExt as _;
     let mut w = World::new();
     let big = in_place_data_plugin_of(&mut w, tree_bytes);
+    assert!(fs::metadata(&big).unwrap().len() > 32 << 20);
     fs::set_permissions(&big, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(&big).is_ok() {
         eprintln!("skipped: needs a user that file permissions apply to, not root");
@@ -624,6 +626,23 @@ fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_no
     let err = w.load(&["acme"]).unwrap_err();
 
     fs::set_permissions(&big, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(err.code(), Some("plugin-too-large"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
+    );
+}
+
+/// A data plugin read in place whose files are each under the load's 32 MiB cap but together one
+/// byte over it is `plugin-too-large`. The walk may read the big file before it reaches the
+/// manifest, so the file is readable.
+#[test]
+fn an_in_place_data_plugin_one_byte_over_the_load_cap_is_too_large() {
+    let mut w = World::new();
+    in_place_data_plugin_of(&mut w, (32 << 20) + 1);
+
+    let err = w.load(&["acme"]).unwrap_err();
+
     assert_eq!(err.code(), Some("plugin-too-large"), "{err}");
     assert_eq!(
         err.to_string(),
