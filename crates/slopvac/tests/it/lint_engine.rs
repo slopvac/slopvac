@@ -530,14 +530,17 @@ fn an_unknown_rule_in_a_config_layer_is_one_warning_notice_and_the_run_still_lin
     assert_one_unknown_rule_notice(&dir, &report, rule, file, line, 1);
 }
 
-/// The other surfaces that can name rule 134 or its `spelling` category treat them as unknown,
-/// as for any name that no rule or category has: front matter warns, the category is a config
-/// error, `--category` is a usage error and `explain` exits 2 with `unknown-rule`.
-#[test]
-fn the_removed_spelling_rule_and_category_are_unknown_on_every_surface() {
-    let doc = "---\nslopvac:\n  v: 3\n  rules:\n    core:spelling.locale-variant: warning\n---\n\nThe cat sat on the mat.\n";
+/// Front matter that names rule 134 by its 3.0 or its 2.x id gets the unknown-rule warning for
+/// that id, and the run still lints.
+#[rstest]
+#[case::id_3x("core:spelling.locale-variant")]
+#[case::id_2x("ste-words.spelling")]
+fn a_removed_spelling_rule_in_front_matter_is_one_unknown_rule_warning(#[case] rule: &str) {
+    let doc = format!(
+        "---\nslopvac:\n  v: 3\n  rules:\n    {rule}: warning\n---\n\nThe cat sat on the mat.\n"
+    );
     let config = "schema_version = 3\n\n[frontmatter]\nallow = [\"rules\"]\n";
-    let (dir, path) = project("ok.md", doc, Some(config));
+    let (_dir, path) = project("ok.md", &doc, Some(config));
     let out = slopvac()
         .args(["lint", "--format", "json"])
         .arg(&path)
@@ -549,9 +552,14 @@ fn the_removed_spelling_rule_and_category_are_unknown_on_every_surface() {
         .into_iter()
         .map(|n| &n["data"]["rule"])
         .collect();
-    assert_eq!(rules, [&Value::from("core:spelling.locale-variant")]);
-    drop(dir);
+    assert_eq!(rules, [&Value::from(rule)]);
+}
 
+/// The other surfaces that can name rule 134 or its `spelling` category treat them as unknown,
+/// as for any name that no rule or category has: the category is a config error, `--category`
+/// is a usage error and `explain` exits 2 with `unknown-rule`.
+#[test]
+fn the_removed_spelling_rule_and_category_are_unknown_on_every_surface() {
     let (dir, path) = project(
         "ok.md",
         CLEAN,

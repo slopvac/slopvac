@@ -1178,6 +1178,18 @@ def _derive_with(monkeypatch, tmp_path, derived_rows):
     return base, tomllib.loads(path.read_text(encoding="utf-8"))["delta"]
 
 
+def _load_audit(monkeypatch):
+    """``audit_ruling_citations.py`` as a module; its own ``golden`` import is separate."""
+    monkeypatch.setitem(sys.modules, "golden", golden)
+    spec = importlib.util.spec_from_file_location(
+        "audit_ruling_citations", golden.ROOT / "scripts" / "contract" / "audit_ruling_citations.py"
+    )
+    assert spec is not None and spec.loader is not None
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    return audit
+
+
 def test_derive_cites_no_ruling_for_an_unrelated_score_or_gate_change(monkeypatch, tmp_path):
     # A score and a gate change that no reviewed delta supports: derive cannot approve them.
     rows = [
@@ -1221,7 +1233,9 @@ def _cite_last_derived(reason: str) -> None:
     )
 
 
-def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypatch, tmp_path):
+def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(
+    monkeypatch, tmp_path, capsys
+):
     # A reviewer writes the ruling into a derived delta's reason. The ruling approves one
     # transition: a rerun keeps it only while both the reviewed value and the candidate
     # value stay the same.
@@ -1231,10 +1245,17 @@ def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypa
     reviewed = "Reviewed move (lead ruling 2026-12-25)."
     _cite_last_derived(reviewed)
     cited = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    audit = _load_audit(monkeypatch)
+    monkeypatch.setattr(audit, "golden", golden)
+    base = audit.transitions(golden.DELTAS_TOML.read_text(encoding="utf-8"))
+    monkeypatch.setattr(audit, "base_transitions", lambda _: base)
+    monkeypatch.setattr(sys, "argv", ["audit_ruling_citations.py"])
 
     kept = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
     assert kept[-1]["reason"] == reviewed
     assert golden.uncited_deltas(cited, kept) == []
+    assert audit.main() == 0
+    capsys.readouterr()
 
     # Only the reviewed baseline moves (90 to 70); the candidate stays 80. The approved
     # transition was 90 to 80, so the 70 to 80 one is new and needs its own ruling.
@@ -1244,6 +1265,10 @@ def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypa
     assert [(d["input"], d["document"]) for d in golden.uncited_deltas(cited, rebased)] == [
         ("issue-254", {"score": 80.0})
     ]
+    assert audit.main() == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "uncited ('issue-254', 'normal', 'document', None): moves ['document.score']"
+    )
 
     # Only the candidate moves (80 to 85) under the approved baseline: also uncited.
     _ = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
@@ -1631,13 +1656,7 @@ def test_an_edited_marker_fails_check_and_the_audit_on_a_stale_digest(
     deltas.write_text(text, encoding="utf-8")
     found = {"edited": 0, "deleted": 0, "repeated": 2}[edit]
     error = f"deltas.toml holds the derived marker {found} times, not once: {marker!r}"
-    monkeypatch.setitem(sys.modules, "golden", golden)
-    spec = importlib.util.spec_from_file_location(
-        "audit_ruling_citations", golden.ROOT / "scripts" / "contract" / "audit_ruling_citations.py"
-    )
-    assert spec is not None and spec.loader is not None
-    audit = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(audit)
+    audit = _load_audit(monkeypatch)
     for module in (golden, audit.golden):
         monkeypatch.setattr(module, "expected", lambda *a, **k: json.loads(json.dumps(reviewed)))
         monkeypatch.setattr(module, "DELTAS_TOML", deltas)

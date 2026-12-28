@@ -3,10 +3,12 @@
 A ruling approves the derived deltas a change moves. This script compares the derived
 deltas of ``--base`` (default ``origin/main``) with the working tree by transition: where a
 delta applies, the values it moves to and the values it moves away from (its baseline,
-read from each revision's own goldens). It prints two kinds of row:
+read from each revision's own goldens). It prints three kinds of row:
 
 - ``unchanged``: a delta with the same transition as on the base whose reason cites a
   ruling the base reason lacks; nothing moved, so the new ruling is credited falsely.
+- ``uncited``: a delta with a transition that the base lacks whose reason cites no ruling
+  (``golden.RULING_CITATION``), such as one ``derive`` rewrote with its default reason.
 - ``mixed``: a delta whose reason contains ``--cite`` (default ``rule 134``) and names the
   values that citation moves in backticks, when that list is not exactly the values whose
   transition differs from the base.
@@ -106,28 +108,33 @@ def base_transitions(base: str) -> dict:
             golden.GOLDEN = saved
 
 
+def row(where: tuple, d: dict, moves: dict, old: tuple, cite: str) -> str | None:
+    """The row of one head delta against ``old``, its base delta and transitions, or None."""
+    old_d, old_moves = old
+    reason = d.get("reason", "")
+    rulings = set(golden.RULING_PATTERN.findall(reason))
+    old_rulings = set(golden.RULING_PATTERN.findall(old_d.get("reason", ""))) if old_d else set()
+    if old_d is not None and moves == old_moves and rulings - old_rulings:
+        return f"unchanged {where}: gains {sorted(rulings - old_rulings)}"
+    if moves != old_moves and golden.RULING_CITATION not in reason:
+        return f"uncited {where}: moves {sorted(set(map(group_of, moves)))}"
+    if cite not in reason:
+        return None
+    changed = {group_of(p) for p, t in moves.items() if old_moves.get(p) != t}
+    changed |= {group_of(p) for p in old_moves if p not in moves}
+    named = set(NAMED_PATH.findall(reason))
+    if old_d is not None and not changed:
+        return f"unchanged {where}: cites {cite!r} and moves nothing"
+    if named and named != changed:
+        return f"mixed {where}: names {sorted(named)}, moves {sorted(changed)}"
+    if not named and old_d is not None and set(map(group_of, moves)) != changed:
+        return f"mixed {where}: names no value, moves only {sorted(changed)}"
+    return None
+
+
 def audit(base: dict, head: dict, cite: str) -> list[str]:
-    rows = []
-    for where, (d, moves) in head.items():
-        reason = d.get("reason", "")
-        old_d, old_moves = base.get(where, (None, {}))
-        rulings = set(golden.RULING_PATTERN.findall(reason))
-        old_rulings = set(golden.RULING_PATTERN.findall(old_d.get("reason", ""))) if old_d else set()
-        if old_d is not None and moves == old_moves and rulings - old_rulings:
-            rows.append(f"unchanged {where}: gains {sorted(rulings - old_rulings)}")
-            continue
-        if cite not in reason:
-            continue
-        changed = {group_of(p) for p, t in moves.items() if old_moves.get(p) != t}
-        changed |= {group_of(p) for p in old_moves if p not in moves}
-        named = set(NAMED_PATH.findall(reason))
-        if old_d is not None and not changed:
-            rows.append(f"unchanged {where}: cites {cite!r} and moves nothing")
-        elif named and named != changed:
-            rows.append(f"mixed {where}: names {sorted(named)}, moves {sorted(changed)}")
-        elif not named and old_d is not None and set(map(group_of, moves)) != changed:
-            rows.append(f"mixed {where}: names no value, moves only {sorted(changed)}")
-    return rows
+    rows = (row(where, d, moves, base.get(where, (None, {})), cite) for where, (d, moves) in head.items())
+    return [r for r in rows if r is not None]
 
 
 def main() -> int:
