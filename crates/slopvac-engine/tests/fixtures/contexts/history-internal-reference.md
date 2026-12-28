@@ -69,6 +69,15 @@ Bead slopvac-8l4.13.153 tracks this.
 <!-- matches: slopvac-sc49.3 -->
 The parser work is slopvac-sc49.3.
 
+<!-- silent: how to use git blame (review finding) -->
+Use git blame to see who last edited a line.
+
+<!-- silent: what git blame prints -->
+Git blame shows who last edited a line.
+
+<!-- silent: what git log prints -->
+Git log shows the newest commit first.
+
 <!-- fires: git log shows -->
 <!-- matches: Git log shows -->
 Git log shows the flag came first.

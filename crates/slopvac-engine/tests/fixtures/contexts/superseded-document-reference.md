@@ -19,7 +19,7 @@ The previous docs covered Linux only.
 The installer runs on Windows and Linux.
 
 <!-- fires: example 4, bad -->
-The outdated manual lists a different port.
+The outdated manual listed a different port.
 
 <!-- silent: example 4, good -->
 The cache stores one file per path.
@@ -37,9 +37,23 @@ The reference lists the flags.
 <!-- matches: The old README -->
 The old README described a different flag.
 
-<!-- fires: the previous documentation -->
-<!-- matches: the previous documentation -->
+<!-- silent: an instruction to read a document the reader can open -->
 Read the previous documentation for the old flags.
+
+<!-- silent: a download of a previous manual (review finding) -->
+Download the previous manual from the Support tab to look up your device’s pinout.
+
+<!-- silent: a download of an old versioned manual -->
+Download the old v2 manual from the Support tab.
+
+<!-- silent: a participle after the noun is not a reporting verb -->
+Open the old manual listed under Support.
+
+<!-- silent: an earlier version the reader can open -->
+Open an earlier version of this page from the History tab.
+
+<!-- silent: a present-tense reference, a known miss -->
+The outdated manual lists a different port.
 
 <!-- silent: docs of a supported version (review finding) -->
 If you maintain a v2 deployment, use the v2 docs for the supported flags.
@@ -49,7 +63,7 @@ The v2 docs list the same flags.
 
 <!-- fires: an age word before a versioned document -->
 <!-- matches: The old v2 docs -->
-The old v2 docs list the same flags.
+The old v2 docs listed the same flags.
 
 <!-- fires: a versioned document the text calls superseded -->
 <!-- matches: The v2 docs -->

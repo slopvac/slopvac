@@ -922,7 +922,7 @@ Keep pointers to superseded documents out of a doc body
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
-- **What.** Flags a pointer to an old, previous, outdated or superseded document, such as the old README or the superseded 2.x docs.
+- **What.** Flags a sentence that says what an old, previous, outdated or superseded document said, such as `the old README described`, and a versioned document called superseded.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
 - **Fix.** State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
