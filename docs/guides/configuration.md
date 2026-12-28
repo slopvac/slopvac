@@ -44,7 +44,7 @@ Three consequences follow:
 
 To see which setting came from where, run `slopvac lint <file> --explain-config`. Each line ends with a source such as `[project slopvac.toml:3:1]`, `[extends ../slopvac.toml:4:1]`, `[front-matter docs/a.md:4:3]` or `[genre plugin:core/genres/consumer.yaml:4:1]`.
 
-Paths in the output are relative to the working directory, so run it from the project directory. A file outside the working directory prints as `<external>/<name>`. A file that an `exclude` pattern covers has no settings to show: the output has one line that names the file and the pattern that covers it (`input-excluded`), and the command still exits 0.
+The input path and the config root in the output are relative to the working directory, so run the command from the project directory. A path above the working directory shows with `..` while it stays in the same repository, that is, under the same nearest `.git`. A path in another repository prints as `<external>/<name>`, including one in a checkout nested below the working directory. When no repository holds the working directory, every path outside that directory prints this way. Config files, on the `config file:` lines and in the bracketed sources, are relative to the config root instead.
 
 Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file that the config's `exclude` covers, the command prints one line, ``<path>: not checked, the config's `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings.
 
