@@ -44,7 +44,7 @@ fn steps(path: &Path) -> Vec<Step> {
 ///
 /// It reads the links once and writes nothing, so a later change can still move a target;
 /// each install checks its own targets again before it writes.
-pub(super) fn landing(path: &Path) -> Option<PathBuf> {
+fn landing(path: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(path).ok()?;
     let mut pending: VecDeque<Step> = steps(&start).into();
     let mut done = PathBuf::new();
@@ -79,6 +79,13 @@ pub(super) fn landing(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(done)
+}
+
+/// The key that two paths share when a write to each lands on one file: the [`landing`],
+/// case folded. A case-insensitive file system takes names that differ only in case as one
+/// file, so they share a key on every file system.
+pub(super) fn key(path: &Path) -> Option<PathBuf> {
+    landing(path).map(|at| PathBuf::from(at.to_string_lossy().to_lowercase()))
 }
 
 #[cfg(all(test, unix))]

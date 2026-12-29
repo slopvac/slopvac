@@ -318,7 +318,8 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
     })
 }
 
-fn plan(opts: &Options) -> Result<Plan, AgentsError> {
+/// The harness `opts` names, once its options pass the checks that every run makes.
+fn checked(opts: &Options) -> Result<Harness, AgentsError> {
     let name = opts
         .harness
         .as_deref()
@@ -358,6 +359,11 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
             })?;
         }
     }
+    Ok(harness)
+}
+
+fn plan(opts: &Options) -> Result<Plan, AgentsError> {
+    let harness = checked(opts)?;
     // `inherit` leaves the choice to the harness, which is the same as no model.
     let model = opts
         .reviewer_model
@@ -803,12 +809,12 @@ enum Role {
     Managed,
 }
 
-/// The targets of several installs, each as where a write to it lands and as spelled.
+/// The targets of several installs, each as the key of where a write to it lands (see
+/// [`landing::key`]) and as spelled.
 #[derive(Default)]
 struct Landings {
+    /// Every target a run writes, with every steering file its harness could pick.
     written: Vec<(PathBuf, Role, PathBuf)>,
-    /// Every steering file a harness could pick.
-    read: Vec<(PathBuf, PathBuf)>,
     kept: Vec<(PathBuf, PathBuf)>,
 }
 
@@ -817,59 +823,31 @@ impl Landings {
         if opts.list || opts.remove || opts.check {
             return Err(usage(AgentsPhrase::InstallFlags.as_static()));
         }
-        if !opts.root.is_dir() {
-            return self.add_planned(opts);
-        }
-        let p = plan(opts)?;
-        let t = preflight(&p, Unrequested::Keep)?;
-        let land =
-            |rel: &Path| landing::landing(&opts.root.join(rel)).map(|at| (at, rel.to_owned()));
-        let managed = t.skill.into_iter().chain(t.agent);
-        let roles = std::iter::once((&p.steering, Role::Steering))
-            .chain(managed.map(|m| (m, Role::Managed)));
+        let (harness, managed, kept) = if opts.root.is_dir() {
+            let p = plan(opts)?;
+            let t = preflight(&p, Unrequested::Keep)?;
+            let managed: Vec<PathBuf> = t.skill.into_iter().chain(t.agent).cloned().collect();
+            (p.harness, managed, t.retained.cloned())
+        } else {
+            // A project directory that does not exist yet holds no file to check or keep.
+            let harness = checked(opts)?;
+            let skill = harness.skill_path()?.filter(|_| !opts.no_skill);
+            let agent = harness.agent_path()?.filter(|_| opts.agent);
+            (harness, skill.into_iter().chain(agent).collect(), None)
+        };
+        let land = |rel: &Path| landing::key(&opts.root.join(rel)).map(|at| (at, rel.to_owned()));
+        // Codex picks the override once an earlier run gives it text, so every steering file
+        // the harness could pick counts as written.
+        let steering = harness.steering_candidates()?;
+        let roles = steering
+            .iter()
+            .map(|rel| (rel, Role::Steering))
+            .chain(managed.iter().map(|rel| (rel, Role::Managed)));
         for (rel, role) in roles {
             self.written
                 .extend(land(rel).map(|(at, rel)| (at, role, rel)));
         }
-        for rel in p.harness.steering_candidates()? {
-            self.read.extend(land(&rel));
-        }
-        self.kept.extend(t.retained.and_then(|rel| land(rel)));
-        Ok(())
-    }
-
-    /// The targets of `opts` in a project directory that does not exist yet: no file there
-    /// exists or links anywhere, so each target lands where it is spelled.
-    fn add_planned(&mut self, opts: &Options) -> Result<(), AgentsError> {
-        let name = opts.harness.as_deref().unwrap_or_default();
-        let harness = harness::find(name).ok_or_else(|| {
-            usage(
-                AgentsText::HarnessUnknown {
-                    name: quoted(name),
-                    choices: harness::names().join(", "),
-                }
-                .to_string(),
-            )
-        })?;
-        let land =
-            |rel: &Path| landing::landing(&opts.root.join(rel)).map(|at| (at, rel.to_owned()));
-        let candidates = harness.steering_candidates()?;
-        let steering = candidates.last().map(PathBuf::as_path);
-        let skill = harness.skill_path()?.filter(|_| !opts.no_skill);
-        self.written.extend(
-            steering
-                .and_then(land)
-                .map(|(at, rel)| (at, Role::Steering, rel)),
-        );
-        self.written.extend(
-            skill
-                .as_deref()
-                .and_then(land)
-                .map(|(at, rel)| (at, Role::Managed, rel)),
-        );
-        for rel in &candidates {
-            self.read.extend(land(rel));
-        }
+        self.kept.extend(kept.as_deref().and_then(land));
         Ok(())
     }
 
@@ -883,13 +861,9 @@ impl Landings {
     fn under_config(&self, config: Option<&Path>) -> Option<&Path> {
         let config = config?;
         let written = self.written.iter().map(|(at, _, rel)| (at, rel));
-        let other = self
-            .read
-            .iter()
-            .chain(&self.kept)
-            .map(|(at, rel)| (at, rel));
+        let kept = self.kept.iter().map(|(at, rel)| (at, rel));
         written
-            .chain(other)
+            .chain(kept)
             .find(|(at, _)| at.starts_with(config))
             .map(|(_, rel)| rel.as_path())
     }
@@ -919,11 +893,13 @@ impl Landings {
 /// harness's files unwritten.
 ///
 /// Each run gets the checks its install makes first. A run whose project directory does not
-/// exist yet has no file to check, so only its targets as spelled are compared. Across the
-/// runs and the config, every
-/// target is compared by where a write to it lands, links followed, also a dangling link or
-/// one that leaves the project, so a file that an earlier step creates counts:
-/// - `config` is no target, no steering file Codex could pick, and no directory above one;
+/// exist yet has no file to check, so only its targets as spelled are compared. Every
+/// steering file a harness could pick counts as written: for Codex both `AGENTS.override.md`
+/// and `AGENTS.md`, since an earlier run can give the override text. Across the runs and the
+/// config, every target is compared by where a write to it lands, links followed, also a
+/// dangling link or one that leaves the project, so a file that an earlier step creates
+/// counts. Names that differ only in case count as one, on every file system:
+/// - `config` is no target and no directory above one;
 /// - no written target lies below another;
 /// - one file is not both a steering file and a managed file;
 /// - a kept file is no written target.
@@ -939,7 +915,7 @@ pub fn preflight_keeping_unrequested(config: &Path, runs: &[Options]) -> Result<
     for opts in runs {
         landings.add(opts)?;
     }
-    match landings.clash(landing::landing(config).as_deref()) {
+    match landings.clash(landing::key(config).as_deref()) {
         Some(rel) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
         None => Ok(()),
     }
