@@ -171,3 +171,10 @@ Git log shows the flag was added for the importer.
 
 <!-- silent: near-miss, git blame output that marks an uncommitted line -->
 Git blame shows the line was added by your working-tree edit, marked Not Committed Yet.
+
+<!-- silent: a numbered PEP citation, hyphenated or spaced (slopvac-8l4.24.164) -->
+See PEP-123 and PEP 440 and CWE-79 and ISO 27001.
+
+<!-- fires: a ticket id next to a PEP citation still reports -->
+<!-- matches: PLAT-1042 -->
+The cache key changed because of PLAT-1042, see PEP-123.
