@@ -111,6 +111,7 @@ To promote `X.Y.Z`:
    ```sh
    gh workflow run release-candidate-smoke.yml --ref main -f tag=rc/vX.Y.Z-rc.N
    ```
+
 7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then check out the candidate tag and run the full gate, which checks the `release-validation` approval against that tag. Squash-merge the release PR only when it exits 0:
 
    ```sh

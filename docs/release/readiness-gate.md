@@ -198,7 +198,7 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
 5. Leave every other item to the owner, who signs it off: `security-review`, `action-contract`, `hook-contract`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
 6. Run the full gate with `--candidate`, as step 7 shows.
 
-The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`, and the full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).
+The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`. The full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).
 
 ## Install docs on a stable release
 
@@ -214,7 +214,13 @@ It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0
 - In full mode with `--candidate`, the promotion check, a match fails the item as well.
 - Any other run, such as an `rc/vX.Y.Z-rc.N` tag or a pull request run, lists the matches and passes.
 
-When the item is enforced, it reads the files tracked in the commit of the selected tag, `--candidate` in full mode and else the stable `--tag`, not the working tree, so a local edit or a deleted file changes nothing. Unless a match already failed it, the item is incomplete when that tag does not resolve, when a file cannot be read as UTF-8, or when a pattern of the list above matches no tracked file. A run that is not enforced reads the working tree. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
+When the item is enforced, it reads the files tracked in the commit of the selected tag: `--candidate` in full mode, else the stable `--tag`. It does not read the working tree, so a local edit or a deleted file changes nothing. Unless a match already failed it, the item is incomplete in these cases:
+
+- The selected tag does not resolve.
+- A file cannot be read as UTF-8.
+- A pattern of the list above matches no tracked file.
+
+A run that is not enforced reads the working tree. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
 
 Record each approval as one table:
 
