@@ -88,6 +88,9 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
     const RULE: &str = "core:docs-discipline.prerelease-reference";
     const PROSE_PIN: &str = "Install version 3.0.0rc1 to try the flag.";
     const STABLE_PIN: &str = "Install version 3.0.0 to try the flag.";
+    const BARE_PIN: &str = "This guide covers 2.1.0-beta.";
+    const PRE_FLAG: &str = "Install it with the --pre flag.";
+    const LONGER_FLAG: &str = "Publish it with the --pre-release flag.";
     const INLINE_PIN: &str = "Install it with `pip install slopvac==3.0.0rc1`.";
     let levels = |engine: &Engine, genre: &str, body: &str| -> Vec<Severity> {
         let source = format!("---\ngenre: {genre}\n---\n{body}\n");
@@ -107,6 +110,13 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
             "consumer",
             STABLE_PIN,
             levels(&core, "consumer", STABLE_PIN),
+        ),
+        ("consumer", BARE_PIN, levels(&core, "consumer", BARE_PIN)),
+        ("consumer", PRE_FLAG, levels(&core, "consumer", PRE_FLAG)),
+        (
+            "consumer",
+            LONGER_FLAG,
+            levels(&core, "consumer", LONGER_FLAG),
         ),
         (
             "consumer",
@@ -128,6 +138,9 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
         [
             ("consumer", PROSE_PIN, vec![Severity::Warning]),
             ("consumer", STABLE_PIN, vec![]),
+            ("consumer", BARE_PIN, vec![Severity::Warning]),
+            ("consumer", PRE_FLAG, vec![Severity::Warning]),
+            ("consumer", LONGER_FLAG, vec![]),
             ("consumer", INLINE_PIN, vec![]),
             ("change-comms", PROSE_PIN, vec![]),
             ("legacy-relaxed", PROSE_PIN, vec![]),

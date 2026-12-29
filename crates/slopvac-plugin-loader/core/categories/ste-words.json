@@ -88,10 +88,10 @@
           "obtain": "get",
           "require": "need",
           "prior to": "before",
-          "(?<![\\w-])prior to and(?![\\w-])": "up to and|before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
           "subsequent to": "after",
           "in order to": "to",
-          "(?<![\\w-])used\\s{1,3}in order to(?![\\w-])": "to|so that",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
           "due to the fact that": "because",
           "a number of": "some",
           "at this point in time": "now"

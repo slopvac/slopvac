@@ -236,6 +236,10 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 # stale text below is replaced at conversion, and any other fix fails the conversion, so an
 # entry that drifts from its source is found at once. Keyed by full rule id: (stale, new).
 FIX_OVERRIDES = {
+    "orwell.compound-preposition": (
+        "Use the single word.",
+        "Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.",
+    ),
     "ai-tells-structure.contrastive-inversion-frames": (
         "Delete the negated half and state what the thing is.",
         "Delete the negated half and state what the thing is. If the negated half is a real limit, state it as a fact in the form that fits: `The parser reads JSON only.`, `YAML input fails with exit 2.` or `Convert YAML files to JSON before you run the parser.`",

@@ -95,7 +95,7 @@
           "structural-change-note"
         ]
       },
-      "pattern": "\\b(?:release[- ]candidates?|v?\\d+\\.\\d+(?:\\.\\d+)?[-.]?(?:alpha|beta|rc|preview|dev)[-.]?\\d+)\\b|(?<![\\w-])--pre\\b",
+      "pattern": "\\b(?:release[- ]candidates?|v?\\d+\\.\\d+(?:\\.\\d+)?[-.]?(?:alpha|beta|rc|preview|dev)(?:[-.]?\\d+)?)\\b|(?<![\\w-])--pre(?![\\w-])",
       "ignore_case": true,
       "exceptions": [
         "quotation",

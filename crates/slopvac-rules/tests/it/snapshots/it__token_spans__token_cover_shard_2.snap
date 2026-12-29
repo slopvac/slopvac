@@ -2,13 +2,6 @@
 source: crates/slopvac-rules/tests/it/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-1087	core:prose-craft.future-tense	21..26	"will "
-1087	core:prose-craft.wordiness	26..33	"utilize"
-1087	core:ste-words.approved-word-substitution	26..33	"utilize"
-1088	core:prose-craft.future-tense	4..9	"will "
-1088	core:prose-inflation.slop-lexicon	9..17	"leverage"
-1088	core:ste-punctuation.semicolon-used	20..21	";"
-1088	core:ste-words.approved-word-substitution	9..17	"leverage"
 1089	core:prose-craft.first-person-plural	0..3	"We "
 1089	core:prose-craft.future-tense	3..8	"will "
 1089	core:prose-craft.wordiness	32..39	"utilize"

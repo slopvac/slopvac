@@ -1289,3 +1289,4 @@ expression: out
 5905	core:ste-verbs.passive-voice	4982..4994	"are reserved"
 5905	core:ste-verbs.passive-voice	8270..8290	"is never\n    offered"
 5906	core:ste-verbs.complex-tense	967..974	"has one"
+5957	core:ste-verbs.passive-voice	18..29	"is required"

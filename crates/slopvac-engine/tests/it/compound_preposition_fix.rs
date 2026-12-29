@@ -58,6 +58,11 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
     "Only the code prior to and including the yield runs.",
     &["prior to and"]
 )]
+#[case::prior_to_two_spaces_and(
+    "Only the code prior to  and including the yield runs.",
+    "Only the code prior to  and including the yield runs.",
+    &["prior to  and"]
+)]
 // `with regard to` is `regarding`, not `about`.
 #[case::with_regard_to("It differs with regard to the type.", "It differs with regard to the type.", &["with regard to"])]
 #[case::in_regard_to("It differs in regard to the type.", "It differs in regard to the type.", &["in regard to"])]
@@ -83,6 +88,10 @@ fn compound_preposition_fix_writes(
 #[case::prior_to_and_including(
     "Only the code prior to and including the yield runs.",
     "prior to and"
+)]
+#[case::prior_to_two_spaces_and(
+    "Only the code prior to  and including the yield runs.",
+    "prior to  and"
 )]
 #[case::with_regard_to("It differs with regard to the type.", "with regard to")]
 #[case::in_regard_to("It differs in regard to the type.", "in regard to")]
