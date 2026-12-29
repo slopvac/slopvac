@@ -52,6 +52,19 @@ pub(crate) fn re_i(pattern: &str) -> Regex {
     build(pattern, true)
 }
 
+/// Same as [`re`], for a pattern that scans a whole text, on the PCRE2 JIT where the target
+/// has one. The JIT is what keeps a scan of a very large text near linear time in a small
+/// constant; the matches are the interpreter's, and a call the JIT gives up runs again on the
+/// interpreter under its limits (see [`Pattern::with_jit`]).
+pub(crate) fn re_scan(pattern: &str) -> Regex {
+    build_with(pattern, false, true)
+}
+
+/// Same as [`re_scan`], case-insensitive.
+pub(crate) fn re_scan_i(pattern: &str) -> Regex {
+    build_with(pattern, true, true)
+}
+
 fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileError> {
     Regex::new(
         &compat_shared(pattern),
@@ -60,7 +73,11 @@ fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileE
 }
 
 fn build(pattern: &str, caseless: bool) -> Regex {
-    try_build(pattern, caseless, false)
+    build_with(pattern, caseless, false)
+}
+
+fn build_with(pattern: &str, caseless: bool, jit: bool) -> Regex {
+    try_build(pattern, caseless, jit)
         .unwrap_or_else(|e| panic!("built-in pattern {pattern:?} must compile: {e}"))
 }
 

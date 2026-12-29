@@ -54,3 +54,16 @@ fn near_repeated_sentences(bencher: Bencher<'_, '_>, n: usize) {
     let revised = repeated("The service records the event. ", n);
     run(bencher, &original, &revised);
 }
+
+/// Bytes of blank lines after the revision's one sentence.
+const BLANK_SIZES: [usize; 2] = [1 << 20, 4 << 20];
+
+/// A dropped sentence against a revision that is mostly blank lines (bead slopvac-8l4.11.39):
+/// the revision is tokenized in whole, which cost 276 ns for each byte on the PCRE2
+/// interpreter.
+#[divan::bench(args = BLANK_SIZES, sample_count = 3)]
+fn dropped_sentence_against_blank_lines(bencher: Bencher<'_, '_>, bytes: usize) {
+    let original = "The service logs the event.\n\nThe cache holds the entry.\n";
+    let revised = format!("The service logs the event.{}", "\n".repeat(bytes));
+    run(bencher, original, &revised);
+}

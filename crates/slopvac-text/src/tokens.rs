@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use slopvac_pcre2::Regex;
 
 use crate::lexicon::IMPERATIVE_VERBS;
-use crate::pattern::{TextError, find_all, re, re_i, replace_all};
+use crate::pattern::{TextError, find_all, re, re_i, re_scan, re_scan_i, replace_all};
 use crate::pyrules::{lower, py_isspace, py_strip};
 
 pub(crate) const SENTINEL: char = '\0';
@@ -34,8 +34,8 @@ pub(crate) static WORDLIKE: LazyLock<Regex> = LazyLock::new(|| re(r"[\p{L}\p{Nd}
 static WORD_CHAR: LazyLock<Regex> = LazyLock::new(|| re(r"\A[\p{L}\p{Nd}\p{M}]\z"));
 static MARK: LazyLock<Regex> = LazyLock::new(|| re(r"\A\p{M}\z"));
 
-pub(crate) static CODE_SPAN: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?<!`)`{1,}(?P<body>[^`\n]*?)`{1,}(?!`)"));
+const CODE_SPAN_SRC: &str = r"(?<!`)`{1,}(?P<body>[^`\n]*?)`{1,}(?!`)";
+pub(crate) static CODE_SPAN: LazyLock<Regex> = LazyLock::new(|| re_scan(CODE_SPAN_SRC));
 // Path characters and the characters that may end a path. Both go into the pattern text.
 macro_rules! path_class {
     () => {
@@ -100,17 +100,16 @@ static URL_OR_PATH_SRC: &str = concat!(
     skip_failed_chain!(),
     r")"
 );
-pub(crate) static URL_OR_PATH: LazyLock<Regex> = LazyLock::new(|| re(URL_OR_PATH_SRC));
-static FLAG_OR_ENV: LazyLock<Regex> =
-    LazyLock::new(|| re(r"--[A-Za-z][A-Za-z0-9-]*|\$[A-Z][A-Z0-9_]*"));
-pub(crate) static IDENTIFIER: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?<!\w)[\p{L}_][\p{L}\p{Nd}_]*(?:(?:\.|::)[\p{L}\p{Nd}_]+)+(?!\w)"));
-static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
-    re(concat!(
-        r"(?<!\w)(?=[A-Za-z0-9_]*[A-Za-z])(?=[A-Za-z0-9_]*\d)",
-        r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?!\w)"
-    ))
-});
+pub(crate) static URL_OR_PATH: LazyLock<Regex> = LazyLock::new(|| re_scan(URL_OR_PATH_SRC));
+const FLAG_OR_ENV_SRC: &str = r"--[A-Za-z][A-Za-z0-9-]*|\$[A-Z][A-Z0-9_]*";
+static FLAG_OR_ENV: LazyLock<Regex> = LazyLock::new(|| re_scan(FLAG_OR_ENV_SRC));
+const IDENTIFIER_SRC: &str = r"(?<!\w)[\p{L}_][\p{L}\p{Nd}_]*(?:(?:\.|::)[\p{L}\p{Nd}_]+)+(?!\w)";
+pub(crate) static IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| re_scan(IDENTIFIER_SRC));
+const MIXED_IDENTIFIER_SRC: &str = concat!(
+    r"(?<!\w)(?=[A-Za-z0-9_]*[A-Za-z])(?=[A-Za-z0-9_]*\d)",
+    r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?!\w)"
+);
+static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| re_scan(MIXED_IDENTIFIER_SRC));
 /// The patterns the count collapses, in this order, before it reads quoted spans. An
 /// abbreviated number such as `no. 5` is among them, so a quote is as long to the splitter
 /// as to the count.
@@ -124,14 +123,14 @@ fn collapsed_before_quotes() -> [&'static Regex; 6] {
         &ABBREVIATION_NUMBER,
     ]
 }
-pub(crate) static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| {
-    re(concat!(
-        r#"(?<![\w'])"[^"\n]{1,200}"(?!\w)|"#,
-        r"(?<![\w'])'[^'\n]{2,200}'(?!\w)|",
-        r"(?<!\w)“[^”\n]{1,200}”(?!\w)|(?<!\w)‘[^’\n]{1,200}’(?!\w)"
-    ))
-});
-pub(crate) static PAREN_SPAN: LazyLock<Regex> = LazyLock::new(|| re(r"\([^()\n]{1,200}\)"));
+const QUOTED_SPAN_SRC: &str = concat!(
+    r#"(?<![\w'])"[^"\n]{1,200}"(?!\w)|"#,
+    r"(?<![\w'])'[^'\n]{2,200}'(?!\w)|",
+    r"(?<!\w)“[^”\n]{1,200}”(?!\w)|(?<!\w)‘[^’\n]{1,200}’(?!\w)"
+);
+pub(crate) static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| re_scan(QUOTED_SPAN_SRC));
+const PAREN_SPAN_SRC: &str = r"\([^()\n]{1,200}\)";
+pub(crate) static PAREN_SPAN: LazyLock<Regex> = LazyLock::new(|| re_scan(PAREN_SPAN_SRC));
 
 /// A leading step or paragraph number. Rule 8.6: it is not counted.
 pub(crate) static STEP_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
@@ -142,20 +141,22 @@ pub(crate) static STEP_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-static ABBREVIATION_NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| re_i(r"(?<!\w)(?:no|number|fig|figure|sec|section|ref)\.\s+\d+(?!\w)"));
-static ABBREVIATION: LazyLock<Regex> = LazyLock::new(|| re(r"(?<!\w)(?:[A-Za-z]\.){2,}(?!\w)"));
-static NUMBER_WITH_UNIT: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(
+const ABBREVIATION_NUMBER_SRC: &str =
+    r"(?<!\w)(?:no|number|fig|figure|sec|section|ref)\.\s+\d+(?!\w)";
+static ABBREVIATION_NUMBER: LazyLock<Regex> = LazyLock::new(|| re_scan_i(ABBREVIATION_NUMBER_SRC));
+const ABBREVIATION_SRC: &str = r"(?<!\w)(?:[A-Za-z]\.){2,}(?!\w)";
+static ABBREVIATION: LazyLock<Regex> = LazyLock::new(|| re_scan(ABBREVIATION_SRC));
+fn number_with_unit_src() -> String {
+    format!(
         r"(?<!\w){NUMBER}(?:\s+(?:degrees?\s+(?:Celsius|Fahrenheit)|degrees?))?(?:\s+(?:{UNIT}))?(?!\w)"
-    ))
-});
-static PROPER_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    re(concat!(
-        r"(?<!\w)(?:[A-Z][A-Za-z0-9'’-]*|of|and|for|the)",
-        r"(?:\s+(?:[A-Z][A-Za-z0-9'’-]*|of|and|for|the)){1,}(?!\w)"
-    ))
-});
+    )
+}
+static NUMBER_WITH_UNIT: LazyLock<Regex> = LazyLock::new(|| re_scan(&number_with_unit_src()));
+const PROPER_NAME_SRC: &str = concat!(
+    r"(?<!\w)(?:[A-Z][A-Za-z0-9'’-]*|of|and|for|the)",
+    r"(?:\s+(?:[A-Z][A-Za-z0-9'’-]*|of|and|for|the)){1,}(?!\w)"
+);
+static PROPER_NAME: LazyLock<Regex> = LazyLock::new(|| re_scan(PROPER_NAME_SRC));
 static CAPITALISED: LazyLock<Regex> = LazyLock::new(|| re(r"\b[A-Z][A-Za-z0-9'’-]*"));
 
 const TOKEN_JOINERS: [char; 9] = ['\'', '’', 'ʼ', '＇', '-', '‐', '‑', '﹣', '－'];
@@ -364,11 +365,21 @@ pub fn count_words(text: &str) -> Result<usize, TextError> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::LazyLock;
+
     use proptest::prelude::*;
     use rstest::rstest;
     use slopvac_pcre2::{Limits, Options, Regex};
 
-    use super::{URL_OR_PATH, URL_OR_PATH_SRC, find_all, tokens};
+    use super::{
+        ABBREVIATION, ABBREVIATION_NUMBER, ABBREVIATION_NUMBER_SRC, ABBREVIATION_SRC, CODE_SPAN,
+        CODE_SPAN_SRC, FLAG_OR_ENV, FLAG_OR_ENV_SRC, IDENTIFIER, IDENTIFIER_SRC, MIXED_IDENTIFIER,
+        MIXED_IDENTIFIER_SRC, NUMBER_WITH_UNIT, PAREN_SPAN, PAREN_SPAN_SRC, PROPER_NAME,
+        PROPER_NAME_SRC, QUOTED_SPAN, QUOTED_SPAN_SRC, URL_OR_PATH, URL_OR_PATH_SRC, find_all,
+        number_with_unit_src, tokens,
+    };
+    use crate::pattern::Pattern;
     use crate::rewrite::compat;
 
     /// The pattern before it learned to skip a failed chain. It is the reference for
@@ -470,6 +481,183 @@ mod tests {
     fn long_punctuation_runs_finish(#[case] text: String) -> TestResult {
         find_all(&URL_OR_PATH, &text)?;
         Ok(())
+    }
+
+    /// The patterns the count scans a whole text with: source, case rule and the compiled
+    /// static of each.
+    fn scanners() -> Vec<(&'static str, String, bool, &'static Regex)> {
+        vec![
+            ("code span", CODE_SPAN_SRC.into(), false, &*CODE_SPAN),
+            ("url or path", URL_OR_PATH_SRC.into(), false, &*URL_OR_PATH),
+            ("flag or env", FLAG_OR_ENV_SRC.into(), false, &*FLAG_OR_ENV),
+            ("identifier", IDENTIFIER_SRC.into(), false, &*IDENTIFIER),
+            (
+                "mixed identifier",
+                MIXED_IDENTIFIER_SRC.into(),
+                false,
+                &*MIXED_IDENTIFIER,
+            ),
+            (
+                "abbreviation number",
+                ABBREVIATION_NUMBER_SRC.into(),
+                true,
+                &*ABBREVIATION_NUMBER,
+            ),
+            ("quoted span", QUOTED_SPAN_SRC.into(), false, &*QUOTED_SPAN),
+            ("paren span", PAREN_SPAN_SRC.into(), false, &*PAREN_SPAN),
+            ("proper name", PROPER_NAME_SRC.into(), false, &*PROPER_NAME),
+            (
+                "abbreviation",
+                ABBREVIATION_SRC.into(),
+                false,
+                &*ABBREVIATION,
+            ),
+            (
+                "number with unit",
+                number_with_unit_src(),
+                false,
+                &*NUMBER_WITH_UNIT,
+            ),
+        ]
+    }
+
+    /// The same patterns on the interpreter, in the order of [`scanners`].
+    static INTERPRETED: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+        scanners()
+            .iter()
+            .map(|(name, source, caseless, _)| {
+                Pattern::with_jit(source, *caseless, false)
+                    .unwrap_or_else(|e| panic!("{name} compiles: {e}"))
+            })
+            .collect()
+    });
+
+    /// Every scanning pattern finds on the JIT what it finds on the interpreter.
+    fn same_matches(text: &str) -> Result<(), String> {
+        for ((name, _, _, compiled), reference) in scanners().iter().zip(INTERPRETED.iter()) {
+            let fast = find_all(compiled, text).map_err(|e| format!("{name}: {e}"))?;
+            let slow = reference
+                .find_all(text)
+                .map_err(|e| format!("{name}: {e}"))?;
+            let slow: Vec<(usize, usize)> = slow.into_iter().map(|r| (r.start, r.end)).collect();
+            if fast != slow {
+                return Err(format!("{name} on {text:?}: {fast:?} against {slow:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// A text of 64 MiB took 20 s to tokenize on the interpreter, which is the cost of every
+    /// pass over a text that is mostly blank lines. The scans run on the JIT where the target
+    /// has one.
+    #[test]
+    fn the_scanning_patterns_run_on_the_jit() -> TestResult {
+        if !Pattern::with_jit("a", false, true)?.is_jit() {
+            return Ok(());
+        }
+        let on_interpreter: Vec<&str> = scanners()
+            .iter()
+            .filter(|(_, _, _, compiled)| !compiled.is_jit())
+            .map(|(name, ..)| *name)
+            .collect();
+        assert_eq!(on_interpreter, Vec::<&str>::new());
+        Ok(())
+    }
+
+    /// The JIT finds the interpreter's matches on the eval corpus (every fortieth file, to
+    /// keep the interpreter's half short).
+    #[test]
+    fn the_jit_finds_the_matches_of_the_interpreter_on_the_corpus() -> TestResult {
+        let mut files = Vec::new();
+        corpus_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/corpus"),
+            &mut files,
+        )?;
+        assert!(files.len() > 100, "the corpus is there");
+        for path in files.iter().step_by(40) {
+            same_matches(&std::fs::read_to_string(path)?)?;
+        }
+        Ok(())
+    }
+
+    fn corpus_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        let mut entries = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+        entries.sort_by_key(std::fs::DirEntry::path);
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                corpus_files(&path, out)?;
+            } else if path.extension().is_some_and(|e| e == "corpus") {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Pieces that start, continue or end a span of each scanning pattern.
+    const SCAN_PIECES: &[&str] = &[
+        "`",
+        "``",
+        "--",
+        "$",
+        "$HOME",
+        "-v",
+        "no. 5",
+        "Fig.",
+        "ref. 12",
+        "e.g.",
+        "i.e",
+        "a.b",
+        "::",
+        "x::y",
+        ".",
+        ",",
+        "/",
+        "./",
+        "http://",
+        "A",
+        "Alice",
+        "Cooper",
+        "of",
+        "the",
+        "and",
+        "for",
+        "1",
+        "12",
+        "3.5",
+        "-4",
+        "°C",
+        "ms",
+        "MiB",
+        "%",
+        "degrees Celsius",
+        "m",
+        "٣",
+        "(",
+        ")",
+        "\"",
+        "'",
+        "“",
+        "”",
+        "‘",
+        "’",
+        "é",
+        "\u{301}",
+        "ab1",
+        "a1b",
+        "_",
+        " ",
+        "\n",
+        "\t",
+    ];
+
+    proptest! {
+        #[test]
+        fn the_jit_finds_the_matches_of_the_interpreter_on_random_text(
+            pieces in proptest::collection::vec(proptest::sample::select(SCAN_PIECES), 0..60)
+        ) {
+            prop_assert_eq!(same_matches(&pieces.concat()), Ok(()));
+        }
     }
 
     #[test]
