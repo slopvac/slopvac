@@ -16,9 +16,12 @@
 //! panic or a bug of the engine.
 //!
 //! The time of a case is no part of the verdict: libFuzzer's slow-unit report and its
-//! `-timeout` remain the benchmark of the scans inside one item.
+//! `-timeout` remain the benchmark of the scans inside one item. [`SlowestSearch`] reports the
+//! time per unit of the slowest search, so host work the meter does not count shows as a
+//! number before it shows as a timeout.
 
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use slopvac_engine::{MeteredError, WorkMeter, check_term_pattern};
 
@@ -67,9 +70,51 @@ pub enum Searched {
         nanos: u128,
     },
     /// The search spent the work budget: the meter bounded it.
-    Spent,
+    Spent {
+        /// The units the meter counted, one charge past the budget at most.
+        units: u64,
+        /// The time the search took, a benchmark only: no verdict reads it.
+        nanos: u128,
+    },
     /// The search failed otherwise, at a match, depth or heap limit.
     Failed,
+}
+
+/// The slowest search of one fuzz process by host time per unit of its meter, which no verdict
+/// reads. A unit stands for a few subject bytes of work, so work that the meter does not
+/// count, such as a reading of the pattern text at each callout, raises the time per unit
+/// with the length of the pattern.
+#[derive(Debug, Default)]
+pub struct SlowestSearch {
+    nanos_per_unit: AtomicU64,
+}
+
+impl SlowestSearch {
+    /// No search noted yet.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            nanos_per_unit: AtomicU64::new(0),
+        }
+    }
+
+    /// Note `searched`, a search of `pattern` on `text`: the line to report when it took more
+    /// nanoseconds a unit than every search noted before it, else `None`.
+    pub fn note(&self, pattern: &str, text: &str, searched: Searched) -> Option<String> {
+        let (Searched::Done { units, nanos } | Searched::Spent { units, nanos }) = searched else {
+            return None;
+        };
+        let per_unit = u64::try_from(nanos / u128::from(units.max(1))).unwrap_or(u64::MAX);
+        let before = self.nanos_per_unit.fetch_max(per_unit, Ordering::Relaxed);
+        (per_unit > before).then(|| {
+            format!(
+                "term_pattern_work: slowest search so far, {per_unit} ns a unit ({units} units in \
+                 {nanos} ns), pattern of {} bytes on {} bytes of text: {pattern:?}",
+                pattern.len(),
+                text.len()
+            )
+        })
+    }
 }
 
 /// The two searches the oracle compares, so a test can stand in for PCRE2.
@@ -95,7 +140,10 @@ impl WorkProbe for EngineProbe {
                 units: meter.used(),
                 nanos,
             },
-            Err(MeteredError::WorkBudget { .. }) => Searched::Spent,
+            Err(MeteredError::WorkBudget { .. }) => Searched::Spent {
+                units: meter.used(),
+                nanos,
+            },
             Err(MeteredError::Match(_)) => Searched::Failed,
         })
     }
@@ -192,6 +240,47 @@ mod tests {
         ] {
             assert_eq!(verdict(&EngineProbe, pattern, &text), Ok(()), "{pattern}");
         }
+    }
+
+    /// The timeout of fuzz campaign 4: a backreference item that holds a comment, which the
+    /// meter read again at each callout. The case passes the oracle.
+    #[test]
+    fn the_backreference_comment_seed_passes() {
+        let path = format!(
+            "{}/seeds/term_pattern_work/backreference-comment",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(&path).expect("the seed");
+        let (pattern, text) = parse(&data).expect("a case");
+        assert!(pattern.contains(r"\1?(?#"), "{pattern}");
+        assert_eq!(verdict(&EngineProbe, pattern, &text), Ok(()));
+    }
+
+    /// Only a search slower per unit than every one before it is reported; a failed search has
+    /// no units to divide by.
+    #[test]
+    fn the_slowest_search_is_reported_by_its_time_per_unit() {
+        let slowest = SlowestSearch::new();
+        let done = |units, nanos| Searched::Done { units, nanos };
+        let line = slowest.note("a+", "aaa", done(10, 50)).expect("the first");
+        assert!(line.contains("5 ns a unit"), "{line}");
+        assert!(line.contains("pattern of 2 bytes on 3 bytes"), "{line}");
+        assert_eq!(
+            slowest.note("a+", "aaa", done(100, 500)),
+            None,
+            "not slower"
+        );
+        assert_eq!(slowest.note("a+", "aaa", Searched::Failed), None);
+        let spent = Searched::Spent {
+            units: 4,
+            nanos: 4_000,
+        };
+        let line = slowest.note("(a+)+", "aaa", spent).expect("slower");
+        assert!(line.contains("1000 ns a unit"), "{line}");
+        assert!(
+            slowest.note("a", "a", done(0, 2_000)).is_some(),
+            "zero units count as one"
+        );
     }
 
     #[test]

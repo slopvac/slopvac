@@ -36,8 +36,10 @@
 //!
 //! The reading of the item text is a scan, not a parse, but it follows PCRE2's grammar where a
 //! charge depends on it: the counts of a quantifier (`read_repeat_counts`, `pcre2_compile.c`)
-//! and the back reference or octal reading of `\` and digits (`PRIV(check_escape)`). Where it
-//! cannot tell, it charges more (a `{m` inside `\Q…\E`, say), never less.
+//! and the back reference or octal reading of `\` and digits (`PRIV(check_escape)`). It skips
+//! a `(?#…)` comment, which PCRE2 reads as nothing, so no count or backreference in one is
+//! charged. Where it cannot tell, it charges more (a `#` comment of extended mode, say), never
+//! less.
 //!
 //! What needs the whole pattern comes from the text at compile time. [`split_items`] cuts it
 //! into items as PCRE2 does, and [`analyse`] reads from them the groups of each lookbehind,
@@ -65,9 +67,9 @@ pub(crate) struct PatternFacts {
 /// alone ([`classify_item`]). The parts add up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NextItem {
-    /// The item holds a backreference, which [`backreference_units`] charges from the capture
+    /// The backreferences of the item, which [`backreference_units`] charges from the capture
     /// offsets at the callout.
-    pub(crate) backreference: bool,
+    pub(crate) references: References,
     /// A fixed number of units: the minimum `m` of a counted repeat `{m…}`.
     pub(crate) fixed: u64,
     /// The Unicode properties that a class of the item lists, when two or more, else zero.
@@ -81,6 +83,52 @@ impl NextItem {
         let read = self.fixed.saturating_add(1);
         self.fixed
             .saturating_add(self.class_properties.saturating_mul(read))
+    }
+}
+
+/// The backreferences that the text of one item spells, read once with the rest of the item
+/// ([`scan_item`]), so that a callout charges them from the capture offsets without reading
+/// the text again ([`backreference_units`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct References {
+    /// How many backreferences the text spells; zero for none.
+    pub(crate) count: u64,
+    /// The group that they all compare, [`ReferencedGroup::Any`] when they name different
+    /// groups.
+    pub(crate) group: ReferencedGroup,
+    /// The comparisons that they make together before the next callout, the sum of
+    /// [`reference_repeats`]; `None` when one of them has no limit.
+    pub(crate) repeats: Option<u64>,
+}
+
+impl References {
+    /// No backreference.
+    const NONE: Self = Self {
+        count: 0,
+        group: ReferencedGroup::Any,
+        repeats: Some(0),
+    };
+
+    /// These and one more backreference, to `group`, that compares up to `repeats` times.
+    fn and(self, group: ReferencedGroup, repeats: Option<u64>) -> Self {
+        Self {
+            count: self.count.saturating_add(1),
+            group: if self.count == 0 || self.group == group {
+                group
+            } else {
+                ReferencedGroup::Any
+            },
+            repeats: self
+                .repeats
+                .zip(repeats)
+                .map(|(these, more)| these.saturating_add(more)),
+        }
+    }
+}
+
+impl Default for References {
+    fn default() -> Self {
+        Self::NONE
     }
 }
 
@@ -119,48 +167,101 @@ impl Lookbehind {
 
 /// The charges of the items of one compiled pattern. A callout names an item by its position
 /// and length; the first callout at a position reads the item and keeps its [`NextItem`] there
-/// for every later search, of every clone of the pattern and on every thread.
+/// for every later search, of every clone of the pattern and on every thread. No later callout
+/// reads item text: its backreferences are kept as [`References`] and its lookbehinds are found
+/// by position, so the work of a callout does not grow with its item or the pattern.
 #[derive(Debug)]
 pub(crate) struct ItemCharges {
     pattern: Box<[u8]>,
     facts: PatternFacts,
-    /// One slot for each byte offset of the pattern and one for its end: zero until a callout
-    /// names the item there, then its [`NextItem`] packed with [`pack`].
-    slots: Box<[AtomicU64]>,
+    /// One slot for each byte offset of the pattern and one for its end, empty until a callout
+    /// names the item there.
+    slots: Box<[Slot]>,
     /// Sorted by position.
     lookbehinds: Box<[Lookbehind]>,
+    /// The most branches and the longest walk of any of [`Self::lookbehinds`]: what each of
+    /// the lookbehinds that open inside one item pays when there are several.
+    widest_lookbehind: Lookbehind,
+    /// The bytes of item text that callouts read, for the tests.
+    #[cfg(test)]
+    text_bytes_read: AtomicU64,
+}
+
+/// The kept charge of one item: [`pack`] fills both words, [`Self::charge`] last.
+#[derive(Debug, Default)]
+struct Slot {
+    /// Zero until the item is read, then its charge with [`SLOT_KNOWN`] set.
+    charge: AtomicU64,
+    /// Its [`References`], valid once [`Self::charge`] is.
+    references: AtomicU64,
 }
 
 /// The bit of a slot that says it holds a charge.
 const SLOT_KNOWN: u64 = 1 << 63;
-/// The bit of a slot for [`NextItem::backreference`].
-const SLOT_BACKREFERENCE: u64 = 1 << 62;
 /// The width of [`NextItem::fixed`] and [`NextItem::class_properties`] in a slot, each
 /// saturated to it. A real count is at most 65535, PCRE2's largest repeat, and a class lists at
 /// most one property for two bytes of the pattern, so neither is ever cut.
 const SLOT_FIELD_BITS: u32 = 31;
 /// The largest value of one field of a slot.
 const SLOT_FIELD_MAX: u64 = (1 << SLOT_FIELD_BITS) - 1;
+/// [`References::repeats`] in the low [`SLOT_FIELD_BITS`] of the references word of a slot:
+/// [`SLOT_FIELD_MAX`] stands for no limit, and a larger sum saturates to it, which charges
+/// more, never less.
+const REFERENCES_UNLIMITED: u64 = SLOT_FIELD_MAX;
+/// Where [`References::count`] starts in the references word of a slot.
+const REFERENCES_COUNT_SHIFT: u32 = SLOT_FIELD_BITS;
+/// The largest [`References::count`] a slot holds. An item spells a backreference in two bytes
+/// at least, so no pattern that PCRE2 compiles spells more.
+const REFERENCES_COUNT_MAX: u64 = 0xFFFF;
+const _: () = assert!((crate::MAX_PATTERN_BYTES / 2) as u64 <= REFERENCES_COUNT_MAX);
+/// Where the number of a [`ReferencedGroup::Number`] starts in the references word of a slot.
+const REFERENCES_GROUP_SHIFT: u32 = REFERENCES_COUNT_SHIFT + 16;
+/// The largest group number a slot holds, PCRE2's most capture groups; a larger number is kept
+/// as [`ReferencedGroup::Any`], which pays for the longest group and so never less.
+const REFERENCES_GROUP_MAX: u64 = 0xFFFF;
+/// The bit of the references word of a slot for [`ReferencedGroup::Any`].
+const REFERENCES_ANY: u64 = 1 << 63;
 
-/// Pack `next` into a slot of [`ItemCharges`].
-fn pack(next: NextItem) -> u64 {
-    let backreference = if next.backreference {
-        SLOT_BACKREFERENCE
-    } else {
-        0
-    };
-    SLOT_KNOWN
-        | backreference
+/// Pack `next` into the two words of a [`Slot`]: the charge and the references.
+fn pack(next: NextItem) -> (u64, u64) {
+    let charge = SLOT_KNOWN
         | next.fixed.min(SLOT_FIELD_MAX)
-        | (next.class_properties.min(SLOT_FIELD_MAX) << SLOT_FIELD_BITS)
+        | (next.class_properties.min(SLOT_FIELD_MAX) << SLOT_FIELD_BITS);
+    let References {
+        count,
+        group,
+        repeats,
+    } = next.references;
+    let group = match group {
+        ReferencedGroup::Number(n) if n <= REFERENCES_GROUP_MAX => n << REFERENCES_GROUP_SHIFT,
+        _ => REFERENCES_ANY,
+    };
+    let repeats = repeats.map_or(REFERENCES_UNLIMITED, |r| r.min(REFERENCES_UNLIMITED));
+    let count = count.min(REFERENCES_COUNT_MAX) << REFERENCES_COUNT_SHIFT;
+    (charge, group | count | repeats)
 }
 
-/// The [`NextItem`] of a slot that [`pack`] filled.
-const fn unpack(slot: u64) -> NextItem {
+/// The [`NextItem`] of the two words of a slot that [`pack`] filled.
+const fn unpack(charge: u64, references: u64) -> NextItem {
+    let repeats = references & SLOT_FIELD_MAX;
     NextItem {
-        backreference: slot & SLOT_BACKREFERENCE != 0,
-        fixed: slot & SLOT_FIELD_MAX,
-        class_properties: (slot >> SLOT_FIELD_BITS) & SLOT_FIELD_MAX,
+        references: References {
+            count: (references >> REFERENCES_COUNT_SHIFT) & REFERENCES_COUNT_MAX,
+            group: if references & REFERENCES_ANY != 0 {
+                ReferencedGroup::Any
+            } else {
+                ReferencedGroup::Number(
+                    (references >> REFERENCES_GROUP_SHIFT) & REFERENCES_GROUP_MAX,
+                )
+            },
+            repeats: if repeats == REFERENCES_UNLIMITED {
+                None
+            } else {
+                Some(repeats)
+            },
+        },
+        fixed: charge & SLOT_FIELD_MAX,
+        class_properties: (charge >> SLOT_FIELD_BITS) & SLOT_FIELD_MAX,
     }
 }
 
@@ -169,11 +270,19 @@ impl ItemCharges {
     pub(crate) fn new(pattern: &[u8], facts: PatternFacts, lookbehinds: Vec<Lookbehind>) -> Self {
         let mut lookbehinds = lookbehinds;
         lookbehinds.sort_unstable_by_key(|l| l.position);
+        let widest_lookbehind = Lookbehind {
+            position: 0,
+            branches: lookbehinds.iter().map(|l| l.branches).max().unwrap_or(0),
+            length: lookbehinds.iter().map(|l| l.length).max().unwrap_or(0),
+        };
         Self {
             pattern: pattern.into(),
             facts,
-            slots: (0..=pattern.len()).map(|_| AtomicU64::new(0)).collect(),
+            slots: (0..=pattern.len()).map(|_| Slot::default()).collect(),
             lookbehinds: lookbehinds.into(),
+            widest_lookbehind,
+            #[cfg(test)]
+            text_bytes_read: AtomicU64::new(0),
         }
     }
 
@@ -189,49 +298,59 @@ impl ItemCharges {
         captures: &[usize],
     ) -> u64 {
         let next = self.item(position, length);
-        let mut own = next.units();
-        if next.backreference {
-            let text = item_text(&self.pattern, position, length);
-            own = own.saturating_add(backreference_units(text, self.facts, at, captures));
-        }
+        let own = next
+            .units()
+            .saturating_add(backreference_units(next.references, at, captures));
         let end = position.saturating_add(length.max(1));
         let first = self.lookbehinds.partition_point(|l| l.position < position);
-        self.lookbehinds
-            .get(first..)
-            .unwrap_or_default()
-            .iter()
-            .take_while(|l| l.position < end)
-            .fold(own, |units, l| {
-                units.saturating_add(l.walks(at.current as u64))
-            })
+        let last = self.lookbehinds.partition_point(|l| l.position < end);
+        let current = at.current as u64;
+        // Several openings in one item are spellings in text that the items do not read as
+        // groups, such as a comment: each pays the widest walk, so a callout does not visit
+        // them one by one.
+        let walks = match self.lookbehinds.get(first..last).unwrap_or_default() {
+            [] => 0,
+            [one] => one.walks(current),
+            several => (several.len() as u64).saturating_mul(self.widest_lookbehind.walks(current)),
+        };
+        own.saturating_add(walks)
     }
 
     /// The charge of the item at `position`, `length` bytes long, read once per position.
     fn item(&self, position: usize, length: usize) -> NextItem {
-        let read = || classify_item(item_text(&self.pattern, position, length), self.facts);
+        let read = || {
+            let text = item_text(&self.pattern, position, length);
+            #[cfg(test)]
+            self.text_bytes_read
+                .fetch_add(text.len() as u64, Ordering::Relaxed);
+            classify_item(text, self.facts)
+        };
         let Some(slot) = self.slots.get(position) else {
             return read();
         };
         // Every thread that reads the item computes the same charge, so a race only repeats
-        // the reading; the value needs no ordering with other memory.
-        let packed = slot.load(Ordering::Relaxed);
-        if packed & SLOT_KNOWN != 0 {
-            return unpack(packed);
+        // the reading. The charge word is stored last and loaded first, with release and
+        // acquire, so a known charge comes with its references.
+        let charge = slot.charge.load(Ordering::Acquire);
+        if charge & SLOT_KNOWN != 0 {
+            return unpack(charge, slot.references.load(Ordering::Relaxed));
         }
         let next = read();
-        slot.store(pack(next), Ordering::Relaxed);
+        let (charge, references) = pack(next);
+        slot.references.store(references, Ordering::Relaxed);
+        slot.charge.store(charge, Ordering::Release);
         next
     }
 }
 
 /// The charge of one item from its text: a counted repeat of one item pays its minimum, and a
-/// class of two or more Unicode properties each property for every character it can read. A
-/// backreference, also one spelled in a group parenthesis such as `(?P=name)`, is marked for
+/// class of two or more Unicode properties each property for every character it can read. Its
+/// backreferences, also one spelled in a group parenthesis such as `(?P=name)`, are kept for
 /// [`backreference_units`].
 pub(crate) fn classify_item(item: &[u8], facts: PatternFacts) -> NextItem {
     let scan = scan_item(item, facts);
     let mut next = NextItem {
-        backreference: scan.backreference,
+        references: scan.references,
         ..NextItem::default()
     };
     let structural = item.starts_with(b")") || opens(item).is_some() || item.starts_with(b"|");
@@ -525,7 +644,7 @@ impl<'a> Reader<'a> {
 
     /// Read the item `item` at `position`.
     fn read(&mut self, position: usize, item: &[u8]) {
-        if scan_item(item, self.facts).backreference {
+        if scan_item(item, self.facts).references.count > 0 {
             self.note(SlowShape::Backreference);
         }
         if let Some(rest) = item.strip_prefix(b")") {
@@ -688,9 +807,9 @@ fn quantifier_end(pattern: &[u8], at: usize) -> usize {
 /// What [`scan_item`] found in the text of one item.
 #[derive(Default)]
 struct ItemScan {
-    /// A backreference: `\` and a number PCRE2 reads as one, `\g` other than a subroutine
+    /// The backreferences: `\` and a number PCRE2 reads as one, `\g` other than a subroutine
     /// call, `\k` or `(?P=`.
-    backreference: bool,
+    references: References,
     /// The largest `m` of a `{m…}` outside a class and an escape.
     min_count: u64,
     /// The Unicode properties the item lists ([`unicode_properties`]).
@@ -698,14 +817,14 @@ struct ItemScan {
 }
 
 /// Scan the text of one item for backreferences and counted repeats, skipping classes,
-/// `\Q…\E` and the braces of escapes such as `\x{…}` and `\p{…}`. A pattern without a
-/// backreference (`facts.backref_max` zero) has none to find.
+/// `\Q…\E`, `(?#…)` comments ([`comment_end`]) and the braces of escapes such as `\x{…}` and
+/// `\p{…}`. A pattern without a backreference (`facts.backref_max` zero) has none to find.
 fn scan_item(item: &[u8], facts: PatternFacts) -> ItemScan {
     let mut scan = ItemScan::default();
     let mut i = 0;
     while i < item.len() {
-        if let Some((_, end)) = reference_at(item, i, facts) {
-            scan.backreference = true;
+        if let Some((group, end)) = reference_at(item, i, facts) {
+            scan.references = scan.references.and(group, reference_repeats(item, end));
             i = end;
             continue;
         }
@@ -718,6 +837,7 @@ fn scan_item(item: &[u8], facts: PatternFacts) -> ItemScan {
                 i = escape_end(item, i);
             }
             b'[' => i = class_end(item, i),
+            b'(' => i = comment_end(item, i).unwrap_or(i + 1),
             b'{' => {
                 if let Some((min, _, end)) = counts(item, i) {
                     scan.min_count = scan.min_count.max(min);
@@ -733,9 +853,25 @@ fn scan_item(item: &[u8], facts: PatternFacts) -> ItemScan {
     scan
 }
 
+/// The end of the `(?#…)` comment that starts at `i`, past its `)`, which PCRE2 reads as
+/// nothing, or `None` when no comment starts there or the scan cannot tell that it is one.
+///
+/// PCRE2 ends the comment at the first `)`. A `(?#` inside a `#` comment of extended mode is
+/// no comment, and the text after the newline that ends that comment counts again, so a body
+/// that holds a newline is not skipped: a line feed, a carriage return, a vertical tab, a form
+/// feed, or a byte of U+0085, U+2028 or U+2029. Nor is a body cut off by the end of the item.
+fn comment_end(item: &[u8], i: usize) -> Option<usize> {
+    if !item.get(i..)?.starts_with(b"(?#") {
+        return None;
+    }
+    let close = find(item, i + 3, b")")?;
+    let newline = |b: &u8| matches!(b, b'\n' | b'\r' | 0x0b | 0x0c | 0x85 | 0xa8 | 0xa9);
+    (!item[i + 3..close].iter().any(newline)).then_some(close + 1)
+}
+
 /// The group that a backreference compares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReferencedGroup {
+pub(crate) enum ReferencedGroup {
     /// The group of this number: `\1`, `\g1` or `\g{1}`.
     Number(u64),
     /// Any group: a name, which duplicate groups can share, or a relative number such as
@@ -838,50 +974,48 @@ impl Position {
     }
 }
 
-/// The units that the backreferences of the item `item` compare before the next callout, at
-/// `at`, with the capture offsets `captures` of the callout block: the start and the end of
+/// The units that the backreferences `references` of an item compare before the next callout,
+/// at `at`, with the capture offsets `captures` of the callout block: the start and the end of
 /// each group from group 0 up to the block's `capture_top`, `PCRE2_UNSET` for an unset group.
 ///
-/// Each backreference pays [`SUBJECT_BYTES_PER_CAPTURED_BYTE`] for each byte that its group
+/// A backreference pays [`SUBJECT_BYTES_PER_CAPTURED_BYTE`] for each byte that its group
 /// captured, times the most comparisons it makes before the next callout
 /// ([`reference_repeats`]), and never more than the rest of the subject, which no comparison
-/// reads past. One that may compare without limit pays the rest of the subject. A group
-/// number at or past `capture_top` is unset: the interpreter reads none of them
+/// reads past. One that may compare without limit pays the rest of the subject. The
+/// backreferences of one item pay together: for the group they all name, or the longest, times
+/// all their comparisons, and never more than the rest of the subject for each. That is at
+/// least what they pay one by one, and takes no reading of the item text.
+///
+/// A group number at or past `capture_top` is unset: the interpreter reads none of them
 /// (`offset >= Foffset_top` in `match_ref`), and the JIT's block sets `capture_top` past its
 /// last set group (`do_callout_jit`), so it compares nothing. A name or a relative number pays
 /// for the longest group set at the callout, which covers every group that duplicate names
-/// share. A group whose offsets are not a span of the subject pays the rest of the subject.
-/// A recursion or a subroutine call would reset the offsets at each call; the host refuses
-/// them ([`calls_group_anywhere`]).
-pub(crate) fn backreference_units(
-    item: &[u8],
-    facts: PatternFacts,
-    at: Position,
-    captures: &[usize],
-) -> u64 {
-    let groups = (captures.len() / 2) as u64;
-    let mut units: u64 = 0;
-    let mut i = 0;
-    while i < item.len() {
-        let Some((group, end)) = reference_at(item, i, facts) else {
-            i = match item[i] {
-                b'\\' => find_quote_end(item, i).unwrap_or_else(|| escape_end(item, i)),
-                b'[' => class_end(item, i),
-                _ => i + 1,
-            };
-            continue;
-        };
-        let length = match group {
-            ReferencedGroup::Number(n) => captured_bytes(captures, n, at),
-            ReferencedGroup::Any => (1..groups)
-                .map(|n| captured_bytes(captures, n, at))
-                .max()
-                .unwrap_or(0),
-        };
-        units = units.saturating_add(compared_bytes(length, reference_repeats(item, end), at));
-        i = end;
+/// share; finding it reads each group below `capture_top`, which the cost of every callout
+/// pays for (`per_callout` of [`MeteredRegex`](crate::MeteredRegex)). A group whose offsets
+/// are not a span of the subject pays the rest of the subject. A recursion or a subroutine
+/// call would reset the offsets at each call; the host refuses them
+/// ([`calls_group_anywhere`]).
+pub(crate) fn backreference_units(references: References, at: Position, captures: &[usize]) -> u64 {
+    if references.count == 0 {
+        return 0;
     }
-    units
+    let length = match references.group {
+        ReferencedGroup::Number(n) => captured_bytes(captures, n, at),
+        ReferencedGroup::Any => (1..(captures.len() / 2) as u64)
+            .map(|n| captured_bytes(captures, n, at))
+            .max()
+            .unwrap_or(0),
+    };
+    if length == 0 {
+        return 0;
+    }
+    let unlimited = references.count.saturating_mul(at.rest());
+    references.repeats.map_or(unlimited, |repeats| {
+        length
+            .saturating_mul(SUBJECT_BYTES_PER_CAPTURED_BYTE)
+            .saturating_mul(repeats)
+            .min(unlimited)
+    })
 }
 
 /// The bytes that group `n` captured, from the capture offsets `captures` of a callout at
@@ -897,20 +1031,6 @@ fn captured_bytes(captures: &[usize], n: u64, at: Position) -> u64 {
         Some(&[start, end]) if start <= end && end <= at.subject_length => (end - start) as u64,
         Some(_) => at.rest(),
         None => 0,
-    }
-}
-
-/// The subject bytes that a backreference to a group of `length` captured bytes compares at
-/// `at` when it compares up to `repeats` times, `None` for no limit
-/// ([`SUBJECT_BYTES_PER_CAPTURED_BYTE`]).
-fn compared_bytes(length: u64, repeats: Option<u64>, at: Position) -> u64 {
-    match repeats {
-        _ if length == 0 => 0,
-        Some(repeats) => length
-            .saturating_mul(SUBJECT_BYTES_PER_CAPTURED_BYTE)
-            .saturating_mul(repeats)
-            .min(at.rest()),
-        None => at.rest(),
     }
 }
 
@@ -1149,12 +1269,10 @@ mod tests {
         .lookbehinds
     }
 
-    /// A backreference item: its charge is read from the capture offsets at each callout.
-    const BACKREFERENCE: NextItem = NextItem {
-        backreference: true,
-        fixed: 0,
-        class_properties: 0,
-    };
+    /// How many backreferences the one item `item` spells.
+    fn references(item: &str, facts: PatternFacts) -> u64 {
+        classify_item(item.as_bytes(), facts).references.count
+    }
 
     /// A measure that knows no lookbehind, so each walks back the pattern's largest.
     fn unmeasured(_: &[u8]) -> Option<u32> {
@@ -1164,8 +1282,8 @@ mod tests {
     const fn fixed(units: u64) -> NextItem {
         NextItem {
             fixed: units,
-            backreference: false,
-            ..BACKREFERENCE
+            references: References::NONE,
+            class_properties: 0,
         }
     }
 
@@ -1175,14 +1293,44 @@ mod tests {
             r"\1", r"\g{1}", r"\g-1", r"\g{-1}", r"\g1", r"\k<n>", r"\k'n'", r"\k{n}", r"\g{n}",
             "(?P=n)", r"\1*", r"\8",
         ] {
-            assert_eq!(charged_alone(item, FACTS), [(0, BACKREFERENCE)], "{item}");
+            let next = classify_item(item.as_bytes(), FACTS);
+            assert_eq!(next.references.count, 1, "{item}");
+            assert_eq!(next.units(), 0, "{item}");
         }
-        let counted = NextItem {
-            fixed: 2,
-            ..BACKREFERENCE
-        };
-        assert_eq!(charged_alone(r"\1{2}", FACTS), [(0, counted)]);
+        let counted = classify_item(br"\1{2}", FACTS);
+        assert_eq!((counted.references.count, counted.fixed), (1, 2));
         assert_eq!(charged_alone(r"\X", FACTS), []);
+    }
+
+    /// A comment `(?#…)` inside an item is text PCRE2 reads as nothing: no count or
+    /// backreference in it is charged.
+    #[test]
+    fn the_text_of_a_comment_is_no_count_and_no_backreference() {
+        for item in [
+            "a(?#a{ 4004000 })",
+            r"a(?#\1{9})",
+            "a(?#{9})(?#{8})",
+            r"a(?#\Q)",
+        ] {
+            assert_eq!(charged_alone(item, FACTS), [], "{item}");
+        }
+        assert_eq!(references(r"\1(?#\1\1)?", FACTS), 1);
+        assert_eq!(charged_alone(r"a{3}(?#\1)", FACTS), [(0, fixed(3))]);
+    }
+
+    /// A body that could be the end of a `#` comment of extended mode and more text, or that
+    /// the item cuts off, is read as text: it charges more, never less.
+    #[test]
+    fn a_comment_the_scan_cannot_bound_is_read_as_text() {
+        for (item, count) in [
+            ("a(?#{9}", 9),
+            ("a(?#\n{9})", 9),
+            ("a(?#\r{9})", 9),
+            ("a(?#\u{2028}{9})", 9),
+        ] {
+            assert_eq!(charged_alone(item, FACTS), [(0, fixed(count))], "{item:?}");
+        }
+        assert_eq!(references("a(?#\n\\1)", FACTS), 1);
     }
 
     /// A subject of 1000 bytes at position 100, whose group 1 captured `0..5` and group 2
@@ -1196,7 +1344,8 @@ mod tests {
 
     /// The units of the backreferences of `item` at [`AT`] with `captures`.
     fn compared(item: &str, captures: &[usize]) -> u64 {
-        backreference_units(item.as_bytes(), BIG_FACTS, AT, captures)
+        let references = classify_item(item.as_bytes(), BIG_FACTS).references;
+        backreference_units(references, AT, captures)
     }
 
     /// Facts for a pattern with backreferences up to group 99.
@@ -1234,8 +1383,29 @@ mod tests {
             assert_eq!(compared(item, &CAPTURES), 900, "{item}");
         }
         let near_end = Position { current: 998, ..AT };
-        let item = r"\1".as_bytes();
-        assert_eq!(backreference_units(item, BIG_FACTS, near_end, &CAPTURES), 2);
+        let references = classify_item(br"\1", BIG_FACTS).references;
+        assert_eq!(backreference_units(references, near_end, &CAPTURES), 2);
+    }
+
+    /// The backreferences that the text of one item spells pay together, at least what each
+    /// pays alone, and never more than the rest of the subject for each.
+    #[test]
+    fn the_backreferences_of_one_item_pay_at_least_each_alone() {
+        // An extended-mode comment holds `\2`, which the scan cannot tell from text.
+        let alone = compared(r"\1 ", &CAPTURES) + compared(r"\2", &CAPTURES);
+        let together = compared(r"\1 # \2", &CAPTURES);
+        assert!(together >= alone, "{together} against {alone}");
+        assert_eq!(together, 1_800, "two unbounded references, the rest each");
+        assert_eq!(
+            compared(r"\1{2}\1{3}", &CAPTURES),
+            100,
+            "one group, five comparisons"
+        );
+        assert_eq!(
+            compared(r"\1?\2?", &CAPTURES),
+            40,
+            "the longest group, twice"
+        );
     }
 
     /// A name or a relative number pays for the longest group set at the callout, which covers
@@ -1282,7 +1452,7 @@ mod tests {
             backref_max: 12,
             ..FACTS
         };
-        assert_eq!(charged_alone(r"\12", twelve), [(0, BACKREFERENCE)]);
+        assert_eq!(references(r"\12", twelve), 1);
     }
 
     #[test]
@@ -1652,7 +1822,14 @@ mod tests {
         };
         let none: &[usize] = &[UNSET, UNSET];
         assert_eq!(charges.units(0, 4, at(0), none), 3, "the minimum of a{{3}}");
-        assert_eq!(unpack(charges.slots[0].load(Ordering::Relaxed)).fixed, 3);
+        assert_eq!(
+            unpack(
+                charges.slots[0].charge.load(Ordering::Relaxed),
+                charges.slots[0].references.load(Ordering::Relaxed)
+            )
+            .fixed,
+            3
+        );
         assert_eq!(charges.units(0, 4, at(50), none), 3, "kept");
         assert_eq!(charges.units(4, 4, at(50), none), lookbehind.walks(50));
         let five = [UNSET, UNSET, 30, 35];
@@ -1679,24 +1856,108 @@ mod tests {
         );
     }
 
+    /// The fuzz timeout family (`fuzz/seeds/term_pattern_work/backreference-comment`): a
+    /// backreference item that holds a comment of 8 KiB. The first search reads each item
+    /// once, and no callout after it reads item text, so the work of a callout does not grow
+    /// with the item.
+    #[test]
+    fn a_callout_reads_no_item_text_once_its_item_is_read() {
+        let (head, tail) = (r"(a+)+\1(?#", ")?[!?]");
+        let comment = "d".repeat(8192 - head.len() - tail.len());
+        let pattern = format!("{head}{comment}{tail}");
+        let regex = crate::MeteredRegex::new(&pattern, crate::Options::new()).unwrap();
+        let text = "aa".repeat(98);
+        let search = || {
+            let mut meter = crate::WorkMeter::new(20_000);
+            let searched = regex.try_for_each_match(&text, &mut meter, |_| {
+                std::ops::ControlFlow::<()>::Continue(())
+            });
+            assert!(searched.is_err(), "the search spends the budget");
+        };
+        let read = || regex.items.text_bytes_read.load(Ordering::Relaxed);
+        search();
+        let loaded = read();
+        assert!(
+            loaded <= pattern.len() as u64,
+            "the first search reads each item once: {loaded} bytes of {}",
+            pattern.len()
+        );
+        search();
+        assert_eq!(read() - loaded, 0, "bytes of item text read after the load");
+    }
+
+    /// Lookbehind spellings in a comment pay at the item that holds the comment, each the
+    /// widest walk of the pattern, found by position, not read one by one.
+    #[test]
+    fn several_lookbehinds_in_one_item_pay_the_widest_walk_each() {
+        let pattern = "a(?#(?<=(?<=)(?<=b|c)";
+        let spelling = |position, branches, length| Lookbehind {
+            position,
+            branches,
+            length,
+        };
+        let narrow = spelling(4, 1, 4);
+        let widest = spelling(0, 2, 4);
+        let lookbehinds = vec![narrow, spelling(8, 1, 2), spelling(13, 2, 1)];
+        let charges = ItemCharges::new(pattern.as_bytes(), FACTS, lookbehinds);
+        let at = Position {
+            current: 50,
+            subject_length: 100,
+        };
+        let none: &[usize] = &[UNSET, UNSET];
+        assert_eq!(charges.units(0, 13, at, none), 2 * widest.walks(50));
+        assert_eq!(charges.units(13, 4, at, none), spelling(13, 2, 1).walks(50));
+        let near = Position { current: 3, ..at };
+        assert_eq!(charges.units(0, 13, near, none), 2 * widest.walks(3));
+        assert!(widest.walks(3) >= narrow.walks(3));
+    }
+
     #[test]
     fn a_slot_keeps_every_charge_it_packs() {
-        for next in [
-            NextItem::default(),
-            BACKREFERENCE,
-            NextItem {
-                backreference: true,
+        let reference = |count, group, repeats| References {
+            count,
+            group,
+            repeats,
+        };
+        for references in [
+            References::NONE,
+            reference(1, ReferencedGroup::Number(1), Some(1)),
+            reference(2, ReferencedGroup::Any, None),
+            reference(
+                0xFFFF,
+                ReferencedGroup::Number(0xFFFF),
+                Some(SLOT_FIELD_MAX - 1),
+            ),
+        ] {
+            let next = NextItem {
+                references,
                 fixed: 65_535,
                 class_properties: 32_768,
-            },
-        ] {
-            assert_eq!(unpack(pack(next)), next);
+            };
+            for next in [
+                next,
+                NextItem {
+                    references,
+                    ..NextItem::default()
+                },
+            ] {
+                let (charge, packed) = pack(next);
+                assert_eq!(unpack(charge, packed), next);
+            }
         }
         let huge = NextItem {
             fixed: u64::MAX,
+            references: reference(1, ReferencedGroup::Number(1 << 20), Some(u64::MAX)),
             ..NextItem::default()
         };
-        assert_eq!(unpack(pack(huge)).fixed, SLOT_FIELD_MAX);
+        let (charge, packed) = pack(huge);
+        let kept = unpack(charge, packed);
+        assert_eq!(kept.fixed, SLOT_FIELD_MAX);
+        assert_eq!(
+            kept.references,
+            reference(1, ReferencedGroup::Any, None),
+            "a group past the field pays for the longest, a sum past it has no limit"
+        );
     }
 
     /// One pattern read from its text and from PCRE2's callout list.
