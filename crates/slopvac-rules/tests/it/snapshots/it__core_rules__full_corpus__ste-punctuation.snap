@@ -411,3 +411,7 @@ expression: out
 5891	core:ste-punctuation.semicolon-used	1315..1316	";"
 5891	core:ste-punctuation.semicolon-used	2801..2802	";"
 5891	core:ste-punctuation.semicolon-used	3406..3407	";"
+5895	core:ste-punctuation.semicolon-used	355..356	";"
+5896	core:ste-punctuation.semicolon-used	1315..1316	";"
+5896	core:ste-punctuation.semicolon-used	3055..3056	";"
+5896	core:ste-punctuation.semicolon-used	3660..3661	";"

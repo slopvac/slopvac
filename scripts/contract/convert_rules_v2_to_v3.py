@@ -762,7 +762,7 @@ FIX_OVERRIDES = {
     ),
     "prose-craft.directional-ref": (
         "Name or link the target section, table, or element.",
-        "Name or link the target section, table or element.",
+        "Name or link the target section, table or element. A sentence in a table cell that says `above` or `below` stays silent unless the same sentence names a side, such as `on the right`, so in a cell name the target when it is not the text right before or after the table.",
     ),
     "prose-craft.first-person-plural": (
         "Put the artifact in the subject slot.",

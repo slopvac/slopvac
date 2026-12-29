@@ -87,11 +87,20 @@ Not speed. Patience.
 <!-- silent: fp, a listed noun and an exhortation noun after a bare comma -->
 Not speed, patience.
 
-<!-- silent: fp, a listed noun and an answer word that ends in an exclamation mark, an interjection -->
+<!-- fires: tp, a listed answer that ends in an exclamation mark (slopvac-sc49.53) -->
+<!-- matches: Not tooling. Rigor -->
 Not tooling. Rigor!
 
-<!-- silent: fp, a listed noun and an answer word with an exclamation mark after a bare comma -->
+<!-- fires: tp, a listed answer with an exclamation mark after a bare comma -->
+<!-- matches: Not hope, consistency -->
 Not hope, consistency!
+
+<!-- fires: tp, an exclaimed answer in a second fragment -->
+<!-- matches: Not speed. Determinism -->
+Not speed. Determinism!
+
+<!-- silent: fp, a listed answer as a question asks rather than states -->
+Not speed, determinism?
 
 <!-- silent: fp, a listed noun and an instruction after a bare comma (PR review r2) -->
 Not power, try another cable.
@@ -149,3 +158,84 @@ Not luck. The retry loop handles a dropped connection.
 
 <!-- silent: fp, a hyphenated word that starts with a listed noun -->
 Not speed-tested, retry later.
+
+<!-- fires: tp, a bare noun about form and a listed answer after a bare comma (slopvac-sc49.47) -->
+<!-- matches: Not syntax, semantics -->
+Not syntax, semantics.
+
+<!-- fires: tp, a bare noun about form and a listed answer in a second fragment -->
+<!-- matches: Not words. Meaning -->
+Not words. Meaning.
+
+<!-- silent: fp, a noun about form and an instruction after a bare comma -->
+Not syntax, check the schema.
+
+<!-- fires: tp, a listed answer and first in a second fragment (slopvac-sc49.48) -->
+<!-- matches: Not speed. Predictability first -->
+Not speed. Predictability first.
+
+<!-- fires: tp, a modifier and a listed noun in a second fragment -->
+<!-- matches: Not speed. Sound engineering -->
+Not speed. Sound engineering.
+
+<!-- silent: fp, an instruction with first after a listed noun -->
+Not power. Check first.
+
+<!-- silent: fp, a modifier and a word outside the list, an interjection -->
+Not power. Good thinking.
+
+<!-- fires: tp, a modifier and a listed noun after a bare comma (slopvac-sc49.51) -->
+<!-- matches: Not speed, sound engineering -->
+Not speed, sound engineering.
+
+<!-- fires: tp, a modifier and a listed answer after a bare comma -->
+<!-- matches: Not tooling, good habits -->
+Not tooling, good habits.
+
+<!-- fires: tp, a listed answer and first after a bare comma -->
+<!-- matches: Not speed, clarity first -->
+Not speed, clarity first.
+
+<!-- silent: fp, an instruction with first after a bare comma -->
+Not power, check first.
+
+<!-- fires: tp, a modifier marks an answer that is also a verb as a noun (slopvac-sc49.50) -->
+<!-- matches: Not features. Good design -->
+Not features. Good design.
+
+<!-- fires: tp, a modifier and an answer that is also a verb after a bare comma -->
+<!-- matches: Not talent, deliberate practice -->
+Not talent, deliberate practice.
+
+<!-- silent: fp, a modifier and a verb with an object, an instruction -->
+Not power. Better focus the beam.
+
+<!-- silent: fp, a noun about form before but and an instruction -->
+Not syntax, but check the schema anyway.
+
+<!-- silent: fp, a noun about form and a quantifier that opens an instruction -->
+Not syntax, more later.
+
+<!-- silent: fp, a quantifier answer with an exclamation mark -->
+Not power, more later!
+
+<!-- silent: fp, a punctuation cluster that asks a question -->
+Not speed, determinism!?
+
+<!-- silent: fp, better before a word that is also a verb, an instruction -->
+Not power. Better focus! The target is moving.
+
+<!-- silent: fp, a dot inside a filename after a listed answer in a second fragment -->
+Not style. Meaning.md describes the schema.
+
+<!-- silent: fp, a dot inside a filename after a listed answer after a bare comma -->
+Not syntax, semantics.yaml holds the definitions.
+
+<!-- silent: fp, a dot inside a filename after a modifier and a listed answer -->
+Not speed. Sound engineering.md lists the checks.
+
+<!-- silent: fp, a dot inside a version number after a quantifier answer -->
+Not power, more 1.5 release notes follow.
+
+<!-- silent: fp, a question cluster that starts with a dot after a quantifier answer -->
+Not power, more later...?
