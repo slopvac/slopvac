@@ -58,8 +58,17 @@ Excluded: clients MUST NOT access telemetry.
 <!-- fires: tp, the same note outside an expectation -->
 The step does not pin the text that fills an empty section of the body.
 
-<!-- fires: known fp, a relative clause that closes with a comma: a closed test for it needs a variable-length lookbehind (PR #1750 review) -->
+<!-- silent: fp, a relative clause that closes with a comma before its main verb (slopvac-8l4.24.142) -->
 A key that the trust store does not pin, gives signature-invalid.
+
+<!-- silent: fp, a relative clause that closes with a comma before its main verb (slopvac-8l4.24.142) -->
+A file that the lock does not pin, fails the check.
+
+<!-- fires: tp, near miss: a comma then a clause with its own subject -->
+The project does not pin, the lock file does.
+
+<!-- fires: tp, near miss: a comma then a clause with its own subject -->
+The project does not pin, versions drift.
 
 <!-- fires: known fp, a bare label that opens a list (slopvac-sc49.56) -->
 Out of scope:
