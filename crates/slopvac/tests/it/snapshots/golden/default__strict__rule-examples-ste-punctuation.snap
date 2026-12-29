@@ -118,13 +118,13 @@ expression: document
       "budget": null,
       "category": "docs-discipline",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "findings": 2,
+      "gating_per_100_words": 0.98,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 1.961,
+      "score": 90.2,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 2
     },
     {
       "budget": null,
@@ -356,26 +356,61 @@ expression: document
     }
   ],
   "errors": 0,
-  "findings": [],
+  "findings": [
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 24,
+      "end_column": 41,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "release candidate",
+      "message": "prerelease reference: release candidate -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
+      "rule_id": "core:docs-discipline.prerelease-reference",
+      "severity": "warning",
+      "span": {
+        "end": 514,
+        "start": 497
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "docs-discipline",
+      "column": 50,
+      "end_column": 67,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "release candidate",
+      "message": "prerelease reference: release candidate -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
+      "rule_id": "core:docs-discipline.prerelease-reference",
+      "severity": "warning",
+      "span": {
+        "end": 682,
+        "start": 665
+      }
+    }
+  ],
   "gate": {
-    "passed": true,
-    "reasons": []
+    "passed": false,
+    "reasons": [
+      "score 80.4, minimum 85.0"
+    ]
   },
   "paragraphs": 10,
   "path": "rule-examples-ste-punctuation.md",
-  "per_100_words": 0.0,
+  "per_100_words": 1.961,
   "profile": "strict",
   "prose": {
     "errors": 0,
-    "findings": 0,
-    "per_100_words": 0.0,
-    "warnings": 0
+    "findings": 2,
+    "per_100_words": 1.961,
+    "warnings": 2
   },
-  "score": 100.0,
+  "score": 80.4,
   "sentences": 11,
   "suggestions": 0,
-  "total_findings": 0,
+  "total_findings": 2,
   "unchecked": [],
-  "warnings": 0,
+  "warnings": 2,
   "words": 102
 }

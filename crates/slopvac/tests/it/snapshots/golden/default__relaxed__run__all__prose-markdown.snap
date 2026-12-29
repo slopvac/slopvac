@@ -95,11 +95,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "docs-discipline",
         "errors": 27,
-        "findings": 32,
-        "per_100_words": 0.206,
-        "score": 97.3,
+        "findings": 34,
+        "per_100_words": 0.219,
+        "score": 97.1,
         "suggestions": 0,
-        "warnings": 5
+        "warnings": 7
       },
       {
         "category": "orwell",
@@ -275,18 +275,18 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 47,
     "errors": 146,
-    "findings": 475,
+    "findings": 477,
     "passed": false,
-    "per_100_words": 3.065,
+    "per_100_words": 3.077,
     "prose": {
       "errors": 120,
-      "findings": 330,
-      "per_100_words": 2.129,
-      "warnings": 210
+      "findings": 332,
+      "per_100_words": 2.142,
+      "warnings": 212
     },
-    "score": 92.5,
+    "score": 92.4,
     "suggestions": 0,
-    "warnings": 329,
+    "warnings": 331,
     "words": 15500
   }
 }
