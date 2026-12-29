@@ -40,7 +40,10 @@ fn parse(data: &[u8]) -> Option<(&str, String)> {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    Some((pattern, format!("The key ACME-1042 {}\n", unit.repeat(repeat))))
+    Some((
+        pattern,
+        format!("The key ACME-1042 {}\n", unit.repeat(repeat)),
+    ))
 }
 
 /// The nanoseconds that linting `text` takes, with `pattern` as the one terms pattern or with
