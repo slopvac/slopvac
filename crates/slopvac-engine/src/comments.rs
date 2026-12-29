@@ -53,14 +53,16 @@ pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, Engi
     let mut masked = source.as_bytes().to_vec();
     let mut text: Vec<Range<usize>> = Vec::new();
     let mut kept = 0;
+    let code = rust_code_lines(source, language)?;
     for fragment in &fragments {
         for token in fragment.projection().tokens() {
             if token.kind == CommentToken::Identity {
                 blank(&mut masked, kept, token.src.start());
                 kept = token.src.end();
                 let start = token.src.start();
+                blank_code(&mut masked, start, start + token.text.len(), &code);
                 let mut last = 0;
-                for run in html_runs(&token.text)
+                for run in gap_runs(start, &token.text, &code)
                     .into_iter()
                     .chain(std::iter::once(token.text.len()..token.text.len()))
                 {
@@ -71,7 +73,7 @@ pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, Engi
                 }
             }
         }
-        parsed.blocks.push(block(fragment)?);
+        parsed.blocks.push(block(fragment, &code)?);
     }
     blank(&mut masked, kept, source.len());
     let masked = String::from_utf8(masked).map_err(|e| {
@@ -804,9 +806,60 @@ fn model_span(start: usize, end: usize) -> Result<Span, EngineError> {
     Span::new(start, end).map_err(|e| EngineError::Internal(e.to_string()))
 }
 
+/// The source ranges of the lines of a Rust `source` that `rustdoc` reads as a code block of a
+/// doc comment, which is code and not prose: a doc test, or an indented block. Empty for
+/// another `language`.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit, and [`EngineError::Parse`] when
+/// the Markdown parser fails.
+fn rust_code_lines(source: &str, language: Language) -> Result<Vec<Range<usize>>, EngineError> {
+    if language != Language::Rust {
+        return Ok(Vec::new());
+    }
+    let docs = slopvac_comments::rust_docs(source).map_err(EngineError::Comments)?;
+    let mut code = Vec::new();
+    for group in &docs.groups {
+        code.extend(doc_code_lines(source, group)?);
+    }
+    Ok(code)
+}
+
+/// The runs of a token that are not prose, as byte ranges of its `text` that starts at source
+/// byte `start`, in order and apart: its `<!-- ... -->` runs and the parts of `code` it holds.
+fn gap_runs(start: usize, text: &str, code: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut runs = html_runs(text);
+    let end = start + text.len();
+    runs.extend(
+        code.iter()
+            .filter(|c| c.start < end && start < c.end)
+            .map(|c| c.start.max(start) - start..c.end.min(end) - start),
+    );
+    runs.sort_by_key(|r| r.start);
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(runs.len());
+    for run in runs {
+        match merged.last_mut() {
+            Some(prev) if run.start <= prev.end => prev.end = prev.end.max(run.end),
+            _ => merged.push(run),
+        }
+    }
+    merged
+}
+
+/// Blank `from..to` of `masked` where it lies in a range of `code`, so the lexical scan
+/// does not see code.
+fn blank_code(masked: &mut [u8], from: usize, to: usize, code: &[Range<usize>]) {
+    for c in code {
+        let (a, b) = (from.max(c.start), to.min(c.end));
+        if a < b {
+            blank(masked, a, b);
+        }
+    }
+}
+
 /// A fragment as a paragraph. Its tokens keep their source ranges, so a match maps back to
 /// the exact bytes; the delimiters of the comment are gaps between the tokens.
-fn block(fragment: &Fragment) -> Result<Block, EngineError> {
+fn block(fragment: &Fragment, code: &[Range<usize>]) -> Result<Block, EngineError> {
     let mut projection = Projection::new();
     for token in fragment.projection().tokens() {
         match token.kind {
@@ -828,7 +881,7 @@ fn block(fragment: &Fragment) -> Result<Block, EngineError> {
                     }
                     Ok(())
                 };
-                for run in html_runs(&token.text) {
+                for run in gap_runs(token.src.start(), &token.text, code) {
                     keep(last, run.start)?;
                     last = run.end;
                 }

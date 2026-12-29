@@ -132,6 +132,17 @@ fn an_indented_or_fenced_directive_is_an_example(
     assert_eq!(lines(&lint(language, source)), lines_found);
 }
 
+/// A line in a code block of a Rust doc comment is code, which `rustdoc` runs as a doc test,
+/// and not prose (slopvac-8l4.24.166). The `dull` rule reads `leverage` in prose only.
+#[rstest]
+#[case::fire_prose_beside_a_fence("/// leverage\n/// ```\n/// let a = 1;\n/// ```\npub fn f() {}\n", &[1])]
+#[case::silent_fenced_doc_test("/// ```\n/// let leverage = 1;\n/// ```\npub fn f() {}\n", &[])]
+#[case::silent_indented_block("/// Example:\n///\n///     leverage()\npub fn f() {}\n", &[])]
+#[case::near_miss_plain_comment_fence("// ```\n// leverage\n// ```\nfn f() {}\n", &[2])]
+fn a_rust_doc_code_block_is_not_prose(#[case] source: &str, #[case] lines_found: &[usize]) {
+    assert_eq!(lines(&lint(Language::Rust, source)), lines_found);
+}
+
 #[rstest]
 #[case::heading(json!({"scope": "heading"}))]
 #[case::sentence(json!({"scope": "sentence"}))]
