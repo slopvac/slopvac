@@ -38,7 +38,8 @@ mod symlink;
 mod walk;
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::Path;
+use std::sync::Arc;
 
 use slopvac_config::Code;
 
@@ -81,8 +82,8 @@ pub struct Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
     /// The file that holds the setting, as the file system spells it, so that the JSON output
-    /// can refuse a name that is not UTF-8.
-    pub file: PathBuf,
+    /// can refuse a name that is not UTF-8. The records of one run share one copy.
+    pub file: Arc<Path>,
     /// The key path, such as `vale.binary` or `overrides[0].guidance`.
     pub key: String,
     /// One-based line of the key.
@@ -101,7 +102,7 @@ impl Dropped {
     /// A setting at `line` of `file`.
     #[must_use]
     pub fn new(
-        file: impl Into<PathBuf>,
+        file: impl Into<Arc<Path>>,
         key: impl Into<String>,
         line: usize,
         reason: impl Into<String>,
@@ -120,7 +121,7 @@ impl Dropped {
     #[must_use]
     pub fn suppression(count: usize) -> Self {
         Self {
-            file: PathBuf::new(),
+            file: Arc::from(Path::new("")),
             key: String::new(),
             line: 0,
             reason: MigrateText::DroppedSuppressed { count }.to_string(),

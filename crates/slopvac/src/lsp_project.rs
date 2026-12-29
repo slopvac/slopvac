@@ -171,6 +171,14 @@ struct ConfigRead {
     stamps: Arc<Stamps>,
 }
 
+/// A config read that failed, with the stamps of the files it read taken before it began, as
+/// a [`ConfigRead`] keeps them: a file repaired after the read failed then differs from its
+/// stamp once the client's watch covers it.
+struct FailedRead {
+    error: ConfigError,
+    stamps: Stamps,
+}
+
 /// A warning that a catalogue gave and the server has not taken yet, with what drops it: the
 /// files whose change drops that catalogue, and whether a change of the plugin state does. It
 /// outlives the catalogue when the cache evicts it, as the build that gave it finished.
@@ -565,27 +573,29 @@ fn nearest(presets: &dyn Presets, dir: &Path) -> Result<Option<Arc<LoadedConfig>
 /// was stamped: `found` names the files, they are stamped, and the config is read again. A
 /// read that goes through a file with no stamp yet, as when an `extends` entry changed
 /// meanwhile, has its new files stamped and is read again, up to [`MAX_READS`] reads in all;
-/// then the answer is `None`. No config, or a read that fails, is the answer as it is: it
-/// builds nothing.
+/// then the answer is `None`. A read that fails is kept the same way, with the stamps of the
+/// files it went through. No config is the answer as it is: it builds nothing.
 fn read_stamped(
     presets: &dyn Presets,
     dir: &Path,
     mut found: Result<Option<Arc<LoadedConfig>>, ConfigError>,
-) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+) -> Option<Result<Option<ConfigRead>, FailedRead>> {
     let mut stamps = Stamps::new();
     for reads in 1..=MAX_READS {
-        let config = match found {
-            Ok(Some(config)) => config,
+        let names = match &found {
+            Ok(Some(config)) => config_names(config),
             Ok(None) => return Some(Ok(None)),
-            Err(error) => return Some(Err(error)),
+            Err(error) => error_names(error),
         };
-        let names = config_names(&config);
         if names.iter().all(|name| stamps.contains_key(name)) {
             stamps.retain(|name, _| names.contains(name));
-            return Some(Ok(Some(ConfigRead {
-                config,
-                stamps: Arc::new(stamps),
-            })));
+            return Some(match found {
+                Ok(config) => Ok(config.map(|config| ConfigRead {
+                    config,
+                    stamps: Arc::new(stamps),
+                })),
+                Err(error) => Err(FailedRead { error, stamps }),
+            });
         }
         if reads == MAX_READS {
             break;
@@ -598,6 +608,14 @@ fn read_stamped(
         found = nearest(presets, dir);
     }
     None
+}
+
+/// The files that the failed read `error` read or tried to read, each under every name it has
+/// (see [`watch_all`]).
+fn error_names(error: &ConfigError) -> BTreeSet<PathBuf> {
+    let mut names = BTreeSet::new();
+    watch_all(&mut names, error.dependencies());
+    names
 }
 
 /// The files that `config` read, each under every name it has (see [`watch_all`]), absolute
@@ -926,11 +944,15 @@ impl Project {
         };
         let found = match found {
             Ok(found) => found,
-            Err(ConfigError::Io { file: None, .. }) if dir != self.root => return,
-            Err(error) => {
-                self.remember(epoch, dir, Err(&error));
-                if !known(failures, &self.failure_path(&error)) {
-                    failures.push(self.failure_of(&error).shown());
+            Err(FailedRead {
+                error: ConfigError::Io { file: None, .. },
+                ..
+            }) if dir != self.root => return,
+            Err(failed) => {
+                self.remember(epoch, dir, Err(&failed));
+                let error = &failed.error;
+                if !known(failures, &self.failure_path(error)) {
+                    failures.push(self.failure_of(error).shown());
                 }
                 return;
             }
@@ -956,7 +978,7 @@ impl Project {
         dir: &Path,
         discovery: &Discovery<'_>,
         stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
-    ) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+    ) -> Option<Result<Option<ConfigRead>, FailedRead>> {
         let first = discovery.nearest(dir);
         if let Ok(Some(config)) = &first
             && let Some(read) = stamped.get(&ConfigKey::of(Some(config)))
@@ -976,16 +998,12 @@ impl Project {
     /// failed, or fails on another file than the one before it, queues the file of the earlier
     /// failure to be cleared, unless the failed read of another folder still shows on it, and
     /// drops that failure from the queue (config.md, section 2.2).
-    fn remember(&self, epoch: u64, dir: &Path, found: Result<Option<&ConfigRead>, &ConfigError>) {
+    fn remember(&self, epoch: u64, dir: &Path, found: Result<Option<&ConfigRead>, &FailedRead>) {
         let stamps = match found {
             Ok(read) => read.map_or_default(|read| Stamps::clone(&read.stamps)),
-            Err(error) => {
-                let mut files = BTreeSet::new();
-                watch_all(&mut files, error.dependencies());
-                // Stamped without the lock, so a lint goes on meanwhile.
-                lsp_stamp::stamps(&files)
-            }
+            Err(failed) => failed.stamps.clone(),
         };
+        let found = found.map_err(|failed| &failed.error);
         let Some(mut loaded) = self.current(epoch) else {
             return;
         };
@@ -1312,10 +1330,10 @@ impl Project {
         self.paused_at(Stage::ConfigRead);
         // A reload that ran meanwhile keeps nothing of an answer for the old config.
         self.remember(epoch, dir, found.as_ref().map(Option::as_ref));
-        if let Err(error) = &found {
-            self.queue_failure(epoch, dir, error);
+        if let Err(failed) = &found {
+            self.queue_failure(epoch, dir, &failed.error);
         }
-        found.map_err(|e| LintError(config_error(&e, &self.root).message))
+        found.map_err(|failed| LintError(config_error(&failed.error, &self.root).message))
     }
 
     /// Queue the failure of reading the config of `dir` under `epoch` for the server, which
@@ -1719,6 +1737,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use slopvac_lsp::test_support::file_uri;
 
     const WAIT: Duration = Duration::from_secs(20);
 
@@ -2099,7 +2118,171 @@ mod tests {
         assert!(!lexicon_found(&linter, &document));
     }
 
-    /// The check that follows a watch the client took covers a build still in progress: the
+    /// A failed read of an extended file that no watch covers yet, repaired before the stamp
+    /// of that file is taken, still differs at the check after the client takes the watch:
+    /// the stamps of a failed read predate a read that failed too, so the client's answer to
+    /// the watch, with no file event, reloads, and the open document is published again with
+    /// its finding in place of `lsp-lint-incomplete` (slopvac-kjzt.38).
+    #[test]
+    fn an_extended_file_repaired_after_a_failed_read_is_reloaded_at_the_watch_check() {
+        let (_dir, root, server) = nested_project();
+        let base = root.join("base.toml");
+        std::fs::write(&base, "this is not [ toml\n").unwrap();
+        std::fs::write(
+            root.join("sub/slopvac.toml"),
+            "schema_version = 3\nextends = [\"../base.toml\"]\n",
+        )
+        .unwrap();
+        let project = Arc::clone(&server.linter.project);
+        let session = Session::start(server);
+        let (reached, proceed) = pause_at(&project, Stage::ConfigRead);
+        let document = root.join("sub/a.md");
+        session.open(&document);
+        // The lookup failed on the extended file and has not stamped what it read.
+        reached.recv_timeout(WAIT).unwrap();
+        std::fs::write(&base, "schema_version = 3\n").unwrap();
+        *project.pause.lock().unwrap() = None;
+        proceed.send(()).unwrap();
+        let watches_base = |m: &serde_json::Value| {
+            m["method"] == "client/registerCapability"
+                && m["params"]["registrations"][0]["registerOptions"]["watchers"]
+                    .as_array()
+                    .is_some_and(|w| {
+                        w.iter()
+                            .any(|w| w["globPattern"] == base.display().to_string())
+                    })
+        };
+        let frames = session.until(&watches_base);
+        let doc = file_uri(&document);
+        assert_eq!(codes_on(&frames, &doc), [["lsp-lint-incomplete"]]);
+
+        // The answer is the only news of the repair: no file event follows it. It is handled
+        // before the next document opens, and the one lint worker takes its jobs in order, so
+        // the reload's lint of the open document is published before the new document's.
+        session.respond(frames.last().unwrap());
+        let barrier = root.join("b.md");
+        session.open(&barrier);
+        let barrier = file_uri(&barrier);
+        let frames = session.until(&|m| published_on(m, &barrier));
+        let relinted = codes_on(&frames, &doc);
+        assert!(
+            relinted
+                .iter()
+                .any(|codes| codes.iter().any(|c| c == LEXICON)),
+            "{relinted:?}"
+        );
+        assert!(
+            !relinted
+                .iter()
+                .flatten()
+                .any(|c| c == "lsp-lint-incomplete"),
+            "{relinted:?}"
+        );
+        session.finish();
+    }
+
+    /// A client of the language server over an in-memory connection, which offers a watch.
+    struct Session {
+        client: lsp_server::Connection,
+        serving: std::thread::JoinHandle<Result<slopvac_lsp::Exit, slopvac_lsp::ServerError>>,
+    }
+
+    impl Session {
+        /// Serve `server` and finish the handshake, taking the first watch registration.
+        fn start(server: ProjectServer) -> Self {
+            let (server_side, client) = lsp_server::Connection::memory();
+            let serving = std::thread::spawn(move || server.into_server().serve(&server_side));
+            let session = Self { client, serving };
+            session.send(lsp_server::Message::Request(lsp_server::Request::new(
+                lsp_server::RequestId::from(1),
+                "initialize".to_owned(),
+                serde_json::json!({"processId": null, "rootUri": null, "capabilities": {
+                    "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}}),
+            )));
+            session.notify("initialized", serde_json::json!({}));
+            let first = session.until(&|m| m["method"] == "client/registerCapability");
+            session.respond(first.last().unwrap());
+            session
+        }
+
+        fn send(&self, message: lsp_server::Message) {
+            self.client.sender.send(message).unwrap();
+        }
+
+        fn notify(&self, method: &str, params: serde_json::Value) {
+            self.send(lsp_server::Message::Notification(
+                lsp_server::Notification::new(method.to_owned(), params),
+            ));
+        }
+
+        /// Accept the server's request `request`.
+        fn respond(&self, request: &serde_json::Value) {
+            let id: lsp_server::RequestId = serde_json::from_value(request["id"].clone()).unwrap();
+            self.send(lsp_server::Message::Response(lsp_server::Response::new_ok(
+                id,
+                serde_json::Value::Null,
+            )));
+        }
+
+        /// Open the document at `path` with the text [`SLOPPY`].
+        fn open(&self, path: &Path) {
+            self.notify(
+                "textDocument/didOpen",
+                serde_json::json!({"textDocument": {"uri": file_uri(path),
+                    "languageId": "markdown", "version": 1, "text": SLOPPY}}),
+            );
+        }
+
+        /// Every message from the server up to and including the first that `stop` takes.
+        fn until(&self, stop: &dyn Fn(&serde_json::Value) -> bool) -> Vec<serde_json::Value> {
+            let mut frames = Vec::new();
+            loop {
+                let message = self.client.receiver.recv_timeout(WAIT).unwrap();
+                let frame = serde_json::to_value(&message).unwrap();
+                let done = stop(&frame);
+                frames.push(frame);
+                if done {
+                    return frames;
+                }
+            }
+        }
+
+        /// Shut the server down and wait for it to end.
+        fn finish(self) {
+            self.send(lsp_server::Message::Request(lsp_server::Request::new(
+                lsp_server::RequestId::from(2),
+                "shutdown".to_owned(),
+                serde_json::Value::Null,
+            )));
+            self.until(&|m| m["id"] == 2);
+            self.notify("exit", serde_json::Value::Null);
+            self.serving.join().unwrap().unwrap();
+        }
+    }
+
+    /// The diagnostic codes of each publication for the document at `uri` in `frames`.
+    fn codes_on(frames: &[serde_json::Value], uri: &str) -> Vec<Vec<String>> {
+        frames
+            .iter()
+            .filter(|m| published_on(m, uri))
+            .map(diagnostic_codes)
+            .collect()
+    }
+
+    /// Whether `message` publishes the diagnostics of the document at `uri`.
+    fn published_on(message: &serde_json::Value, uri: &str) -> bool {
+        message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri
+    }
+
+    /// The codes of the diagnostics that `message` publishes.
+    fn diagnostic_codes(message: &serde_json::Value) -> Vec<String> {
+        message["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
     /// plugin lock that the catalogue of the root config read, created before that build
     /// joined the cache, is named, though no cached build read it.
     #[test]

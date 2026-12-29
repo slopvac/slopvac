@@ -1,6 +1,8 @@
 //! Bounded collection of the warnings, notes and blocking records a run reports.
 
+use std::cell::OnceCell;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::Dropped;
 use crate::messages::MigrateText;
@@ -94,6 +96,40 @@ pub(crate) struct Blockers {
     suppressed: usize,
 }
 
+/// The source label of one config run, copied at its first record and shared by every record
+/// after it, blocker or notice, so a run that records nothing copies nothing.
+pub(crate) struct SourceLabel<'a> {
+    path: &'a Path,
+    copy: OnceCell<Arc<Path>>,
+}
+
+impl<'a> SourceLabel<'a> {
+    pub(crate) fn new(path: &'a Path) -> Self {
+        Self {
+            path,
+            copy: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn path(&self) -> &'a Path {
+        self.path
+    }
+
+    /// The run's one copy of the label, made on the first call.
+    pub(crate) fn shared(&self) -> &Arc<Path> {
+        self.copy.get_or_init(|| Arc::from(self.path))
+    }
+}
+
+/// The file of the last kept record when it names `file`, else `file` itself, so the list holds
+/// one copy of a long label however many records name it.
+fn shared_file(items: &[Dropped], file: &Arc<Path>) -> Arc<Path> {
+    match items.last() {
+        Some(last) if last.file == *file => Arc::clone(&last.file),
+        _ => Arc::clone(file),
+    }
+}
+
 impl Blockers {
     /// How many settings block, kept or not.
     pub(crate) fn total(&self) -> usize {
@@ -107,12 +143,13 @@ impl Blockers {
     /// Records the setting at `line` of `file`. Past the cap it only counts, without copying.
     /// `file` is kept whole, because the JSON output names the file by it and the file system
     /// bounds its length; the text report cuts it.
-    pub(crate) fn record(&mut self, file: &Path, key: &str, line: usize, reason: &str) {
+    pub(crate) fn record(&mut self, file: &Arc<Path>, key: &str, line: usize, reason: &str) {
         if self.items.len() >= MAX_MESSAGES {
             self.suppressed = self.suppressed.saturating_add(1);
             return;
         }
-        let mut record = Dropped::new(file, clip(key), line, clip(reason));
+        let shared = shared_file(&self.items, file);
+        let mut record = Dropped::new(shared, clip(key), line, clip(reason));
         record.cut_file_in_text = true;
         self.items.push(record);
     }
@@ -163,7 +200,7 @@ mod tests {
     #[test]
     fn a_cut_blocking_field_does_not_keep_the_big_allocation() {
         let mut list = Blockers::default();
-        list.record(Path::new(&long()), &long(), 3, &long());
+        list.record(&Arc::from(Path::new(&long())), &long(), 3, &long());
         let kept = list.finish();
         for field in [&kept[0].key, &kept[0].reason] {
             assert!(field.capacity() < 2048, "{}", field.capacity());
@@ -173,13 +210,28 @@ mod tests {
     #[test]
     fn records_past_the_cap_are_counted_and_the_status_stays_blocking() {
         let mut list = Blockers::default();
+        let file = Arc::from(Path::new("a.toml"));
         for _ in 0..(MAX_MESSAGES + 5) {
-            list.record(Path::new("a.toml"), "k", 1, "r");
+            list.record(&file, "k", 1, "r");
         }
         list.push(&Dropped::suppression(7));
         assert_eq!(list.total(), MAX_MESSAGES + 12);
         let kept = list.finish();
         assert_eq!(kept.len(), MAX_MESSAGES + 1);
         assert_eq!(kept[MAX_MESSAGES].suppressed, 12);
+    }
+
+    /// A run's label is copied at its first record, and a blocker and a notice share that copy
+    /// (slopvac-8l4.16.74).
+    #[test]
+    fn a_blocker_and_a_notice_share_the_one_copy_of_the_label() {
+        let label = SourceLabel::new(Path::new("a.toml"));
+        assert!(label.copy.get().is_none());
+        let mut blockers = Blockers::default();
+        blockers.record(label.shared(), "k", 1, "r");
+        let notice = Dropped::new(Arc::clone(label.shared()), "c", 2, "r");
+        let kept = blockers.finish();
+        assert!(Arc::ptr_eq(&kept[0].file, &notice.file));
+        assert!(Arc::ptr_eq(&kept[0].file, label.shared()));
     }
 }

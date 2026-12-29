@@ -189,6 +189,23 @@ fn unknown_names_are_dropped() {
     }
 }
 
+/// The blockers of one run share one copy of a caller-supplied label, so a long label is not
+/// held once per blocker (slopvac-8l4.16.74).
+#[test]
+fn every_blocker_shares_one_copy_of_the_label() {
+    let label = "l".repeat(100_000);
+    let text = "[rules]\n\"no-such-rule-a\" = \"off\"\n\"no-such-rule-b\" = \"off\"\n";
+    let blockers = match migrate_config(text, &label, &RenameTable::bundled(), Options::default()) {
+        Err(Error::Dropped(d)) => d,
+        other => panic!("expected Dropped, got {other:?}"),
+    };
+    let [a, b] = blockers.as_slice() else {
+        panic!("expected two blockers, got {blockers:?}");
+    };
+    assert_eq!(a.file.as_os_str().len(), label.len());
+    assert!(std::sync::Arc::ptr_eq(&a.file, &b.file));
+}
+
 #[test]
 fn already_migrated_is_detected() {
     assert!(matches!(

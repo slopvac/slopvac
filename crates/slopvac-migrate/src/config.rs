@@ -4,11 +4,12 @@
 //! 3.0 equivalent are collected as [`Dropped`] and block the rewrite.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use slopvac_config::{Code, ConfigError, LoadedConfig, PackFile, Presets, Setting};
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value, value};
 
-use crate::capped::Blockers;
+use crate::capped::{Blockers, SourceLabel};
 use crate::limits::{Budget, Kind};
 use crate::messages::{MigratePhrase, MigrateText, path_reason};
 use crate::nesting::{self, Refusal, TABLES_KEY};
@@ -116,7 +117,7 @@ pub(crate) fn migrate_config_in(
     let original = doc.clone();
     let checked = overrides::check(&original, &shown, lines)?;
     let mut cx = Cx {
-        file,
+        file: SourceLabel::new(file),
         lines,
         renames,
         checked,
@@ -139,7 +140,7 @@ pub(crate) fn migrate_config_in(
             &original,
             &mut doc,
             &mut preserve_doc::Ctx {
-                file,
+                file: &cx.file,
                 lines,
                 renames,
                 checked,
@@ -585,7 +586,8 @@ impl Lines<'_> {
 }
 
 struct Cx<'a> {
-    file: &'a Path,
+    /// The source label, copied once, at the first record, and shared by every record.
+    file: SourceLabel<'a>,
     lines: Lines<'a>,
     renames: &'a RenameTable,
     checked: overrides::Checked,
@@ -608,7 +610,7 @@ impl Cx<'_> {
     /// `migrate-category-removed` notice and no exit 2.
     fn drop_category_note(&mut self, path: &KeyPath, reason: &str) {
         self.removed_categories.push(Dropped::new(
-            self.file,
+            Arc::clone(self.file.shared()),
             path.to_string(),
             self.lines.of(path),
             reason,
@@ -618,7 +620,7 @@ impl Cx<'_> {
     /// notice and no exit 2.
     fn drop_rule_note(&mut self, path: &KeyPath) {
         self.removed_rules.push(Dropped::new(
-            self.file,
+            Arc::clone(self.file.shared()),
             path.to_string(),
             self.lines.of(path),
             MigratePhrase::ReasonRuleGone.as_static(),
@@ -626,7 +628,7 @@ impl Cx<'_> {
     }
     fn drop_key(&mut self, path: &KeyPath, reason: impl AsRef<str>) {
         self.dropped.record(
-            self.file,
+            self.file.shared(),
             &path.to_string(),
             self.lines.of(path),
             reason.as_ref(),
