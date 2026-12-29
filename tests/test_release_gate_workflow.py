@@ -308,6 +308,7 @@ def test_every_release_job_reaches_the_gate_through_needs(docs, job):
 
 GATE_PATHS = [
     ".github/workflows/release-gate.yml",
+    ".github/actions/pinned-docutils/**",
     "scripts/release_gate.py",
     "scripts/release-gate.toml",
     "tests/test_release_gate.py",
@@ -816,6 +817,7 @@ GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
 # job's setup steps may use to change what the gate step inherits.
 JOB_ENV_FOR_THE_GATE = {
     "SLOPVAC_REQUIRE_NEXTEST",
+    "SLOPVAC_RST_CONVERTER",
     "SLOPVAC_RST_LIVE",
 }
 # What `scripts/release_gate.py` itself adds to the environment of every command it runs.
@@ -849,8 +851,10 @@ def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], lis
     A write in any form other than the `echo` one is an error, a step that writes and
     carries an `if:` is an error, and so is a `PATH=` write through `$GITHUB_ENV`, so a
     setup step cannot change the gate's environment in a way this test does not see.
+    A step that uses a local composite action (`uses: ./...`) contributes the run steps of
+    its action.yml.
     Not modelled: writes made by scripts a step calls (for example
-    scripts/ci/install-rust-toolchain.sh writing `$GITHUB_PATH`), actions' own outputs,
+    scripts/ci/install-rust-toolchain.sh writing `$GITHUB_PATH`), outputs of other actions,
     and the runner's base environment.
     """
     job = gate_job(docs)
@@ -861,7 +865,12 @@ def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], lis
         if step is gate_run_step(docs):
             break
         assert not step.get("env"), f"step env of {step.get('name')} is not modelled"
-        for line in step.get("run", "").replace("\\\n", " ").splitlines():
+        run = step.get("run", "")
+        if str(step.get("uses", "")).startswith("./"):
+            action = yaml.safe_load((ROOT / step["uses"] / "action.yml").read_text())
+            assert all(not s.get("env") for s in action["runs"]["steps"]), step["uses"]
+            run = "\n".join(s.get("run", "") for s in action["runs"]["steps"])
+        for line in run.replace("\\\n", " ").splitlines():
             if "GITHUB_ENV" not in line and "GITHUB_PATH" not in line:
                 continue
             match = GITHUB_FILE_WRITE.match(line.strip())
@@ -942,6 +951,9 @@ def test_the_job_setup_puts_only_the_docutils_directory_on_path(docs, tmp_path):
     env, path = job_setup(docs, tmp_path)
     assert path == [str(tmp_path / "runner-temp" / "rst-venv" / "bin")]
     assert env.get("SLOPVAC_RST_LIVE") == "1"
+    # The `accuracy` item reads the corpus's .rst entries through this interpreter.
+    python = tmp_path / "runner-temp" / "rst-venv" / "bin" / "python"
+    assert env.get("SLOPVAC_RST_CONVERTER") == str(python)
 
 
 @pytest.mark.parametrize(

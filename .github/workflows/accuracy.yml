@@ -55,16 +55,9 @@ jobs:
         with:
           tool: nextest@0.9.154
 
-      # The corpus holds .rst entries, which the harness reads through docutils as `lint` does.
-      # The gate fails when the converter is missing, so the baseline never rests on Markdown
-      # parses of RST text. The interpreter lives outside the checkout (the engine refuses one
-      # inside a project root), and SLOPVAC_RST_CONVERTER names it.
+      # The ratchet reads the corpus's .rst entries through docutils and fails without it.
       - name: Install the pinned docutils for the RST corpus entries
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          echo "SLOPVAC_RST_CONVERTER=$RUNNER_TEMP/rst-venv/bin/python" >> "$GITHUB_ENV"
+        uses: ./.github/actions/pinned-docutils
 
       - name: Accuracy gate
         run: >-

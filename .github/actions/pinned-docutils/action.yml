@@ -1,0 +1,21 @@
+# The pinned docutils for the jobs that run the accuracy ratchet (accuracy.yml, publish-pypi.yml's
+# `evals`, heavy.yml, release-gate.yml and rust-coverage.yml; tests/test_docutils_pin.py lists
+# them). The corpus holds .rst entries, which the ratchet reads through docutils as `lint` does,
+# and it fails when the converter is missing, so its baseline never rests on Markdown parses of
+# RST text. The harness names no project roots, so the engine does not search PATH for a
+# converter: SLOPVAC_RST_CONVERTER names this interpreter, which lives outside the checkout (the
+# engine refuses one inside a project root). The venv's bin directory also goes on PATH, for the
+# RST tests that search it. The caller checks out the repository first.
+name: Pinned docutils
+description: Install the hashed docutils pin in a venv and name its interpreter in SLOPVAC_RST_CONVERTER.
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned docutils
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/rst-venv"
+        "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+          -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+        echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+        echo "SLOPVAC_RST_CONVERTER=$RUNNER_TEMP/rst-venv/bin/python" >> "$GITHUB_ENV"

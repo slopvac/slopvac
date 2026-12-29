@@ -278,6 +278,8 @@ plugins:
 # file fails the routing tests until this class covers it.
 accuracy:
   - '.github/workflows/**'
+  # The pinned docutils the gate reads the corpus's .rst entries through.
+  - '.github/actions/pinned-docutils/**'
   # The build: the workspace manifest and lock, the toolchain pin and its installer, and the
   # cargo and nextest config.
   - 'Cargo.toml'

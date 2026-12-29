@@ -154,6 +154,10 @@ jobs:
           VERSION: ${{ needs.validate.outputs.cargo-version }}
         run: python3 scripts/set_workspace_version.py "$VERSION"
 
+      # The ratchet reads the corpus's .rst entries through docutils and fails without it.
+      - name: Install the pinned docutils for the RST corpus entries
+        uses: ./.github/actions/pinned-docutils
+
       # --no-tests=fail: a suite that does not exist yet blocks the candidate.
       - name: Offline accuracy gate
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^accuracy::/)'

@@ -137,17 +137,18 @@ jobs:
         with:
           tool: nextest@0.9.154
 
-      # The linux-x64 legs run the tests that need a live docutils and uv: the pyenv tests
-      # are among the heavy ones. With the variables set, those tests fail instead of skipping
-      # when the tool is missing. The other legs skip them, as they did before.
+      # Every leg that runs the whole suite installs the pinned docutils: its `nightly` tier holds
+      # the accuracy ratchet, which reads the corpus's .rst entries through docutils and fails
+      # without it. The linux-x64 legs also run the tests that need a live docutils and uv: the
+      # pyenv tests are among the heavy ones. With the variables set, those tests fail instead of
+      # skipping when the tool is missing. The other legs skip them, as they did before.
       - name: Install the pinned docutils for the RST tests
+        if: ${{ !matrix.surface || inputs.scope == 'full' }}
+        uses: ./.github/actions/pinned-docutils
+
+      - name: Require the RST tests
         if: matrix.name == 'linux-x64'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rst-venv"
-          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
-            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
-          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
-          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+        run: echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
       # Every leg installs uv: the nextest setup script build-plugin-py-env builds the repository's
       # uv environment with the Python SDK, which the SDK tests of every unix leg run on. The
