@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "356e30d8d15a3c200521e67a0c4a383fb89a5eca",
+  "commit": "2e1cae9ef6efd3791ebf940c7a350cc398b7dd7a",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -618,7 +618,7 @@
       "human_findings": 123
     },
     "core:prose-craft.first-person-plural": {
-      "human_findings": 1118
+      "human_findings": 1116
     },
     "core:prose-craft.future-tense": {
       "recall": {
@@ -629,7 +629,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 1239
+      "human_findings": 1237
     },
     "core:prose-craft.gerund-heading": {
       "human_findings": 76
@@ -796,7 +796,7 @@
       "human_findings": 2
     },
     "core:prose-format.emoji-heading": {
-      "human_findings": 10
+      "human_findings": 8
     },
     "core:prose-format.no-unicode-dash": {
       "human_findings": 56
@@ -911,7 +911,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 114
+      "human_findings": 113
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
@@ -1153,7 +1153,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 319
+      "human_findings": 217
     },
     "core:ste-safety.safety-block-does-not-start-with-command": {
       "human_findings": 2
@@ -1171,10 +1171,10 @@
       "human_findings": 11
     },
     "core:ste-verbs.complex-tense": {
-      "human_findings": 827
+      "human_findings": 824
     },
     "core:ste-verbs.passive-voice": {
-      "human_findings": 3370
+      "human_findings": 3360
     },
     "core:ste-verbs.verb-form-not-listed": {
       "recall": {
