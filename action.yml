@@ -154,13 +154,13 @@ outputs:
     description: '"true" only when the lint run is complete, every report rendered and every threshold was met. A run with no targets reports "true" without rendering reports.'
     value: ${{ steps.lint.outputs.passed }}
   documents:
-    description: Number of documents linted.
+    description: Number of documents linted. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.documents }}
   words:
-    description: Total words linted.
+    description: Total words linted. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.words }}
   per-100-words:
-    description: Finding density per 100 words.
+    description: Finding density per 100 words. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.per-100-words }}
   json:
     description: Path to the JSON report.

@@ -265,3 +265,23 @@ def test_the_size_and_density_outputs_equal_the_json_summary(action):
     assert int(outputs["documents"]) == summary["documents"] == 2
     assert int(outputs["words"]) == summary["words"] > 0
     assert float(outputs["per-100-words"]) == summary["per_100_words"] > 0
+
+
+@pytest.mark.compat(
+    "action:output:documents", "action:output:words", "action:output:per-100-words"
+)
+def test_no_targets_emit_zero_size_and_density_outputs(action, project):
+    _git(project, "init", "-q")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "base")
+    base = _git(project, "rev-parse", "HEAD")
+    (project / "tool.py").write_text("# leverage\n", encoding="utf-8")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "change")
+    event = {"github.event.pull_request.base.sha": base}
+    code, outputs = action(event, changed_files_only="true")
+    assert (code, outputs["passed"]) == (0, "true")
+    sizes = {k: outputs[k] for k in ("documents", "words", "per-100-words")}
+    assert sizes == dict.fromkeys(sizes, "0")
+    assert outputs["json"] == ""
+    assert not (action.temp / "slopvac-report.json").exists()

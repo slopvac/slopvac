@@ -551,7 +551,10 @@ def _lint(env: Mapping[str, str]) -> int:
     temp = Path(env.get("RUNNER_TEMP") or ".")
     targets = _read_paths(Path(env["PATH_LIST"])) if env.get("PATH_LIST") else []
     if not targets:
-        _write_outputs(env, {"passed": "true"})
+        # 2.x reported zero size and density for a run with no targets.
+        _write_outputs(
+            env, {"passed": "true", "documents": 0, "words": 0, "per-100-words": 0}
+        )
         emit("notice", "no target paths; nothing to lint")
         return 0
 
