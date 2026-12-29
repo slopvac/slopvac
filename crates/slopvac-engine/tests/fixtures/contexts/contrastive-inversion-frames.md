@@ -174,3 +174,18 @@ Not power. Check first.
 
 <!-- silent: fp, a modifier and a word outside the list, an interjection -->
 Not power. Good thinking.
+
+<!-- fires: tp, a modifier and a listed noun after a bare comma (slopvac-sc49.51) -->
+<!-- matches: Not speed, sound engineering -->
+Not speed, sound engineering.
+
+<!-- fires: tp, a modifier and a listed answer after a bare comma -->
+<!-- matches: Not tooling, good habits -->
+Not tooling, good habits.
+
+<!-- fires: tp, a listed answer and first after a bare comma -->
+<!-- matches: Not speed, clarity first -->
+Not speed, clarity first.
+
+<!-- silent: fp, an instruction with first after a bare comma -->
+Not power, check first.
