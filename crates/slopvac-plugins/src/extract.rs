@@ -2647,7 +2647,12 @@ struct Level {
     path: PathBuf,
     prefix: String,
     /// The directory of the copy that receives this directory's entries, when the walk copies.
+    /// It is closed while the walk is below this directory and opened again from the root of the
+    /// copy when the walk comes back ([`reopen_copy`]), so the copy holds the descriptor of one
+    /// directory, never one per level.
     copy: Option<cap_std::fs::Dir>,
+    /// The device and inode of the directory of the copy, which the open that comes back checks.
+    copy_id: Option<Identity>,
 }
 
 impl Level {
@@ -2658,6 +2663,11 @@ impl Level {
         copy: Option<cap_std::fs::Dir>,
         nodes: &mut NodeBudget,
     ) -> Result<Self, ExtractError> {
+        let copy_id = copy
+            .as_ref()
+            .map(identity_of)
+            .transpose()
+            .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         let mut names = Vec::new();
         for entry in dir
             .entries()
@@ -2673,8 +2683,53 @@ impl Level {
             path,
             prefix,
             copy,
+            copy_id,
         })
     }
+
+    /// Open this directory of the copy again, when the walk closed it to go below it.
+    fn restore_copy(&mut self, root: Option<&cap_std::fs::Dir>) -> Result<(), ExtractError> {
+        if let (Some(root), None, Some(id)) = (root, &self.copy, self.copy_id) {
+            self.copy = Some(reopen_copy(root, &self.prefix, id)?);
+        }
+        Ok(())
+    }
+}
+
+/// Open the directory `prefix` of the copy at `root` again, one name at a time without following
+/// a link, only while it is still the directory `id` that the walk created there.
+///
+/// # Errors
+/// [`ExtractError::Refused`] when a name is a link or not a directory, or `prefix` leads to
+/// another directory, and [`ExtractError::Io`] when a directory cannot be opened.
+fn reopen_copy(
+    root: &cap_std::fs::Dir,
+    prefix: &str,
+    id: Identity,
+) -> Result<cap_std::fs::Dir, ExtractError> {
+    let changed = || {
+        refused(
+            TransportText::ExtractChanged {
+                path: Path::new(SNAPSHOT_DIR).join(prefix).display().to_string(),
+            }
+            .to_string(),
+        )
+    };
+    let failed = |e: io::Error| {
+        if e.kind() == io::ErrorKind::InvalidInput {
+            changed()
+        } else {
+            io_err(TransportPhrase::ExtractCreateDirectory.as_static())(e)
+        }
+    };
+    let mut dir = root.try_clone().map_err(failed)?;
+    for name in prefix.split('/').filter(|name| !name.is_empty()) {
+        dir = open_dir_at(&dir, name).map_err(failed)?;
+    }
+    if identity_of(&dir).map_err(failed)? != id {
+        return Err(changed());
+    }
+    Ok(dir)
 }
 
 /// What a walk found: the hash, the files it kept, and the files that have the execute bit in
@@ -2756,7 +2811,8 @@ fn hash_walk_with(
     // following a link, so a directory renamed or replaced during the walk cannot point the
     // rest of it somewhere else. The walk is depth first and descends into one child at a time,
     // so it holds the handles of one directory per level, never those of all its siblings: the
-    // depth bound of the names bounds the descriptors it holds. The paths only name the files
+    // depth bound of the names bounds the descriptors it holds. A copy holds the handle of the
+    // one directory it is writing ([`Level::copy`]). The paths only name the files
     // for the test seams.
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
     let copy_root = copy_to
@@ -2784,6 +2840,7 @@ fn hash_walk_with(
             stack.pop();
             continue;
         };
+        level.restore_copy(copy_to)?;
         let (handle, path, prefix, copy) =
             (&level.dir, &level.path, &level.prefix, level.copy.as_ref());
         let mut descend = None;
@@ -2814,6 +2871,8 @@ fn hash_walk_with(
                 .map(|to| create_private_dir_at(to, &name))
                 .transpose()
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+            // The walk goes below this directory: its copy is closed until the walk comes back.
+            drop(level.copy.take());
             let sub = open_dir_at(handle, &name).map_err(|e| {
                 if e.kind() == io::ErrorKind::InvalidInput {
                     refused(TransportText::ExtractSpecialFile { path: rel.clone() }.to_string())
@@ -4892,27 +4951,27 @@ mod descriptor_tests {
         );
     }
 
-    const STAGED_TREES_CHILD: &str = "SLOPVAC_TEST_STAGED_TREES_CHILD";
+    const DEEP_ARCHIVE_CHILD: &str = "SLOPVAC_TEST_DEEP_ARCHIVE_CHILD";
 
-    /// The descriptor limit of the staged-trees child, below the number of trees it stages.
-    const STAGED_DESCRIPTOR_LIMIT: u64 = 32;
+    /// The descriptors the deep-archive child leaves free when it lowers its limit: one for each
+    /// level of a tree nested to the depth bound and a few for the install, below two for each
+    /// level.
+    const DEEP_ARCHIVE_SPARE: usize = MAX_TREE_DEPTH + 20;
 
-    /// The trees the child stages before it installs any, more than its descriptor limit.
-    const STAGED_TREES: usize = 40;
-
-    /// A sync stages every git tree before it installs the first, so a staged tree that waits
-    /// holds no descriptor: more staged trees than the descriptor limit allows all install
-    /// (slopvac-8l4.9.185). The child process lowers its own limit.
+    /// The install copies the staged tree into its snapshot through the handle of one directory of
+    /// the copy at a time, so an archive nested to the depth bound is published, and verifies,
+    /// under a descriptor limit below two for each level. The child process lowers its own limit.
     #[test]
-    fn more_staged_trees_than_the_descriptor_limit_all_install() {
+    fn an_archive_nested_to_the_depth_bound_is_published_under_a_descriptor_limit_below_two_per_level()
+     {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "extract::descriptor_tests::staged_trees_child",
+                "extract::descriptor_tests::deep_archive_child",
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env(STAGED_TREES_CHILD, "1")
+            .env(DEEP_ARCHIVE_CHILD, "1")
             .output_fenced()
             .unwrap();
         let shown = format!(
@@ -4922,50 +4981,101 @@ mod descriptor_tests {
         );
         assert!(out.status.success(), "{shown}");
         assert!(
-            shown.contains("STAGED_TREES_INSTALLED"),
-            "the child installed nothing: {shown}"
+            shown.contains("DEEP_ARCHIVE_PUBLISHED"),
+            "the child published nothing: {shown}"
         );
     }
 
+    /// A directory of the copy put in place of the one the walk made, while the walk is below it,
+    /// is refused when the walk comes back to it, and the copy writes nothing into it.
+    #[cfg(feature = "test-support")]
     #[test]
-    fn staged_trees_child() {
+    fn a_copy_directory_replaced_while_the_walk_is_below_it_is_refused() {
+        let src = tempfile::tempdir().unwrap();
+        // `a` holds only directories, so the walk comes back to it before its second entry.
+        for sub in ["a/b", "a/c"] {
+            fs::create_dir_all(src.path().join(sub)).unwrap();
+            fs::write(src.path().join(sub).join("f"), b"x").unwrap();
+        }
+        let dst = tempfile::tempdir().unwrap();
+        let to =
+            cap_std::fs::Dir::open_ambient_dir(dst.path(), cap_std::ambient_authority()).unwrap();
+        let mut swapped = false;
+        let mut before_read = |_: &str, _: &Path| {
+            if !swapped {
+                swapped = true;
+                fs::rename(dst.path().join("a"), dst.path().join("moved")).unwrap();
+                fs::create_dir(dst.path().join("a")).unwrap();
+            }
+            Ok(())
+        };
+        let walked = hash_walk_with(
+            src.path(),
+            &Keep::Nothing,
+            &mut |_, _| {},
+            &mut walk_hooks(&mut before_read),
+            &Walk {
+                copy_to: Some(&to),
+                ..Walk::new(ExecSource::Modes)
+            },
+            None,
+        );
+        assert!(
+            matches!(walked, Err(ExtractError::Refused(_))),
+            "{:?}",
+            walked.map(|w| w.hash)
+        );
+        assert_eq!(fs::read_dir(dst.path().join("a")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn deep_archive_child() {
         use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-        use std::os::unix::fs::PermissionsExt as _;
-        if std::env::var_os(STAGED_TREES_CHILD).is_none() {
+        use std::io::Write as _;
+        if std::env::var_os(DEEP_ARCHIVE_CHILD).is_none() {
             return;
         }
+        // The file's path has exactly the bound's segments.
+        let name = format!("{}f", "d/".repeat(MAX_TREE_DEPTH - 1));
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1);
+        header.set_mode(0o644);
+        header.set_entry_type(tar::EntryType::Regular);
+        builder.append_data(&mut header, &name, &b"x"[..]).unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&builder.into_inner().unwrap()).unwrap();
+        let archive = gz.finish().unwrap();
+        let plain = tempfile::tempdir().unwrap();
+        let path = plain.path().join(&name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"x").unwrap();
+        let expected = tree_hash_as(plain.path(), ExecSource::Listed).unwrap();
         let scratch = tempfile::tempdir().unwrap();
         let store = scratch.path().join("trees");
-        fs::create_dir(&store).unwrap();
-        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
-        let trees =
-            cap_std::fs::Dir::open_ambient_dir(&store, cap_std::ambient_authority()).unwrap();
-        let hard = getrlimit(Resource::Nofile).maximum;
-        setrlimit(
-            Resource::Nofile,
-            Rlimit {
-                current: Some(STAGED_DESCRIPTOR_LIMIT),
-                maximum: hard,
-            },
-        )
-        .unwrap();
-        let staging = open_tree_staging(&trees, &store).unwrap();
-        let mut staged = Vec::new();
-        for i in 0..STAGED_TREES {
-            let mut tree =
-                StagedTree::new_at(&trees, &store, Arc::clone(&staging), Limits::default())
-                    .unwrap();
-            tree.write_file("a.txt", &mut format!("{i}").as_bytes(), false)
-                .unwrap();
-            let hash = tree.hash().unwrap();
-            // As sync parks each git tree once it is hashed.
-            tree.park();
-            staged.push((tree, hash));
+        let held = fs::read_dir("/dev/fd").unwrap().count();
+        let limit = getrlimit(Resource::Nofile);
+        let lowered = Rlimit {
+            current: Some(u64::try_from(held + DEEP_ARCHIVE_SPARE).unwrap()),
+            maximum: limit.maximum,
+        };
+        setrlimit(Resource::Nofile, lowered).unwrap();
+        let extracted = extract_targz(&archive[..], &store, Limits::default());
+        setrlimit(Resource::Nofile, limit).unwrap();
+        match &extracted {
+            Ok(out) => assert_eq!(out.hash, expected),
+            // The removal of the staging run holds more descriptors per level than the copy
+            // (slopvac-8l4.9.260); it runs after the tree is published.
+            Err(ExtractError::Io { what, .. })
+                if what == TransportPhrase::ExtractRemoveStaging.as_static() => {}
+            Err(e) => panic!("the install failed before it published the tree: {e:?}"),
         }
-        for (tree, hash) in staged {
-            tree.install(&trees, &store, &hash).unwrap();
-        }
-        println!("STAGED_TREES_INSTALLED");
+        let root = store.join(format!("tree-{}", expected.hex()));
+        verify_tree_as(&root, &expected, ExecSource::Listed).unwrap();
+        assert_eq!(fs::read(root.join(&name)).unwrap(), b"x");
+        evict(&root).unwrap();
+        clean_staging(&store, Duration::ZERO).unwrap();
+        println!("DEEP_ARCHIVE_PUBLISHED");
     }
 
     #[test]

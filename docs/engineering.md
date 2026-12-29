@@ -1362,17 +1362,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Before the rename, the store therefore checks, without following a link, that the staging name still has the device and inode of the hashed file.
   - It refuses the commit when it does not.
   - Tree extraction creates its staging directory, directories and files from the `trees` handle, one directory at a time and without following a link.
-  - The seal changes modes through handles, and the install moves the tree into `trees` with a rename relative to both handles.
+  - The extraction sets the listed execute bits through the handle of the staged tree, the seal changes the modes of the snapshot through handles, and the install moves the snapshot into `trees` with a rename relative to both handles.
   - Each new file and directory gets its mode through a descriptor on it, never by name, so the umask does not change the tree.
   - A directory that the umask closed to reading gets its mode through the checked procfs entry of its handle on Linux, and is refused elsewhere.
   - A staging run is removed through its handle, and only while its name still leads to the directory that the run made.
-  - The second hash, the check of a stored tree and an eviction open the tree from the `trees` handle.
-  - No tree operation under the lock resolves a store path again, so a `trees` directory swapped after the lock receives no tree.
-  - After each install and before it reports, sync checks that the store path still names the locked `blobs`, `refs` and `trees`.
-  - It fails with `StoreMoved` when it does not, so it never reports a tree that the store path does not hold.
-  - The second hash reads the published tree through the handle that the install moved.
+  - The check of a stored tree and an eviction open the tree from the `trees` handle.
+  - The second hash reads the published tree through the snapshot handle that the install moved into `trees`, not through a handle opened again from `trees`.
   - Publication fails when the name no longer leads to that tree, and the tree in its place is left untouched.
-  - A staged git tree closes its handles once hashed, and the staged trees of one lock share one handle on `trees/.staging`.
+  - No tree operation under the lock resolves a store path again, so a `trees` directory swapped after the lock receives no tree.
+  - The one exception is the Python environment build, which reads an installed tree by its store path after the check below.
+  - After each install and before it reports, sync checks that the store path still names the locked `blobs`, `refs` and `trees`, by the device and inode of each directory.
+  - It fails with `StoreMoved` when one differs.
+  - The check covers the directories when it runs and does not look for each reported tree, so a success report says only that the store path named the locked directories at each check.
+  - A staged git tree, and the archive tree that the check of `plugins add` stages, close their handles once hashed, and the staged trees of one lock share one handle on `trees/.staging`.
   - A sync that stages hundreds of git trees therefore stays within the descriptor limit.
   - A parked tree's directories are opened again by name only while they keep their device and inode.
   - Each copy is created under a random name that must not exist, closed once written, and reopened at install without following a link and without blocking, so a FIFO in its place is refused.
@@ -1383,7 +1385,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Unlocked reads (status, trust and loads) still walk from the root path, and the Python environment build after an install reads the installed tree by its path, which it hashes again.
   - A swap of the staging name between its check and the rename is not caught.
   - A same-user writer can still change a copy between its check at install and the end of extraction (threat model R6).
-  - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `open_tree`, `inspect_locked`, `evict_tree`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob`, `recorded` and `record` in `sync/cache.rs`; `extract_targz_accepting`, `StagedTree`, `publish_snapshot`, `snapshot_copy`, `evict`, `evict_in` and `clean_staging` in `extract.rs`; and `extract/handle.rs`.
+  - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `open_tree`, `inspect_locked`, `evict_tree`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob`, `recorded` and `record` in `sync/cache.rs`; `extract_targz_accepting`, `stage_targz`, `StagedExtraction`, `StagedTree`, `publish_snapshot`, `snapshot_copy`, `evict`, `evict_in` and `clean_staging` in `extract.rs`; and `extract/handle.rs`.
   - Revisit when `slopvac-fs` gains handle-relative create and delete.
 - Source: [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs), [`extract/handle.rs`](../crates/slopvac-plugins/src/extract/handle.rs)
 
