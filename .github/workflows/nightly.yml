@@ -18,6 +18,10 @@ name: Nightly
 on:
   schedule:
     - cron: "41 3 * * *"
+    # Weekly, Monday: the heavy tier runs the whole suite on every leg, as a release
+    # candidate does (slopvac-8l4.23.177.106). A failure that only the whole suite shows on
+    # one platform, macOS above all, then appears before a cut, not at publish.
+    - cron: "17 1 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -45,10 +49,13 @@ jobs:
     needs: since
     if: >-
       ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      github.event.schedule == '17 1 * * 1' ||
       needs.since.outputs.changed != 'false') }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+    with:
+      scope: ${{ github.event.schedule == '17 1 * * 1' && 'full' || 'surface' }}
 
   # Every first-party plugin, validated, tested and double-built with the binary from this
   # checkout and with the latest signed v3 release. A pull request or queue run checks only
