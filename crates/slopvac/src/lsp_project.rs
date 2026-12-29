@@ -1970,11 +1970,11 @@ mod tests {
         );
     }
 
-    /// An indented `# Changelog` is a heading only in MDX, where it scores the `change-comms`
+    /// An indented `# Release notes` is a heading only in MDX, where it scores the `change-comms`
     /// heading signal (3, the minimum), and that genre turns the history rule off. The
     /// extension decides the kind whatever its case, as discovery in `slopvac lint` reads it.
     const MDX_CHANGELOG: &str =
-        "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
+        "    # Release notes\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
 
     #[test]
     fn an_upper_case_mdx_buffer_gets_the_genre_of_mdx() {
@@ -1996,10 +1996,10 @@ mod tests {
         );
     }
 
-    /// A `# Changelog` line is a heading only when the buffer is read as Markdown, where it
+    /// A `# Release notes` line is a heading only when the buffer is read as Markdown, where it
     /// scores the `change-comms` heading signal (3, the minimum). An HTML read makes every
     /// line a paragraph and scores no heading, so the buffer gets the default genre.
-    const HTML_CHANGELOG: &str = "# Changelog\n\n<p>The retry loop landed.</p>\n";
+    const HTML_CHANGELOG: &str = "# Release notes\n\n<p>The retry loop landed.</p>\n";
 
     #[test]
     fn an_html_buffer_gets_the_genre_of_html() {
