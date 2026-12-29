@@ -22,6 +22,9 @@ The workspace sets `publish = false`; the only crate published to crates.io,
 
 Each change is its own commit in slopvac, applied to the files of the crate archive.
 
+The archive's `Cargo.lock` is left out: Cargo ignores the lockfile of a dependency, and the
+supply-chain scan would report advisories for versions that no build resolves.
+
 1. `src/util/character_reference.rs`: markdown-rs#265 by Christian Murphy
    (https://github.com/wooorm/markdown-rs/pull/265, head
    `e26c525bd713a2f90a17c7c15c5fef4c0033352e`), the `src/` part only. A character reference
