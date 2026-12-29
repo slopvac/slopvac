@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.0-rc.14](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.13...rc/v3.0.0-rc.14) (2026-12-29)
+
+
+### Bug Fixes
+
+* rc.13 code fixes to status, migrate blockers, the Rust frontmatter budget and the LSP re-read ([#1827](https://github.com/slopvac/slopvac/issues/1827)) ([c6c0c21](https://github.com/slopvac/slopvac/commit/c6c0c2144ca99bd83ef05f3f2dbf118da1126268))
+* **rules,engine:** level-up and public-identifier false results from rc.13 ([#1822](https://github.com/slopvac/slopvac/issues/1822)) ([2ef8e4e](https://github.com/slopvac/slopvac/commit/2ef8e4e97e9498e9b9c51538838ba60820edc41b))
+
 ## [3.0.0-rc.13](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.12...rc/v3.0.0-rc.13) (2026-12-29)
 
 
