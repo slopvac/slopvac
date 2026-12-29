@@ -130,38 +130,43 @@ fn a_madr_document_is_a_decision_record_only_on_a_record_path() {
             "{path}"
         );
     }
-    for (path, src) in [
-        ("0007-use-postgres.md", MADR),
-        ("20201010-choice.md", LOG4BRAINS),
-        ("notes-on-db.md", MADR),
-        ("choice.md", LOG4BRAINS),
-    ] {
+    for (path, src) in [("notes-on-db.md", MADR), ("choice.md", LOG4BRAINS)] {
         let r = resolve(path, src);
         assert_ne!(r.id, "decision-record", "{path}");
-        assert!(
-            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
-            "{path}"
-        );
+        assert!(score(&r, "decision-record") < 3.0, "{path}");
     }
 }
 
-/// Known misses, kept on purpose: a record outside `adr/`, `adrs/`, `decisions/` and
-/// `decision-records/` is not detected, whatever its file name or headings. Each row names
-/// the genre it gets instead; front matter or a `[[genres]]` block picks the record genre.
+/// A record outside the record directories is detected by its file name or directory:
+/// an `adr-` or `adr_` prefix on its own, or a numbered or dated file name together with the
+/// `Context and Problem Statement` heading that only a MADR or log4brains record carries.
 #[rstest::rstest]
 #[case::upper_case_adr_file("docs/ADR-0003.MD", STATUS_DECISION)]
 #[case::lower_case_adr_file("docs/adr-0003.md", STATUS_DECISION)]
 #[case::underscore_numbered_file("0001_x.md", MADR)]
 #[case::dated_file("2020-10-10-use-x.md", MADR)]
+#[case::numbered_file("0007-use-postgres.md", MADR)]
 #[case::adr_prefixed_directory("docs/adr-notes/use-x.md", MADR)]
-fn a_record_outside_the_record_paths_is_a_known_miss(#[case] path: &str, #[case] src: &str) {
+fn a_record_outside_the_record_paths_is_detected(#[case] path: &str, #[case] src: &str) {
     let r = resolve(path, src);
-    assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
-    assert!(
-        (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+    assert_eq!(
+        (r.id.as_str(), r.source),
+        ("decision-record", GenreSource::Detected),
         "{path}: {:?}",
         r.scores
     );
+}
+
+/// Near misses of the same shapes stay out: an `adr` word that is no prefix, a numbered name
+/// with no record heading, and a record heading with no numbered name.
+#[rstest::rstest]
+#[case::adr_inside_a_word("docs/adrenaline-0003.md", STATUS_DECISION)]
+#[case::adr_without_separator("docs/adrnotes.md", STATUS_DECISION)]
+#[case::numbered_without_madr_heading("0007-use-postgres.md", "# T\n\nBody.\n")]
+#[case::madr_without_numbered_name("docs/use-postgres.md", MADR)]
+fn a_near_miss_of_a_record_path_is_no_record(#[case] path: &str, #[case] src: &str) {
+    let r = resolve(path, src);
+    assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
 }
 
 const STATUS_DECISION: &str = "# T\n\n## Status\n\nAccepted.\n\n## Decision Outcome\n\nChosen.\n";
@@ -179,7 +184,7 @@ fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
         "{:?}",
         r.scores
     );
-    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
+    assert!(score(&r, "decision-record") < 3.0);
 }
 
 /// Numbered non-records with two MADR-style headings are no decision record either.
@@ -197,10 +202,7 @@ fn a_numbered_non_record_with_madr_headings_is_no_record(
         .collect();
     let r = resolve(path, &src);
     assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
-    assert!(
-        (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
-        "{path}"
-    );
+    assert!(score(&r, "decision-record") < 3.0, "{path}");
 }
 
 /// A breaking-change PR write-up with every MADR heading but `Context and Problem Statement`
@@ -214,7 +216,7 @@ fn madr_headings_do_not_displace_a_change_communication() {
         ("change-comms", GenreSource::Detected)
     );
     assert!((score(&r, "change-comms") - 4.5).abs() < f64::EPSILON);
-    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
+    assert!(score(&r, "decision-record") < 3.0);
 }
 
 /// The genre and decision-record score that `registry` gives the file at `path` with only
@@ -237,25 +239,33 @@ const MADR_HEADINGS: [&str; 7] = [
     "Negative Consequences",
 ];
 
-/// The MADR headings are one signal at half the threshold: one of them, all of them, or
-/// one with a numbered file name, never decides alone.
+/// No MADR heading decides alone, and a numbered file name decides only with the
+/// `Context and Problem Statement` heading that a MADR or log4brains record carries.
 #[test]
 fn a_madr_heading_never_decides_alone() {
     // One registry serves every case: building it parses each built-in genre file.
     let registry = builtin_genres().unwrap();
     for one in MADR_HEADINGS {
-        for path in ["docs/guide.md", "docs/0001-choice.md"] {
-            let (id, got) = heading_score(&registry, path, &[one]);
-            assert_ne!(id, "decision-record", "{path}: {one}");
-            assert!((got - 1.5).abs() < f64::EPSILON, "{path}: {one}: {got}");
+        let (id, got) = heading_score(&registry, "docs/guide.md", &[one]);
+        assert_ne!(id, "decision-record", "{one}");
+        assert!(got < 3.0, "{one}: {got}");
+        if one != "Context and Problem Statement" {
+            let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[one]);
+            assert_ne!(id, "decision-record", "numbered: {one}");
+            assert!(got < 3.0, "numbered: {one}: {got}");
         }
     }
-    let (id, got) = heading_score(&registry, "docs/0001-choice.md", &MADR_HEADINGS);
-    assert_ne!(id, "decision-record");
-    assert!((got - 1.5).abs() < f64::EPSILON, "all headings: {got}");
+    let (id, _) = heading_score(&registry, "docs/guide.md", &MADR_HEADINGS);
+    assert_ne!(id, "decision-record", "every heading, no numbered name");
     let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[]);
     assert_ne!(id, "decision-record");
-    assert!(got.abs() < f64::EPSILON, "file name alone: {got}");
+    assert!((got - 1.5).abs() < f64::EPSILON, "file name alone: {got}");
+    let (id, _) = heading_score(
+        &registry,
+        "docs/0001-choice.md",
+        &["Context and Problem Statement"],
+    );
+    assert_eq!(id, "decision-record", "numbered name and the title heading");
 }
 
 #[test]
