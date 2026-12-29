@@ -1102,7 +1102,7 @@
       "name": "Cut low-value negative inventory",
       "message": "negative inventory: {match} -- the reader learns only what's absent. State the behaviour, the constraint, or what to do",
       "what": "Flags a statement of what's missing, with no behaviour or action.",
-      "why": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A requirement (must, shall, should, is required, or a following do not or never) that starts within the next 200 characters of the sentence sets the match aside.",
+      "why": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A later requirement in the same sentence sets the match aside. For must, shall, should, or is, are or be required, it starts within the next 200 characters. For do not, don't or never, a colon, semicolon or comma opens it, and that mark is within the next 200 characters. At most three whitespace characters separate two of its words or follow that mark. At most three introducers (please, then, and, also, always, but) come before do not, don't or never.",
       "severity": "warning",
       "scope": "prose",
       "match": {

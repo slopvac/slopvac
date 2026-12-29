@@ -183,7 +183,7 @@
     }
   },
   "ai-tells-structure.negative-inventory-core": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule skips the sections under a scope heading, and looks for a requirement that starts in the next 200 characters of the sentence only, with at most three whitespace characters between its words and at most three introducers before `do not` or `never`, so a long line of matches costs linear time (slopvac-8l4.23.229). The owner's rule review (2026-12-24, rule 112) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule skips the sections under a scope heading, and looks for a requirement in the next 200 characters of the sentence only (for `do not` or `never`, the punctuation before it), with at most three whitespace characters between its words and at most three introducers before `do not` or `never`, so a long line of matches costs linear time (slopvac-8l4.23.229). The owner's rule review (2026-12-24, rule 112) sets the rule text.",
     "fields": {
       "contexts": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -200,7 +200,7 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A requirement (must, shall, should, is required, or a following do not or never) that starts within the next 200 characters of the sentence sets the match aside."
+        "value": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A later requirement in the same sentence sets the match aside. For must, shall, should, or is, are or be required, it starts within the next 200 characters. For do not, don't or never, a colon, semicolon or comma opens it, and that mark is within the next 200 characters. At most three whitespace characters separate two of its words or follow that mark. At most three introducers (please, then, and, also, always, but) come before do not, don't or never."
       },
       "message": {
         "source_sha256": "77da598099c735add630986f8649b8cae6b513b68bc0a299cacf5b38c6de165c",

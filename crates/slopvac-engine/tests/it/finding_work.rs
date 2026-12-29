@@ -11,7 +11,7 @@ use crate::common;
 use common::{engine, tokens};
 use serde_json::json;
 use slopvac_engine::Input;
-use slopvac_model::column_bytes_counted;
+use slopvac_model::{BomMode, SourceIndex, column_bytes_counted};
 use slopvac_parse::{projection_indexes_built, scan_work};
 
 /// Units of work per finding that the mapping may do. The work counts every token that the
@@ -122,7 +122,7 @@ fn the_columns_of_the_findings_of_one_long_line_cost_a_bounded_amount_of_work_ea
 /// text from the checkpoint before the line, so the findings of many short lines each cost
 /// their own line (slopvac-8l4.23.229). Counting from the checkpoint read up to 1,023 bytes of
 /// earlier lines for each lookup: 512 findings counted 1,000,960 bytes, where their own lines
-/// give 12,758.
+/// give 4,608.
 #[test]
 fn the_columns_of_the_findings_of_short_lines_count_their_own_line_only() {
     let engine = engine(&[tokens("pin", "pin", &json!({}))]);
@@ -141,4 +141,19 @@ fn the_columns_of_the_findings_of_short_lines_count_their_own_line_only() {
         counted <= limit,
         "{copies} findings: {counted} bytes counted, limit {limit}"
     );
+}
+
+/// A lookup on a short line that a checkpoint falls inside counts the line before the offset,
+/// not the text from the checkpoints (slopvac-8l4.23.229). Byte 1,024 is a checkpoint in the
+/// line that starts at byte 1,022, and counting from the checkpoints read the 1,022 bytes of
+/// earlier lines.
+#[test]
+fn a_column_on_a_short_line_across_a_checkpoint_counts_that_line_only() {
+    let source = format!("{}abc\n", "x\n".repeat(511));
+    let index = SourceIndex::new(&source, BomMode::Disk);
+    let before = column_bytes_counted();
+    let at = index.line_col(1_024).unwrap();
+    let counted = column_bytes_counted() - before;
+    assert_eq!((at.line(), at.column()), (512, 3));
+    assert!(counted <= 2, "{counted} bytes counted, limit 2");
 }

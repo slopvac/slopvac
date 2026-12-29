@@ -262,9 +262,12 @@ impl<'a> SourceIndex<'a> {
             ColumnUnit::Utf8 => offset - start,
             ColumnUnit::Utf16 | ColumnUnit::CodePoint => {
                 let mark = self.checkpoint_before(offset);
-                if mark.offset <= start {
-                    // No checkpoint falls in the line before `offset`, so the line itself is
-                    // the shortest text to count.
+                // Counting from the checkpoints reads the text before `offset` and before
+                // `start`, each back to its checkpoint. A short line can be shorter than
+                // that, also when a checkpoint falls inside it.
+                let from_checkpoints =
+                    (offset - mark.offset) + (start - self.checkpoint_before(start).offset);
+                if offset - start <= from_checkpoints {
                     self.units_in(start, offset, unit)
                 } else {
                     mark.units(unit) + self.units_in(mark.offset, offset, unit)
