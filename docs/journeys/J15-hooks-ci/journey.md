@@ -356,6 +356,7 @@ out = dict(line.rstrip("\n").split("=", 1) for line in open(out_file) if "=" in 
 data = json.load(open(report))
 for key in ("findings", "errors", "warnings", "suggestions", "score"):
     assert out[key] == str(data["summary"][key]).lower(), (key, out[key], data["summary"][key])
+assert float(out["score"]) < 85, out["score"]
 paths = sorted(doc["path"] for doc in data["documents"])
 assert paths == ["bad.md", "notes.txt"], paths
 doc = json.load(open(sarif))
@@ -380,7 +381,7 @@ grep -q '^passed=false$' "$GITHUB_OUTPUT"
 echo "incomplete run is not a pass"
 ```
 
-- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints, then the path list `bad.md` and `notes.txt`, then `1` for the `list=` output that names it. `lint exit=1` prints. Then the sorted outputs print: `codeclimate-file=`, `documents=2`, `errors=` above 0, `findings=` above 0, `json-file=` the path of the JSON report, `passed=false`, `per-100-words=` above 0, `rdjsonl-file=`, `sarif-file=`, `score=75.0`, `suggestions=`, `warnings=` and `words=10`. The score is the mean of the document scores: 50 for `bad.md` (2 errors, 1 warning) and 100 for `notes.txt`. Each report path is inside the scratch repository or `$RUNNER_TEMP`. Then the three report files and `json report written` print, then `outputs match the JSON summary; the report lists bad.md notes.txt`. Each count and the score in `GITHUB_OUTPUT` equals the value in the parsed JSON report, and the report lists exactly the two prose files (`bad.md` holds the findings). The SARIF, rdjsonl and Code Climate files hold at least one result. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. Then `soft run still counts the findings`, the three report files and `soft run wrote fresh reports` print. `incomplete exit=2` prints, then `incomplete run is not a pass`: exit 2 fails whatever `fail-on-findings` says.
+- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints, then the path list `bad.md` and `notes.txt`, then `1` for the `list=` output that names it. `lint exit=1` prints. Then the sorted outputs print: `codeclimate-file=`, `documents=2`, `errors=` above 0, `findings=` above 0, `json-file=` the path of the JSON report, `passed=false`, `per-100-words=` above 0, `rdjsonl-file=`, `sarif-file=`, `score=` below 85, `suggestions=`, `warnings=` and `words=10`. The score is the mean of the document scores, and `notes.txt` has no finding. Each report path is inside the scratch repository or `$RUNNER_TEMP`. Then the three report files and `json report written` print, then `outputs match the JSON summary; the report lists bad.md notes.txt`. Each count and the score in `GITHUB_OUTPUT` equals the value in the parsed JSON report, and the report lists exactly the two prose files (`bad.md` holds the findings). The SARIF, rdjsonl and Code Climate files hold at least one result. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. Then `soft run still counts the findings`, the three report files and `soft run wrote fresh reports` print. `incomplete exit=2` prints, then `incomplete run is not a pass`: exit 2 fails whatever `fail-on-findings` says.
 - **Expect (negative):** the list does not hold `code.py`, whose suffix is not a prose type. `soft` does not hide the findings: the outputs still count them.
 - **Trace:** `action.yml` (`changed-files-only`, `fail-on-findings`: only exit 1 is softened, exit 2 always fails; outputs `passed`, `findings`, `errors`, `warnings`, `suggestions`, `score`, `json`, `sarif`, `rdjsonl`, `codeclimate`), `scripts/action_v3.py` (docstrings of `resolve_targets` and `_lint`).
 
@@ -768,7 +769,7 @@ export SLOPVAC_OFFLINE=1
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 - **Δ7** 2026-12-29 · S8, S12, S15 · behavior-change
-  The Action writes the `documents`, `words` and `per-100-words` outputs again, and a run with no targets writes the 2.x empty-run values, not `passed=true` alone. The S8 score is `75.0`, because `bad.md` gives 3 findings: PR #1763 folded the `core:orwell.unsupported-evaluative` error on `robust` into `core:prose-inflation.slop-lexicon`, which already matched it. S15 reads the candidate version from `SLOPVAC_RC`.
+  The Action writes the `documents`, `words` and `per-100-words` outputs again, and a run with no targets writes the 2.x empty-run values, not `passed=true` alone. S8 expects a score below 85 that equals the JSON summary, not a fixed value, because rule changes move it: PR #1763 folded the `core:orwell.unsupported-evaluative` error on `robust` into `core:prose-inflation.slop-lexicon`, which already matched it. S15 reads the candidate version from `SLOPVAC_RC`.
   Evidence: PR #1844 (`29c41526e`), PR #1763, journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)
 - **Δ6** 2026-12-29 · S15 · behavior-change
   `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`. `docs/bad.md` gains a `business-jargon` line, so the run with `lenient.toml` still fails, and the `pull_request` run counts 3 findings.
