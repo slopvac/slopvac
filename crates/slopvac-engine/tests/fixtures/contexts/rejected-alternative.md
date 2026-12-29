@@ -5,9 +5,9 @@ a version, which prose-craft.versions asks for, not a road not taken (dogfood
 slopvac-8l4.24.102). The rule skips "version" before a number, a "v"-prefixed id, a SemVer
 id with a prerelease or build part, a "$" variable, an all-caps name or a single capital letter other than the pronoun "I". The id must be the whole
 token: a hyphen or a further letter, digit or dotted part after it makes it no version id. A
-prerelease part needs a digit or a dot, so "2.4-GHz" is no version id. Recall items, shapes it
-still reports: a version id in inline code, which masking hides from the rule, and a prerelease
-without a digit or a dot, such as "v2.0.0-alpha". -->
+prerelease part needs a digit, a dot or one of the listed prerelease words (alpha, beta, pre,
+preview, dev, nightly, canary), so "2.4-GHz" is no version id and "v2.0.0-alpha" is. A recall
+item, a shape it still reports: a version id in inline code, which masking hides from the rule. -->
 
 <!-- silent: tn, a version variable names a version (dogfood slopvac-8l4.24.102) -->
 Then lock the earlier version J08_OLD_VERSION.
@@ -47,6 +47,20 @@ Pin the previous version V1.8.0 in the lockfile.
 
 <!-- silent: tn, a prerelease id with build metadata names a version -->
 Pin the previous version 3.0.0-rc.12+build.5 in the lockfile.
+
+<!-- silent: tn, a listed prerelease word names a version (slopvac-sc49.62) -->
+Pin the previous version v2.0.0-alpha in the lockfile.
+
+<!-- silent: tn, a listed prerelease word names a version (slopvac-sc49.62) -->
+Install the old version 1.4-beta first.
+
+<!-- fires: tp, an unlisted word after the hyphen is no prerelease (slopvac-sc49.62) -->
+<!-- matches: The earlier version -->
+The earlier version 2.4-alphabet mode replaced was slower.
+
+<!-- fires: tp, a capitalised word after the hyphen is no listed prerelease (slopvac-sc49.62) -->
+<!-- matches: The earlier version -->
+The earlier version 2.4-Beta mode replaced was slower.
 
 <!-- fires: tp, a word that starts with a digit is no version id -->
 <!-- matches: The earlier version -->
