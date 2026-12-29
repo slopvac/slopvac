@@ -2265,30 +2265,23 @@ impl Collector<'_> {
             let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
-        let mut walk = WalkExclusion::default();
         for (_, resolved) in &found.files {
             // The first listing of a file reads the merged one; a later listing finds it taken.
             let Some(file) = merged.remove(&resolved.path) else {
                 continue;
             };
-            walk.walked += usize::from(!file.named);
-            if let Some(item) = self.item_of_file(&file, resolved, &mut walk, run) {
+            if let Some(item) = self.item_of_file(&file, resolved, run) {
                 items.push(item);
             }
-        }
-        if let Some(pattern) = walk.covering_pattern() {
-            run.named_excluded(&redact::shown_path(target, root), false, pattern);
         }
     }
 
     /// The item of `file`, or `None` when its config fails, a config excludes it, the diff
-    /// scope leaves it out, or it cannot be read. A walked file that `exclude` covers is
-    /// recorded in `walk`.
+    /// scope leaves it out, or it cannot be read.
     fn item_of_file(
         &self,
         file: &DiscoveredFile,
         resolved: &Resolved,
-        walk: &mut WalkExclusion,
         run: &mut Run,
     ) -> Option<Item> {
         let canonical = resolved.path.clone();
@@ -2303,7 +2296,6 @@ impl Collector<'_> {
             &canonical,
             file,
             &shown,
-            walk,
             run,
         ) {
             return None;
@@ -2332,39 +2324,14 @@ impl Collector<'_> {
     }
 }
 
-/// The walked files of one directory target, and those that `exclude` covered with the pattern
-/// that covered the first. A named directory whose walk found files and `exclude` covered every
-/// one gets the notice of [`Run::named_excluded`], so a run of no documents says why.
-#[derive(Default)]
-struct WalkExclusion {
-    walked: usize,
-    excluded: usize,
-    first_pattern: Option<String>,
-}
-
-impl WalkExclusion {
-    /// Record a walked file that `pattern` excludes.
-    fn excluded(&mut self, pattern: String) {
-        self.excluded += 1;
-        self.first_pattern.get_or_insert(pattern);
-    }
-
-    /// The pattern of the directory's notice: that of its first walked file, when `exclude`
-    /// covered every walked file. A walk that found no file gives none.
-    fn covering_pattern(self) -> Option<String> {
-        self.first_pattern.filter(|_| self.excluded == self.walked)
-    }
-}
-
 /// Whether the config of `file` excludes it. A named file that `exclude` covers is recorded
-/// by [`Run::named_excluded`]. A walked one is dropped without a notice and counted in `walk`.
+/// by [`Run::named_excluded`]. A walked one is dropped silently.
 fn excluded(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
     root: &Path,
     canonical: &Path,
     file: &DiscoveredFile,
     shown: &str,
-    walk: &mut WalkExclusion,
     run: &mut Run,
 ) -> bool {
     let Some(pattern) = excluded_pattern(config, root, canonical) else {
@@ -2372,8 +2339,6 @@ fn excluded(
     };
     if file.named {
         run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
-    } else {
-        walk.excluded(pattern);
     }
     true
 }

@@ -238,7 +238,14 @@ fn a_stdin_filename_under_an_exclude_is_not_linted(
         Some("# A\n\nText here.\n"),
     );
     assert_eq!(documents(&skipped), Vec::<String>::new());
-    assert_eq!(excluded_notices(&skipped).len(), 1);
+    let notice_paths: Vec<&Value> = skipped["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "input-excluded")
+        .map(|n| &n["path"])
+        .collect();
+    assert_eq!(notice_paths, [name.as_str()], "{skipped}");
 
     let linted = report_of(
         project.path(),
@@ -247,76 +254,6 @@ fn a_stdin_filename_under_an_exclude_is_not_linted(
     );
     assert_eq!(documents(&linted).len(), 1);
     assert_eq!(excluded_notices(&linted), Vec::<String>::new());
-}
-
-/// A named directory that an `exclude` covers gets the `input-excluded` notice, not a silent
-/// run of no documents; a directory outside it is linted.
-#[rstest::rstest]
-#[case::built_in_list(None, "vendor")]
-#[case::config_exclude(Some(OWN_EXCLUDE), "third_party")]
-fn a_named_excluded_directory_gets_the_notice(
-    #[case] config: Option<&str>,
-    #[case] excluded: &str,
-) {
-    let project = named_project(config, excluded);
-    let skipped = report_of(project.path(), &[excluded], None);
-    assert_eq!(documents(&skipped), Vec::<String>::new());
-    let notices = excluded_notices(&skipped);
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].contains(excluded), "{notices:?}");
-
-    let linted = report_of(project.path(), &["kept"], None);
-    assert_eq!(documents(&linted).len(), 1);
-    assert_eq!(excluded_notices(&linted), Vec::<String>::new());
-}
-
-/// A repository whose root config is `config`, with `drafts/<file>` for each of `files`.
-#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn drafts_project(config: &str, files: &[&str]) -> tempfile::TempDir {
-    let guard = tempfile::tempdir().unwrap();
-    let root = guard.path();
-    fs::create_dir(root.join(".git")).unwrap();
-    fs::write(root.join("slopvac.toml"), config).unwrap();
-    for file in files {
-        let path = root.join("drafts").join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "# A\n\nText here.\n").unwrap();
-    }
-    guard
-}
-
-/// The notice of a named directory follows what its walk found: it is given when `exclude`
-/// covered every walked file, and not when the walk kept one, whichever path directly under
-/// the directory a pattern would match.
-#[rstest::rstest]
-#[case::a_kept_file_beside_an_excluded_name(
-    "drafts/probe.md",
-    &["keep.md"],
-    &["drafts/keep.md"],
-    false
-)]
-#[case::a_partial_glob_that_keeps_a_nested_file(
-    "drafts/*.md",
-    &["a.md", "sub/b.md"],
-    &["drafts/sub/b.md"],
-    false
-)]
-#[case::every_walked_file_nested_and_excluded("drafts/sub/**", &["sub/b.md"], &[], true)]
-fn a_named_directory_notice_follows_its_walk(
-    #[case] pattern: &str,
-    #[case] files: &[&str],
-    #[case] linted: &[&str],
-    #[case] noticed: bool,
-) {
-    let config = format!("schema_version = 3\nexclude = [\"{pattern}\"]\n");
-    let project = drafts_project(&config, files);
-    let report = report_of(project.path(), &["drafts"], None);
-    assert_eq!(documents(&report), linted);
-    let named_drafts: Vec<String> = excluded_notices(&report)
-        .into_iter()
-        .filter(|n| n.starts_with("drafts:"))
-        .collect();
-    assert_eq!(!named_drafts.is_empty(), noticed, "{report}");
 }
 
 /// Standard input is read and checked before `exclude` applies (config.md, section 2,
