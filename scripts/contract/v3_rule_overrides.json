@@ -554,7 +554,7 @@
     }
   },
   "prose-craft.wordiness": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text. Bead slopvac-sc49.32 keeps the fix only for a phrase whose short form reads the same in every sentence; the others name two choices or a placeholder, because \"attributable to\" to \"caused by\" and \"a small number of\" to \"many\" change the meaning, and a verb key such as \"commence(s|d)\" gave one form for every inflection (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text. Bead slopvac-sc49.32 keeps the fix only for a phrase whose short form reads the same in every sentence; the others name two choices or a placeholder, because \"attributable to\" to \"caused by\" and \"a small number of\" to \"many\" change the meaning, and one verb key per inflection (commence, commences, commenced, utilize, utilizes, utilized) keeps the single-form fix that a shared \"commence(s|d)\" key withheld (slopvac-sc49.64) (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "4f2fe83868d51c997a137210eaab0bfc9dd8fdc2c74a9e680aac4fbb92ebfff5",
@@ -650,7 +650,9 @@
           "ascertain(?:s|ed)?": "find out|finds out|found out",
           "attributable to": "caused by|due to",
           "cognizant of": "aware of",
-          "commence(?:s|d)?": "start|starts|started",
+          "commence": "start",
+          "commenced": "started",
+          "commences": "starts",
           "component part": "component",
           "demonstrate(?:s|d)?": "show|shows|showed|shown",
           "disseminate(?:s|d)?": "send|share",
@@ -668,7 +670,9 @@
           "subsequently": "later",
           "transpire(?:s|d)?": "happen|become known",
           "utilizations?": "use|usage",
-          "utiliz(?:e|es|ed)": "use|uses|used",
+          "utilize": "use",
+          "utilized": "used",
+          "utilizes": "uses",
           "utilizing": "using",
           "(?<=decide |decides |decided |check |checks |checked |know |knows |ask |asks |asked |determine |determines |determined |wonder |wonders |wondered )whether or not": "whether"
         }

@@ -379,9 +379,20 @@ expression: document
       "column": 19,
       "end_column": 26,
       "end_line": 1,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 25,
+              "start": 18
+            },
+            "text": "use"
+          }
+        ]
+      },
       "line": 1,
       "matched_text": "utilize",
-      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\".",
+      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
       "rule_id": "core:prose-craft.wordiness",
       "severity": "warning",
       "span": {
@@ -395,9 +406,20 @@ expression: document
       "column": 12,
       "end_column": 20,
       "end_line": 5,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 165,
+              "start": 157
+            },
+            "text": "uses"
+          }
+        ]
+      },
       "line": 5,
       "matched_text": "utilizes",
-      "message": "wordy: utilizes -- the short word carries the same meaning. Use \"use|uses|used\".",
+      "message": "wordy: utilizes -- the short word carries the same meaning. Use \"uses\".",
       "rule_id": "core:prose-craft.wordiness",
       "severity": "warning",
       "span": {
