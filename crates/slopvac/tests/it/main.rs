@@ -120,6 +120,7 @@ mod lint_binary_threats;
 mod lint_blocklists_notice;
 mod lint_category_weights;
 mod lint_comments;
+mod lint_compat;
 mod lint_default_terms_file;
 mod lint_diagram_rules;
 mod lint_diagram_unchecked;

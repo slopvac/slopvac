@@ -86,18 +86,6 @@ id = "action:output:words"
 owner = "slopvac-8l4.13.6"
 
 [[row]]
-id = "behavior:bare-path-lint"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "behavior:category-disable-filters"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "behavior:colour-verbosity"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
 id = "behavior:init-flags"
 owner = "slopvac-8l4.12.8"
 
@@ -150,14 +138,6 @@ id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
 
 [[row]]
-id = "cmd:lint"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "cmd:root"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
 id = "cmd:setup"
 owner = "slopvac-8l4.11.2"
 
@@ -178,44 +158,12 @@ id = "opt:init:--harness"
 owner = "slopvac-8l4.11.2"
 
 [[row]]
-id = "opt:lint:--category"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "opt:lint:--config"
-owner = "slopvac-8l4.4.2"
-
-[[row]]
-id = "opt:lint:--disable"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "opt:lint:--format"
-owner = "slopvac-8l4.12.2"
-
-[[row]]
 id = "opt:lint:--locale"
 owner = "slopvac-8l4.3.12"
 
 [[row]]
-id = "opt:lint:--mode"
-owner = "slopvac-8l4.3.14"
-
-[[row]]
-id = "opt:lint:--no-color"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
 id = "opt:lint:--stdin"
 owner = "slopvac-8l4.12.9"
-
-[[row]]
-id = "opt:lint:--verbose"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "opt:lint:targets"
-owner = "slopvac-8l4.12.1"
 
 [[row]]
 id = "opt:prime:--config"
@@ -224,10 +172,6 @@ owner = "slopvac-8l4.11.1"
 [[row]]
 id = "opt:prime:topic"
 owner = "slopvac-8l4.11.1"
-
-[[row]]
-id = "opt:root:--version"
-owner = "slopvac-8l4.12.1"
 
 [[row]]
 id = "opt:rules:--category"

@@ -1,0 +1,359 @@
+//! Installed-binary tests for the 2.x `lint` command line that 3.0 preserves: the entry
+//! point, bare paths, targets, formats, the rule filters, `--config`, `--mode`, colour and
+//! verbosity (the compat rows `cmd:lint`, `cmd:root`, `opt:lint:*` and `behavior:*`).
+//!
+//! Each test reads the JSON report, or compares a human format with it, so the assertions
+//! hold on the report's structure rather than on its wording.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use serde_json::Value;
+
+use crate::stderr_mode;
+
+/// One sentence with four errors in `prose-inflation` and a warning in `prose-craft`.
+const SLOPPY: &str = "# Title\n\nWe leverage synergy to delve into robust solutions.\n";
+const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
+const SLOP_LEXICON: &str = "core:prose-inflation.slop-lexicon";
+const JARGON: &str = "core:prose-inflation.business-jargon";
+const FIRST_PERSON: &str = "core:prose-craft.first-person-plural";
+
+fn slopvac(dir: &Path) -> Command {
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    // Tests stay off the network: the update notice may refresh its cache after a lint.
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    cmd.current_dir(dir);
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd.env_remove(var);
+    }
+    cmd
+}
+
+/// A 3.0 project holding `files`, with a `slopvac.toml` of `config` after its schema line.
+fn project(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!("schema_version = 3\n{config}"),
+    )
+    .expect("config");
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).expect("parent");
+        fs::write(path, text).expect("file");
+    }
+    dir
+}
+
+/// The exit code and stdout of `slopvac <args>` in `dir`.
+fn run(dir: &Path, args: &[&str]) -> (Option<i32>, Vec<u8>) {
+    let out = slopvac(dir).args(args).output().expect("run");
+    (out.status.code(), out.stdout)
+}
+
+/// The exit code and JSON report of `slopvac <args> --format json` in `dir`.
+fn report(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
+    let (code, stdout) = run(dir, &[args, &["--format", "json"]].concat());
+    let doc = serde_json::from_slice(&stdout)
+        .unwrap_or_else(|e| panic!("{args:?}: not a JSON report ({e})"));
+    (code, doc)
+}
+
+fn rule_ids(report: &Value) -> BTreeSet<String> {
+    report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .flat_map(|d| d["findings"].as_array().expect("findings"))
+        .map(|f| f["rule_id"].as_str().expect("rule_id").to_owned())
+        .collect()
+}
+
+fn paths(report: &Value) -> Vec<String> {
+    let mut paths: Vec<String> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .map(|d| d["path"].as_str().expect("path").to_owned())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn count_escapes(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&b| b == 0x1b).count()
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:lint
+        #[test]
+        fn lint_gates_each_document_and_exits_on_the_verdict() {
+            let dir = project("", &[("bad.md", SLOPPY), ("ok.md", CLEAN)]);
+            let (code, doc) = report(dir.path(), &["lint", "bad.md"]);
+            assert_eq!(code, Some(1));
+            assert_eq!(doc["schema_version"], 3);
+            assert_eq!(doc["summary"]["passed"], false);
+            assert!(rule_ids(&doc).contains(SLOP_LEXICON), "{doc}");
+            let (code, doc) = report(dir.path(), &["lint", "ok.md"]);
+            assert_eq!(code, Some(0));
+            assert_eq!(doc["summary"]["passed"], true);
+            assert_eq!(doc["summary"]["findings"], 0);
+        }
+
+        /// Compat: cmd:root, behavior:bare-path-lint
+        #[test]
+        fn bare_paths_give_the_report_of_the_lint_command() {
+            let dir = project("", &[("bad.md", SLOPPY), ("ok.md", CLEAN)]);
+            let bare = report(dir.path(), &["bad.md", "ok.md"]);
+            let lint = report(dir.path(), &["lint", "bad.md", "ok.md"]);
+            assert_eq!(bare, lint);
+            assert_eq!(paths(&bare.1), ["bad.md", "ok.md"]);
+        }
+
+        /// Compat: opt:root:--version
+        #[test]
+        fn version_prints_the_release_that_the_report_names() {
+            let dir = project("", &[("ok.md", CLEAN)]);
+            let (code, stdout) = run(dir.path(), &["--version"]);
+            assert_eq!(code, Some(0));
+            let (_, doc) = report(dir.path(), &["lint", "ok.md"]);
+            let version = doc["slopvac_version"].as_str().expect("version");
+            assert_eq!(
+                String::from_utf8(stdout).unwrap(),
+                format!("slopvac {version}\n")
+            );
+        }
+
+        /// Directories are walked; the built-in `exclude` list and the config's `exclude` leave
+        /// files out, and a file named outright is linted.
+        /// Compat: opt:lint:targets
+        #[test]
+        fn targets_take_files_and_directories_with_the_exclude_rules() {
+            let dir = project(
+                "exclude = [\"drafts/**\"]\n",
+                &[
+                    ("a.md", CLEAN),
+                    ("docs/sub/b.md", CLEAN),
+                    ("node_modules/pkg/n.md", SLOPPY),
+                    ("drafts/d.md", SLOPPY),
+                    ("other/c.md", CLEAN),
+                ],
+            );
+            let (code, doc) = report(dir.path(), &["lint", "a.md", "docs"]);
+            assert_eq!(code, Some(0), "{doc}");
+            assert_eq!(paths(&doc), ["a.md", "docs/sub/b.md"]);
+            let (_, doc) = report(dir.path(), &["lint", "."]);
+            assert_eq!(paths(&doc), ["a.md", "docs/sub/b.md", "other/c.md"]);
+        }
+
+        /// text, json, github, sarif and html still render; every format reports the findings of
+        /// the JSON report, and json is schema version 3.
+        /// Compat: opt:lint:--format
+        #[test]
+        fn the_2x_formats_render_the_same_findings() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let (code, doc) = report(dir.path(), &["lint", "bad.md"]);
+            assert_eq!((code, &doc["schema_version"]), (Some(1), &Value::from(3)));
+            let findings = doc["summary"]["findings"].as_u64().unwrap();
+            assert!(findings > 0);
+            let render = |format: &str| {
+                let (code, out) = run(dir.path(), &["lint", "--format", format, "bad.md"]);
+                assert_eq!(code, Some(1), "{format}");
+                String::from_utf8(out).unwrap()
+            };
+            let sarif: Value = serde_json::from_str(&render("sarif")).unwrap();
+            assert_eq!(sarif["version"], "2.1.0");
+            assert_eq!(
+                sarif["runs"][0]["results"].as_array().unwrap().len() as u64,
+                findings
+            );
+            let github = render("github");
+            let commands = github.lines().filter(|l| l.starts_with("::")).count() as u64;
+            assert_eq!(commands, findings, "{github}");
+            let html = render("html");
+            assert!(
+                html.to_ascii_lowercase().starts_with("<!doctype html"),
+                "{html}"
+            );
+            let text = render("text");
+            let rows = text.lines().filter(|l| l.starts_with("bad.md:3:")).count() as u64;
+            assert_eq!(rows, findings, "{text}");
+        }
+
+        /// `--config` reads the named 3.0 file instead of the nearest one, and a 2.x file is
+        /// refused (exit 2) with the notice that points to `slopvac migrate`.
+        /// Compat: opt:lint:--config
+        #[test]
+        fn config_names_one_file_and_refuses_a_2x_config() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            fs::write(
+                dir.path().join("ci.toml"),
+                format!("schema_version = 3\n\n[rules]\n\"{SLOP_LEXICON}\" = \"off\"\n"),
+            )
+            .unwrap();
+            let (_, nearest) = report(dir.path(), &["lint", "bad.md"]);
+            assert!(rule_ids(&nearest).contains(SLOP_LEXICON));
+            let (_, named) = report(dir.path(), &["lint", "--config", "ci.toml", "bad.md"]);
+            assert!(!rule_ids(&named).contains(SLOP_LEXICON), "{named}");
+            assert!(rule_ids(&named).contains(JARGON), "{named}");
+
+            fs::write(dir.path().join("old.toml"), "profile = \"strict\"\n").unwrap();
+            let (code, refused) = report(dir.path(), &["lint", "--config", "old.toml", "bad.md"]);
+            assert_eq!(code, Some(2));
+            assert_eq!(refused["summary"]["documents"], 0);
+            let notice = &refused["notices"][0];
+            assert_eq!(notice["code"], "config-legacy-version");
+            assert!(
+                notice["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("slopvac migrate"),
+                "{notice}"
+            );
+        }
+
+        /// prose stays the default mode; `code-comments` lints the comments of source files.
+        /// Compat: opt:lint:--mode
+        #[test]
+        fn prose_is_the_default_mode_and_code_comments_lints_source_comments() {
+            let source = "// We leverage synergy to delve into robust code.\nfn main() {}\n";
+            let dir = project("", &[("bad.md", SLOPPY), ("m.rs", source)]);
+            let (_, default) = report(dir.path(), &["lint", "bad.md", "m.rs"]);
+            let (_, prose) = report(dir.path(), &["lint", "--mode", "prose", "bad.md", "m.rs"]);
+            assert_eq!(default, prose);
+            assert_eq!(paths(&prose), ["bad.md"]);
+            let (code, comments) = report(dir.path(), &["lint", "--mode", "code-comments", "m.rs"]);
+            assert_eq!(code, Some(1), "{comments}");
+            assert_eq!(paths(&comments), ["m.rs"]);
+            assert!(rule_ids(&comments).contains(SLOP_LEXICON), "{comments}");
+        }
+
+        /// Compat: opt:lint:--category
+        #[test]
+        fn category_keeps_only_the_rules_of_that_category() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let (_, all) = report(dir.path(), &["lint", "bad.md"]);
+            assert!(rule_ids(&all).contains(FIRST_PERSON));
+            let (_, one) = report(
+                dir.path(),
+                &["lint", "--category", "prose-inflation", "bad.md"],
+            );
+            let want: BTreeSet<String> = [JARGON, SLOP_LEXICON].map(str::to_owned).into();
+            assert_eq!(rule_ids(&one), want);
+        }
+
+        /// A rule ID disables with or without the `core:` plugin namespace.
+        /// Compat: opt:lint:--disable
+        #[test]
+        fn disable_turns_off_a_rule_by_its_id_with_or_without_the_namespace() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let want: BTreeSet<String> = [FIRST_PERSON, JARGON].map(str::to_owned).into();
+            for id in [SLOP_LEXICON, "prose-inflation.slop-lexicon"] {
+                let (_, doc) = report(dir.path(), &["lint", "--disable", id, "bad.md"]);
+                assert_eq!(rule_ids(&doc), want, "{id}");
+            }
+        }
+
+        /// Compat: behavior:category-disable-filters
+        #[test]
+        fn category_and_disable_combine_to_select_the_rules_of_a_run() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let args = [
+                "lint",
+                "--category",
+                "prose-inflation",
+                "--disable",
+                SLOP_LEXICON,
+            ];
+            let (code, doc) = report(dir.path(), &[&args[..], &["bad.md"]].concat());
+            assert_eq!(code, Some(1));
+            assert_eq!(rule_ids(&doc), BTreeSet::from([JARGON.to_owned()]));
+        }
+
+        /// The pretty format is styled when colour is forced; `--no-color` and `NO_COLOR` turn
+        /// the styling off, and the words stay the same.
+        /// Compat: opt:lint:--no-color, behavior:colour-verbosity
+        #[test]
+        fn no_color_and_the_no_color_variable_leave_the_output_unstyled() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let pretty = ["lint", "--format", "pretty", "bad.md"];
+            let styled = slopvac(dir.path())
+                .env("FORCE_COLOR", "1")
+                .args(pretty)
+                .output()
+                .unwrap();
+            assert!(count_escapes(&styled.stdout) > 0);
+            let flag = slopvac(dir.path())
+                .env("FORCE_COLOR", "1")
+                .arg("--no-color")
+                .args(pretty)
+                .output()
+                .unwrap();
+            let variable = slopvac(dir.path())
+                .env("FORCE_COLOR", "1")
+                .env("NO_COLOR", "1")
+                .args(pretty)
+                .output()
+                .unwrap();
+            for out in [&flag, &variable] {
+                assert_eq!(out.status.code(), Some(1));
+                assert_eq!(count_escapes(&out.stdout), 0);
+            }
+            assert_eq!(flag.stdout, variable.stdout);
+        }
+
+        /// `--verbose` adds each category of the JSON report to the text output, which
+        /// otherwise lists none.
+        /// Compat: opt:lint:--verbose, behavior:colour-verbosity
+        #[test]
+        fn verbose_adds_the_category_breakdown_of_the_report() {
+            let dir = project("", &[("bad.md", SLOPPY)]);
+            let (_, doc) = report(dir.path(), &["lint", "bad.md"]);
+            let categories: Vec<&str> = doc["documents"][0]["categories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["category"].as_str().unwrap())
+                .collect();
+            assert!(categories.contains(&"prose-inflation"));
+            let text = |args: &[&str]| {
+                let (code, out) = run(
+                    dir.path(),
+                    &[&["lint", "--format", "text"], args, &["bad.md"]].concat(),
+                );
+                assert_eq!(code, Some(1));
+                String::from_utf8(out).unwrap()
+            };
+            let rows = |out: &str, category: &str| {
+                let prefix = format!("bad.md: {category}: ");
+                out.lines().filter(|l| l.starts_with(&prefix)).count()
+            };
+            let (plain, verbose) = (text(&[]), text(&["--verbose"]));
+            for category in &categories {
+                assert_eq!(rows(&plain, category), 0, "{plain}");
+                assert_eq!(rows(&verbose, category), 1, "{category}: {verbose}");
+            }
+        }
+    }
+}

@@ -311,7 +311,9 @@
       "disposition": "preserve",
       "note": "`slopvac README.md` lints without a subcommand.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command"
+      ]
     },
     {
       "id": "behavior:category-disable-filters",
@@ -321,7 +323,9 @@
       "disposition": "preserve",
       "note": "--category and --disable select rules for a run.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_and_disable_combine_to_select_the_rules_of_a_run"
+      ]
     },
     {
       "id": "behavior:code-comments-mode",
@@ -343,7 +347,10 @@
       "disposition": "preserve",
       "note": "NO_COLOR, --no-color and --verbose behaviour.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled",
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report"
+      ]
     },
     {
       "id": "behavior:compile-cache",
@@ -813,7 +820,9 @@
       "disposition": "preserve",
       "note": "Core command; bare paths keep linting.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::lint_gates_each_document_and_exits_on_the_verdict"
+      ]
     },
     {
       "id": "cmd:onboard",
@@ -859,7 +868,9 @@
       "disposition": "preserve",
       "note": "`slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command"
+      ]
     },
     {
       "id": "cmd:rules",
@@ -1240,7 +1251,9 @@
       "disposition": "preserve",
       "note": "Category filter stays.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_keeps_only_the_rules_of_that_category"
+      ]
     },
     {
       "id": "opt:lint:--comments",
@@ -1265,7 +1278,9 @@
       "disposition": "preserve",
       "note": "Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`.",
       "owner": "slopvac-8l4.4.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::config_names_one_file_and_refuses_a_2x_config"
+      ]
     },
     {
       "id": "opt:lint:--diff-base",
@@ -1306,7 +1321,9 @@
       "disposition": "preserve",
       "note": "Rule disable stays; IDs gain the plugin namespace.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::disable_turns_off_a_rule_by_its_id_with_or_without_the_namespace"
+      ]
     },
     {
       "id": "opt:lint:--explain-config",
@@ -1355,7 +1372,9 @@
       "disposition": "preserve",
       "note": "text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new.",
       "owner": "slopvac-8l4.12.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::the_2x_formats_render_the_same_findings"
+      ]
     },
     {
       "id": "opt:lint:--language",
@@ -1427,7 +1446,9 @@
       "disposition": "preserve",
       "note": "code-comments moves to the tree-sitter mode; prose stays the default.",
       "owner": "slopvac-8l4.3.14",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::prose_is_the_default_mode_and_code_comments_lints_source_comments"
+      ]
     },
     {
       "id": "opt:lint:--no-color",
@@ -1440,7 +1461,9 @@
       "disposition": "preserve",
       "note": "Also honours NO_COLOR.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled"
+      ]
     },
     {
       "id": "opt:lint:--no-vale",
@@ -1537,7 +1560,9 @@
       "disposition": "preserve",
       "note": "Verbosity stays.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report"
+      ]
     },
     {
       "id": "opt:lint:targets",
@@ -1549,7 +1574,9 @@
       "disposition": "preserve",
       "note": "Paths and directories, discovered with ignore rules (3.0 file discovery).",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::targets_take_files_and_directories_with_the_exclude_rules"
+      ]
     },
     {
       "id": "opt:prime:--config",
@@ -1644,7 +1671,9 @@
       "disposition": "preserve",
       "note": "Prints the version.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::version_prints_the_release_that_the_report_names"
+      ]
     },
     {
       "id": "opt:rules:--category",
