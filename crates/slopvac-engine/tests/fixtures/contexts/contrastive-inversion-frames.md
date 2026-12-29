@@ -224,3 +224,18 @@ Not speed, determinism!?
 
 <!-- silent: fp, better before a word that is also a verb, an instruction -->
 Not power. Better focus! The target is moving.
+
+<!-- silent: fp, a dot inside a filename after a listed answer in a second fragment -->
+Not style. Meaning.md describes the schema.
+
+<!-- silent: fp, a dot inside a filename after a listed answer after a bare comma -->
+Not syntax, semantics.yaml holds the definitions.
+
+<!-- silent: fp, a dot inside a filename after a modifier and a listed answer -->
+Not speed. Sound engineering.md lists the checks.
+
+<!-- silent: fp, a dot inside a version number after a quantifier answer -->
+Not power, more 1.5 release notes follow.
+
+<!-- silent: fp, a question cluster that starts with a dot after a quantifier answer -->
+Not power, more later...?
