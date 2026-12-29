@@ -180,6 +180,35 @@ fn homepage(schema: &mut Schema) {
     );
 }
 
+/// The `package_description` member: absent or one line, with no control character and no line
+/// or paragraph separator, as `check_description` reads it.
+fn one_line(schema: &mut Schema) {
+    absent_not_null(schema);
+    schema.insert(
+        "pattern".into(),
+        Json::from(r"^[^\x00-\x1F\x7F-\x9F\u2028\u2029]*(?![\s\S])"),
+    );
+}
+
+/// The `package_source` member: absent or an `https` URL whose authority is a host name alone,
+/// as `check_source` reads it. The labels hold letters, digits, `-` and non-ASCII characters, and
+/// the last label starts with a letter or a non-ASCII character. The rest holds no white space or
+/// control character.
+fn package_source(schema: &mut Schema) {
+    absent_not_null(schema);
+    schema.insert(
+        "pattern".into(),
+        Json::from(concat!(
+            r"^https://",
+            r"(?:[^\x00-\x2C\x2E\x2F\x3A-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+\.)*",
+            r"[^\x00-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]",
+            r"[^\x00-\x2C\x2E\x2F\x3A-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*",
+            r"(?:[/?#][^\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?",
+            r"(?![\s\S])",
+        )),
+    );
+}
+
 /// Most comparators in a requirement, as `semver::VersionReq::parse` enforces.
 const MAX_COMPARATORS: usize = 32;
 
@@ -645,6 +674,18 @@ pub struct Manifest {
     /// Home page URI. It has a scheme and no user-info, so it carries no credentials.
     #[schemars(url, transform = homepage)]
     pub homepage: Option<String>,
+    /// The package description that a third-party `plugins build` publishes as the
+    /// `org.opencontainers.image.description` annotation: one line of at most 300 characters, with
+    /// no control character and no line or paragraph separator.
+    /// It is separate from `description`, so a plugin that does not set it publishes none.
+    #[schemars(length(min = 1, max = 300), transform = one_line)]
+    pub package_description: Option<String>,
+    /// The source repository that a third-party `plugins build` publishes as the
+    /// `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters
+    /// whose authority is a host name, with no user-info, no port and no white space. The host
+    /// name has no trailing dot. The loader alone also refuses a host name that IDNA does not allow.
+    #[schemars(length(min = 1, max = 512), transform = package_source)]
+    pub package_source: Option<String>,
     /// Files the plugin contributes.
     pub provides: Provides,
     /// Plugins this plugin needs. The host resolves them before it loads this one.
@@ -777,6 +818,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
             "description",
             "license",
             "homepage",
+            "package_description",
+            "package_source",
             "provides",
             "requires",
             "plugin",
@@ -818,6 +861,14 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
     if let Some(h) = &homepage {
         check_uri(h).map_err(|m| err("/homepage", m))?;
     }
+    let package_description = root.non_empty("package_description")?;
+    if let Some(d) = &package_description {
+        check_description(d).map_err(|m| err("/package_description", m))?;
+    }
+    let package_source = root.non_empty("package_source")?;
+    if let Some(u) = &package_source {
+        check_source(u).map_err(|m| err("/package_source", m))?;
+    }
     let provides = root
         .get("provides")
         .map(|v| parse_provides(v, "/provides".to_owned()))
@@ -845,6 +896,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         description,
         license,
         homepage,
+        package_description,
+        package_source,
         provides,
         requires,
         plugin,
@@ -897,6 +950,74 @@ fn parse_requirement(s: &str) -> std::result::Result<VersionReq, String> {
         }
     }
     VersionReq::parse(s).map_err(|_| bad())
+}
+
+/// Longest `package_description`, in characters.
+const MAX_DESCRIPTION_CHARS: usize = 300;
+/// Longest `package_source`, in characters.
+const MAX_SOURCE_CHARS: usize = 512;
+
+/// One line of at most [`MAX_DESCRIPTION_CHARS`] characters, with no control character and no
+/// line or paragraph separator.
+fn check_description(s: &str) -> std::result::Result<(), String> {
+    if s.chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(PackMessage::ManifestNotOneLine.to_string());
+    }
+    if s.chars().count() > MAX_DESCRIPTION_CHARS {
+        return Err(PackMessage::ManifestTooLong {
+            max: MAX_DESCRIPTION_CHARS,
+        }
+        .to_string());
+    }
+    Ok(())
+}
+
+/// An `https` URL of at most [`MAX_SOURCE_CHARS`] characters whose authority is a host name
+/// alone, with no user-info or port, as [`check_uri`] and [`host_name`] read it. The URL parser
+/// then applies IDNA to the host and refuses a name that IDNA does not allow. Only this reader
+/// checks IDNA: a schema pattern cannot state it.
+fn check_source(s: &str) -> std::result::Result<(), String> {
+    let not_https = || PackMessage::ManifestSourceNotHttps.to_string();
+    check_uri(s).map_err(|_| not_https())?;
+    if s.chars().count() > MAX_SOURCE_CHARS {
+        return Err(PackMessage::ManifestTooLong {
+            max: MAX_SOURCE_CHARS,
+        }
+        .to_string());
+    }
+    let authority = s
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .ok_or_else(not_https)?;
+    if !host_name(authority) {
+        return Err(not_https());
+    }
+    match url::Url::parse(s) {
+        Ok(url) if matches!(url.host(), Some(url::Host::Domain(_))) => Ok(()),
+        _ => Err(not_https()),
+    }
+}
+
+/// Whether `host` is dot-separated labels of ASCII letters, digits, `-` and non-ASCII characters
+/// that are neither white space nor control. The last label starts with a letter or a non-ASCII
+/// character, so the URL parser never reads the host as an IPv4 address.
+fn host_name(host: &str) -> bool {
+    let label_char = |c: char| {
+        c.is_ascii_alphanumeric()
+            || c == '-'
+            || !(c.is_ascii() || c.is_whitespace() || c.is_control())
+    };
+    let last_starts_right = host
+        .rsplit('.')
+        .next()
+        .and_then(|label| label.chars().next())
+        .is_some_and(|c| label_char(c) && !(c.is_ascii_digit() || c == '-'));
+    last_starts_right
+        && host
+            .split('.')
+            .all(|label| !label.is_empty() && label.chars().all(label_char))
 }
 
 /// A URI with a scheme, no whitespace or control characters and no user-info.

@@ -184,9 +184,26 @@ pub struct Subject<'a> {
     pub key_id: &'a str,
     /// `YYYY-MM-DDTHH:MM:SSZ`.
     pub not_before: &'a str,
+    /// The `package_description` of the manifest, which a third-party package page shows.
+    pub description: Option<&'a str>,
+    /// The `package_source` of the manifest, the repository that a third-party package page links.
+    pub source: Option<&'a str>,
 }
 
 impl<'a> Subject<'a> {
+    /// The subject with the publisher's own `package_description` and `package_source`. A first-party
+    /// destination ignores them.
+    #[must_use]
+    pub const fn with_listing(
+        mut self,
+        description: Option<&'a str>,
+        source: Option<&'a str>,
+    ) -> Self {
+        self.description = description;
+        self.source = source;
+        self
+    }
+
     /// The subject with these fields.
     #[must_use]
     pub const fn new(
@@ -204,6 +221,8 @@ impl<'a> Subject<'a> {
             artifact_type,
             key_id,
             not_before,
+            description: None,
+            source: None,
         }
     }
 }
@@ -234,8 +253,10 @@ const FIRST_PARTY_NAMESPACE: &str = "slopvac";
 
 /// The unsigned artifact of `subject` with the pack layer `layer`, for a repository on the
 /// registry host `registry`. Only a first-party destination, a repository under
-/// `ghcr.io/slopvac/`, gets the description and source annotations: they link this project
-/// and name `plugins add`, which would be wrong on another publisher's package page.
+/// `ghcr.io/slopvac/`, gets the fixed description and source values: they link this project
+/// and name `plugins add`, which would be wrong on another publisher's package page. Another
+/// destination gets the annotations only from the `package_description` and `package_source`
+/// that the publisher's manifest gives.
 #[must_use]
 pub fn unsigned(subject: &Subject<'_>, registry: &str, layer: Vec<u8>) -> Unsigned {
     let config = Descriptor::for_bytes(MEDIA_EMPTY, EMPTY_CONFIG);
@@ -250,6 +271,16 @@ pub fn unsigned(subject: &Subject<'_>, registry: &str, layer: Vec<u8>) -> Unsign
             messages::package_description(subject.id),
         );
         annotations.insert(ANNOTATION_SOURCE.to_owned(), SOURCE_URL.to_owned());
+    } else {
+        // A third party names its own page: only what its manifest gives, never a default.
+        for (key, value) in [
+            (ANNOTATION_DESCRIPTION, subject.description),
+            (ANNOTATION_SOURCE, subject.source),
+        ] {
+            if let Some(value) = value {
+                annotations.insert(key.to_owned(), value.to_owned());
+            }
+        }
     }
     let manifest = Manifest {
         schema_version: 2,
@@ -981,6 +1012,8 @@ mod tests {
             artifact_type: crate::sync::ARTIFACT_TYPE_DATA,
             key_id: "0123456789ABCDEF",
             not_before: "2023-11-14T22:13:20Z",
+            description: None,
+            source: None,
         }
     }
 
@@ -989,6 +1022,28 @@ mod tests {
             .iter()
             .map(|(p, d)| ((*p).to_owned(), d.as_bytes().to_vec()))
             .collect()
+    }
+
+    /// A third-party destination gets each annotation that the manifest gives and no other, so a
+    /// `package_source` alone publishes no description.
+    #[test]
+    fn a_third_party_source_alone_publishes_no_description() {
+        let subject = subject().with_listing(None, Some("https://example.com/acme"));
+        let unsigned = unsigned(&subject, "ghcr.io", Vec::new());
+        assert_eq!(
+            unsigned
+                .manifest
+                .annotations
+                .get(ANNOTATION_SOURCE)
+                .map(String::as_str),
+            Some("https://example.com/acme")
+        );
+        assert!(
+            !unsigned
+                .manifest
+                .annotations
+                .contains_key(ANNOTATION_DESCRIPTION)
+        );
     }
 
     /// Two names that a case-insensitive file system holds as one file would collide when sync

@@ -130,6 +130,22 @@ fn the_reader_and_the_schema_agree_on_the_corpus(
     assert!(wrong.is_empty(), "{source:?}:\n{}", wrong.join("\n"));
 }
 
+/// The `loader-only` cases: the schema cannot state IDNA, so it accepts a host that the reader
+/// refuses (plugins.md, section 2).
+#[rstest]
+fn the_reader_alone_refuses_a_loader_only_case(
+    #[files("../../schemas/v3/conformance/plugin-manifest/loader-only/*.toml")] path: PathBuf,
+    #[values(Source::Generated, Source::Committed)] source: Source,
+) {
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!reader_accepts(&text), "reader on {}", path.display());
+    assert!(
+        schema_accepts(&validator(source), &text),
+        "{source:?} schema on {}",
+        path.display()
+    );
+}
+
 /// Native command spellings (plugins.md, section 2): a `.` or an empty segment is refused, and
 /// `bin/run` is accepted, with `runtime = "native"` and with no `runtime`.
 #[rstest]
