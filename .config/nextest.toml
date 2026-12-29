@@ -1082,6 +1082,12 @@ status-level = "pass"
 final-status-level = "slow"
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# Where the file system refuses a non-UTF-8 name (APFS), these two pass without
+# asserting and print why. Keep that line in the log of a passing run.
+[[profile.ci.overrides]]
+filter = "binary_id(slopvac-migrate::it) & (test(=json_output::a_change_under_a_non_utf8_directory_is_refused) | test(=json_output::a_blocker_under_a_non_utf8_directory_is_refused))"
+success-output = "final"
+
 [[profile.ci.overrides]]
 filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"

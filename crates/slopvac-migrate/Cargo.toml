@@ -36,6 +36,7 @@ toml_edit.workspace = true
 jsonschema.workspace = true
 proptest.workspace = true
 rstest.workspace = true
+rustix.workspace = true
 slopvac-agents.workspace = true
 slopvac-engine.workspace = true
 slopvac-model.workspace = true
