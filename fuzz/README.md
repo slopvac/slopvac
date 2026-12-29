@@ -118,9 +118,10 @@ Each round pipes the minimised `lsp_wire` corpus into the binary of the wheel un
 which is the reader that ships:
 
 ```sh
-cargo +nightly fuzz cmin lsp_wire
+mkdir -p fuzz/corpus/lsp_wire-minimised
+cargo +nightly fuzz run lsp_wire fuzz/corpus/lsp_wire-minimised fuzz/corpus/lsp_wire -- -merge=1
 python3 scripts/ci/lsp_pipe_check.py --binary "$(command -v slopvac)" \
-  --corpus fuzz/corpus/lsp_wire --timeout 10 --json lsp-pipe-failures.jsonl
+  --corpus fuzz/corpus/lsp_wire-minimised --timeout 10 --json lsp-pipe-failures.jsonl
 ```
 
 For each regular file the script runs `slopvac lsp` with the file on standard input, in a
@@ -169,10 +170,15 @@ as `docs/contract/policies.md` states for the `lsp` command), on a run past the 
 `panicked at` in standard error. On a timeout the script kills that process and its process
 group, drains the pipes for at most five seconds and then closes them itself. A descendant that
 left the group therefore cannot stall it. The exit status is 1 when any input failed, 2 when the
-script could not run, and 0 otherwise. The `lsp_wire` job of `rust-fuzz.yml` runs
-`cargo fuzz cmin` after the fuzz step and uploads the minimised corpus as the artifact
-`fuzz-corpus-lsp_wire-attempt-<run attempt>`, kept for 90 days. Download it for the round's
-pipe check. No workflow step runs the check itself.
+script could not run, and 0 otherwise.
+
+The `lsp_wire` job of `rust-fuzz.yml` merges the corpus after the fuzz step with libFuzzer's
+`-merge=1`, through `cargo fuzz run` and under the limits of the fuzz step, into a new
+directory. `cargo fuzz cmin` is not used: cargo-fuzz 0.13.2 exits 0 when the merge fails and
+leaves the corpus as it was. The step fails when the merge fails or keeps no input, and nothing
+is uploaded then. Otherwise the job uploads that directory as the artifact
+`fuzz-corpus-lsp_wire-attempt-<run attempt>`, kept for 90 days. Download it for the round's pipe
+check. No workflow step runs the check itself.
 
 ## Inputs of the config, pack, lock, index, trust and plugin targets
 

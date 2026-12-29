@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -389,7 +390,7 @@ def test_every_cargo_fuzz_call_passes_the_host_triple():
         for s in steps
         if "fuzz build" in s.get("run", "") or "fuzz run" in s.get("run", "")
     ]
-    assert len(calls) == 3
+    assert len(calls) == 4
     for call in calls:
         assert '--target "$HOST_TRIPLE"' in call["run"], call["name"]
         assert call["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
@@ -402,22 +403,151 @@ def test_fuzz_step_passes_no_max_len():
     assert "-max_len" not in step("fuzz", "Fuzz")["run"]
 
 
-def test_the_lsp_wire_corpus_is_minimised_and_uploaded_for_the_pipe_check(tmp_path):
+def test_the_lsp_wire_corpus_steps_run_after_the_fuzz_step_of_lsp_wire_alone(tmp_path):
     names = [s.get("name") for s in JOBS["fuzz"]["steps"]]
-    cmin = step("fuzz", "Minimise the lsp_wire corpus")
+    minimise = step("fuzz", "Minimise the lsp_wire corpus")
     upload = step("fuzz", "Upload the minimised lsp_wire corpus")
-    assert names.index("Fuzz") < names.index(cmin["name"]) < names.index(upload["name"])
-    for each in (cmin, upload):
-        assert each["if"] == "matrix.id == 'lsp_wire'"
-    assert 'fuzz cmin --target "$HOST_TRIPLE"' in cmin["run"]
-    assert cmin["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
+    assert names.index("Fuzz") < names.index(minimise["name"]) < names.index(upload["name"])
+    entry = matrix(plan(tmp_path))["lsp_wire"]
+    others = [e for e in matrix(plan(tmp_path)).values() if e["id"] != "lsp_wire"]
+    for each in (minimise, upload):
+        assert evaluate(each["if"], {"matrix.id": entry["id"]})
+        assert not any(evaluate(each["if"], {"matrix.id": e["id"]}) for e in others)
+    # No status function: a failed minimise step skips the upload.
+    assert not re.search(r"\b(?:always|failure|cancelled)\(\)", upload["if"])
     assert "github.run_attempt" in upload["with"]["name"]
     assert upload["with"]["retention-days"] == "90"
     assert upload["with"]["if-no-files-found"] == "error"
-    assert upload["with"]["path"] == "${{ matrix.dir }}/corpus/${{ matrix.bin }}"
-    # The plan emits the id the steps test for, in the directory the upload reads.
+
+
+# cargo-fuzz 0.13.2, src/project.rs: `exec_fuzz` passes the arguments after `--`, then the
+# corpus directories, and fails when the fuzz binary fails. `exec_cmin` merges into a
+# temporary directory and, when the merge child fails, prints the status and exits 0 with the
+# corpus as it was.
+FAKE_CARGO = r'''#!/usr/bin/env python3
+import os, shutil, subprocess, sys, tempfile
+args = sys.argv[1:]
+split = args.index("--") if "--" in args else len(args)
+head, libfuzzer = args[:split], args[split + 1:]
+assert head[0].startswith("+") and head[1] == "fuzz", head
+options = {"--target": None, "--fuzz-dir": "fuzz"}
+positional = []
+rest = iter(head[3:])
+for arg in rest:
+    if arg in options:
+        options[arg] = next(rest)
+    else:
+        assert not arg.startswith("-"), arg
+        positional.append(arg)
+target, dirs = positional[0], positional[1:]
+child = [os.environ["FAKE_FUZZ_BINARY"], "-artifact_prefix=artifacts/", *libfuzzer]
+if head[2] == "run":
+    status = subprocess.run([*child, *dirs]).returncode
+    if status != 0:
+        sys.exit(f"Error: Fuzz target exited with exit status: {status}")
+elif head[2] == "cmin":
+    corpus = dirs[0] if dirs else os.path.join(options["--fuzz-dir"], "corpus", target)
+    tmp = tempfile.mkdtemp(dir=options["--fuzz-dir"])
+    out = os.path.join(tmp, "corpus")
+    os.mkdir(out)
+    status = subprocess.run([*child, "-merge=1", out, corpus]).returncode
+    if status == 0:
+        os.rename(corpus, os.path.join(tmp, "old"))
+        os.rename(out, corpus)
+    else:
+        print(f"Failed to minimize corpus: exit status: {status}")
+    shutil.rmtree(tmp, ignore_errors=True)
+else:
+    sys.exit(f"unexpected subcommand {head[2]}")
+'''
+
+# The merge child: records its arguments, exits MERGE_EXIT when set, and otherwise keeps the
+# inputs named keep-* of the later directories in the first one, as -merge=1 does.
+FAKE_FUZZ_BINARY = """#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$FAKE_LOG"
+[ "${MERGE_EXIT:-0}" -eq 0 ] || exit "$MERGE_EXIT"
+dirs=()
+for a in "$@"; do case $a in -*) ;; *) dirs+=("$a") ;; esac; done
+for d in "${dirs[@]:1}"; do
+  for f in "$d"/keep-*; do [ ! -e "$f" ] || cp "$f" "${dirs[0]}/"; done
+done
+"""
+
+
+def run_minimise_step(
+    tmp_path: Path, inputs: list[str], **env: str
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run the minimise step on a corpus of `inputs`; return the run and the upload path."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in (("cargo", FAKE_CARGO), ("lsp_wire", FAKE_FUZZ_BINARY)):
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    corpus = tmp_path / "fuzz" / "corpus" / "lsp_wire"
+    corpus.mkdir(parents=True)
+    for name in inputs:
+        (corpus / name).write_text(name)
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
     entry = matrix(plan(tmp_path))["lsp_wire"]
-    assert (entry["dir"], entry["bin"]) == ("fuzz", "lsp_wire")
+    minimise = step("fuzz", "Minimise the lsp_wire corpus")
+    context = {
+        "matrix.dir": entry["dir"],
+        "matrix.bin": entry["bin"],
+        "matrix.timeout": entry["timeout"],
+        "steps.host.outputs.triple": "x86_64-unknown-linux-gnu",
+        "runner.temp": str(runner_temp),
+    }
+    step_env = {k: render(v, context) for k, v in minimise.get("env", {}).items()}
+    job_env = {k: render(v, context) for k, v in JOBS["fuzz"]["env"].items()}
+    run = subprocess.run(
+        ["bash", "-c", minimise["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "NIGHTLY": "nightly-x",
+            "RUNNER_TEMP": str(runner_temp),
+            "FAKE_FUZZ_BINARY": str(bin_dir / "lsp_wire"),
+            "FAKE_LOG": str(tmp_path / "child-args"),
+            **job_env,
+            **step_env,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    upload = step("fuzz", "Upload the minimised lsp_wire corpus")
+    return run, tmp_path / render(upload["with"]["path"], context)
+
+
+def test_a_failed_merge_fails_the_minimise_step_and_leaves_nothing_to_upload(tmp_path):
+    run, published = run_minimise_step(tmp_path, ["keep-a", "keep-b"], MERGE_EXIT="77")
+    assert run.returncode != 0, run.stdout
+    assert not published.exists() or not any(published.iterdir())
+
+
+def test_the_minimise_step_writes_the_merged_inputs_where_the_upload_reads(tmp_path):
+    run, published = run_minimise_step(tmp_path, ["keep-a", "keep-b", "dup-c"])
+    assert run.returncode == 0, run.stderr
+    assert sorted(p.name for p in published.iterdir()) == ["keep-a", "keep-b"]
+    corpus = tmp_path / "fuzz" / "corpus" / "lsp_wire"
+    assert published.resolve() != corpus.resolve()
+    child = (tmp_path / "child-args").read_text().splitlines()
+    assert "-merge=1" in child
+    # The merge runs under the limits of the fuzz step.
+    fuzz_limits = [a for a in step("fuzz", "Fuzz")["run"].split() if a.startswith("-")]
+    for limit in ("-rss_limit_mb=", "-malloc_limit_mb="):
+        assert [a for a in child if a.startswith(limit)] == [
+            a for a in fuzz_limits if a.startswith(limit)
+        ]
+    timeout = matrix(plan(tmp_path))["lsp_wire"]["timeout"]
+    assert f"-timeout={timeout}" in child
+
+
+def test_a_merge_that_keeps_no_input_fails_the_minimise_step(tmp_path):
+    run, _ = run_minimise_step(tmp_path, ["dup-a"])
+    assert run.returncode != 0, run.stdout
 
 
 def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess[str]:
