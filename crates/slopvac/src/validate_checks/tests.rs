@@ -146,7 +146,8 @@ fn the_pattern_count_comes_from_the_one_read_of_each_terms_file() {
     let listed = crate::lint_terms::config_terms_files(&config);
     let listed: Vec<&Path> = listed.iter().map(std::path::PathBuf::as_path).collect();
     let loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
-    let checked = loaders.terms_files_reading(&config, &listed, dir.path(), &read);
+    let checked =
+        loaders.terms_files_reading(&config, &listed, dir.path(), &read, &super::file_identity);
     assert_eq!(checked.findings.len(), 1, "{:?}", checked.findings);
     assert!(
         checked.findings[0]
@@ -205,7 +206,8 @@ fn each_settings_group_is_counted_from_the_one_read_of_each_terms_file() {
         slopvac_terms::TermsFile::load(&path)
     };
     let loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
-    let checked = loaders.terms_files_reading(&config, &[], dir.path(), &read);
+    let checked =
+        loaders.terms_files_reading(&config, &[], dir.path(), &read, &super::file_identity);
     assert_eq!(checked.findings.len(), 1, "{:?}", checked.findings);
     assert!(
         checked.findings[0]
@@ -215,7 +217,7 @@ fn each_settings_group_is_counted_from_the_one_read_of_each_terms_file() {
         checked.findings
     );
     assert!(checked.findings[0].file.ends_with("patterns-4.toml"));
-    let again = loaders.terms_files_reading(&other, &[], dir.path(), &read);
+    let again = loaders.terms_files_reading(&other, &[], dir.path(), &read, &super::file_identity);
     assert_eq!(again.findings, []);
     assert_eq!(reads.borrow().len(), 5);
     assert!(
@@ -223,4 +225,99 @@ fn each_settings_group_is_counted_from_the_one_read_of_each_terms_file() {
         "{:?}",
         reads.borrow()
     );
+}
+
+/// The compiled patterns of a settings group's terms files share one byte budget, as in a lint:
+/// two files that each fit it are refused at the pattern of the second that takes their sum
+/// past it, and pass a budget of exactly their sum. Each file is read once.
+#[test]
+fn the_group_byte_budget_sums_the_compiled_sizes_in_rank_order() {
+    use std::cell::RefCell;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut sizes = Vec::new();
+    for (name, source) in [("a.toml", r"\bACME-\d+\b"), ("b.toml", r"\bPLAT-\d{4}\b")] {
+        fs::write(
+            dir.path().join(name),
+            format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '{source}'\n"),
+        )
+        .unwrap();
+        let pattern = slopvac_engine::check_term_pattern(source).unwrap();
+        sizes.push(pattern.compiled_size());
+    }
+    let config = project(
+        dir.path(),
+        ".",
+        "schema_version = 3\n\n[terms]\nfiles = [\"a.toml\", \"b.toml\"]\n",
+    );
+    let sum: usize = sizes.iter().sum();
+    let check = |budget: usize| {
+        let reads = RefCell::new(0);
+        let read = |path: &Path| {
+            *reads.borrow_mut() += 1;
+            slopvac_terms::TermsFile::load(path)
+        };
+        let mut loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
+        loaders.term_pattern_bytes = budget;
+        let checked =
+            loaders.terms_files_reading(&config, &[], dir.path(), &read, &super::file_identity);
+        assert_eq!(reads.into_inner(), 2, "one read of each file");
+        checked.findings
+    };
+
+    assert_eq!(check(sum), []);
+    let findings = check(sum - 1);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].file.ends_with("b.toml"), "{findings:?}");
+    let refused = slopvac_engine::EngineError::TermPatternBytes {
+        limit: sum - 1,
+        pattern: 2,
+    };
+    assert!(
+        findings[0].rendered.contains(&refused.to_string()),
+        "{findings:?}"
+    );
+    assert!(!findings[0].unreadable, "{findings:?}");
+}
+
+/// The run resolves the identity of each terms file path once: twice the distinct files take
+/// twice the lookups, however many files and groups came before.
+#[test]
+fn each_terms_file_path_is_resolved_once() {
+    use std::cell::Cell;
+
+    let lookups = |files: usize| {
+        let dir = tempfile::tempdir().unwrap();
+        let mut names = Vec::new();
+        for f in 0..files {
+            let name = format!("terms-{f}.toml");
+            fs::write(dir.path().join(&name), "schema_version = 3\nterms = []\n").unwrap();
+            names.push(format!("\"{name}\""));
+        }
+        let config = project(
+            dir.path(),
+            ".",
+            &format!(
+                "schema_version = 3\n\n[terms]\nfiles = [{}]\n",
+                names.join(", ")
+            ),
+        );
+        let count = Cell::new(0);
+        let resolve_path = |path: &Path| {
+            count.set(count.get() + 1);
+            super::file_identity(path)
+        };
+        let loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
+        let checked = loaders.terms_files_reading(
+            &config,
+            &[],
+            dir.path(),
+            &slopvac_terms::TermsFile::load,
+            &resolve_path,
+        );
+        assert_eq!(checked.findings, []);
+        count.get()
+    };
+
+    assert_eq!((lookups(8), lookups(16)), (8, 16));
 }

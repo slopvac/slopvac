@@ -28,6 +28,22 @@ mod conformance {
         found
     }
 
+    /// The published terms schema states each reason a host refuses a pattern at load.
+    #[test]
+    fn the_terms_schema_states_each_load_refusal_of_a_pattern() {
+        let text = std::fs::read_to_string(Path::new(ROOT).join("../terms.schema.json")).unwrap();
+        let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let description = schema["$defs"]["Pattern"]["description"].as_str().unwrap();
+        for refusal in [
+            "does not compile",
+            "longer than 8192 bytes",
+            "match an empty string",
+            "calls a group by recursion or as a subroutine",
+        ] {
+            assert!(description.contains(refusal), "{refusal}: {description}");
+        }
+    }
+
     /// Conformance: V1
     #[test]
     fn valid_terms_files_load() {

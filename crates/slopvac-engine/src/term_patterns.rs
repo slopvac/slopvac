@@ -288,6 +288,12 @@ impl CompiledTermPatterns {
         self.patterns.is_empty()
     }
 
+    /// The compiled size of each pattern of the set, in rank order: what it is charged against
+    /// the byte budget.
+    pub fn compiled_sizes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.patterns.iter().map(MeteredPattern::compiled_size)
+    }
+
     /// The patterns of the set with a slow shape, in rank order.
     #[must_use]
     pub fn slow(&self) -> &[SlowTermPattern] {

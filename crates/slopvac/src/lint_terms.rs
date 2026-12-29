@@ -133,16 +133,16 @@ struct PluginDecls {
 }
 
 /// Check each pattern of `file`, shown as `shown`, as the engine compiles it, and return the
-/// patterns with a slow shape, which a lint warns about. `validate` and `plugins validate`
-/// check one file at a time, so a file they pass has no pattern a lint refuses; the byte
-/// budget of every terms file together is a lint's.
+/// compiled patterns: their sizes, and those with a slow shape, which a lint warns about. A
+/// file that passes has no pattern a lint refuses. The limits on the files of a settings group
+/// together are not checked here.
 ///
 /// # Errors
 /// The refusal of the first pattern the engine refuses, by its place in `patterns`.
 pub(crate) fn check_patterns(
     shown: &str,
     file: &TermsFile,
-) -> Result<Vec<slopvac_engine::SlowTermPattern>, TermsError> {
+) -> Result<CompiledTermPatterns, TermsError> {
     let mut set = CompiledTermPatterns::with_byte_budget(usize::MAX);
     set.add_file(shown, &file.patterns)
         .map_err(|refusal| match refusal {
@@ -156,7 +156,7 @@ pub(crate) fn check_patterns(
                 TermsError::pattern(shown, pattern, slopvac_terms::EntryProblem::PatternLimit)
             }
         })?;
-    Ok(set.slow().to_vec())
+    Ok(set)
 }
 
 /// The terms files that a lint reads for a document of `config` outside every override: its
@@ -207,10 +207,10 @@ pub(crate) fn slow_pattern_warnings(files: &[PathBuf], cwd: &Path) -> Vec<String
     let mut out = Vec::new();
     for file in files {
         let shown = shown_terms_file(file, cwd);
-        let Ok(slow) = TermsFile::load(file).and_then(|read| check_patterns(&shown, &read)) else {
+        let Ok(set) = TermsFile::load(file).and_then(|read| check_patterns(&shown, &read)) else {
             continue;
         };
-        for pattern in slow {
+        for pattern in set.slow() {
             if seen.insert(pattern.place.clone()) {
                 let notice = pattern.notice();
                 out.push(format!("warning[{}]: {}", notice.code, notice.message));
@@ -473,15 +473,6 @@ pub(crate) fn check_blocklist(
         .map_err(|e| load_refusal(path, &TermsMessage::LoadBlocklist, &e, cwd, upgrade))
 }
 
-/// A terms file that [`check_terms_file`] read and checked: the file, and its patterns with a
-/// slow shape.
-pub(crate) struct CheckedTerms {
-    /// The file as read.
-    pub(crate) file: TermsFile,
-    /// The patterns of the file with a slow shape, named by the file as a run shows it.
-    pub(crate) slow: Vec<slopvac_engine::SlowTermPattern>,
-}
-
 /// Read the terms file at `path` once, as a run reads it, and check each pattern as the engine
 /// compiles it, for `slopvac validate`. `cwd` is the directory the message shows the path
 /// relative to.
@@ -495,7 +486,7 @@ pub(crate) fn check_terms_file(
     path: &Path,
     cwd: &Path,
     upgrade: &UpgradeHelp,
-) -> Result<CheckedTerms, (CliError, bool)> {
+) -> Result<CompiledTermPatterns, (CliError, bool)> {
     check_terms_file_reading(path, cwd, upgrade, &TermsFile::load)
 }
 
@@ -508,10 +499,10 @@ pub(crate) fn check_terms_file_reading(
     cwd: &Path,
     upgrade: &UpgradeHelp,
     read: &ReadTerms<'_>,
-) -> Result<CheckedTerms, (CliError, bool)> {
+) -> Result<CompiledTermPatterns, (CliError, bool)> {
     let shown = shown_terms_file(path, cwd);
     read(path)
-        .and_then(|file| check_patterns(&shown, &file).map(|slow| CheckedTerms { file, slow }))
+        .and_then(|file| check_patterns(&shown, &file))
         .map_err(|e| load_refusal(path, &TermsMessage::LoadTermsFile, &e, cwd, upgrade))
 }
 
@@ -578,8 +569,9 @@ enum DeclaredIn {
 }
 
 /// What terms files declare, read and not yet compiled: the terms, and the patterns of each
-/// file, in rank order. The debug form lists the terms and the pattern sources, so an engine
-/// key built from it changes with either, and an engine found under that key compiles nothing.
+/// file, in rank order. The debug form lists the terms and, for each file, its pattern sources
+/// in order, so an engine key built from it changes with a term, a source or the file or entry
+/// that holds a source, which a failure names. An engine found under that key compiles nothing.
 pub(crate) struct DeclaredTerms {
     terms: Vec<TermEntry>,
     files: Vec<(DeclaredIn, Vec<TermPattern>)>,
@@ -587,13 +579,13 @@ pub(crate) struct DeclaredTerms {
 
 impl std::fmt::Debug for DeclaredTerms {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let sources = self
-            .files
-            .iter()
-            .flat_map(|(_, patterns)| patterns.iter().map(|p| &p.pattern));
+        let files = self.files.iter().map(|(from, patterns)| {
+            let sources = patterns.iter().map(|p| &p.pattern).collect::<Vec<_>>();
+            (from, sources)
+        });
         f.debug_struct("DeclaredTerms")
             .field("terms", &self.terms)
-            .field("patterns", &sources.collect::<Vec<_>>())
+            .field("patterns", &files.collect::<Vec<_>>())
             .finish()
     }
 }

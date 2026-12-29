@@ -2552,6 +2552,39 @@ mod tests {
         assert_eq!(compiles() - before, 1, "a changed source compiles again");
     }
 
+    /// The engine cache key holds the terms file and entry of each pattern, not only the sources
+    /// in rank order: a pattern that moves to the next configured file leaves the sources as
+    /// they were, and its failure names the file that holds it now.
+    #[test]
+    fn a_terms_pattern_moved_to_another_file_gets_its_own_engine() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        let none = "schema_version = 3\nterms = []\n";
+        let failing = format!(
+            "{none}\n[[patterns]]\npattern = '(*NO_JIT)(*LIMIT_MATCH=1)\\bACME-(?:\\d|x)+\\b'\n"
+        );
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[terms]\nfiles = [\"a.toml\", \"b.toml\"]\n",
+        )
+        .expect("config");
+        std::fs::write(root.join("a.toml"), &failing).expect("terms");
+        std::fs::write(root.join("b.toml"), none).expect("terms");
+        let server = project_linter(&root);
+        assert!(server.failures.is_empty(), "a project");
+        let failure = || {
+            let path = root.join("doc.md").display().to_string();
+            let linted = server.linter.lint(&path, "ACME cites ACME-12.\n");
+            linted.expect_err("the pattern is at its match limit").0
+        };
+        let first = failure();
+        assert!(first.contains("terms pattern 1 of a.toml"), "{first}");
+        std::fs::write(root.join("a.toml"), none).expect("terms");
+        std::fs::write(root.join("b.toml"), &failing).expect("terms");
+        let moved = failure();
+        assert!(moved.contains("terms pattern 1 of b.toml"), "{moved}");
+    }
+
     /// A slow terms pattern warns once for the config load, not once for each document: the
     /// first lint queues one `term-pattern-slow` warning that names the pattern and its terms
     /// file, and later lints of other text queue none.

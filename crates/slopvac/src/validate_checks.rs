@@ -5,7 +5,7 @@
 //! depend on it.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
@@ -43,9 +43,14 @@ pub(crate) struct RunLoaders {
     reported: RefCell<Vec<Unreadable>>,
     /// The help of a refusal for a file newer than this build.
     upgrade: UpgradeHelp,
-    /// The check of each terms file the run read, by the path it was first read at. Every
-    /// config and settings group that reads the file uses this one read.
-    terms_checks: RefCell<Vec<(PathBuf, TermsChecked)>>,
+    /// The compiled bytes the patterns of one settings group may take together:
+    /// [`MAX_TERM_PATTERN_BYTES`](slopvac_engine::MAX_TERM_PATTERN_BYTES), and less in a test.
+    term_pattern_bytes: usize,
+    /// The identity of each terms file path the run resolved.
+    identities: RefCell<HashMap<PathBuf, PathBuf>>,
+    /// The check of each terms file the run read, by the file's identity. Every config and
+    /// settings group that reads the file uses this one read.
+    terms_checks: RefCell<HashMap<PathBuf, TermsChecked>>,
     /// The slow patterns the run has warned of, by file and entry.
     warned: RefCell<BTreeSet<slopvac_engine::TermPatternPlace>>,
 }
@@ -69,19 +74,21 @@ impl RunLoaders {
             refusals_reported: RefCell::new(BTreeSet::new()),
             reported: RefCell::new(Vec::new()),
             upgrade,
-            terms_checks: RefCell::new(Vec::new()),
+            term_pattern_bytes: slopvac_engine::MAX_TERM_PATTERN_BYTES,
+            identities: RefCell::new(HashMap::new()),
+            terms_checks: RefCell::new(HashMap::new()),
             warned: RefCell::new(BTreeSet::new()),
         }
     }
 }
 
-/// Whether `a` and `b` name one file: the same path, or two that resolve to one.
-fn same_file(a: &Path, b: &Path) -> bool {
-    a == b
-        || matches!(
-            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
-            (Ok(a), Ok(b)) if a == b
-        )
+/// How `validate` names the file a path leads to. Production passes [`file_identity`]; a test
+/// counts the calls.
+type ResolvePath<'a> = dyn Fn(&Path) -> PathBuf + 'a;
+
+/// The path that `path` resolves to, or `path` when it does not resolve.
+fn file_identity(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The `term-pattern-slow` warning of `slow`, rendered as `lint` renders a warning notice.
@@ -122,12 +129,15 @@ impl ContentChecks for RunLoaders {
     /// default `.slopvac/terms.toml` and the lists of `[[overrides]]` included, read once per
     /// run. A file is refused as a lint refuses it, and the files of each group are refused at
     /// the first file that takes them past
-    /// [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS), counted from the
-    /// same loads. A file that does not load counts no pattern: its own finding reports it.
-    /// The patterns of the plugins' terms files are counted only by a lint. Each pattern with a
+    /// [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS) or past
+    /// [`MAX_TERM_PATTERN_BYTES`](slopvac_engine::MAX_TERM_PATTERN_BYTES) of compiled
+    /// patterns, counted from the same loads. A file that does not load counts no pattern: its
+    /// own finding reports it. The patterns of the plugins' terms files are counted only by a
+    /// lint. Each pattern with a
     /// slow shape is a `term-pattern-slow` warning, once per run.
     fn terms_files(&self, config: &LoadedConfig, listed: &[&Path], cwd: &Path) -> TermsCheck {
-        self.terms_files_reading(config, listed, cwd, &slopvac_terms::TermsFile::load)
+        let read = &slopvac_terms::TermsFile::load;
+        self.terms_files_reading(config, listed, cwd, read, &file_identity)
     }
 
     /// Each `[[plugins]]` entry whose source is a directory in the project, loaded in place as
@@ -291,6 +301,7 @@ impl RunLoaders {
         listed: &[&Path],
         cwd: &Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
+        resolve_path: &ResolvePath<'_>,
     ) -> TermsCheck {
         // A missing file is the config's own problem, which `slopvac-config` reports at its key.
         let mut groups = crate::lint_terms::config_terms_groups(config);
@@ -300,14 +311,18 @@ impl RunLoaders {
             });
         }
         let mut paths: Vec<&Path> = listed.to_vec();
+        let mut taken: HashSet<PathBuf> = listed
+            .iter()
+            .map(|p| self.identity(p, resolve_path))
+            .collect();
         for path in groups.iter().flatten() {
-            if !paths.iter().any(|p| same_file(p, path)) {
+            if taken.insert(self.identity(path, resolve_path)) {
                 paths.push(path);
             }
         }
         let mut out = TermsCheck::default();
         for path in paths {
-            match self.checked_terms(path, cwd, read_terms) {
+            match self.checked_terms(path, cwd, read_terms, resolve_path) {
                 Ok(checked) => {
                     let mut warned = self.warned.borrow_mut();
                     let fresh = checked
@@ -324,7 +339,7 @@ impl RunLoaders {
             }
         }
         for group in &groups {
-            if let Some(refused) = self.past_group_cap(group, cwd, read_terms)
+            if let Some(refused) = self.past_group_limits(group, cwd, read_terms, resolve_path)
                 && !out.findings.contains(&refused)
             {
                 out.findings.push(refused);
@@ -333,53 +348,73 @@ impl RunLoaders {
         out
     }
 
+    /// The identity of `path`, from `resolve_path` once per run.
+    fn identity(&self, path: &Path, resolve_path: &ResolvePath<'_>) -> PathBuf {
+        self.identities
+            .borrow_mut()
+            .entry(path.to_path_buf())
+            .or_insert_with(|| resolve_path(path))
+            .clone()
+    }
+
     /// The check of the terms file at `path`, from the run's one read of the file.
     fn checked_terms(
         &self,
         path: &Path,
         cwd: &Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
+        resolve_path: &ResolvePath<'_>,
     ) -> TermsChecked {
-        if let Some((_, done)) = self
-            .terms_checks
-            .borrow()
-            .iter()
-            .find(|(p, _)| same_file(p, path))
-        {
+        let identity = self.identity(path, resolve_path);
+        if let Some(done) = self.terms_checks.borrow().get(&identity) {
             return done.clone();
         }
         let done =
             crate::lint_terms::check_terms_file_reading(path, cwd, &self.upgrade, read_terms).map(
-                |checked| TermsCount {
-                    patterns: checked.file.patterns.len(),
-                    slow: checked.slow,
+                |set| TermsSummary {
+                    sizes: set.compiled_sizes().collect(),
+                    slow: set.slow().to_vec(),
                 },
             );
         self.terms_checks
             .borrow_mut()
-            .push((path.to_path_buf(), done.clone()));
+            .insert(identity, done.clone());
         done
     }
 
     /// The refusal of the first file of `group` that takes the group past
-    /// [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS), counted from the
-    /// run's reads. A file that does not load counts no pattern: its own finding reports it.
-    fn past_group_cap(
+    /// [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS) or past the byte
+    /// budget of the compiled patterns, each pattern checked against both in rank order as a
+    /// lint compiles it, from the run's reads. A file that does not load counts no pattern: its
+    /// own finding reports it.
+    fn past_group_limits(
         &self,
         group: &[PathBuf],
         cwd: &Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
+        resolve_path: &ResolvePath<'_>,
     ) -> Option<Finding> {
         let limit = slopvac_engine::MAX_GROUP_TERM_PATTERNS;
-        let mut total = 0;
+        let byte_limit = self.term_pattern_bytes;
+        let mut count = 0;
+        let mut bytes = 0_usize;
         for path in group {
-            total += self
-                .checked_terms(path, cwd, read_terms)
-                .map_or(0, |checked| checked.patterns);
-            if total > limit {
-                let refused = slopvac_engine::EngineError::TermPatternCount {
-                    limit,
-                    pattern: limit + 1,
+            let Ok(checked) = self.checked_terms(path, cwd, read_terms, resolve_path) else {
+                continue;
+            };
+            for size in checked.sizes {
+                let pattern = count + 1;
+                bytes = bytes.saturating_add(size);
+                let refused = if pattern > limit {
+                    slopvac_engine::EngineError::TermPatternCount { limit, pattern }
+                } else if bytes > byte_limit {
+                    slopvac_engine::EngineError::TermPatternBytes {
+                        limit: byte_limit,
+                        pattern,
+                    }
+                } else {
+                    count = pattern;
+                    continue;
                 };
                 let error = crate::lint_terms::engine_unavailable(refused.to_string());
                 return Some(finding(crate::redact::shown_path(path, cwd), &error, false));
@@ -389,14 +424,14 @@ impl RunLoaders {
     }
 }
 
-/// The check of one terms file: its count, or its refusal with whether the read itself failed.
-type TermsChecked = Result<TermsCount, (CliError, bool)>;
+/// The check of one terms file: its compiled sizes, or its refusal with whether the read itself failed.
+type TermsChecked = Result<TermsSummary, (CliError, bool)>;
 
-/// What the check of one terms file keeps for the run: its pattern count, and its patterns
-/// with a slow shape.
+/// What the check of one terms file keeps for the run: the compiled size of each pattern, and
+/// the patterns with a slow shape.
 #[derive(Clone)]
-struct TermsCount {
-    patterns: usize,
+struct TermsSummary {
+    sizes: Vec<usize>,
     slow: Vec<slopvac_engine::SlowTermPattern>,
 }
 

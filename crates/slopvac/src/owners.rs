@@ -304,12 +304,12 @@ fn warn_slow_written(saver: &terms_write::Confined, root: &Path, err_out: &mut d
     let mut seen = std::collections::BTreeSet::new();
     for (path, text) in saver.written() {
         let shown = crate::lint_terms::shown_terms_file(&path, root);
-        let Ok(slow) = slopvac_terms::TermsFile::parse(&shown, &text)
+        let Ok(set) = slopvac_terms::TermsFile::parse(&shown, &text)
             .and_then(|file| crate::lint_terms::check_patterns(&shown, &file))
         else {
             continue;
         };
-        for pattern in slow.into_iter().filter(|p| seen.insert(p.place.clone())) {
+        for pattern in set.slow().iter().filter(|p| seen.insert(p.place.clone())) {
             let notice = pattern.notice();
             // A warning that cannot be written leaves the command's output and exit code alone.
             let _ = writeln!(err_out, "warning[{}]: {}", notice.code, notice.message);
