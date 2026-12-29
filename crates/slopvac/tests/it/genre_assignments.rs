@@ -505,3 +505,33 @@ fn a_slopvac_block_change_comms_genre_turns_the_history_rules_off() {
         "{report}"
     );
 }
+
+/// The Markdown parser decodes `&#10;` to a newline inside a heading. The upgrade signal still
+/// sees `breaking changes` behind it, so the README stays consumer and keeps `history-narration`.
+#[test]
+fn an_encoded_newline_in_an_upgrading_and_breaking_changes_heading_stays_consumer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("README.md"),
+        "# T\n\n## Installation\n\nPreviously the parser used a table.\n\n\
+         ## Upgrading&#10;and breaking changes\n\nB.\n",
+    )
+    .expect("write document");
+
+    let output = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "README.md", "--format", "json"])
+        .output()
+        .expect("lint runs");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+
+    let findings = document(&report, "README.md")["findings"]
+        .as_array()
+        .expect("findings");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule_id"] == "core:docs-discipline.history-narration"),
+        "{report}"
+    );
+}

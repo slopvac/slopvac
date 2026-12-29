@@ -326,9 +326,18 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
                     step,
                     status,
                     output,
+                    starts_mid_line,
                 },
             ..
-        } => ToolFailure::classify(output).render(e.code(), step, status),
+        } => {
+            // A fragment of a line can be the end of a quoted path, so it decides nothing.
+            let lines = if *starts_mid_line {
+                output.split_once('\n').map_or("", |(_, rest)| rest)
+            } else {
+                output
+            };
+            ToolFailure::classify(lines).render(e.code(), step, status)
+        }
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -544,6 +553,7 @@ mod tests {
                 step: "uv venv".to_owned(),
                 status: "exit status: 2".to_owned(),
                 output: output.to_owned(),
+                starts_mid_line: false,
             },
         }
     }

@@ -7,7 +7,7 @@ detect:
   signals:
     - { kind: path, glob: '**/{changelog,changes,history,news,release,releases,upgrading,migration}*', weight: 3 }
     - { kind: heading, pattern: '\b(?:release notes?|what.?s new|breaking changes?)\b', weight: 3 }
-    - { kind: heading, pattern: '^(?!.*\b(?:release notes?|what.?s new|breaking changes?)\b).*\b(?:changelog|migration|upgrad\w*)\b', weight: 1.5 }
+    - { kind: heading, pattern: '(?s)^(?!.*\b(?:release notes?|what.?s new|breaking changes?)\b).*\b(?:changelog|migration|upgrad\w*)\b', weight: 1.5 }
     - { kind: heading, pattern: '^\W*(?:summary|test plan|checks|testing)\W*$', weight: 1.5 }
 rules:
   docs-discipline.history-internal-reference: 'off'
