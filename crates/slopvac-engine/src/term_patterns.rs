@@ -130,21 +130,24 @@ pub struct SlowTermPattern {
 }
 
 impl SlowTermPattern {
-    /// The `warning` `term-pattern-slow` notice that names the pattern and its terms file.
+    /// The `warning` `term-pattern-slow` notice that names the pattern and its terms file, in
+    /// its message and its `path`.
     #[must_use]
     pub fn notice(&self) -> slopvac_model::Notice {
         let shape = match self.shape {
             SlowShape::Backreference => crate::messages::EngineText::ShapeBackreference,
             _ => crate::messages::EngineText::ShapeNestedRepeat,
         };
-        crate::lint::notice(
+        let mut notice = crate::lint::notice(
             slopvac_model::NoticeLevel::Warning,
             &crate::messages::EngineNotice::TermPatternSlow {
                 entry: self.place.entry,
                 file: self.place.file.clone(),
                 shape: shape.to_string(),
             },
-        )
+        );
+        notice.path = Some(self.place.file.clone());
+        notice
     }
 }
 

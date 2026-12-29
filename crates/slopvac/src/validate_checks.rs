@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
 use slopvac_config::frontmatter::Read;
-use slopvac_config::validate::{ContentChecks, Finding, TermList};
+use slopvac_config::validate::{ContentChecks, Finding, TermList, TermsCheck, Warning};
 use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 
@@ -68,6 +68,24 @@ impl RunLoaders {
     }
 }
 
+/// Whether `a` and `b` name one file: the same path, or two that resolve to one.
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
+/// The `term-pattern-slow` warning of `slow`, rendered as `lint` renders a warning notice.
+fn slow_warning(slow: &slopvac_engine::SlowTermPattern) -> Warning {
+    let notice = slow.notice();
+    Warning {
+        file: slow.place.file.clone(),
+        rendered: format!("warning[{}]: {}", notice.code, notice.message),
+    }
+}
+
 /// A finding for `file`, rendered from `error`.
 fn finding(file: String, error: &CliError, unreadable: bool) -> Finding {
     Finding {
@@ -79,14 +97,29 @@ fn finding(file: String, error: &CliError, unreadable: bool) -> Finding {
 
 impl ContentChecks for RunLoaders {
     fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding> {
-        let blocklist = list == TermList::Blocklists;
-        let (error, unreadable) =
-            crate::lint_terms::check_file(path, blocklist, cwd, &self.upgrade).err()?;
+        let checked = match list {
+            TermList::Blocklists => crate::lint_terms::check_blocklist(path, cwd, &self.upgrade),
+            TermList::Files => {
+                crate::lint_terms::check_terms_file(path, cwd, &self.upgrade).map(drop)
+            }
+        };
+        let (error, unreadable) = checked.err()?;
         Some(finding(
             crate::redact::shown_path(path, cwd),
             &error,
             unreadable,
         ))
+    }
+
+    /// Each of `listed` and each file that a lint reads for `config`, the default
+    /// `.slopvac/terms.toml` included, read once. A file is refused as a lint refuses it, and
+    /// the files that a lint reads are refused, at the first file that takes them past
+    /// [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS), counted from the
+    /// same loads. A file that does not load counts no pattern: its own finding reports it.
+    /// The patterns of the plugins' terms files are counted only by a lint. Each pattern with a
+    /// slow shape is a `term-pattern-slow` warning.
+    fn terms_files(&self, config: &LoadedConfig, listed: &[&Path], cwd: &Path) -> TermsCheck {
+        self.terms_files_reading(config, listed, cwd, &slopvac_terms::TermsFile::load)
     }
 
     /// Each `[[plugins]]` entry whose source is a directory in the project, loaded in place as
@@ -239,6 +272,65 @@ impl ContentChecks for RunLoaders {
         let resolved = crate::lint_settings::resolve(loaded, &rel, &layers, catalog.presets());
         let error = crate::lint_settings::check_genre(&resolved, catalog).err()?;
         Some(finding(shown, &error, false))
+    }
+}
+
+impl RunLoaders {
+    /// [`ContentChecks::terms_files`] with each file read by `read`, once.
+    fn terms_files_reading(
+        &self,
+        config: &LoadedConfig,
+        listed: &[&Path],
+        cwd: &Path,
+        read_terms: &crate::lint_terms::ReadTerms<'_>,
+    ) -> TermsCheck {
+        // A missing file is the config's own problem, which `slopvac-config` reports at its key.
+        let mut read = crate::lint_terms::config_terms_files(config);
+        read.retain(|path| {
+            !std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        });
+
+        let mut paths: Vec<&Path> = listed.to_vec();
+        for path in &read {
+            if !paths.iter().any(|p| same_file(p, path)) {
+                paths.push(path);
+            }
+        }
+        let mut out = TermsCheck::default();
+        let mut counts: Vec<(&Path, usize)> = Vec::new();
+        for path in paths {
+            match crate::lint_terms::check_terms_file_reading(path, cwd, &self.upgrade, read_terms)
+            {
+                Ok(checked) => {
+                    counts.push((path, checked.file.patterns.len()));
+                    out.warnings.extend(checked.slow.iter().map(slow_warning));
+                }
+                Err((error, unreadable)) => out.findings.push(finding(
+                    crate::redact::shown_path(path, cwd),
+                    &error,
+                    unreadable,
+                )),
+            }
+        }
+        let limit = slopvac_engine::MAX_GROUP_TERM_PATTERNS;
+        let mut total = 0;
+        for path in &read {
+            total += counts
+                .iter()
+                .find(|(p, _)| same_file(p, path))
+                .map_or(0, |&(_, count)| count);
+            if total > limit {
+                let refused = slopvac_engine::EngineError::TermPatternCount {
+                    limit,
+                    pattern: limit + 1,
+                };
+                let error = crate::lint_terms::engine_unavailable(refused.to_string());
+                out.findings
+                    .push(finding(crate::redact::shown_path(path, cwd), &error, false));
+                break;
+            }
+        }
+        out
     }
 }
 

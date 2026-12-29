@@ -590,7 +590,9 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         })?;
     }
     for (path, text) in pack.terms() {
-        slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
+        // A pattern is compiled as `lint` compiles it, so a plugin that passes loads.
+        let file = slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
+        crate::lint_terms::check_patterns(path.as_str(), &file).map_err(|e| invalid(&e))?;
     }
     for (path, text) in pack.blocklists() {
         let format = Path::new(path.as_str())

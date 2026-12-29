@@ -102,3 +102,64 @@ fn a_plugin_config_past_the_plugin_sets_limit_is_refused() {
         "one refusal for the config"
     );
 }
+
+/// The pattern count of the terms files that a lint reads comes from the same loads as the
+/// check of each file: each file is read once. Five listed files of 64, 64, 64, 64 and 1
+/// patterns pass the cap of 256 at the fifth file, and a reader that would hand a second read
+/// a malformed file is never asked twice, so the count and each file's check agree.
+#[test]
+fn the_pattern_count_comes_from_the_one_read_of_each_terms_file() {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut names = Vec::new();
+    for f in 0..5 {
+        let count = if f < 4 { 64 } else { 1 };
+        let mut body = String::from("schema_version = 3\nterms = []\n");
+        for i in 0..count {
+            writeln!(body, "\n[[patterns]]\npattern = '\\bACME-{f}-{i}-\\d+\\b'").unwrap();
+        }
+        let name = format!("patterns-{f}.toml");
+        fs::write(dir.path().join(&name), body).unwrap();
+        names.push(format!("\"{name}\""));
+    }
+    let config = project(
+        dir.path(),
+        ".",
+        &format!(
+            "schema_version = 3\n\n[terms]\nfiles = [{}]\n",
+            names.join(", ")
+        ),
+    );
+    let reads: RefCell<BTreeMap<std::path::PathBuf, usize>> = RefCell::default();
+    let read = |path: &Path| {
+        let mut reads = reads.borrow_mut();
+        let seen = reads.entry(path.to_path_buf()).or_insert(0);
+        *seen += 1;
+        if *seen > 1 {
+            return slopvac_terms::TermsFile::parse(&path.display().to_string(), "not toml");
+        }
+        slopvac_terms::TermsFile::load(path)
+    };
+    let listed = crate::lint_terms::config_terms_files(&config);
+    let listed: Vec<&Path> = listed.iter().map(std::path::PathBuf::as_path).collect();
+    let loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
+    let checked = loaders.terms_files_reading(&config, &listed, dir.path(), &read);
+    assert_eq!(checked.findings.len(), 1, "{:?}", checked.findings);
+    assert!(
+        checked.findings[0]
+            .rendered
+            .contains("cap of 256 patterns at pattern 257"),
+        "{:?}",
+        checked.findings
+    );
+    assert!(checked.findings[0].file.ends_with("patterns-4.toml"));
+    assert_eq!(reads.borrow().len(), 5);
+    assert!(
+        reads.borrow().values().all(|&n| n == 1),
+        "{:?}",
+        reads.borrow()
+    );
+}

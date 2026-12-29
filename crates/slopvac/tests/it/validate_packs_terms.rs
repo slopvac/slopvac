@@ -11,6 +11,7 @@
 use assert_cmd::Command;
 #[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -100,6 +101,82 @@ fn validate_reports_a_terms_file_with_invalid_content_and_exits_1() {
     assert!(out.contains("terms.toml"), "{out}");
     assert!(out.contains("1 problem(s)"), "{out}");
     assert_no_project_dir(&dir, &out);
+}
+
+/// The terms files of one `terms.files` list share the cap of 256 patterns that a lint applies
+/// to a settings group: four full files pass, and a fifth with one pattern is the problem.
+#[rstest::rstest]
+#[case::at_the_cap(4, 0)]
+#[case::one_past_it(5, 1)]
+fn validate_sums_the_patterns_of_a_terms_files_list(#[case] files: usize, #[case] problems: usize) {
+    let dir = project();
+    let mut names = Vec::new();
+    for f in 0..files {
+        let count = if f < 4 { 64 } else { 1 };
+        let mut body = String::from("schema_version = 3\nterms = []\n");
+        for i in 0..count {
+            writeln!(body, "\n[[patterns]]\npattern = '\\bACME-{f}-{i}-\\d+\\b'")
+                .expect("a string takes the line");
+        }
+        let name = format!("patterns-{f}.toml");
+        fs::write(dir.path().join(&name), body).unwrap();
+        names.push(format!("\"{name}\""));
+    }
+    let config = CONFIG.replace("\"terms.toml\"", &names.join(", "));
+    fs::write(dir.path().join("slopvac.toml"), config).unwrap();
+    let (code, out) = validate(dir.path());
+    if problems == 0 {
+        assert_eq!(code, 0, "{out}");
+    } else {
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("error[engine-unavailable]"), "{out}");
+        assert!(out.contains("cap of 256 patterns at pattern 257"), "{out}");
+        assert!(out.contains("1 problem(s)"), "{out}");
+    }
+}
+
+/// A project whose config lists no `terms.files` and whose default `.slopvac/terms.toml` holds
+/// one pattern, `pattern`.
+fn default_terms_project(pattern: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::create_dir_all(dir.path().join(".slopvac")).unwrap();
+    fs::write(
+        dir.path().join(".slopvac/terms.toml"),
+        format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '{pattern}'\n"),
+    )
+    .unwrap();
+    dir
+}
+
+/// `validate` checks the default `.slopvac/terms.toml` that a lint reads when no layer sets
+/// `terms.files`: a pattern that does not compile there is the `terms-invalid` problem that a
+/// lint refuses it with, and the run exits 1 for invalid content.
+#[test]
+fn validate_checks_the_patterns_of_the_default_terms_file() {
+    let dir = default_terms_project("(");
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains(".slopvac/terms.toml"), "{out}");
+    assert!(out.contains("1 problem(s)"), "{out}");
+    assert_no_project_dir(&dir, &out);
+}
+
+/// A slow pattern is a warning, not a problem: `validate` passes and names the pattern and its
+/// terms file under the `term-pattern-slow` code that a lint gives it.
+#[test]
+fn validate_warns_of_a_slow_pattern_and_passes() {
+    let dir = default_terms_project(r"\b(?:ACME-\d+)+\b");
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(
+            "warning[term-pattern-slow]: terms pattern 1 of .slopvac/terms.toml has a nested repeat"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("0 problem(s)"), "{out}");
 }
 
 #[test]

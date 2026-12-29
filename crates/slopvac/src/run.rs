@@ -500,7 +500,7 @@ fn dispatch(
         Some(("init", m)) => init::run(m, out),
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
-        Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
+        Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out, err_out),
         Some(("genre", m)) => owners::genre(m, &context.lint_network, out, err_out),
         Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
         Some(("setup", m)) => owners::setup(m, globals.offline, env, out, err_out),

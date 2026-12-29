@@ -446,6 +446,36 @@ fn validate_exits_1_for_a_provided_file_that_breaks_its_schema(
     assert!(ran.out.starts_with("error["), "{}", ran.out);
 }
 
+/// `validate` compiles a terms pattern as `lint` does, so it never passes a plugin whose pattern
+/// a lint refuses.
+#[rstest::rstest]
+#[case::valid("\\bACME-STD-\\d+\\b", None)]
+#[case::invalid("(", Some("entry 1 of `patterns` is not a valid PCRE2 pattern"))]
+#[case::empty_match("(?:ACME)?", Some("entry 1 of `patterns`"))]
+fn validate_compiles_the_patterns_of_a_provided_terms_file(
+    #[case] pattern: &str,
+    #[case] refusal: Option<&str>,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(
+        &plugin,
+        "terms",
+        "terms/words.toml",
+        &format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '{pattern}'\n"),
+    );
+    match refusal {
+        None => {
+            sandbox.plugins(&["validate", "acme"]).code(0);
+        }
+        Some(reason) => {
+            let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+            assert!(ran.out.starts_with("error["), "{}", ran.out);
+            assert!(ran.out.contains(reason), "{}", ran.out);
+        }
+    }
+}
+
 #[rstest::rstest]
 #[case::extends("schema_version = 3\nextends = [\"other:base\"]\n")]
 #[case::style("schema_version = 3\nstyles = [\"other:house\"]\n")]

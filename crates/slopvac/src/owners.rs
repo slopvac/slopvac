@@ -237,7 +237,12 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 /// whose override scopes `terms.files`; it writes nothing. `suggest --accept` without `--files`
 /// also stops when a file it reads does not read that default file, before it takes the lock.
 /// Every write goes through `terms_write::Confined`.
-pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn terms(
+    m: &ArgMatches,
+    upgrade: &UpgradeHelp,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
     let root = cwd();
     let explicit = terms_config_flag(m);
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
@@ -247,6 +252,7 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
     }
     .map_err(|e| engine::config_error(&e, &root))?;
     let target = terms_project(m, &root, config.as_deref())?;
+    warn_slow_patterns(m, &root, config.as_deref(), err_out);
     // Under `--config`, every walked file takes that config, as in `lint --config`.
     let mut walk = terms_paths::Walk::new(&root, discovery, config.filter(|_| explicit.is_some()));
     // An implicit accept writes the default file, so every file it reads must read that file.
@@ -255,6 +261,29 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
         accept_check(m, &walk, upgrade)?;
     }
     run_walked(m, &root, &target, walk, upgrade, out)
+}
+
+/// Write the `term-pattern-slow` warning of each slow pattern of the terms files that the
+/// `terms` command `m` reads, once each, to `err_out`: the `--files` it names, else the files
+/// that `lint` reads under `config` outside every override. A file that does not load warns of
+/// nothing here; the command reports it.
+fn warn_slow_patterns(
+    m: &ArgMatches,
+    root: &Path,
+    config: Option<&LoadedConfig>,
+    err_out: &mut dyn Write,
+) {
+    let named: Option<Vec<PathBuf>> = m
+        .subcommand()
+        .and_then(|(_, sub)| sub.try_get_many::<String>("files").ok().flatten())
+        .map(|files| files.map(|f| root.join(f)).collect());
+    let files = named
+        .or_else(|| config.map(crate::lint_terms::config_terms_files))
+        .unwrap_or_default();
+    for line in crate::lint_terms::slow_pattern_warnings(&files, root) {
+        // A warning that cannot be written leaves the command's own output and exit code alone.
+        let _ = writeln!(err_out, "{line}");
+    }
 }
 
 /// Run the `terms` command `m` in `root` on the files of `walk`, after an implicit accept has

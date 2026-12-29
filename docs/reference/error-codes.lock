@@ -887,6 +887,13 @@ engine-suppression-unknown text
 engine-tag-build-budget text
 engine-tag-limit text
 engine-tag-lookup-budget text
+engine-term-pattern-budget text
+engine-term-pattern-bytes text
+engine-term-pattern-count text
+engine-term-pattern-match-failed text
+engine-term-pattern-shape-backreference text
+engine-term-pattern-shape-nested-repeat text
+engine-term-pattern-work-budget text
 engine-terms-error text
 engine-unavailable error
 engine-vocabulary-match text
@@ -2705,6 +2712,7 @@ sync-fetch error
 sync-unsigned error
 tagger-pattern-too-long error
 term-exemption-refused notice
+term-pattern-slow notice
 terms-about text
 terms-accept-help text
 terms-accept-unknown text
@@ -2775,6 +2783,12 @@ terms-problem-missing-term text
 terms-problem-missing-word text
 terms-problem-not-suggestion text
 terms-problem-other text
+terms-problem-pattern-duplicate text
+terms-problem-pattern-empty text
+terms-problem-pattern-empty-match text
+terms-problem-pattern-invalid text
+terms-problem-pattern-limit text
+terms-problem-pattern-too-long text
 terms-problem-unknown-pos text
 terms-remove-about text
 terms-remove-missing text
