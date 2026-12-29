@@ -1397,7 +1397,8 @@ fn trust_refuses_a_revoked_archive_that_the_load_reads_once_the_directory_is_gon
 /// `plugins status` takes the revocation exemption of a directory from the tree that it
 /// inspected, not from a later look at the path. `style` is read from its cached, revoked archive;
 /// its directory appears right after that inspection, so `style` is still reported revoked and the
-/// exit is 2 (plugins.md, section 7).
+/// exit is 2 (plugins.md, section 7). The look that ends the entry finds the directory, so the
+/// archive's trust state is not given: the line says the source changed (slopvac-8l4.32).
 #[test]
 fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears() {
     let f = Fixture::new();
@@ -1426,7 +1427,8 @@ fn status_reports_a_revoked_archive_that_it_inspected_before_a_directory_appears
     assert_eq!(ran.result.unwrap(), 2, "{}", ran.out);
     assert_eq!(
         ran.out,
-        "style 1.0.0 (data): installed; revoked; trust revoked\n"
+        "style 1.0.0 (data): installed; revoked; trust state unknown: the source changed while \
+         status read it; run `slopvac plugins status` again\n"
     );
     assert!(f.project().join("plugins/style").is_dir());
 }
@@ -1693,6 +1695,81 @@ fn status_reports_a_code_directory_replaced_after_the_inspection_as_a_source_cha
          it; run `slopvac plugins status` again\n"
     );
     assert_eq!(ran.result.unwrap(), 2);
+}
+
+/// A loader that loads with `inner` and then changes the project with `after` before it returns.
+struct ChangedAfterLoad<L, F: Fn()> {
+    inner: L,
+    after: F,
+}
+
+impl<L: PluginLoader, F: Fn()> PluginLoader for ChangedAfterLoad<L, F> {
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let loaded = self.inner.load(locked);
+        (self.after)();
+        loaded
+    }
+}
+
+/// A code plugin whose load read its cached archive is reported as a source change when a
+/// directory appears at its path before the load returns: the archive's trust state is not given
+/// for the directory now there, and the exit is 2 (plugins.md, section 8; slopvac-8l4.32).
+#[test]
+fn status_reports_a_directory_that_appeared_after_the_archive_load_as_a_source_change() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&path).unwrap();
+    let appearing = ChangedAfterLoad {
+        inner: ChangingLoader {
+            id: "fake".to_owned(),
+            project: f.project(),
+            cache: f.cache(),
+            before: || {},
+        },
+        after: || fs::create_dir_all(&path).unwrap(),
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(appearing));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; trust state unknown: the source changed while status read \
+         it; run `slopvac plugins status` again\n"
+    );
+    assert_eq!(ran.result.unwrap(), 2);
+}
+
+/// A link that takes the place of a code plugin's archive path before a load that fails is
+/// refused as the inspection refuses it, with `sync-failed` naming the plugin and its source, not
+/// taken for a directory (slopvac-8l4.32).
+#[cfg(unix)]
+#[test]
+fn status_refuses_a_link_that_appeared_before_a_failed_load_as_the_inspection_does() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&path).unwrap();
+    let outside = support::scratch();
+    let linking = RefusingLoader(|| std::os::unix::fs::symlink(outside.path(), &path).unwrap());
+
+    let ran = f.run(&["status"], false, |s| s.loader(linking));
+
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "sync-failed");
+    assert_eq!(
+        err.to_string(),
+        "plugin `fake`: path source `plugins/fake` goes through a link"
+    );
+    assert_eq!(ran.out, "");
 }
 
 #[test]
