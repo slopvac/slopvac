@@ -409,6 +409,41 @@ fn explain_resolves_the_old_id_to_the_new_rule_and_reports_the_rename_on_stderr(
     );
 }
 
+/// The top-level `config-renamed-rule` notices of `slopvac lint <targets>` in `root`, for
+/// projects whose documents each hold [`BODY`].
+fn run_renamed_notices(root: &Path, targets: &[&str]) -> Vec<Value> {
+    let out = slopvac(root)
+        .args(["lint", "--format", "json"])
+        .args(targets)
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
+    assert_eq!(
+        report["documents"].as_array().map(Vec::len),
+        Some(targets.len()),
+        "{report}"
+    );
+    report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == "config-renamed-rule")
+        .cloned()
+        .collect()
+}
+
+/// A project config at `dir` that extends `fragment`, beside a document.
+fn extending_project(dir: &Path, fragment: &str) {
+    fs::create_dir_all(dir).expect("mkdir");
+    fs::write(
+        dir.join("slopvac.toml"),
+        format!("schema_version = 3\nextends = [{fragment:?}]\n"),
+    )
+    .expect("write config");
+    fs::write(dir.join("doc.md"), BODY).expect("write document");
+}
+
 /// Two project configs that extend one fragment read its renamed key once each, and the run
 /// reports the key once: the two notices would name the same file, line and old id.
 #[test]
@@ -417,38 +452,59 @@ fn a_renamed_key_in_a_fragment_two_configs_extend_is_reported_once() {
     let root = dir.path();
     fs::write(root.join("shared.toml"), config_with_rule(OLD, "off")).expect("write fragment");
     for project in ["a", "b"] {
-        let sub = root.join(project);
-        fs::create_dir(&sub).expect("mkdir");
-        fs::write(
-            sub.join("slopvac.toml"),
-            "schema_version = 3\nextends = [\"../shared.toml\"]\n",
-        )
-        .expect("write config");
-        fs::write(sub.join("doc.md"), BODY).expect("write document");
+        extending_project(&root.join(project), "../shared.toml");
     }
-    let out = slopvac(root)
-        .args(["lint", "--format", "json", "a", "b"])
-        .output()
-        .expect("run");
-    let report: Value = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
-    let documents = report["documents"].as_array().expect("documents");
-    assert_eq!(documents.len(), 2, "{report}");
-    let unchecked = documents
-        .iter()
-        .flat_map(|d| d["unchecked"].as_array().into_iter().flatten());
-    let found: Vec<&Value> = report["notices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .chain(unchecked)
-        .filter(|n| n["code"] == "config-renamed-rule")
-        .collect();
-    assert_eq!(found.len(), 1, "{report}");
+    let found = run_renamed_notices(root, &["a", "b"]);
+    assert_eq!(found.len(), 1, "{found:?}");
     // The fragment sits outside each project's root, so the report shows it as external.
     assert_eq!(found[0]["path"], "<external>/shared.toml");
     assert_eq!(
         found[0]["data"],
         json!({"rule": OLD, "renamed_to": NEW, "line": 5, "column": 1})
     );
+}
+
+/// Two fragments that the report shows with one label, `<external>/shared.toml`, are two
+/// files, so the same renamed key in each is reported twice.
+#[test]
+fn a_renamed_key_in_two_fragments_of_one_name_is_reported_for_each() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    for (project, fragment) in [("a", "x"), ("b", "y")] {
+        let shared = root.join("fragments").join(fragment);
+        fs::create_dir_all(&shared).expect("mkdir");
+        fs::write(shared.join("shared.toml"), config_with_rule(OLD, "off"))
+            .expect("write fragment");
+        extending_project(
+            &root.join(project),
+            &format!("../fragments/{fragment}/shared.toml"),
+        );
+    }
+    let found = run_renamed_notices(root, &["a", "b"]);
+    let paths: Vec<&Value> = found.iter().map(|n| &n["path"]).collect();
+    assert_eq!(
+        paths,
+        ["<external>/shared.toml", "<external>/shared.toml"],
+        "{found:?}"
+    );
+}
+
+/// A parent and a child config that extend one fragment show it with two labels, a path
+/// under the parent and `<external>/shared.toml` from the child, and the run reports its
+/// renamed key once.
+#[test]
+fn a_renamed_key_in_a_fragment_a_parent_and_child_extend_is_reported_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::create_dir(root.join("fragments")).expect("mkdir");
+    fs::write(
+        root.join("fragments/shared.toml"),
+        config_with_rule(OLD, "off"),
+    )
+    .expect("write fragment");
+    extending_project(root, "fragments/shared.toml");
+    extending_project(&root.join("child"), "../fragments/shared.toml");
+    let found = run_renamed_notices(root, &["doc.md", "child"]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path"], "fragments/shared.toml", "{found:?}");
 }
