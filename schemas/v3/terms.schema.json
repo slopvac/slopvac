@@ -2,7 +2,7 @@
   "$defs": {
     "Pattern": {
       "additionalProperties": false,
-      "description": "One pattern. Matching is case-sensitive. A host refuses, at load, a pattern that does not compile, is longer than 8192 bytes, can match an empty string, or holds a repeat whose cost the PCRE2 match limit does not bound. A match that consumes no text exempts nothing.",
+      "description": "One pattern. Matching is case-sensitive. A host refuses, at load, a pattern that does not compile, is longer than 8192 bytes or can match an empty string, and bounds the search work of the patterns on each document. A match that consumes no text exempts nothing.",
       "patternProperties": {
         "^x-": true
       },

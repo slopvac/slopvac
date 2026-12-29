@@ -2671,6 +2671,14 @@
       "summary": "Lowercase single-word terms exempt no span from lexical rules."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "term-pattern-slow",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A terms pattern has a shape whose search work can grow fast with a document."
+    },
+    {
       "catalog": "owners",
       "code": "terms-entry",
       "kind": "error",
