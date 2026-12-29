@@ -56,6 +56,8 @@ struct Fixture {
     git_from: Option<String>,
     /// The launcher that git runs through, when not the package's own.
     git_launcher: Option<PathBuf>,
+    /// Called each time `add` asks for the store lock.
+    add_lock_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// What `run` printed and returned.
@@ -107,6 +109,7 @@ impl Fixture {
             json: false,
             git_from: None,
             git_launcher: None,
+            add_lock_hook: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -280,6 +283,9 @@ impl Fixture {
                 .clone()
                 .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_slopvac-plugin-launcher")));
             runner = runner.with_git_for_tests(launcher, GIT_HOST, served_from);
+        }
+        if let Some(hook) = &self.add_lock_hook {
+            runner = runner.with_add_lock_hook_for_tests(Arc::clone(hook));
         }
         runner = match config {
             Config::Missing => runner,
@@ -1024,6 +1030,72 @@ fn an_https_archive_is_locked_by_its_digest_and_synced_unchanged() {
     };
     let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
     add_then_sync(&f, &source, &remote, &digest);
+}
+
+/// The install extracts what the check verified. The cache copy of the archive is overwritten
+/// between the check and the install, as a same-user writer could: the install uses the tree
+/// that the check staged, so it makes no second download and no second extraction.
+#[test]
+fn an_add_installs_the_archive_tree_that_its_check_staged() {
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    let downloads = Arc::new(AtomicUsize::new(0));
+    let server = {
+        let (archive, downloads) = (archive.clone(), Arc::clone(&downloads));
+        Server::start(move |_| {
+            downloads.fetch_add(1, Ordering::SeqCst);
+            Response::new(200).body(archive.clone())
+        })
+    };
+    let mut f = Fixture::new();
+    let cache = f.base.path().join("cache").join("blobs");
+    let original = archive.clone();
+    // The check asks for the store lock twice (it reads the archive, then keeps it); the install
+    // asks next, and finds the cache changed.
+    let asked = AtomicUsize::new(0);
+    f.add_lock_hook = Some(Arc::new(move || {
+        if asked.fetch_add(1, Ordering::SeqCst) >= 2 {
+            overwrite_copies(&cache, &original);
+        }
+    }));
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    f.write_config("schema_version = 3\n");
+    let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
+    let ran = f.add_with(&["acme", "--source", &source], &[], &Config::Own, &remote);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(downloads.load(Ordering::SeqCst), 1, "a second download");
+    let trees = f.base.path().join("cache").join("trees");
+    let installed: Vec<_> = fs::read_dir(&trees)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
+        })
+        .collect();
+    let [tree] = installed.as_slice() else {
+        panic!("one installed tree: {installed:?}");
+    };
+    for (name, data) in &files {
+        assert_eq!(&fs::read(tree.join(name)).unwrap(), data, "{name}");
+    }
+}
+
+/// Overwrite every file under `dir`, once it exists, whose bytes are `bytes` with zeros of the same length.
+fn overwrite_copies(dir: &Path, bytes: &[u8]) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            overwrite_copies(&path, bytes);
+        } else if fs::read(&path).is_ok_and(|b| b == bytes) {
+            let _ = fs::write(&path, vec![0_u8; bytes.len()]);
+        }
+    }
 }
 
 #[test]

@@ -372,6 +372,9 @@ pub struct Runner<'a> {
     /// sets it.
     #[cfg(feature = "test-support")]
     status_observer: Option<StatusObserver>,
+    /// Called each time the store lock is asked for during `add`, when a test sets it.
+    #[cfg(feature = "test-support")]
+    add_lock_hook: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// What a test hangs on each tree that `status` inspected
@@ -419,6 +422,8 @@ impl<'a> Runner<'a> {
             git: None,
             #[cfg(feature = "test-support")]
             status_observer: None,
+            #[cfg(feature = "test-support")]
+            add_lock_hook: None,
         }
     }
 
@@ -613,6 +618,20 @@ impl<'a> Runner<'a> {
     #[cfg(feature = "test-support")]
     pub fn with_status_observer_for_tests(mut self, observer: StatusObserver) -> Self {
         self.status_observer = Some(observer);
+        self
+    }
+
+    /// Test seam: `add` calls `hook` each time it asks for the store lock, so a test can change
+    /// the cache between the check of an entry and its install ([`Store::with_lock_hook`]). Not
+    /// part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_add_lock_hook_for_tests(
+        mut self,
+        hook: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        self.add_lock_hook = Some(hook);
         self
     }
 
@@ -2718,6 +2737,11 @@ fn run_add(
     append(version.as_deref())?;
 
     let store = Store::new(&runner.dirs.data_dir);
+    #[cfg(feature = "test-support")]
+    let store = match &runner.add_lock_hook {
+        Some(hook) => store.with_lock_hook(std::sync::Arc::clone(hook)),
+        None => store,
+    };
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
     let mut raised = Vec::new();

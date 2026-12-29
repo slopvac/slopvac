@@ -750,6 +750,37 @@ pub(crate) fn extract_targz_accepting<E>(
     limits: Limits,
     accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
 ) -> Result<Result<Extracted, E>, ExtractError> {
+    let staged = stage_targz(archive, store, store_dir, limits)?;
+    if let Err(refusal) = accept(staged.manifest()) {
+        staged.discard(store, store_dir)?;
+        return Ok(Err(refusal));
+    }
+    staged.install(store, store_dir).map(Ok)
+}
+
+/// An archive extracted into a private staging directory and hashed, not yet in the store.
+/// [`StagedExtraction::install`] publishes it under the hash of that pass, so what a caller checked
+/// through [`StagedExtraction::manifest`] is what the store receives. Dropping the value removes the
+/// staging directory.
+#[derive(Debug)]
+pub(crate) struct StagedExtraction {
+    staging: tempfile::TempDir,
+    root: PathBuf,
+    done: Finished,
+}
+
+/// The extraction pass of [`extract_targz`] up to the point where the tree is hashed, without
+/// publishing it. The expired quarantines of the store are swept as in
+/// [`extract_targz_accepting`].
+///
+/// # Errors
+/// As [`extract_targz`].
+pub(crate) fn stage_targz(
+    archive: impl Read,
+    store: &Path,
+    store_dir: Option<&cap_std::fs::Dir>,
+    limits: Limits,
+) -> Result<StagedExtraction, ExtractError> {
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
@@ -757,24 +788,89 @@ pub(crate) fn extract_targz_accepting<E>(
         .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
     let root = staging.path().join("tree");
     create_private_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    match scan_archive(archive, Some(&root), limits).and_then(Scanned::finish) {
+        Ok(done) => Ok(StagedExtraction {
+            staging,
+            root,
+            done,
+        }),
+        Err(e) => {
+            // The scan error is the one to report.
+            drop(clean_staged(&root, staging));
+            sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
+            Err(e)
+        }
+    }
+}
 
-    let result = unpack(archive, &root, store, limits, accept);
-    // Discarded copies (a duplicate of a stored tree, or a failed install) can be
-    // sealed, which TempDir cannot delete. Unseal and remove them here.
+/// Remove a staged tree, which can hold sealed directories that `TempDir` cannot delete.
+fn clean_staged(root: &Path, staging: tempfile::TempDir) -> Result<(), ExtractError> {
     let leftover = if root.exists() {
-        evict(&root).map(drop)
+        evict(root).map(drop)
     } else {
         Ok(())
     };
     let closed = staging
         .close()
         .map_err(io_err(TransportPhrase::ExtractRemoveStaging.as_static()));
-    // After the install's own work, so a sweep never delays it.
-    sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
-    let out = result?;
     leftover?;
-    closed?;
-    Ok(out)
+    closed
+}
+
+impl StagedExtraction {
+    /// The manifest at the root of the archive, as the extraction pass read it.
+    pub(crate) fn manifest(&self) -> Option<&[u8]> {
+        self.done.manifest.as_deref()
+    }
+
+    /// Remove the staged tree, publishing nothing.
+    ///
+    /// # Errors
+    /// [`ExtractError::Io`] when the staging directory cannot be removed.
+    pub(crate) fn discard(
+        self,
+        store: &Path,
+        store_dir: Option<&cap_std::fs::Dir>,
+    ) -> Result<(), ExtractError> {
+        let cleaned = clean_staged(&self.root, self.staging);
+        sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
+        cleaned
+    }
+
+    /// Seal the staged tree and move it into `store` under its hash. The tree is copied and
+    /// hashed again on the way, and one that no longer has the hash of the pass is refused with
+    /// [`ExtractError::Tampered`].
+    ///
+    /// # Errors
+    /// As [`extract_targz`].
+    pub(crate) fn install(
+        self,
+        store: &Path,
+        store_dir: Option<&cap_std::fs::Dir>,
+    ) -> Result<Extracted, ExtractError> {
+        let Self {
+            staging,
+            root,
+            done,
+        } = self;
+        let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
+        let result = install(&root, store, &done.hash, &exec_set, ExecSource::Listed);
+        // Discarded copies (a duplicate of a stored tree, or a failed install) can be
+        // sealed, which TempDir cannot delete. Unseal and remove them here.
+        let cleaned = clean_staged(&root, staging);
+        // After the install's own work, so a sweep never delays it.
+        sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
+        let (final_dir, quarantined) = result?;
+        cleaned?;
+        Ok(Extracted {
+            quarantined,
+            root: final_dir,
+            hash: done.hash,
+            files: done.files,
+            bytes: done.bytes,
+            manifest: done.manifest,
+        })
+    }
 }
 
 /// A tree built file by file in a private staging directory, for sources that
@@ -1091,6 +1187,7 @@ pub(crate) struct Scanned {
 }
 
 /// A finished pass over an archive.
+#[derive(Debug)]
 pub(crate) struct Finished {
     /// The tree hash, which covers the executable set.
     pub(crate) hash: TreeHash,
@@ -1136,29 +1233,6 @@ impl Scanned {
             bytes: self.bytes,
         })
     }
-}
-
-fn unpack<E>(
-    archive: impl Read,
-    root: &Path,
-    store: &Path,
-    limits: Limits,
-    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
-) -> Result<Result<Extracted, E>, ExtractError> {
-    let done = scan_archive(archive, Some(root), limits)?.finish()?;
-    if let Err(refusal) = accept(done.manifest.as_deref()) {
-        return Ok(Err(refusal));
-    }
-    let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
-    let (final_dir, quarantined) = install(root, store, &done.hash, &exec_set, ExecSource::Listed)?;
-    Ok(Ok(Extracted {
-        quarantined,
-        root: final_dir,
-        hash: done.hash,
-        files: done.files,
-        bytes: done.bytes,
-        manifest: done.manifest,
-    }))
 }
 
 /// The stream stage of extracting `archive`, with the rules and limits of [`extract_targz`] and

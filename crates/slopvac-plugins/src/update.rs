@@ -84,8 +84,8 @@ use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Content, FetchedTree, Network, Store, SyncError,
-    Syncer, payload_layer, refuse_listed_artifact, update_layer, verified_kind,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Content, Fetched, Network, Store, SyncError, Syncer,
+    payload_layer, refuse_listed_artifact, update_layer, verified_kind,
 };
 use crate::trust::DeclSummary;
 
@@ -958,7 +958,7 @@ pub(crate) struct Added {
     /// The new lock entry.
     pub(crate) entry: LockedPack,
     /// The git tree that add fetched to lock the entry, for the install to use.
-    pub(crate) fetched: Option<FetchedTree>,
+    pub(crate) fetched: Option<Fetched>,
 }
 
 /// Why `plugins add` locked nothing.
