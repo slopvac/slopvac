@@ -79,6 +79,36 @@ fn the_history_rule_reports_at_the_level_of_the_genre() {
     }
 }
 
+/// `docs-discipline.prerelease-reference` is off in the change-comms genre, where a changelog
+/// or release note names prereleases, and a warning in consumer docs.
+#[test]
+fn the_prerelease_rule_is_off_in_change_comms_only() {
+    let rules = [tokens(
+        "prerelease-reference",
+        "release candidate",
+        &json!({"severity": "error"}),
+    )];
+    let set = ruleset(vec![category("docs-discipline", &rules)]);
+    let engine = Engine::new(vec![set], settings()).unwrap();
+    let got: Vec<(&str, Vec<Severity>)> = ["change-comms", "consumer"]
+        .into_iter()
+        .map(|genre| {
+            let source = format!("---\ngenre: {genre}\n---\nTry the release candidate.\n");
+            let doc = engine
+                .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
+                .unwrap();
+            (genre, severities(&doc))
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("change-comms", vec![]),
+            ("consumer", vec![Severity::Error])
+        ]
+    );
+}
+
 #[test]
 fn documents_of_one_run_get_the_levels_of_their_own_genres() {
     let engine = engine(settings());
