@@ -211,7 +211,7 @@
           "good": "If the lock is held, wait one minute."
         }
       ],
-      "fix": "Use the single word.",
+      "fix": "Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

@@ -957,7 +957,7 @@ Use the single preposition
 - **Scope.** prose
 - **What.** Flags a multi-word phrase that one word can replace.
 - **Why.** "prior to" and "in order to" take two or three words to do what one does. Orwell names them as padding that pushes out the simple connective.
-- **Fix.** Use the single word.
+- **Fix.** Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.
 - **Suppressible with.** `quotation`, `normative-keyword`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
 - **AI register signal.** `none` (unmeasured)
@@ -1377,7 +1377,7 @@ State version order, not magnitude
 - **Ships as.** warning
 - **Scope.** prose
 - **What.** Flags a version range written with higher, lower, newer or older.
-- **Why.** `3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order.
+- **Why.** `3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order. `--fix` leaves `or newer` and `or older` as written: a noun after them can make `newer` an adjective, as in `Node 18 or newer supported builds`, and the pattern cannot tell.
 - **Fix.** Use `and later` or `and earlier`.
 - **AI register signal.** `none` (unmeasured)
 
