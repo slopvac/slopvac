@@ -135,9 +135,10 @@ fn value_node(v: &TomlValue, fallback: &Range<usize>, cx: &Cx<'_>) -> Node {
     reason = "test code: a panic is a failed test"
 )]
 mod tests {
-    //! Inputs that `toml_parser` 1.1.7 turned into a `toml_edit` panic (`parser/document.rs:198`
-    //! and `:201`), found by the `frontmatter_spans_parse` fuzz target. Shipped builds hold
-    //! `toml_parser` 1.1.5 and answer each with a parse error.
+    //! Inputs that `toml_parser` 1.1.7 turned into a `toml_edit` 0.25.21 panic
+    //! (`parser/document.rs:198` and `:201`), found by the `frontmatter_spans_parse` fuzz
+    //! target. Shipped builds hold `toml_edit` 0.25.22 with `toml_parser` 1.1.7 and answer
+    //! each with a parse error.
     //!
     //! These tests call [`parse`] directly and catch no unwind, so a panic fails the test. Keep
     //! it that way: once `FrontMatter::parse_block_with` wraps this call in `contain` (PR 1231),

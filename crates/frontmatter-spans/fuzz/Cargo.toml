@@ -8,11 +8,6 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
-[lib]
-path = "src/lib.rs"
-doc = false
-bench = false
-
 [dependencies]
 libfuzzer-sys = "0.4"
 serde = { version = "1", features = ["derive"] }

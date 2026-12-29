@@ -1,26 +1,23 @@
-//! A filter for the known panics of two third-party parsers, for the targets that reach them.
+//! A filter for the known panics of a third-party parser, for the targets that reach it.
 //!
-//! `markdown` 1.0.0 (the copy in `vendor/markdown`) and `toml_edit` 0.25.21 panic on small
-//! inputs. `slopvac-parse`,
-//! `frontmatter-spans` and `slopvac-config` catch those panics and report a parse error, but
+//! `markdown` 1.0.0 (the copy in `vendor/markdown`) panics on small inputs. `slopvac-parse`,
+//! `frontmatter-spans` and `slopvac-config` catch such panics and report a parse error, but
 //! libFuzzer's hook aborts before any unwinding, so a target would stop at the first known panic and never
 //! fuzz past it. [`install`] adds a hook that stays silent for a panic that matches the
 //! allow-list and is contained. Every other panic goes to the hook that was installed
 //! before, which aborts.
 //!
-//! The decision is [`is_known_contained`]: the exact crate directory (with its version for a
-//! registry crate, `vendor/markdown` for the vendored one), the
-//! file, the line, and a containing `catch_unwind` around the panic. The rule:
+//! The decision is [`is_known_contained`]: the exact crate directory (`vendor/markdown` for
+//! the vendored crate), the file, and a containing `catch_unwind` around the panic. The rule:
 //!
 //! - any line of `vendor/markdown/src/to_mdast.rs` is silent while the panic is contained;
-//! - `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` is silent at lines 198 and 201
-//!   only, while contained;
 //! - a panic outside a containing call, in another file of `markdown` (`tokenizer.rs`,
 //!   `construct/*.rs`, `util/character_reference.rs`), in another version, or anywhere
 //!   else aborts.
 //!
 //! The entries are approved departures in `docs/engineering.md`. Remove an entry when a
-//! bump fixes it.
+//! bump fixes it. `toml_edit` 0.25.22 no longer panics at `parser/document.rs:198` and `201`
+//! with `toml_parser` 1.1.7, so its entries are gone.
 //!
 //! Targets that call [`install`] from `fuzz_target!(init: ..)`, which libfuzzer-sys 0.4.13
 //! runs after it installs its hook (`lib.rs:253` then `256`): `parse_document`,
@@ -31,49 +28,28 @@
 use std::panic::{PanicHookInfo, set_hook, take_hook};
 use std::path::Path;
 
-/// Which lines of an allowed file are silent.
-#[derive(Clone, Copy)]
-enum Line {
-    /// Every line of the file.
-    Any,
-    /// Exactly this line.
-    At(u32),
-}
-
-/// A panic location that is known and contained: the source path under the registry,
-/// starting at the crate directory, and the lines of it.
-const ALLOWED: [(&str, Line); 3] = [
+/// A source file whose panics are known and contained, at any line: the path from the
+/// crate directory.
+const ALLOWED: [&str; 1] = [
     // The file holds about 40 `unreachable!` and `debug_assert!` sites, each one contained
     // and reported as a parse error. The vendored copy fixes the five that fuzzing found
     // (lines 193, 1277, 1817, 1819 and 160), and others stay reachable, such as line 1252.
-    ("vendor/markdown/src/to_mdast.rs", Line::Any),
-    (
-        "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
-        Line::At(198),
-    ),
-    (
-        "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
-        Line::At(201),
-    ),
+    "vendor/markdown/src/to_mdast.rs",
 ];
 
-/// Whether a panic at `file:line` is a known one that a `catch_unwind` contains
-/// (`contained`). The path matches by whole components, so `vendor/xmarkdown/..` does not.
+/// Whether a panic in `file` is a known one that a `catch_unwind` contains (`contained`).
+/// The path matches by whole components, so `vendor/xmarkdown/..` does not.
 #[must_use]
-pub fn is_known_contained(file: &str, line: u32, contained: bool) -> bool {
+pub fn is_known_contained(file: &str, contained: bool) -> bool {
     contained
-        && ALLOWED.iter().any(|&(suffix, lines)| {
-            let line_matches = match lines {
-                Line::Any => true,
-                Line::At(at) => at == line,
-            };
-            line_matches && Path::new(file).ends_with(suffix)
-        })
+        && ALLOWED
+            .iter()
+            .any(|suffix| Path::new(file).ends_with(suffix))
 }
 
 /// Runs `previous` unless the panic is known and contained.
-fn on_panic(file: &str, line: u32, contained: bool, previous: impl FnOnce()) {
-    if !is_known_contained(file, line, contained) {
+fn on_panic(file: &str, contained: bool, previous: impl FnOnce()) {
+    if !is_known_contained(file, contained) {
         previous();
     }
 }
@@ -91,8 +67,8 @@ fn contained() -> bool {
 pub fn install() {
     let previous = take_hook();
     set_hook(Box::new(move |info: &PanicHookInfo<'_>| {
-        let (file, line) = info.location().map_or(("", 0), |at| (at.file(), at.line()));
-        on_panic(file, line, contained(), || previous(info));
+        let file = info.location().map_or("", |at| at.file());
+        on_panic(file, contained(), || previous(info));
     }));
 }
 
@@ -113,92 +89,57 @@ mod tests {
     const TOML: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs";
 
     #[test]
-    fn a_listed_location_that_is_contained_is_silent() {
-        for (file, line) in [
-            (MARKDOWN, 1277),
-            (MARKDOWN, 193),
-            (MARKDOWN, 160),
-            (MARKDOWN, 1819),
-            (MARKDOWN, 1817),
-            (MARKDOWN, 1),
-            (MARKDOWN, 99999),
-            (TOML, 198),
-            (TOML, 201),
-            ("vendor/markdown/src/to_mdast.rs", 1277),
-        ] {
-            assert!(is_known_contained(file, line, true), "{file}:{line}");
+    fn a_listed_file_that_is_contained_is_silent() {
+        for file in [MARKDOWN, "vendor/markdown/src/to_mdast.rs"] {
+            assert!(is_known_contained(file, true), "{file}");
         }
     }
 
     #[test]
-    fn a_listed_location_that_is_not_contained_is_not_silent() {
-        for (file, line) in [
-            (MARKDOWN, 1277),
-            (MARKDOWN, 193),
-            (MARKDOWN, 160),
-            (MARKDOWN, 1819),
-            (MARKDOWN, 1817),
-            (MARKDOWN, 1),
-            (MARKDOWN, 99999),
-            (TOML, 198),
-            (TOML, 201),
-        ] {
-            assert!(!is_known_contained(file, line, false), "{file}:{line}");
-        }
+    fn a_listed_file_that_is_not_contained_is_not_silent() {
+        assert!(!is_known_contained(MARKDOWN, false));
     }
 
     #[test]
-    fn a_location_that_is_not_listed_is_not_silent_even_if_contained() {
-        for (file, line) in [
-            ("/r/vendor/markdown/src/to_hast.rs", 1277),
-            ("/r/vendor/markdown/src/tokenizer.rs", 1817),
-            ("/r/vendor/markdown/src/construct/x.rs", 10),
-            ("/r/markdown-1.0.1/src/to_mdast.rs", 1817),
+    fn a_file_that_is_not_listed_is_not_silent_even_if_contained() {
+        for file in [
+            "/r/vendor/markdown/src/to_hast.rs",
+            "/r/vendor/markdown/src/tokenizer.rs",
+            "/r/vendor/markdown/src/construct/x.rs",
+            "/r/markdown-1.0.1/src/to_mdast.rs",
             // The crates.io copy: a build that lost the `[patch.crates-io]` entry.
-            ("/r/markdown-1.0.0/src/to_mdast.rs", 1817),
-            ("/r/markdown-0.9.0/src/to_mdast.rs", 1817),
-            ("/r/vendor/xmarkdown/src/to_mdast.rs", 1817),
-            ("/r/vendor/markdown/src/x/to_mdast.rs", 1817),
-            ("/r/vendor/markdown/src/to_mdast.rs.bak", 1817),
-            (
-                "/r/toml_edit-0.25.22+spec-1.1.0/src/parser/document.rs",
-                198,
-            ),
-            (
-                "/r/toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs",
-                198,
-            ),
-            (TOML, 199),
-            (TOML, 200),
-            (TOML, 1817),
+            "/r/markdown-1.0.0/src/to_mdast.rs",
+            "/r/vendor/xmarkdown/src/to_mdast.rs",
+            "/r/vendor/markdown/src/x/to_mdast.rs",
+            "/r/vendor/markdown/src/to_mdast.rs.bak",
             // Fixed by markdown-rs#265 in the vendored copy, so no longer listed.
-            (CHARACTER_REFERENCE, 196),
-            ("/r/markdown-1.0.1/src/util/character_reference.rs", 196),
-            ("/r/vendor/markdown/src/character_reference.rs", 196),
-            ("", 1277),
+            CHARACTER_REFERENCE,
+            // Fixed in toml_edit 0.25.22, so no version is listed.
+            TOML,
+            "/r/toml_edit-0.25.22+spec-1.1.0/src/parser/document.rs",
+            "",
         ] {
-            assert!(!is_known_contained(file, line, true), "{file}:{line}");
+            assert!(!is_known_contained(file, true), "{file}");
         }
     }
 
     #[test]
-    fn a_location_that_is_not_listed_and_not_contained_is_not_silent() {
-        for (file, line) in [(MARKDOWN, 1278), (TOML, 199), ("/src/lib.rs", 10), ("", 0)] {
-            assert!(!is_known_contained(file, line, false), "{file}:{line}");
+    fn a_file_that_is_not_listed_and_not_contained_is_not_silent() {
+        for file in [TOML, "/src/lib.rs", ""] {
+            assert!(!is_known_contained(file, false), "{file}");
         }
     }
 
     #[test]
     fn the_hook_body_calls_the_previous_hook_unless_silent() {
-        for (file, line, contained, called) in [
-            (MARKDOWN, 1277, true, false),
-            (MARKDOWN, 1277, false, true),
-            (MARKDOWN, 1, true, false),
-            (TOML, 199, true, true),
+        for (file, contained, called) in [
+            (MARKDOWN, true, false),
+            (MARKDOWN, false, true),
+            (TOML, true, true),
         ] {
             let mut ran = false;
-            on_panic(file, line, contained, || ran = true);
-            assert_eq!(ran, called, "{file}:{line} contained={contained}");
+            on_panic(file, contained, || ran = true);
+            assert_eq!(ran, called, "{file} contained={contained}");
         }
     }
 

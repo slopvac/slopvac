@@ -250,12 +250,11 @@ fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestRe
     Ok(())
 }
 
-/// The inputs below are copies of the `fuzz/seeds/config_load/` seeds. `toml_edit` panics on
-/// them when it is built with `toml_parser` 1.1.7, and the shipped lock holds 1.1.5, which
-/// returns an error. With the shipped lock these inputs do not panic, so this test pins the
-/// `config-parse` error path (exit 2) and that stdout and stderr carry no panic output, absolute paths
-/// or registry text. The silent hook under `toml_parser` 1.1.7 is shown by the one-off red run
-/// in the PR body, not by this test.
+/// The inputs below are copies of the `fuzz/seeds/config_load/` seeds. `toml_edit` 0.25.21
+/// panics on them when it is built with `toml_parser` 1.1.7, and the shipped lock holds
+/// `toml_edit` 0.25.22, which returns an error. With the shipped lock these inputs do not
+/// panic, so this test pins the `config-parse` error path (exit 2) and that stdout and stderr
+/// carry no panic output, absolute paths or registry text.
 #[rstest]
 #[case::config_d33d6d(include_bytes!("../fixtures/parser-panic/config-rv-panic-d33d6db442e836adc88e145c0573b79e23639bd8").to_vec())]
 #[case::config_cbc7a1(include_bytes!("../fixtures/parser-panic/config-rv-panic-cbc7a19558595013399799c6256ae0ada049b2c6").to_vec())]
