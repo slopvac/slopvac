@@ -266,7 +266,8 @@ def test_every_external_action_is_pinned_by_commit():
         s["uses"]
         for body in JOBS.values()
         for s in body.get("steps", [])
-        if "uses" in s
+        # A local action ("./...") comes from the checked-out commit and takes no ref.
+        if "uses" in s and not s["uses"].startswith("./")
     ]
     assert refs
     unpinned = [r for r in refs if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", r)]
