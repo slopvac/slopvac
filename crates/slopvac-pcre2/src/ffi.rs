@@ -15,24 +15,116 @@
 )]
 
 use std::cell::{OnceCell, RefCell};
-use std::ffi::c_void;
+use std::ffi::{c_int, c_void};
 use std::ptr::{self, NonNull};
 
 use pcre2_sys::{
-    PCRE2_CONFIG_JIT, PCRE2_CONFIG_VERSION, PCRE2_INFO_DEPTHLIMIT, PCRE2_INFO_HEAPLIMIT,
-    PCRE2_INFO_JITSIZE, PCRE2_INFO_SIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT, PCRE2_NO_UTF_CHECK,
-    PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8, pcre2_compile_8,
-    pcre2_compile_context_8, pcre2_compile_context_create_8, pcre2_compile_context_free_8,
-    pcre2_config_8, pcre2_get_error_message_8, pcre2_get_ovector_count_8,
-    pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8, pcre2_jit_stack_assign_8,
-    pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8, pcre2_match_context_8,
-    pcre2_match_context_create_8, pcre2_match_context_free_8, pcre2_match_data_8,
-    pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8, pcre2_pattern_info_8,
-    pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
+    PCRE2_CONFIG_JIT, PCRE2_CONFIG_VERSION, PCRE2_ERROR_CALLOUT, PCRE2_INFO_CAPTURECOUNT,
+    PCRE2_INFO_DEPTHLIMIT, PCRE2_INFO_HEAPLIMIT,
+    PCRE2_INFO_JITSIZE, PCRE2_INFO_MATCHEMPTY, PCRE2_INFO_SIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT,
+    PCRE2_NO_UTF_CHECK, PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8,
+    pcre2_compile_8, pcre2_compile_context_8, pcre2_compile_context_create_8,
+    pcre2_compile_context_free_8, pcre2_config_8, pcre2_get_error_message_8,
+    pcre2_get_ovector_count_8, pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8,
+    pcre2_jit_stack_assign_8, pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8,
+    pcre2_match_context_8, pcre2_match_context_create_8, pcre2_match_context_free_8,
+    pcre2_match_data_8, pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8,
+    pcre2_pattern_info_8, pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
     pcre2_set_max_pattern_length_8, pcre2_set_max_varlookbehind_8, pcre2_set_parens_nest_limit_8,
 };
 
-use crate::Limits;
+use crate::{CallMeter, Limits};
+
+/// The callout block of PCRE2 10.46, `pcre2_callout_block` in `pcre2.h`, which `pcre2-sys`
+/// does not bind. The layout is that of version 2 of the block; the fields after
+/// `next_item_length` are never read.
+#[repr(C)]
+struct CalloutBlock {
+    version: u32,
+    callout_number: u32,
+    capture_top: u32,
+    capture_last: u32,
+    offset_vector: *mut usize,
+    mark: *const u8,
+    subject: *const u8,
+    subject_length: usize,
+    start_match: usize,
+    current_position: usize,
+    pattern_position: usize,
+    next_item_length: usize,
+    callout_string_offset: usize,
+    callout_string_length: usize,
+    callout_string: *const u8,
+    callout_flags: u32,
+}
+
+/// The block that `pcre2_callout_enumerate` hands its callback, `pcre2_callout_enumerate_block`
+/// in `pcre2.h`, which `pcre2-sys` does not bind. Version 0 of the block.
+#[repr(C)]
+struct CalloutEnumerateBlock {
+    version: u32,
+    pattern_position: usize,
+    next_item_length: usize,
+    callout_number: u32,
+    callout_string_offset: usize,
+    callout_string_length: usize,
+    callout_string: *const u8,
+}
+
+/// A match callout, as `pcre2_set_callout` takes it.
+type CalloutFn = unsafe extern "C" fn(*mut CalloutBlock, *mut c_void) -> c_int;
+/// A callout-enumeration callback, as `pcre2_callout_enumerate` takes it.
+type EnumerateFn = unsafe extern "C" fn(*mut CalloutEnumerateBlock, *mut c_void) -> c_int;
+
+// The two callout functions of the 8-bit library, which the vendored build of `pcre2-sys`
+// compiles (`pcre2_context.c`, `pcre2_pattern_info.c`) but does not bind.
+unsafe extern "C" {
+    fn pcre2_set_callout_8(
+        context: *mut pcre2_match_context_8,
+        callout: Option<CalloutFn>,
+        data: *mut c_void,
+    ) -> c_int;
+    fn pcre2_callout_enumerate_8(
+        code: *const pcre2_code_8,
+        callback: Option<EnumerateFn>,
+        data: *mut c_void,
+    ) -> c_int;
+}
+
+/// The match callout of a metered pattern: it charges the callout to the [`CallMeter`] that
+/// `data` points to and abandons the match with `PCRE2_ERROR_CALLOUT` once the meter is spent.
+///
+/// It never unwinds: [`CallMeter::on_callout`] does saturating arithmetic and slice lookups
+/// that cannot panic.
+unsafe extern "C" fn meter_callout(block: *mut CalloutBlock, data: *mut c_void) -> c_int {
+    // SAFETY: PCRE2 passes a block that is valid for reads for the duration of the callout.
+    let block = unsafe { &*block };
+    // SAFETY: `data` is the `&mut CallMeter` that `exec` registered for this one
+    // `pcre2_match` call; no other reference to it is used while the call runs.
+    let meter = unsafe { &mut *data.cast::<CallMeter<'_>>() };
+    if meter.on_callout(
+        block.start_match,
+        block.current_position,
+        block.pattern_position,
+        block.subject_length,
+    ) {
+        0
+    } else {
+        PCRE2_ERROR_CALLOUT
+    }
+}
+
+/// The enumeration callback of [`Code::callout_items`]: it records the pattern position and
+/// the length of the item after each callout in the `Vec` that `data` points to.
+unsafe extern "C" fn record_callout(block: *mut CalloutEnumerateBlock, data: *mut c_void) -> c_int {
+    // SAFETY: PCRE2 passes a block valid for reads during the callback.
+    let block = unsafe { &*block };
+    // SAFETY: `data` is the `&mut Vec` that `callout_items` passed for this one enumeration,
+    // which nothing else uses until it returns.
+    let items = unsafe { &mut *data.cast::<Vec<(usize, usize)>>() };
+    items.push((block.pattern_position, block.next_item_length));
+    0
+}
 
 /// A subject for an empty string. PCRE2 may be handed a non-null pointer with length zero.
 static EMPTY_SUBJECT: [u8; 1] = [0];
@@ -158,6 +250,55 @@ impl Code {
             pcre2_pattern_info_8(self.ptr.as_ptr(), what, (&raw mut limit).cast::<c_void>())
         };
         rc != pcre2_sys::PCRE2_ERROR_UNSET
+    }
+
+    /// Whether PCRE2 reports that the pattern might match an empty string. An answer other
+    /// than success counts as might, so a doubt refuses the pattern.
+    pub(crate) fn may_match_empty(&self) -> bool {
+        let mut flag = 1_u32;
+        // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_MATCHEMPTY` writes one
+        // `u32` to `where`, which is valid for it.
+        let rc = unsafe {
+            pcre2_pattern_info_8(
+                self.ptr.as_ptr(),
+                PCRE2_INFO_MATCHEMPTY,
+                (&raw mut flag).cast::<c_void>(),
+            )
+        };
+        rc != 0 || flag != 0
+    }
+
+    /// The number of capture groups of the pattern, group 0 not counted, or zero if PCRE2 does
+    /// not report it.
+    pub(crate) fn capture_count(&self) -> u32 {
+        let mut count = 0_u32;
+        // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_CAPTURECOUNT` writes one
+        // `u32` to `where`, which is valid for it.
+        let rc = unsafe {
+            pcre2_pattern_info_8(
+                self.ptr.as_ptr(),
+                PCRE2_INFO_CAPTURECOUNT,
+                (&raw mut count).cast::<c_void>(),
+            )
+        };
+        if rc == 0 { count } else { 0 }
+    }
+
+    /// The pattern position and item length of each callout of the compiled pattern, in
+    /// pattern order, as `pcre2_callout_enumerate` reports them, or `None` if it fails.
+    pub(crate) fn callout_items(&self) -> Option<Vec<(usize, usize)>> {
+        let mut items: Vec<(usize, usize)> = Vec::new();
+        // SAFETY: `self.ptr` is a live compiled pattern. `record_callout` reads only the block
+        // PCRE2 passes it and the `Vec` behind `data`, which outlives the call and is not
+        // touched by anything else until it returns.
+        let rc = unsafe {
+            pcre2_callout_enumerate_8(
+                self.ptr.as_ptr(),
+                Some(record_callout),
+                (&raw mut items).cast::<c_void>(),
+            )
+        };
+        (rc == 0).then_some(items)
     }
 
     /// Size in bytes of the JIT code, or zero if there is none.
@@ -406,7 +547,12 @@ pub(crate) fn with_contexts<R>(limits: Limits, f: impl FnOnce(&Contexts) -> R) -
 /// is an error such as `PCRE2_ERROR_NOMATCH`).
 ///
 /// Fails if `start` is not a character boundary of `subject`, which would break the UTF-8
-/// precondition that `PCRE2_NO_UTF_CHECK` relies on.
+/// precondition that `PCRE2_NO_UTF_CHECK` relies on. With `meter`, the call runs with the
+/// match callout that charges it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one argument per input of `pcre2_match`, plus the engine and the meter"
+)]
 pub(crate) fn exec(
     code: &Code,
     subject: &str,
@@ -415,6 +561,7 @@ pub(crate) fn exec(
     data: &mut MatchData,
     contexts: &Contexts,
     engine: Engine,
+    meter: Option<&mut CallMeter<'_>>,
 ) -> Result<i32, ExecError> {
     if !subject.is_char_boundary(start) {
         return Err(ExecError::BadOffset);
@@ -435,6 +582,15 @@ pub(crate) fn exec(
     } else {
         subject.as_ptr()
     };
+    let (callout, meter): (Option<CalloutFn>, *mut c_void) = match meter {
+        Some(meter) => (Some(meter_callout), ptr::from_mut(meter).cast::<c_void>()),
+        None => (None, ptr::null_mut()),
+    };
+    // SAFETY: `context` is a live match context owned by `contexts`, used by this thread
+    // alone. `meter` is null or the `&mut CallMeter` borrowed for this call, which outlives
+    // the `pcre2_match` call below; the callout is cleared again before `exec` returns, so the
+    // context never keeps a pointer past the borrow.
+    unsafe { pcre2_set_callout_8(context.as_ptr(), callout, meter) };
     // SAFETY: `code` and `data` are live; `data` was sized for `code`. `bytes` points to
     // `subject.len()` readable bytes of valid UTF-8 and `start <= subject.len()` on a
     // character boundary (checked above), so `PCRE2_NO_UTF_CHECK` is sound. `context` is
@@ -450,6 +606,10 @@ pub(crate) fn exec(
             context.as_ptr(),
         )
     };
+    if callout.is_some() {
+        // SAFETY: `context` is live, as above; a null callout turns callouts off.
+        unsafe { pcre2_set_callout_8(context.as_ptr(), None, ptr::null_mut()) };
+    }
     Ok(rc)
 }
 

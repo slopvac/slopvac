@@ -26,6 +26,18 @@ pub enum EntryProblem {
     NotASuggestion,
     /// Any other problem with an entry.
     Other,
+    /// A `patterns` entry has an empty or blank pattern.
+    PatternEmpty,
+    /// A `patterns` entry repeats an earlier pattern of the file.
+    PatternDuplicate,
+    /// The file holds more than [`MAX_TERM_PATTERNS`](crate::MAX_TERM_PATTERNS) patterns.
+    PatternLimit,
+    /// A pattern is longer than the cap of an authored pattern.
+    PatternTooLong,
+    /// A pattern does not compile.
+    PatternInvalid,
+    /// A pattern can match an empty string.
+    PatternEmptyMatch,
 }
 
 impl EntryProblem {
@@ -43,6 +55,12 @@ impl EntryProblem {
             Self::BadVariant => TermsPhrase::ProblemBadVariant,
             Self::NotASuggestion => TermsPhrase::ProblemNotSuggestion,
             Self::Other => TermsPhrase::ProblemOther,
+            Self::PatternEmpty => TermsPhrase::ProblemPatternEmpty,
+            Self::PatternDuplicate => TermsPhrase::ProblemPatternDuplicate,
+            Self::PatternLimit => TermsPhrase::ProblemPatternLimit,
+            Self::PatternTooLong => TermsPhrase::ProblemPatternTooLong,
+            Self::PatternInvalid => TermsPhrase::ProblemPatternInvalid,
+            Self::PatternEmptyMatch => TermsPhrase::ProblemPatternEmptyMatch,
         }
         .as_static()
     }
@@ -337,6 +355,18 @@ fn entry_text(path: &str, number: Option<usize>, problem: EntryProblem) -> Strin
 }
 
 impl TermsError {
+    /// The refusal of entry `number` of `patterns` for `problem`. The pattern is the file's own
+    /// text, so the message holds only the fixed description.
+    #[must_use]
+    pub fn pattern(path: &str, number: usize, problem: EntryProblem) -> Self {
+        Self::Entry {
+            path: path.to_owned(),
+            message: problem.describe().to_owned(),
+            number: Some(number),
+            problem,
+        }
+    }
+
     /// The refusal of a file its parser rejected at `at`, a one-based line and column. The
     /// parser's message is dropped, because it can quote the file. A column of zero, which
     /// `serde_json` reports at the end of input right after a newline, becomes column 1.

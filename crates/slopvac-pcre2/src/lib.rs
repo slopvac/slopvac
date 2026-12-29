@@ -41,15 +41,17 @@
 //!   non-empty one, but not another empty match at the same position.
 
 mod ffi;
+mod items;
 mod version;
 
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
+pub use items::SlowShape;
 pub use version::{VersionError, ensure_supported_version, linked_version};
 
 use pcre2_sys::{
-    PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
+    PCRE2_AUTO_CALLOUT, PCRE2_CASELESS, PCRE2_ERROR_CALLOUT, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
     PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
     PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
     PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS,
@@ -221,6 +223,10 @@ pub enum CompileError {
     /// PCRE2 could not allocate memory to compile the pattern.
     #[error("PCRE2 ran out of memory compiling the pattern")]
     OutOfMemory,
+    /// PCRE2 did not list the callouts of a compiled [`MeteredRegex`], so the meter could not
+    /// learn what its items cost.
+    #[error("PCRE2 did not list the callouts of the pattern")]
+    CalloutTable,
     /// The linked PCRE2 is older than the policy minimum.
     #[error(transparent)]
     Version(#[from] VersionError),
@@ -247,6 +253,12 @@ pub enum MatchError {
     HeapLimit {
         /// The limit that was hit, in KiB.
         kib: u32,
+    },
+    /// A [`MeteredRegex`] search spent the [`WorkMeter`] it was given.
+    #[error("work budget of {limit} units exceeded")]
+    WorkBudget {
+        /// The units the meter allowed.
+        limit: u64,
     },
     /// PCRE2 could not allocate memory for a match.
     #[error("PCRE2 ran out of memory")]
@@ -321,6 +333,11 @@ impl Regex {
         options: Options,
         limits: Limits,
     ) -> Result<Self, CompileError> {
+        Self::compile(pattern, options.bits(), options.jit, limits)
+    }
+
+    /// Compile `pattern` with the PCRE2 option `bits`, trying the JIT when `jit` is set.
+    fn compile(pattern: &str, bits: u32, jit: bool, limits: Limits) -> Result<Self, CompileError> {
         ensure_supported_version()?;
         if pattern.len() > MAX_PATTERN_BYTES {
             return Err(CompileError::TooLong {
@@ -333,8 +350,7 @@ impl Regex {
             parens_nest_limit: PARENS_NEST_LIMIT,
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
-        let bits = options.bits();
-        let (code, probe_error) = compile_code(options.jit, bounds, |bounds, jit| {
+        let (code, probe_error) = compile_code(jit, bounds, |bounds, jit| {
             Code::compile(pattern, bits, bounds, jit)
         })
         .map_err(|f| compile_error(&f))?;
@@ -356,6 +372,14 @@ impl Regex {
     #[must_use]
     pub fn compiled_size(&self) -> usize {
         self.code.compiled_size()
+    }
+
+    /// Whether the pattern might match an empty string, as `PCRE2_INFO_MATCHEMPTY` reports
+    /// it; true when PCRE2 does not answer. A pattern that `\K` ends can still give an empty
+    /// match when this is false.
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.code.may_match_empty()
     }
 
     /// Whether the pattern has JIT code (false on targets without a JIT).
@@ -387,7 +411,7 @@ impl Regex {
 
     /// Whether the pattern matches anywhere in `subject`.
     pub fn is_match(&self, subject: &str) -> Result<bool, MatchError> {
-        self.run(|re, data, contexts| re.search(subject, 0, false, data, contexts))
+        self.run(|re, data, contexts| re.search(subject, 0, false, data, contexts, None))
     }
 
     /// The first match.
@@ -398,7 +422,7 @@ impl Regex {
     /// The first match with all its capture groups.
     pub fn captures(&self, subject: &str) -> Result<Option<Captures>, MatchError> {
         self.run(|re, data, contexts| {
-            if !re.search(subject, 0, false, data, contexts)? {
+            if !re.search(subject, 0, false, data, contexts, None)? {
                 return Ok(None);
             }
             let groups = (0..data.group_count())
@@ -415,7 +439,7 @@ impl Regex {
             let mut position = 0;
             let mut not_empty = false;
             while position <= subject.len() {
-                if !re.search(subject, position, not_empty, data, contexts)? {
+                if !re.search(subject, position, not_empty, data, contexts, None)? {
                     break;
                 }
                 let found = span(subject, data.group(0))?.ok_or(MatchError::InvalidOffsets)?;
@@ -442,7 +466,9 @@ impl Regex {
             .ok_or(MatchError::OutOfMemory)?
     }
 
-    /// One search from `start`. `Ok(true)` means group 0 and the others are in `data`.
+    /// One search from `start`. `Ok(true)` means group 0 and the others are in `data`. With
+    /// `meter`, every callout of the call is charged to it, the JIT attempt's and the
+    /// interpreter's redo alike, and a spent meter is [`MatchError::WorkBudget`].
     fn search(
         &self,
         subject: &str,
@@ -450,13 +476,14 @@ impl Regex {
         not_empty_at_start: bool,
         data: &mut MatchData,
         contexts: &Contexts,
+        mut meter: Option<&mut CallMeter<'_>>,
     ) -> Result<bool, MatchError> {
         let engine = if self.code.is_jit() {
             Engine::Jit
         } else {
             Engine::Interpreter
         };
-        let call = |data: &mut MatchData, engine| {
+        let call = |data: &mut MatchData, engine, meter: Option<&mut CallMeter<'_>>| {
             ffi::exec(
                 &self.code,
                 subject,
@@ -465,30 +492,38 @@ impl Regex {
                 data,
                 contexts,
                 engine,
+                meter.map(CallMeter::begin_call),
             )
         };
-        let interpreter = |data: &mut MatchData| {
-            call(data, Engine::Interpreter).map_err(|e| match e {
+        let interpreter = |data: &mut MatchData, meter| {
+            call(data, Engine::Interpreter, meter).map_err(|e| match e {
                 ExecError::BadOffset => MatchError::InvalidOffsets,
                 // Only a JIT call builds JIT parts.
                 ExecError::JitUnavailable => MatchError::OutOfMemory,
             })
         };
-        let rc = match call(data, engine) {
+        let rc = match call(data, engine, meter.as_deref_mut()) {
             // The JIT budget or stack ran out. Redo the call on the interpreter, which
             // has its own CPU, depth and heap bounds; only those can fail from here on.
             Ok(rc)
                 if engine == Engine::Jit
                     && (rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_MATCHLIMIT) =>
             {
-                interpreter(data)?
+                interpreter(data, meter.as_deref_mut())?
             }
             Ok(rc) => rc,
             // This thread has no JIT stack or context (an allocation failed): the
             // interpreter's context is already built, so the call runs there.
-            Err(ExecError::JitUnavailable) => interpreter(data)?,
+            Err(ExecError::JitUnavailable) => interpreter(data, meter.as_deref_mut())?,
             Err(ExecError::BadOffset) => return Err(MatchError::InvalidOffsets),
         };
+        if let Some(meter) = meter
+            && (rc == PCRE2_ERROR_CALLOUT || meter.meter.is_spent())
+        {
+            return Err(MatchError::WorkBudget {
+                limit: meter.meter.limit,
+            });
+        }
         self.classify(rc)
     }
 
@@ -511,6 +546,237 @@ impl Regex {
                 message: ffi::error_message(code),
             }),
         }
+    }
+}
+
+/// A budget of search work, in units, that the searches of a [`MeteredRegex`] spend. One meter
+/// can span many searches, of many patterns, so a host bounds the work of a whole document
+/// across every start position of every call.
+///
+/// A search is charged one unit at each callout, plus one more for each eight capture groups
+/// (the JIT copies the capture vector at each callout), plus the bytes the subject position
+/// moved since the last callout of the same match attempt, plus the advance charge of the item
+/// after the callout (see the `items` module). Each call is also charged the bytes from its
+/// start offset to the end of its match, or to the end of the subject when it finds none,
+/// which covers PCRE2's start-of-match scans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkMeter {
+    used: u64,
+    limit: u64,
+}
+
+impl WorkMeter {
+    /// A meter that allows `limit` units.
+    #[must_use]
+    pub const fn new(limit: u64) -> Self {
+        Self { used: 0, limit }
+    }
+
+    /// The units spent so far, at most one charge past the limit.
+    #[must_use]
+    pub const fn used(&self) -> u64 {
+        self.used
+    }
+
+    /// The units the meter allows.
+    #[must_use]
+    pub const fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    /// Whether the searches spent more than the limit.
+    #[must_use]
+    pub const fn is_spent(&self) -> bool {
+        self.used > self.limit
+    }
+
+    /// Take `units`; false once the meter is spent.
+    const fn charge(&mut self, units: u64) -> bool {
+        self.used = self.used.saturating_add(units);
+        !self.is_spent()
+    }
+}
+
+/// The meter of one `pcre2_match` call: the document's [`WorkMeter`], the item charges of the
+/// pattern, and where the current match attempt stands. The match callout in `ffi` calls
+/// [`Self::on_callout`].
+pub(crate) struct CallMeter<'a> {
+    meter: &'a mut WorkMeter,
+    charges: &'a [items::ItemCharge],
+    per_callout: u64,
+    /// The start of the current match attempt, `None` before the first callout of a call.
+    attempt: Option<usize>,
+    /// The subject position at the last callout of the attempt.
+    last: usize,
+}
+
+impl CallMeter<'_> {
+    /// Ready the meter for a new `pcre2_match` call, whose first callout starts an attempt.
+    const fn begin_call(&mut self) -> &mut Self {
+        self.attempt = None;
+        self
+    }
+
+    /// Charge one callout at `position` of the attempt that starts at `start`, before the item
+    /// at `item` in the pattern. False once the meter is spent, which abandons the match. It
+    /// must not panic: PCRE2 calls it through C.
+    pub(crate) fn on_callout(
+        &mut self,
+        start: usize,
+        position: usize,
+        item: usize,
+        subject_length: usize,
+    ) -> bool {
+        if self.attempt != Some(start) {
+            self.attempt = Some(start);
+            self.last = start;
+        }
+        let moved = position.abs_diff(self.last) as u64;
+        self.last = position;
+        let ahead = self
+            .charges
+            .binary_search_by_key(&item, |c| c.position)
+            .ok()
+            .and_then(|at| self.charges.get(at))
+            .map_or(0, |c| c.units(position, subject_length));
+        self.meter
+            .charge(self.per_callout.saturating_add(moved).saturating_add(ahead))
+    }
+}
+
+/// A compiled pattern whose searches spend a [`WorkMeter`], so the work of every search of a
+/// document is bounded however the pattern backtracks or retries across start positions.
+///
+/// It compiles with `PCRE2_AUTO_CALLOUT`, which puts a callout before every item, and with the
+/// JIT requested. A pattern the JIT refuses with a callout in it, such as an assertion
+/// condition after an automatic callout (`PCRE2_ERROR_JIT_UNSUPPORTED`), runs on the
+/// interpreter, which calls the same meter, as do the patterns [`Options::jit`] keeps there.
+/// The match, depth, heap and JIT-stack limits of [`Limits::POLICY`] still hold: they bound
+/// memory, which the meter does not.
+#[derive(Clone, Debug)]
+pub struct MeteredRegex {
+    regex: Regex,
+    charges: Arc<[items::ItemCharge]>,
+    per_callout: u64,
+    slow: Option<SlowShape>,
+}
+
+impl MeteredRegex {
+    /// Compile `pattern` with `options`, the JIT on, and a callout before every item.
+    ///
+    /// # Errors
+    /// As [`Regex::new`], or [`CompileError::CalloutTable`] when PCRE2 does not list the
+    /// callouts of the compiled pattern.
+    pub fn new(pattern: &str, options: Options) -> Result<Self, CompileError> {
+        let bits = options.bits() | PCRE2_AUTO_CALLOUT;
+        let regex = Regex::compile(pattern, bits, true, Limits::POLICY)?;
+        let listed = regex.code.callout_items().ok_or(CompileError::CalloutTable)?;
+        let charges = items::charges(pattern.as_bytes(), &listed);
+        let slow = items::slow_shape(pattern.as_bytes(), &listed);
+        let per_callout = 1 + u64::from(regex.code.capture_count() / 8);
+        Ok(Self {
+            regex,
+            charges: charges.into(),
+            per_callout,
+            slow,
+        })
+    }
+
+    /// Size in bytes of the compiled pattern, as [`Regex::compiled_size`] reports it.
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.regex.compiled_size()
+    }
+
+    /// Whether the pattern has JIT code.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.regex.is_jit()
+    }
+
+    /// Size in bytes of the JIT code, as [`Regex::jit_size`] reports it.
+    #[must_use]
+    pub fn jit_size(&self) -> usize {
+        self.regex.jit_size()
+    }
+
+    /// As [`Regex::may_match_empty`].
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.regex.may_match_empty()
+    }
+
+    /// The first shape of the pattern whose search work can grow fast with the subject: a
+    /// nested repeat or a backreference. The meter bounds it either way.
+    #[must_use]
+    pub const fn slow_shape(&self) -> Option<SlowShape> {
+        self.slow
+    }
+
+    /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
+    /// `f`, charging the work of every call to `meter`. A `Break` from `f` stops the scan and
+    /// is returned. The scan releases this thread's contexts before each call of `f`, so `f`
+    /// may search again.
+    ///
+    /// # Errors
+    /// [`MatchError::WorkBudget`] once `meter` is spent, or any other [`MatchError`].
+    pub fn try_for_each_match<B>(
+        &self,
+        subject: &str,
+        meter: &mut WorkMeter,
+        mut f: impl FnMut(Range<usize>) -> ControlFlow<B>,
+    ) -> Result<ControlFlow<B>, MatchError> {
+        let spent = |meter: &WorkMeter| MatchError::WorkBudget {
+            limit: meter.limit(),
+        };
+        let mut data = MatchData::new(&self.regex.code).ok_or(MatchError::OutOfMemory)?;
+        let mut position = 0;
+        let mut not_empty = false;
+        while position <= subject.len() {
+            let mut call = CallMeter {
+                meter: &mut *meter,
+                charges: &self.charges,
+                per_callout: self.per_callout,
+                attempt: None,
+                last: 0,
+            };
+            let hit = ffi::with_contexts(self.regex.limits, |contexts| {
+                self.regex.search(
+                    subject,
+                    position,
+                    not_empty,
+                    &mut data,
+                    contexts,
+                    Some(&mut call),
+                )
+            })
+            .ok_or(MatchError::OutOfMemory)??;
+            let found = if hit {
+                Some(span(subject, data.group(0))?.ok_or(MatchError::InvalidOffsets)?)
+            } else {
+                None
+            };
+            // The start-of-match scans of the call read at most to the end of its match, or to
+            // the end of the subject when it found none.
+            let scanned = found.as_ref().map_or(subject.len(), |r| r.end);
+            if !meter.charge(scanned.saturating_sub(position).max(1) as u64) {
+                return Err(spent(meter));
+            }
+            let Some(found) = found else {
+                break;
+            };
+            // A match starting before `position` (only possible through `\K` in a
+            // lookaround) would stop the loop making progress.
+            if found.start < position {
+                return Err(MatchError::InvalidOffsets);
+            }
+            position = found.end;
+            not_empty = found.is_empty();
+            if let ControlFlow::Break(b) = f(found) {
+                return Ok(ControlFlow::Break(b));
+            }
+        }
+        Ok(ControlFlow::Continue(()))
     }
 }
 

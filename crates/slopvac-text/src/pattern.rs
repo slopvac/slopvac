@@ -1,6 +1,7 @@
 #[cfg(feature = "test-support")]
 use slopvac_pcre2::Limits;
-use slopvac_pcre2::{CompileError, MatchError, Options, Regex};
+use slopvac_pcre2::{CompileError, MatchError, MeteredRegex, Options, Regex};
+pub use slopvac_pcre2::{SlowShape, WorkMeter};
 
 use crate::messages::TextMessage;
 use crate::rewrite::compat_shared;
@@ -151,6 +152,88 @@ impl Pattern {
     /// Whether the pattern matches anywhere in `text`.
     pub fn is_match(&self, text: &str) -> Result<bool, TextError> {
         Ok(self.0.is_match(text)?)
+    }
+}
+
+/// Why a search of a [`MeteredPattern`] did not complete.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MeteredError {
+    /// The searches spent the [`WorkMeter`] they shared, which allowed `limit` units.
+    #[error("{}", match_text(&format!("work budget of {limit} units exceeded")))]
+    WorkBudget {
+        /// The units the meter allowed.
+        limit: u64,
+    },
+    /// The search failed otherwise, for example at a match limit.
+    #[error(transparent)]
+    Match(TextError),
+}
+
+/// A pattern compiled as [`Pattern::new`] compiles it, whose searches spend a [`WorkMeter`]
+/// (`slopvac_pcre2::MeteredRegex`). A host that shares one meter across the searches of a
+/// document bounds their work by the meter's limit, whatever the pattern. It runs on the JIT
+/// when PCRE2 gives it JIT code, else on the interpreter, under the same meter.
+#[derive(Debug)]
+pub struct MeteredPattern(MeteredRegex);
+
+impl MeteredPattern {
+    /// Compile `source`; `caseless` turns on case-insensitive matching.
+    ///
+    /// # Errors
+    /// The pattern does not compile.
+    pub fn new(source: &str, caseless: bool) -> Result<Self, PatternError> {
+        MeteredRegex::new(
+            &compat_shared(source),
+            Options::new().caseless(caseless).ucp(true),
+        )
+        .map(Self)
+        .map_err(|e| PatternError(e.to_string()))
+    }
+
+    /// Size in bytes of the compiled pattern (`PCRE2_INFO_SIZE`).
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.0.compiled_size()
+    }
+
+    /// Whether the pattern has JIT code.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.0.is_jit()
+    }
+
+    /// Whether the pattern might match an empty string, as PCRE2 reports it. A pattern that
+    /// `\K` ends can still give an empty match when this is false.
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.0.may_match_empty()
+    }
+
+    /// The first nested repeat or backreference of the pattern, whose search work can grow
+    /// fast with the text.
+    #[must_use]
+    pub fn slow_shape(&self) -> Option<SlowShape> {
+        self.0.slow_shape()
+    }
+
+    /// Hand each non-overlapping match, left to right, to `f` as it is found, charging the
+    /// search to `meter`. A `Break` from `f` stops the scan and is returned.
+    ///
+    /// # Errors
+    /// [`MeteredError::WorkBudget`] once `meter` is spent, or the [`TextError`] of any other
+    /// failure.
+    pub fn try_for_each_match<B>(
+        &self,
+        text: &str,
+        meter: &mut WorkMeter,
+        f: impl FnMut(std::ops::Range<usize>) -> std::ops::ControlFlow<B>,
+    ) -> Result<std::ops::ControlFlow<B>, MeteredError> {
+        self.0
+            .try_for_each_match(text, meter, f)
+            .map_err(|e| match e {
+                MatchError::WorkBudget { limit } => MeteredError::WorkBudget { limit },
+                other => MeteredError::Match(other.into()),
+            })
     }
 }
 

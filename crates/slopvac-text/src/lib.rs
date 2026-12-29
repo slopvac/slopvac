@@ -32,7 +32,9 @@ pub use measure::{
     without_code_and_comments,
 };
 pub use messages::message_entries;
-pub use pattern::{Pattern, PatternError, TextError, escape};
+pub use pattern::{
+    MeteredError, MeteredPattern, Pattern, PatternError, SlowShape, TextError, WorkMeter, escape,
+};
 pub use sentences::{Sentence, split_sentences, split_sentences_tail, split_sentences_within};
 #[cfg(feature = "work-counters")]
 #[doc(hidden)]
