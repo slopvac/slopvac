@@ -85,6 +85,16 @@ Out of scope:
 
 - Deliberate tampering by a same-user attacker.
 
+<!-- silent: fp, a bare label that opens a star-marker list -->
+Excluded:
+
+* Browser checks.
+
+<!-- fires: known miss, kept for precision: the tagger reads blocks, not the bytes between them, so it takes at most a blank line and a bullet marker as adjacent; an ordered marker is longer -->
+Excluded:
+
+123. Browser checks.
+
 <!-- fires: tp, a main clause goes on after the comma -->
 The project does not pin, and neither does the template.
 

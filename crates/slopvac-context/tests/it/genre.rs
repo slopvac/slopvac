@@ -133,7 +133,11 @@ fn a_madr_document_is_a_decision_record_only_on_a_record_path() {
     for (path, src) in [("notes-on-db.md", MADR), ("choice.md", LOG4BRAINS)] {
         let r = resolve(path, src);
         assert_ne!(r.id, "decision-record", "{path}");
-        assert!(score(&r, "decision-record") < 3.0, "{path}");
+        assert!(
+            (score(&r, "decision-record") - 2.5).abs() < f64::EPSILON,
+            "{path}: {:?}",
+            r.scores
+        );
     }
 }
 
@@ -184,7 +188,11 @@ fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
         "{:?}",
         r.scores
     );
-    assert!(score(&r, "decision-record") < 3.0);
+    assert!(
+        (score(&r, "decision-record") - 2.5).abs() < f64::EPSILON,
+        "{:?}",
+        r.scores
+    );
 }
 
 /// Numbered non-records with two MADR-style headings are no decision record either.
@@ -202,7 +210,11 @@ fn a_numbered_non_record_with_madr_headings_is_no_record(
         .collect();
     let r = resolve(path, &src);
     assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
-    assert!(score(&r, "decision-record") < 3.0, "{path}");
+    assert!(
+        (score(&r, "decision-record") - 2.5).abs() < f64::EPSILON,
+        "{path}: {:?}",
+        r.scores
+    );
 }
 
 /// A breaking-change PR write-up with every MADR heading but `Context and Problem Statement`
@@ -216,7 +228,11 @@ fn madr_headings_do_not_displace_a_change_communication() {
         ("change-comms", GenreSource::Detected)
     );
     assert!((score(&r, "change-comms") - 4.5).abs() < f64::EPSILON);
-    assert!(score(&r, "decision-record") < 3.0);
+    assert!(
+        (score(&r, "decision-record") - 1.0).abs() < f64::EPSILON,
+        "{:?}",
+        r.scores
+    );
 }
 
 /// The genre and decision-record score that `registry` gives the file at `path` with only
@@ -246,26 +262,30 @@ fn a_madr_heading_never_decides_alone() {
     // One registry serves every case: building it parses each built-in genre file.
     let registry = builtin_genres().unwrap();
     for one in MADR_HEADINGS {
+        let title = one == "Context and Problem Statement";
+        let weight = if title { 1.5 } else { 1.0 };
         let (id, got) = heading_score(&registry, "docs/guide.md", &[one]);
         assert_ne!(id, "decision-record", "{one}");
-        assert!(got < 3.0, "{one}: {got}");
-        if one != "Context and Problem Statement" {
+        assert!((got - weight).abs() < f64::EPSILON, "{one}: {got}");
+        if !title {
             let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[one]);
             assert_ne!(id, "decision-record", "numbered: {one}");
-            assert!(got < 3.0, "numbered: {one}: {got}");
+            assert!((got - 2.5).abs() < f64::EPSILON, "numbered: {one}: {got}");
         }
     }
-    let (id, _) = heading_score(&registry, "docs/guide.md", &MADR_HEADINGS);
+    let (id, got) = heading_score(&registry, "docs/guide.md", &MADR_HEADINGS);
     assert_ne!(id, "decision-record", "every heading, no numbered name");
+    assert!((got - 2.5).abs() < f64::EPSILON, "every heading: {got}");
     let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[]);
     assert_ne!(id, "decision-record");
     assert!((got - 1.5).abs() < f64::EPSILON, "file name alone: {got}");
-    let (id, _) = heading_score(
+    let (id, got) = heading_score(
         &registry,
         "docs/0001-choice.md",
         &["Context and Problem Statement"],
     );
     assert_eq!(id, "decision-record", "numbered name and the title heading");
+    assert!((got - 3.0).abs() < f64::EPSILON, "title heading, numbered: {got}");
 }
 
 #[test]

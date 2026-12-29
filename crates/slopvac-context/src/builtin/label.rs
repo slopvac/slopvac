@@ -11,8 +11,10 @@ const KIND: &str = "inventory-label";
 const LABEL: &str = r"^(?:excluded|not\s+included|out\s+of\s+scope)\s*:$";
 
 /// The most bytes between the end of the label and the start of the list item that still
-/// make the two adjacent: a blank line and a list marker. Any other block-level syntax
-/// between them, such as a thematic break, is longer.
+/// make the two adjacent: an LF blank line and a bullet marker with its space. The tagger sees
+/// blocks, not the bytes between them, and any other block-level syntax between the two, such
+/// as a thematic break, is longer. So is a CRLF blank line or an ordered marker: such a label
+/// is not tagged, a known miss that keeps the tag precise.
 const MAX_GAP: usize = 4;
 
 /// Tags a bare inventory label whose next block is a list item.
