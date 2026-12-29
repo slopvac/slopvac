@@ -2054,6 +2054,63 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        /// The exit code and stdout of `slopvac prime <args>` in `dir`.
+        fn prime(dir: &Path, args: &[&str]) -> (Option<i32>, Vec<u8>) {
+            let out = slopvac(dir).arg("prime").args(args).output().unwrap();
+            (out.status.code(), out.stdout)
+        }
+
+        /// write, review and report still print their guide, each a Markdown document under
+        /// its own title; the new topics join them, and an unknown topic is a usage error.
+        /// Compat: opt:prime:topic, behavior:prime-topics
+        #[test]
+        fn the_2x_topics_print_their_guide_and_new_topics_join() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut guides = Vec::new();
+            for topic in ["write", "review", "report", "configure"] {
+                let (code, stdout) = prime(dir.path(), &[topic]);
+                assert_eq!(code, Some(0), "{topic}");
+                let title = format!("# Prime: {topic}\n");
+                assert!(stdout.starts_with(title.as_bytes()), "{topic}");
+                guides.push(stdout);
+            }
+            let (code, migrate) = prime(dir.path(), &["migrate"]);
+            assert_eq!(code, Some(0));
+            assert!(migrate.starts_with(b"# "));
+            guides.push(migrate);
+            guides.dedup();
+            assert_eq!(guides.len(), 5, "each topic prints its own guide");
+            assert_eq!(prime(dir.path(), &["no-such-topic"]).0, Some(2));
+        }
+
+        /// The `[guidance]` table of the `--config` file sets the level that `--level` would,
+        /// `--level` overrides it, and `write = "off"` turns the write topic off.
+        /// Compat: opt:prime:--config
+        #[test]
+        fn config_names_the_file_whose_guidance_table_applies() {
+            let dir = tempfile::tempdir().unwrap();
+            let write = |name: &str, table: &str| {
+                let text = format!("schema_version = 3\n\n[guidance]\n{table}\n");
+                fs::write(dir.path().join(name), text).unwrap();
+            };
+            write("brief.toml", "level = \"brief\"");
+            write("off.toml", "write = \"off\"");
+            let (_, default) = prime(dir.path(), &["write"]);
+            let (code, brief) = prime(dir.path(), &["write", "--config", "brief.toml"]);
+            assert_eq!(code, Some(0));
+            assert_ne!(brief, default);
+            assert_eq!(brief, prime(dir.path(), &["write", "--level", "minimal"]).1);
+            let (_, full) = prime(dir.path(), &["write", "--level", "full"]);
+            let overridden = prime(
+                dir.path(),
+                &["write", "--config", "brief.toml", "--level", "full"],
+            );
+            assert_eq!(overridden.1, full);
+            let (code, off) = prime(dir.path(), &["write", "--config", "off.toml"]);
+            assert_eq!(code, Some(0));
+            assert!(!off.starts_with(b"# Prime: write"), "the topic is off");
+        }
+
         /// Compat: cmd:prime
         #[test]
         fn prime_prints_the_base_guide_and_topics() {

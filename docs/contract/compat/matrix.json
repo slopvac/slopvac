@@ -450,7 +450,9 @@
       "disposition": "preserve",
       "note": "A second init leaves files unchanged unless --force.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::a_second_init_changes_no_file_unless_forced"
+      ]
     },
     {
       "id": "behavior:inspection-filters",
@@ -517,7 +519,9 @@
       "disposition": "preserve",
       "note": "prime write, review and report keep their text contract; new topics join.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join"
+      ]
     },
     {
       "id": "behavior:reference-check",
@@ -1081,7 +1085,9 @@
       "disposition": "preserve",
       "note": "text and json stay.",
       "owner": "slopvac-8l4.12.5",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/doctor.rs::compat::preserve::doctor_reports_the_same_facts_in_text_and_json"
+      ]
     },
     {
       "id": "opt:explain:--config",
@@ -1189,7 +1195,9 @@
       "disposition": "preserve",
       "note": "Harness list gains OpenCode and others.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness"
+      ]
     },
     {
       "id": "opt:init:--no-skills",
@@ -1601,7 +1609,9 @@
       "disposition": "preserve",
       "note": "Same meaning.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::config_names_the_file_whose_guidance_table_applies"
+      ]
     },
     {
       "id": "opt:prime:--rules-dir",
@@ -1630,7 +1640,9 @@
       "disposition": "preserve",
       "note": "write, review and report stay; migrate and configure are new.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join"
+      ]
     },
     {
       "id": "opt:reference:--check",

@@ -90,20 +90,12 @@ id = "behavior:init-flags"
 owner = "slopvac-8l4.12.8"
 
 [[row]]
-id = "behavior:init-idempotence"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
 id = "behavior:inspection-filters"
 owner = "slopvac-8l4.12.11"
 
 [[row]]
 id = "behavior:locale-overrides"
 owner = "slopvac-8l4.3.12"
-
-[[row]]
-id = "behavior:prime-topics"
-owner = "slopvac-8l4.11.1"
 
 [[row]]
 id = "behavior:rst-linting"
@@ -130,24 +122,8 @@ id = "hook:slopvac"
 owner = "slopvac-8l4.13.8"
 
 [[row]]
-id = "opt:doctor:--format"
-owner = "slopvac-8l4.12.5"
-
-[[row]]
-id = "opt:init:--harness"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
 id = "opt:lint:--locale"
 owner = "slopvac-8l4.3.12"
-
-[[row]]
-id = "opt:prime:--config"
-owner = "slopvac-8l4.11.1"
-
-[[row]]
-id = "opt:prime:topic"
-owner = "slopvac-8l4.11.1"
 
 [[row]]
 id = "opt:setup:--check"

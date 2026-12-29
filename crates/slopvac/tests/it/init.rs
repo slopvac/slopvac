@@ -480,6 +480,95 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        /// Every file under `root`, by relative path, with its bytes.
+        fn tree(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+            let mut files = std::collections::BTreeMap::new();
+            let mut dirs = vec![root.to_path_buf()];
+            while let Some(dir) = dirs.pop() {
+                for entry in fs::read_dir(&dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else {
+                        let rel = path
+                            .strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .into_owned();
+                        files.insert(rel, fs::read(&path).unwrap());
+                    }
+                }
+            }
+            files
+        }
+
+        /// A second init keeps every file byte for byte, an edited config included; only
+        /// `--force` rewrites the config.
+        /// Compat: behavior:init-idempotence
+        #[test]
+        fn a_second_init_changes_no_file_unless_forced() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path()).arg("init").assert().code(0);
+            let config = dir.path().join("slopvac.toml");
+            let mut edited = fs::read(&config).unwrap();
+            edited.extend_from_slice(b"# a local note\n");
+            fs::write(&config, &edited).unwrap();
+            let before = tree(dir.path());
+            assert!(before.contains_key("AGENTS.md"), "{:?}", before.keys());
+            slopvac(dir.path()).arg("init").assert().code(0);
+            assert_eq!(tree(dir.path()), before);
+            slopvac(dir.path())
+                .args(["init", "--force"])
+                .assert()
+                .code(0);
+            let after = tree(dir.path());
+            assert_ne!(after["slopvac.toml"], edited);
+            assert_eq!(
+                after.keys().collect::<Vec<_>>(),
+                before.keys().collect::<Vec<_>>()
+            );
+            for (path, bytes) in &after {
+                if path != "slopvac.toml" {
+                    assert_eq!(bytes, &before[path], "{path}");
+                }
+            }
+        }
+
+        /// Each `--harness` gets its steering file and skill, OpenCode included, and no other
+        /// harness's files are written.
+        /// Compat: opt:init:--harness
+        #[test]
+        fn harness_sets_up_each_named_harness() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--harness", "claude", "--harness", "kiro"])
+                .assert()
+                .code(0);
+            let files: Vec<String> = tree(dir.path()).into_keys().collect();
+            assert_eq!(
+                files,
+                [
+                    ".claude/skills/slopvac-prose/SKILL.md",
+                    ".kiro/skills/slopvac-prose/SKILL.md",
+                    ".kiro/steering/slopvac.md",
+                    "CLAUDE.md",
+                    "slopvac.toml",
+                ]
+            );
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["init", "--harness", "opencode"])
+                .assert()
+                .code(0);
+            let check = slopvac(dir.path())
+                .args(["setup", "opencode", "--check", "--format", "json"])
+                .output()
+                .unwrap();
+            assert_eq!(check.status.code(), Some(0));
+            let report: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+            assert_eq!(report["exit"], 0, "{report}");
+        }
+
         /// Compat: cmd:init
         #[test]
         fn init_writes_a_config_that_slopvac_validate_accepts() {
