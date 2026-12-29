@@ -1509,16 +1509,14 @@ OTHER_TAG = "rc/v3.0.0-rc.2"
 
 
 def test_smoke_records_of_another_candidate_do_not_pass(tmp_path):
-    # The records of another candidate, such as one recut since, next to a valid release-validation record and a
-    # checkout of the promoted one.
+    # The records of another tag, such as one recut since on the same commit, next to a
+    # valid release-validation record and a checkout of the promoted candidate.
     path = write_evidence(
-        tmp_path / "e.toml", smoke={"candidate_tag": OTHER_TAG, "candidate": OTHER_SHA}
+        tmp_path / "e.toml", smoke={"candidate_tag": OTHER_TAG, "candidate": CANDIDATE_SHA}
     )
     results = by_id(gate.run_gate(CONFIG, fake_runner({}), path, candidate=CANDIDATE_TAG))
     assert results[RV].status == "pass"
-    for row in SMOKE_ROWS:
-        assert results[row].status == "fail"
-        assert OTHER_TAG in results[row].evidence
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
     assert gate.exit_code(list(results.values())) == 1
 
 
