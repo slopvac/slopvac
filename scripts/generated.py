@@ -145,6 +145,21 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",),
     ),
     Entry(
+        "core-categories",
+        (
+            *UV_DEV,
+            "scripts/contract/convert_rules_v2_to_v3.py",
+            "crates/slopvac-plugin-loader/core/categories",
+        ),
+        inputs=(
+            "scripts/contract/convert_rules_v2_to_v3.py",
+            "scripts/contract/v3_rule_overrides.json",
+            "scripts/contract/v3_added_rules.json",
+            "tests/fixtures/rules-2x",
+        ),
+        outputs=("crates/slopvac-plugin-loader/core/categories",),
+    ),
+    Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),
         inputs=("crates/slopvac-text/tools", "mise.toml", "rust-toolchain.toml"),
