@@ -6,18 +6,6 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "action:output:documents"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:per-100-words"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:words"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
 id = "behavior:init-flags"
 owner = "slopvac-8l4.12.8"
 

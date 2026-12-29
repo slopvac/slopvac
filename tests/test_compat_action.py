@@ -254,3 +254,14 @@ def test_the_summary_outputs_equal_the_json_summary(action, document, passed):
     for key in ("findings", "errors", "warnings", "suggestions"):
         assert int(outputs[key]) == summary[key], key
     assert outputs["passed"] == passed == str(summary["passed"]).lower()
+
+
+@pytest.mark.compat(
+    "action:output:documents", "action:output:words", "action:output:per-100-words"
+)
+def test_the_size_and_density_outputs_equal_the_json_summary(action):
+    _, outputs = action(paths="slop.md warning.md")
+    summary = _report(outputs)["summary"]
+    assert int(outputs["documents"]) == summary["documents"] == 2
+    assert int(outputs["words"]) == summary["words"] > 0
+    assert float(outputs["per-100-words"]) == summary["per_100_words"] > 0

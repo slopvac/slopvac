@@ -22,17 +22,17 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `action:input:vale` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale-version` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
 | `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | tests/test_action_install.py::test_the_version_input_installs_exactly_that_release |
-| `action:output:documents` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:output:documents` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
 | `action:output:errors` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:findings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:json` | preserve | Path to the report; the JSON uses schema version 3. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_json_output_is_the_path_of_a_schema_3_report |
 | `action:output:passed` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
-| `action:output:per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:output:per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
 | `action:output:sarif` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
 | `action:output:score` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:suggestions` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:warnings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
-| `action:output:words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:output:words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
 | `behavior:bare-path-lint` | preserve | `slopvac README.md` lints without a subcommand. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
 | `behavior:category-disable-filters` | preserve | --category and --disable select rules for a run. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_and_disable_combine_to_select_the_rules_of_a_run |
 | `behavior:code-comments-mode` | preserve | Comment extraction for source files. | slopvac-8l4.3.14 | crates/slopvac/tests/it/lint_comments.rs::compat::preserve::a_comment_finding_over_the_gate_fails_the_run |

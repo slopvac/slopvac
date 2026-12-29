@@ -37,7 +37,18 @@ INCOMPLETE = 2
 
 LOCKFILE = ".slopvac/plugins.lock"
 
-_SUMMARY_KEYS = ("score", "findings", "errors", "warnings", "suggestions", "passed")
+# The JSON summary key of each summary output, by output name.
+_SUMMARY_KEYS = {
+    "score": "score",
+    "findings": "findings",
+    "errors": "errors",
+    "warnings": "warnings",
+    "suggestions": "suggestions",
+    "passed": "passed",
+    "documents": "documents",
+    "words": "words",
+    "per-100-words": "per_100_words",
+}
 
 
 class ActionError(RuntimeError):
@@ -580,7 +591,9 @@ def _lint(env: Mapping[str, str]) -> int:
             "summary", {}
         )
         outputs |= {
-            key: str(summary[key]).lower() for key in _SUMMARY_KEYS if key in summary
+            name: str(summary[key]).lower()
+            for name, key in _SUMMARY_KEYS.items()
+            if key in summary
         }
     if incomplete:
         # A step that ends incomplete never reports a pass, whatever the JSON summary says.
