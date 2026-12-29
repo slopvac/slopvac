@@ -32,7 +32,12 @@ from pathlib import Path
 
 ROOT_PACKAGE = "."
 RELEASE_BRANCH = "release-please--"
-_VERSION = re.compile(r"^(?P<core>(\d+)\.(\d+)\.(\d+))(?:-rc\.(?P<n>[1-9]\d*))?$")
+# ASCII digits with no leading zero, matched whole: `\d` takes any Unicode digit, and `$` also
+# matches before a trailing newline.
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+_VERSION = re.compile(
+    rf"(?P<core>({_NUMBER})\.({_NUMBER})\.({_NUMBER}))(?:-rc\.(?P<n>[1-9][0-9]*))?"
+)
 _RELEASE_AS = re.compile(r"^\s*Release-As:\s*\S+", re.IGNORECASE | re.MULTILINE)
 
 
@@ -45,7 +50,7 @@ def _version(manifest: object, which: str) -> tuple[re.Match[str] | None, list[s
     if not isinstance(manifest, dict) or ROOT_PACKAGE not in manifest:
         return None, [f"the {which} manifest has no root entry"]
     value = manifest[ROOT_PACKAGE]
-    match = _VERSION.match(value) if isinstance(value, str) else None
+    match = _VERSION.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         return None, [f"the {which} manifest's root version is not X.Y.Z or X.Y.Z-rc.N"]
     return match, []

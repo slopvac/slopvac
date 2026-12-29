@@ -59,8 +59,20 @@ def test_release_version(base: str, head: str, ok: bool) -> None:
         ({".": "3.0.0-rc.13"}, {".": 3}),
         ({".": "3.0.0-rc.13"}, {".": "3.0.0-rc.14\n::error::forged"}),
         ({".": "3.0.0-rc.13\n::warning::forged"}, {".": "3.0.0-rc.14"}),
+        ({".": "3.0.0-rc.13"}, {".": "3.0.0-rc.14\n"}),
+        ({".": "3.0.0"}, {".": "3.01.0-rc.1"}),
+        ({".": "3.0.0-rc.13"}, {".": "3.0.0-rc.1\u0664"}),
     ],
-    ids=["no-root-entry", "not-an-object", "not-a-string", "multiline-head", "multiline-base"],
+    ids=[
+        "no-root-entry",
+        "not-an-object",
+        "not-a-string",
+        "multiline-head",
+        "multiline-base",
+        "trailing-newline",
+        "leading-zero",
+        "non-ascii-digit",
+    ],
 )
 def test_a_malformed_manifest_fails_without_echoing_its_text(base, head) -> None:
     errors = guards.check_release_version(base, head)
