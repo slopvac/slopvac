@@ -149,3 +149,14 @@ Not luck. The retry loop handles a dropped connection.
 
 <!-- silent: fp, a hyphenated word that starts with a listed noun -->
 Not speed-tested, retry later.
+
+<!-- fires: tp, a bare noun about form and a listed answer after a bare comma (slopvac-sc49.47) -->
+<!-- matches: Not syntax, semantics -->
+Not syntax, semantics.
+
+<!-- fires: tp, a bare noun about form and a listed answer in a second fragment -->
+<!-- matches: Not words. Meaning -->
+Not words. Meaning.
+
+<!-- silent: fp, a noun about form and an instruction after a bare comma -->
+Not syntax, check the schema.

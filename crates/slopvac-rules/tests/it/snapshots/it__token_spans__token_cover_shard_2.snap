@@ -2,13 +2,6 @@
 source: crates/slopvac-rules/tests/it/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-1081	core:ste-verbs.passive-voice	894..904	"is deleted"
-1082	core:prose-craft.politeness	0..6	"Please"
-1082	core:prose-inflation.slop-lexicon	30..38	"leverage"
-1082	core:ste-words.approved-word-substitution	30..38	"leverage"
-1083	core:prose-craft.future-tense	21..26	"will "
-1083	core:prose-craft.wordiness	26..33	"utilize"
-1083	core:ste-words.approved-word-substitution	26..33	"utilize"
 1084	core:prose-craft.future-tense	4..9	"will "
 1084	core:prose-inflation.slop-lexicon	9..17	"leverage"
 1084	core:ste-punctuation.semicolon-used	20..21	";"
