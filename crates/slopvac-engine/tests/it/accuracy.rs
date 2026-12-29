@@ -14,15 +14,16 @@
 //! A corpus document runs as `lint` runs a Markdown file with no config: its upstream
 //! `source.path` is its relative path, its own `slopvac:` front matter and inline directives
 //! declare its genre (read through `slopvac_config::document`, as `lint` reads them), and the
-//! engine detects the genre otherwise. Three limits remain:
+//! engine detects the genre otherwise. The parser comes from the file kind of `source.path`, as
+//! `lint` picks it: `.rst` is read through docutils, source files as comments, `.mdx` as MDX and
+//! `.html` as HTML. The run fails when a document went unread, so a machine without docutils
+//! cannot record or pass a baseline that read RST as Markdown. Point `SLOPVAC_RST_CONVERTER` at
+//! an interpreter with the docutils that `tests/fixtures/rst/requirements-docutils.pip` pins.
+//! Three limits remain:
 //!
-//! - Every document is parsed as Markdown. `lint` picks the parser from the file kind, so the
-//!   22 `.rst` entries and the 45 source-comment excerpts (`.rs`, `.py`, `.go`, `.c`, `.js`,
-//!   `.ts`) read differently under `lint`: an RST heading underlined with `~` is not a
-//!   heading here. The 22 Django `.txt` release notes hold RST, but `lint` reads `.txt` as
-//!   Markdown too. A pathless entry (commit messages, pull requests) or one whose upstream
-//!   file has no `lint` kind (JSON fields, diagram XML, SVG, `.drawio`, INI) is read as
-//!   Markdown. 202 entries are `.md`.
+//! - `lint` reads `.txt` as Markdown, and so does the harness. A pathless entry (commit
+//!   messages, pull requests) or one whose upstream file has no `lint` kind (JSON fields,
+//!   diagram XML, SVG, `.drawio`, INI) is read as Markdown too.
 //! - `lint` refuses a front-matter block that names an unknown category, and the block then
 //!   declares no genre. The harness does not check the names against a catalogue.
 //! - Project config (`[[genres]]` assignments, rule overrides) does not apply.
@@ -56,7 +57,9 @@ mod accuracy {
     use sha2::{Digest, Sha256};
     use slopvac_config::document::Blocks;
     use slopvac_config::frontmatter::Policy;
-    use slopvac_engine::{Engine, Input};
+    use slopvac_comments::Language;
+    use slopvac_engine::discover::FileKind;
+    use slopvac_engine::{Engine, Input, Kind};
     use slopvac_fs::fork_fence::FencedCommand as _;
     use slopvac_model::{Document, PackId};
     use slopvac_rules::{CompileOptions, RuleSet};
@@ -230,6 +233,43 @@ mod accuracy {
         rel: Option<String>,
         /// The genre its own `slopvac:` front matter or inline directives declare.
         declared: Option<String>,
+        /// The parser `lint` picks for the file kind of `rel`.
+        kind: Kind,
+    }
+
+    /// The parser kind `lint` picks for the file at `path`: the mapping of the CLI's
+    /// `kind_of_file`. A path with no `lint` kind is read as Markdown, as a pathless entry is.
+    fn kind_of_source_path(path: &str) -> Kind {
+        let name = Path::new(path)
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        match FileKind::from_file_name(&name) {
+            Some(FileKind::Mdx) => Kind::Mdx,
+            Some(FileKind::Rst) => Kind::Rst,
+            Some(FileKind::Html) => Kind::Html,
+            Some(FileKind::Toml) => Kind::Comments(Language::Toml),
+            Some(FileKind::Source(language)) => Language::from_name(language)
+                .map_or(Kind::Markdown, |l| Kind::Comments(l.refine(&name))),
+            _ => Kind::Markdown,
+        }
+    }
+
+    /// Refuse a report that says a document went unread. A missing or failing RST converter
+    /// leaves the document empty, which would score as clean text; the gate fails instead.
+    fn require_read(id: &str, report: &Document) {
+        let unread: Vec<String> = report
+            .unchecked
+            .iter()
+            .filter(|n| matches!(n.code.as_str(), "rst-converter-missing" | "rst-unchecked"))
+            .map(|n| format!("{}: {}", n.code, n.message))
+            .collect();
+        assert!(
+            unread.is_empty(),
+            "{id} was not read: {}\nInstall the pinned docutils \
+             (crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip) and point \
+             SLOPVAC_RST_CONVERTER at its interpreter.",
+            unread.join("; ")
+        );
     }
 
     /// Lint each text as Markdown and return the report of each.
@@ -238,6 +278,7 @@ mod accuracy {
             .iter()
             .map(|doc| {
                 let mut input = Input::new(&doc.id, &doc.text);
+                input.kind = doc.kind;
                 if let Some(rel) = &doc.rel {
                     input = input.with_relative_path(rel);
                 }
@@ -251,7 +292,11 @@ mod accuracy {
             .lint_all(&inputs)
             .into_iter()
             .zip(texts)
-            .map(|(report, doc)| report.unwrap_or_else(|e| panic!("{}: {e}", doc.id)))
+            .map(|(report, doc)| {
+                let report = report.unwrap_or_else(|e| panic!("{}: {e}", doc.id));
+                require_read(&doc.id, &report);
+                report
+            })
             .collect()
     }
 
@@ -429,11 +474,13 @@ mod accuracy {
                 // against the catalogue.
                 let shown = rel.as_deref().unwrap_or(&id);
                 let declared = Blocks::read(&text, shown, true, &Policy::core()).declared_genre();
+                let kind = rel.as_deref().map_or(Kind::Markdown, kind_of_source_path);
                 Doc {
                     id,
                     text,
                     rel,
                     declared,
+                    kind,
                 }
             })
             .collect()
@@ -484,6 +531,7 @@ mod accuracy {
                     text: e[side].as_str().unwrap().to_owned(),
                     rel: None,
                     declared: None,
+                    kind: Kind::Markdown,
                 })
             })
             .collect();
