@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.402,
+      "errors": 3,
+      "findings": 3,
+      "gating_per_100_words": 1.205,
       "over_budget": true,
-      "per_100_words": 0.402,
-      "score": 62.1,
+      "per_100_words": 1.205,
+      "score": 0.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -321,11 +321,11 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 26,
-      "findings": 26,
-      "gating_per_100_words": 10.442,
+      "errors": 23,
+      "findings": 23,
+      "gating_per_100_words": 9.237,
       "over_budget": true,
-      "per_100_words": 10.442,
+      "per_100_words": 9.237,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 33,
+  "errors": 32,
   "findings": [
     {
       "ai_signal": "none",
@@ -871,22 +871,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
-      "column": 14,
-      "end_column": 35,
-      "end_line": 49,
-      "line": 49,
-      "matched_text": "performs a validation",
-      "message": "nominalized action \"performs a validation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "error",
-      "span": {
-        "end": 1219,
-        "start": 1198
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 1,
       "end_column": 18,
@@ -903,14 +887,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 1,
       "end_column": 18,
       "end_line": 53,
       "line": 53,
       "matched_text": "Do a verification",
-      "message": "nominalized action \"Do a verification\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: Do a verification -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 1339,
@@ -935,14 +919,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 10,
       "end_column": 29,
       "end_line": 57,
       "line": 57,
       "matched_text": "provides protection",
-      "message": "nominalized action \"provides protection\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provides protection -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 1446,
@@ -953,30 +937,30 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "33 error(s), limit 0",
-      "14.06 severity-weighted findings per 100 words, budget 1.5",
+      "32 error(s), limit 0",
+      "13.65 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "prose-craft at 0.80 severity-weighted findings per 100 words, budget 0.8",
       "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.4",
-      "prose-inflation at 0.40 severity-weighted findings per 100 words, budget 0.3",
+      "prose-inflation at 1.21 severity-weighted findings per 100 words, budget 0.3",
       "ste-procedural at 1.21 severity-weighted findings per 100 words, budget 0.4",
-      "ste-verbs at 10.44 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 9.24 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 30,
   "path": "rule-examples-ste-verbs.md",
-  "per_100_words": 14.859,
+  "per_100_words": 14.458,
   "profile": "strict",
   "prose": {
-    "errors": 33,
-    "findings": 37,
-    "per_100_words": 14.859,
+    "errors": 32,
+    "findings": 36,
+    "per_100_words": 14.458,
     "warnings": 4
   },
   "score": 0.0,
   "sentences": 30,
   "suggestions": 0,
-  "total_findings": 37,
+  "total_findings": 36,
   "unchecked": [],
   "warnings": 4,
   "words": 249

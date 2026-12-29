@@ -202,12 +202,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-inflation",
       "errors": 0,
-      "findings": 3,
+      "findings": 9,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.115,
-      "score": 97.2,
-      "suggestions": 3,
+      "per_100_words": 3.346,
+      "score": 91.6,
+      "suggestions": 9,
       "warnings": 0
     },
     {
@@ -439,6 +439,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "provides validation",
+      "message": "nominalisation: provides validation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 10,
       "end_column": 32,
@@ -455,6 +471,38 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "message": "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 32,
+      "end_column": 49,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "provide migration",
+      "message": "nominalisation: provide migration -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 375,
+        "start": 358
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 11,
       "end_column": 32,
@@ -467,6 +515,54 @@ expression: document
       "span": {
         "end": 415,
         "start": 394
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "message": "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 39,
+      "end_column": 55,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": "provide guidance",
+      "message": "nominalisation: provide guidance -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 438,
+        "start": 422
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-inflation",
+      "column": 36,
+      "end_column": 52,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "provide guidance",
+      "message": "nominalisation: provide guidance -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 503,
+        "start": 487
       }
     },
     {
@@ -701,18 +797,18 @@ expression: document
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-discipline.md",
-  "per_100_words": 7.063,
+  "per_100_words": 9.294,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 19,
-    "per_100_words": 7.063,
+    "findings": 25,
+    "per_100_words": 9.294,
     "warnings": 0
   },
   "score": 85.0,
   "sentences": 30,
-  "suggestions": 19,
-  "total_findings": 19,
+  "suggestions": 25,
+  "total_findings": 25,
   "unchecked": [],
   "warnings": 0,
   "words": 269

@@ -161,24 +161,40 @@ fn a_rule_selected_in_a_category_that_two_rule_sets_carry_fails_the_gate(#[case]
     assert_eq!(code, Some(1), "{doc}");
 }
 
-// The `diagram` category ships off, so no rule of it is on in the default styles. It weighs 0,
-// as an off category does, and must not lift the document score through the denominator
-// (slopvac-gjb9, maintainer ruling). A zero weight in the config is the reference score. The
-// weighted config makes the category average, not the density of the document, the score.
+// A `rules` entry turns off each rule of `diagram`, and no entry names the category, so no rule
+// of it is on. It weighs 0, as an off category does, and must not lift the document score
+// through the denominator (slopvac-gjb9, maintainer ruling). A zero weight in the config is the
+// reference score. The weighted config makes the category average, not the density of the
+// document, the score.
 #[test]
-fn a_category_that_ships_off_weighs_nothing_in_the_default_score() {
-    let default = Project::new(WEIGHTED, DOC).lint(&[]).1;
+fn a_category_with_no_rule_on_weighs_nothing_in_the_score() {
+    let rules_off = [
+        "label-run-on",
+        "label-title-plus-gloss",
+        "meta-reference",
+        "note-long",
+        "note-needed",
+        "over-explained",
+        "prose-restates",
+        "prose-restates-labels",
+    ]
+    .iter()
+    .map(|rule| format!("\"core:diagram.{rule}\" = \"off\"\n"))
+    .collect::<Vec<_>>()
+    .concat();
+    let config = format!("{WEIGHTED}\n[rules]\n{rules_off}");
+    let inactive = Project::new(&config, DOC).lint(&[]).1;
     let zero = Project::new(
-        &format!("{WEIGHTED}\n[categories.diagram]\nweight = 0.0\n"),
+        &format!("{config}\n[categories.diagram]\nweight = 0.0\n"),
         DOC,
     )
     .lint(&[])
     .1;
-    assert!(score(&default) < 100.0, "{default}");
+    assert!(score(&inactive) < 100.0, "{inactive}");
     assert!(
-        (score(&default) - score(&zero)).abs() < 1e-9,
+        (score(&inactive) - score(&zero)).abs() < 1e-9,
         "{} vs {}",
-        score(&default),
+        score(&inactive),
         score(&zero)
     );
 }

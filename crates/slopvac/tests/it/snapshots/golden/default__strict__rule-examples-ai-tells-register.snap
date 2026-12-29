@@ -5,9 +5,9 @@ expression: document
 {
   "ai_register": {
     "strong": {
-      "errors": 2,
-      "findings": 2,
-      "per_100_words": 0.976,
+      "errors": 1,
+      "findings": 1,
+      "per_100_words": 0.488,
       "warnings": 0
     },
     "weak": {
@@ -81,12 +81,12 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-register",
-      "errors": 10,
-      "findings": 14,
-      "gating_per_100_words": 5.854,
+      "errors": 9,
+      "findings": 13,
+      "gating_per_100_words": 5.366,
       "over_budget": false,
-      "per_100_words": 6.829,
-      "score": 41.5,
+      "per_100_words": 6.341,
+      "score": 46.3,
       "suggestions": 0,
       "warnings": 4
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 10,
+  "errors": 9,
   "findings": [
     {
       "ai_signal": "weak",
@@ -451,22 +451,6 @@ expression: document
       "span": {
         "end": 282,
         "start": 268
-      }
-    },
-    {
-      "ai_signal": "strong",
-      "category": "ai-tells-register",
-      "column": 17,
-      "end_column": 31,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "earns its keep",
-      "message": "anthropomorphised justification: earns its keep -- merit with no evidence. State the measured property that justifies it.",
-      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
-      "severity": "error",
-      "span": {
-        "end": 378,
-        "start": 364
       }
     },
     {
@@ -617,14 +601,14 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "10 error(s), limit 0",
-      "6.34 severity-weighted findings per 100 words, budget 1.5",
-      "score 0.0, minimum 85.0"
+      "9 error(s), limit 0",
+      "5.85 severity-weighted findings per 100 words, budget 1.5",
+      "score 2.3, minimum 85.0"
     ]
   },
   "paragraphs": 24,
   "path": "rule-examples-ai-tells-register.md",
-  "per_100_words": 7.805,
+  "per_100_words": 7.317,
   "profile": "strict",
   "prose": {
     "errors": 0,
@@ -632,10 +616,10 @@ expression: document
     "per_100_words": 0.488,
     "warnings": 1
   },
-  "score": 0.0,
+  "score": 2.3,
   "sentences": 26,
   "suggestions": 0,
-  "total_findings": 16,
+  "total_findings": 15,
   "unchecked": [],
   "warnings": 6,
   "words": 205

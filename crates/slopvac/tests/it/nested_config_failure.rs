@@ -13,10 +13,7 @@ use snapbox::cmd::{Command, cargo_bin};
 const BROKEN: &str = "schema_version = 3\nbogus = 1\n";
 const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 /// A healthy document with one known finding, so a run that drops findings is caught.
-const EXPECTED_RULES: &[&str] = &[
-    "core:orwell.unsupported-evaluative",
-    "core:prose-inflation.slop-lexicon",
-];
+const EXPECTED_RULES: &[&str] = &["core:prose-inflation.slop-lexicon"];
 const FLAWED: &str = "# Title\n\nIt is robust.\n";
 
 struct Run {

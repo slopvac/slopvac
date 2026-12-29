@@ -256,7 +256,59 @@ impl fmt::Display for RuleId {
 /// Rule ids from earlier in 3.0, each with the id that replaced it. A config, front matter, directive or
 /// command line that still names the old id is read as the new one, and a notice says so. The
 /// bare form of a renamed id is listed too, since a bare rule key is legal in config.
-pub const RENAMED_RULES: &[(&str, &str)] = &[];
+///
+/// A rule merged into another one (owner rule review 2026-12-25) is read as the rule that holds
+/// its check now. Its old setting then applies to that rule, so the alias is a convenience and
+/// not a promise that the merged rule's level carries over: `slopvac migrate` drops a 2.x entry
+/// for it as a removed rule (`docs/contract/compat/removed-rules.toml`).
+pub const RENAMED_RULES: &[(&str, &str)] = &[
+    (
+        "core:ste-practices.word-sense-incorrect",
+        "core:ste-words.word-used-outside-permitted-sense",
+    ),
+    (
+        "ste-practices.word-sense-incorrect",
+        "core:ste-words.word-used-outside-permitted-sense",
+    ),
+    (
+        "core:ste-verbs.nominalized-action",
+        "core:prose-inflation.nominalized-verb",
+    ),
+    (
+        "ste-verbs.nominalized-action",
+        "core:prose-inflation.nominalized-verb",
+    ),
+    (
+        "core:orwell.unsupported-evaluative",
+        "core:prose-inflation.slop-lexicon",
+    ),
+    (
+        "orwell.unsupported-evaluative",
+        "core:prose-inflation.slop-lexicon",
+    ),
+];
+
+/// The `slopvac-allow` reasons that a merged rule accepted and the rule that holds its check now
+/// does not list, per old id. A directive that names the old id may still give one of them.
+const RENAMED_RULE_ALLOW_REASONS: &[(&str, &[&str])] = &[
+    (
+        "core:ste-verbs.nominalized-action",
+        &["api-name", "code-span"],
+    ),
+    (
+        "core:orwell.unsupported-evaluative",
+        &["quantified", "defined-term-of-art", "identifier"],
+    ),
+];
+
+/// The allow reasons that only the old id `old` accepts, none for another id.
+#[must_use]
+pub fn renamed_rule_allow_reasons(old: &str) -> &'static [&'static str] {
+    RENAMED_RULE_ALLOW_REASONS
+        .iter()
+        .find_map(|(id, reasons)| (*id == old).then_some(*reasons))
+        .unwrap_or_default()
+}
 
 /// The id that replaced `key`, or `None` when `key` is not an old id.
 #[must_use]

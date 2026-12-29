@@ -129,11 +129,11 @@ expression: document
     {
       "budget": 0.8,
       "category": "orwell",
-      "errors": 7,
-      "findings": 8,
-      "gating_per_100_words": 8.621,
+      "errors": 3,
+      "findings": 4,
+      "gating_per_100_words": 4.023,
       "over_budget": true,
-      "per_100_words": 9.195,
+      "per_100_words": 4.598,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 1
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 12,
+  "errors": 8,
   "findings": [
     {
       "ai_signal": "none",
@@ -568,22 +568,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 9,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 317,
-        "start": 311
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 3,
       "end_column": 9,
@@ -596,22 +580,6 @@ expression: document
       "span": {
         "end": 317,
         "start": 311
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 22,
-      "end_column": 35,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 343,
-        "start": 330
       }
     },
     {
@@ -675,22 +643,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 11,
-      "end_line": 21,
-      "line": 21,
-      "matched_text": "seamless",
-      "message": "\"seamless\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 426,
-        "start": 418
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 3,
       "end_column": 11,
@@ -703,22 +655,6 @@ expression: document
       "span": {
         "end": 426,
         "start": 418
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 13,
-      "end_column": 21,
-      "end_line": 21,
-      "line": 21,
-      "matched_text": "powerful",
-      "message": "\"powerful\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 436,
-        "start": 428
       }
     },
     {
@@ -741,27 +677,27 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "12 error(s), limit 0",
-      "16.09 severity-weighted findings per 100 words, budget 3.0",
+      "8 error(s), limit 0",
+      "11.49 severity-weighted findings per 100 words, budget 3.0",
       "score 0.0, minimum 70.0",
-      "orwell at 8.62 severity-weighted findings per 100 words, budget 0.8",
+      "orwell at 4.02 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.6"
     ]
   },
   "paragraphs": 12,
   "path": "rule-examples-orwell.md",
-  "per_100_words": 24.138,
+  "per_100_words": 19.54,
   "profile": "normal",
   "prose": {
-    "errors": 12,
-    "findings": 21,
-    "per_100_words": 24.138,
+    "errors": 8,
+    "findings": 17,
+    "per_100_words": 19.54,
     "warnings": 4
   },
   "score": 0.0,
   "sentences": 12,
   "suggestions": 5,
-  "total_findings": 21,
+  "total_findings": 17,
   "unchecked": [],
   "warnings": 4,
   "words": 87

@@ -2303,12 +2303,12 @@ pub(crate) mod tests {
     #[case::category_qualified_first(
         "[categories]\n\"core:orwell\" = \"off\"\norwell = \"error\"\n",
         "categories.\"core:orwell\".severity",
-        "core:orwell.unsupported-evaluative"
+        "core:orwell.stale-figure"
     )]
     #[case::category_bare_first(
         "[categories]\norwell = \"error\"\n\"core:orwell\" = \"off\"\n",
         "categories.\"core:orwell\".severity",
-        "core:orwell.unsupported-evaluative"
+        "core:orwell.stale-figure"
     )]
     #[case::rule_qualified_first(
         "[rules]\n\"core:prose-inflation.slop-lexicon\" = \"off\"\n\"prose-inflation.slop-lexicon\" = \"error\"\n",
@@ -2459,10 +2459,7 @@ pub(crate) mod tests {
             level(&s, "core:prose-inflation.slop-lexicon"),
             Some(Level::Off)
         );
-        assert_eq!(
-            level(&s, "core:orwell.unsupported-evaluative"),
-            Some(Level::Off)
-        );
+        assert_eq!(level(&s, "core:orwell.stale-figure"), Some(Level::Off));
     }
 
     #[test]
@@ -2768,7 +2765,7 @@ pub(crate) mod tests {
         ] {
             let s = settings(&format!("{HEAD}\n[categories]\n{entries}")).unwrap();
             assert_eq!(
-                level(&s, "core:orwell.unsupported-evaluative"),
+                level(&s, "core:orwell.stale-figure"),
                 Some(Level::Off),
                 "{entries}"
             );
@@ -3021,10 +3018,7 @@ pub(crate) mod tests {
              [categories.orwell]\nminimum_severity = \"warning\"\n"
         );
         let s = settings(&config).unwrap();
-        assert_eq!(
-            level(&s, "core:orwell.unsupported-evaluative"),
-            Some(WARNING)
-        );
+        assert_eq!(level(&s, "core:orwell.stale-figure"), Some(WARNING));
     }
 
     #[test]

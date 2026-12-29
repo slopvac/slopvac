@@ -1,18 +1,18 @@
 <!-- summary: Lint diagrams -->
 # Prime: diagrams
 
-Diagram linting is experimental, and its rules are off by default. The `diagram` category holds them.
+Diagram linting is experimental, and its rules are on by default, each at its own level. The `diagram` category holds them.
 
 - Fences: the diagram rules apply to `mermaid`, `plantuml` and `puml` fences. Any other fence, `drawio` included, gets neither diagram lint nor a `diagram-unchecked` entry. Other rules, for example conflict-markers, still apply to it.
-- Rules off: each diagram fence adds a `diagram-unchecked` entry to `unchecked`, and the run exits 2. Exit 2 is incomplete, never clean.
-- Rules on: add a `categories` entry to `slopvac.toml`. Slopvac then checks the labels it extracts from the supported diagram types, as labels and not as sentences. A diagram of an unsupported type, such as a Mermaid `gitGraph`, gives only an `extract-unsupported` notice.
+- Rules on: Slopvac checks the labels it extracts from the supported diagram types, as labels and not as sentences. A diagram of an unsupported type, such as a Mermaid `gitGraph`, gives only an `extract-unsupported` notice.
+- Signal rules off: add a `categories` entry of `off` to `slopvac.toml`. Each diagram fence then adds a `diagram-unchecked` entry to `unchecked`, and the run exits 2. Exit 2 is incomplete, never clean.
 
 ```toml
 [categories]
-diagram = "warning"
+diagram = "off"
 ```
 
 {% if level != "minimal" %}
 - A finding in a fence points at a span in the host file, not in an extracted copy.
-- A judgment rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
+- To override a judgment rule, give it its own `rules` entry. A `categories` entry applies to the signal rules only.
 {% endif %}

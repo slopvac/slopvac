@@ -29,19 +29,19 @@
               "pointer": "/documents/0/findings",
               "count": 1,
               "where": {
+                "rule_id": "core:prose-inflation.slop-lexicon"
+              }
+            },
+            {
+              "pointer": "/documents/0/findings",
+              "count": 1,
+              "where": {
                 "rule_id": "core:prose-inflation.slop-lexicon",
                 "severity": "error",
                 "span": {
                   "start": 63,
                   "end": 71
                 }
-              }
-            },
-            {
-              "pointer": "/documents/0/findings",
-              "count": 0,
-              "where": {
-                "rule_id": "core:orwell.unsupported-evaluative"
               }
             },
             {

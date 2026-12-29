@@ -129,12 +129,12 @@ expression: document
     {
       "budget": null,
       "category": "orwell",
-      "errors": 2,
-      "findings": 2,
+      "errors": 0,
+      "findings": 0,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 60.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 8,
+  "errors": 6,
   "findings": [
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 6,
-      "end_column": 12,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 11,
-        "start": 5
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 11,
         "start": 5
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 14,
-      "end_column": 27,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 26,
-        "start": 13
       }
     },
     {
@@ -489,7 +457,7 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "8 error(s), limit 0",
+      "6 error(s), limit 0",
       "score 0.0, minimum 85.0"
     ]
   },
@@ -498,15 +466,15 @@ expression: document
   "per_100_words": 0.0,
   "profile": "strict",
   "prose": {
-    "errors": 8,
-    "findings": 8,
+    "errors": 6,
+    "findings": 6,
     "per_100_words": 0.0,
     "warnings": 0
   },
   "score": 0.0,
   "sentences": 5,
   "suggestions": 0,
-  "total_findings": 8,
+  "total_findings": 6,
   "unchecked": [
     {
       "code": "comment-rules-not-run",
@@ -517,6 +485,11 @@ expression: document
           "core:ai-tells-formatting.em-dash-density",
           "core:ai-tells-formatting.heading-hierarchy",
           "core:ai-tells-formatting.inline-header-list",
+          "core:diagram.label-run-on",
+          "core:diagram.label-title-plus-gloss",
+          "core:diagram.meta-reference",
+          "core:diagram.note-long",
+          "core:diagram.prose-restates-labels",
           "core:prose-craft.sentence-length",
           "core:prose-discipline.run-on",
           "core:prose-format.prose-block",
@@ -524,7 +497,7 @@ expression: document
         ]
       },
       "level": "info",
-      "message": "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing"
+      "message": "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing"
     }
   ],
   "warnings": 0,

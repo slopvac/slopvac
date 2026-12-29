@@ -1037,3 +1037,6 @@ expression: out
 5866	core:prose-format.emoji-heading	0..4	"😀"
 5866	core:prose-format.emoji-heading	41..45	"👍"
 5866	core:prose-format.emoji-heading	45..49	"🏽"
+5882	core:prose-format.emoji-heading	0..4	"😀"
+5882	core:prose-format.emoji-heading	40..44	"👍"
+5882	core:prose-format.emoji-heading	44..48	"🏽"

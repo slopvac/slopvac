@@ -22,7 +22,7 @@ The styles were generated from the 2.x engine at the 2.x oracle commit `f95e4516
 
 The styles name only categories that own at least one rule. The 2.x profile tables also list categories that own none: `meta`, `orwell-voice`, `prose-density` and `ste-vocabulary`. Nothing in them could report, so the styles leave them out. `slopvac migrate` drops each such category, at the top level and in every override, and prints a `migrate-category-removed` line that names it. The 2.x rule `ste-words.spelling`, which 2.x generates from the locale, has no 3.0 rule, so the styles leave it out and `slopvac migrate` drops it.
 
-The styles also set the `terms` and `diagram` categories to `off`. Both are new in 3.0, so under a legacy style they report nothing and count for nothing in the score. The experimental diagram rules already ship off, so their category is inactive and weighs 0 until a layer turns one of its rules on (config.md, section 1.2). An inactive category keeps a weight that a style sets explicitly.
+The styles also set the `terms` and `diagram` categories to `off`. Both are new in 3.0, so under a legacy style they report nothing and count for nothing in the score. The `off` level makes the diagram category inactive, so it weighs 0 until a layer turns one of its rules on (config.md, section 1.2). A category level does not reach a judgement rule (see "Judgement rules" below), so each style also sets the three diagram judgement rules, `diagram.note-needed`, `diagram.over-explained` and `diagram.prose-restates`, to `off` in `[rules]`. Without those entries they would join the `consumer` review checklist, which 2.x did not have. An inactive category keeps a weight that a style sets explicitly.
 
 Each legacy style names the 2.x weight of every category that 2.x weighted. A category whose rules the style turns off one by one, such as `prose-inclusive` under `core:legacy-relaxed`, therefore still counts as it did in 2.x. A config entry above the style turns `terms` or `diagram` on again. Neither `terms` nor `diagram` has a 2.x name, so the rename table has no entry for them. Where a profile switch restates the style (step E3), `slopvac migrate` writes `terms` and `diagram` as `core:terms` and `core:diagram`, so that a plugin category of the same name cannot make them ambiguous.
 
@@ -32,7 +32,7 @@ When `slopvac migrate --preserve-behavior` moves a top-level `vocabulary.path` i
 
 ### Removed rules
 
-The file lists the 2.x rules that 3.0 drops. [`compat/removed-rules.toml`](compat/removed-rules.toml) is the source of truth for the list: each entry has the rule id, a reason and the decision behind it. `slopvac migrate` drops every config entry and suppression directive that names one of them, and a test checks that each id is a 2.x rule.
+The file lists the 2.x rules that 3.0 drops, the rules that it merged into another rule included. [`compat/removed-rules.toml`](compat/removed-rules.toml) is the source of truth for the list: each entry has the rule id, a reason and the decision behind it, and the reason of a merged rule names the rule that holds its check now. `slopvac migrate` drops every config entry and suppression directive that names one of them, and a test checks that each id is a 2.x rule.
 
 ### Migrate decisions
 
@@ -78,7 +78,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
   - the category dials of the target style, minus any field the top level authors;
   - `max_per_100_words = "none"` for each category that the target style leaves without a budget while another style gives it one (this clears a budget that the base style or an earlier switch set);
   - the category's own 2.x weight for each category that the target style leaves without a weight while another style gives it one;
-  - one `rules` entry for each rule that any legacy style or the top level names, set to the state of the target profile. A 3.x-only rule, which the 2.x catalogue lacks, gets no entry. Every legacy style sets it `off`, and that `off` holds under every profile, so the switch has nothing to restore;
+  - one `rules` entry for each rule that any legacy style or the top level names, set to the state of the target profile. A 3.x-only rule, which the 2.x catalogue lacks, gets no entry unless the top level names it. Every legacy style sets it `off`, and that `off` holds under every profile, so the switch has nothing to restore;
   - for a rule that the top level authors, the authored level when 2.x does not ignore it under the target profile, and the target state otherwise;
   - no entry for an advisory rule in a category that the top level authors;
   - no entry for a checked rule in a category that block i or a restated block authors, unless the target profile excludes the rule or gives it a default, because 2.x applied the authored category level to that rule;

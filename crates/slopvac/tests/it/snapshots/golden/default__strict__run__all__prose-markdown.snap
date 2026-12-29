@@ -1,15 +1,15 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 1,
   "summary": {
     "ai_register": {
       "strong": {
-        "errors": 6,
-        "findings": 14,
-        "per_100_words": 0.09,
+        "errors": 5,
+        "findings": 13,
+        "per_100_words": 0.084,
         "warnings": 8
       },
       "weak": {
@@ -67,10 +67,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "ai-tells-register",
-        "errors": 10,
-        "findings": 14,
-        "per_100_words": 0.09,
-        "score": 98.8,
+        "errors": 9,
+        "findings": 13,
+        "per_100_words": 0.084,
+        "score": 98.9,
         "suggestions": 0,
         "warnings": 4
       },
@@ -103,10 +103,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "orwell",
-        "errors": 10,
-        "findings": 16,
-        "per_100_words": 0.103,
-        "score": 97.7,
+        "errors": 3,
+        "findings": 9,
+        "per_100_words": 0.058,
+        "score": 99.0,
         "suggestions": 0,
         "warnings": 6
       },
@@ -157,10 +157,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 30,
-        "findings": 41,
-        "per_100_words": 0.265,
-        "score": 95.7,
+        "errors": 41,
+        "findings": 52,
+        "per_100_words": 0.335,
+        "score": 94.9,
         "suggestions": 0,
         "warnings": 11
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, summary)"
       }
     ],
     "documents": 47,
-    "errors": 145,
-    "findings": 474,
+    "errors": 148,
+    "findings": 477,
     "passed": false,
-    "per_100_words": 3.058,
+    "per_100_words": 3.077,
     "prose": {
-      "errors": 118,
-      "findings": 328,
-      "per_100_words": 2.116,
+      "errors": 122,
+      "findings": 332,
+      "per_100_words": 2.142,
       "warnings": 210
     },
-    "score": 70.0,
+    "score": 69.5,
     "suggestions": 0,
     "warnings": 329,
     "words": 15500

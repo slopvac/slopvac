@@ -156,10 +156,10 @@ fn the_core_pack_loads_every_category_and_rule() {
 fn rules_are_counted_by_kind() {
     let set = core();
     let count = |k| set.rules_of_kind(k).count();
-    // 112 + 18 + 17 lexical rules; the rest carry no pattern.
-    assert_eq!(count(MatchKind::Pattern), 112);
+    // 111 + 18 + 16 lexical rules; the rest carry no pattern.
+    assert_eq!(count(MatchKind::Pattern), 111);
     assert_eq!(count(MatchKind::Substitution), 18);
-    assert_eq!(count(MatchKind::Tokens), 17);
+    assert_eq!(count(MatchKind::Tokens), 16);
     let mixed = set
         .get(&id("core:prose-scope.mixed-content-types"))
         .expect("the mixed content types rule loads");

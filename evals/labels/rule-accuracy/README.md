@@ -105,6 +105,8 @@ Per rule:
 | `promotional-verbs` | combined | 1 | 1 | 0 | 0 | 100% (1/1) |
 | `strategy-buzzwords` | combined | 0 | 0 | 0 | 0 | n/a |
 
+`orwell.unsupported-evaluative` merged into `prose-inflation.slop-lexicon` (owner rule review 2026-12-25). Its four rows are the same findings, word for word, as four rows of `prose-inflation.slop-lexicon.jsonl`, so the survivor's rows carry that evidence. `orwell.unsupported-evaluative.jsonl` stays as the record of the retired rule. The accuracy gate still reads it, so the baseline keeps a recall row of 0 of 4 for the retired id. No finding can raise that row or make it regress.
+
 Per vendor:
 
 | Vendor | Stratum | Findings | TP | FP proper-name | FP other | Precision |

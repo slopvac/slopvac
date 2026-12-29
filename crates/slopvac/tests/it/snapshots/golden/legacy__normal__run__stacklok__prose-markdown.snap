@@ -1,9 +1,9 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
-  "exit_code": 0,
+  "exit_code": 1,
   "summary": {
     "ai_register": {
       "strong": {
@@ -157,10 +157,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 0,
-        "findings": 0,
-        "per_100_words": 0.0,
-        "score": 100.0,
+        "errors": 2,
+        "findings": 2,
+        "per_100_words": 0.028,
+        "score": 98.6,
         "suggestions": 0,
         "warnings": 0
       },
@@ -248,10 +248,10 @@ expression: "run_record(code, summary)"
       {
         "category": "ste-verbs",
         "errors": 0,
-        "findings": 39,
-        "per_100_words": 0.547,
+        "findings": 37,
+        "per_100_words": 0.519,
         "score": 98.7,
-        "suggestions": 39,
+        "suggestions": 37,
         "warnings": 0
       },
       {
@@ -274,18 +274,18 @@ expression: "run_record(code, summary)"
       }
     ],
     "documents": 2,
-    "errors": 0,
+    "errors": 2,
     "findings": 188,
-    "passed": true,
+    "passed": false,
     "per_100_words": 2.635,
     "prose": {
-      "errors": 0,
+      "errors": 2,
       "findings": 178,
       "per_100_words": 2.495,
       "warnings": 65
     },
-    "score": 90.8,
-    "suggestions": 115,
+    "score": 90.6,
+    "suggestions": 113,
     "warnings": 73,
     "words": 7135
   }

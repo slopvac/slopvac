@@ -118,7 +118,12 @@ def _kept_rules(want: dict) -> dict:
 
 
 def _differences(want: dict, levels: dict, dials: dict, renames: dict[str, str]) -> dict:
-    """Where 3.0 differs from one frozen 2.x result: rule levels, then live category dials."""
+    """Where 3.0 differs from one frozen 2.x result: rule levels, then live category dials.
+
+    A rule that 3.0 removed has no 3.0 level: the recorder leaves it out
+    (`profile_mapping_2x._resolved`), and so does this comparison for data recorded
+    before the removal.
+    """
     wrong = {}
     for qid, level in _kept_rules(want).items():
         got = levels.get(renames[qid])

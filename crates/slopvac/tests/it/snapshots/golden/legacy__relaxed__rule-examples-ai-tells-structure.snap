@@ -130,12 +130,12 @@ expression: document
       "budget": 2.0,
       "category": "orwell",
       "errors": 0,
-      "findings": 1,
+      "findings": 0,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.122,
-      "score": 99.7,
-      "suggestions": 1,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
       "warnings": 0
     },
     {
@@ -563,22 +563,6 @@ expression: document
       "span": {
         "end": 1664,
         "start": 1636
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 35,
-      "end_column": 48,
-      "end_line": 69,
-      "line": 69,
-      "matched_text": "battle-tested",
-      "message": "\"battle-tested\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 1850,
-        "start": 1837
       }
     },
     {
@@ -1052,18 +1036,18 @@ expression: document
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 5.257,
+  "per_100_words": 5.134,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 4,
-    "per_100_words": 0.489,
+    "findings": 3,
+    "per_100_words": 0.367,
     "warnings": 2
   },
-  "score": 87.1,
+  "score": 87.4,
   "sentences": 111,
-  "suggestions": 40,
-  "total_findings": 43,
+  "suggestions": 39,
+  "total_findings": 42,
   "unchecked": [],
   "warnings": 3,
   "words": 818

@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 1,
@@ -103,10 +103,10 @@ expression: "run_record(code, summary)"
       },
       {
         "category": "orwell",
-        "errors": 3,
-        "findings": 3,
-        "per_100_words": 9.091,
-        "score": 40.0,
+        "errors": 1,
+        "findings": 1,
+        "per_100_words": 3.03,
+        "score": 80.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,14 +274,14 @@ expression: "run_record(code, summary)"
       }
     ],
     "documents": 1,
-    "errors": 10,
-    "findings": 13,
+    "errors": 8,
+    "findings": 11,
     "passed": false,
-    "per_100_words": 39.394,
+    "per_100_words": 33.333,
     "prose": {
-      "errors": 10,
-      "findings": 13,
-      "per_100_words": 39.394,
+      "errors": 8,
+      "findings": 11,
+      "per_100_words": 33.333,
       "warnings": 0
     },
     "score": 0.0,

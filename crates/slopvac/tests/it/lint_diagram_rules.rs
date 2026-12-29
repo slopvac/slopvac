@@ -1,8 +1,7 @@
-//! The experimental diagram rules ship in the catalogue as the core category `diagram`, off
-//! by default. With no config entry a diagram fence stays `diagram-unchecked`. A `categories`
-//! entry turns the signal rules on, and then the fence's labels are checked and the fence adds
-//! no `diagram-unchecked`. A judgement rule needs a `rules` entry (docs/contract/policies.md,
-//! section 3.5).
+//! The diagram rules ship in the catalogue as the core category `diagram`, on by default at
+//! each rule's level. With no config entry a diagram fence's labels are checked and the fence
+//! adds no `diagram-unchecked`. A `categories` or `rules` entry sets their level or turns them
+//! off.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -87,11 +86,25 @@ fn unchecked_codes(report: &Value) -> Vec<String> {
         .collect()
 }
 
-/// With no config entry the diagram rules do not run: the fence stays `diagram-unchecked`,
-/// the run exits 2 and no label is reported.
+/// With no config entry the diagram rules run: the long label is reported and the fence adds
+/// no `diagram-unchecked`.
 #[test]
-fn the_diagram_rules_are_off_by_default() {
+fn the_diagram_rules_are_on_by_default() {
     let (_dir, root) = project(BASE, RUN_ON_DOC);
+    let (_, report) = slopvac(&root, &["lint", "--format", "json", "a.md"]);
+    assert!(
+        finding_rules(&report).iter().any(|r| r == RUN_ON),
+        "{report}"
+    );
+    assert_eq!(unchecked_codes(&report), Vec::<String>::new(), "{report}");
+}
+
+/// A `categories` entry of `off` turns the diagram rules off, and the fence is
+/// `diagram-unchecked` again.
+#[test]
+fn a_categories_entry_of_off_turns_the_diagram_rules_off() {
+    let config = format!("{BASE}\n[categories]\ndiagram = \"off\"\n");
+    let (_dir, root) = project(&config, RUN_ON_DOC);
     let (code, report) = slopvac(&root, &["lint", "--format", "json", "a.md"]);
     assert!(
         !finding_rules(&report)
@@ -103,48 +116,53 @@ fn the_diagram_rules_are_off_by_default() {
     assert_eq!(code, 2, "{report}");
 }
 
-/// A `categories` entry, bare or qualified, turns the signal rules on: a long label is
-/// reported, and the fence adds no `diagram-unchecked`.
+/// A `categories` entry, bare or qualified, sets the level of the signal rules: the long label
+/// is reported at the entry's level, not the shipped `warning`, and the fence adds no
+/// `diagram-unchecked`.
 #[rstest]
 #[case::bare("diagram")]
 #[case::qualified("\"core:diagram\"")]
-fn a_categories_entry_turns_the_signal_rules_on(#[case] key: &str) {
-    let config = format!("{BASE}\n[categories]\n{key} = \"warning\"\n");
+fn a_categories_entry_sets_the_level_of_the_signal_rules(#[case] key: &str) {
+    let config = format!("{BASE}\n[categories]\n{key} = \"error\"\n");
     let (_dir, root) = project(&config, RUN_ON_DOC);
     let (_, report) = slopvac(&root, &["lint", "--format", "json", "a.md"]);
-    assert!(
-        finding_rules(&report).iter().any(|r| r == RUN_ON),
-        "{report}"
-    );
+    let levels: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == RUN_ON)
+        .map(|f| f["severity"].as_str().expect("severity"))
+        .collect();
+    assert!(!levels.is_empty(), "{report}");
+    assert!(levels.iter().all(|l| *l == "error"), "{levels:?}");
     assert_eq!(unchecked_codes(&report), Vec::<String>::new(), "{report}");
 }
 
-/// With the diagram rules on, a Markdown file whose diagram labels are clean passes.
+/// A Markdown file whose diagram labels are clean passes.
 #[test]
-fn a_clean_diagram_fence_passes_once_the_rules_are_on() {
-    let config = format!("{BASE}\n[categories]\ndiagram = \"warning\"\n");
-    let (_dir, root) = project(&config, CLEAN_DOC);
+fn a_clean_diagram_fence_passes() {
+    let (_dir, root) = project(BASE, CLEAN_DOC);
     let (code, report) = slopvac(&root, &["lint", "--format", "json", "a.md"]);
     assert_eq!(finding_rules(&report), Vec::<String>::new(), "{report}");
     assert_eq!(unchecked_codes(&report), Vec::<String>::new(), "{report}");
     assert_eq!(code, 0, "{report}");
 }
 
-/// `explain` shows a diagram rule as `off` with the level it ships with, and a config
-/// entry's level once one names it.
+/// `explain` shows a diagram rule at the level it ships with, and a config entry's level once
+/// one names it.
 #[rstest]
-#[case::off_by_default(BASE.to_owned(), RUN_ON, "off", "warning")]
+#[case::on_by_default(BASE.to_owned(), RUN_ON, "warning", "warning")]
 #[case::category_entry(
     format!("{BASE}\n[categories]\ndiagram = \"error\"\n"),
     RUN_ON,
     "error",
     "warning"
 )]
-#[case::judgement_off_by_default(BASE.to_owned(), OVER_EXPLAINED, "off", "suggestion")]
+#[case::judgement_on_by_default(BASE.to_owned(), OVER_EXPLAINED, "suggestion", "suggestion")]
 #[case::judgement_ignores_the_category(
     format!("{BASE}\n[categories]\ndiagram = \"warning\"\n"),
     OVER_EXPLAINED,
-    "off",
+    "suggestion",
     "suggestion"
 )]
 #[case::judgement_rules_entry(

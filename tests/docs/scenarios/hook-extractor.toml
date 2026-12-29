@@ -103,7 +103,7 @@ argv = ["lint", "guide.adoc", "--format", "json"]
 exit = 1
 parse = "json"
 rule_ids = ["core:prose-inflation.slop-lexicon"]
-note = "The title and the comment are not prose segments, so only the body line gives a finding."
+note = "The title and the comment are not prose segments, so only the body line is flagged."
 
 [steps.expect]
 "summary.findings" = 1

@@ -5,9 +5,9 @@ expression: document
 {
   "ai_register": {
     "strong": {
-      "errors": 2,
-      "findings": 2,
-      "per_100_words": 0.976,
+      "errors": 1,
+      "findings": 1,
+      "per_100_words": 0.488,
       "warnings": 0
     },
     "weak": {
@@ -81,11 +81,11 @@ expression: document
     {
       "budget": 0.6,
       "category": "ai-tells-register",
-      "errors": 14,
-      "findings": 14,
-      "gating_per_100_words": 6.829,
+      "errors": 13,
+      "findings": 13,
+      "gating_per_100_words": 6.341,
       "over_budget": true,
-      "per_100_words": 6.829,
+      "per_100_words": 6.341,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 14,
+  "errors": 13,
   "findings": [
     {
       "ai_signal": "weak",
@@ -451,22 +451,6 @@ expression: document
       "span": {
         "end": 282,
         "start": 268
-      }
-    },
-    {
-      "ai_signal": "strong",
-      "category": "ai-tells-register",
-      "column": 17,
-      "end_column": 31,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": "earns its keep",
-      "message": "anthropomorphised justification: earns its keep -- merit with no evidence. State the measured property that justifies it.",
-      "rule_id": "core:ai-tells-register.anthropomorphised-justification-core",
-      "severity": "error",
-      "span": {
-        "end": 378,
-        "start": 364
       }
     },
     {
@@ -633,15 +617,15 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "14 error(s), limit 0",
-      "7.07 severity-weighted findings per 100 words, budget 3.0",
-      "score 35.9, minimum 70.0",
-      "ai-tells-register at 6.83 severity-weighted findings per 100 words, budget 0.6"
+      "13 error(s), limit 0",
+      "6.59 severity-weighted findings per 100 words, budget 3.0",
+      "score 39.7, minimum 70.0",
+      "ai-tells-register at 6.34 severity-weighted findings per 100 words, budget 0.6"
     ]
   },
   "paragraphs": 24,
   "path": "rule-examples-ai-tells-register.md",
-  "per_100_words": 8.293,
+  "per_100_words": 7.805,
   "profile": "normal",
   "prose": {
     "errors": 0,
@@ -649,10 +633,10 @@ expression: document
     "per_100_words": 0.976,
     "warnings": 0
   },
-  "score": 35.9,
+  "score": 39.7,
   "sentences": 26,
   "suggestions": 2,
-  "total_findings": 17,
+  "total_findings": 16,
   "unchecked": [],
   "warnings": 1,
   "words": 205

@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.6,
       "category": "prose-inflation",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.552,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.552,
+      "score": 72.4,
       "suggestions": 0,
       "warnings": 0
     },
@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 2,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.105,
-      "score": 97.2,
-      "suggestions": 2,
+      "per_100_words": 0.552,
+      "score": 98.6,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 4,
+  "errors": 5,
   "findings": [
     {
       "ai_signal": "weak",
@@ -637,15 +637,15 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 24,
       "end_column": 46,
       "end_line": 33,
       "line": 33,
       "matched_text": "performs the following",
-      "message": "nominalized action \"performs the following\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
+      "message": "nominalisation: performs the following -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
       "span": {
         "end": 1543,
         "start": 1521
@@ -655,9 +655,10 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "4 error(s), limit 0",
+      "5 error(s), limit 0",
       "4 Unicode dash(es), limit 0",
-      "score 57.4, minimum 70.0",
+      "3.31 severity-weighted findings per 100 words, budget 3.0",
+      "score 53.7, minimum 70.0",
       "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
@@ -666,14 +667,14 @@ expression: document
   "per_100_words": 9.392,
   "profile": "normal",
   "prose": {
-    "errors": 4,
+    "errors": 5,
     "findings": 13,
     "per_100_words": 7.182,
     "warnings": 2
   },
-  "score": 57.4,
+  "score": 53.7,
   "sentences": 27,
-  "suggestions": 11,
+  "suggestions": 10,
   "total_findings": 17,
   "unchecked": [],
   "warnings": 2,

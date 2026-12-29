@@ -22,7 +22,9 @@ mod hooks_s4;
 mod hooks_s5;
 mod hooks_s6;
 mod isolated_home;
+mod lint_renamed_rule;
 mod own_process;
+mod renamed_rule_target;
 mod review_plugin;
 mod stderr_mode;
 #[allow(

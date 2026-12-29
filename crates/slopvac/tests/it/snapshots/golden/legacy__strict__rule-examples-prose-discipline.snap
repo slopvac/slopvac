@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 1.115,
+      "errors": 9,
+      "findings": 9,
+      "gating_per_100_words": 3.346,
       "over_budget": true,
-      "per_100_words": 1.115,
-      "score": 6.6,
+      "per_100_words": 3.346,
+      "score": 0.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 7,
-      "findings": 7,
-      "gating_per_100_words": 2.602,
-      "over_budget": true,
-      "per_100_words": 2.602,
-      "score": 0.0,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 28,
+  "errors": 27,
   "findings": [
     {
       "ai_signal": "none",
@@ -423,22 +423,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
-      "column": 1,
-      "end_column": 25,
-      "end_line": 5,
-      "line": 5,
-      "matched_text": "Conduct an investigation",
-      "message": "nominalized action \"Conduct an investigation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "error",
-      "span": {
-        "end": 123,
-        "start": 99
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 10,
       "end_column": 29,
@@ -455,14 +439,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 10,
       "end_column": 29,
       "end_line": 9,
       "line": 9,
       "matched_text": "provides validation",
-      "message": "nominalized action \"provides validation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provides validation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 207,
@@ -487,14 +471,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 10,
       "end_column": 32,
       "end_line": 13,
       "line": 13,
       "matched_text": "provide an explanation",
-      "message": "nominalized action \"provide an explanation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 289,
@@ -503,14 +487,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 32,
       "end_column": 49,
       "end_line": 15,
       "line": 15,
       "matched_text": "provide migration",
-      "message": "nominalized action \"provide migration\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provide migration -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 375,
@@ -535,14 +519,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 11,
       "end_column": 32,
       "end_line": 17,
       "line": 17,
       "matched_text": "make a recommendation",
-      "message": "nominalized action \"make a recommendation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 415,
@@ -551,14 +535,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 39,
       "end_column": 55,
       "end_line": 17,
       "line": 17,
       "matched_text": "provide guidance",
-      "message": "nominalized action \"provide guidance\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provide guidance -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 438,
@@ -567,14 +551,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 36,
       "end_column": 52,
       "end_line": 19,
       "line": 19,
       "matched_text": "provide guidance",
-      "message": "nominalized action \"provide guidance\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: provide guidance -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 503,
@@ -997,29 +981,28 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "28 error(s), limit 0",
-      "11.71 severity-weighted findings per 100 words, budget 1.5",
+      "27 error(s), limit 0",
+      "11.34 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
-      "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.3",
-      "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 2.60 severity-weighted findings per 100 words, budget 0.4"
+      "prose-inflation at 3.35 severity-weighted findings per 100 words, budget 0.3",
+      "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-discipline.md",
-  "per_100_words": 13.755,
+  "per_100_words": 13.383,
   "profile": "strict",
   "prose": {
-    "errors": 28,
-    "findings": 37,
-    "per_100_words": 13.755,
+    "errors": 27,
+    "findings": 36,
+    "per_100_words": 13.383,
     "warnings": 7
   },
   "score": 0.0,
   "sentences": 30,
   "suggestions": 2,
-  "total_findings": 37,
+  "total_findings": 36,
   "unchecked": [],
   "warnings": 7,
   "words": 269

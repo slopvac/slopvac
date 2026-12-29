@@ -129,12 +129,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "orwell",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.122,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.122,
-      "score": 90.8,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 44,
+  "errors": 43,
   "findings": [
     {
       "ai_signal": "strong",
@@ -819,22 +819,6 @@ expression: document
       "span": {
         "end": 1850,
         "start": 1817
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 35,
-      "end_column": 48,
-      "end_line": 69,
-      "line": 69,
-      "matched_text": "battle-tested",
-      "message": "\"battle-tested\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 1850,
-        "start": 1837
       }
     },
     {
@@ -1705,8 +1689,8 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "44 error(s), limit 0",
-      "7.58 severity-weighted findings per 100 words, budget 1.5",
+      "43 error(s), limit 0",
+      "7.46 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "ai-tells-structure at 4.58 severity-weighted findings per 100 words, budget 0.3",
       "ste-punctuation at 0.67 severity-weighted findings per 100 words, budget 0.5",
@@ -1715,18 +1699,18 @@ expression: document
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 10.269,
+  "per_100_words": 10.147,
   "profile": "strict",
   "prose": {
-    "errors": 17,
-    "findings": 33,
-    "per_100_words": 4.034,
+    "errors": 16,
+    "findings": 32,
+    "per_100_words": 3.912,
     "warnings": 15
   },
   "score": 0.0,
   "sentences": 111,
   "suggestions": 4,
-  "total_findings": 84,
+  "total_findings": 83,
   "unchecked": [],
   "warnings": 36,
   "words": 818

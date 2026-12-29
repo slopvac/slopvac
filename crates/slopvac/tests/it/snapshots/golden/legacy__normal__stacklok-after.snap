@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.6,
       "category": "prose-inflation",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.028,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.028,
+      "score": 98.6,
       "suggestions": 0,
       "warnings": 0
     },
@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 14,
+      "findings": 13,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.398,
-      "score": 99.0,
-      "suggestions": 14,
+      "per_100_words": 0.37,
+      "score": 99.1,
+      "suggestions": 13,
       "warnings": 0
     },
     {
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 0,
+  "errors": 1,
   "findings": [
     {
       "ai_signal": "none",
@@ -1405,15 +1405,15 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 74,
       "end_column": 89,
       "end_line": 512,
       "line": 512,
       "matched_text": "take precedence",
-      "message": "nominalized action \"take precedence\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
+      "message": "nominalisation: take precedence -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
       "span": {
         "end": 23594,
         "start": 23579
@@ -1453,22 +1453,24 @@ expression: document
     }
   ],
   "gate": {
-    "passed": true,
-    "reasons": []
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
   },
   "paragraphs": 83,
   "path": "stacklok-after.md",
   "per_100_words": 1.907,
   "profile": "normal",
   "prose": {
-    "errors": 0,
+    "errors": 1,
     "findings": 63,
     "per_100_words": 1.793,
     "warnings": 24
   },
-  "score": 93.2,
+  "score": 93.0,
   "sentences": 351,
-  "suggestions": 39,
+  "suggestions": 38,
   "total_findings": 67,
   "unchecked": [],
   "warnings": 28,

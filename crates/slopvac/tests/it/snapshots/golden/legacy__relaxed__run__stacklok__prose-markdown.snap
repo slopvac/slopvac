@@ -1,6 +1,6 @@
 ---
 source: crates/slopvac/tests/it/golden.rs
-expression: "run_record(code, summary)"
+expression: "run_record(code, &summary)"
 ---
 {
   "exit_code": 0,
@@ -158,10 +158,10 @@ expression: "run_record(code, summary)"
       {
         "category": "prose-inflation",
         "errors": 0,
-        "findings": 0,
-        "per_100_words": 0.0,
-        "score": 100.0,
-        "suggestions": 0,
+        "findings": 2,
+        "per_100_words": 0.028,
+        "score": 99.9,
+        "suggestions": 2,
         "warnings": 0
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, summary)"
     ],
     "documents": 2,
     "errors": 0,
-    "findings": 42,
+    "findings": 44,
     "passed": true,
-    "per_100_words": 0.589,
+    "per_100_words": 0.617,
     "prose": {
       "errors": 0,
-      "findings": 34,
-      "per_100_words": 0.477,
+      "findings": 36,
+      "per_100_words": 0.505,
       "warnings": 0
     },
-    "score": 98.6,
-    "suggestions": 42,
+    "score": 98.5,
+    "suggestions": 44,
     "warnings": 0,
     "words": 7135
   }

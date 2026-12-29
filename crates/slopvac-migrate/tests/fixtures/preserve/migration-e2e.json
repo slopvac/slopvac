@@ -108,7 +108,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "warning",
       "core:prose-agency.anthropomorphism": "warning",
       "core:prose-agency.false-agency": "warning",
@@ -200,7 +199,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "suggestion",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "warning",
@@ -222,7 +220,6 @@
       "core:ste-verbs.auxiliary-stacking": "suggestion",
       "core:ste-verbs.complex-tense": "suggestion",
       "core:ste-verbs.gerund-outside-noun-use": "suggestion",
-      "core:ste-verbs.nominalized-action": "suggestion",
       "core:ste-verbs.passive-voice": "suggestion",
       "core:ste-verbs.past-participle-not-adjectival": "suggestion",
       "core:ste-verbs.verb-form-not-listed": "suggestion",
@@ -248,7 +245,10 @@
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
       "ste-words.inconsistent-term-for-same-thing": "off",
-      "ste-words.spelling": "off"
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "notes.md": {
@@ -354,7 +354,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "warning",
       "core:prose-agency.anthropomorphism": "warning",
       "core:prose-agency.false-agency": "warning",
@@ -446,7 +445,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "suggestion",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "warning",
@@ -468,7 +466,6 @@
       "core:ste-verbs.auxiliary-stacking": "suggestion",
       "core:ste-verbs.complex-tense": "suggestion",
       "core:ste-verbs.gerund-outside-noun-use": "suggestion",
-      "core:ste-verbs.nominalized-action": "suggestion",
       "core:ste-verbs.passive-voice": "suggestion",
       "core:ste-verbs.past-participle-not-adjectival": "suggestion",
       "core:ste-verbs.verb-form-not-listed": "suggestion",
@@ -494,7 +491,10 @@
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
       "ste-words.inconsistent-term-for-same-thing": "warning",
-      "ste-words.spelling": "warning"
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     }
    }
@@ -605,7 +605,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "warning",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "error",
       "core:prose-agency.anthropomorphism": "error",
       "core:prose-agency.false-agency": "error",
@@ -697,7 +696,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "suggestion",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "error",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "error",
@@ -719,7 +717,6 @@
       "core:ste-verbs.auxiliary-stacking": "error",
       "core:ste-verbs.complex-tense": "error",
       "core:ste-verbs.gerund-outside-noun-use": "error",
-      "core:ste-verbs.nominalized-action": "error",
       "core:ste-verbs.passive-voice": "error",
       "core:ste-verbs.past-participle-not-adjectival": "error",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -745,7 +742,10 @@
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
       "ste-words.inconsistent-term-for-same-thing": "error",
-      "ste-words.spelling": "error"
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     },
     "docs/notes.md": {
@@ -851,7 +851,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "warning",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "error",
       "core:prose-agency.anthropomorphism": "error",
       "core:prose-agency.false-agency": "error",
@@ -943,7 +942,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "suggestion",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "error",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "error",
@@ -965,7 +963,6 @@
       "core:ste-verbs.auxiliary-stacking": "error",
       "core:ste-verbs.complex-tense": "error",
       "core:ste-verbs.gerund-outside-noun-use": "error",
-      "core:ste-verbs.nominalized-action": "error",
       "core:ste-verbs.passive-voice": "error",
       "core:ste-verbs.past-participle-not-adjectival": "error",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -991,7 +988,10 @@
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
       "ste-words.inconsistent-term-for-same-thing": "error",
-      "ste-words.spelling": "error"
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     }
    }
@@ -1102,7 +1102,6 @@
       "core:orwell.concrete-floor": "suggestion",
       "core:orwell.not-un": "off",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "suggestion",
       "core:prose-agency.agentless-passive": "suggestion",
       "core:prose-agency.anthropomorphism": "suggestion",
       "core:prose-agency.false-agency": "suggestion",
@@ -1194,7 +1193,6 @@
       "core:ste-practices.possessive-form-unclear": "off",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "off",
       "core:ste-practices.word-swap-insufficient": "suggestion",
       "core:ste-procedural.condition-after-command": "off",
       "core:ste-procedural.instruction-not-imperative": "off",
@@ -1216,7 +1214,6 @@
       "core:ste-verbs.auxiliary-stacking": "off",
       "core:ste-verbs.complex-tense": "off",
       "core:ste-verbs.gerund-outside-noun-use": "off",
-      "core:ste-verbs.nominalized-action": "off",
       "core:ste-verbs.passive-voice": "off",
       "core:ste-verbs.past-participle-not-adjectival": "off",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -1242,7 +1239,10 @@
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
       "ste-words.inconsistent-term-for-same-thing": "off",
-      "ste-words.spelling": "off"
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "suggestion",
+      "ste-practices.word-sense-incorrect": "off",
+      "ste-verbs.nominalized-action": "off"
      }
     },
     "docs/api/reference.md": {
@@ -1348,7 +1348,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "error",
       "core:prose-agency.anthropomorphism": "error",
       "core:prose-agency.false-agency": "error",
@@ -1440,7 +1439,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "suggestion",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "error",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "error",
@@ -1462,7 +1460,6 @@
       "core:ste-verbs.auxiliary-stacking": "error",
       "core:ste-verbs.complex-tense": "error",
       "core:ste-verbs.gerund-outside-noun-use": "error",
-      "core:ste-verbs.nominalized-action": "error",
       "core:ste-verbs.passive-voice": "error",
       "core:ste-verbs.past-participle-not-adjectival": "error",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -1488,7 +1485,10 @@
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
       "ste-words.inconsistent-term-for-same-thing": "error",
-      "ste-words.spelling": "error"
+      "ste-words.spelling": "error",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "error",
+      "ste-verbs.nominalized-action": "error"
      }
     },
     "docs/intro.md": {
@@ -1594,7 +1594,6 @@
       "core:orwell.concrete-floor": "suggestion",
       "core:orwell.not-un": "off",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "suggestion",
       "core:prose-agency.agentless-passive": "suggestion",
       "core:prose-agency.anthropomorphism": "suggestion",
       "core:prose-agency.false-agency": "suggestion",
@@ -1686,7 +1685,6 @@
       "core:ste-practices.possessive-form-unclear": "off",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "off",
       "core:ste-practices.word-swap-insufficient": "suggestion",
       "core:ste-procedural.condition-after-command": "off",
       "core:ste-procedural.instruction-not-imperative": "off",
@@ -1708,7 +1706,6 @@
       "core:ste-verbs.auxiliary-stacking": "off",
       "core:ste-verbs.complex-tense": "off",
       "core:ste-verbs.gerund-outside-noun-use": "off",
-      "core:ste-verbs.nominalized-action": "off",
       "core:ste-verbs.passive-voice": "off",
       "core:ste-verbs.past-participle-not-adjectival": "off",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -1734,7 +1731,10 @@
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
       "ste-words.inconsistent-term-for-same-thing": "off",
-      "ste-words.spelling": "off"
+      "ste-words.spelling": "off",
+      "orwell.unsupported-evaluative": "suggestion",
+      "ste-practices.word-sense-incorrect": "off",
+      "ste-verbs.nominalized-action": "off"
      }
     }
    }
@@ -1845,7 +1845,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "warning",
       "core:prose-agency.anthropomorphism": "warning",
       "core:prose-agency.false-agency": "warning",
@@ -1937,7 +1936,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "suggestion",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "warning",
@@ -1959,7 +1957,6 @@
       "core:ste-verbs.auxiliary-stacking": "suggestion",
       "core:ste-verbs.complex-tense": "suggestion",
       "core:ste-verbs.gerund-outside-noun-use": "suggestion",
-      "core:ste-verbs.nominalized-action": "suggestion",
       "core:ste-verbs.passive-voice": "suggestion",
       "core:ste-verbs.past-participle-not-adjectival": "suggestion",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -1985,7 +1982,10 @@
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
       "ste-words.inconsistent-term-for-same-thing": "warning",
-      "ste-words.spelling": "warning"
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "docs/reference.md": {
@@ -2091,7 +2091,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "warning",
       "core:prose-agency.anthropomorphism": "warning",
       "core:prose-agency.false-agency": "warning",
@@ -2183,7 +2182,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "suggestion",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "warning",
@@ -2205,7 +2203,6 @@
       "core:ste-verbs.auxiliary-stacking": "suggestion",
       "core:ste-verbs.complex-tense": "suggestion",
       "core:ste-verbs.gerund-outside-noun-use": "suggestion",
-      "core:ste-verbs.nominalized-action": "suggestion",
       "core:ste-verbs.passive-voice": "suggestion",
       "core:ste-verbs.past-participle-not-adjectival": "suggestion",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -2231,7 +2228,10 @@
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
       "ste-words.inconsistent-term-for-same-thing": "warning",
-      "ste-words.spelling": "warning"
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     },
     "notes.md": {
@@ -2337,7 +2337,6 @@
       "core:orwell.concrete-floor": "error",
       "core:orwell.not-un": "error",
       "core:orwell.stale-figure": "error",
-      "core:orwell.unsupported-evaluative": "error",
       "core:prose-agency.agentless-passive": "warning",
       "core:prose-agency.anthropomorphism": "warning",
       "core:prose-agency.false-agency": "warning",
@@ -2429,7 +2428,6 @@
       "core:ste-practices.possessive-form-unclear": "suggestion",
       "core:ste-practices.unclear-demonstrative-this": "off",
       "core:ste-practices.unclear-pronoun": "off",
-      "core:ste-practices.word-sense-incorrect": "suggestion",
       "core:ste-practices.word-swap-insufficient": "error",
       "core:ste-procedural.condition-after-command": "suggestion",
       "core:ste-procedural.instruction-not-imperative": "warning",
@@ -2451,7 +2449,6 @@
       "core:ste-verbs.auxiliary-stacking": "suggestion",
       "core:ste-verbs.complex-tense": "suggestion",
       "core:ste-verbs.gerund-outside-noun-use": "suggestion",
-      "core:ste-verbs.nominalized-action": "suggestion",
       "core:ste-verbs.passive-voice": "suggestion",
       "core:ste-verbs.past-participle-not-adjectival": "suggestion",
       "core:ste-verbs.verb-form-not-listed": "off",
@@ -2477,7 +2474,10 @@
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
       "ste-words.inconsistent-term-for-same-thing": "warning",
-      "ste-words.spelling": "warning"
+      "ste-words.spelling": "warning",
+      "orwell.unsupported-evaluative": "error",
+      "ste-practices.word-sense-incorrect": "suggestion",
+      "ste-verbs.nominalized-action": "suggestion"
      }
     }
    }

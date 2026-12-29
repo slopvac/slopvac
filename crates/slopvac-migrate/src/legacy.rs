@@ -251,6 +251,12 @@ impl Legacy {
         self.rules.get(qid)
     }
 
+    /// Whether the 2.x rule data has `qid`, a 2.x rule id. A style also names 3.0-only
+    /// judgement rules, which it sets `off` in every profile.
+    pub(crate) fn knows(&self, qid: &str) -> bool {
+        self.rules.contains_key(qid)
+    }
+
     /// The style layer of a profile.
     pub(crate) fn style(&self, profile: &str) -> &Layer {
         &self.styles[profile_index(profile)]

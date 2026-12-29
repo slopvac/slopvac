@@ -129,12 +129,12 @@ expression: document
     {
       "budget": 0.8,
       "category": "orwell",
-      "errors": 2,
-      "findings": 2,
+      "errors": 0,
+      "findings": 0,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 60.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 8,
+  "errors": 6,
   "findings": [
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 6,
-      "end_column": 12,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 11,
-        "start": 5
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 11,
         "start": 5
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 14,
-      "end_column": 27,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 26,
-        "start": 13
       }
     },
     {
@@ -505,7 +473,7 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "8 error(s), limit 0",
+      "6 error(s), limit 0",
       "score 0.0, minimum 70.0"
     ]
   },
@@ -514,15 +482,15 @@ expression: document
   "per_100_words": 0.0,
   "profile": "normal",
   "prose": {
-    "errors": 8,
-    "findings": 9,
+    "errors": 6,
+    "findings": 7,
     "per_100_words": 0.0,
     "warnings": 0
   },
   "score": 0.0,
   "sentences": 5,
   "suggestions": 1,
-  "total_findings": 9,
+  "total_findings": 7,
   "unchecked": [
     {
       "code": "comment-rules-not-run",

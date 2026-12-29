@@ -6,4 +6,4 @@ source = "./acme-fixer"
 
 [[hooks.fixers]]
 hook = "acme-fixer:mend"
-rules = ["core:orwell.unsupported-evaluative", "acme-fixer:*"]
+rules = ["core:prose-inflation.slop-lexicon", "acme-fixer:*"]

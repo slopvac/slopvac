@@ -129,12 +129,12 @@ expression: document
     {
       "budget": 0.8,
       "category": "orwell",
-      "errors": 3,
-      "findings": 3,
+      "errors": 1,
+      "findings": 1,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 40.0,
+      "score": 80.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 11,
+  "errors": 9,
   "findings": [
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 9,
-      "end_line": 4,
-      "line": 4,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 35,
-        "start": 29
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 35,
         "start": 29
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 11,
-      "end_column": 24,
-      "end_line": 4,
-      "line": 4,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 50,
-        "start": 37
       }
     },
     {
@@ -607,7 +575,7 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "11 error(s), limit 0",
+      "9 error(s), limit 0",
       "score 0.0, minimum 70.0"
     ]
   },
@@ -616,15 +584,15 @@ expression: document
   "per_100_words": 0.0,
   "profile": "normal",
   "prose": {
-    "errors": 11,
-    "findings": 14,
+    "errors": 9,
+    "findings": 12,
     "per_100_words": 0.0,
     "warnings": 0
   },
   "score": 0.0,
   "sentences": 7,
   "suggestions": 3,
-  "total_findings": 14,
+  "total_findings": 12,
   "unchecked": [],
   "warnings": 0,
   "words": 41

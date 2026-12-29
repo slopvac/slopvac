@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.028,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.028,
+      "score": 97.2,
       "suggestions": 0,
       "warnings": 0
     },
@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 25,
-      "findings": 25,
-      "gating_per_100_words": 0.69,
+      "errors": 24,
+      "findings": 24,
+      "gating_per_100_words": 0.663,
       "over_budget": true,
-      "per_100_words": 0.69,
-      "score": 53.1,
+      "per_100_words": 0.663,
+      "score": 54.7,
       "suggestions": 0,
       "warnings": 0
     },
@@ -2238,14 +2238,14 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
+      "category": "prose-inflation",
       "column": 25,
       "end_column": 40,
       "end_line": 500,
       "line": 500,
       "matched_text": "take precedence",
-      "message": "nominalized action \"take precedence\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "message": "nominalisation: take precedence -- it buries the action in a noun. Use the verb",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 24353,
@@ -2355,7 +2355,7 @@ expression: document
       "71 error(s), limit 0",
       "2.61 severity-weighted findings per 100 words, budget 1.5",
       "score 52.5, minimum 85.0",
-      "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 0.66 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 68,

@@ -129,12 +129,12 @@ expression: document
     {
       "budget": 0.8,
       "category": "orwell",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 1.775,
-      "over_budget": true,
-      "per_100_words": 1.775,
-      "score": 41.6,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.592,
+      "over_budget": false,
+      "per_100_words": 0.592,
+      "score": 77.8,
       "suggestions": 0,
       "warnings": 0
     },
@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 2,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.183,
-      "score": 97.0,
-      "suggestions": 2,
+      "per_100_words": 0.592,
+      "score": 98.5,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 20,
+  "errors": 18,
   "findings": [
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 3,
-      "end_column": 9,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "robust",
-      "message": "\"robust\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 8,
-        "start": 2
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -387,22 +371,6 @@ expression: document
       "span": {
         "end": 8,
         "start": 2
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "orwell",
-      "column": 11,
-      "end_column": 24,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "message": "\"comprehensive\" evaluates without evidence. Add the number, or cut the word.",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 23,
-        "start": 10
       }
     },
     {
@@ -776,22 +744,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
-      "column": 10,
-      "end_column": 29,
-      "end_line": 37,
-      "line": 37,
-      "matched_text": "performs validation",
-      "message": "nominalized action \"performs validation\" -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
-      "span": {
-        "end": 704,
-        "start": 685
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 12,
       "end_column": 32,
@@ -890,28 +842,27 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "20 error(s), limit 0",
-      "12.43 severity-weighted findings per 100 words, budget 3.0",
+      "18 error(s), limit 0",
+      "11.24 severity-weighted findings per 100 words, budget 3.0",
       "score 0.0, minimum 70.0",
-      "orwell at 1.77 severity-weighted findings per 100 words, budget 0.8",
       "prose-discipline at 1.18 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 8.88 severity-weighted findings per 100 words, budget 0.6"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-inflation.md",
-  "per_100_words": 18.343,
+  "per_100_words": 16.568,
   "profile": "normal",
   "prose": {
-    "errors": 20,
-    "findings": 31,
-    "per_100_words": 18.343,
+    "errors": 18,
+    "findings": 28,
+    "per_100_words": 16.568,
     "warnings": 2
   },
   "score": 0.0,
   "sentences": 28,
-  "suggestions": 9,
-  "total_findings": 31,
+  "suggestions": 8,
+  "total_findings": 28,
   "unchecked": [],
   "warnings": 2,
   "words": 169

@@ -5,7 +5,7 @@
       "id": "sentinel",
       "cards": ["S7d.409", "S7c.71"],
       "packs": ["{plugin}"],
-      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:orwell.unsupported-evaluative\"]\n",
+      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:prose-inflation.slop-lexicon\"]\n",
       "files": { "a.md": "sentinel.md" },
       "steps": [
         {
@@ -34,7 +34,7 @@
       "id": "refusal",
       "cards": ["S7b.09", "S7c.73"],
       "packs": ["{plugin}"],
-      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:orwell.unsupported-evaluative\"]\n",
+      "config": "[[hooks.fixers]]\nhook = \"{plugin}:probe\"\nrules = [\"core:prose-inflation.slop-lexicon\"]\n",
       "files": { "a.md": "refusal.md" },
       "steps": [
         {
