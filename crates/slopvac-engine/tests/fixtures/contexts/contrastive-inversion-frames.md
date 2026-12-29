@@ -189,3 +189,14 @@ Not speed, clarity first.
 
 <!-- silent: fp, an instruction with first after a bare comma -->
 Not power, check first.
+
+<!-- fires: tp, a modifier marks an answer that is also a verb as a noun (slopvac-sc49.50) -->
+<!-- matches: Not features. Good design -->
+Not features. Good design.
+
+<!-- fires: tp, a modifier and an answer that is also a verb after a bare comma -->
+<!-- matches: Not talent, deliberate practice -->
+Not talent, deliberate practice.
+
+<!-- silent: fp, a modifier and a verb with an object, an instruction -->
+Not power. Better focus the beam.
