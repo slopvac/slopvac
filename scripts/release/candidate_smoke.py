@@ -141,6 +141,10 @@ def _run(argv: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 def check_binary(binary: Path, tag: str) -> None:
     """`--version` names the candidate, and a lint writes a report with one finding."""
     version = parse_candidate_tag(tag).cargo_version
+    # An absolute path, so neither PATH nor the temporary working directory picks the binary.
+    binary = binary.resolve()
+    if not binary.is_file():
+        raise SmokeError(f"no binary at {binary}")
     with tempfile.TemporaryDirectory(prefix="candidate-smoke-") as tmp:
         work = Path(tmp)
         done = _run([str(binary), "--version"], work)

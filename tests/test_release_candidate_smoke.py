@@ -345,3 +345,10 @@ def test_the_template_lists_every_approval_and_passes_none():
     results = {r.id: r for r in gate.check_evidence(EXAMPLE)}
     assert set(results) == {f"evidence:{key}" for key in gate.MANDATORY_EVIDENCE}
     assert {r.status for r in results.values()} == {gate.FAIL}
+
+
+def test_a_binary_named_by_a_relative_path_runs(tmp_path, monkeypatch):
+    # The workflow passes the path that `find` printed, relative to the checkout.
+    fake_binary(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert smoke.main(["check-binary", "./slopvac", "--tag", TAG]) == 0
