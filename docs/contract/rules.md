@@ -124,6 +124,8 @@ The loader compiles every pattern and rejects the rest.
   It bounds the work at one start offset, not the retries across start offsets.
   An unanchored pattern such as `[a-z]*[!?]` can still take time quadratic in the text.
   A failing backreference compares its group inside one step, and a single `\X` scans its whole grapheme cluster inside one step.
+- In 3.0 this load-time refusal is the only guard of a plugin rule pattern, and the gap across start offsets remains for rule patterns.
+  The patterns of a terms file are metered instead: every search of a document spends one work budget (plugins.md, section 6).
 - Only the core pack built into the binary is trusted and skips both checks.
   That trust comes only from the copy in the binary: files loaded from disk under the `core` id, and any pack source from outside the loader, are checked like any plugin.
 - Named groups use `(?<name>...)` or `(?P<name>...)`.
