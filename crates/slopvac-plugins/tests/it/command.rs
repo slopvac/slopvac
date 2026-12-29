@@ -1522,6 +1522,29 @@ fn status_reports_the_code_directory_it_inspected_once_the_directory_is_gone() {
          resolving the plugin tree: entity not found\n"
     );
     assert_eq!(ran.result.unwrap(), 0);
+
+    // A link to nothing that takes the directory's place leaves the trust state unknown too,
+    // but the look that ends the entry refuses the link, as the inspection does.
+    fs::create_dir_all(&path).unwrap();
+    fs::write(
+        path.join("slopvac-plugin.toml"),
+        common::plugin_manifest("fake", "1.0.0", "code"),
+    )
+    .unwrap();
+    let linking = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {
+            fs::remove_dir_all(&path).unwrap();
+            std::os::unix::fs::symlink("nothing", &path).unwrap();
+        },
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(linking));
+
+    assert_eq!(ran.out, "");
+    assert_eq!(ran.result.unwrap_err().code(), "sync-failed");
 }
 
 /// `plugins status` takes the trust state of a code plugin read in place from the revision of the

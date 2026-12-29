@@ -45,6 +45,16 @@ pub use linter::{
 pub use messages::{RunError, ServerError, entries as message_entries};
 pub use server::{Exit, Server};
 
+/// Test-only: what a test that speaks the protocol shares with the server.
+#[cfg(feature = "test-support")]
+pub mod test_support {
+    /// The `file:` URI of the absolute path `path`, as the server writes it.
+    #[must_use]
+    pub fn file_uri(path: &std::path::Path) -> String {
+        crate::uri::file_uri(path)
+    }
+}
+
 /// How long a clean exit waits for the stdio threads to finish.
 const IO_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 

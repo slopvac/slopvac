@@ -1873,13 +1873,14 @@ fn status_line(
         PackKind::Data => data_trust_part(runner, env, pack, inspected),
     };
     // A trust state of a tree that is no longer at the path is stale: the line says the source
-    // changed. The look ends every entry, archive or directory. An unknown state claims nothing
-    // and stays.
-    let trust = if matches!(
-        trust,
-        CliText::PartTrustUnknown { .. } | CliText::PartSourceChanged
-    ) || source_unchanged(&runner.dirs.project_root, pack, inspected)?
-    {
+    // changed. The look ends every entry, archive or directory, and a source it refuses fails
+    // the status. After a look that succeeds, an unknown state claims nothing and stays.
+    let unchanged = source_unchanged(&runner.dirs.project_root, pack, inspected)?;
+    let trust = if unchanged
+        || matches!(
+            trust,
+            CliText::PartTrustUnknown { .. } | CliText::PartSourceChanged
+        ) {
         trust
     } else {
         CliText::PartSourceChanged

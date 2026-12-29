@@ -1737,6 +1737,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use slopvac_lsp::test_support::file_uri;
 
     const WAIT: Duration = Duration::from_secs(20);
 
@@ -2152,7 +2153,7 @@ mod tests {
                     })
         };
         let frames = session.until(&watches_base);
-        let doc = uri_of(&document);
+        let doc = file_uri(&document);
         assert_eq!(codes_on(&frames, &doc), [["lsp-lint-incomplete"]]);
 
         // The answer is the only news of the repair: no file event follows it. It is handled
@@ -2161,7 +2162,7 @@ mod tests {
         session.respond(frames.last().unwrap());
         let barrier = root.join("b.md");
         session.open(&barrier);
-        let barrier = uri_of(&barrier);
+        let barrier = file_uri(&barrier);
         let frames = session.until(&|m| published_on(m, &barrier));
         let relinted = codes_on(&frames, &doc);
         assert!(
@@ -2227,7 +2228,7 @@ mod tests {
         fn open(&self, path: &Path) {
             self.notify(
                 "textDocument/didOpen",
-                serde_json::json!({"textDocument": {"uri": uri_of(path),
+                serde_json::json!({"textDocument": {"uri": file_uri(path),
                     "languageId": "markdown", "version": 1, "text": SLOPPY}}),
             );
         }
@@ -2266,11 +2267,6 @@ mod tests {
             .filter(|m| published_on(m, uri))
             .map(diagnostic_codes)
             .collect()
-    }
-
-    /// The `file` URI of the absolute path `path`.
-    fn uri_of(path: &Path) -> String {
-        format!("file://{}", path.display())
     }
 
     /// Whether `message` publishes the diagnostics of the document at `uri`.

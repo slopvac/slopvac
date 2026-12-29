@@ -111,6 +111,8 @@ slopvac-agents = { workspace = true, features = ["test-support"] }
 slopvac-engine = { workspace = true, features = ["test-counters"] }
 # The slot tests in report/consent.rs fail the directory sync of an atomic write.
 slopvac-fs = { workspace = true, features = ["test-support"] }
+# The LSP recovery test in lsp_project.rs writes its URIs with the server's codec.
+slopvac-lsp = { workspace = true, features = ["test-support"] }
 slopvac-pcre2.workspace = true
 # The JIT-scope test in rule_catalog.rs reads `LexicalMatcher::jit_skipped_for_lookbehind`.
 slopvac-rules = { workspace = true, features = ["test-support"] }

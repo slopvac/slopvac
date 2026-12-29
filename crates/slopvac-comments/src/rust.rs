@@ -402,7 +402,7 @@ impl Recovery {
             }
         }
         if self.indented_fence.is_none() {
-            self.indented_fence = indented_fence(line).map(|at| start + at);
+            self.indented_fence = indented_fence(c, line)?.map(|at| start + at);
         }
         Ok(())
     }
@@ -416,15 +416,19 @@ impl Recovery {
 
 /// The first `---` in `line` that only tabs and spaces come before, where each search, as in
 /// `rustc_lexer`, starts after the last `---` found and reads the text from there.
-fn indented_fence(line: &str) -> Option<usize> {
+///
+/// The caller pays for the search for each `---`, which reads `line` once. The check of the
+/// text before a `---` reads that text again, and pays here before it reads.
+fn indented_fence(c: &mut Cursor<'_>, line: &str) -> Result<Option<usize>, OverBudget> {
     let mut from = 0;
-    loop {
-        let at = from + line.get(from..)?.find("---")?;
-        if line.get(from..at)?.chars().all(is_horizontal_whitespace) {
-            return Some(at);
+    while let Some((before, _)) = line.get(from..).and_then(|rest| rest.split_once("---")) {
+        c.charge(before.len())?;
+        if before.chars().all(is_horizontal_whitespace) {
+            return Ok(Some(from + before.len()));
         }
-        from = at + "---".len();
+        from += before.len() + "---".len();
     }
+    Ok(None)
 }
 
 /// Read one token at the cursor, which is not at the end, and return its kind.
@@ -1164,14 +1168,22 @@ mod tests {
         // start, the recovered fence and the last line end.
         let line = format!("{}  ---\n", "x---".repeat(500));
         let source = format!("---\n{line}");
-        assert!(fits(&source, 2 * line.len() + 10));
-        assert!(!fits(&source, 2 * line.len() + 9));
+        // The text before each of the 501 `---` is read once more: 500 `x` and two spaces.
+        assert!(fits(&source, 2 * line.len() + 502 + 10));
+        assert!(!fits(&source, 2 * line.len() + 502 + 9));
+        // A long indentation is read by the search for `---` and again by the check that
+        // only tabs and spaces come before it.
+        let line = format!("{}---\n", " ".repeat(1000));
+        let source = format!("---\n{line}");
+        assert!(fits(&source, 2 * line.len() + 1000 + 10));
+        assert!(!fits(&source, 2 * line.len() + 1000 + 9));
         // The probe for a closing fence of 1000 `-` reads the 999 `-` that start a line, after
-        // an indented `---` ends the recovery search, and the fence that closes the body.
+        // an indented `---`, with its two spaces read twice, ends the recovery search, and the
+        // fence that closes the body.
         let fence = "-".repeat(1000);
         let near = format!("{}x\n", "-".repeat(999));
         let source = format!("{fence}\n  ---\n{near}{fence}\n");
-        let budget = 2 * fence.len() + 2 * near.len() + 19;
+        let budget = 2 * fence.len() + 2 * near.len() + 2 + 19;
         assert!(fits(&source, budget));
         assert!(!fits(&source, budget - 1));
     }
