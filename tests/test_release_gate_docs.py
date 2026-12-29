@@ -120,6 +120,15 @@ def readme_hits(text: str) -> list[str]:
         "Until 3.0.0 ships, install the Release Candidate.",
         "Release candidates are published to PyPI.",
         *MISSED_FORMS,
+        # A Slopvac install pin's version, read with its own grammar: SemVer for cargo,
+        # PEP 440 for the Python installers.
+        "cargo install slopvac --version 3.1.0-nightly.1",
+        "cargo install slopvac@3.1.0-nightly.1",
+        "pip install slopvac==3.1rc1",
+        "pip install 'slopvac[lsp]>=3.1b2'",
+        "uv tool install slopvac==3!1.0a1",
+        "- slopvac@3.1.0-beta",
+        "uses: slopvac/slopvac@v3.1.0-nightly.1",
     ],
 )
 def test_a_prerelease_pin_or_candidate_wording_is_a_hit(line):
@@ -137,10 +146,24 @@ def test_a_prerelease_pin_or_candidate_wording_is_a_hit(line):
         "pip install slopvac==3.0.0.post1",
         "image: python:3.13.1-alpine",
         "Released 3.0.0, 3.0.1 and 3.1.0.",
+        "cargo install slopvac --version 3.1.0",
+        "cargo install slopvac@3.1.0+build.5",
+        "pip install slopvac==3.1",
+        "pip install 'slopvac>=3.0,<4'",
+        "pip install slopvac==",
+        "- slopvac@3.0.0",
+        "pip install other-tool==3.1rc1 && pip install slopvac==3.1",
     ],
 )
 def test_a_stable_pin_is_no_hit(line):
     assert readme_hits(f"{line}\n") == []
+
+
+def test_a_prerelease_pin_fails_a_stable_tag(tmp_path):
+    root = tree(tmp_path, {"README.md": "# slopvac\n\npip install slopvac==3.1rc1\n"})
+    result = item(root, STABLE)
+    assert result.status == gate.FAIL
+    assert "README.md:3" in result.evidence
 
 
 @pytest.mark.parametrize(

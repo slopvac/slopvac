@@ -414,10 +414,78 @@ _PRERELEASE = re.compile(
     r"|release candidate",
     re.IGNORECASE,
 )
+# The version grammars of a Slopvac install pin, as their specs give them: PEP 440,
+# Appendix B, and the SemVer 2.0.0 regex of semver.org.
+_PEP440_VERSION = re.compile(
+    r"v?(?:(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*"
+    r"(?P<pre>[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?[0-9]*)?"
+    r"(?:-[0-9]+|[-_.]?(?:post|rev|r)[-_.]?[0-9]*)?"
+    r"(?P<dev>[-_.]?dev[-_.]?[0-9]*)?)"
+    r"(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?",
+    re.IGNORECASE,
+)
+_SEMVER = re.compile(
+    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-(?P<pre>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+    r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
+_SLOPVAC = r"(?<![\w.-])slopvac(?![\w-])"
+_PIN_VALUE = r"[^\s;'\"`)]+"
+# `slopvac` with PEP 440 specifiers (pip, pipx, uv), or `slopvac@VERSION` (cargo, Trunk,
+# a GitHub Action ref), whose version may follow either grammar.
+_SLOPVAC_PIN = re.compile(
+    _SLOPVAC + r"(?:\[[^\]]*\])?\s*(?:(?P<specifiers>(?:===|==|~=|!=|<=|>=|<|>)"
+    + _PIN_VALUE + r")|@v?(?P<ref>" + _PIN_VALUE + "))"
+)
+# `cargo install ... slopvac ... --version REQUIREMENT`, within one shell command.
+_CARGO_INSTALL = re.compile(r"\bcargo\s+install\b[^;&|]*")
+_CARGO_VERSION = re.compile(r"--version(?:=|\s+)[=^~]?(" + _PIN_VALUE + ")")
 _DOCS_ID = "docs-released"
 _DOCS_TITLE = "User install docs pin no prerelease"
 # The hits a row lists before it counts the rest.
 _DOCS_SHOWN = 20
+
+
+def _pep440_prerelease(version: str) -> bool:
+    match = _PEP440_VERSION.fullmatch(version)
+    return match is not None and bool(match["pre"] or match["dev"])
+
+
+def _semver_prerelease(version: str) -> bool:
+    match = _SEMVER.fullmatch(version)
+    return match is not None and match["pre"] is not None
+
+
+def _prerelease_pins(line: str) -> list[re.Match[str]]:
+    """The Slopvac install pins in `line` whose version is a prerelease."""
+    pins = []
+    for match in _SLOPVAC_PIN.finditer(line):
+        if match["ref"] is not None:
+            hit = _pep440_prerelease(match["ref"]) or _semver_prerelease(match["ref"])
+        else:
+            versions = (s.lstrip("=~!<> ") for s in match["specifiers"].split(","))
+            hit = any(_pep440_prerelease(v) for v in versions)
+        if hit:
+            pins.append(match)
+    for command in _CARGO_INSTALL.finditer(line):
+        version = _CARGO_VERSION.search(line, command.start(), command.end())
+        if (
+            version is not None
+            and re.search(_SLOPVAC, command[0]) is not None
+            and _semver_prerelease(version[1])
+        ):
+            pins.append(version)
+    return pins
+
+
+def _line_hits(line: str) -> list[str]:
+    """The prerelease mentions and prerelease pins in `line`, each span once."""
+    found = list(_PRERELEASE.finditer(line))
+    for pin in _prerelease_pins(line):
+        if not any(pin.start() < m.end() and m.start() < pin.end() for m in found):
+            found.append(pin)
+    return [m[0] for m in sorted(found, key=lambda m: m.start())]
 
 
 def _surface_regex(pattern: str) -> re.Pattern[str]:
@@ -502,7 +570,7 @@ def docs_hits(files: DocsFiles) -> tuple[list[str], list[str]]:
             unreadable.append(f"{name} ({err.__class__.__name__})")
             continue
         for number, line in enumerate(text.splitlines(), start=1):
-            hits += [f"{name}:{number}: {m.group(0)}" for m in _PRERELEASE.finditer(line)]
+            hits += [f"{name}:{number}: {match}" for match in _line_hits(line)]
     return hits, unreadable
 
 
