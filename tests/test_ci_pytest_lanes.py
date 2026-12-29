@@ -71,6 +71,13 @@ def test_the_listed_binary_backed_files_exist():
     assert all((ROOT / path).is_file() for path in pytest_lanes.CONTRACT_FILES)
 
 
+def test_the_compat_action_tests_run_in_the_binary_lane():
+    # They request the `slopvac_binary` fixture, which fails in the tools lane.
+    path = "tests/test_compat_action.py"
+    assert collects(pytest_lanes.lane_args("contracts"), path)
+    assert not collects(pytest_lanes.lane_args("tools"), path)
+
+
 def test_the_docs_tests_stay_with_the_docs_site_job():
     assert not any(
         collects(pytest_lanes.lane_args(lane), "tests/docs/test_x.py")
