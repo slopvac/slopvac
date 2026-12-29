@@ -44,8 +44,20 @@ Read the notes and this version will make sense.
 <!-- silent: fp, this release or this version as a named object -->
 Install the CLI and this version of the plugin.
 
-<!-- silent: known gap, "and this release of" reads as a named object, so a subject with an of-phrase is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
 The trial expires and this release of the SDK removes the fallback.
+
+<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
+Tests pass and this version of the loader drops Python 3.9.
+
+<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
+The flag moved and this release of the CLI will read it from the config.
+
+<!-- silent: fp, an of-phrase that ends the sentence is a named object -->
+Build the wheel and this release of the library.
+
+<!-- silent: fp, an of-phrase that ends the sentence is a named object -->
+Pin the lock file and this version of the plugin for CI.
 
 <!-- fires: tp, a subject with an aside after the comma -->
 The trial expires and this release, unlike the last, removes the fallback.
