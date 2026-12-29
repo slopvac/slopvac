@@ -6,11 +6,12 @@ name: Release guards
 # the root release (rc.13 became 0.1.1). The body check is advisory: release-please reads the
 # commit footers on main. Every other pull request passes in seconds. The changed paths come
 # from the event's merge commit against its first parent, so they match the checkout and the
-# body of the same event, with no file-count cap.
+# body of the same event, with no file-count cap. A draft skips the job, and marking it ready
+# runs it.
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -21,6 +22,7 @@ concurrency:
 
 jobs:
   release-guards:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
