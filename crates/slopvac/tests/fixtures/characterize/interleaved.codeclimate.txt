@@ -41,8 +41,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.wordiness",
-    "description": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\".",
-    "fingerprint": "cf0a392063df3843",
+    "description": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
+    "fingerprint": "8d02d70aa5494420",
     "location": {
       "lines": {
         "begin": 1,

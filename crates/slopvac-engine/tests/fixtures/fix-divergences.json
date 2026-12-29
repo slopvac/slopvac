@@ -166,11 +166,11 @@
   ]
  },
  "example/ste-words.approved-word-substitution/0": {
-  "reason": "2.x applied this fix. Bead slopvac-sc49.32 withholds it in 3.0, because the same edit changes what other sentences say (tests/fixtures/withheld-fixes.json), so Rust leaves the text and still reports the finding.",
+  "reason": "2.x wrote the base form for every inflection (The client use exponential backoff). Rust writes the inflected form (uses), because bead slopvac-sc49.64 gives each inflection of utilize its own substitution.",
   "expected": [
    [
     "The client use exponential backoff before the third retry.\n",
-    "The client utilizes exponential backoff before the third retry.\n"
+    "The client uses exponential backoff before the third retry.\n"
    ]
   ]
  }

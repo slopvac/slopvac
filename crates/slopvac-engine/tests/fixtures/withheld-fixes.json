@@ -367,13 +367,6 @@
   },
   {
    "rule": "core:prose-craft.wordiness",
-   "text": "The server commenced the job.",
-   "matched": "commenced",
-   "old_fix": "The server start the job.",
-   "why": "\"commenced\" becomes \"start\""
-  },
-  {
-   "rule": "core:prose-craft.wordiness",
    "text": "The example below demonstrates the API.",
    "matched": "demonstrates",
    "old_fix": "The example below show the API.",
@@ -434,13 +427,6 @@
    "matched": "utilization",
    "old_fix": "CPU use stays under 40%.",
    "why": "a share of busy time becomes \"use\""
-  },
-  {
-   "rule": "core:prose-craft.wordiness",
-   "text": "The service utilizes two threads.",
-   "matched": "utilizes",
-   "old_fix": "The service use two threads.",
-   "why": "\"utilizes\" becomes \"use\""
   },
   {
    "rule": "core:prose-discipline.phrasal-verb",
@@ -842,6 +828,38 @@
   {
    "text": "Decide whether or not to retry.",
    "fixed": "Decide whether to retry."
+  },
+  {
+   "text": "Operators utilize the retry budget.",
+   "fixed": "Operators use the retry budget."
+  },
+  {
+   "text": "The client utilizes a retry budget.",
+   "fixed": "The client uses a retry budget."
+  },
+  {
+   "text": "The budget was utilized in full.",
+   "fixed": "The budget was used in full."
+  },
+  {
+   "text": "Operators commence the rollout.",
+   "fixed": "Operators start the rollout."
+  },
+  {
+   "text": "The job commences at noon.",
+   "fixed": "The job starts at noon."
+  },
+  {
+   "text": "The job commenced at noon.",
+   "fixed": "The job started at noon."
+  },
+  {
+   "text": "The server commenced the job.",
+   "fixed": "The server started the job."
+  },
+  {
+   "text": "The service utilizes two threads.",
+   "fixed": "The service uses two threads."
   }
  ]
 }

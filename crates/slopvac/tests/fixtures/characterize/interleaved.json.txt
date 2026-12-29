@@ -765,7 +765,7 @@ exit: Some(2)
           "plugin": "core",
           "category": "prose-craft",
           "severity": "warning",
-          "message": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\".",
+          "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
           "why": "The long phrase says what the short word says, so the reader spends words for no meaning.",
           "help_url": "https://slopvac.dev/v3/rules/prose-craft/wordiness/",
           "span": {
@@ -779,6 +779,17 @@ exit: Some(2)
           "contexts": [],
           "ai_signal": "none",
           "matched_text": "utilize",
+          "fix": {
+            "edits": [
+              {
+                "span": {
+                  "start": 8,
+                  "end": 15
+                },
+                "text": "use"
+              }
+            ]
+          },
           "provenance": {
             "plugin": "core"
           }
