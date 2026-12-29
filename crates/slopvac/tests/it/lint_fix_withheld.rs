@@ -23,7 +23,8 @@ fn withheld_sentences() -> Vec<String> {
         .collect()
 }
 
-/// Runs `lint` with no config of its own or of the user, and returns the JSON report.
+/// Runs `lint` with no config of the user, and returns the JSON report of a run that
+/// completed and lists each of `files`.
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn lint(dir: &Path, fix: bool, files: &[PathBuf]) -> Value {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
@@ -39,7 +40,22 @@ fn lint(dir: &Path, fix: bool, files: &[PathBuf]) -> Value {
         cmd = cmd.arg("--fix");
     }
     let out = cmd.args(files).output().expect("run");
-    serde_json::from_slice(&out.stdout).expect("json report")
+    assert!(matches!(out.status.code(), Some(0 | 1)), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+    let listed: Vec<&Path> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .map(|document| Path::new(document["path"].as_str().expect("path")))
+        .collect();
+    for file in files {
+        assert!(
+            listed.contains(&file.as_path()),
+            "{} is not in {listed:?}",
+            file.display()
+        );
+    }
+    report
 }
 
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]

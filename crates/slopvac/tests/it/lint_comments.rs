@@ -198,18 +198,28 @@ fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] so
     assert!(found.get("fix").is_none_or(Value::is_null), "{found:?}");
 
     let out = run_lint(CONFIG, file, source, "rdjsonl");
-    let found = wordiness_diagnostic(&out.stdout);
-    assert!(found.get("suggestions").is_none(), "{found:?}");
+    let stream = diagnostics(&out.stdout);
+    wordiness_diagnostic(&stream);
+    for diagnostic in &stream {
+        assert!(diagnostic.get("suggestions").is_none(), "{diagnostic:?}");
+    }
+}
+
+/// Each diagnostic of an rdjsonl stream.
+fn diagnostics(stream: &[u8]) -> Vec<Value> {
+    std::str::from_utf8(stream)
+        .expect("utf-8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("json line"))
+        .collect()
 }
 
 /// The one `wordiness` diagnostic of an rdjsonl stream. Another rule can match the same
 /// words, so a check of its suggestion selects it by rule id.
-fn wordiness_diagnostic(stream: &[u8]) -> Value {
-    let found: Vec<Value> = std::str::from_utf8(stream)
-        .expect("utf-8")
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("json line"))
-        .filter(|d: &Value| d["code"]["value"] == "core:prose-craft.wordiness")
+fn wordiness_diagnostic(stream: &[Value]) -> &Value {
+    let found: Vec<&Value> = stream
+        .iter()
+        .filter(|d| d["code"]["value"] == "core:prose-craft.wordiness")
         .collect();
     assert_eq!(found.len(), 1, "{found:?}");
     found.into_iter().next().expect("one diagnostic")
@@ -440,7 +450,8 @@ fn the_same_prose_in_markdown_carries_a_suggestion() {
         .args(["lint", "--format", "rdjsonl", "a.md"])
         .output()
         .expect("run");
-    let found = wordiness_diagnostic(&out.stdout);
+    let stream = diagnostics(&out.stdout);
+    let found = wordiness_diagnostic(&stream);
     let texts: Vec<_> = found["suggestions"]
         .as_array()
         .expect("suggestions")
