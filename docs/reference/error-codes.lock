@@ -2789,6 +2789,7 @@ terms-problem-pattern-empty text
 terms-problem-pattern-empty-match text
 terms-problem-pattern-invalid text
 terms-problem-pattern-limit text
+terms-problem-pattern-script-run text
 terms-problem-pattern-too-long text
 terms-problem-unknown-pos text
 terms-remove-about text

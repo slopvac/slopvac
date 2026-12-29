@@ -86,7 +86,12 @@ fn a_match_that_consumes_no_text_exempts_nothing() {
     EntryProblem::PatternCallsGroup
 )]
 #[case::oniguruma_subroutine(r"(?<id>ACME)-\g<id>", EntryProblem::PatternCallsGroup)]
-fn a_pattern_the_engine_cannot_compile_that_matches_empty_or_calls_a_group_is_refused(
+#[case::script_run(r"\b(*sr:\w+)\b", EntryProblem::PatternScriptRun)]
+#[case::script_run_long(r"ACME-(*script_run:\d+)", EntryProblem::PatternScriptRun)]
+#[case::atomic_script_run(r"(*asr:\w+)", EntryProblem::PatternScriptRun)]
+#[case::atomic_script_run_long(r"(*atomic_script_run:\w+)", EntryProblem::PatternScriptRun)]
+#[case::script_run_that_matches_empty(r"(*sr:\w*)", EntryProblem::PatternScriptRun)]
+fn a_pattern_the_engine_cannot_compile_that_matches_empty_calls_a_group_or_holds_a_script_run_is_refused(
     #[case] source: &str,
     #[case] problem: EntryProblem,
 ) {

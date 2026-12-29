@@ -41,6 +41,9 @@ pub enum EntryProblem {
     /// A pattern calls a group: a recursion such as `(?R)` or a subroutine call such as
     /// `(?1)`, `(?&name)` or `\g<name>`.
     PatternCallsGroup,
+    /// A pattern holds a script run: `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or
+    /// `(*atomic_script_run:…)`.
+    PatternScriptRun,
 }
 
 impl EntryProblem {
@@ -65,6 +68,7 @@ impl EntryProblem {
             Self::PatternInvalid => TermsPhrase::ProblemPatternInvalid,
             Self::PatternEmptyMatch => TermsPhrase::ProblemPatternEmptyMatch,
             Self::PatternCallsGroup => TermsPhrase::ProblemPatternCallsGroup,
+            Self::PatternScriptRun => TermsPhrase::ProblemPatternScriptRun,
         }
         .as_static()
     }

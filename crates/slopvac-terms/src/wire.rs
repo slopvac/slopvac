@@ -71,10 +71,10 @@ pub(crate) struct TermsDocument {
 }
 
 /// One pattern. Matching is case-sensitive. A host refuses, at load, a pattern that does not
-/// compile, is longer than 8192 bytes, can match an empty string or calls a group by recursion
-/// or as a subroutine, such as `(?R)`, `(?1)` or `\g<name>`, and bounds the search work of the
-/// patterns on each document. A backreference is not a call. A match that consumes no text
-/// exempts nothing.
+/// compile, is longer than 8192 bytes, can match an empty string, calls a group by recursion
+/// or as a subroutine, such as `(?R)`, `(?1)` or `\g<name>`, or holds a script run, such as
+/// `(*sr:…)` or `(*atomic_script_run:…)`, and bounds the search work of the patterns on each
+/// document. A backreference is not a call. A match that consumes no text exempts nothing.
 #[derive(JsonSchema)]
 #[schemars(transform = x_extensions)]
 #[expect(

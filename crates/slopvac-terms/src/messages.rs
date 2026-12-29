@@ -381,6 +381,12 @@ pub(crate) enum TermsPhrase {
         "of `patterns` calls a group by recursion or as a subroutine, such as `(?R)`, `(?1)`, `(?&name)` or `\\g<name>`"
     )]
     ProblemPatternCallsGroup,
+    /// A `patterns` entry holds a script run.
+    #[code("terms-problem-pattern-script-run")]
+    #[text(
+        "of `patterns` holds a script run, such as `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or `(*atomic_script_run:…)`"
+    )]
+    ProblemPatternScriptRun,
     /// A file that its parser rejected. The parser's message can quote the file, so it is
     /// dropped.
     #[code("terms-parse-invalid")]

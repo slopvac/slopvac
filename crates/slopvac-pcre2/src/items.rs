@@ -7,7 +7,7 @@
 //! `next_item_length` bytes: one literal, class, escape, group parenthesis or `|`, with its
 //! quantifier and any whitespace, comment or `\Q`/`\E` up to the next item. Most items do
 //! their work by moving the subject position, which the meter charges at the next callout.
-//! Five kinds can do work and fail before the next callout without moving it, so the meter
+//! Four kinds can do work and fail before the next callout without moving it, so the meter
 //! charges them in advance:
 //!
 //! * a backreference compares up to the length of its group (`match_ref`, `pcre2_match.c`);
@@ -15,9 +15,18 @@
 //! * a counted repeat `x{m…}` of a single item reads up to `m` characters before it can fail
 //!   short of its minimum;
 //! * each branch of a lookbehind walks back up to its length before its first item
-//!   (`OP_REVERSE` and `OP_VREVERSE`), and fails without a callout near the subject start;
-//! * the end of a script run rescans the whole run each time the match leaves the group
-//!   (`OP_SCRIPT_RUN` at the end of the group, `PRIV(script_run)`).
+//!   (`OP_REVERSE` and `OP_VREVERSE`), and fails without a callout near the subject start.
+//!
+//! A class that lists `k` Unicode properties, two or more, checks them in turn at each
+//! character it reads (`PRIV(xclass)`, `pcre2_xclass.c`), so it costs `k` units a character.
+//! It pays `k` for each character it can read and fail on ahead (its minimum and one more),
+//! and every byte the subject position of its pattern moves costs the largest such `k` of the
+//! pattern ([`Analysis::units_per_byte`]): a lazy repeat reads its next character between two
+//! callouts of the item after it.
+//!
+//! A script run is not charged: PCRE2 rescans the run at each exit of its group
+//! (`PRIV(script_run)`), which no bound linear in the subject covers, so [`Analysis`] reports
+//! it for the host to refuse.
 //!
 //! A group's repeat needs no charge: PCRE2 copies the group for each counted iteration, and
 //! every copy has callouts of its own.
@@ -26,10 +35,9 @@
 //! charge depends on it: the counts of a quantifier (`read_repeat_counts`, `pcre2_compile.c`)
 //! and the back reference or octal reading of `\` and digits (`PRIV(check_escape)`). Where it
 //! cannot tell, it charges more (a `{m` inside `\Q…\E`, say), never less. The groups of a
-//! lookbehind or a script run are read from the opening and closing items; a pattern whose
-//! text could hide a literal parenthesis from that reading (`\Q`, a `#` comment or a callout
-//! string) charges every lookbehind for every branch of the pattern and every closing item as
-//! the end of a script run.
+//! lookbehind are read from the opening and closing items; a pattern whose text could hide a
+//! literal parenthesis from that reading (`\Q`, a `#` comment or a callout string) charges
+//! every lookbehind for every branch of the pattern.
 
 /// What PCRE2 reports about a compiled pattern that the charges depend on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,9 +61,9 @@ pub(crate) struct NextItem {
     pub(crate) lookbehind_branches: u64,
     /// The most characters the lookbehind inspects behind its position.
     pub(crate) lookbehind_length: u64,
-    /// The item closes a script run, which PCRE2 rescans back to the group start: at most to
-    /// the start of the match attempt, or the largest lookbehind before it.
-    pub(crate) script_run_end: bool,
+    /// The Unicode properties that a class of the item lists, when two or more, else zero.
+    /// The class reads up to [`Self::fixed`] characters and one more before the next callout.
+    pub(crate) class_properties: u64,
 }
 
 /// The charge of the item at one pattern position.
@@ -65,8 +73,6 @@ pub(crate) struct ItemCharge {
     pub(crate) position: usize,
     /// What the item costs ahead of the next callout.
     pub(crate) next: NextItem,
-    /// [`PatternFacts::max_lookbehind`] of the pattern.
-    pub(crate) max_lookbehind: u64,
 }
 
 impl ItemCharge {
@@ -89,20 +95,15 @@ impl ItemCharge {
         later.saturating_mul(behind).saturating_add(first)
     }
 
-    /// The units of the charge at `current`, in the match attempt that starts at `start`, in a
-    /// subject of `subject_length` bytes.
-    pub(crate) fn units(self, start: usize, current: usize, subject_length: usize) -> u64 {
-        let current_u = current as u64;
+    /// The units of the charge at `current` in a subject of `subject_length` bytes.
+    pub(crate) fn units(self, current: usize, subject_length: usize) -> u64 {
         let mut units = self.next.fixed;
         if self.next.rest_of_subject {
             units = units.saturating_add(subject_length.saturating_sub(current) as u64);
         }
-        units = units.saturating_add(self.lookbehind_walks(current_u));
-        if self.next.script_run_end {
-            let run = (current.saturating_sub(start) as u64).saturating_add(self.max_lookbehind);
-            units = units.saturating_add(run.min(current_u));
-        }
-        units
+        units = units.saturating_add(self.lookbehind_walks(current as u64));
+        let read = self.next.fixed.saturating_add(1);
+        units.saturating_add(self.next.class_properties.saturating_mul(read))
     }
 }
 
@@ -128,6 +129,12 @@ pub(crate) struct Analysis {
     /// Whether an item calls a group: a recursion such as `(?R)` or a subroutine call such as
     /// `(?1)`, `(?&name)` or `\g<name>`.
     pub(crate) calls_group: bool,
+    /// Whether an item opens a script run: `(*sr:`, `(*script_run:`, `(*asr:` or
+    /// `(*atomic_script_run:`.
+    pub(crate) holds_script_run: bool,
+    /// The units each byte that the subject position moves costs: the most Unicode properties
+    /// that one class of the pattern lists, and at least one.
+    pub(crate) units_per_byte: u64,
 }
 
 /// How many characters the lookbehind whose text is the argument, from its opening item to its
@@ -161,21 +168,24 @@ pub(crate) fn analyse(
     if !structure_holds {
         conservative_group_charges(&texts, &mut charges, facts);
     }
-    let max_lookbehind = u64::from(facts.max_lookbehind);
+    let units_per_byte = charges
+        .iter()
+        .map(|(_, next)| next.class_properties)
+        .fold(1, u64::max);
     let mut charges: Vec<ItemCharge> = charges
         .into_iter()
         .filter(|(_, next)| *next != NextItem::default())
-        .map(|(position, next)| ItemCharge {
-            position,
-            next,
-            max_lookbehind,
-        })
+        .map(|(position, next)| ItemCharge { position, next })
         .collect();
     charges.sort_unstable_by_key(|c| c.position);
     Analysis {
         charges,
         slow: reader.slow,
         calls_group: texts.iter().any(|&(_, item)| calls_group(item)),
+        holds_script_run: texts
+            .iter()
+            .any(|&(_, item)| SCRIPT_RUN_OPENERS.iter().any(|p| item.starts_with(p))),
+        units_per_byte,
     }
 }
 
@@ -189,17 +199,13 @@ fn hides_parentheses(pattern: &[u8]) -> bool {
 }
 
 /// The group charges when the groups cannot be read: every lookbehind pays for every branch of
-/// the pattern, each the pattern's largest lookbehind, and every closing item ends a script run
-/// if the pattern has one.
+/// the pattern, each the pattern's largest lookbehind.
 fn conservative_group_charges(
     texts: &[(usize, &[u8])],
     charges: &mut [(usize, NextItem)],
     facts: PatternFacts,
 ) {
     let branches = 1 + texts.iter().filter(|(_, t)| t.starts_with(b"|")).count() as u64;
-    let has_script_run = texts
-        .iter()
-        .any(|(_, t)| opens(t) == Some(Opener::ScriptRun));
     // The reader pushed one charge for each item, in the order of `texts`.
     for (&(_, item), (_, next)) in texts.iter().zip(charges.iter_mut()) {
         let lookbehind = opens(item) == Some(Opener::Lookbehind);
@@ -209,7 +215,6 @@ fn conservative_group_charges(
         } else {
             0
         };
-        next.script_run_end = has_script_run && item.starts_with(b")");
     }
 }
 
@@ -226,7 +231,7 @@ const LOOKBEHIND_OPENERS: [&[u8]; 9] = [
     b"(*non_atomic_positive_lookbehind:",
 ];
 
-/// The opening items of a script run.
+/// The opening items of a script run, which only PCRE2's lower-case spellings open.
 const SCRIPT_RUN_OPENERS: [&[u8]; 4] = [
     b"(*sr:",
     b"(*script_run:",
@@ -239,8 +244,6 @@ const SCRIPT_RUN_OPENERS: [&[u8]; 4] = [
 enum Opener {
     /// A lookbehind: `(?<=`, `(?<!`, `(?<*` or an alpha form such as `(*plb:`.
     Lookbehind,
-    /// A script run: `(*sr:`, `(*script_run:`, `(*asr:` or `(*atomic_script_run:`.
-    ScriptRun,
     /// Any other group.
     Other,
 }
@@ -254,8 +257,6 @@ fn opens(item: &[u8]) -> Option<Opener> {
     }
     Some(if LOOKBEHIND_OPENERS.iter().any(|p| item.starts_with(p)) {
         Opener::Lookbehind
-    } else if SCRIPT_RUN_OPENERS.iter().any(|p| item.starts_with(p)) {
-        Opener::ScriptRun
     } else {
         Opener::Other
     })
@@ -350,7 +351,7 @@ impl<'a> Reader<'a> {
             self.note(SlowShape::Backreference);
         }
         if let Some(rest) = item.strip_prefix(b")") {
-            next.script_run_end = self.close(position, quantifier_repeats(rest));
+            self.close(position, quantifier_repeats(rest));
         } else if let Some(kind) = opens(item) {
             self.open(kind, position);
         } else if item.starts_with(b"|") {
@@ -359,6 +360,9 @@ impl<'a> Reader<'a> {
             }
         } else {
             next.fixed = scan.min_count;
+            if scan.properties >= 2 {
+                next.class_properties = scan.properties;
+            }
             if !item.starts_with(b"(") && quantifier_repeats(&item[atom_end(item)..]) {
                 self.mark(true);
             }
@@ -383,14 +387,14 @@ impl<'a> Reader<'a> {
 
     /// Close the innermost group at the closing item at `position`, which `repeated` repeats:
     /// a nested repeat when it holds a repeat too. Charges the walks of a lookbehind to its
-    /// opening item. True when the group is a script run.
-    fn close(&mut self, position: usize, repeated: bool) -> bool {
+    /// opening item.
+    fn close(&mut self, position: usize, repeated: bool) {
         if self.frames.len() < 2 {
             self.underflow = true;
-            return false;
+            return;
         }
         let Some(frame) = self.frames.pop() else {
-            return false;
+            return;
         };
         if repeated && frame.repeat {
             self.note(SlowShape::NestedRepeat);
@@ -408,7 +412,6 @@ impl<'a> Reader<'a> {
                 next.lookbehind_length = u64::from(length);
             }
         }
-        frame.kind == Opener::ScriptRun
     }
 
     /// Record in the innermost open group whether it now holds a repeat.
@@ -435,6 +438,8 @@ struct ItemScan {
     grapheme: bool,
     /// The largest `m` of a `{m…}` outside a class and an escape.
     min_count: u64,
+    /// The Unicode properties the item lists ([`unicode_properties`]).
+    properties: u64,
 }
 
 /// Scan the text of one item for backreferences, `\X` and counted repeats, skipping classes,
@@ -470,7 +475,36 @@ fn scan_item(item: &[u8], facts: PatternFacts) -> ItemScan {
             _ => i += 1,
         }
     }
+    scan.properties = unicode_properties(item);
     scan
+}
+
+/// How many Unicode properties the text of one item lists, as an upper bound of the properties
+/// that PCRE2 checks in turn for one character of a class (`XCL_PROP` and `XCL_NOTPROP`): each
+/// `\p` and `\P`, each `\d`, `\D`, `\s`, `\S`, `\w` and `\W`, which are properties under
+/// `PCRE2_UCP`, and each POSIX name such as `[:alpha:]`, wherever the item holds it.
+fn unicode_properties(item: &[u8]) -> u64 {
+    let mut properties = 0;
+    let mut i = 0;
+    while i < item.len() {
+        match item[i] {
+            b'\\' => {
+                if matches!(
+                    item.get(i + 1),
+                    Some(b'p' | b'P' | b'd' | b'D' | b's' | b'S' | b'w' | b'W')
+                ) {
+                    properties += 1;
+                }
+                i = escape_end(item, i);
+            }
+            b'[' if item.get(i + 1) == Some(&b':') => {
+                properties += 1;
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    properties
 }
 
 /// The end of the `\Q…\E` that starts at `i`, past its `\E`, or `None` when the escape at `i`
@@ -669,7 +703,7 @@ mod tests {
         fixed: 0,
         lookbehind_branches: 0,
         lookbehind_length: 0,
-        script_run_end: false,
+        class_properties: 0,
     };
 
     /// A measure that knows no lookbehind, so each walks back the pattern's largest.
@@ -804,50 +838,99 @@ mod tests {
         );
     }
 
-    /// PCRE2 rescans a script run each time the match leaves it, so the closing item pays.
+    /// A script run is reported, not charged: no item of it pays ahead.
     #[test]
-    fn the_end_of_a_script_run_charges_its_rescan() {
-        let pattern = "(*sr:.+)(a)";
-        let items = ["(*sr:", ".+", ")", "(", "a", ")"];
-        let end = NextItem {
-            script_run_end: true,
-            ..NextItem::default()
+    fn a_script_run_is_reported_and_charges_nothing_ahead() {
+        for (pattern, items) in [
+            ("(*sr:.+)(a)", vec!["(*sr:", ".+", ")", "(", "a", ")"]),
+            (
+                "x(*atomic_script_run:a)",
+                vec!["x", "(*atomic_script_run:", "a", ")"],
+            ),
+        ] {
+            let analysis = analyse(
+                pattern.as_bytes(),
+                &split(pattern, &items),
+                FACTS,
+                &unmeasured,
+            );
+            assert!(analysis.holds_script_run, "{pattern}");
+            assert_eq!(analysis.charges, [], "{pattern}");
+        }
+        let pattern = "(*pla:a)";
+        let items = split(pattern, &["(*pla:", "a", ")"]);
+        assert!(!analyse(pattern.as_bytes(), &items, FACTS, &unmeasured).holds_script_run);
+    }
+
+    /// A class pays each of its Unicode properties, when it lists two or more, for each
+    /// character it reads ahead, and the pattern pays the most properties of one class for
+    /// each byte its position moves.
+    #[test]
+    fn a_class_of_several_unicode_properties_charges_each_property() {
+        for (item, properties) in [
+            (r"[\p{Latin}\p{Greek}\p{Cyrillic}]+", 3),
+            (r"[^\pL\P{Greek}]", 2),
+            (r"[\w\s-]*", 2),
+            ("[[:alpha:][:^digit:]]", 2),
+        ] {
+            let analysis = analyse(item.as_bytes(), &[(0, item.len())], FACTS, &unmeasured);
+            let class = NextItem {
+                class_properties: properties,
+                ..NextItem::default()
+            };
+            assert_eq!(
+                analysis.charges,
+                [ItemCharge {
+                    position: 0,
+                    next: class
+                }],
+                "{item}"
+            );
+            assert_eq!(analysis.units_per_byte, properties, "{item}");
+        }
+        for item in [r"[\p{Latin}]+", r"\p{Lu}", r"[a-zé\w]", r"\w+"] {
+            let analysis = analyse(item.as_bytes(), &[(0, item.len())], FACTS, &unmeasured);
+            assert_eq!(analysis.charges, [], "{item}");
+            assert_eq!(analysis.units_per_byte, 1, "{item}");
+        }
+        let counted = ItemCharge {
+            position: 0,
+            next: NextItem {
+                fixed: 4,
+                class_properties: 2,
+                ..NextItem::default()
+            },
         };
-        assert_eq!(charged(pattern, &items, FACTS), [(7, end)]);
+        assert_eq!(
+            counted.units(0, 100),
+            14,
+            "the minimum, and 2 for each of 5 reads"
+        );
     }
 
     /// Behind `\Q`, a literal parenthesis is an item of its own, so the groups cannot be
-    /// read: every lookbehind pays for every branch, and every closing item for a script run.
+    /// read: every lookbehind pays for every branch.
     #[test]
     fn a_pattern_that_can_hide_a_parenthesis_charges_every_group_conservatively() {
-        let pattern = r"(*sr:\Q)\E.+|b)(?<=a)";
-        let items = [
-            "(*sr:", r"\Q", r")\E", ".+", "|", "b", ")", "(?<=", "a", ")",
-        ];
+        let pattern = r"(?:\Q)\E.+|b)(?<=a)";
+        let items = ["(?:", r"\Q", r")\E", ".+", "|", "b", ")", "(?<=", "a", ")"];
         let analysis = analyse(
             pattern.as_bytes(),
             &split(pattern, &items),
             FACTS,
             &unmeasured,
         );
-        let ends: Vec<usize> = analysis
-            .charges
-            .iter()
-            .filter(|c| c.next.script_run_end)
-            .map(|c| c.position)
-            .collect();
-        assert_eq!(ends, [7, 14, 20], "every closing item");
         let walks: Vec<(usize, u64)> = analysis
             .charges
             .iter()
             .filter(|c| c.next.lookbehind_branches > 0)
             .map(|c| (c.position, c.next.lookbehind_branches))
             .collect();
-        assert_eq!(walks, [(15, 2)], "every branch of the pattern");
+        assert_eq!(walks, [(13, 2)], "every branch of the pattern");
     }
 
     #[test]
-    fn a_charge_is_bounded_by_the_subject_start_and_the_attempt() {
+    fn a_lookbehind_walk_is_bounded_by_the_subject_start() {
         let walk = ItemCharge {
             position: 0,
             next: NextItem {
@@ -855,29 +938,14 @@ mod tests {
                 lookbehind_length: 255,
                 ..NextItem::default()
             },
-            max_lookbehind: 255,
         };
-        assert_eq!(walk.units(0, 10, 100), 30, "no walk past the subject start");
-        assert_eq!(walk.units(0, 1_000, 2_000), 765);
+        assert_eq!(walk.units(10, 100), 30, "no walk past the subject start");
+        assert_eq!(walk.units(1_000, 2_000), 765);
         assert_eq!(
-            walk.units(0, 5_000, 6_000),
+            walk.units(5_000, 6_000),
             510,
             "the first walk moves to its first callout, which charges it"
         );
-        let end = ItemCharge {
-            position: 0,
-            next: NextItem {
-                script_run_end: true,
-                ..NextItem::default()
-            },
-            max_lookbehind: 4,
-        };
-        assert_eq!(
-            end.units(100, 150, 200),
-            54,
-            "the attempt and the lookbehind"
-        );
-        assert_eq!(end.units(0, 2, 200), 2, "no rescan past the subject start");
     }
 
     #[test]

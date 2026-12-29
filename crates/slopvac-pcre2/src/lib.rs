@@ -555,8 +555,9 @@ impl Regex {
 ///
 /// A search is charged one unit at each callout, plus one more for each eight capture groups
 /// (the JIT copies the capture vector at each callout), plus the bytes the subject position
-/// moved since the last callout of the same match attempt, plus the advance charge of the item
-/// after the callout (see the `items` module). Each call is also charged the bytes from its
+/// moved since the last callout of the same match attempt, times the units a byte of the
+/// pattern (more than one when a class of it lists several Unicode properties), plus the
+/// advance charge of the item after the callout (see the `items` module). Each call is also charged the bytes from its
 /// start offset to the end of its match, or to the end of the subject when it finds none: the
 /// advance from one start position to the next, which PCRE2 makes between callouts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -604,6 +605,8 @@ pub(crate) struct CallMeter<'a> {
     meter: &'a mut WorkMeter,
     charges: &'a [items::ItemCharge],
     per_callout: u64,
+    /// The units each byte that the subject position moves costs.
+    units_per_byte: u64,
     /// The start of the current match attempt, `None` before the first callout of a call.
     attempt: Option<usize>,
     /// The subject position at the last callout of the attempt.
@@ -631,14 +634,14 @@ impl CallMeter<'_> {
             self.attempt = Some(start);
             self.last = start;
         }
-        let moved = position.abs_diff(self.last) as u64;
+        let moved = (position.abs_diff(self.last) as u64).saturating_mul(self.units_per_byte);
         self.last = position;
         let ahead = self
             .charges
             .binary_search_by_key(&item, |c| c.position)
             .ok()
             .and_then(|at| self.charges.get(at))
-            .map_or(0, |c| c.units(start, position, subject_length));
+            .map_or(0, |c| c.units(position, subject_length));
         self.meter
             .charge(self.per_callout.saturating_add(moved).saturating_add(ahead))
     }
@@ -660,8 +663,10 @@ pub struct MeteredRegex {
     regex: Regex,
     charges: Arc<[items::ItemCharge]>,
     per_callout: u64,
+    units_per_byte: u64,
     slow: Option<SlowShape>,
     calls_group: bool,
+    holds_script_run: bool,
 }
 
 impl MeteredRegex {
@@ -706,8 +711,10 @@ impl MeteredRegex {
             regex,
             charges: analysis.charges.into(),
             per_callout,
+            units_per_byte: analysis.units_per_byte,
             slow: analysis.slow,
             calls_group: analysis.calls_group,
+            holds_script_run: analysis.holds_script_run,
         })
     }
 
@@ -752,6 +759,15 @@ impl MeteredRegex {
         self.calls_group
     }
 
+    /// Whether the pattern holds a script run: `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or
+    /// `(*atomic_script_run:…)`. The meter does not charge the rescan of the run that PCRE2
+    /// does each time the match leaves the group (`PRIV(script_run)`), which can grow with the
+    /// square of the subject. A host that compiles authored patterns refuses these.
+    #[must_use]
+    pub const fn holds_script_run(&self) -> bool {
+        self.holds_script_run
+    }
+
     /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
     /// `f`, charging the work of every call to `meter`. A `Break` from `f` stops the scan and
     /// is returned. The scan releases this thread's contexts before each call of `f`, so `f`
@@ -776,6 +792,7 @@ impl MeteredRegex {
                 meter: &mut *meter,
                 charges: &self.charges,
                 per_callout: self.per_callout,
+                units_per_byte: self.units_per_byte,
                 attempt: None,
                 last: 0,
             };

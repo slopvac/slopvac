@@ -188,6 +188,7 @@ mod tests {
             (r"(?:a|b)*[!?]", "ab".repeat(300)),
             (r"(?<=\bv|\bversion )\d+", "version 1 and v3 ".repeat(100)),
             (r"(?i)(a+)\1[!?]", "a".repeat(200)),
+            (r"[\p{Latin}\p{Greek}\p{Cyrillic}]+[!?]", "ā".repeat(128)),
         ] {
             assert_eq!(verdict(&EngineProbe, pattern, &text), Ok(()), "{pattern}");
         }

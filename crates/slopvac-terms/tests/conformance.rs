@@ -39,6 +39,7 @@ mod conformance {
             "longer than 8192 bytes",
             "match an empty string",
             "calls a group by recursion or as a subroutine",
+            "holds a script run",
         ] {
             assert!(description.contains(refusal), "{refusal}: {description}");
         }

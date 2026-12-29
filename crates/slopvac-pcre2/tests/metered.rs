@@ -49,11 +49,6 @@ fn metered(pattern: &str) -> MeteredRegex {
 #[case::spaced_count(r"(*NO_JIT)(*NO_START_OPT)(?!a{ 4000 }).", "a".repeat(3_999))]
 #[case::lookbehind_walk(r"(*NO_JIT)(?<!.{4000})a", "a".repeat(3_999))]
 #[case::lookbehind_walk_jit(r"(?<!.{4000})a", "a".repeat(3_999))]
-#[case::script_run(
-    r"(*NO_JIT)(*NO_AUTO_POSSESS)(*NO_START_OPT)\A(*script_run:.+)[!?]",
-    "a".repeat(4_000)
-)]
-#[case::script_run_jit(r"\A(*sr:.+)[!?]", "a".repeat(4_000))]
 fn a_catastrophic_pattern_spends_the_budget_and_is_abandoned(
     #[case] pattern: &str,
     #[case] subject: String,
@@ -226,4 +221,49 @@ fn a_metered_pattern_says_whether_it_calls_a_group(#[case] pattern: &str, #[case
     assert_eq!(re.calls_group(), calls, "{pattern}");
     let mut meter = WorkMeter::new(u64::MAX);
     assert!(matches(&re, "(a(b)) aab", &mut meter).is_ok(), "{pattern}");
+}
+
+/// A script run compiles and runs metered; the pattern says it holds one, for the host that
+/// refuses such authored patterns. A quoted or a class `(*sr:` is no script run.
+#[rstest]
+#[case::short(r"\A(*sr:\w+)", true)]
+#[case::long(r"(*script_run:\d+)", true)]
+#[case::atomic_short(r"(*asr:\w+)", true)]
+#[case::atomic_long(r"x(*atomic_script_run:\d+)", true)]
+#[case::lookahead(r"(*pla:a)a", false)]
+#[case::atomic_group(r"(*atomic:a+)", false)]
+#[case::quoted(r"\Q(*sr:a)\E", false)]
+#[case::class(r"[(*sr:)]", false)]
+fn a_metered_pattern_says_whether_it_holds_a_script_run(
+    #[case] pattern: &str,
+    #[case] holds: bool,
+) {
+    let re = metered(pattern);
+    assert_eq!(re.holds_script_run(), holds, "{pattern}");
+    let mut meter = WorkMeter::new(u64::MAX);
+    assert!(matches(&re, "(*sr:a) x12", &mut meter).is_ok(), "{pattern}");
+}
+
+/// A class that lists several Unicode properties checks each in turn at every character it
+/// reads above U+00FF (`PRIV(xclass)`, `pcre2_xclass.c`), which the match limit does not
+/// count. Three scripts match the same text as one and pay at least two more units for each
+/// of its characters.
+#[rstest]
+#[case::interpreter("(*NO_JIT)")]
+#[case::jit("")]
+fn a_class_of_several_unicode_properties_pays_for_each_property(#[case] mode: &str) {
+    let subject = "ā".repeat(128);
+    let searched = |class: &str| {
+        let mut meter = WorkMeter::new(u64::MAX);
+        let found = matches(&metered(&format!("{mode}{class}+")), &subject, &mut meter).unwrap();
+        (found, meter.used())
+    };
+    let (one_found, one) = searched(r"[\p{Latin}]");
+    let (three_found, three) = searched(r"[\p{Latin}\p{Greek}\p{Cyrillic}]");
+    assert_eq!(one_found, vec![0..subject.len()]);
+    assert_eq!(three_found, one_found);
+    assert!(
+        three >= one + 2 * 128,
+        "{three} units for three properties, {one} for one"
+    );
 }

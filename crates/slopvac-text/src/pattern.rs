@@ -226,6 +226,13 @@ impl MeteredPattern {
         self.0.calls_group()
     }
 
+    /// Whether the pattern holds a script run such as `(*sr:…)`, whose rescans the meter does
+    /// not charge ([`MeteredRegex::holds_script_run`]).
+    #[must_use]
+    pub fn holds_script_run(&self) -> bool {
+        self.0.holds_script_run()
+    }
+
     /// Hand each non-overlapping match, left to right, to `f` as it is found, charging the
     /// search to `meter`. A `Break` from `f` stops the scan and is returned.
     ///
