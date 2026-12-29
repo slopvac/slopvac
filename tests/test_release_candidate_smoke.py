@@ -222,13 +222,22 @@ def test_check_sums_requires_the_verified_bytes(tmp_path):
 # --- check-binary, with a stand-in binary -------------------------------------------
 
 
+def lint_report(version: str = VERSION, code: int = 1, **summary) -> dict:
+    """The parts of a v3 lint report of note.md that check-binary reads, as slopvac writes
+    them for a lint that exited `code`."""
+    return {
+        "schema_version": 3,
+        "slopvac_version": version,
+        "summary": {"documents": 1, "findings": 2, "passed": code == 0, **summary},
+        "documents": [{"path": "note.md", "findings": [{"rule": "a"}, {"rule": "b"}]}],
+        "notices": [],
+    }
+
+
 def fake_binary(tmp_path: Path, *, version: str = VERSION, report: object = None, code: int = 1):
     """A `slopvac` that prints `version` and, for `lint`, `report` as JSON with `code`."""
     if report is None:
-        report = {
-            "slopvac_version": version,
-            "summary": {"documents": 1, "findings": 2},
-        }
+        report = lint_report(version, code)
     body = report if isinstance(report, str) else json.dumps(report)
     data = tmp_path / "report.json"
     data.write_text(body, encoding="utf-8")
@@ -250,6 +259,18 @@ def test_a_working_binary_passes(tmp_path, code):
     assert smoke.main(["check-binary", str(fake_binary(tmp_path, code=code)), "--tag", TAG]) == 0
 
 
+def _without(key: str) -> dict:
+    report = lint_report()
+    del report[key]
+    return report
+
+
+def _document(**fields) -> dict:
+    report = lint_report()
+    report["documents"] = [{**report["documents"][0], **fields}]
+    return report
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -257,18 +278,34 @@ def test_a_working_binary_passes(tmp_path, code):
         {"code": 2},
         {"report": "not json"},
         {"report": ["a list"]},
-        {"report": {"slopvac_version": "3.0.0-rc.13", "summary": {"documents": 1, "findings": 1}}},
-        {"report": {"slopvac_version": VERSION, "summary": {"documents": 1, "findings": 0}}},
-        {"report": {"slopvac_version": VERSION, "summary": {"documents": 0, "findings": 1}}},
-        {"report": {"slopvac_version": VERSION}},
+        {"report": lint_report("3.0.0-rc.13")},
+        {"report": lint_report(findings=0)},
+        {"report": lint_report(documents=0)},
+        {"report": _without("summary")},
+        {"report": lint_report(documents=True)},
+        {"report": lint_report(findings=True)},
+        {"report": {**lint_report(), "schema_version": True}},
+        {"report": {**lint_report(), "schema_version": 2}},
+        {"report": _without("documents")},
+        {"report": _without("notices")},
+        {"report": {**lint_report(), "documents": []}},
+        {"report": _document(findings=[])},
+        {"report": _document(path="other.md")},
+        {"report": lint_report(passed=True)},
+        {"report": lint_report(code=1), "code": 0},
+        {"report": lint_report(passed=None)},
     ],
     ids=[
         "wrong-version", "lint-exit-2", "not-json", "not-an-object", "report-version",
-        "no-finding", "no-document", "no-summary",
+        "no-finding", "no-document", "no-summary", "bool-documents", "bool-findings",
+        "bool-schema-version", "schema-version-2", "no-documents", "no-notices",
+        "empty-documents", "no-document-finding", "another-document",
+        "passed-on-exit-1", "failed-on-exit-0", "passed-missing",
     ],
 )
 def test_a_broken_binary_fails(tmp_path, kwargs):
     assert smoke.main(["check-binary", str(fake_binary(tmp_path, **kwargs)), "--tag", TAG]) == 1
+
 
 
 # --- evidence -----------------------------------------------------------------------

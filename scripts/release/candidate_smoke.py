@@ -143,6 +143,47 @@ def _run(argv: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _is_count(value: object) -> bool:
+    # bool subclasses int, and `True == 1`, so a boolean is never a count.
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _has_a_finding_on_the_note(document: object) -> bool:
+    if not isinstance(document, dict) or document.get("path") != "note.md":
+        return False
+    findings = document.get("findings")
+    return isinstance(findings, list) and bool(findings)
+
+
+def check_report(report: object, version: str, exit_code: int) -> None:
+    """Require the fields of schemas/v3/lint-report.schema.json that the smoke test relies
+    on: a v3 report from `version` with one document, `note.md`, that has a finding, and a
+    `summary.passed` that is true exactly when lint exited 0 (docs/contract/lint-report.md).
+    """
+    if not isinstance(report, dict) or report.get("slopvac_version") != version:
+        raise SmokeError(f"the lint report is not from slopvac {version}")
+    summary, documents = report.get("summary"), report.get("documents")
+    if (
+        report.get("schema_version") != 3
+        or not _is_count(report.get("schema_version"))
+        or not isinstance(summary, dict)
+        or not isinstance(documents, list)
+        or not isinstance(report.get("notices"), list)
+    ):
+        raise SmokeError("the lint report is not a v3 lint report")
+    findings = summary.get("findings")
+    if summary.get("documents") != 1 or not _is_count(summary.get("documents")):
+        raise SmokeError(f"the lint report does not count one document: {summary}")
+    if not isinstance(findings, int) or isinstance(findings, bool) or findings < 1:
+        raise SmokeError(f"the lint report counts no finding: {summary}")
+    document = documents[0] if len(documents) == 1 else None
+    if not _has_a_finding_on_the_note(document):
+        raise SmokeError("the lint report has no finding on note.md")
+    passed = summary.get("passed")
+    if not isinstance(passed, bool) or passed != (exit_code == 0):
+        raise SmokeError(f"summary.passed is {passed!r}, but lint exited {exit_code}")
+
+
 def check_binary(binary: Path, tag: str) -> None:
     """`--version` names the candidate, and a lint writes a report with one finding."""
     version = parse_candidate_tag(tag).cargo_version
@@ -164,12 +205,7 @@ def check_binary(binary: Path, tag: str) -> None:
         report = json.loads(done.stdout)
     except json.JSONDecodeError as err:
         raise SmokeError(f"lint printed no JSON report ({err.msg})") from err
-    summary = report.get("summary") if isinstance(report, dict) else None
-    if not isinstance(summary, dict) or report.get("slopvac_version") != version:
-        raise SmokeError(f"the lint report is not from slopvac {version}")
-    findings = summary.get("findings")
-    if summary.get("documents") != 1 or not isinstance(findings, int) or findings < 1:
-        raise SmokeError(f"the lint report shows no finding on one document: {summary}")
+    check_report(report, version, done.returncode)
 
 
 def evidence(tag: str, commit: str, run_url: str, release_url: str, day: date) -> str:
