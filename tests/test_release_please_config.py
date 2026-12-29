@@ -111,10 +111,18 @@ _SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z
 
 
 def _generic_bump(text: str, version: str) -> str:
-    return "".join(
-        _SEMVER.sub(version, line) if _MARKER in line else line
-        for line in text.splitlines(keepends=True)
-    )
+    """release-please's Generic updater: a marker line, or a start/end block, takes the version."""
+    out: list[str] = []
+    in_block = False
+    for line in text.splitlines(keepends=True):
+        if "x-release-please-start-version" in line:
+            in_block = True
+        elif "x-release-please-end" in line:
+            in_block = False
+        elif in_block or _MARKER in line:
+            line = _SEMVER.sub(version, line)
+        out.append(line)
+    return "".join(out)
 
 
 def test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref():
@@ -319,6 +327,11 @@ def _bumps(package_path: str, version: str) -> dict[str, Callable[[str], str]]:
                 text, version
             )
             continue
+        if entry["type"] == "generic":
+            bumps[_repo_path(package_path, entry["path"])] = lambda text: _generic_bump(
+                text, version
+            )
+            continue
         match = _LOCK_ENTRY.fullmatch(entry["jsonpath"])
         if entry["type"] == "toml" and match:
             path = _repo_path(package_path, entry["path"])
@@ -356,3 +369,23 @@ def test_a_release_pr_keeps_uv_lock_in_step(tmp_path, package_path, version):
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+INTEGRATION_PINS = {
+    "integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml": 1,
+    "integrations/trunk/linters/slopvac/plugin.yaml": 2,
+}
+_PIN = re.compile(r"(?:slopvac==|known_good_version: )(?P<v>[0-9A-Za-z.+-]+)")
+
+
+def test_release_please_rewrites_every_integration_pin():
+    """A candidate bump moves each MegaLinter and Trunk pin through the generic updater."""
+    generic = {f["path"] for f in _extra_files() if f.get("type") == "generic"}
+    for path, count in INTEGRATION_PINS.items():
+        assert path in generic, path
+        text = (ROOT / path).read_text(encoding="utf-8")
+        before = [m["v"] for m in _PIN.finditer(text)]
+        assert len(before) == count, path
+        bumped = _generic_bump(text, "9.8.7-rc.6")
+        assert [m["v"] for m in _PIN.finditer(bumped)] == ["9.8.7-rc.6"] * count, path
+        assert bumped.replace("9.8.7-rc.6", before[0]) == text, path

@@ -35,7 +35,9 @@ LIVE_SCHEMA_URL = (
     "megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json"
 )
 TRUNK = ROOT / "integrations/trunk/linters/slopvac/plugin.yaml"
-SEMVER_PIN = re.compile(r"slopvac==(\d+\.\d+\.\d+)(?![\w.])")
+# A release pin, or the candidate release-please writes: 3.0.0 or 3.0.0-rc.15.
+PIN = r"\d+\.\d+\.\d+(?:-rc\.\d+)?"
+SEMVER_PIN = re.compile(rf"slopvac==({PIN})(?![\w.])")
 
 
 def _load(path: Path) -> dict:
@@ -227,7 +229,7 @@ def test_trunk_tool_and_linter_share_one_version():
     (tool,) = definition["tools"]["definitions"]
     assert tool["package"] == "slopvac"
     assert _trunk_linter()["tools"] == [tool["name"]]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", str(tool["known_good_version"]))
+    assert re.fullmatch(PIN, str(tool["known_good_version"]))
     assert str(tool["known_good_version"]) == str(_trunk_linter()["known_good_version"])
 
 

@@ -58,6 +58,14 @@
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
+          "type": "generic",
+          "path": "integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"
+        },
+        {
+          "type": "generic",
+          "path": "integrations/trunk/linters/slopvac/plugin.yaml"
+        },
+        {
           "type": "toml",
           "path": "Cargo.toml",
           "jsonpath": "$.workspace.package.version"

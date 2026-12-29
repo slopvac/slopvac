@@ -1,6 +1,6 @@
 # Trunk Code Quality definition for slopvac. See docs/ci/megalinter-trunk.md.
 # The layout mirrors trunk-io/plugins (linters/<name>/plugin.yaml) so the file can be
-# contributed upstream unchanged. Update both known_good_version values with every slopvac release.
+# contributed upstream unchanged. release-please rewrites both known_good_version values with each release.
 version: 0.1
 tools:
   definitions:
@@ -8,7 +8,7 @@ tools:
       runtime: python
       package: slopvac
       shims: [slopvac]
-      known_good_version: 3.0.0
+      known_good_version: 3.0.0 # x-release-please-version
 lint:
   files:
     - name: slopvac-prose
@@ -33,7 +33,7 @@ lint:
       direct_configs: [slopvac.toml]
       affects_cache: [slopvac.toml]
       suggest_if: config_present
-      known_good_version: 3.0.0
+      known_good_version: 3.0.0 # x-release-please-version
       version_command:
         parse_regex: ${semver}
         run: slopvac --version
