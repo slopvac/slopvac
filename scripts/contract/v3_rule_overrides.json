@@ -7032,7 +7032,7 @@
     }
   },
   "prose-craft.directional-ref": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 170) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-8l4.24.91 adds the table-pointer exception, so a table cell may point above or below its table. Bead slopvac-sc49.32 withholds every fix: the replacement is an instruction, because \"the command below\" to \"the following one\" names no target (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 170) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-8l4.24.91 adds the table-pointer exception, so a table cell may point above or below its table. Bead slopvac-sc49.32 withholds every fix: the replacement is an instruction, because \"the command below\" to \"the following one\" names no target (crates/slopvac-engine/tests/fixtures/withheld-fixes.json). Bead slopvac-sc49.46 names the limit of that exception in the fix: the tagger cannot tell whether a cell points at the text right next to its table or further away, because a tagger reads no neighbouring block (docs/contract/plugins.md, section 5), so the fix asks the writer to name a target further away.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
