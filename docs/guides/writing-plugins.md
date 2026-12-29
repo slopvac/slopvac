@@ -96,4 +96,4 @@ A plugin that you add by the path of a project directory is used in place. The l
 
 If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.
 
-To install a published plugin, run `slopvac plugins add <name>`. The GitHub package page of a published plugin shows a `docker pull` snippet: ignore it, and install with `slopvac plugins add <name>`.
+To install a published plugin that an index lists, run `slopvac plugins add <name>`. For one that no index lists, give its source: `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>`. [Publishing a plugin](publishing-plugins.md) covers the key and trust steps that follow. The GitHub package page of a published plugin shows a `docker pull` snippet: ignore it, and install with `slopvac plugins add`.

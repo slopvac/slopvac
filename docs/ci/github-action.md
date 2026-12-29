@@ -125,8 +125,8 @@ The action itself refuses `rdjsonl-file`, `sarif-file` and the Code Climate path
 
 See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. The binary version comes from the `version` input:
 
-- An explicit `version` is one exact pin without a hash. Until 3.0.0 is released, set `version: 3.0.0rc1` or later. Pin the version for reproducible runs.
-- An empty value resolves the latest stable release on PyPI when the step runs, pins that exact version and verifies the sha256 of its wheel before it installs. Once 3.0.0 is released, an empty value installs it.
+- An explicit `version` is one exact pin without a hash. Pin the version for reproducible runs.
+- An empty value resolves the latest stable release on PyPI when the step runs, pins that exact version and verifies the sha256 of its wheel before it installs.
 - The lookup address is `https://pypi.org/pypi/slopvac/json`, and no environment variable changes it. The step installs only wheels, so uv never builds a source distribution.
 - If the lookup fails, the step fails and installs nothing. While the latest stable release is a 2.x package, the action stops with an error that says so before it installs anything.
 - The hashes come from PyPI's metadata. They tie the installed bytes to what PyPI published, not to a signed release.

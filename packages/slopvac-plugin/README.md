@@ -12,7 +12,7 @@ The API reference is generated from the package: [slopvac.dev/api/python](https:
 pip install slopvac-plugin
 ```
 
-The package is on PyPI as `slopvac-plugin`, version 0.2.1 at the time of writing. The `models` extra is covered under "Typed message models" and the `conformance` extra under "Run the conformance suite". This package is the SDK for plugin authors. To install a plugin into a project, use `slopvac plugins add <name>`.
+The package is on PyPI as `slopvac-plugin`, version 0.2.1 at the time of writing. The `models` extra is covered under "Typed message models" and the `conformance` extra under "Run the conformance suite". This package is the SDK for plugin authors. To install a plugin into a project, use `slopvac plugins add <name>` if an index lists it, and `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>` if none does.
 
 ## Write a plugin
 

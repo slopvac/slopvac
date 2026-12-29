@@ -74,10 +74,9 @@ inputs:
   version:
     description: >-
       slopvac version to install, for example "3.0.0".
-      Until 3.0.0 is released, set it to "3.0.0rc1" or later.
       An empty value installs the latest stable release, pinned to its exact version
-      and PyPI sha256 hashes (the log shows both). That release is still a 2.x package,
-      and the Action refuses a slopvac older than 3.0.
+      and PyPI sha256 hashes (the log shows both). The Action refuses a slopvac
+      older than 3.0.
       Setting it is the reproducible choice, and an explicit value is passed through unchanged.
     required: false
     default: ""
@@ -221,8 +220,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
       run: python3 "$ACTION_PATH/scripts/action_v3.py" install
 
-    # An empty `version` resolves to PyPI's latest stable release, which is a
-    # 2.x package without the 3.x command line. Fail closed here, with
+    # A 2.x package lacks the 3.x command line. Fail closed here, with
     # guidance, instead of failing later with an unrelated exit 2. Only the
     # parsed digits reach the annotation, never the binary's raw output.
     - name: Check the slopvac version
@@ -232,7 +230,7 @@ runs:
         BINARY: ${{ format('{0}/slopvac-bin/slopvac', runner.temp) }}
       run: |
         set -euo pipefail
-        guidance='set `version: 3.0.0rc1` (or later) on this Action until 3.0.0 is released'
+        guidance='set `version: 3.0.0` (or later) on this Action'
         out="$("$BINARY" --version 2>/dev/null)" || out=""
         # Accept only a line that starts with the program name: the Rust CLI
         # prints `slopvac X.Y.Z[-pre]`, the 2.x package `slopvac, version X.Y.Z`.

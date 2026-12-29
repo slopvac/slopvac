@@ -645,9 +645,7 @@ def report(env: Mapping[str, str] = os.environ) -> int:
 PYPI_JSON_URL = "https://pypi.org/pypi/slopvac/json"
 _STABLE_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_OLD_MAJOR_GUIDANCE = (
-    "set `version: 3.0.0rc1` (or later) on this Action until 3.0.0 is released"
-)
+_OLD_MAJOR_GUIDANCE = "set `version: 3.0.0` (or later) on this Action"
 
 
 def fetch_pypi_json() -> Any:

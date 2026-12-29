@@ -207,8 +207,8 @@ def test_a_2x_default_is_refused_before_anything_installs(runner):
     done = run("Install slopvac", response=pypi("2.18.1", wheels=(sha(wheel),)))
     assert done.returncode == 1, done.stdout + done.stderr
     assert (
-        "::error title=slopvac::slopvac 2.18.1 is older than 3.0; set `version: 3.0.0rc1` (or later) "
-        "on this Action until 3.0.0 is released"
+        "::error title=slopvac::slopvac 2.18.1 is older than 3.0; set `version: 3.0.0` (or later) "
+        "on this Action"
     ) in done.stdout
     assert not (temp / "slopvac-venv").exists()
     assert not (temp / "slopvac-bin" / "slopvac").exists()
@@ -218,7 +218,7 @@ def test_a_2x_sdist_only_default_is_refused_with_the_upgrade_guidance(runner):
     run, _links, temp = runner
     done = run("Install slopvac", response=pypi("2.18.1", wheels=(), sdists=(SDIST_SHA,)))
     assert done.returncode == 1, done.stdout + done.stderr
-    assert "slopvac 2.18.1 is older than 3.0; set `version: 3.0.0rc1`" in done.stdout
+    assert "slopvac 2.18.1 is older than 3.0; set `version: 3.0.0`" in done.stdout
     assert "no usable wheel" not in done.stdout + done.stderr
     assert not (temp / "slopvac-venv").exists()
 
