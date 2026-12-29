@@ -4,14 +4,8 @@
 //!
 //! Each test reads the JSON report, or compares a human format with it, so the assertions
 //! hold on the report's structure rather than on its wording.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -27,6 +21,7 @@ const SLOP_LEXICON: &str = "core:prose-inflation.slop-lexicon";
 const JARGON: &str = "core:prose-inflation.business-jargon";
 const FIRST_PERSON: &str = "core:prose-craft.first-person-plural";
 
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after a lint.
@@ -48,6 +43,11 @@ fn slopvac(dir: &Path) -> Command {
 }
 
 /// A 3.0 project holding `files`, with a `slopvac.toml` of `config` after its schema line.
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a panic is a failed test"
+)]
 fn project(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(
@@ -64,12 +64,14 @@ fn project(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 /// The exit code and stdout of `slopvac <args>` in `dir`.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn run(dir: &Path, args: &[&str]) -> (Option<i32>, Vec<u8>) {
     let out = slopvac(dir).args(args).output().expect("run");
     (out.status.code(), out.stdout)
 }
 
 /// The exit code and JSON report of `slopvac <args> --format json` in `dir`.
+#[expect(clippy::panic, reason = "test helper: a panic is a failed test")]
 fn report(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
     let (code, stdout) = run(dir, &[args, &["--format", "json"]].concat());
     let doc = serde_json::from_slice(&stdout)
@@ -77,6 +79,7 @@ fn report(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
     (code, doc)
 }
 
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn rule_ids(report: &Value) -> BTreeSet<String> {
     report["documents"]
         .as_array()
@@ -87,6 +90,7 @@ fn rule_ids(report: &Value) -> BTreeSet<String> {
         .collect()
 }
 
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn paths(report: &Value) -> Vec<String> {
     let mut paths: Vec<String> = report["documents"]
         .as_array()
@@ -96,6 +100,24 @@ fn paths(report: &Value) -> Vec<String> {
         .collect();
     paths.sort();
     paths
+}
+
+/// The `(rule_id, line, column)` of each finding in a JSON report, sorted.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
+fn identities(report: &Value) -> Vec<(String, u64, u64)> {
+    let mut ids: Vec<_> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .flat_map(|d| d["findings"].as_array().expect("findings"))
+        .map(|f| {
+            let rule = f["rule_id"].as_str().expect("rule_id").to_owned();
+            let line = f["line"].as_u64().expect("line");
+            (rule, line, f["column"].as_u64().expect("column"))
+        })
+        .collect();
+    ids.sort();
+    ids
 }
 
 /// Whether `bytes` hold an escape character, the start of every ANSI style sequence.
@@ -169,15 +191,16 @@ mod compat {
         }
 
         /// text, json, github, sarif and html still render; every format reports the findings of
-        /// the JSON report, and json is schema version 3.
+        /// the JSON report, each by its rule, line and column, and json is schema version 3.
         /// Compat: opt:lint:--format
         #[test]
         fn the_2x_formats_render_the_same_findings() {
             let dir = project("", &[("bad.md", SLOPPY)]);
             let (code, doc) = report(dir.path(), &["lint", "bad.md"]);
             assert_eq!((code, &doc["schema_version"]), (Some(1), &Value::from(3)));
-            let findings = doc["summary"]["findings"].as_u64().unwrap();
-            assert!(findings > 0);
+            let want = identities(&doc);
+            assert_eq!(want.len() as u64, doc["summary"]["findings"]);
+            assert_ne!(want.len(), 0, "{doc}");
             let render = |format: &str| {
                 let (code, out) = run(dir.path(), &["lint", "--format", format, "bad.md"]);
                 assert_eq!(code, Some(1), "{format}");
@@ -189,20 +212,60 @@ mod compat {
                     .map(|format| scope.spawn(move || render(format)))
                     .map(|run| run.join().unwrap())
             });
+            // `line:column` and a rule ID, as the text, GitHub and HTML formats print them.
+            let at = |line: &str, column: &str, rule: &str| -> (String, u64, u64) {
+                (
+                    rule.to_owned(),
+                    line.parse().unwrap(),
+                    column.parse().unwrap(),
+                )
+            };
+            let sorted = |mut ids: Vec<(String, u64, u64)>| {
+                ids.sort();
+                ids
+            };
             let sarif: Value = serde_json::from_str(&sarif).unwrap();
             assert_eq!(sarif["version"], "2.1.0");
-            assert_eq!(
-                sarif["runs"][0]["results"].as_array().unwrap().len() as u64,
-                findings
-            );
-            let commands = github.lines().filter(|l| l.starts_with("::")).count() as u64;
-            assert_eq!(commands, findings, "{github}");
+            let results = sarif["runs"][0]["results"].as_array().unwrap();
+            let ids = results.iter().map(|r| {
+                let region = &r["locations"][0]["physicalLocation"]["region"];
+                let rule = r["ruleId"].as_str().unwrap().to_owned();
+                let line = region["startLine"].as_u64().unwrap();
+                (rule, line, region["startColumn"].as_u64().unwrap())
+            });
+            assert_eq!(sorted(ids.collect()), want, "{sarif}");
+            // `::error file=bad.md,line=3,col=4,title=core%3A...::message`
+            let ids = github.lines().filter_map(|l| {
+                let (_, rest) = l.strip_prefix("::")?.split_once(' ')?;
+                let props: BTreeMap<&str, &str> = rest
+                    .split_once("::")?
+                    .0
+                    .split(',')
+                    .filter_map(|p| p.split_once('='))
+                    .collect();
+                let rule = props["title"].replace("%3A", ":");
+                Some(at(props["line"], props["col"], &rule))
+            });
+            assert_eq!(sorted(ids.collect()), want, "{github}");
             assert!(
                 html.to_ascii_lowercase().starts_with("<!doctype html"),
                 "{html}"
             );
-            let rows = text.lines().filter(|l| l.starts_with("bad.md:3:")).count() as u64;
-            assert_eq!(rows, findings, "{text}");
+            // `<tr><td>3:4</td><td>error</td><td><code>core:...</code></td>...`
+            let ids = html.lines().filter_map(|l| {
+                let (place, rest) = l.strip_prefix("<tr><td>")?.split_once("</td>")?;
+                let (line, column) = place.split_once(':')?;
+                let rule = rest.split_once("<code>")?.1.split_once("</code>")?.0;
+                Some(at(line, column, rule))
+            });
+            assert_eq!(sorted(ids.collect()), want, "{html}");
+            // `bad.md:3:4 error core:... message`
+            let ids = text.lines().filter_map(|l| {
+                let (place, rest) = l.strip_prefix("bad.md:")?.split_once(' ')?;
+                let (line, column) = place.split_once(':')?;
+                Some(at(line, column, rest.split_whitespace().nth(1)?))
+            });
+            assert_eq!(sorted(ids.collect()), want, "{text}");
         }
 
         /// `--config` reads the named 3.0 file instead of the nearest one, and a 2.x file is
@@ -361,16 +424,18 @@ mod compat {
         }
 
         /// A reStructuredText file lints through the docutils converter like a Markdown one: the
-        /// same sentence gives the same rules. Without a usable docutils the test returns after a
-        /// note; with `SLOPVAC_RST_LIVE` set, as in the release gate, it fails instead.
+        /// same sentence gives the same rules. The test fails without a usable docutils, so a run
+        /// that selects it never passes without linting the file.
         /// Compat: behavior:rst-linting
         #[test]
         fn rst_lints_through_the_docutils_converter() {
             let rst = "Title\n=====\n\nWe leverage synergy to delve into robust solutions.\n";
             let dir = project("", &[("bad.md", SLOPPY), ("bad.rst", rst)]);
-            let Some(converter) = crate::golden::rst_converter(dir.path()) else {
-                return;
-            };
+            let converter = crate::golden::rst_converter(dir.path()).unwrap_or_else(|| {
+                panic!(
+                    "behavior:rst-linting needs docutils; set SLOPVAC_RST_CONVERTER to its Python"
+                )
+            });
             let out = slopvac(dir.path())
                 .env("SLOPVAC_RST_CONVERTER", &converter)
                 .args(["lint", "--format", "json", "bad.rst", "bad.md"])

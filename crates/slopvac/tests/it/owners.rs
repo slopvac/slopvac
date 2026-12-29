@@ -2061,17 +2061,27 @@ mod compat {
         }
 
         /// write, review and report still print their guide, each a Markdown document under
-        /// its own title; the new topics join them, and an unknown topic is a usage error.
+        /// its own title with a body section of its own; the new topics join them, and an
+        /// unknown topic is a usage error.
         /// Compat: opt:prime:topic, behavior:prime-topics
         #[test]
         fn the_2x_topics_print_their_guide_and_new_topics_join() {
             let dir = tempfile::tempdir().unwrap();
             let mut guides = Vec::new();
-            for topic in ["write", "review", "report", "configure"] {
+            for (topic, section) in [
+                ("write", Some("\n## Documentation contract\n")),
+                ("review", Some("\n## Scope\n")),
+                ("report", Some("\n1. Pick the category: ")),
+                ("configure", None),
+            ] {
                 let (code, stdout) = prime(dir.path(), &[topic]);
                 assert_eq!(code, Some(0), "{topic}");
                 let title = format!("# Prime: {topic}\n");
                 assert!(stdout.starts_with(title.as_bytes()), "{topic}");
+                if let Some(section) = section {
+                    let text = String::from_utf8(stdout.clone()).unwrap();
+                    assert!(text.contains(section), "{topic} has no {section:?}: {text}");
+                }
                 guides.push(stdout);
             }
             let (code, migrate) = prime(dir.path(), &["migrate"]);

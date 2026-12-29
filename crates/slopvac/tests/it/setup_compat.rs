@@ -4,12 +4,6 @@
 //! `behavior:setup-list-remove-check`; `hooks_s5_write.rs` holds the plugin-recipe half).
 //!
 //! Each test reads the `--format json` report and the files on disk.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,9 +14,19 @@ use serde_json::Value;
 
 use crate::stderr_mode;
 
-const HARNESSES: [&str; 7] = ["agents", "codex", "pi", "omp", "kiro", "claude", "opencode"];
+/// Each built-in harness, in `--list` order, with the skill file it installs.
+const HARNESSES: [(&str, &str); 7] = [
+    ("agents", ".agents/skills/slopvac-prose/SKILL.md"),
+    ("codex", ".agents/skills/slopvac-prose/SKILL.md"),
+    ("pi", ".agents/skills/slopvac-prose/SKILL.md"),
+    ("omp", ".omp/skills/slopvac-prose/SKILL.md"),
+    ("kiro", ".kiro/skills/slopvac-prose/SKILL.md"),
+    ("claude", ".claude/skills/slopvac-prose/SKILL.md"),
+    ("opencode", ".agents/skills/slopvac-prose/SKILL.md"),
+];
 const CLAUDE_SKILL: &str = ".claude/skills/slopvac-prose/SKILL.md";
 
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
@@ -42,6 +46,11 @@ fn slopvac(dir: &Path) -> Command {
 }
 
 /// The exit code and JSON report of `slopvac setup <args> --format json` in `dir`.
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helper: a panic is a failed test"
+)]
 fn setup(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
     let out = slopvac(dir)
         .arg("setup")
@@ -55,6 +64,7 @@ fn setup(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
 }
 
 /// The exit code of `slopvac setup <args> --format json`, for a run that prints no report.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn setup_code(dir: &Path, args: &[&str]) -> Option<i32> {
     let out = slopvac(dir)
         .arg("setup")
@@ -66,6 +76,7 @@ fn setup_code(dir: &Path, args: &[&str]) -> Option<i32> {
 }
 
 /// The `(path, state)` of each file in a setup report.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn states(report: &Value) -> Vec<(String, String)> {
     report["files"]
         .as_array()
@@ -79,6 +90,7 @@ fn states(report: &Value) -> Vec<(String, String)> {
 }
 
 /// Every file under `root`, by relative path, with its bytes.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut files = BTreeMap::new();
     let mut dirs = vec![root.to_path_buf()];
@@ -104,12 +116,12 @@ mod compat {
     mod preserve {
         use super::super::*;
 
-        /// Every built-in harness, `opencode` included, installs its files and then checks
+        /// Every built-in harness, `opencode` included, installs its skill and then checks it
         /// current.
         /// Compat: cmd:setup, opt:setup:harness
         #[test]
         fn every_built_in_harness_installs_and_then_checks_current() {
-            let install_and_check = |harness: &str| {
+            let install_and_check = |harness: &str, skill: &str| {
                 let dir = tempfile::tempdir().unwrap();
                 let (code, applied) = setup(dir.path(), &[harness]);
                 assert_eq!(
@@ -117,9 +129,14 @@ mod compat {
                     (Some(0), &Value::from("apply")),
                     "{harness}"
                 );
-                assert!(!tree(dir.path()).is_empty(), "{harness} wrote nothing");
+                assert!(
+                    tree(dir.path()).contains_key(skill),
+                    "{harness}: no {skill}"
+                );
                 let (code, checked) = setup(dir.path(), &[harness, "--check"]);
                 assert_eq!(code, Some(0), "{harness}: {checked}");
+                let current = (format!("./{skill}"), "current".to_owned());
+                assert!(states(&checked).contains(&current), "{harness}: {checked}");
                 for (path, state) in states(&checked) {
                     assert!(
                         state == "current" || state == "disabled",
@@ -129,8 +146,8 @@ mod compat {
             };
             // One project per harness, set up side by side.
             std::thread::scope(|scope| {
-                for harness in HARNESSES {
-                    scope.spawn(move || install_and_check(harness));
+                for (harness, skill) in HARNESSES {
+                    scope.spawn(move || install_and_check(harness, skill));
                 }
             });
         }
@@ -147,7 +164,7 @@ mod compat {
                 .iter()
                 .map(|h| h["name"].as_str().unwrap())
                 .collect();
-            assert_eq!(names, HARNESSES);
+            assert_eq!(names, HARNESSES.map(|(name, _)| name));
             for harness in harnesses {
                 assert_eq!(harness["source"], "built-in");
                 assert!(
