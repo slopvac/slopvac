@@ -435,9 +435,29 @@ _SURFACE_REGEXES = {pattern: _surface_regex(pattern) for pattern in DOCS_SURFACE
 DocsFiles = dict[str, Callable[[], bytes]]
 
 
+class SymlinkedSurfaceError(OSError):
+    """A surface file that is a symlink or lies under one. The gate does not follow it, so
+    a link cannot stand in for the document, or reach outside the checkout."""
+
+
+def _refuse_symlink() -> bytes:
+    raise SymlinkedSurfaceError
+
+
+def _under_a_symlink(root: Path, path: Path) -> bool:
+    parts = path.relative_to(root).parts
+    return any(root.joinpath(*parts[:end]).is_symlink() for end in range(1, len(parts) + 1))
+
+
 def _working_tree_docs(root: Path) -> DocsFiles:
-    found = {p for pattern in DOCS_SURFACES for p in root.glob(pattern) if p.is_file()}
-    return {p.relative_to(root).as_posix(): p.read_bytes for p in sorted(found)}
+    found = {
+        p for pattern in DOCS_SURFACES for p in root.glob(pattern)
+        if p.is_file() or p.is_symlink()
+    }
+    return {
+        p.relative_to(root).as_posix(): _refuse_symlink if _under_a_symlink(root, p) else p.read_bytes
+        for p in sorted(found)
+    }
 
 
 def _git_bytes(root: Path, *args: str) -> bytes:
@@ -453,12 +473,16 @@ def _git_bytes(root: Path, *args: str) -> bytes:
 
 
 def _committed_docs(root: Path, commit: str) -> DocsFiles:
-    """The surface files tracked in `commit`, read from the commit, not the working tree."""
-    listing = _git_bytes(root, "ls-tree", "-r", "-z", "--name-only", commit)
-    names = sorted(n for n in listing.decode("utf-8", "surrogateescape").split("\0") if n)
+    """The surface files tracked in `commit`, read from the commit, not the working tree.
+    A tracked symlink (mode 120000) is refused, not read as its link text."""
+    listing = _git_bytes(root, "ls-tree", "-r", "-z", commit)
+    entries = (e.split("\t", 1) for e in listing.decode("utf-8", "surrogateescape").split("\0") if e)
+    modes = {name: meta.split(" ", 1)[0] for meta, name in entries}
     return {
-        name: functools.partial(_git_bytes, root, "cat-file", "blob", f"{commit}:{name}")
-        for name in names
+        name: _refuse_symlink
+        if modes[name] == "120000"
+        else functools.partial(_git_bytes, root, "cat-file", "blob", f"{commit}:{name}")
+        for name in sorted(modes)
         if any(regex.fullmatch(name) for regex in _SURFACE_REGEXES.values())
     }
 
@@ -471,6 +495,9 @@ def docs_hits(files: DocsFiles) -> tuple[list[str], list[str]]:
     for name, read in files.items():
         try:
             text = read().decode("utf-8")
+        except SymlinkedSurfaceError:
+            unreadable.append(f"{name} (a symlink)")
+            continue
         except (OSError, RuntimeError, UnicodeDecodeError) as err:
             unreadable.append(f"{name} ({err.__class__.__name__})")
             continue

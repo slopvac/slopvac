@@ -100,6 +100,12 @@ def item(root: Path, tag: str | None, *, candidate: str | None = None, full: boo
     return gate.check_docs_released(root, tag, candidate=candidate, full=full)
 
 
+def readme_hits(text: str) -> list[str]:
+    hits, unreadable = gate.docs_hits({"README.md": text.encode})
+    assert unreadable == []
+    return hits
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -116,11 +122,8 @@ def item(root: Path, tag: str | None, *, candidate: str | None = None, full: boo
         *MISSED_FORMS,
     ],
 )
-def test_a_prerelease_pin_or_candidate_wording_fails_a_stable_tag(tmp_path, line):
-    root = tree(tmp_path, {"README.md": f"# slopvac\n\n{line}\n"})
-    result = item(root, STABLE)
-    assert result.status == gate.FAIL
-    assert "README.md:3" in result.evidence
+def test_a_prerelease_pin_or_candidate_wording_is_a_hit(line):
+    assert [hit.split(":", 2)[1] for hit in readme_hits(f"# slopvac\n\n{line}\n")] == ["3"]
 
 
 @pytest.mark.parametrize(
@@ -136,9 +139,8 @@ def test_a_prerelease_pin_or_candidate_wording_fails_a_stable_tag(tmp_path, line
         "Released 3.0.0, 3.0.1 and 3.1.0.",
     ],
 )
-def test_a_stable_pin_passes_a_stable_tag(tmp_path, line):
-    root = tree(tmp_path, {"README.md": f"{line}\n"})
-    assert item(root, STABLE).status == gate.PASS
+def test_a_stable_pin_is_no_hit(line):
+    assert readme_hits(f"{line}\n") == []
 
 
 @pytest.mark.parametrize(
@@ -187,8 +189,8 @@ def test_an_rc_run_only_reports_the_hits(tmp_path):
 
 
 def test_an_untagged_commands_only_run_only_reports_the_hits(tmp_path):
-    root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc9\n"})
-    assert item(root, None).status == gate.PASS
+    write(tmp_path, {**CLEAN_SURFACES, "README.md": "pip install slopvac==3.0.0rc9\n"})
+    assert item(tmp_path, None).status == gate.PASS
 
 
 def test_a_full_run_with_a_candidate_fails_on_a_hit(tmp_path):
@@ -197,21 +199,43 @@ def test_a_full_run_with_a_candidate_fails_on_a_hit(tmp_path):
     assert item(root, RC, candidate=RC, full=True).status == gate.FAIL
 
 
-@pytest.mark.parametrize("line", MISSED_FORMS)
-def test_a_full_run_with_a_candidate_fails_on_every_prerelease_form(tmp_path, line):
-    root = tree(tmp_path, {"README.md": f"{line}\n"})
-    assert item(root, None, candidate=RC, full=True).status == gate.FAIL
-
-
 def test_a_candidate_without_full_mode_only_reports(tmp_path):
-    root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc9\n"})
-    assert item(root, None, candidate=RC, full=False).status == gate.PASS
+    write(tmp_path, {**CLEAN_SURFACES, "README.md": "pip install slopvac==3.0.0rc9\n"})
+    assert item(tmp_path, None, candidate=RC, full=False).status == gate.PASS
 
 
 def test_an_unreadable_surface_is_incomplete_when_enforced(tmp_path):
     root = tree(tmp_path, {"README.md": b"pip install slopvac\xff\n"})
     assert item(root, STABLE).status == gate.INCOMPLETE
     assert item(root, RC).status == gate.PASS
+
+
+def test_a_tagged_symlinked_surface_is_incomplete_and_its_target_unread(tmp_path):
+    root = tree(tmp_path, {"notes/pin.md": "pip install slopvac==3.0.0rc14\n"})
+    (root / "README.md").unlink()
+    (root / "README.md").symlink_to("notes/pin.md")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "link")
+    git(root, "tag", "-f", STABLE)
+    result = item(root, STABLE)
+    assert result.status == gate.INCOMPLETE
+    assert "README.md (a symlink)" in result.evidence
+    assert "3.0.0rc14" not in result.evidence
+
+
+def test_a_report_only_run_does_not_follow_a_symlinked_surface(tmp_path):
+    outside, root = tmp_path / "outside", tmp_path / "checkout"
+    write(outside, {"pin.md": "pip install slopvac==3.0.0rc14\n"})
+    write(root, {**CLEAN_SURFACES})
+    (root / "README.md").unlink()
+    (root / "README.md").symlink_to(outside / "pin.md")
+    shutil.rmtree(root / "docs" / "guides")
+    (root / "docs" / "guides").symlink_to(outside, target_is_directory=True)
+    result = item(root, RC)
+    assert result.status == gate.PASS
+    assert "README.md (a symlink)" in result.evidence
+    assert "docs/guides/pin.md (a symlink)" in result.evidence
+    assert "3.0.0rc14" not in result.evidence
 
 
 def test_a_hit_outweighs_an_unreadable_surface(tmp_path):
