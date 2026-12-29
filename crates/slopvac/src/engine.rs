@@ -264,6 +264,8 @@ struct Run {
     /// broken config is reported once however many documents sit under it, and two files that
     /// share a shown name are reported apart.
     failed_configs: HashSet<(&'static str, PathBuf)>,
+    /// The config files that the catalogue rejected: their documents are not read.
+    rejected_configs: HashSet<PathBuf>,
     incomplete: Vec<CliError>,
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
@@ -300,6 +302,7 @@ impl Run {
     /// it are not linted, and the inputs of other configs are.
     fn catalogue_failed(&mut self, error: &CliError, config: Option<&LoadedConfig>, root: &Path) {
         let file = config.map_or_default(config_file);
+        self.rejected_configs.insert(file.clone());
         if self.failed_configs.insert((error.code, file)) {
             self.notices.push(failure_notice(error, root));
             self.incomplete.push(error.clone());
@@ -2100,6 +2103,8 @@ fn skip_too_large(shown: &str, run: &mut Run) {
 }
 
 fn read_regular(path: &Path) -> slopvac_fs::Result<Vec<u8>> {
+    #[cfg(test)]
+    document_reads::count();
     slopvac_fs::read_capped_regular(
         path,
         slopvac_fs::MAX_DOCUMENT_BYTES,
@@ -2276,9 +2281,13 @@ impl Collector<'_> {
         if !crate::diff_scope::in_scope(self.request, &canonical) {
             return None;
         }
-        // An input whose config's catalogue did not build is not read: the failure is
-        // reported once for the config, and the inputs of other configs go on.
+        // An input whose config's catalogue did not build, or that the catalogue rejected,
+        // is not read: the failure is reported once for the config, and the inputs of other
+        // configs go on.
         let loaded = config.as_ref().map(|(c, _)| c.as_ref());
+        if loaded.is_some_and(|c| run.rejected_configs.contains(&config_file(c))) {
+            return None;
+        }
         let rules = match self.sets.of(loaded) {
             Ok((_, rules)) => rules,
             Err(err) => {
@@ -3875,6 +3884,25 @@ fn unsupported_entry(item: &Item, err: &EngineError, format: InputFormat) -> Opt
         message,
         NoticeData::input_unsupported(format),
     ))
+}
+
+/// The count of document reads this thread made, for the tests that a document is not read.
+#[cfg(test)]
+pub(crate) mod document_reads {
+    use std::cell::Cell;
+
+    thread_local! {
+        static READS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn count() {
+        READS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// The reads since the last take, which resets the count.
+    pub(crate) fn take() -> usize {
+        READS.take()
+    }
 }
 
 /// A test seam: code that runs after discovery lists and resolves the files and validation
