@@ -113,6 +113,19 @@ jobs:
         if: ${{ steps.mode.outputs.publish == 'true' && steps.parse.outputs.active == 'true' }}
         run: python3 scripts/release_signing.py require-key
 
+      # This workflow sets the version of its builds from the tag; cargo-dist in
+      # release.yml releases the workspace version of the tree and refuses a tag that
+      # names another. A stable tag on a tree that still says X.Y.Z-rc.N would put
+      # X.Y.Z on PyPI, which cannot be undone, with no GitHub release to follow.
+      - name: Require a stable tree to carry the tag's version
+        if: >-
+          ${{ steps.mode.outputs.publish == 'true' &&
+          steps.parse.outputs.active == 'true' &&
+          steps.parse.outputs.stable == 'true' }}
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: python3 scripts/release/stable_version.py "$TAG" Cargo.toml
+
   # The release gate's command items run on Linux before anything is built for release,
   # signed or published. It reads only the tagged tree: no secrets, no environment.
   # A dry run runs it too. Exit 1 (an item failed) and exit 2 (an item could not run)
