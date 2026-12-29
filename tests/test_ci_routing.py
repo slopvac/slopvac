@@ -4776,12 +4776,38 @@ DEBUG_BINARY_KEYS = [
 ]
 
 
+def _is_vendored(root: Path, source: str) -> bool:
+    """Whether the `[patch]` path `source` is a directory below `vendor/`, both as written with
+    `..` collapsed and where its symlinks lead."""
+    vendor = root.resolve() / "vendor"
+    written = Path(os.path.normpath(root.resolve() / source))
+    return vendor in written.parents and vendor in written.resolve().parents
+
+
+@pytest.mark.parametrize(
+    ("source", "vendored"),
+    [
+        ("vendor/copy", True),
+        ("vendor/../outside", False),  # resolves beside vendor/
+        ("vendor/out-link", False),  # a symlink that leaves vendor/
+        ("in-link", False),  # written outside vendor/, so an edit of the link is unrouted
+        ("vendor", False),
+    ],
+)
+def test_a_patch_source_is_vendored_only_where_it_resolves(tmp_path, source, vendored):
+    (tmp_path / "vendor" / "copy").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "vendor" / "out-link").symlink_to(tmp_path / "outside")
+    (tmp_path / "in-link").symlink_to(tmp_path / "vendor" / "copy")
+    assert _is_vendored(tmp_path, source) is vendored
+
+
 def test_every_patched_crate_is_a_copy_under_vendor():
     # The routing below covers `vendor/**`, so a patch outside it would build unrouted.
     patches = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["patch"]
     paths = [spec["path"] for table in patches.values() for spec in table.values()]
     assert paths
-    assert all(path.startswith("vendor/") for path in paths), paths
+    assert all(_is_vendored(ROOT, path) for path in paths), paths
 
 
 @pytest.mark.parametrize("path", VENDORED_SOURCES)

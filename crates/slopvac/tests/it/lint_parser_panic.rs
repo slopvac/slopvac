@@ -115,18 +115,39 @@ fn a_parser_panic_is_a_lint_failed_notice(
     )
 }
 
+/// What the report says about `a.mdx`.
+enum Read {
+    /// A document result and no notice.
+    Document,
+    /// No document result and one MDX syntax notice at this position.
+    SyntaxError(&'static str),
+}
+
 /// Inputs on which `markdown` 1.0.0 panicked in `to_mdast` (lines 193 and 1277). The
 /// vendored copy reads each one: the file lints, or it is an MDX syntax error, and never the
 /// contained parser failure. `--fix` leaves a file that does not parse alone.
 #[rstest]
-#[case::reproducer(REPRODUCER.to_vec())]
+#[case::reproducer(REPRODUCER.to_vec(), Read::Document)]
 // The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
-#[case::crash_344aa5(crash(include_bytes!("../fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
-#[case::crash_22a208(crash(include_bytes!("../fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
-#[case::crash_8876287(crash(include_bytes!("../fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
-#[case::crash_3e8920(crash(include_bytes!("../fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
+#[case::crash_344aa5(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")),
+    Read::Document
+)]
+#[case::crash_22a208(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")),
+    Read::SyntaxError("line 2, column 3")
+)]
+#[case::crash_8876287(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")),
+    Read::SyntaxError("line 2, column 4")
+)]
+#[case::crash_3e8920(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")),
+    Read::SyntaxError("line 2, column 3")
+)]
 fn a_former_parser_panic_is_not_a_parser_failure(
     #[case] bytes: Vec<u8>,
+    #[case] read: Read,
     #[values(false, true)] fix: bool,
 ) -> TestResult {
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
@@ -139,20 +160,37 @@ fn a_former_parser_panic_is_not_a_parser_failure(
     args.push("a.mdx");
     let out = slopvac(dir.path(), home.path(), &args)?;
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(matches!(out.status.code(), Some(0..=2)), "{stderr}");
     assert!(!stderr.contains("panicked at"), "{stderr}");
     let report: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let documents: Vec<&serde_json::Value> = report["documents"]
+        .as_array()
+        .expect("the report has documents")
+        .iter()
+        .map(|d| &d["path"])
+        .collect();
     let notices = report["notices"]
         .as_array()
         .expect("the report has notices");
-    assert!(
-        notices.iter().all(|n| !n["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("the parser failed on this input"))),
-        "{notices:?}"
-    );
-    if out.status.code() == Some(2) {
-        assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+    match read {
+        Read::Document => {
+            assert_eq!(out.status.code(), Some(0), "{stderr}");
+            assert_eq!(documents, ["a.mdx"]);
+            assert!(notices.is_empty(), "{notices:?}");
+        }
+        Read::SyntaxError(at) => {
+            assert_eq!(out.status.code(), Some(2), "{stderr}");
+            assert!(documents.is_empty(), "{documents:?}");
+            assert_eq!(
+                *notices,
+                [serde_json::json!({
+                    "code": "lint-failed",
+                    "level": "warning",
+                    "message": format!("a.mdx: MDX syntax error: at {at}"),
+                    "path": "a.mdx",
+                })]
+            );
+            assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+        }
     }
     Ok(())
 }
