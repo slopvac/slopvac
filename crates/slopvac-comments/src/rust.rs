@@ -325,15 +325,25 @@ fn frontmatter(c: &mut Cursor<'_>) -> Result<(), OverBudget> {
 /// budget for each byte it reads, so a recovery pays for the search past it.
 fn frontmatter_body(c: &mut Cursor<'_>, dashes: usize) -> Result<usize, OverBudget> {
     let body = c.rest();
-    let fence = "-".repeat(dashes);
     let mut recovery = Recovery::default();
     let mut start = 0;
     while start < body.len() {
         let rest = body.get(start..).unwrap_or_default();
-        // The first line is the rest of the opening one, so no fence starts it.
-        if start > 0 && rest.starts_with(&fence) {
-            c.charge(dashes)?;
-            return Ok(start + dashes);
+        // The first line is the rest of the opening one, so no fence starts it. The probe reads
+        // only within the budget left, and pays for the `-` it matched and the byte that ended
+        // the match.
+        if start > 0 {
+            let room = c.max_steps.saturating_sub(c.steps);
+            let matched = rest
+                .bytes()
+                .take(dashes.min(room))
+                .take_while(|&byte| byte == b'-')
+                .count();
+            if matched == dashes {
+                c.charge(dashes)?;
+                return Ok(start + dashes);
+            }
+            c.charge(matched + 1)?;
         }
         // Look for the line end only within the budget left: a longer line fails its charge.
         let room = c.max_steps.saturating_sub(c.steps);
@@ -343,7 +353,8 @@ fn frontmatter_body(c: &mut Cursor<'_>, dashes: usize) -> Result<usize, OverBudg
             .position(|byte| byte == b'\n')
             .map_or(rest.len(), |at| at + 1);
         c.charge(len)?;
-        recovery.read_line(start, rest.get(..len).unwrap_or_default());
+        // The recovery search reads the line again.
+        c.charge(recovery.read_line(start, rest.get(..len).unwrap_or_default()))?;
         start += len;
     }
     c.unsure = true;
@@ -362,13 +373,17 @@ struct Recovery {
 }
 
 impl Recovery {
-    /// Note what `line`, which starts at `start` of the body, offers.
-    fn read_line(&mut self, start: usize, line: &str) {
+    /// Note what `line`, which starts at `start` of the body, offers, and return how many
+    /// bytes of it the search read: the whole line while an indented fence is still sought,
+    /// else the few that the prefix checks read.
+    fn read_line(&mut self, start: usize, line: &str) -> usize {
+        let mut read = 0;
         // The first line is the rest of the opening one, so no Rust line starts it.
         if start > 0 {
             if line.starts_with("---") {
                 self.shorter_fence.get_or_insert(start);
             }
+            read = line.len().min("use ".len());
             for (prefix, found) in ["use ", "//!", "#!["].iter().zip(&mut self.rust_line) {
                 if line.starts_with(prefix) {
                     // `rustc_lexer` stops before the line end that comes before the line.
@@ -378,7 +393,9 @@ impl Recovery {
         }
         if self.indented_fence.is_none() {
             self.indented_fence = indented_fence(line).map(|at| start + at);
+            read = line.len();
         }
+        read
     }
 
     fn offset(&self) -> Option<usize> {
@@ -1125,6 +1142,26 @@ mod tests {
             matches!(found, Err(crate::ExtractError::WalkBudget { budget: 15 })),
             "{found:?}"
         );
+    }
+
+    /// The closing-fence probe and the recovery search read a body line again after the
+    /// search for its end, and the budget pays for each read (slopvac-suh3.7).
+    #[test]
+    fn frontmatter_charges_the_fence_probe_and_the_recovery_search() {
+        let steps = |source: &str| {
+            scan(source, usize::MAX)
+                .unwrap_or_else(|e| panic!("{e:?}"))
+                .steps
+        };
+        // The recovery search for an indented `---` reads the whole line again.
+        let line = format!("  {}\n", "x---".repeat(500));
+        assert!(steps(&format!("---\n{line}")) >= 2 * line.len());
+        // The probe for a closing fence of 1000 `-` reads the 999 `-` that start a line, after
+        // an indented `---` ends the recovery search.
+        let fence = "-".repeat(1000);
+        let near = format!("{}x\n", "-".repeat(999));
+        let source = format!("{fence}\n  ---\n{near}{fence}\n");
+        assert!(steps(&source) >= 2 * fence.len() + 2 * near.len() - 1);
     }
 
     /// A number ends where `rustc_lexer` ends it: an exponent takes a sign, and the name
