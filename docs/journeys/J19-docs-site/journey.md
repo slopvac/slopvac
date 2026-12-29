@@ -268,7 +268,7 @@ echo "browser exit=$?"
 
 ### S8 -- Match the site to the release and its catalog {#S8}
 
-- **Do:** read the version that the install command of the Install page pins, if it pins one. Decide which release the site describes. A pinned row names a candidate, and the run checks that PyPI has that version as a wheel. An unpinned row names the final 3.0 release, so the version under test must be a final `3.0.N`, and the run requests no version from PyPI. Read the rule and category counts of the landing page. Compare them with `slopvac rules --format json` of the candidate whenever the site and the binary describe the same release: the pinned version equals `$SLOPVAC_RC`, or the row is unpinned and `$SLOPVAC_RC` is final.
+- **Do:** check that the install command of the Install page pins no version. Read the rule and category counts of the landing page. The page describes the released 3.0.0, so compare the counts with `slopvac rules --format json` of the version under test only when that version is a final `3.0.N`. The run requests no version from PyPI.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
@@ -284,34 +284,19 @@ counts = re.findall(r"(\d+) rules in (\d+) categories", html.unescape(re.sub(r"<
 listing = json.load(open("rules.json"))
 catalog = [(len(listing["rules"]), len(listing["categories"]))]
 print("landing", counts, catalog)
-if len(pins) > 1:
-    mode = "ambiguous"
-elif pins:
-    mode = "same release" if pins[0] == rc else "other release"
-elif re.fullmatch(r"3\.0\.[0-9]+", rc):
+if re.fullmatch(r"3\.0\.[0-9]+", rc):
     mode = "same release"
 else:
     mode = "final row, candidate under test"
 print("mode", mode)
 if mode == "same release":
     print("counts agree", counts == [(str(r), str(c)) for r, c in catalog])
-if len(pins) == 1:
-    print("pin", pins[0])
 EOF
 cat landing.txt
-V=$(sed -n 's/^pin //p' landing.txt)
-if [ -n "$V" ]; then
-  F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
-  "$VENV/bin/python" -c 'import json; print(any(f["packagetype"] == "bdist_wheel" for f in json.load(open("pypi.json"))["urls"]))'
-else
-  echo "unpinned row: no PyPI request"
-fi
 ```
 
-- **Expect:** `rules exit=0`. The `pins` line holds one version while 3.0 is a candidate, and `[]` for the final release, where the command is `uv tool install slopvac`. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`.
-  - Pinned row: `mode` is `same release` when the pin equals `$SLOPVAC_RC`, and the run then prints `counts agree True`. When the pin differs, `mode` is `other release`, the run records the date of P4 and compares no counts (G3). Then `pin <V>`, `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version.
-  - Unpinned row: for the final release (`$SLOPVAC_RC` is `3.0.N`), `mode` is `same release`, `counts agree True` follows, and the last line is `unpinned row: no PyPI request`. With a candidate under test, `mode` is `final row, candidate under test`: the site already describes the final release, so the run records the date of P4 and compares nothing (G3).
-- **Expect (negative):** `mode ambiguous` or `counts agree False` fails the step. The install row names no archive, installer, Homebrew formula or `cargo install` as a way to install the release under test.
+- **Expect:** `rules exit=0`. The `pins` line is `pins []`: the command is `uv tool install slopvac`, also while 3.0 is a candidate. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`. For the final release (`$SLOPVAC_RC` is `3.0.N`), `mode` is `same release` and `counts agree True` follows. With a candidate under test, `mode` is `final row, candidate under test`: the site already describes the final release, so the run records the date of P4 and compares no counts (G3).
+- **Expect (negative):** a version in the `pins` line or `counts agree False` fails the step. The install row names no archive, installer, Homebrew formula or `cargo install` as a way to install the release under test.
 - **Trace:** `docs/site.md` (Landing page: the install command is the fixed line `uv tool install slopvac`), `scripts/docs/landing.py` (the `{{rules}}` and `{{categories}}` placeholders), `docs/guides/install.md`.
 
 ### S9 -- Find the plugin guides and the SDK reference {#S9}
@@ -407,7 +392,7 @@ EOF
 
 - G1: Only one rule page, one category index and one guide are read. The other pages are left to `probe_site.py` and the lychee check of the site build (`docs/site.md`). Unconfirmed.
 - G2: `/api/` itself has no index page, so S6 fetches `/api/slopvac/`. `docs/site.md` lists `/api/` as the Rustdoc path. Unconfirmed.
-- G3: The site and the release are published separately. A run can meet a site built from a later `main`, so a difference between the release that S2 reads and the version under test needs the date of P4 before it is triaged. Unconfirmed.
+- G3: The site and the release are published separately. A run can meet a site built from a later `main`, so a difference between the release that the site describes and the version under test needs the date of P4 before it is triaged. Unconfirmed.
 - G4: The README install line covers `uv tool install` only. J16 covers `uvx`, `pip` and the installers. Out of scope.
 - G5: The quick start uses `init --skip-agents` and `lint --format json` only. J06 covers `init --force`, `--path`, `--harness` and `--no-skills`. J04 covers `explain --config` and its text, Markdown, `--json` and `--md` forms. J17 covers `reference` to standard output, `--write` and `--check`. J02 and J03 cover the other `lint` options and formats, and J01 covers `--offline`, `--color` and `--no-color`. Out of scope.
 - G6: S10 and S11 have no run in this checkout: S10 needs the browser image of the `site-http` profile, and the formats page of S11 is not on the deployed site yet (404 on 2026-12-24). The theme code is covered by `tests/docs/test_theme_default.py`. Unconfirmed.
@@ -419,8 +404,8 @@ EOF
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
-- **Δ6** 2026-12-29 · S2, S11 · behavior-change
-  The README and the Install page describe the released 3.0.0, so the `uv (default)` row is `uv tool install slopvac` with no pin, also while 3.0 is a candidate. S11 leaves out the `starlight__on-this-page` heading of the table of contents when it reads the heading ids.
+- **Δ6** 2026-12-29 · S2, S8, S11 · behavior-change
+  The README and the Install page describe the released 3.0.0, so the `uv (default)` row is `uv tool install slopvac` with no pin, also while 3.0 is a candidate. S8 requires that row to pin no version and requests no version from PyPI. S11 leaves out the `starlight__on-this-page` heading of the table of contents when it reads the heading ids.
   Evidence: PR #1835 (`b2ea3ae9f`), journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)
 - **Δ4** 2026-12-25 · S1, S2, S3, S8 · behavior-change
   The landing page now has the sections inputs, agents, runs, tune, plugins and next, and states the rule and category counts in the tune section. The quick start links the Install page, not the README. The quick-start scenario holds seven steps and a `slopvac.toml` block. The steps follow these pages, checked against the live site built from `8fb4516e2`.
