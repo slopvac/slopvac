@@ -1,0 +1,9 @@
+schema_version = 3
+terms = []
+
+[[patterns]]
+pattern = '\bACME-STD-\d+\b'
+description = "Acme internal standards"
+
+[[patterns]]
+pattern = '\bOPS-\d{3}\b'

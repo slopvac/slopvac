@@ -3522,8 +3522,10 @@ fn lint_items(
         |code, shown, message| run.skip(code, shown, message),
     );
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
-    // The term spellings that exempt nothing, joined over the groups for one run notice.
+    // The term spellings that exempt nothing, joined over the groups for one run notice, and
+    // the slow terms patterns of every group, one warning each per run.
     let mut refused_terms = std::collections::BTreeSet::new();
+    let mut slow_patterns = std::collections::BTreeMap::new();
     let roots = project_roots(request, &items);
     // The plugin sets run one after another, in the order of their first input, and the hosts
     // of a set end before the next set reads its first input (config.md, section 1.3.5).
@@ -3535,11 +3537,13 @@ fn lint_items(
             changed: &changed,
             sets,
             refused: std::collections::BTreeSet::new(),
+            slow: std::collections::BTreeMap::new(),
         };
         if let Err(err) = lint.run(&mut items, part.as_deref(), &mut documents, &mut run) {
             return failed(request, run, &err);
         }
         refused_terms.extend(lint.refused);
+        slow_patterns.extend(lint.slow);
         // One set ends with the run, whose final drain the outcome reads.
         if part.is_some() {
             run.incomplete.extend(sets.reap(catalog));
@@ -3549,6 +3553,11 @@ fn lint_items(
         .extend(slopvac_engine::Engine::term_exemption_notice(
             &refused_terms,
         ));
+    run.notices.extend(
+        slow_patterns
+            .values()
+            .map(slopvac_engine::SlowTermPattern::notice),
+    );
 
     outcome_of(documents, items, request, run)
 }
@@ -3592,6 +3601,12 @@ struct SetLint<'a> {
     changed: &'a crate::diff_scope::ItemRanges,
     sets: &'a PluginSets,
     refused: std::collections::BTreeSet<String>,
+    /// The slow terms patterns of the groups, by terms file and place, so each is reported
+    /// once however many groups read its file.
+    slow: std::collections::BTreeMap<
+        slopvac_engine::TermPatternPlace,
+        slopvac_engine::SlowTermPattern,
+    >,
 }
 
 impl SetLint<'_> {
@@ -3624,6 +3639,9 @@ impl SetLint<'_> {
             let rules = self.sets.get(catalog);
             let engine = pass.engine_of_group(rules, settings, terms)?;
             self.refused.extend(engine.refused_terms().iter().cloned());
+            let slow = engine.slow_term_patterns().iter();
+            self.slow
+                .extend(slow.map(|pattern| (pattern.place.clone(), pattern.clone())));
             pass.lint_set(rules, &engine, indexes, items, documents, run);
         }
         Ok(())

@@ -1,6 +1,7 @@
 #[cfg(feature = "test-support")]
 use slopvac_pcre2::Limits;
-use slopvac_pcre2::{CompileError, MatchError, Options, Regex};
+use slopvac_pcre2::{CompileError, MatchError, MeteredRegex, Options, Regex};
+pub use slopvac_pcre2::{SlowShape, WorkMeter};
 
 use crate::messages::TextMessage;
 use crate::rewrite::compat_shared;
@@ -154,6 +155,112 @@ impl Pattern {
     }
 }
 
+/// Why a search of a [`MeteredPattern`] did not complete.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MeteredError {
+    /// The searches spent the [`WorkMeter`] they shared, which allowed `limit` units.
+    #[error("{}", match_text(&format!("work budget of {limit} units exceeded")))]
+    WorkBudget {
+        /// The units the meter allowed.
+        limit: u64,
+    },
+    /// The search failed otherwise, for example at a match limit.
+    #[error(transparent)]
+    Match(TextError),
+}
+
+/// A PCRE2 pattern in UTF and Unicode-property mode (`PCRE2_UCP`), whose searches spend a
+/// [`WorkMeter`] (`slopvac_pcre2::MeteredRegex`). A host that shares one meter across the
+/// searches of a document bounds their work by the meter's limit, whatever the pattern. It
+/// runs on the JIT when PCRE2 gives it JIT code, else on the interpreter, under the same meter.
+///
+/// Unlike [`Pattern`], the source compiles as written, without the rewrite that gives `\w`
+/// and `\b` the Python `regex` semantics: that rewrite turns each `\b` into a subroutine call
+/// and makes a search spend about four times the units (`docs/contract/policies.md`,
+/// section 1.9, `term-pattern-work`).
+#[derive(Debug)]
+pub struct MeteredPattern(MeteredRegex);
+
+impl MeteredPattern {
+    /// Compile `source`; `caseless` turns on case-insensitive matching.
+    ///
+    /// # Errors
+    /// The pattern does not compile.
+    pub fn new(source: &str, caseless: bool) -> Result<Self, PatternError> {
+        MeteredRegex::new(source, Options::new().caseless(caseless).ucp(true))
+            .map(Self)
+            .map_err(|e| PatternError(e.to_string()))
+    }
+
+    /// Size in bytes of the compiled pattern (`PCRE2_INFO_SIZE`).
+    #[must_use]
+    pub fn compiled_size(&self) -> usize {
+        self.0.compiled_size()
+    }
+
+    /// Whether the pattern has JIT code.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.0.is_jit()
+    }
+
+    /// Whether the pattern might match an empty string, as PCRE2 reports it. A pattern that
+    /// `\K` ends can still give an empty match when this is false.
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.0.may_match_empty()
+    }
+
+    /// The first nested repeat or backreference of the pattern, whose search work can grow
+    /// fast with the text.
+    #[must_use]
+    pub fn slow_shape(&self) -> Option<SlowShape> {
+        self.0.slow_shape()
+    }
+
+    /// Whether the pattern calls a group: a recursion such as `(?R)` or a subroutine call such
+    /// as `(?1)`, `(?&name)` or `\g<name>`, whose work the meter does not bound in full
+    /// ([`MeteredRegex::calls_group`]).
+    #[must_use]
+    pub fn calls_group(&self) -> bool {
+        self.0.calls_group()
+    }
+
+    /// Whether the pattern holds a script run such as `(*sr:…)`, whose rescans the meter does
+    /// not charge ([`MeteredRegex::holds_script_run`]).
+    #[must_use]
+    pub fn holds_script_run(&self) -> bool {
+        self.0.holds_script_run()
+    }
+
+    /// Whether the pattern matches an extended grapheme cluster with `\X`, whose read the
+    /// meter does not charge ([`MeteredRegex::holds_grapheme_cluster`]).
+    #[must_use]
+    pub fn holds_grapheme_cluster(&self) -> bool {
+        self.0.holds_grapheme_cluster()
+    }
+
+    /// Hand each non-overlapping match, left to right, to `f` as it is found, charging the
+    /// search to `meter`. A `Break` from `f` stops the scan and is returned.
+    ///
+    /// # Errors
+    /// [`MeteredError::WorkBudget`] once `meter` is spent, or the [`TextError`] of any other
+    /// failure.
+    pub fn try_for_each_match<B>(
+        &self,
+        text: &str,
+        meter: &mut WorkMeter,
+        f: impl FnMut(std::ops::Range<usize>) -> std::ops::ControlFlow<B>,
+    ) -> Result<std::ops::ControlFlow<B>, MeteredError> {
+        self.0
+            .try_for_each_match(text, meter, f)
+            .map_err(|e| match e {
+                MatchError::WorkBudget { limit } => MeteredError::WorkBudget { limit },
+                other => MeteredError::Match(other.into()),
+            })
+    }
+}
+
 /// Byte ranges of every non-overlapping match.
 pub(crate) fn find_all(re: &Regex, text: &str) -> Result<Vec<(usize, usize)>, TextError> {
     Ok(re
@@ -241,6 +348,30 @@ mod tests {
     fn an_empty_match_may_follow_a_match_like_python() {
         // Python: re.finditer("a*", "baac") yields '', 'aa', '', ''.
         assert_eq!(spans("a*", "baac"), [0..0, 1..3, 3..3, 4..4]);
+    }
+
+    /// A metered pattern compiles as written, with PCRE2's Unicode classes: `²` is a word
+    /// character there (`\p{No}`), so `\bm\b` does not match in `m²`. A rule pattern gets the
+    /// Python `regex` word class, which holds only decimal digits, so it matches.
+    #[test]
+    fn a_metered_pattern_keeps_pcre2_word_semantics_where_a_rule_pattern_follows_python() {
+        let text = "an area of 5 m² here";
+        let mut meter = WorkMeter::new(u64::MAX);
+        let mut metered = Vec::new();
+        let flow = MeteredPattern::new(r"\bm\b", false)
+            .unwrap()
+            .try_for_each_match(text, &mut meter, |r| {
+                metered.push(r);
+                std::ops::ControlFlow::<()>::Continue(())
+            })
+            .unwrap();
+        assert!(flow.is_continue());
+        assert_eq!(metered, []);
+        let rule = Pattern::new(r"\bm\b", false)
+            .unwrap()
+            .find_all(text)
+            .unwrap();
+        assert_eq!(rule, [13..14]);
     }
 
     #[test]

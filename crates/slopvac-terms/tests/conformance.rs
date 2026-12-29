@@ -28,6 +28,24 @@ mod conformance {
         found
     }
 
+    /// The published terms schema states each reason a host refuses a pattern at load.
+    #[test]
+    fn the_terms_schema_states_each_load_refusal_of_a_pattern() {
+        let text = std::fs::read_to_string(Path::new(ROOT).join("../terms.schema.json")).unwrap();
+        let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let description = schema["$defs"]["Pattern"]["description"].as_str().unwrap();
+        for refusal in [
+            "does not compile",
+            "longer than 8192 bytes",
+            "match an empty string",
+            "calls a group by recursion or as a subroutine",
+            "holds a script run",
+            "matches an extended grapheme cluster",
+        ] {
+            assert!(description.contains(refusal), "{refusal}: {description}");
+        }
+    }
+
     /// Conformance: V1
     #[test]
     fn valid_terms_files_load() {
@@ -81,7 +99,7 @@ mod conformance {
     /// Files the loader turns away while parsing, before its own checks, carry the parser's
     /// position. That includes `no-version.toml`: unlike a blocklist, a terms file with no
     /// `schema_version` gets a generic parse error, not a "missing `schema_version`" refusal.
-    const TERMS_REASONS: [(&str, Fault<'static>); 9] = [
+    const TERMS_REASONS: [(&str, Fault<'static>); 12] = [
         (
             "blank-term.toml",
             Fault::Entry(1, EntryProblem::MissingTerm),
@@ -104,6 +122,15 @@ mod conformance {
             Fault::Entry(1, EntryProblem::BadKind),
         ),
         ("no-version.toml", Fault::ParseAt(1, 1)),
+        (
+            "pattern-blank.toml",
+            Fault::Entry(1, EntryProblem::PatternEmpty),
+        ),
+        ("pattern-missing.toml", Fault::ParseAt(4, 1)),
+        (
+            "pattern-unknown-key.toml",
+            Fault::UnknownKey("patterns[1].ignore_case"),
+        ),
         ("term-missing.toml", Fault::ParseAt(3, 1)),
         ("unknown-key.toml", Fault::UnknownKey("terms[1].case")),
     ];
@@ -147,6 +174,14 @@ mod conformance {
         let casing = load("casing.toml");
         assert!(casing.terms.iter().any(|t| t.ignore_case));
         assert!(casing.terms.iter().any(|t| t.case_sensitive));
+        assert_eq!(load("patterns.toml").patterns.len(), 2);
+        // The schema and the reader both accept an empty description.
+        assert_eq!(
+            load("pattern-empty-description.toml").patterns[0]
+                .description
+                .as_deref(),
+            Some("")
+        );
     }
 
     /// Each invalid blocklist file and the fault its refusal names. `invalid/cases.toml`

@@ -8,6 +8,7 @@
 extend-exclude = [
   "CHANGELOG.md",
   # Third-party sources, kept as upstream wrote them (vendor/markdown/VENDOR.md).
+  # Third-party C sources and their crate, kept verbatim (vendor/pcre2-sys/VENDOR.md).
   "vendor/",
   # The bundled fonts' unicode-range values are hex code points (`U+02BA`).
   "site/src/styles/fonts.css",

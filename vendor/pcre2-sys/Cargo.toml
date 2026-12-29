@@ -1,0 +1,26 @@
+[package]
+name = "pcre2-sys"
+# The build metadata names the vendored PCRE2 (VENDOR.md); `=0.2.10` still matches it.
+version = "0.2.10+pcre2.10.50"
+authors = ["Andrew Gallant <jamslam@gmail.com>"]
+description = "Low level bindings to PCRE2."
+documentation = "https://docs.rs/pcre2-sys"
+homepage = "https://github.com/BurntSushi/rust-pcre2"
+repository = "https://github.com/BurntSushi/rust-pcre2"
+readme = "README.md"
+keywords = ["pcre", "pcre2", "regex", "jit"]
+license = "Unlicense OR MIT"
+categories = ["external-ffi-bindings"]
+edition = "2024"
+
+[dependencies]
+libc = "0.2.146"
+
+[build-dependencies]
+cc = { version = "1.0.73", features = ["parallel"] }
+pkg-config = "0.3.27"
+
+# A path dependency's warnings are not capped as a registry one's are; the upstream source
+# uses `std::usize::MAX`, which every build would report.
+[lints.rust]
+deprecated = "allow"

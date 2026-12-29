@@ -125,6 +125,42 @@ A spelling exempts only when, with leading and trailing white space trimmed, it 
 
 A lowercase single-word spelling, one that holds no white space, still drives casing but exempts no span from lexical rules. A hyphenated spelling such as `well-architected` counts as single-word. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). The notice leaves out built-in terms such as `npm`.
 
+A terms file may also hold `patterns`, a list of at most 64 entries (`[[patterns]]` in TOML). Each entry has a PCRE2 `pattern` and an optional `description`, and a project declares its own identifiers with it, such as `\bACME-STD-\d+\b`. A pattern exempts its matches as an occurrence of a term does. A lint run drops a finding of a lexical rule when the match lies wholly inside one match of a pattern within one block. The same rules are exempt and not exempt as for a term. Matching is case-sensitive, and a match that consumes no text exempts nothing. A pattern does not drive the casing check and is not a declared term of the `declared-term` detector.
+
+A terms pattern is PCRE2 syntax as written, in UTF mode with Unicode properties (`PCRE2_UCP`): `\w`, `\d`, `\s`, `\b` and the POSIX classes follow the Unicode properties as PCRE2 defines them. Unlike the pattern of a plugin rule, it gets no rewrite to the word class of the Python `regex` module. The two differ on a character such as `²`, a number that is not a decimal digit. PCRE2 counts it as a word character, so the terms pattern `\bm\b` does not match the `m` of `5 m²`, while the same pattern in a plugin rule matches it.
+
+A pattern exempts whatever it matches, so a broad one hides real findings. A pattern such as `.+` or `[A-Z].*` matches a whole line or block, and then every finding of a covered lexical rule in that line or block is dropped. Anchor a pattern to the identifier it declares, as in `\bACME-STD-\d+\b`.
+
+The reader refuses a blank pattern, a pattern that the file already lists, and a list of more than 64 entries. Every command that reads the terms files for a lint also compiles each pattern as the engine does, and so does `slopvac validate`. It refuses a pattern at load with `terms-invalid` when the pattern does any of these:
+
+- It is longer than 8192 bytes.
+- It does not compile.
+- It can match an empty string, as PCRE2 reports it.
+- It calls a group by recursion or as a subroutine: `(?R)` or `(?0)`, `(?1)`, `(?+1)` or `(?-1)`, `(?&name)`, `(?P>name)`, or `\g<…>` or `\g'…'` with a name or a number. The work budget does not bound the walk that PCRE2 makes of the open calls at each call inside another call. A backreference such as `\1`, `\g{1}` or `\k<name>` is not a call.
+- It holds a script run: `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or `(*atomic_script_run:…)`. PCRE2 checks the whole run again each time the match leaves the group, and the work budget does not bound that check.
+- It holds `\X`, an extended grapheme cluster. A grapheme cluster has no length limit, and the work budget does not bound the text that `\X` reads before it fails.
+
+The last three checks read the pattern text. A spelling counts inside a class, a comment or `\Q…\E` too, unless a backslash escapes its first character. To match such text literally, escape that character, as in `\(\?R\)`.
+
+A refused pattern makes `lint` exit 2, as any terms file that does not load does. `slopvac validate` reports it as a problem of the file's content and exits 1. The refusal names the file and the entry by its place in `patterns`, never the pattern text.
+
+A pattern with a nested repeat, such as `(a+)+`, or a backreference, such as `(\w)\1`, is slow: its search work can grow fast with the document. Such a pattern loads, and the work budget below bounds it. Each command that reads it warns once per run with the `warning` notice `term-pattern-slow` and leaves the exit code alone. The notice names the pattern by its place and its terms file:
+
+- `lint` reports it once per run, however many settings groups read the file, with `path` set to the terms file;
+- `slopvac validate` prints it as `warning[term-pattern-slow]`, once per run for each file and entry, however many configs and settings groups read the file;
+- `terms list`, `terms check` and the other `terms` commands that only read print it on stderr, from the files that `lint` reads outside every override or the `--files` they name;
+- `terms add`, `terms remove`, `terms import` and `terms suggest --accept` print it on stderr only for the file they wrote, from the text they wrote under its lock, so a file that they refuse to write gives no warning;
+- `plugins validate` compiles the patterns of the plugin but does not print the warning: the plugin's patterns warn in the `lint` of a project that lists the plugin;
+- the language server shows it once for each load of the config.
+
+Every search of one document by every terms pattern spends one work budget: (256 + 128 × the patterns of the settings group) units per byte of the document, plus 1,048,576, at most 2^34 (policies.md, section 1.9, `term-pattern-work`). The cap binds near 5 MB of document for 25 patterns and near 0.5 MB for 256. A larger document keeps the budget of 2^34 units, so its searches spend less for each byte, and it is refused only when they spend more than that. A search whose work exceeds the budget leaves the document unchecked, so an exemption is never assumed. The run exits 2 with `context-budget-exceeded` and the `term-pattern-work` budget, and the message, `engine-term-pattern-work-budget`, names the pattern by its place and its terms file, never its text or a rule. A pattern that reaches a PCRE2 match, depth or heap limit leaves the document unchecked the same way. The run exits 2 with `lint-failed`, and the message, `engine-term-pattern-match-failed`, names the pattern and its terms file.
+
+The patterns of one document may match at most 1,048,576 times in its prose, counted as each match is found; the matches of every pattern and every block share the budget. The `prose` and `document` scopes read the same prose, so a match counts once for both. The source, which a `raw` rule reads, has a budget of the same size. At the first match past a budget, the document is not checked: the run exits 2 with `context-budget-exceeded` and the `term-pattern-spans` budget (policies.md, section 1.9).
+
+Each settings group of a run builds its own engine. Its terms files, the project's and the plugins', may hold at most 256 patterns together. The 257th pattern stops the run before the documents of that group are checked: the run exits 2 with `engine-unavailable` and the message id `engine-term-pattern-count` (policies.md, section 1.9, `term-pattern-count`). `slopvac validate` counts the patterns of the terms files that `lint` reads for each settings group of each config, the default `.slopvac/terms.toml` included. A group is the config's own `terms.files`, or the list of an `[[overrides]]` or `[[genres]]` block that sets one, as `lint` reads it for a document that the block matches. It reports the same refusal at the first file past the cap. It reads each file once per run, and its other checks and every group use that read. Only `lint` counts the plugins' patterns.
+
+The compiled patterns of the group's terms files may take at most 16 MiB together, as PCRE2 reports their size, and each pattern compiles once. Each settings group has a budget of its own. The first pattern past it stops the run before the documents of that group are checked: the run exits 2 with `engine-unavailable`. The message, `engine-term-pattern-bytes`, names the pattern by its place and the limit (policies.md, section 1.9, `term-pattern-bytes`). With `--fix`, the groups before it have their fixes written. `slopvac validate` sums the compiled sizes of the files whose patterns it counts, in rank order, and reports the same refusal. Only `lint` counts the plugins' patterns.
+
 `slopvac terms suggest` reads the files and directories that it is given. It walks a directory as `slopvac lint` does. The exclude lists of each file's config and of the configs that enclose it apply. It selects only the built-in prose types: Markdown, MDX, HTML, reStructuredText and plain text. It does not select a binary container such as `.docx`, or a file of an extension that a config maps to an extractor, which `lint` reads. A directory that holds only such files yields no suggestions.
 
 The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
@@ -254,6 +290,7 @@ A file that the command cannot write stops it with `plugin-write-failed`, exit 2
 - the path rules of section 1;
 - the load budgets;
 - the rule id check against the built-in rules;
+- each pattern of a terms file that `provides` lists, compiled and checked on its own as a lint run checks it (section 6), so a pattern that `lint` refuses fails validation. `plugins validate` checks neither the byte budget nor the pattern cap of a settings group, which also count the project's files;
 - for a code plugin, that its `command` is a file of the plugin, as `plugins build` checks it (`plugin-input-missing`).
 
 It reports the first problem that the load finds. The report carries the code of the problem, such as `plugin-rule-id-collision` or `plugin-file-not-text`, or `plugin-invalid` for a problem without a code.

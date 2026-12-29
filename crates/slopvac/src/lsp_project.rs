@@ -1586,21 +1586,25 @@ impl Project {
         let catalog = &scope.catalog;
         let (settings, terms, key) =
             settings_for(catalog, config, rel, &Overrides::default(), layers).map_err(shown)?;
-        // The terms files are read here. The entries they add are part of the key, so a changed
-        // terms file never reuses an engine built for the old entries.
-        let entries =
-            lint_terms::read_entries(&terms, &self.root, &TermsFile::load).map_err(shown)?;
+        // The terms files are read here. The entries they declare, the pattern sources among
+        // them, are part of the key, so a changed terms file never reuses an engine built for
+        // the old entries. The patterns compile only when no engine is cached under the key.
+        let declared =
+            lint_terms::read_declared(&terms, &TermsFile::load, &self.root).map_err(shown)?;
         // The engine's RST adapter is told the roots, so they are part of its key.
         let key = (
             scope.key.clone(),
             scope.set.clone(),
-            format!("{key}{entries:?}{roots:?}"),
+            format!("{key}{declared:?}{roots:?}"),
         );
         if let State::Ready(ready) = &self.loaded().state
             && let Some(engine) = ready.engines.get(&key)
         {
             return Ok(Arc::clone(engine));
         }
+        let entries = declared
+            .compile(&terms, &self.root, slopvac_engine::MAX_TERM_PATTERN_BYTES)
+            .map_err(shown)?;
         let sets = catalog.shared_sets();
         let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
         let built = lint_terms::build_with_entries(
@@ -1612,6 +1616,11 @@ impl Project {
             &self.root,
         )
         .map_err(shown)?;
+        let slow: Vec<Notice> = built
+            .slow_term_patterns()
+            .iter()
+            .map(slopvac_engine::SlowTermPattern::notice)
+            .collect();
         let built = self.rooted(built, roots);
         let engine = Arc::new(EngineLinter::from_engine(built, reasons));
         #[cfg(test)]
@@ -1627,6 +1636,22 @@ impl Project {
         }
         if ready.holds(scope) {
             ready.engines.insert(key, Arc::clone(&engine));
+            // A slow terms pattern warns once for each config load, whatever the documents
+            // and settings groups that build an engine with it; a change of its terms file
+            // drops the mark with the engine, so a rebuilt engine warns again.
+            let mut watched = BTreeSet::new();
+            watch_all(&mut watched, &terms.files);
+            for notice in slow {
+                let shown = notice_key(&notice);
+                if ready.notified.insert(shown.clone()) {
+                    ready.pending.push(Pending {
+                        key: scope.key.clone(),
+                        watched: watched.clone(),
+                        plugins: false,
+                        keyed: (shown, notice),
+                    });
+                }
+            }
         }
         Ok(engine)
     }
@@ -2478,6 +2503,111 @@ mod tests {
         assert_eq!(flagged(&server.linter, &root), Vec::<String>::new());
         std::fs::write(root.join("terms.toml"), FIXTURE_TERMS).expect("terms");
         assert_eq!(flagged(&server.linter, &root), ["zorblax"]);
+    }
+
+    /// [`FIXTURE_TERMS`] with one terms pattern, `pattern`.
+    fn terms_with_pattern(pattern: &str) -> String {
+        format!("{FIXTURE_TERMS}\n[[patterns]]\npattern = '{pattern}'\n")
+    }
+
+    /// The findings of `core:docs-discipline.history-internal-reference`, a lexical rule, in
+    /// `text` as the editor reports them.
+    fn history_keys(linter: &ProjectLinter, root: &Path, text: &str) -> Vec<String> {
+        let path = root.join("doc.md").display().to_string();
+        let linted = linter.lint(&path, text).expect("linted");
+        linted
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == "core:docs-discipline.history-internal-reference")
+            .map(|f| f.matched_text().to_owned())
+            .collect()
+    }
+
+    /// A lint that reuses the cached engine compiles no terms pattern, even when the document
+    /// text differs. A changed pattern source gets an engine of its own, compiled once, whose
+    /// pattern exempts its match.
+    #[test]
+    fn an_engine_cache_hit_compiles_no_terms_pattern() {
+        let (_dir, root, server) = terms_project(&terms_with_pattern(r"\bACME-\d+\b"));
+        let compiles = slopvac_engine::term_pattern_compiles;
+        let first = "# Notes\n\nThe cache key changed because of PLAT-1042.\n";
+        let second = "# Notes\n\nThe cache key changed for PLAT-1042 today.\n";
+        let before = compiles();
+        assert_eq!(history_keys(&server.linter, &root, first), ["PLAT-1042"]);
+        assert_eq!(
+            compiles() - before,
+            1,
+            "the first lint compiles the pattern"
+        );
+        let before = compiles();
+        assert_eq!(history_keys(&server.linter, &root, second), ["PLAT-1042"]);
+        assert_eq!(compiles() - before, 0, "a cache hit compiles nothing");
+        std::fs::write(root.join("terms.toml"), terms_with_pattern(r"\bPLAT-\d+\b"))
+            .expect("terms");
+        let before = compiles();
+        assert_eq!(
+            history_keys(&server.linter, &root, second),
+            Vec::<String>::new()
+        );
+        assert_eq!(compiles() - before, 1, "a changed source compiles again");
+    }
+
+    /// The engine cache key holds the terms file and entry of each pattern, not only the sources
+    /// in rank order: a pattern that moves to the next configured file leaves the sources as
+    /// they were, and its failure names the file that holds it now.
+    #[test]
+    fn a_terms_pattern_moved_to_another_file_gets_its_own_engine() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        let none = "schema_version = 3\nterms = []\n";
+        let failing = format!(
+            "{none}\n[[patterns]]\npattern = '(*NO_JIT)(*LIMIT_MATCH=1)\\bACME-(?:\\d|x)+\\b'\n"
+        );
+        std::fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[terms]\nfiles = [\"a.toml\", \"b.toml\"]\n",
+        )
+        .expect("config");
+        std::fs::write(root.join("a.toml"), &failing).expect("terms");
+        std::fs::write(root.join("b.toml"), none).expect("terms");
+        let server = project_linter(&root);
+        assert!(server.failures.is_empty(), "a project");
+        let failure = || {
+            let path = root.join("doc.md").display().to_string();
+            let linted = server.linter.lint(&path, "ACME cites ACME-12.\n");
+            linted.expect_err("the pattern is at its match limit").0
+        };
+        let first = failure();
+        assert!(first.contains("terms pattern 1 of a.toml"), "{first}");
+        std::fs::write(root.join("a.toml"), none).expect("terms");
+        std::fs::write(root.join("b.toml"), &failing).expect("terms");
+        let moved = failure();
+        assert!(moved.contains("terms pattern 1 of b.toml"), "{moved}");
+    }
+
+    /// A slow terms pattern warns once for the config load, not once for each document: the
+    /// first lint queues one `term-pattern-slow` warning that names the pattern and its terms
+    /// file, and later lints of other text queue none.
+    #[test]
+    fn a_slow_terms_pattern_warns_once_per_config_load() {
+        let (_dir, root, server) = terms_project(&terms_with_pattern(r"\b(?:ACME-\d+)+\b"));
+        let slow = |notices: Vec<Notice>| {
+            notices
+                .into_iter()
+                .filter(|n| n.code.as_str() == "term-pattern-slow")
+                .map(|n| n.message.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let _ = server.linter.take_notices();
+        history_keys(&server.linter, &root, "# Notes\n\nIt follows PLAT-1042.\n");
+        let first = slow(server.linter.take_notices());
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert!(
+            first[0].contains("terms pattern 1 of terms.toml has a nested repeat"),
+            "{first:?}"
+        );
+        history_keys(&server.linter, &root, "# Other\n\nIt cites PLAT-7.\n");
+        assert_eq!(slow(server.linter.take_notices()), Vec::<String>::new());
     }
 
     /// A failure as a test compares it: the code, the file, and the line and UTF-16 column.

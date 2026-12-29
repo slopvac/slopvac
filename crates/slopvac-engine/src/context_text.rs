@@ -12,8 +12,8 @@ use crate::tagging::TagError;
 
 impl EngineError {
     /// The budget this error reports as passed, with its limit, for the `budget` and `limit`
-    /// keys of a diagnostic: `tags`, `sentences`, `table-cells` or `tag-lookups`. `None` for
-    /// any other error.
+    /// keys of a diagnostic: `tags`, `sentences`, `table-cells`, `tag-lookups`,
+    /// `term-pattern-spans` or `term-pattern-work`. `None` for any other error.
     #[must_use]
     pub const fn budget(&self) -> Option<(&'static str, usize)> {
         match self {
@@ -21,6 +21,10 @@ impl EngineError {
             Self::SentenceBudget { limit } => Some(("sentences", *limit)),
             Self::CellBudget { limit } => Some(("table-cells", *limit)),
             Self::TagLookupBudget { limit } => Some(("tag-lookups", *limit)),
+            Self::TermPatternBudget { limit } => Some(("term-pattern-spans", *limit)),
+            Self::TermPatternWorkBudget { limit, .. } => {
+                Some(("term-pattern-work", saturating_usize(*limit)))
+            }
             _ => None,
         }
     }
@@ -53,6 +57,19 @@ impl EngineError {
             TagError::Tagger(error) => Self::from_context(&error),
             TagError::Unmapped => Self::Context(error.to_string()),
         }
+    }
+}
+
+/// `value` as a `usize`, `usize::MAX` when it does not fit (a 32-bit target).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the value is checked to fit first; `TryFrom` is not const"
+)]
+const fn saturating_usize(value: u64) -> usize {
+    if value > usize::MAX as u64 {
+        usize::MAX
+    } else {
+        value as usize
     }
 }
 

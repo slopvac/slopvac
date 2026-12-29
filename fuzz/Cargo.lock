@@ -1296,9 +1296,7 @@ dependencies = [
 
 [[package]]
 name = "pcre2-sys"
-version = "0.2.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18b9073c1a2549bd409bf4a32c94d903bb1a09bf845bc306ae148897fa0760a4"
+version = "0.2.10+pcre2.10.50"
 dependencies = [
  "cc",
  "libc",

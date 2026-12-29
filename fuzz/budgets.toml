@@ -124,6 +124,12 @@ nightly = 300
 round = 3600
 final = 7200
 
+[targets.term_pattern_work]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
 [targets.migrate_inputs]
 dir = "fuzz"
 nightly = 300

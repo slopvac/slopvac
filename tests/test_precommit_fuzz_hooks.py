@@ -117,3 +117,39 @@ def test_the_hook_contract_hook_runs_this_file_when_the_config_changes() -> None
     for path in (".pre-commit-config.yaml", "tests/test_precommit_fuzz_hooks.py"):
         assert re.search(hook["files"], path)
     assert not re.search(hook["files"], "tests/test_ci_routing.py")
+
+
+# The roster of the fuzz campaign: the tests of tests/test_rust_fuzz_workflow.py that read
+# budgets.toml, the fuzz manifests and the seed tree, and run no planner.
+ROSTER_TESTS = (
+    "test_budgets_list_every_campaign_target_of_the_spec",
+    "test_a_budget_is_its_cpu_hours_divided_by_the_workers",
+    "test_every_fuzz_binary_has_a_budget",
+    "test_every_seed_directory_belongs_to_a_target",
+    "test_the_engine_targets_have_a_small_seed_set",
+)
+
+
+@pytest.mark.parametrize("name", ROSTER_TESTS)
+def test_the_roster_hook_runs_the_campaign_roster_tests(name: str) -> None:
+    assert _selects("fuzz-campaign-roster", name)
+
+
+def test_the_roster_hook_runs_no_planner_test() -> None:
+    assert not _selects("fuzz-campaign-roster", "test_the_nightly_plan_runs_each_existing_target")
+
+
+@pytest.mark.parametrize(
+    ("path", "runs"),
+    [
+        ("fuzz/budgets.toml", True),
+        ("fuzz/Cargo.toml", True),
+        ("fuzz/seeds/term_pattern_work/lookbehind", True),
+        ("crates/slopvac-comments/fuzz/Cargo.toml", True),
+        ("tests/test_rust_fuzz_workflow.py", True),
+        ("fuzz/src/term_work.rs", False),
+        (".github/workflows/rust-fuzz.yml", False),
+    ],
+)
+def test_the_roster_hook_runs_on_the_roster_inputs(path: str, runs: bool) -> None:
+    assert bool(re.search(HOOKS["fuzz-campaign-roster"]["files"], path)) is runs

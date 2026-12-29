@@ -27,7 +27,10 @@
 //! work at each offset stays under the limit still costs time quadratic in the subject:
 //! `[a-z]*[!?]` took 17 s on 64 KiB of letters on the interpreter in a release build. A
 //! failing backreference also compares its group inside one step, and a single `\X` scans
-//! its whole grapheme cluster inside one step.
+//! its whole grapheme cluster inside one step. In 3.0 this load-time refusal is the only
+//! guard of a plugin rule pattern, so that gap remains for rule patterns. The patterns of a
+//! terms file are metered instead: `slopvac_pcre2::MeteredRegex` charges every search of a
+//! document to one work budget.
 
 use crate::LoadErrorKind;
 

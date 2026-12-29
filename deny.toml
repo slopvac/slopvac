@@ -20,8 +20,8 @@ unused-allowed-license = "allow"
 # enforce either duty. For an unmodified crate, name its crates.io source in the release
 # notices. The vendored
 # PCRE2 C library (BSD-3-Clause with a PCRE2 exception) is not a crate, so cargo-deny
-# cannot see it: pcre2-sys builds it from bundled sources and declares only its own MIT
-# OR Unlicense licence.
+# cannot see it: pcre2-sys builds it from bundled sources (vendor/pcre2-sys, PCRE2 10.50)
+# and declares only its own MIT OR Unlicense licence.
 # BSD-3-Clause stays in the allow list below for crates that carry that licence,
 # and the release notices must ship the PCRE2 notice itself.
 allow = [

@@ -3,9 +3,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# The cargo-fuzz harness needs nightly and is built only by `task fuzz`. vendor/markdown is
-# third-party code, patched in below, not a member.
-exclude = ["fuzz", "vendor/markdown"]
+# The cargo-fuzz harness needs nightly and is built only by `task fuzz`. vendor/markdown and
+# vendor/pcre2-sys are third-party code, patched in below, not members.
+exclude = ["fuzz", "vendor/markdown", "vendor/pcre2-sys"]
 
 [workspace.package]
 version = "3.0.0-rc.14"
@@ -84,7 +84,8 @@ napi = { version = "3.18", default-features = false, features = [
 ] }
 napi-build = "2"
 napi-derive = { version = "3.9", default-features = false }
-# Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
+# Pinned: the crates.io 0.2.10 vendors PCRE2 10.46, and `[patch.crates-io]` below replaces it
+# with vendor/pcre2-sys, PCRE2 10.50. The rules need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = "=0.2.10"
 percent-encoding = "2.3"
 predicates = "3.1.4"
@@ -305,5 +306,10 @@ inherits = "release"
 # markdown 1.0.0 with the parser-panic fixes of vendor/markdown/VENDOR.md. No crate that parses
 # MDX is published (`publish = false`), so every build of this repository uses it. fuzz/Cargo.toml
 # repeats it.
+# pcre2-sys 0.2.10 with PCRE2 10.50 in place of 10.46: 10.47 to 10.50 fix memory-safety bugs
+# that an authored terms pattern can reach (vendor/pcre2-sys/VENDOR.md). No crate that links
+# PCRE2 is published (`publish = false`), so every build of this repository uses it, and
+# `the_linked_pcre2_is_the_vendored_10_50_or_later` fails without it. fuzz/Cargo.toml repeats it.
 [patch.crates-io]
 markdown = { path = "vendor/markdown" }
+pcre2-sys = { path = "vendor/pcre2-sys" }

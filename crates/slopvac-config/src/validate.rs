@@ -78,6 +78,25 @@ pub struct Finding {
     pub unreadable: bool,
 }
 
+/// A note of a [`ContentChecks`] hook that leaves the exit code alone, such as a terms pattern
+/// whose search work can grow fast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    /// The file it concerns, as the report names it.
+    pub file: String,
+    /// The rendered warning, code included.
+    pub rendered: String,
+}
+
+/// What the check of the terms files of one config found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TermsCheck {
+    /// The refusals, as for [`ContentChecks::terms_file`].
+    pub findings: Vec<Finding>,
+    /// The warnings.
+    pub warnings: Vec<Warning>,
+}
+
 /// Checks of the files a config names whose loaders live outside this crate: the contents of
 /// terms files and blocklists, and the plugins with a path source. The CLI crate implements
 /// it; this crate cannot depend on those loaders, because they depend on it.
@@ -86,6 +105,22 @@ pub trait ContentChecks {
     /// could not be inspected: the check refuses a path that is not a readable regular file.
     /// `cwd` is the directory the run shows paths relative to.
     fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding>;
+
+    /// Check the terms files of `config`: each of `listed`, the existing files that a
+    /// `terms.files` list of its files or of their `[[genres]]` and `[[overrides]]` blocks
+    /// names, and each file that a lint reads for one of its settings groups, such as the
+    /// default `.slopvac/terms.toml`. Each file is read once, and every check of it reads that
+    /// one load. The default checks each of `listed` with [`Self::terms_file`].
+    fn terms_files(&self, config: &LoadedConfig, listed: &[&Path], cwd: &Path) -> TermsCheck {
+        let _ = config;
+        TermsCheck {
+            findings: listed
+                .iter()
+                .filter_map(|path| self.terms_file(TermList::Files, path, cwd))
+                .collect(),
+            warnings: Vec::new(),
+        }
+    }
 
     /// Check the plugins that `config` lists with a path source.
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
@@ -154,6 +189,8 @@ pub struct Report {
     pub checked: usize,
     /// Every problem, in the order found.
     pub problems: Vec<Problem>,
+    /// Every warning, in the order found. A warning leaves the exit code alone.
+    pub warnings: Vec<Warning>,
     incomplete: bool,
 }
 
@@ -320,18 +357,34 @@ fn check_config_once(
     }
     seen.push(id);
     report.checked += config.files.len();
-    for entry in term_entries(config, cwd) {
+    let entries = term_entries(config, cwd);
+    let mut listed: Vec<&Path> = Vec::new();
+    for entry in &entries {
         // Only a path that does not exist is missing. Any other failure to stat it, and a path
         // that is not a regular file, goes to the capped loader, which refuses it.
-        if fs::metadata(&entry.path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        if missing(&entry.path) {
             report.problems.push(entry.missing());
+        } else if entry.list == TermList::Files {
+            if !listed.contains(&entry.path.as_path()) {
+                listed.push(&entry.path);
+            }
         } else if let Some(finding) = checks.terms_file(entry.list, &entry.path, cwd) {
             add_finding(report, finding);
         }
     }
+    let terms = checks.terms_files(config, &listed, cwd);
+    for finding in terms.findings {
+        add_finding(report, finding);
+    }
+    report.warnings.extend(terms.warnings);
     for finding in checks.plugins(config, cwd) {
         add_finding(report, finding);
     }
+}
+
+/// Whether `path` does not exist. Any other failure to stat it is not missing.
+fn missing(path: &Path) -> bool {
+    fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Record what a [`ContentChecks`] hook found. An unreadable file makes the check incomplete.
@@ -576,12 +629,13 @@ fn term_entries(config: &LoadedConfig, cwd: &Path) -> Vec<TermEntry> {
         let dir = Path::new(&file.display)
             .parent()
             .map_or_else(|| config.root.clone(), |p| config.root.join(p));
-        for list in [TermList::Files, TermList::Blocklists] {
-            let Some(s) = file
-                .settings
-                .iter()
-                .find(|s| s.path == ["terms", list.key()])
-            else {
+        // The whole-file settings, then each `[[genres]]` and `[[overrides]]` block: a lint
+        // reads the lists of a block for the documents it matches.
+        let scopes = std::iter::once(&file.settings).chain(file.blocks.iter().map(|b| &b.settings));
+        for (settings, list) in scopes
+            .flat_map(|settings| [TermList::Files, TermList::Blocklists].map(|l| (settings, l)))
+        {
+            let Some(s) = settings.iter().find(|s| s.path == ["terms", list.key()]) else {
                 continue;
             };
             for name in s
@@ -668,6 +722,9 @@ pub fn run(
     let report = validate(cwd, config.map(PathBuf::as_path), &paths, presets, checks);
     for p in &report.problems {
         writeln!(out, "{}\n", p.rendered)?;
+    }
+    for w in &report.warnings {
+        writeln!(out, "{}\n", w.rendered)?;
     }
     if !matches.get_flag("quiet") {
         let summary = ConfigText::ValidateSummary {

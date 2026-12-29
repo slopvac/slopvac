@@ -80,6 +80,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "term_pattern_work"
+path = "fuzz_targets/term_pattern_work.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "terms_import"
 path = "fuzz_targets/terms_import.rs"
 test = false
@@ -175,5 +182,7 @@ markdown = "=1.0.0"
 proptest = "1.12.0"
 
 # As in the root Cargo.toml: markdown 1.0.0 from vendor/markdown, with its parser-panic fixes.
+# As in the root Cargo.toml: PCRE2 10.50 from vendor/pcre2-sys in place of the crate's 10.46.
 [patch.crates-io]
 markdown = { path = "../vendor/markdown" }
+pcre2-sys = { path = "../vendor/pcre2-sys" }

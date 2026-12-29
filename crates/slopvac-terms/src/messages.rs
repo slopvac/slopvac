@@ -351,6 +351,46 @@ pub(crate) enum TermsPhrase {
     #[code("terms-problem-other")]
     #[text("is not valid")]
     ProblemOther,
+    /// A `patterns` entry has an empty or blank pattern.
+    #[code("terms-problem-pattern-empty")]
+    #[text("of `patterns` has an empty pattern")]
+    ProblemPatternEmpty,
+    /// A `patterns` entry repeats an earlier pattern of the file.
+    #[code("terms-problem-pattern-duplicate")]
+    #[text("of `patterns` repeats an earlier pattern")]
+    ProblemPatternDuplicate,
+    /// A file holds more patterns than the cap.
+    #[code("terms-problem-pattern-limit")]
+    #[text("of `patterns` is past the limit of 64 patterns in one file")]
+    ProblemPatternLimit,
+    /// A `patterns` entry is longer than the cap of an authored pattern.
+    #[code("terms-problem-pattern-too-long")]
+    #[text("of `patterns` is longer than 8192 bytes")]
+    ProblemPatternTooLong,
+    /// A `patterns` entry is not a valid PCRE2 pattern.
+    #[code("terms-problem-pattern-invalid")]
+    #[text("of `patterns` is not a valid PCRE2 pattern")]
+    ProblemPatternInvalid,
+    /// A `patterns` entry can match an empty string.
+    #[code("terms-problem-pattern-empty-match")]
+    #[text("of `patterns` can match an empty string")]
+    ProblemPatternEmptyMatch,
+    /// A `patterns` entry calls a group by recursion or as a subroutine.
+    #[code("terms-problem-pattern-calls-group")]
+    #[text(
+        "of `patterns` calls a group by recursion or as a subroutine, such as `(?R)`, `(?1)`, `(?&name)` or `\\g<name>`"
+    )]
+    ProblemPatternCallsGroup,
+    /// A `patterns` entry holds a script run.
+    #[code("terms-problem-pattern-script-run")]
+    #[text(
+        "of `patterns` holds a script run, such as `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or `(*atomic_script_run:…)`"
+    )]
+    ProblemPatternScriptRun,
+    /// A `patterns` entry matches an extended grapheme cluster with `\X`.
+    #[code("terms-problem-pattern-grapheme-cluster")]
+    #[text("of `patterns` matches an extended grapheme cluster with `\\X`")]
+    ProblemPatternGraphemeCluster,
     /// A file that its parser rejected. The parser's message can quote the file, so it is
     /// dropped.
     #[code("terms-parse-invalid")]
