@@ -344,7 +344,11 @@ def test_no_targets_passes_without_running_the_binary(tmp_path):
     code = action.lint(
         {"PATH_LIST": str(paths), "GITHUB_OUTPUT": str(out), "BINARY": "/nonexistent"}
     )
-    assert (code, out.read_text(encoding="utf-8")) == (0, "passed=true\n")
+    assert (code, out.read_text(encoding="utf-8")) == (
+        0,
+        "score=100\nfindings=0\nerrors=0\nwarnings=0\nsuggestions=0\n"
+        "passed=true\ndocuments=0\nwords=0\nper-100-words=0\n",
+    )
 
 
 # ---- binary stderr never reaches the job log as a workflow command -----------

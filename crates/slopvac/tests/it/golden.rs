@@ -137,7 +137,7 @@ fn inputs() -> Vec<Entry> {
 /// It reads `SLOPVAC_RST_CONVERTER` as the binary does, and a run passes the path back to the
 /// binary in that variable, so the probe and the run use one converter. An unusable override
 /// fails. CI sets `SLOPVAC_RST_LIVE`, so a missing docutils fails there too.
-fn rst_converter(project: &Path) -> Option<PathBuf> {
+pub(crate) fn rst_converter(project: &Path) -> Option<PathBuf> {
     let mut options = RstOptions::from_env();
     options.project_roots = vec![project.to_path_buf()];
     let overridden = options.interpreter.is_some();

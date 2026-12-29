@@ -223,6 +223,80 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        const SLOP: &str = "We leverage synergy to delve into robust solutions.\n";
+
+        /// The exit code and stdout of `lint --stdin --format <format> <extra>` on `SLOP`.
+        fn stdin_run(format: &str, extra: &[&str]) -> (Option<i32>, Vec<u8>) {
+            let out = stdin_lint(&["--format", format])
+                .args(extra)
+                .write_stdin(SLOP)
+                .output()
+                .expect("run");
+            (out.status.code(), out.stdout)
+        }
+
+        /// Compat: opt:lint:--stdin, behavior:stdin-text
+        #[test]
+        fn stdin_is_linted_as_one_document() {
+            let (code, stdout) = stdin_run("json", &[]);
+            assert_eq!(code, Some(1));
+            let report: serde_json::Value = serde_json::from_slice(&stdout).expect("JSON");
+            assert_eq!(report["summary"]["documents"], 1, "{report}");
+            let rules: Vec<&str> = report["documents"][0]["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .map(|f| f["rule_id"].as_str().expect("rule_id"))
+                .collect();
+            assert!(
+                rules.contains(&"core:prose-inflation.slop-lexicon"),
+                "{rules:?}"
+            );
+        }
+
+        /// Every report names the document `<stdin>`, and a `--stdin-filename` never shows.
+        /// Compat: behavior:stdin-name-redaction
+        #[test]
+        fn stdin_shows_as_stdin_in_every_output() {
+            let hidden = ["--stdin-filename", "private-dir/hidden-name.md"];
+            let run = |format: &str| {
+                let (code, stdout) = stdin_run(format, &hidden);
+                assert_eq!(code, Some(1), "{format}");
+                let leaked = stdout.windows(11).any(|w| w == b"hidden-name");
+                assert!(!leaked, "{format} shows the --stdin-filename");
+                stdout
+            };
+            // Six independent runs, side by side.
+            let [json_out, sarif, rdjsonl, text, github, html] = std::thread::scope(|scope| {
+                ["json", "sarif", "rdjsonl", "text", "github", "html"]
+                    .map(|format| scope.spawn(move || run(format)))
+                    .map(|handle| handle.join().expect("the run thread"))
+            });
+            let json = |bytes: &[u8]| -> serde_json::Value {
+                serde_json::from_slice(bytes).expect("JSON output")
+            };
+            assert_eq!(json(&json_out)["documents"][0]["path"], "<stdin>");
+            for result in json(&sarif)["runs"][0]["results"]
+                .as_array()
+                .expect("results")
+            {
+                let uri = &result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"];
+                assert_eq!(uri, "%3Cstdin%3E");
+            }
+            for line in rdjsonl.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+                let diagnostic: serde_json::Value = serde_json::from_slice(line).expect("rdjsonl");
+                assert_eq!(diagnostic["location"]["path"], "<stdin>");
+            }
+            for (out, name) in [
+                (text, &b"<stdin>"[..]),
+                (github, b"file=<stdin>"),
+                (html, b"&lt;stdin&gt;"),
+            ] {
+                let shown = out.windows(name.len()).any(|w| w == name);
+                assert!(shown, "{}", String::from_utf8_lossy(name));
+            }
+        }
+
         /// Compat: behavior:stdin-invalid-utf8
         #[test]
         fn invalid_utf8_names_stdin_and_the_first_bad_byte() {

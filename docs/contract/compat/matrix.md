@@ -7,36 +7,36 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | Row | Disposition | 3.0 note | Owner | Test |
 | --- | --- | --- | --- | --- |
 | `action:input:annotate` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Use `reporter` (`annotations` or `none`) instead. | slopvac-8l4.13.6 | n/a |
-| `action:input:changed-files-only` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:config` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:fail-on-findings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:max-per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:min-score` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:paths` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:input:changed-files-only` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_changed_files_only_lints_the_prose_files_the_change_touched |
+| `action:input:config` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_config_names_the_config_file |
+| `action:input:fail-on-findings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_fail_on_findings_false_reports_findings_without_failing |
+| `action:input:max-per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_max_per_100_words_fails_a_run_above_it |
+| `action:input:min-score` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_min_score_fails_a_run_below_it |
+| `action:input:paths` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_paths_names_the_files_and_directories_to_lint |
 | `action:input:profile` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.13.6 | n/a |
 | `action:input:rules-dir` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.13.6 | n/a |
-| `action:input:sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:sarif-file` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:input:sarif` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
+| `action:input:sarif-file` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
 | `action:input:source` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`. | slopvac-8l4.13.6 | n/a |
 | `action:input:upload-sarif` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set `sarif: false` to skip the SARIF write and upload. The 3.0 Action has no write-only mode. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale-version` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
-| `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | pending |
-| `action:output:documents` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:errors` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:findings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:json` | preserve | Path to the report; the JSON uses schema version 3. | slopvac-8l4.13.6 | pending |
-| `action:output:passed` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:score` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:suggestions` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:warnings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `behavior:bare-path-lint` | preserve | `slopvac README.md` lints without a subcommand. | slopvac-8l4.12.1 | pending |
-| `behavior:category-disable-filters` | preserve | --category and --disable select rules for a run. | slopvac-8l4.12.1 | pending |
+| `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | tests/test_action_install.py::test_the_version_input_installs_exactly_that_release |
+| `action:output:documents` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
+| `action:output:errors` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:findings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_a_second_run_that_writes_no_report_exposes_no_earlier_counts, tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:json` | preserve | Path to the report; the JSON uses schema version 3. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_a_second_run_that_writes_no_report_exposes_no_earlier_counts, tests/test_compat_action.py::test_the_json_output_is_the_path_of_a_schema_3_report |
+| `action:output:passed` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
+| `action:output:sarif` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
+| `action:output:score` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:suggestions` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:warnings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs, tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary |
+| `behavior:bare-path-lint` | preserve | `slopvac README.md` lints without a subcommand. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
+| `behavior:category-disable-filters` | preserve | --category and --disable select rules for a run. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_and_disable_combine_to_select_the_rules_of_a_run |
 | `behavior:code-comments-mode` | preserve | Comment extraction for source files. | slopvac-8l4.3.14 | crates/slopvac/tests/it/lint_comments.rs::compat::preserve::a_comment_finding_over_the_gate_fails_the_run |
-| `behavior:colour-verbosity` | preserve | NO_COLOR, --no-color and --verbose behaviour. | slopvac-8l4.12.1 | pending |
+| `behavior:colour-verbosity` | preserve | NO_COLOR, --no-color and --verbose behaviour. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled, crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report |
 | `behavior:compile-cache` | remove | The compiled-styles cache is gone. | slopvac-8l4.16.2 | n/a |
 | `behavior:config-discovery` | migrate | 2.x slopvac.toml, .slopvac.toml and pyproject.toml tables are rejected with a pointer to `slopvac migrate`, which rewrites them. | slopvac-8l4.4.2 | n/a |
 | `behavior:diff-base-changed-lines` | preserve | --diff-base lints only changed lines. | slopvac-8l4.3.15 | crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::the_base_scope_reports_scores_and_gates_only_the_added_lines |
@@ -44,18 +44,18 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:diff-working-tree-unstaged` | preserve | Unstaged changes are in scope. | slopvac-8l4.3.19 | crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::an_unstaged_edit_is_in_the_working_tree_scope |
 | `behavior:diff-working-tree-untracked` | preserve | Untracked files are in scope. | slopvac-8l4.3.19 | crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::an_untracked_file_is_in_scope_in_every_line |
 | `behavior:fix-safe-substitutions` | preserve | --fix rewrites only safe substitutions and reports the rest. | slopvac-8l4.3.17 | crates/slopvac/tests/it/lint_fix.rs::compat::preserve::a_gate_that_still_fails_after_the_fix_exits_1 |
-| `behavior:init-flags` | preserve | init flags select profile, path, harnesses and skills. | slopvac-8l4.12.8 | pending |
-| `behavior:init-idempotence` | preserve | A second init leaves files unchanged unless --force. | slopvac-8l4.12.8 | pending |
-| `behavior:inspection-filters` | preserve | rules filters by category, kind, genre and profile. | slopvac-8l4.12.11 | pending |
-| `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | pending |
+| `behavior:init-flags` | preserve | init flags select the path, the harnesses and the skills. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness, crates/slopvac/tests/it/init.rs::compat::preserve::no_skills_writes_the_steering_but_no_skill, crates/slopvac/tests/it/init.rs::compat::preserve::path_chooses_the_file_and_creates_its_directories |
+| `behavior:init-idempotence` | preserve | A second init leaves files unchanged unless --force. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::a_second_init_changes_no_file_unless_forced |
+| `behavior:inspection-filters` | preserve | rules filters by category, kind and genre. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine, crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category, crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends |
+| `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md, crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md |
 | `behavior:lint-json-schema` | preserve | The JSON report moves from schema version 1 to 3. | slopvac-8l4.2.2 | crates/slopvac/tests/it/report.rs::compat::preserve::json_validates_against_the_published_schema |
-| `behavior:locale-overrides` | preserve | Locale from the flag, config and front matter. | slopvac-8l4.3.12 | pending |
+| `behavior:locale-overrides` | preserve | The --locale flag, the locale key and the locale front-matter field accept en-US, en-GB and und. The setting is deprecated and changes no finding. | slopvac-8l4.3.12 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing |
 | `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | crates/slopvac/tests/it/onboard.rs::compat::preserve::onboard_prints_the_agent_onboarding_text |
-| `behavior:prime-topics` | preserve | prime write, review and report keep their text contract; new topics join. | slopvac-8l4.11.1 | pending |
+| `behavior:prime-topics` | preserve | prime write, review and report keep their text contract; new topics join. | slopvac-8l4.11.1 | crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join |
 | `behavior:reference-check` | preserve | reference --check exits non-zero when the file is stale. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::check_fails_on_a_stale_file |
 | `behavior:reference-write` | preserve | reference --write regenerates the rules reference. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::write_names_the_file_and_the_number_of_rules |
 | `behavior:report-out-open` | preserve | --out writes the report; --open shows it. | slopvac-8l4.12.2 | crates/slopvac/tests/it/open.rs::compat::preserve::open_with_out_opens_the_written_file |
-| `behavior:rst-linting` | preserve | reStructuredText lints through a bundled docutils adapter. | slopvac-8l4.3.21 | pending |
+| `behavior:rst-linting` | preserve | reStructuredText lints through an external Python with docutils 0.21 or later (SLOPVAC_RST_CONVERTER). | slopvac-8l4.3.21 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::rst_lints_through_the_docutils_converter |
 | `behavior:rule:orwell.unsupported-evaluative` | remove | Merged into `prose-inflation.slop-lexicon` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:orwell.unsupported-evaluative` is read as `core:prose-inflation.slop-lexicon`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-practices.inconsistent-wording-for-same-step` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:rule:ste-practices.word-sense-incorrect` | remove | Merged into `ste-words.word-used-outside-permitted-sense` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-practices.word-sense-incorrect` is read as `core:ste-words.word-used-outside-permitted-sense`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
@@ -64,15 +64,15 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:rule:ste-sentences.vertical-list-lead-in-missing-colon` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:rule:ste-verbs.nominalized-action` | remove | Merged into `prose-inflation.nominalized-verb` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-verbs.nominalized-action` is read as `core:prose-inflation.nominalized-verb`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-words.inconsistent-term-for-same-thing` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
-| `behavior:setup-list-remove-check` | preserve | setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership. | slopvac-8l4.11.2 | pending |
-| `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | pending |
+| `behavior:setup-list-remove-check` | preserve | setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership. | slopvac-8l4.11.2 | crates/slopvac/tests/it/hooks_s5_write.rs::compat::preserve::a_recipe_remove_takes_back_only_what_its_journal_owns, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker |
+| `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory |
 | `behavior:stdin-invalid-utf8` | preserve | Invalid UTF-8 on stdin fails with a clear error and exit code. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte |
 | `behavior:stdin-language` | preserve | --language picks the parser for stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place |
-| `behavior:stdin-name-redaction` | preserve | The path shows as <stdin> in every output. | slopvac-8l4.12.9 | pending |
-| `behavior:stdin-text` | preserve | One document from stdin with --stdin. | slopvac-8l4.12.9 | pending |
+| `behavior:stdin-name-redaction` | preserve | The path shows as <stdin> in every output. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_shows_as_stdin_in_every_output |
+| `behavior:stdin-text` | preserve | One document from stdin with --stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document |
 | `behavior:suppression-directives` | migrate | 2.x directive IDs are rewritten by `slopvac migrate`. | slopvac-8l4.16.1 | n/a |
-| `behavior:thresholds-exit-codes` | preserve | Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile. | slopvac-8l4.3.8 | pending |
-| `behavior:uvx-install` | preserve | `uvx slopvac` keeps working through maturin wheels. | slopvac-8l4.13.2 | pending |
+| `behavior:thresholds-exit-codes` | preserve | Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile. | slopvac-8l4.3.8 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::thresholds_come_from_the_profile_the_config_and_the_flags |
+| `behavior:uvx-install` | preserve | `uvx slopvac` keeps working through maturin wheels. | slopvac-8l4.13.2 | tests/test_compat_uvx.py::test_uvx_runs_the_binary_of_the_maturin_wheel |
 | `behavior:vale-binary-install` | remove | scripts/install_vale.py and the pinned Vale go away. | slopvac-8l4.16.2 | n/a |
 | `behavior:vale-subgate` | remove | The Vale sub-gate and UNCHECKED reporting go away. | slopvac-8l4.16.2 | n/a |
 | `cmd:cache` | remove | Pruned the Vale cache; removed. | slopvac-8l4.16.2 | n/a |
@@ -80,14 +80,14 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `cmd:doctor` | preserve | Reports Rust binary, config and plugin health instead of Python and Vale. | slopvac-8l4.12.5 | crates/slopvac/tests/it/doctor.rs::compat::preserve::a_clean_project_reports_ok_with_the_documented_shape |
 | `cmd:explain` | preserve | Rule explanation. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_text_shows_the_rule_in_full |
 | `cmd:init` | preserve | Writes 3.0 config templates. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::init_writes_a_config_that_slopvac_validate_accepts |
-| `cmd:lint` | preserve | Core command; bare paths keep linting. | slopvac-8l4.12.1 | pending |
+| `cmd:lint` | preserve | Core command; bare paths keep linting. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::lint_gates_each_document_and_exits_on_the_verdict |
 | `cmd:onboard` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/onboard.rs::compat::preserve::onboard_exits_0_and_writes_nothing_to_stderr |
 | `cmd:prime` | preserve | Progressive disclosure; same entry point. | slopvac-8l4.11.1 | crates/slopvac/tests/it/owners.rs::compat::preserve::prime_prints_the_base_guide_and_topics |
 | `cmd:reference` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::reference_prints_the_rules_reference |
-| `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | pending |
+| `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
 | `cmd:rules` | preserve | Rule listing. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_text_row_shows_id_kind_severity_scope_and_source |
-| `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | pending |
-| `hook:slopvac` | preserve | Hook ID stays; entry runs the 3.0 binary. | slopvac-8l4.13.8 | pending |
+| `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current |
+| `hook:slopvac` | preserve | Hook ID stays; entry runs the 3.0 binary. | slopvac-8l4.13.8 | tests/test_pre_commit_hooks.py::test_hook_fails_with_exit_1_on_findings, tests/test_pre_commit_hooks.py::test_hook_passes_on_clean_prose, tests/test_pre_commit_hooks.py::test_hook_runs_the_binary_from_path, tests/test_pre_commit_hooks.py::test_published_hook_ids |
 | `hook:slopvac-no-vale` | remove | Vale is gone; the hook ID is removed. | slopvac-8l4.13.8 | n/a |
 | `hook:slopvac-strict` | remove | The 3.0 CLI has no style or profile option, so the hook ID is removed; set a style in slopvac.toml and scope the slopvac hook with `files:`. | slopvac-8l4.13.34 | n/a |
 | `opt:cache:--all` | remove | Vale cache option. | slopvac-8l4.16.2 | n/a |
@@ -100,58 +100,58 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `opt:compile:--rules-dir` | remove | Vale compile option. | slopvac-8l4.16.2 | n/a |
 | `opt:doctor:--binary` | remove | Names a Vale binary; Vale is gone. | slopvac-8l4.12.5 | n/a |
 | `opt:doctor:--config` | preserve | Same meaning. | slopvac-8l4.12.5 | crates/slopvac/tests/it/doctor.rs::compat::preserve::the_config_option_names_one_file_and_skips_discovery |
-| `opt:doctor:--format` | preserve | text and json stay. | slopvac-8l4.12.5 | pending |
+| `opt:doctor:--format` | preserve | text and json stay. | slopvac-8l4.12.5 | crates/slopvac/tests/it/doctor.rs::compat::preserve::doctor_reports_the_same_facts_in_text_and_json |
 | `opt:explain:--config` | preserve | Same meaning. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::a_rules_entry_changes_the_effective_severity_and_names_its_line |
-| `opt:explain:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | pending |
+| `opt:explain:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md |
 | `opt:explain:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.12.11 | n/a |
 | `opt:explain:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
 | `opt:explain:rule_id` | migrate | IDs gain the plugin namespace; bare 2.x IDs error. `slopvac migrate` rewrites directive IDs. | slopvac-8l4.2.3 | n/a |
 | `opt:init:--force` | preserve | Overwrites an existing file. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::force_overwrites_the_existing_file |
-| `opt:init:--harness` | preserve | Harness list gains OpenCode and others. | slopvac-8l4.11.2 | pending |
+| `opt:init:--harness` | preserve | Harness list gains OpenCode and others. | slopvac-8l4.11.2 | crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness |
 | `opt:init:--no-skills` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/init.rs::compat::preserve::no_skills_writes_the_steering_but_no_skill |
 | `opt:init:--path` | preserve | Output path. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::path_chooses_the_file_and_creates_its_directories |
 | `opt:init:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.2.10 | n/a |
 | `opt:init:--skip-agents` | preserve | Skips harness setup. | slopvac-8l4.12.8 | crates/slopvac/tests/it/init.rs::compat::preserve::skip_agents_writes_no_steering |
-| `opt:lint:--category` | preserve | Category filter stays. | slopvac-8l4.12.1 | pending |
+| `opt:lint:--category` | preserve | Category filter stays. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_keeps_only_the_rules_of_that_category |
 | `opt:lint:--comments` | remove | Errors at 3.0. Use --mode code-comments. | slopvac-8l4.3.14 | n/a |
-| `opt:lint:--config` | preserve | Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`. | slopvac-8l4.4.2 | pending |
+| `opt:lint:--config` | preserve | Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`. | slopvac-8l4.4.2 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::config_names_one_file_and_refuses_a_2x_config |
 | `opt:lint:--diff-base` | preserve | Changed-lines scope. | slopvac-8l4.3.15 | crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::the_base_scope_leaves_out_a_file_the_branch_did_not_change |
 | `opt:lint:--diff-working-tree` | preserve | Staged, unstaged and untracked scope. | slopvac-8l4.3.19 | crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::the_working_tree_scope_leaves_out_a_file_with_no_change |
-| `opt:lint:--disable` | preserve | Rule disable stays; IDs gain the plugin namespace. | slopvac-8l4.12.1 | pending |
+| `opt:lint:--disable` | preserve | Rule disable stays; IDs gain the plugin namespace. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::disable_turns_off_a_rule_by_its_id_with_or_without_the_namespace |
 | `opt:lint:--explain-config` | preserve | Shows layered provenance for each setting. | slopvac-8l4.4.2 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing |
 | `opt:lint:--fix` | preserve | Safe substitutions only. | slopvac-8l4.3.17 | crates/slopvac/tests/it/lint_fix.rs::compat::preserve::a_fixable_finding_is_written_and_the_report_describes_the_fixed_file |
-| `opt:lint:--format` | preserve | text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new. | slopvac-8l4.12.2 | pending |
+| `opt:lint:--format` | preserve | text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new. | slopvac-8l4.12.2 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::the_2x_formats_render_the_same_findings |
 | `opt:lint:--language` | preserve | Names the stdin format. | slopvac-8l4.12.9 | crates/slopvac/tests/it/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place |
-| `opt:lint:--locale` | preserve | Locale comes from spellbook and SCOWL/VarCon; the flag stays. | slopvac-8l4.3.12 | pending |
+| `opt:lint:--locale` | preserve | The flag stays and accepts en-US, en-GB and und. It is deprecated and changes no finding. | slopvac-8l4.3.12 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing |
 | `opt:lint:--max-per-100-words` | preserve | Density threshold stays. | slopvac-8l4.3.8 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason, crates/slopvac/tests/it/lint_engine.rs::compat::preserve::max_per_100_words_applies_from_60_words, crates/slopvac/tests/it/lint_engine.rs::compat::preserve::max_per_100_words_never_fails_a_document_under_the_word_floor |
 | `opt:lint:--min-score` | preserve | Score threshold stays. | slopvac-8l4.3.8 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::min_score_alone_fails_the_gate_with_its_own_reason |
-| `opt:lint:--mode` | preserve | code-comments moves to the tree-sitter mode; prose stays the default. | slopvac-8l4.3.14 | pending |
-| `opt:lint:--no-color` | preserve | Also honours NO_COLOR. | slopvac-8l4.12.1 | pending |
+| `opt:lint:--mode` | preserve | code-comments moves to the tree-sitter mode; prose stays the default. | slopvac-8l4.3.14 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::prose_is_the_default_mode_and_code_comments_lints_source_comments |
+| `opt:lint:--no-color` | preserve | Also honours NO_COLOR. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled |
 | `opt:lint:--no-vale` | remove | Vale is removed; the flag errors at 3.0. | slopvac-8l4.16.2 | n/a |
 | `opt:lint:--open` | preserve | Opens the HTML report. | slopvac-8l4.12.11 | crates/slopvac/tests/it/open.rs::compat::preserve::open_without_out_writes_an_html_page_to_a_temporary_file_and_opens_it |
 | `opt:lint:--out` | preserve | Writes the report to a file. | slopvac-8l4.12.2 | crates/slopvac/tests/it/report.rs::compat::preserve::out_writes_the_chosen_format_to_the_file_and_names_it_on_stdout |
 | `opt:lint:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.2.10 | n/a |
 | `opt:lint:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:lint:--stdin` | preserve | Reads one document from stdin. | slopvac-8l4.12.9 | pending |
-| `opt:lint:--verbose` | preserve | Verbosity stays. | slopvac-8l4.12.1 | pending |
-| `opt:lint:targets` | preserve | Paths and directories, discovered with ignore rules (3.0 file discovery). | slopvac-8l4.12.1 | pending |
-| `opt:prime:--config` | preserve | Same meaning. | slopvac-8l4.11.1 | pending |
+| `opt:lint:--stdin` | preserve | Reads one document from stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document |
+| `opt:lint:--verbose` | preserve | Verbosity stays. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report |
+| `opt:lint:targets` | preserve | Paths and directories, discovered with ignore rules (3.0 file discovery). | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::targets_take_files_and_directories_with_the_exclude_rules |
+| `opt:prime:--config` | preserve | Same meaning. | slopvac-8l4.11.1 | crates/slopvac/tests/it/owners.rs::compat::preserve::config_names_the_file_whose_guidance_table_applies |
 | `opt:prime:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:prime:topic` | preserve | write, review and report stay; migrate and configure are new. | slopvac-8l4.11.1 | pending |
+| `opt:prime:topic` | preserve | write, review and report stay; migrate and configure are new. | slopvac-8l4.11.1 | crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join |
 | `opt:reference:--check` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::check_passes_on_a_current_file |
 | `opt:reference:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
 | `opt:reference:--write` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::write_creates_the_file_and_its_missing_directories |
-| `opt:root:--version` | preserve | Prints the version. | slopvac-8l4.12.1 | pending |
-| `opt:rules:--category` | preserve | Filter stays. | slopvac-8l4.12.11 | pending |
+| `opt:root:--version` | preserve | Prints the version. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::version_prints_the_release_that_the_report_names |
+| `opt:rules:--category` | preserve | Filter stays. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category |
 | `opt:rules:--config` | preserve | Same meaning. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::a_category_entry_sets_every_rule_in_it |
-| `opt:rules:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | pending |
-| `opt:rules:--genre` | preserve | Filter stays; genres become data. | slopvac-8l4.12.11 | pending |
-| `opt:rules:--include-excluded` | preserve | Stays. | slopvac-8l4.12.11 | pending |
+| `opt:rules:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md |
+| `opt:rules:--genre` | preserve | Filter stays; genres become data. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends |
+| `opt:rules:--include-excluded` | preserve | Stays. | slopvac-8l4.12.11 | crates/slopvac/tests/it/lint_synced_plugins.rs::compat::preserve::include_excluded_keeps_a_rule_that_its_applies_to_leaves_out |
 | `opt:rules:--kind` | preserve | Kinds change with the typed match block. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine |
 | `opt:rules:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.12.11 | n/a |
 | `opt:rules:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:setup:--check` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--list` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--remove` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--root` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:harness` | preserve | Stays. | slopvac-8l4.11.2 | pending |
+| `opt:setup:--check` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing |
+| `opt:setup:--list` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing |
+| `opt:setup:--remove` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker |
+| `opt:setup:--root` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory |
+| `opt:setup:harness` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current |

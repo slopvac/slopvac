@@ -23,7 +23,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_changed_files_only_lints_the_prose_files_the_change_touched"
+      ]
     },
     {
       "id": "action:input:config",
@@ -35,7 +37,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_config_names_the_config_file"
+      ]
     },
     {
       "id": "action:input:fail-on-findings",
@@ -47,7 +51,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_fail_on_findings_false_reports_findings_without_failing"
+      ]
     },
     {
       "id": "action:input:max-per-100-words",
@@ -59,7 +65,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_max_per_100_words_fails_a_run_above_it"
+      ]
     },
     {
       "id": "action:input:min-score",
@@ -71,7 +79,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_min_score_fails_a_run_below_it"
+      ]
     },
     {
       "id": "action:input:paths",
@@ -83,7 +93,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_paths_names_the_files_and_directories_to_lint"
+      ]
     },
     {
       "id": "action:input:profile",
@@ -119,7 +131,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:input:sarif-file",
@@ -131,7 +145,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:input:source",
@@ -191,7 +207,9 @@
       "disposition": "preserve",
       "note": "Pins the binary version.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_action_install.py::test_the_version_input_installs_exactly_that_release"
+      ]
     },
     {
       "id": "action:output:documents",
@@ -201,7 +219,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:errors",
@@ -211,7 +232,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:findings",
@@ -221,7 +245,11 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_a_second_run_that_writes_no_report_exposes_no_earlier_counts",
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:json",
@@ -231,7 +259,10 @@
       "disposition": "preserve",
       "note": "Path to the report; the JSON uses schema version 3.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_a_second_run_that_writes_no_report_exposes_no_earlier_counts",
+        "tests/test_compat_action.py::test_the_json_output_is_the_path_of_a_schema_3_report"
+      ]
     },
     {
       "id": "action:output:passed",
@@ -241,7 +272,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:per-100-words",
@@ -251,7 +285,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:sarif",
@@ -261,7 +298,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:output:score",
@@ -271,7 +310,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:suggestions",
@@ -281,7 +323,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:warnings",
@@ -291,7 +336,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:words",
@@ -301,7 +349,10 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_no_targets_emit_the_2x_empty_run_outputs",
+        "tests/test_compat_action.py::test_the_size_and_density_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "behavior:bare-path-lint",
@@ -311,7 +362,9 @@
       "disposition": "preserve",
       "note": "`slopvac README.md` lints without a subcommand.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command"
+      ]
     },
     {
       "id": "behavior:category-disable-filters",
@@ -321,7 +374,9 @@
       "disposition": "preserve",
       "note": "--category and --disable select rules for a run.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_and_disable_combine_to_select_the_rules_of_a_run"
+      ]
     },
     {
       "id": "behavior:code-comments-mode",
@@ -343,7 +398,10 @@
       "disposition": "preserve",
       "note": "NO_COLOR, --no-color and --verbose behaviour.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled",
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report"
+      ]
     },
     {
       "id": "behavior:compile-cache",
@@ -431,9 +489,13 @@
       "summary": "init flags.",
       "detail": {},
       "disposition": "preserve",
-      "note": "init flags select profile, path, harnesses and skills.",
+      "note": "init flags select the path, the harnesses and the skills.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness",
+        "crates/slopvac/tests/it/init.rs::compat::preserve::no_skills_writes_the_steering_but_no_skill",
+        "crates/slopvac/tests/it/init.rs::compat::preserve::path_chooses_the_file_and_creates_its_directories"
+      ]
     },
     {
       "id": "behavior:init-idempotence",
@@ -443,7 +505,9 @@
       "disposition": "preserve",
       "note": "A second init leaves files unchanged unless --force.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::a_second_init_changes_no_file_unless_forced"
+      ]
     },
     {
       "id": "behavior:inspection-filters",
@@ -451,9 +515,13 @@
       "summary": "rules/explain filters.",
       "detail": {},
       "disposition": "preserve",
-      "note": "rules filters by category, kind, genre and profile.",
+      "note": "rules filters by category, kind and genre.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends"
+      ]
     },
     {
       "id": "behavior:inspection-formats",
@@ -463,7 +531,10 @@
       "disposition": "preserve",
       "note": "rules and explain emit text, json and md.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md"
+      ]
     },
     {
       "id": "behavior:lint-json-schema",
@@ -483,9 +554,11 @@
       "summary": "locale overrides.",
       "detail": {},
       "disposition": "preserve",
-      "note": "Locale from the flag, config and front matter.",
+      "note": "The --locale flag, the locale key and the locale front-matter field accept en-US, en-GB and und. The setting is deprecated and changes no finding.",
       "owner": "slopvac-8l4.3.12",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing"
+      ]
     },
     {
       "id": "behavior:onboard-output",
@@ -507,7 +580,9 @@
       "disposition": "preserve",
       "note": "prime write, review and report keep their text contract; new topics join.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join"
+      ]
     },
     {
       "id": "behavior:reference-check",
@@ -551,9 +626,11 @@
       "summary": "RST.",
       "detail": {},
       "disposition": "preserve",
-      "note": "reStructuredText lints through a bundled docutils adapter.",
+      "note": "reStructuredText lints through an external Python with docutils 0.21 or later (SLOPVAC_RST_CONVERTER).",
       "owner": "slopvac-8l4.3.21",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::rst_lints_through_the_docutils_converter"
+      ]
     },
     {
       "id": "behavior:rule:orwell.unsupported-evaluative",
@@ -643,7 +720,12 @@
       "disposition": "preserve",
       "note": "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/hooks_s5_write.rs::compat::preserve::a_recipe_remove_takes_back_only_what_its_journal_owns",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker"
+      ]
     },
     {
       "id": "behavior:setup-root",
@@ -653,7 +735,9 @@
       "disposition": "preserve",
       "note": "setup --root targets another directory.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory"
+      ]
     },
     {
       "id": "behavior:stdin-invalid-utf8",
@@ -687,7 +771,9 @@
       "disposition": "preserve",
       "note": "The path shows as <stdin> in every output.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_shows_as_stdin_in_every_output"
+      ]
     },
     {
       "id": "behavior:stdin-text",
@@ -697,7 +783,9 @@
       "disposition": "preserve",
       "note": "One document from stdin with --stdin.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document"
+      ]
     },
     {
       "id": "behavior:suppression-directives",
@@ -717,7 +805,9 @@
       "disposition": "preserve",
       "note": "Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile.",
       "owner": "slopvac-8l4.3.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_engine.rs::compat::preserve::thresholds_come_from_the_profile_the_config_and_the_flags"
+      ]
     },
     {
       "id": "behavior:uvx-install",
@@ -727,7 +817,9 @@
       "disposition": "preserve",
       "note": "`uvx slopvac` keeps working through maturin wheels.",
       "owner": "slopvac-8l4.13.2",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_uvx.py::test_uvx_runs_the_binary_of_the_maturin_wheel"
+      ]
     },
     {
       "id": "behavior:vale-binary-install",
@@ -813,7 +905,9 @@
       "disposition": "preserve",
       "note": "Core command; bare paths keep linting.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::lint_gates_each_document_and_exits_on_the_verdict"
+      ]
     },
     {
       "id": "cmd:onboard",
@@ -859,7 +953,9 @@
       "disposition": "preserve",
       "note": "`slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command"
+      ]
     },
     {
       "id": "cmd:rules",
@@ -881,7 +977,9 @@
       "disposition": "preserve",
       "note": "Covers all harnesses including OpenCode.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current"
+      ]
     },
     {
       "id": "hook:slopvac",
@@ -891,7 +989,12 @@
       "disposition": "preserve",
       "note": "Hook ID stays; entry runs the 3.0 binary.",
       "owner": "slopvac-8l4.13.8",
-      "test": "pending"
+      "test": [
+        "tests/test_pre_commit_hooks.py::test_hook_fails_with_exit_1_on_findings",
+        "tests/test_pre_commit_hooks.py::test_hook_passes_on_clean_prose",
+        "tests/test_pre_commit_hooks.py::test_hook_runs_the_binary_from_path",
+        "tests/test_pre_commit_hooks.py::test_published_hook_ids"
+      ]
     },
     {
       "id": "hook:slopvac-no-vale",
@@ -1061,7 +1164,9 @@
       "disposition": "preserve",
       "note": "text and json stay.",
       "owner": "slopvac-8l4.12.5",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/doctor.rs::compat::preserve::doctor_reports_the_same_facts_in_text_and_json"
+      ]
     },
     {
       "id": "opt:explain:--config",
@@ -1092,7 +1197,9 @@
       "disposition": "preserve",
       "note": "text, json and md stay.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md"
+      ]
     },
     {
       "id": "opt:explain:--profile",
@@ -1167,7 +1274,9 @@
       "disposition": "preserve",
       "note": "Harness list gains OpenCode and others.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness"
+      ]
     },
     {
       "id": "opt:init:--no-skills",
@@ -1240,7 +1349,9 @@
       "disposition": "preserve",
       "note": "Category filter stays.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_keeps_only_the_rules_of_that_category"
+      ]
     },
     {
       "id": "opt:lint:--comments",
@@ -1265,7 +1376,9 @@
       "disposition": "preserve",
       "note": "Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`.",
       "owner": "slopvac-8l4.4.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::config_names_one_file_and_refuses_a_2x_config"
+      ]
     },
     {
       "id": "opt:lint:--diff-base",
@@ -1306,7 +1419,9 @@
       "disposition": "preserve",
       "note": "Rule disable stays; IDs gain the plugin namespace.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::disable_turns_off_a_rule_by_its_id_with_or_without_the_namespace"
+      ]
     },
     {
       "id": "opt:lint:--explain-config",
@@ -1355,7 +1470,9 @@
       "disposition": "preserve",
       "note": "text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new.",
       "owner": "slopvac-8l4.12.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::the_2x_formats_render_the_same_findings"
+      ]
     },
     {
       "id": "opt:lint:--language",
@@ -1379,9 +1496,11 @@
         "kind": "option"
       },
       "disposition": "preserve",
-      "note": "Locale comes from spellbook and SCOWL/VarCon; the flag stays.",
+      "note": "The flag stays and accepts en-US, en-GB and und. It is deprecated and changes no finding.",
       "owner": "slopvac-8l4.3.12",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing"
+      ]
     },
     {
       "id": "opt:lint:--max-per-100-words",
@@ -1427,7 +1546,9 @@
       "disposition": "preserve",
       "note": "code-comments moves to the tree-sitter mode; prose stays the default.",
       "owner": "slopvac-8l4.3.14",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::prose_is_the_default_mode_and_code_comments_lints_source_comments"
+      ]
     },
     {
       "id": "opt:lint:--no-color",
@@ -1440,7 +1561,9 @@
       "disposition": "preserve",
       "note": "Also honours NO_COLOR.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::no_color_and_the_no_color_variable_leave_the_output_unstyled"
+      ]
     },
     {
       "id": "opt:lint:--no-vale",
@@ -1524,7 +1647,9 @@
       "disposition": "preserve",
       "note": "Reads one document from stdin.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document"
+      ]
     },
     {
       "id": "opt:lint:--verbose",
@@ -1537,7 +1662,9 @@
       "disposition": "preserve",
       "note": "Verbosity stays.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report"
+      ]
     },
     {
       "id": "opt:lint:targets",
@@ -1549,7 +1676,9 @@
       "disposition": "preserve",
       "note": "Paths and directories, discovered with ignore rules (3.0 file discovery).",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::targets_take_files_and_directories_with_the_exclude_rules"
+      ]
     },
     {
       "id": "opt:prime:--config",
@@ -1561,7 +1690,9 @@
       "disposition": "preserve",
       "note": "Same meaning.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::config_names_the_file_whose_guidance_table_applies"
+      ]
     },
     {
       "id": "opt:prime:--rules-dir",
@@ -1590,7 +1721,9 @@
       "disposition": "preserve",
       "note": "write, review and report stay; migrate and configure are new.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join"
+      ]
     },
     {
       "id": "opt:reference:--check",
@@ -1644,7 +1777,9 @@
       "disposition": "preserve",
       "note": "Prints the version.",
       "owner": "slopvac-8l4.12.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::version_prints_the_release_that_the_report_names"
+      ]
     },
     {
       "id": "opt:rules:--category",
@@ -1656,7 +1791,9 @@
       "disposition": "preserve",
       "note": "Filter stays.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category"
+      ]
     },
     {
       "id": "opt:rules:--config",
@@ -1687,7 +1824,9 @@
       "disposition": "preserve",
       "note": "text, json and md stay.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md"
+      ]
     },
     {
       "id": "opt:rules:--genre",
@@ -1706,7 +1845,9 @@
       "disposition": "preserve",
       "note": "Filter stays; genres become data.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends"
+      ]
     },
     {
       "id": "opt:rules:--include-excluded",
@@ -1719,7 +1860,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_synced_plugins.rs::compat::preserve::include_excluded_keeps_a_rule_that_its_applies_to_leaves_out"
+      ]
     },
     {
       "id": "opt:rules:--kind",
@@ -1784,7 +1927,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing"
+      ]
     },
     {
       "id": "opt:setup:--list",
@@ -1797,7 +1942,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing"
+      ]
     },
     {
       "id": "opt:setup:--remove",
@@ -1810,7 +1957,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker"
+      ]
     },
     {
       "id": "opt:setup:--root",
@@ -1822,7 +1971,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory"
+      ]
     },
     {
       "id": "opt:setup:harness",
@@ -1834,7 +1985,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current"
+      ]
     }
   ]
 }

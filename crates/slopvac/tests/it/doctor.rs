@@ -1648,6 +1648,30 @@ mod compat {
             assert_eq!(doc["offline"], json!({"effective": false, "sources": []}));
         }
 
+        /// text and json both stay: the first text line names the version, install method and
+        /// platform that the JSON report carries, and both formats exit the same way.
+        /// Compat: opt:doctor:--format
+        #[test]
+        fn doctor_reports_the_same_facts_in_text_and_json() {
+            let w = World::new();
+            let (code, doc) = w.json(&[], |_| {});
+            let text = w.doctor().args(["--format", "text"]).output().unwrap();
+            assert_eq!(text.status.code(), Some(code));
+            let stdout = String::from_utf8(text.stdout).unwrap();
+            let first = format!(
+                "slopvac {} ({}) on {}/{}",
+                doc["slopvac"]["version"].as_str().unwrap(),
+                doc["slopvac"]["install_method"].as_str().unwrap(),
+                doc["platform"]["os"].as_str().unwrap(),
+                doc["platform"]["arch"].as_str().unwrap(),
+            );
+            assert_eq!(stdout.lines().next(), Some(first.as_str()), "{stdout}");
+            let alias = w.doctor().arg("--json").output().unwrap();
+            let aliased: Value = serde_json::from_slice(&alias.stdout).unwrap();
+            assert_eq!(aliased["slopvac"], doc["slopvac"]);
+            assert_eq!(aliased["ok"], doc["ok"]);
+        }
+
         /// Compat: opt:doctor:--config
         #[test]
         fn the_config_option_names_one_file_and_skips_discovery() {

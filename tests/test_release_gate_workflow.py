@@ -317,6 +317,7 @@ GATE_PATHS = [
     ".github/workflows/ts-sdk-referee.yml",
     "tests/a11y/**",
     "crates/slopvac-report/**",
+    "tests/test_compat_uvx.py",
 ]
 GATE_CHECKOUT_REF = "${{ github.event.pull_request.head.sha || github.sha }}"
 CANDIDATE_OUTPUTS = {

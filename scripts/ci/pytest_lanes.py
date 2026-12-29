@@ -35,6 +35,7 @@ DOCS_ROOT = "tests/docs"
 CONTRACT_FILES = (
     "tests/test_action_v3.py",
     "tests/test_binary_bench.py",
+    "tests/test_compat_action.py",
     "tests/test_evals_runner.py",
     "tests/test_evals_strings.py",
     "tests/test_fork_review.py",

@@ -1952,6 +1952,80 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        /// The exit code and gate reasons of `lint --format json <flags> e.md`, with `config`
+        /// as the project's `slopvac.toml`. The document has one error in a long text.
+        fn gate_in(config: &str, flags: &[&str]) -> (Option<i32>, Vec<String>) {
+            let filler = "The cat sat on the mat. The dog lay by the door.\n\n".repeat(7);
+            let text = format!("# Title\n\nThe tool can leverage the cache.\n\n{filler}");
+            let (dir, path) = project("e.md", &text, Some(config));
+            let out = slopvac()
+                .current_dir(dir.path())
+                .args(["lint", "--format", "json"])
+                .args(flags)
+                .arg(&path)
+                .output()
+                .expect("run");
+            let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+            assert_eq!(report["documents"][0]["errors"], 1, "{report}");
+            let reasons = report["documents"][0]["gate"]["reasons"]
+                .as_array()
+                .expect("reasons")
+                .iter()
+                .map(|r| r.as_str().expect("reason").to_owned())
+                .collect();
+            (out.status.code(), reasons)
+        }
+
+        /// Exit 0 passes and 1 fails a threshold. The thresholds come from the profile, the
+        /// config's `[thresholds]` (which outlives a profile change) and the flags; an
+        /// invalid run exits 2.
+        /// Compat: behavior:thresholds-exit-codes
+        #[test]
+        fn thresholds_come_from_the_profile_the_config_and_the_flags() {
+            let profile = |name: &str| format!("schema_version = 3\nprofile = \"{name}\"\n");
+            // A config threshold replaces the profile's error limit and keeps its score.
+            let configured = format!("{}[thresholds]\nmax_errors = 5\n", profile("strict"));
+            let gates: [(String, &[&str]); 4] = [
+                (profile("relaxed"), &[]),
+                (profile("strict"), &[]),
+                (configured, &[]),
+                (profile("relaxed"), &["--min-score", "100"]),
+            ];
+            // The five runs are independent: run them side by side.
+            let (gates, invalid) = std::thread::scope(|scope| {
+                let gates = gates
+                    .each_ref()
+                    .map(|(config, flags)| scope.spawn(move || gate_in(config, flags)));
+                // An invalid config makes the run incomplete.
+                let invalid = scope.spawn(|| {
+                    let (dir, path) = project("e.md", CLEAN, Some(&profile("nope")));
+                    let out = slopvac()
+                        .current_dir(dir.path())
+                        .arg("lint")
+                        .arg(&path)
+                        .output();
+                    out.expect("run").status.code()
+                });
+                (
+                    gates.map(|run| run.join().expect("gate run")),
+                    invalid.join().expect("invalid run"),
+                )
+            });
+            let [relaxed, (code, strict), configured, (flagged_code, flagged)] = gates;
+            // relaxed sets no error limit and no minimum score; strict sets both.
+            assert_eq!(relaxed, (Some(0), Vec::new()));
+            assert_eq!(code, Some(1));
+            assert_eq!(strict.len(), 2, "{strict:?}");
+            assert!(strict[0].ends_with("limit 0"), "{strict:?}");
+            assert!(strict[1].ends_with("minimum 85.0"), "{strict:?}");
+            assert_eq!(configured, (Some(1), vec![strict[1].clone()]));
+            // A flag sets a threshold that neither the profile nor the config has.
+            assert_eq!(flagged_code, Some(1));
+            assert_eq!(flagged.len(), 1, "{flagged:?}");
+            assert!(flagged[0].ends_with("minimum 100.0"), "{flagged:?}");
+            assert_eq!(invalid, Some(2));
+        }
+
         /// Compat: opt:lint:--min-score
         #[test]
         fn min_score_alone_fails_the_gate_with_its_own_reason() {
