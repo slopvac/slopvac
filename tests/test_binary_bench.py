@@ -1257,3 +1257,184 @@ def test_an_io_run_that_hangs_is_killed_with_its_child_and_never_fails_an_enforc
     finally:
         os.close(reports)
         os.close(commands)
+
+
+# The hang guard. Each fake command opens the FIFO `ready` for writing, says `ready` on it
+# and then holds it open: the read below ends only when every holder is gone, so a
+# process that outlived the guard shows up as a missing EOF, not as a slow test. The
+# deadlines are tiny; nothing here measures how long a run took.
+STUBBORN = "exec 3> '{fifo}'; echo ready >&3; trap '' TERM; exec sleep 1000"
+# The leader exits at once; its grandchild keeps the leader's stdout pipe open.
+GRANDCHILD = "(exec 3> '{fifo}'; echo ready >&3; exec sleep 1000) & exit 0"
+# Bounds a read of the FIFO, so a surviving holder fails the test instead of hanging it.
+HOLDER_GUARD_S = 30.0
+
+
+@pytest.fixture
+def ready_fifo(tmp_path):
+    """The FIFO path and a nonblocking read end, opened before any writer exists."""
+    fifo = tmp_path / "ready"
+    os.mkfifo(fifo)
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    yield fifo, reader
+    os.close(reader)
+
+
+def read_until_holders_are_gone(reader: int) -> bytes:
+    """All the FIFO got, read until its last writer closed it."""
+    import select
+
+    data = b""
+    while True:
+        readable, _, _ = select.select([reader], [], [], HOLDER_GUARD_S)
+        assert readable, f"a process still holds the FIFO after {HOLDER_GUARD_S} s"
+        try:
+            chunk = os.read(reader, 4096)
+        except BlockingIOError:
+            continue
+        if not chunk:
+            return data
+        data += chunk
+
+
+def wait_for_ready(reader: int) -> None:
+    """Block until a fake command said `ready`, so the guard acts on a started command."""
+    import select
+
+    readable, _, _ = select.select([reader], [], [], HOLDER_GUARD_S)
+    assert readable, "the fake command never started"
+
+
+def sh_script(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "fake"
+    script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(0o755)
+    return script
+
+
+def ready_then(monkeypatch, reader: int, then) -> None:
+    """Make Popen.communicate wait for `ready`, then run `then(original, self, kwargs)`."""
+    original = subprocess.Popen.communicate
+
+    def communicate(self, *args, **kwargs):
+        wait_for_ready(reader)
+        return then(original, self, args, kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_a_setup_step_that_ignores_sigterm_is_killed_at_the_deadline(
+    tmp_path, monkeypatch, ready_fifo
+):
+    fifo, reader = ready_fifo
+    binary = sh_script(tmp_path, STUBBORN.format(fifo=fifo))
+    monkeypatch.setattr(bb, "RUN_TIMEOUT_S", 0.01)
+    ready_then(monkeypatch, reader, lambda run, self, a, k: run(self, *a, **k))
+    with pytest.raises(bb.RunTimeout):
+        bb.run_setup(binary, [[]], {"PATH": os.environ["PATH"]}, tmp_path)
+    assert read_until_holders_are_gone(reader) == b"ready\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_a_grandchild_that_keeps_the_pipe_open_is_killed_at_the_deadline(
+    tmp_path, monkeypatch, ready_fifo
+):
+    fifo, reader = ready_fifo
+    launcher = sh_script(tmp_path, GRANDCHILD.format(fifo=fifo))
+    monkeypatch.setattr(bb, "RUN_TIMEOUT_S", 0.01)
+    ready_then(monkeypatch, reader, lambda run, self, a, k: run(self, *a, **k))
+    with pytest.raises(bb.RunTimeout):
+        bb.run_launched(launcher, ["unused"], {"PATH": os.environ["PATH"]})
+    assert read_until_holders_are_gone(reader) == b"ready\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_the_direct_run_is_killed_at_the_deadline(tmp_path, monkeypatch, ready_fifo):
+    fifo, reader = ready_fifo
+    binary = sh_script(tmp_path, STUBBORN.format(fifo=fifo))
+    monkeypatch.setattr(bb, "RUN_TIMEOUT_S", 0.01)
+    wait4 = os.wait4
+
+    def wait4_once_ready(pid, options):
+        wait_for_ready(reader)
+        return wait4(pid, options)
+
+    monkeypatch.setattr(bb.os, "wait4", wait4_once_ready)
+    with pytest.raises(bb.RunTimeout):
+        bb.run_once([str(binary)], {"PATH": os.environ["PATH"]}, None, tmp_path)
+    assert read_until_holders_are_gone(reader) == b"ready\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_an_interrupt_kills_the_command_and_its_grandchild(
+    tmp_path, monkeypatch, ready_fifo
+):
+    fifo, reader = ready_fifo
+    binary = sh_script(tmp_path, GRANDCHILD.format(fifo=fifo))
+
+    def interrupt(run, self, args, kwargs):
+        raise KeyboardInterrupt
+
+    ready_then(monkeypatch, reader, interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        bb.count_output([str(binary)], {"PATH": os.environ["PATH"]}, tmp_path)
+    assert read_until_holders_are_gone(reader) == b"ready\n"
+
+
+def test_a_command_that_cannot_be_reaped_fails_the_run(tmp_path, monkeypatch):
+    binary = sh_script(tmp_path, "exec sleep 1000")
+
+    waits: list[float | None] = []
+
+    def deadline_passes(self, *_args, **_kwargs):
+        raise subprocess.TimeoutExpired(self.args, 0)
+
+    def never_ends(self, timeout=None):
+        waits.append(timeout)
+        raise subprocess.TimeoutExpired(self.args, timeout or 0)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", deadline_passes)
+    monkeypatch.setattr(subprocess.Popen, "wait", never_ends)
+    with pytest.raises(bb.HangError) as caught:
+        bb.run_setup(binary, [[]], {"PATH": os.environ["PATH"]}, tmp_path)
+    monkeypatch.undo()
+    assert waits == [bb.REAP_TIMEOUT_S]
+    # The group got SIGKILL; reap the leader the fake wait left behind.
+    _, status = os.waitpid(caught.value.pid, 0)
+    assert os.WIFSIGNALED(status)
+
+
+def test_a_hang_error_fails_the_bench_with_status_2(monkeypatch, capsys, tmp_path):
+    def hang(*args):
+        raise bb.HangError(4242, 10)
+
+    monkeypatch.setattr(bb, "measure", hang)
+    args = bb.build_parser().parse_args(["run", "--binary", sys.executable])
+    assert bb._measure_binary(Path(sys.executable), [{"name": "s"}], args) == 2
+    assert "4242" in capsys.readouterr().err
+
+
+def test_a_version_probe_that_times_out_fails_the_run(monkeypatch, capsys):
+    def timeout(command, *args, **kwargs):
+        raise bb.RunTimeout("--version timed out")
+
+    monkeypatch.setattr(bb, "measure", lambda *args: {"name": "s", "status": "ok"})
+    monkeypatch.setattr(bb, "run_guarded", timeout)
+    args = bb.build_parser().parse_args(["run", "--binary", sys.executable])
+    assert bb._measure_binary(Path(sys.executable), [{"name": "s"}], args) == 2
+    assert "--version timed out" in capsys.readouterr().err
+
+
+def test_an_unreapable_launch_probe_fails_with_status_2(monkeypatch, capsys):
+    def no_tool(*args):
+        raise bb.ToolingError("no cc")
+
+    def hang(command, *args, **kwargs):
+        raise bb.HangError(4242, 10)
+
+    monkeypatch.setattr(bb, "measure", no_tool)
+    monkeypatch.setattr(bb, "run_guarded", hang)
+    args = bb.build_parser().parse_args(["run", "--binary", sys.executable])
+    assert bb._measure_binary(Path(sys.executable), [{"name": "s"}], args) == 2
+    assert "4242" in capsys.readouterr().err

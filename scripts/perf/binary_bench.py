@@ -83,6 +83,12 @@ LAUNCH_CHECK_TIMEOUT_S = 5
 # The I/O run is report-only, so it has a deadline of its own: a hang there must not hold
 # the release gate until its job times out.
 IO_TIMEOUT_S = 60
+# Every other subprocess of the bench has this deadline, so a hung command fails the bench
+# instead of holding the job until its own timeout, which stays the outer bound.
+RUN_TIMEOUT_S = 120
+# After SIGKILL the group's leader is reaped within this bound, or the bench fails.
+REAP_TIMEOUT_S = 10
+VERSION_TIMEOUT_S = 30
 
 
 class LauncherError(RuntimeError):
@@ -91,6 +97,71 @@ class LauncherError(RuntimeError):
 
 class ToolingError(LauncherError):
     """The measuring tool itself is missing or unusable, not the target."""
+
+
+class RunTimeout(LauncherError):
+    """A command ran past its deadline; its process group was killed and reaped."""
+
+
+class HangError(RuntimeError):
+    """A killed command's leader was not reaped within REAP_TIMEOUT_S.
+
+    Not a LauncherError: no caller may treat it as a report-only failure, because the
+    process may still run.
+    """
+
+    def __init__(self, pid: int, timeout: float) -> None:
+        super().__init__(
+            f"process {pid} was not reaped {timeout} s after SIGKILL to its group"
+        )
+        self.pid = pid
+
+
+def _kill_group(process: subprocess.Popen[Any]) -> None:
+    """SIGKILL the process group that `process` leads, then reap the leader once.
+
+    On a passed deadline the leader is still unreaped here, so its pid, which is the
+    group id, cannot be reused. An interrupt can land after Popen reaped the leader;
+    the group id then stays reserved while any member of the group lives, as Linux and
+    the BSDs keep a pid that is in use as a group id, and an empty group takes no
+    signal. A leader that is not reaped within REAP_TIMEOUT_S raises HangError.
+    """
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=REAP_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise HangError(process.pid, REAP_TIMEOUT_S) from None
+    finally:
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+
+
+def run_guarded(
+    command: list[str], timeout: float | None = None, **kwargs: Any
+) -> subprocess.CompletedProcess[Any]:
+    """subprocess.run in a process group of its own, with a deadline.
+
+    The deadline is `timeout`, else RUN_TIMEOUT_S. When it passes, or the bench is
+    interrupted, the whole group gets SIGKILL before the leader is reaped, so a child
+    that ignores SIGTERM or a grandchild that holds a pipe open cannot hang the bench.
+    A passed deadline raises RunTimeout.
+    """
+    limit = RUN_TIMEOUT_S if timeout is None else timeout
+    # The command is built from the scenario file, not from untrusted input.
+    process = subprocess.Popen(command, start_new_session=True, **kwargs)
+    try:
+        stdout, stderr = process.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_group(process)
+        raise RunTimeout(f"{command[0]} timed out after {limit} s") from None
+    except BaseException:
+        _kill_group(process)
+        raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def build_launcher(directory: Path) -> Path | None:
@@ -106,20 +177,20 @@ def build_launcher(directory: Path) -> Path | None:
         return None
     launcher = directory / "maxrss"
     try:
-        subprocess.run(
+        built = run_guarded(
             ["cc", "-O2", "-o", str(launcher), str(LAUNCHER_SOURCE)],
-            capture_output=True,
-            text=True,
-            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
+    except RunTimeout as error:
+        raise ToolingError(f"cc did not build {LAUNCHER_SOURCE}: {error}") from error
     except OSError as error:
         raise ToolingError(
             f"cannot run cc to build {LAUNCHER_SOURCE}: {error}"
         ) from error
-    except subprocess.CalledProcessError as error:
-        raise ToolingError(
-            f"cc failed to build {LAUNCHER_SOURCE}: {error.stderr.strip()}"
-        ) from error
+    if built.returncode != 0:
+        diagnostic = built.stderr.decode("utf-8", errors="replace").strip()
+        raise ToolingError(f"cc failed to build {LAUNCHER_SOURCE}: {diagnostic}")
     return launcher
 
 
@@ -129,10 +200,15 @@ def run_once(
     launcher: Path | None = None,
     cwd: Path | None = None,
 ) -> tuple[float, int, int]:
-    """Run once; return wall milliseconds, exit code and peak RSS in KB."""
+    """Run once; return wall milliseconds, exit code and peak RSS in KB.
+
+    The direct path polls wait4, which keeps the rusage that Popen.wait drops, until
+    RUN_TIMEOUT_S; then it kills the group as run_guarded does.
+    """
     if launcher is not None:
         return run_launched(launcher, command, env, cwd)
     start = time.perf_counter()
+    deadline = time.monotonic() + RUN_TIMEOUT_S
     # The command is built from the scenario file, not from untrusted input.
     process = subprocess.Popen(
         command,
@@ -140,8 +216,21 @@ def run_once(
         stderr=subprocess.DEVNULL,
         env=env,
         cwd=cwd,
+        start_new_session=True,
     )
-    _, status, usage = os.wait4(process.pid, 0)
+    try:
+        while True:
+            reaped = os.wait4(process.pid, os.WNOHANG)
+            if reaped[0] or time.monotonic() >= deadline:
+                break
+            time.sleep(0.001)
+    except BaseException:
+        _kill_group(process)
+        raise
+    pid, status, usage = reaped
+    if not pid:
+        _kill_group(process)
+        raise RunTimeout(f"{command[0]} timed out after {RUN_TIMEOUT_S} s")
     elapsed = (time.perf_counter() - start) * 1000
     process.returncode = os.waitstatus_to_exitcode(status)
     return elapsed, process.returncode, rss_kb(usage.ru_maxrss)
@@ -152,12 +241,12 @@ def run_launched(
 ) -> tuple[float, int, int]:
     """Run once through the shim, which times the command from fork to wait4."""
     try:
-        out = subprocess.run(
+        out = run_guarded(
             [str(launcher), *command],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=env,
             cwd=cwd,
-            check=False,
         )
     except OSError as error:
         raise ToolingError(f"cannot start the measuring shim: {error}") from error
@@ -205,13 +294,12 @@ def run_setup(
 ) -> int:
     """Run each setup step once, unmeasured; return the first nonzero exit code, else 0."""
     for step in steps:
-        code = subprocess.run(
+        code = run_guarded(
             [str(binary), *step],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=env,
             cwd=cwd,
-            check=False,
         ).returncode
         if code != 0:
             return code
@@ -227,14 +315,12 @@ def count_output(
     printed, however busy the machine is, and the bench holds none of the bytes.
     """
     with tempfile.TemporaryFile() as sink:
-        # The command is built from the scenario file, not from untrusted input.
-        code = subprocess.run(
+        code = run_guarded(
             command,
             stdout=sink,
             stderr=subprocess.STDOUT,
             env=env,
             cwd=cwd,
-            check=False,
         ).returncode
         return code, os.fstat(sink.fileno()).st_size
 
@@ -251,31 +337,27 @@ def count_io(
     saw them (page cache included), so they do not move with the disk or the neighbours.
 
     The run has IO_TIMEOUT_S to end. The shim leads a process group of its own, and the
-    group is killed when the deadline passes or the bench is interrupted.
+    group is killed when the deadline passes or the bench is interrupted (`run_guarded`).
     """
     try:
-        with subprocess.Popen(
+        done = run_guarded(
             [str(launcher), "--io", *command],
+            timeout=IO_TIMEOUT_S,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
             cwd=cwd,
-            start_new_session=True,
-        ) as process:
-            try:
-                stdout, stderr = process.communicate(timeout=IO_TIMEOUT_S)
-            except BaseException:
-                os.killpg(process.pid, signal.SIGKILL)
-                raise
+        )
+    except RunTimeout as error:
+        raise LauncherError(f"the I/O run timed out after {IO_TIMEOUT_S} s") from error
     except OSError as error:
         raise ToolingError(f"cannot start the measuring shim: {error}") from error
-    except subprocess.TimeoutExpired as error:
-        raise LauncherError(f"the I/O run timed out after {IO_TIMEOUT_S} s") from error
+    stdout, stderr = done.stdout, done.stderr
     record = RECORD.match(stdout)
     io = IO_RECORD.search(stdout)
-    if process.returncode != 0 or record is None or io is None:
+    if done.returncode != 0 or record is None or io is None:
         raise LauncherError(
-            f"the shim gave no I/O record: exit {process.returncode}, {stderr[:200]!r}"
+            f"the shim gave no I/O record: exit {done.returncode}, {stderr[:200]!r}"
         )
     code = os.waitstatus_to_exitcode(int(record.group(2)))
     return code, int(io.group(1)), int(io.group(2))
@@ -365,17 +447,20 @@ def measure(
 
 
 def version_of(binary: Path) -> str:
+    """The binary's `--version` line, or "unknown" when it cannot start.
+
+    A probe past VERSION_TIMEOUT_S raises RunTimeout: the run then fails.
+    """
     try:
-        out = subprocess.run(
+        out = run_guarded(
             [str(binary), "--version"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
+            timeout=VERSION_TIMEOUT_S,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
     except OSError:
         return "unknown"
-    return out.stdout.strip() or "unknown"
+    return out.stdout.decode("utf-8", errors="replace").strip() or "unknown"
 
 
 # Budgeted values: a size or a peak that the machine's load does not move. Every scenario
@@ -612,13 +697,13 @@ def _target_starts(binary: Path) -> bool:
     """Run `<binary> --version` once: a target that cannot start, or exits non-zero, is a
     failure, not missing tooling."""
     try:
-        done = subprocess.run(
+        done = run_guarded(
             [str(binary), "--version"],
-            capture_output=True,
             timeout=LAUNCH_CHECK_TIMEOUT_S,
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, RunTimeout, HangError) as error:
         print(f"binary cannot start: {binary}: {error}", file=sys.stderr)
         return False
     if done.returncode != 0:
@@ -641,10 +726,18 @@ def _measure_binary(
     except LauncherError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
         return 2
+    except HangError as error:
+        print(f"cannot measure: {error}", file=sys.stderr)
+        return 2
+    try:
+        version = version_of(binary)
+    except (RunTimeout, HangError) as error:
+        print(f"cannot read the version: {error}", file=sys.stderr)
+        return 2
     return {
         "schema": SCHEMA,
         "binary": str(binary),
-        "version": version_of(binary),
+        "version": version,
         "binary_size_bytes": binary.stat().st_size,
         "platform": f"{platform.system().lower()}-{platform.machine().lower()}",
         "cpu_count": os.cpu_count(),
