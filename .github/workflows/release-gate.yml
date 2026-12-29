@@ -34,6 +34,9 @@ on:
       - .github/workflows/ts-sdk-referee.yml
       - tests/a11y/**
       - crates/slopvac-report/**
+      # Only the gate's compat-preserve-python item runs this test (a plain pytest run
+      # deselects it), so a change to it runs the gate.
+      - tests/test_compat_uvx.py
 
 permissions: {}
 
