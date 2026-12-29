@@ -37,6 +37,7 @@ TARGETS = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))["targets"]
 
 # The spec's budget table: 7 heavy targets and 11 others. config_extends, extract_reply and
 # claims_compare moved to proptest (slopvac-8l4.23.186) and keep their seeds as replayed inputs.
+# The `fuzz-campaign-roster` pre-commit hook runs the roster tests of this table offline.
 HEAVY = {
     "lint_document",
     "fix_document",

@@ -82,6 +82,20 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.pre-commit-config\.yaml|tests/test_precommit_fuzz_hooks\.py)$
+      # The roster of the fuzz campaign: every target of the release-validation spec has a budget,
+      # every fuzz binary has one and every seed directory belongs to a target. These tests read
+      # budgets.toml, the fuzz manifests and the seed tree only; the campaign runs in CI.
+      - id: fuzz-campaign-roster
+        name: fuzz campaign roster
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_rust_fuzz_workflow.py
+          -k "budgets_list_every_campaign_target or a_budget_is_its_cpu_hours
+          or every_fuzz_binary_has_a_budget or every_seed_directory_belongs
+          or engine_targets_have_a_small_seed_set"
+        language: system
+        pass_filenames: false
+        files: ^((crates/[^/]+/)?fuzz/(budgets\.toml|Cargo\.toml|seeds/.+)|tests/test_rust_fuzz_workflow\.py)$
       # The offline trust-pin refresh assertions of release-please.yml: the selection, the isolated
       # build and the head-bound publish. They read parsed YAML and drive the script with a fake
       # API, so no network or build runs.
