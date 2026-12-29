@@ -160,3 +160,17 @@ Not words. Meaning.
 
 <!-- silent: fp, a noun about form and an instruction after a bare comma -->
 Not syntax, check the schema.
+
+<!-- fires: tp, a listed answer and first in a second fragment (slopvac-sc49.48) -->
+<!-- matches: Not speed. Predictability first -->
+Not speed. Predictability first.
+
+<!-- fires: tp, a modifier and a listed noun in a second fragment -->
+<!-- matches: Not speed. Sound engineering -->
+Not speed. Sound engineering.
+
+<!-- silent: fp, an instruction with first after a listed noun -->
+Not power. Check first.
+
+<!-- silent: fp, a modifier and a word outside the list, an interjection -->
+Not power. Good thinking.
