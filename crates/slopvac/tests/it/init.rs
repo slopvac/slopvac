@@ -534,7 +534,7 @@ mod compat {
             }
         }
 
-        /// Each `--harness` gets its steering file and skill, OpenCode included, and no other
+        /// Each `--harness` gets its steering file and skill, `opencode` included, and no other
         /// harness's files are written.
         /// Compat: opt:init:--harness
         #[test]

@@ -104,7 +104,7 @@ mod compat {
     mod preserve {
         use super::super::*;
 
-        /// Every built-in harness, OpenCode included, installs its files and then checks
+        /// Every built-in harness, `opencode` included, installs its files and then checks
         /// current.
         /// Compat: cmd:setup, opt:setup:harness
         #[test]

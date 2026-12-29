@@ -98,8 +98,9 @@ fn paths(report: &Value) -> Vec<String> {
     paths
 }
 
-fn count_escapes(bytes: &[u8]) -> usize {
-    bytes.iter().filter(|&&b| b == 0x1b).count()
+/// Whether `bytes` hold an escape character, the start of every ANSI style sequence.
+fn styled(bytes: &[u8]) -> bool {
+    bytes.contains(&0x1b)
 }
 
 mod compat {
@@ -301,12 +302,12 @@ mod compat {
         fn no_color_and_the_no_color_variable_leave_the_output_unstyled() {
             let dir = project("", &[("bad.md", SLOPPY)]);
             let pretty = ["lint", "--format", "pretty", "bad.md"];
-            let styled = slopvac(dir.path())
+            let forced = slopvac(dir.path())
                 .env("FORCE_COLOR", "1")
                 .args(pretty)
                 .output()
                 .unwrap();
-            assert!(count_escapes(&styled.stdout) > 0);
+            assert!(styled(&forced.stdout));
             let flag = slopvac(dir.path())
                 .env("FORCE_COLOR", "1")
                 .arg("--no-color")
@@ -321,7 +322,7 @@ mod compat {
                 .unwrap();
             for out in [&flag, &variable] {
                 assert_eq!(out.status.code(), Some(1));
-                assert_eq!(count_escapes(&out.stdout), 0);
+                assert!(!styled(&out.stdout));
             }
             assert_eq!(flag.stdout, variable.stdout);
         }

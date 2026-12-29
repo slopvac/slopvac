@@ -1147,7 +1147,7 @@ mod compat {
         fn category_lists_the_rules_of_each_named_category() {
             let orwell = listed(&["--category", "orwell"]);
             let both = listed(&["--category", "orwell", "--category", "ai-residue"]);
-            assert!(!orwell.is_empty());
+            assert_ne!(orwell, []);
             assert!(orwell.iter().all(|(_, c)| c == "orwell"), "{orwell:?}");
             assert!(both.iter().all(|(_, c)| c == "orwell" || c == "ai-residue"));
             assert!(both.iter().any(|(id, _)| id == CHAT_LEAKAGE), "{both:?}");
