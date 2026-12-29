@@ -26,7 +26,7 @@ use slopvac_messages::Catalog as _;
 
 pub use builtin::{
     BuiltinFile, EnforcedInvariantTagger, GENRE_FILES, InventoryLabelTagger, ListLeadInTagger,
-    RequirementTagger, TAGGER_FILES, builtin_genres, builtin_registry,
+    RequirementTagger, TAGGER_FILES, TopicHeadingTagger, builtin_genres, builtin_registry,
 };
 pub use checklist::{
     ChecklistEntry, ChecklistRule, checklist, checklist_rules, effective_gates, rule_allows,

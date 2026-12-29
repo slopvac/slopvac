@@ -7,12 +7,14 @@ mod label;
 mod leadin;
 mod sentence;
 mod text;
+mod topic;
 
 use crate::{Error, GenreRegistry, GenreSpec, TagRegistry, TaggerSpec};
 
 pub use label::InventoryLabelTagger;
 pub use leadin::ListLeadInTagger;
 pub use sentence::{EnforcedInvariantTagger, RequirementTagger};
+pub use topic::TopicHeadingTagger;
 
 /// One built-in artifact file: its path in the core pack and its text.
 pub type BuiltinFile = (&'static str, &'static str);
@@ -64,6 +66,7 @@ pub fn builtin_registry() -> Result<TagRegistry, Error> {
     }
     reg.register(Box::new(ListLeadInTagger::new()?))?;
     reg.register(Box::new(InventoryLabelTagger::new()?))?;
+    reg.register(Box::new(TopicHeadingTagger::new()?))?;
     reg.register(Box::new(RequirementTagger::new()?))?;
     reg.register(Box::new(EnforcedInvariantTagger::new()?))?;
     Ok(reg)

@@ -1167,6 +1167,7 @@ Use the imperative in a task heading
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** heading
+- **Contexts.** skip `topic-heading`
 - **What.** Flags a task heading written as a gerund.
 - **Why.** A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.
 - **Fix.** Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.
