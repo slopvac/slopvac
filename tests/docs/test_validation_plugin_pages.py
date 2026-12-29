@@ -82,7 +82,7 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "S3",
         ),
     ]
-    page = validation_plugin_pages.generate_validation_plugins(index)[
+    page = validation_plugin_pages.generate_validation_plugins({"rust", "python"}, index)[
         "guides/validation-plugins.md"
     ]
     table = [line for line in page.splitlines() if line.startswith("| `")]
@@ -100,17 +100,22 @@ def test_the_repository_index_gives_a_row_per_pack() -> None:
     assert len(validation_plugin_pages.rows()) == len(packs)
 
 
-def test_the_gate_opens_only_when_every_sdk_language_is_published(tmp_path: Path) -> None:
+def test_the_page_lists_only_the_published_languages_and_the_data_packs(tmp_path: Path) -> None:
     index = tmp_path / "index.toml"
     index.write_text(INDEX)
-    assert not validation_plugin_pages.publishable(index)
-    assert not validation_plugin_pages.publishable(index, {"rust": False})
-    assert not validation_plugin_pages.publishable(index, {"rust": True})
-    assert validation_plugin_pages.publishable(index, {"rust": True, "python": True})
+    page = validation_plugin_pages.generate_validation_plugins({"python"}, index)[
+        "guides/validation-plugins.md"
+    ]
+    assert "`py-tagger`" in page and "`data-full`" in page
+    assert "`rs-tagger`" not in page
+    assert "The Rust SDK is not published yet." in page
+    assert validation_plugin_pages.generate_validation_plugins(set(), index) == {}
 
 
 def test_the_introduction_does_not_promise_a_refusal_to_a_pack_that_has_none() -> None:
-    page = validation_plugin_pages.generate_validation_plugins()["guides/validation-plugins.md"]
+    page = validation_plugin_pages.generate_validation_plugins(
+        {"rust", "typescript", "python"}
+    )["guides/validation-plugins.md"]
     none = [r for r in validation_plugin_pages.rows() if r[5].startswith("none")]
     assert none, "the index lists a pack with no refusal"
     assert "Each has a valid sentinel and one refusal" not in page

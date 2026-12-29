@@ -844,11 +844,7 @@ def build(
     # Guides come last: they need the inventory, the examples and every fragment.
     examples = {
         **example_pages.generate_examples(scenarios.load_all()),
-        **(
-            validation_plugin_pages.generate_validation_plugins()
-            if validation_plugin_pages.publishable()
-            else {}
-        ),
+        **validation_plugin_pages.generate_validation_plugins(site.sdk_published),
     }
     # A section that teaches a host behavior waits for the host tests that prove it.
     gates = host_gates.open_gates(

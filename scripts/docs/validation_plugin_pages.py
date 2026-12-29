@@ -8,6 +8,7 @@ index entry by entry, so the page lists only what the tests run.
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Collection
 from pathlib import Path
 
 Pages = dict[str, str]
@@ -16,9 +17,10 @@ INDEX = (
     Path(__file__).resolve().parents[2] / "examples" / "validation-plugins" / "index.toml"
 )
 
-# The per-language SDK publication gate. The page teaches the SDKs, so it joins the public site
-# only when every SDK language of the index is open here; flip a language when its SDK ships.
-SDK_PUBLISHED = {"rust": False, "typescript": False, "python": False}
+# The per-language SDK publication gate is `[sdk]` in docs/site.toml: the page teaches each SDK
+# whose package is on its registry and says only "not published yet" about the others.
+
+LANGUAGE_NAMES = {"rust": "Rust", "typescript": "TypeScript", "python": "Python"}
 
 COLUMNS = ("Plugin", "Type", "Language", "Hook kind", "Sentinel", "Refusal", "Cards")
 
@@ -27,11 +29,13 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def rows(index: Path = INDEX) -> list[tuple[str, ...]]:
-    """One row per ``[[plugin]]`` entry, in index order."""
+def rows(index: Path = INDEX, language: str | None = None) -> list[tuple[str, ...]]:
+    """One row per ``[[plugin]]`` entry of ``language`` (every entry when None), in index order."""
     entries = tomllib.loads(index.read_text(encoding="utf-8"))["plugin"]
     out = []
     for e in entries:
+        if language is not None and e["language"] != language:
+            continue
         refusal = e["refusal"]
         if "known_bug_code" in e:
             refusal += f"; expected to fail today: `{e['known_bug_code']}`"
@@ -49,26 +53,50 @@ def rows(index: Path = INDEX) -> list[tuple[str, ...]]:
     return out
 
 
-def publishable(index: Path = INDEX, gate: dict[str, bool] | None = None) -> bool:
-    """Whether every SDK language that the index uses has published its SDK."""
-    gate = SDK_PUBLISHED if gate is None else gate
+def published_languages(
+    published: Collection[str], index: Path = INDEX
+) -> tuple[list[str], list[str]]:
+    """The SDK languages of the index, split into (published, unpublished), in index order."""
     entries = tomllib.loads(index.read_text(encoding="utf-8"))["plugin"]
-    languages = {e["language"] for e in entries} - {"data"}
-    return all(gate.get(language, False) for language in languages)
+    languages = list(dict.fromkeys(e["language"] for e in entries if e["language"] != "data"))
+    return (
+        [x for x in languages if x in published],
+        [x for x in languages if x not in published],
+    )
 
 
-def generate_validation_plugins(index: Path = INDEX) -> Pages:
+def _table(index: Path, language: str) -> list[str]:
+    return [
+        "| " + " | ".join(COLUMNS) + " |",
+        "|" + "---|" * len(COLUMNS),
+        *("| " + " | ".join(_cell(c) for c in row) + " |" for row in rows(index, language)),
+    ]
+
+
+def _names(languages: list[str]) -> str:
+    names = [LANGUAGE_NAMES[x] for x in languages]
+    return " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def generate_validation_plugins(published: Collection[str], index: Path = INDEX) -> Pages:
+    """The page, or no page when no SDK is published."""
+    published, unpublished = published_languages(published, index)
+    if not published:
+        return {}
     lines = [
         "# Validation plugins",
         "",
-        "These packs, under `examples/validation-plugins` in the repository, cover every plugin "
-        "surface: the data-only `provides` slots and the eight hook kinds of the Rust, "
-        "TypeScript and Python SDKs. Each has a valid sentinel. Each also has one refusal, except the packs whose refusal column "
-        "says `none`, which have a sentinel only. The fixture of a pack holds the exact exit codes and JSON fields "
-        "that the test suite checks against the built binary.",
-        "",
-        "| " + " | ".join(COLUMNS) + " |",
-        "|" + "---|" * len(COLUMNS),
+        "These packs, under `examples/validation-plugins` in the repository, cover the plugin "
+        "surface: the data-only `provides` slots and the eight hook kinds of "
+        f"the {_names(published)} SDK{'s' if len(published) > 1 else ''}. "
+        "Each has a valid sentinel. Each also has one refusal, except the packs whose refusal "
+        "column says `none`, which have a sentinel only. The fixture of a pack holds the exact "
+        "exit codes and JSON fields that the test suite checks against the built binary.",
     ]
-    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in rows(index)]
+    if unpublished:
+        sdk = "SDK is" if len(unpublished) == 1 else "SDKs are"
+        lines += ["", f"The {_names(unpublished)} {sdk} not published yet."]
+    for language in published:
+        lines += ["", f"## {LANGUAGE_NAMES[language]}", "", *_table(index, language)]
+    lines += ["", "## Data-only packs", "", *_table(index, "data")]
     return {"guides/validation-plugins.md": "\n".join(lines) + "\n"}

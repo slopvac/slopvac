@@ -301,23 +301,23 @@ cat landing.txt
 
 ### S9 -- Find the plugin guides and the SDK reference {#S9}
 
-- **Do:** fetch the plugin guides, the validation plugin page and the API reference of each SDK, and read the links of the validation plugin page.
+- **Do:** fetch the plugin guides, the validation plugin page and the API reference of the Python SDK, the one SDK that is published, and read the links of the validation plugin page.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
-for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/validation-plugins/ api/python/slopvac_plugin.html api/slopvac_plugin/; do
+for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/validation-plugins/ api/python/slopvac_plugin.html; do
   F "https://slopvac.dev/$u" page.html | cut -d' ' -f1,3
 done
 F https://slopvac.dev/v3/guides/validation-plugins/ vp.html > /dev/null
 "$VENV/bin/python" - "$REPO/examples/validation-plugins/index.toml" <<'EOF'
 import re, sys, tomllib
-ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"]]
+ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"] if p["language"] in ("python", "data")]
 text = open("vp.html").read()
 print(len(ids), sum(1 for i in ids if f">{i}<" in text))
 EOF
 ```
 
-- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`. <!-- 3.0: the validation plugin page stays off the public site while `SDK_PUBLISHED` in `scripts/docs/validation_plugin_pages.py` is false for an SDK; a run before the SDKs ship sees `404` for it and `blocked` with a `candidate` reason -->
+- **Expect:** four lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page and the Python SDK reference. Then `<n> <n>`: the validation plugin page names every Python pack and every data-only pack of `examples/validation-plugins/index.toml`. It names no Rust or TypeScript pack and says only that those SDKs are not published yet.
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ### S10 -- Open the site for the first time in a browser {#S10}
@@ -384,7 +384,7 @@ EOF
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
 - SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins no version, as for the released 3.0.0 (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
-- SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
+- SC8: 4 of 4 plugin and SDK pages answer 200, and the validation plugin page names every Python and data-only pack of the index (S9).
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 
