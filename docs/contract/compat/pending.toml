@@ -102,20 +102,8 @@ id = "behavior:rst-linting"
 owner = "slopvac-8l4.3.21"
 
 [[row]]
-id = "behavior:setup-list-remove-check"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "behavior:setup-root"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
 id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
-
-[[row]]
-id = "cmd:setup"
-owner = "slopvac-8l4.11.2"
 
 [[row]]
 id = "hook:slopvac"
@@ -124,23 +112,3 @@ owner = "slopvac-8l4.13.8"
 [[row]]
 id = "opt:lint:--locale"
 owner = "slopvac-8l4.3.12"
-
-[[row]]
-id = "opt:setup:--check"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:--list"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:--remove"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:--root"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:harness"
-owner = "slopvac-8l4.11.2"

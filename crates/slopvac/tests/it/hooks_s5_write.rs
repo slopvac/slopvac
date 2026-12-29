@@ -711,3 +711,30 @@ fn a_moved_checkout_owns_nothing() {
 
     assert_eq!(fs::read_to_string(moved.join("f.md")).unwrap(), "x\n");
 }
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// A plugin recipe's `--remove` deletes what its journal records as written and unmerges
+        /// the block it merged, and keeps the user's own text and files.
+        /// Compat: behavior:setup-list-remove-check
+        #[test]
+        fn a_recipe_remove_takes_back_only_what_its_journal_owns() {
+            let world = World::new();
+            world.put("m.md", "top\n");
+            world.put("user.md", "mine\n");
+            world.plan(&[write("docs/f.md", "x\n"), merge("m.md", &block("x"))]);
+            world.setup(&["--apply"]).assert_ok();
+            assert!(world.exists("docs/f.md"));
+
+            world.setup(&["--remove"]).assert_ok();
+
+            assert!(!world.exists("docs/f.md"));
+            assert!(!world.exists("docs"));
+            let merged = world.read("m.md");
+            assert!(merged.contains("top") && !merged.contains(BEGIN) && !merged.contains(END));
+            assert_eq!(world.read("user.md"), "mine\n");
+        }
+    }
+}

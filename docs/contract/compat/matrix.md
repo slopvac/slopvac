@@ -64,8 +64,8 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:rule:ste-sentences.vertical-list-lead-in-missing-colon` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:rule:ste-verbs.nominalized-action` | remove | Merged into `prose-inflation.nominalized-verb` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-verbs.nominalized-action` is read as `core:prose-inflation.nominalized-verb`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-words.inconsistent-term-for-same-thing` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
-| `behavior:setup-list-remove-check` | preserve | setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership. | slopvac-8l4.11.2 | pending |
-| `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | pending |
+| `behavior:setup-list-remove-check` | preserve | setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership. | slopvac-8l4.11.2 | crates/slopvac/tests/it/hooks_s5_write.rs::compat::preserve::a_recipe_remove_takes_back_only_what_its_journal_owns, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing, crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker |
+| `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory |
 | `behavior:stdin-invalid-utf8` | preserve | Invalid UTF-8 on stdin fails with a clear error and exit code. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte |
 | `behavior:stdin-language` | preserve | --language picks the parser for stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place |
 | `behavior:stdin-name-redaction` | preserve | The path shows as <stdin> in every output. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_shows_as_stdin_in_every_output |
@@ -86,7 +86,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `cmd:reference` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::reference_prints_the_rules_reference |
 | `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
 | `cmd:rules` | preserve | Rule listing. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_text_row_shows_id_kind_severity_scope_and_source |
-| `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | pending |
+| `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current |
 | `hook:slopvac` | preserve | Hook ID stays; entry runs the 3.0 binary. | slopvac-8l4.13.8 | pending |
 | `hook:slopvac-no-vale` | remove | Vale is gone; the hook ID is removed. | slopvac-8l4.13.8 | n/a |
 | `hook:slopvac-strict` | remove | The 3.0 CLI has no style or profile option, so the hook ID is removed; set a style in slopvac.toml and scope the slopvac hook with `files:`. | slopvac-8l4.13.34 | n/a |
@@ -150,8 +150,8 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `opt:rules:--kind` | preserve | Kinds change with the typed match block. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine |
 | `opt:rules:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.12.11 | n/a |
 | `opt:rules:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:setup:--check` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--list` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--remove` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:--root` | preserve | Stays. | slopvac-8l4.11.2 | pending |
-| `opt:setup:harness` | preserve | Stays. | slopvac-8l4.11.2 | pending |
+| `opt:setup:--check` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing |
+| `opt:setup:--list` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing |
+| `opt:setup:--remove` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker |
+| `opt:setup:--root` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory |
+| `opt:setup:harness` | preserve | Stays. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current |

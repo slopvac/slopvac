@@ -203,6 +203,7 @@ mod review;
 mod review_provider;
 mod rules_output_bytes;
 mod rules_output_schema;
+mod setup_compat;
 mod setup_output_corpus;
 mod setup_shared_skill;
 mod severity_terms_messages;

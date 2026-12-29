@@ -657,7 +657,12 @@
       "disposition": "preserve",
       "note": "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/hooks_s5_write.rs::compat::preserve::a_recipe_remove_takes_back_only_what_its_journal_owns",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing",
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker"
+      ]
     },
     {
       "id": "behavior:setup-root",
@@ -667,7 +672,9 @@
       "disposition": "preserve",
       "note": "setup --root targets another directory.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory"
+      ]
     },
     {
       "id": "behavior:stdin-invalid-utf8",
@@ -905,7 +912,9 @@
       "disposition": "preserve",
       "note": "Covers all harnesses including OpenCode.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current"
+      ]
     },
     {
       "id": "hook:slopvac",
@@ -1846,7 +1855,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::check_reports_missing_stale_and_current_without_writing"
+      ]
     },
     {
       "id": "opt:setup:--list",
@@ -1859,7 +1870,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::list_names_every_harness_and_writes_nothing"
+      ]
     },
     {
       "id": "opt:setup:--remove",
@@ -1872,7 +1885,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::remove_deletes_only_what_carries_the_ownership_marker"
+      ]
     },
     {
       "id": "opt:setup:--root",
@@ -1884,7 +1899,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::root_targets_another_directory"
+      ]
     },
     {
       "id": "opt:setup:harness",
@@ -1896,7 +1913,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current"
+      ]
     }
   ]
 }
