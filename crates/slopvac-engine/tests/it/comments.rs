@@ -82,7 +82,7 @@ fn a_finding_covers_its_exact_source_bytes_and_line(#[case] source: &str) {
 )]
 #[case::fence_after_an_unclosed_fence(
     "/// ```\n/// let x = 1;\npub fn f() {}\n\n/// We leverage it.\n///\n/// ```\n/// let leverage = 1;\n/// ```\npub fn g() {}\n",
-    &[5]
+    &[5, 8]
 )]
 fn a_rust_doc_code_block_is_still_read(#[case] source: &str, #[case] lines_found: &[usize]) {
     assert_eq!(lines(&lint(Language::Rust, source)), lines_found);
