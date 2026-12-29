@@ -42,6 +42,38 @@ The agent never edits the lockfile. A hook rejects every edit to the lockfile.
 <!-- silent: fp, the next sentence refers back with a pronoun -->
 The agent never edits the lockfile. A hook rejects it.
 
+<!-- fires: tp, a multi-clause guarantee after an enforcement sentence keeps both findings (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits | the worker never deletes -->
+A hook rejects edits to the lockfile. The agent never edits the lockfile; the worker never deletes the cache.
+
+<!-- fires: tp, a frequency adverb makes the enforcement in the sentence before partial (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits -->
+The hook sometimes rejects edits to the lockfile. The agent never edits the lockfile.
+
+<!-- fires: tp, the sentence before names a dotfile, another target (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits -->
+A hook rejects edits to .env files. The agent never edits env files.
+
+<!-- fires: tp, a spaced slash joins two targets in the sentence before (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits -->
+A hook rejects edits to primary / backup manifests. The agent never edits primary backup manifests.
+
+<!-- fires: known gap fp, the sentence before is not read (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits -->
+A hook rejects edits to this lockfile. The agent never edits the lockfile.
+
+<!-- fires: tp, a pronoun target in the sentence before names nothing (slopvac-sc49.54 review) -->
+<!-- matches: The agent never edits -->
+A hook rejects edits to this. The agent never edits this.
+
+<!-- fires: tp, rejecting an edition stops no edit (slopvac-sc49.54 review) -->
+<!-- matches: The editor never edits -->
+The publisher rejects editions of the manual. The editor never edits the manual.
+
+<!-- fires: tp, a staging hook enforces nothing on the production agent (slopvac-sc49.54 review) -->
+<!-- matches: The production agent never edits -->
+The staging hook rejects edits to the lockfile. The production agent never edits the lockfile.
+
 <!-- fires: tp, a heading whose section enforces something else -->
 ## The agent never edits the lockfile
 
