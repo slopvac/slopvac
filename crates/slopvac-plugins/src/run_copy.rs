@@ -235,7 +235,7 @@ impl Drop for RunCopy {
 
 /// Set `bits` on the directory `dir`, through a handle on it. A `Dir` may hold a path-only
 /// descriptor, which cannot change modes, so the directory is opened again for reading.
-fn set_mode(dir: &Dir, bits: RawMode) -> io::Result<()> {
+pub(crate) fn set_mode(dir: &Dir, bits: RawMode) -> io::Result<()> {
     let opened = dir.open(".")?;
     fchmod(&opened, Mode::from_raw_mode(bits)).map_err(io::Error::from)
 }
@@ -862,6 +862,18 @@ fn open_unsealed(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> Result<Dir, Ope
         }
         opened => opened,
     }
+}
+
+/// [`open_unsealed`] with the calls of the system: the directory `name` in `dir`, opened without
+/// following a link and given owner access, for the eviction walk of the plugin store.
+///
+/// # Errors
+/// The error of the open or of the mode change, `PermissionDenied` when owner access could not be
+/// restored.
+pub(crate) fn open_unsealed_dir(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
+    open_unsealed(dir, name, Unseal::SYSTEM).map_err(|failure| match failure {
+        OpenFailure::Open(e) | OpenFailure::Mode(e) => e,
+    })
 }
 
 /// Give the directory `name` in `dir` owner access without following a link. On Linux rustix

@@ -207,6 +207,26 @@ fn a_good_archive_is_stored_under_its_hash_and_matches_a_recomputation() {
     .unwrap();
 }
 
+/// A run killed between the creation of `.staging` and its mode change, under a umask that
+/// removes the owner's search bit, leaves `.staging` at mode 0600. The next extraction restores
+/// mode 0700 through the handle it opened and checked, and succeeds (slopvac-8l4.9.185).
+#[test]
+fn a_staging_directory_left_at_0600_is_repaired_to_0700() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let store = Store::new("staging-0600");
+    fs::create_dir(store.path()).unwrap();
+    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let staging = store.path().join(".staging");
+    fs::create_dir(&staging).unwrap();
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let out = extract(&store, &archive(&[file("pack.toml", b"name = 'x'\n")]));
+
+    assert!(out.is_ok(), "{out:?}");
+    let mode = fs::symlink_metadata(&staging).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o700);
+}
+
 #[test]
 fn the_hash_does_not_depend_on_entry_order_or_directory_entries() {
     let a = Store::new("order-a");
