@@ -1703,9 +1703,14 @@ fn trust_part(
         Err(LoadError::TrustStore { refusal }) => return Err(RunError::Failed { source: refusal }),
         other => other,
     };
+    // A load that read a directory in place where the inspection read none describes another
+    // tree. A load that failed may have failed on such a directory, so the path is looked at
+    // again, read-only, and a directory there is the same change.
     if inspected.is_none()
-        && let Ok((vp, _)) = &result
-        && vp.in_place.is_some()
+        && match &result {
+            Ok((vp, _)) => vp.in_place.is_some(),
+            Err(_) => directory_now(&runner.dirs.project_root, pack),
+        }
     {
         return Ok(CliText::PartSourceChanged);
     }
@@ -1738,6 +1743,37 @@ fn trust_part(
         },
         Err(why) => CliText::PartTrustUnknown { why },
     })
+}
+
+/// Whether the path source of `pack` names a project directory in place now, or a source that
+/// the walk refuses: a read-only look, for a load that failed where the inspection found no
+/// directory.
+fn directory_now(project_root: &Path, pack: &LockedPack) -> bool {
+    match pack.source.kind() {
+        SourceKind::Path(rel) => !matches!(
+            crate::sync::in_place_tree(project_root, &pack.id, rel),
+            Ok(None)
+        ),
+        _ => false,
+    }
+}
+
+/// Whether the path source of `pack` still names the directory that the status inspected as
+/// `inspected`: the walk from the project root reaches a directory with the device and inode of
+/// the handle that the inspection read. A read-only look at the end of the entry, so a trust
+/// state is not given for a tree that another took the place of meanwhile.
+fn still_inspected(project_root: &Path, pack: &LockedPack, inspected: &InspectedDir) -> bool {
+    use cap_std::fs::MetadataExt as _;
+    let SourceKind::Path(rel) = pack.source.kind() else {
+        return true;
+    };
+    let Ok(Some((_, now))) = crate::sync::in_place_tree(project_root, &pack.id, rel) else {
+        return false;
+    };
+    match (now.dir_metadata(), inspected.opened.dir().dir_metadata()) {
+        (Ok(now), Ok(read)) => (now.dev(), now.ino()) == (read.dev(), read.ino()),
+        _ => false,
+    }
 }
 
 fn state_part(s: &PackStatus) -> CliText {
@@ -1832,6 +1868,19 @@ fn status_line(
         PackKind::Code => trust_part(runner, env, pack, inspected)?,
         PackKind::Data if is_revoked => CliText::PartTrustRevoked,
         PackKind::Data => data_trust_part(runner, env, pack, inspected),
+    };
+    // A trust state of a directory that another took the place of after the inspection is
+    // stale: the line says the source changed. An unknown state claims nothing and stays.
+    let trust = match inspected {
+        Some(inspected)
+            if !matches!(
+                trust,
+                CliText::PartTrustUnknown { .. } | CliText::PartSourceChanged
+            ) && !still_inspected(&runner.dirs.project_root, pack, inspected) =>
+        {
+            CliText::PartSourceChanged
+        }
+        _ => trust,
     };
     let source_changed = matches!(trust, CliText::PartSourceChanged);
     parts.push(trust);

@@ -298,7 +298,8 @@ pub(crate) enum CliText {
     #[text("trust state unknown: {why}")]
     PartTrustUnknown { why: String },
     /// The load of a code plugin read another kind of tree than the status inspected: a
-    /// directory in place where it inspected an archive, or the reverse.
+    /// directory in place where it inspected an archive, or the reverse. Also given when another
+    /// directory took the place of the one the status inspected before the line was complete.
     #[code("plugins-part-source-changed")]
     #[text(
         "trust state unknown: the source changed while status read it; run `slopvac plugins status` again"

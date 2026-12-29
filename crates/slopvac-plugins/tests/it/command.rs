@@ -1608,6 +1608,93 @@ fn status_reports_a_code_plugin_whose_directory_appeared_before_its_load_as_inco
     assert_eq!(ran.result.unwrap(), 2);
 }
 
+/// A loader that changes the project with `before` and then fails, as the binary's loader fails
+/// on a directory that is not a complete plugin tree.
+struct RefusingLoader<F: Fn()>(F);
+
+impl<F: Fn()> PluginLoader for RefusingLoader<F> {
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        (self.0)();
+        Err("the plugin tree is incomplete".to_owned().into())
+    }
+}
+
+/// A directory that appears over a code plugin's archive before its load, and that the load
+/// refuses, is still a source change: the line says so in place of the load's failure and the
+/// exit is 2 (plugins.md, section 8; slopvac-8l4.32).
+#[test]
+fn status_reports_an_incomplete_directory_that_appeared_before_the_load_as_a_source_change() {
+    let f = Fixture::new();
+    let (archive, digest) = fake_code_archive();
+    let path = f.project().join("plugins/fake");
+    fs::create_dir_all(f.project().join("plugins")).unwrap();
+    fs::write(&path, &archive).unwrap();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    fs::remove_file(&path).unwrap();
+    let appearing = RefusingLoader(|| fs::create_dir_all(&path).unwrap());
+
+    let ran = f.run(&["status"], false, |s| s.loader(appearing));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; trust state unknown: the source changed while status read \
+         it; run `slopvac plugins status` again\n"
+    );
+    assert_eq!(ran.result.unwrap(), 2);
+}
+
+/// A code plugin's directory that another directory replaces after the status inspected it is
+/// reported as a source change, not with the trust of the tree that is gone: `fake` is trusted
+/// when the status reads it, and an untrusted tree takes its path before its trust is looked up
+/// (slopvac-8l4.32).
+#[test]
+fn status_reports_a_code_directory_replaced_after_the_inspection_as_a_source_change() {
+    let f = Fixture::new();
+    let path = f.project().join("plugins/fake");
+    let write_revision = |program: &str| {
+        fs::create_dir_all(&path).unwrap();
+        fs::write(
+            path.join("slopvac-plugin.toml"),
+            common::plugin_manifest("fake", "1.0.0", "code"),
+        )
+        .unwrap();
+        fs::write(path.join("plugin"), program).unwrap();
+    };
+    write_revision("#!/bin/sh\nexit 0\n");
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    let unchanged = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {},
+    };
+    let trusted = f.run(&["trust", "fake"], false, |s| s.loader(unchanged));
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    let moved = f.project().join("plugins/fake.old");
+    let replacing = ChangingLoader {
+        id: "fake".to_owned(),
+        project: f.project(),
+        cache: f.cache(),
+        before: || {
+            if !moved.exists() {
+                fs::rename(&path, &moved).unwrap();
+                write_revision("#!/bin/sh\nexit 1\n");
+            }
+        },
+    };
+
+    let ran = f.run(&["status"], false, |s| s.loader(replacing));
+
+    assert_eq!(
+        ran.out,
+        "fake 1.0.0 (code): installed; trust state unknown: the source changed while status read \
+         it; run `slopvac plugins status` again\n"
+    );
+    assert_eq!(ran.result.unwrap(), 2);
+}
+
 #[test]
 fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
     use std::os::unix::fs::PermissionsExt;
