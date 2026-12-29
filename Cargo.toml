@@ -3,8 +3,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# The cargo-fuzz harness needs nightly and is built only by `task fuzz`.
-exclude = ["fuzz"]
+# The cargo-fuzz harness needs nightly and is built only by `task fuzz`. vendor/markdown is
+# third-party code, patched in below, not a member.
+exclude = ["fuzz", "vendor/markdown"]
 
 [workspace.package]
 version = "3.0.0-rc.14"
@@ -67,6 +68,7 @@ insta = { version = "1.49", features = ["json"] }
 jsonschema = { version = "0.61.2", default-features = false }
 lsp-server = "0.10"
 lsp-types = "0.97"
+# `[patch.crates-io]` below replaces the crates.io 1.0.0 with vendor/markdown (vendor/markdown/VENDOR.md).
 markdown = "1"
 markup5ever_rcdom = "0.40"
 minijinja = "3"
@@ -297,3 +299,9 @@ codegen-units = 16
 # Profile for cargo-dist release builds.
 [profile.dist]
 inherits = "release"
+
+# markdown 1.0.0 with the parser-panic fixes of vendor/markdown/VENDOR.md. No crate that parses
+# MDX is published (`publish = false`), so every build of this repository uses it. fuzz/Cargo.toml
+# repeats it.
+[patch.crates-io]
+markdown = { path = "vendor/markdown" }

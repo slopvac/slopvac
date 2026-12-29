@@ -1,3 +1,5 @@
+# Third-party sources kept as upstream wrote them (vendor/markdown/VENDOR.md): no hook formats them.
+exclude: ^vendor/
 repos:
   - repo: local
     hooks:
