@@ -5,12 +5,14 @@ rule files) and writes one ``<category>.json`` per category, valid against
 ``schemas/v3/category.schema.json``. Spec: docs/contract/rules.md.
 
     python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR]
-        [--tiers-out FILE] [--prune]
+        [--tiers-out FILE] [--prune] [--check]
 
 2.x ``tiers`` are dropped from the instances. ``--tiers-out`` writes them to one
 JSON file keyed by ``<category>.<rule>`` so the profile mapping (slopvac-8l4.2.10)
 can consume them. ``--prune`` deletes every other ``*.json`` in OUT_DIR, so a category
-that the rules no longer define does not stay behind.
+that the rules no longer define does not stay behind. ``--check`` writes nothing: it
+converts into a temporary directory and exits 1 when OUT_DIR's ``*.json`` files differ
+from that output by name (with ``--prune``, an extra file too) or by bytes.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -1363,6 +1366,37 @@ def convert_dir(rules_dir: Path) -> list[dict]:
     return [convert_category(c, core=core) for c in categories]
 
 
+def write_categories(out_dir: Path, converted_all: list[dict], *, prune: bool) -> None:
+    """Write one ``<id>.json`` per category; `prune` deletes every other ``*.json``."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = set()
+    for converted in converted_all:
+        path = out_dir / f"{converted['id']}.json"
+        path.write_text(
+            json.dumps(converted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        written.add(path.name)
+    if prune:
+        for stale in out_dir.glob("*.json"):
+            if stale.name not in written:
+                stale.unlink()
+
+
+def category_drift(out_dir: Path, expected: Path, *, prune: bool) -> list[str]:
+    """How `out_dir`'s ``*.json`` files differ from `expected`'s, one line per file."""
+    want = {p.name: p.read_bytes() for p in expected.glob("*.json")}
+    have = {p.name: p for p in out_dir.glob("*.json")} if out_dir.is_dir() else {}
+    drift = [f"{name} is missing" for name in sorted(want.keys() - have.keys())]
+    drift += [
+        f"{name} differs"
+        for name in sorted(want.keys() & have.keys())
+        if have[name].read_bytes() != want[name]
+    ]
+    if prune:
+        drift += [f"{name} is obsolete" for name in sorted(have.keys() - want.keys())]
+    return drift
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("out_dir", type=Path)
@@ -1371,7 +1405,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--prune", action="store_true", help="delete every other *.json in OUT_DIR"
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; exit 1 when OUT_DIR differs from the converter output",
+    )
     args = parser.parse_args(argv)
+    if args.check and args.tiers_out:
+        parser.error("--check writes nothing, so it takes no --tiers-out")
 
     categories = load_categories(args.rules_dir)
     tiers: dict[str, dict[str, str]] = {}
@@ -1390,18 +1431,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {category.get('id')}: {exc}", file=sys.stderr)
             return 1
         tiers.update(extract_tiers(category))
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    written = set()
-    for converted in converted_all:
-        path = args.out_dir / f"{converted['id']}.json"
-        path.write_text(
-            json.dumps(converted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        written.add(path.name)
-    if args.prune:
-        for stale in args.out_dir.glob("*.json"):
-            if stale.name not in written:
-                stale.unlink()
+    if args.check:
+        with tempfile.TemporaryDirectory() as scratch:
+            expected = Path(scratch)
+            write_categories(expected, converted_all, prune=False)
+            drift = category_drift(args.out_dir, expected, prune=args.prune)
+        for line in drift:
+            print(f"drift: {line}", file=sys.stderr)
+        return 1 if drift else 0
+    write_categories(args.out_dir, converted_all, prune=args.prune)
     if args.tiers_out:
         args.tiers_out.write_text(
             json.dumps(tiers, indent=2, sort_keys=True) + "\n", encoding="utf-8"

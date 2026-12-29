@@ -145,7 +145,9 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",),
     ),
     # The core category JSON that the plugin loader embeds. `--prune` deletes a category file
-    # the converter no longer writes, so an obsolete one shows up as a deletion.
+    # the converter no longer writes, so an obsolete one shows up as a deletion. The check run
+    # passes `--check`: the converter writes into a temporary directory and compares, so the
+    # check never truncates or deletes a file in the checkout.
     Entry(
         "core-categories",
         (
@@ -162,6 +164,7 @@ ENTRIES: tuple[Entry, ...] = (
             "tests/fixtures/rules-2x",
         ),
         outputs=("crates/slopvac-plugin-loader/core/categories",),
+        check_flag="--check",
     ),
     Entry(
         "text-unicode-tables",
