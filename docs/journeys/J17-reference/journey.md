@@ -1,7 +1,7 @@
 ---
 id: J17
 title: Generate the rules reference
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
