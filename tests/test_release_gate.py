@@ -1691,6 +1691,20 @@ def full_run(run_id: int = NIGHTLY_RUN, conclusion: str = "success", **fields) -
     }
 
 
+def daily_run(
+    run_id: int = 9, conclusion: str = "success", age: timedelta = timedelta(hours=12)
+) -> dict:
+    """A completed daily scheduled run on main, `age` old: by default newer than `full_run`."""
+    return {
+        "id": run_id,
+        "run_attempt": 1,
+        "conclusion": conclusion,
+        "html_url": "u",
+        "display_title": "Nightly",
+        "created_at": stamp(age),
+    }
+
+
 def fake_history(ancestors, strangers):
     """Answer git's commit lookups: it knows the `ancestors` of HEAD and the `strangers`."""
 
@@ -1856,8 +1870,8 @@ def test_a_newer_green_dispatch_does_not_mask_a_red_scheduled_nightly(tmp_path):
 def full_then_daily(full_conclusion: str) -> list[dict]:
     """A Monday full-suite run, then a newer green daily run, newest first."""
     full = full_run(conclusion=full_conclusion)
-    daily = {"id": 9, "run_attempt": 1, "conclusion": "success", "html_url": "u"}
-    return [{**daily, "display_title": "Nightly"}, full]
+    daily = daily_run()
+    return [daily, full]
 
 
 def test_a_newer_green_daily_run_does_not_clear_a_red_full_suite_run(tmp_path):
@@ -1892,7 +1906,7 @@ def test_a_dispatch_with_scope_full_gets_the_full_suite_title_the_gate_reads():
 
 
 def test_a_dispatched_full_suite_run_on_main_counts_as_the_full_suite_evidence(tmp_path):
-    daily = {"id": 9, "run_attempt": 1, "conclusion": "success", "html_url": "u"}
+    daily = daily_run()
     dispatched = full_run(event="workflow_dispatch")
     result = nightly(fake_nightly("", runs=[daily, dispatched]), tmp_path / "x")
     assert (result.status, f"run {NIGHTLY_RUN}" in result.evidence) == ("pass", True)
@@ -1905,7 +1919,7 @@ def test_a_dispatched_full_suite_run_on_main_counts_as_the_full_suite_evidence(t
 
 
 def test_a_dispatched_full_suite_run_on_another_branch_does_not_count(tmp_path):
-    daily = {"id": 9, "run_attempt": 1, "conclusion": "success", "html_url": "u"}
+    daily = daily_run()
     branch = full_run(event="workflow_dispatch", branch="topic")
     result = nightly(fake_nightly("", runs=[daily, branch]), tmp_path / "x")
     assert result.status == "incomplete"
@@ -1927,7 +1941,7 @@ def test_an_older_full_suite_run_on_the_release_history_counts_when_a_newer_one_
     tmp_path,
 ):
     # A red full run on a commit after the release commit says nothing about the release.
-    daily = {"id": 9, "run_attempt": 1, "conclusion": "success", "html_url": "u"}
+    daily = daily_run()
     runs = [
         daily,
         full_run(5, "failure", head_sha=OFF_HISTORY_SHA),
@@ -1948,6 +1962,43 @@ def test_an_older_full_suite_run_on_the_release_history_counts_when_a_newer_one_
 )
 def test_a_full_suite_run_older_than_seven_days_does_not_count(tmp_path, age, status):
     result = nightly(fake_nightly("", runs=[full_run(created_at=stamp(age))]), tmp_path / "x")
+    assert result.status == status
+
+
+def test_a_green_full_suite_dispatch_after_a_red_monday_run_clears_it(tmp_path):
+    # Monday is still the latest scheduled run; the newer full dispatch replaces it.
+    monday = full_run(5, "failure", created_at=stamp(timedelta(hours=20)))
+    sunday = daily_run(age=timedelta(hours=44))
+    dispatched = full_run(event="workflow_dispatch", created_at=stamp(timedelta(hours=2)))
+    runs = [monday, sunday, dispatched]
+    waivers = write_waivers(tmp_path, (1, "heavy", "b-1", "another run"))
+    result = nightly(fake_nightly("", ["heavy"], runs=runs), waivers)
+    assert (result.status, "run 5 " in result.evidence) == ("pass", False)
+
+
+def test_a_monday_run_off_the_release_commits_history_is_not_judged_as_the_daily_run(
+    tmp_path,
+):
+    monday = full_run(
+        5, "failure", head_sha=OFF_HISTORY_SHA, created_at=stamp(timedelta(hours=20))
+    )
+    sunday = daily_run(age=timedelta(hours=44))
+    dispatched = full_run(event="workflow_dispatch", created_at=stamp(timedelta(days=3)))
+    runs = [monday, sunday, dispatched]
+    waivers = write_waivers(tmp_path, (1, "heavy", "b-1", "another run"))
+    result = nightly(fake_nightly("", ["heavy"], runs=runs), waivers)
+    assert (result.status, "run 9 " in result.evidence) == ("pass", True)
+
+
+@pytest.mark.parametrize(
+    ("daily_age", "status"),
+    [(timedelta(days=2), "pass"), (timedelta(hours=12), "fail")],
+    ids=["red-daily-then-green-full", "green-full-then-red-daily"],
+)
+def test_a_full_suite_run_supersedes_only_an_older_daily_run(tmp_path, daily_age, status):
+    runs = [daily_run(conclusion="failure", age=daily_age), full_run(event="workflow_dispatch")]
+    waivers = write_waivers(tmp_path, (1, "heavy", "b-1", "another run"))
+    result = nightly(fake_nightly("", ["heavy"], runs=runs), waivers)
     assert result.status == status
 
 

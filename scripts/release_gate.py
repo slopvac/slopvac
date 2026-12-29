@@ -13,11 +13,11 @@ policies document) pass only when `release-evidence.toml` records them.
 least one test that passes (a skipped test does not count), while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
 Any other tag makes the run incomplete.
 
-`--nightly-repo OWNER/NAME` adds the nightly check: the latest completed scheduled run of nightly.yml
-on main, and the latest full-suite run, must have succeeded, or each of their failed jobs
-needs an entry in `nightly-waivers.toml` that names that run, a bead and a reason. The
-full-suite run is the weekly scheduled one or a dispatch with `scope: full`; it counts only
-when it tested an ancestor of `HEAD` and is at most seven days old. An
+`--nightly-repo OWNER/NAME` adds the nightly check: the latest full-suite run of nightly.yml on
+main, and the latest completed scheduled daily run when it is newer, must have succeeded, or
+each of their failed jobs needs an entry in `nightly-waivers.toml` that names that run, a bead
+and a reason. The full-suite run is the weekly scheduled one or a dispatch with `scope: full`;
+it counts only when it tested an ancestor of `HEAD` and is at most seven days old. An
 unreadable status is incomplete (exit 2).
 
 `--release-repo OWNER/NAME` adds the latest release check: GitHub's `releases/latest` of the
@@ -797,7 +797,7 @@ def _run_created(run: dict) -> datetime:
     except ValueError:
         when = None
     if when is None or when.tzinfo is None:
-        raise ValueError(f"full-suite run {run.get('id')} lacks a readable `created_at`")
+        raise ValueError(f"nightly run {run.get('id')} lacks a readable `created_at`")
     return when
 
 
@@ -851,13 +851,14 @@ def _full_suite_evidence(
 def check_nightly(
     runner: Runner, repo: str, waivers: Path, *, now: datetime | None = None
 ) -> Result:
-    """Pass when the latest completed scheduled nightly run on main succeeded.
+    """Pass when the latest full-suite nightly run on main succeeded, and the latest daily one.
 
-    The latest full-suite run (`_NIGHTLY_FULL_TITLE`) is judged too, when a daily run is
-    newer: a daily pass does not clear a failure that only the whole suite shows. That run
-    is the weekly scheduled one or a dispatch with `scope: full`, whichever is newer, among
-    those that tested an ancestor of `HEAD` and were created at most seven days before
-    `now`. Otherwise every failed job of a judged run needs a waiver in `waivers` that names
+    The full-suite run (`_NIGHTLY_FULL_TITLE`) is the weekly scheduled one or a dispatch
+    with `scope: full`, whichever is newer, among those that tested an ancestor of `HEAD`
+    and were created at most seven days before `now`. The latest completed scheduled daily
+    run is judged too when it is newer: a full run reruns every daily job, so it supersedes
+    an older daily run, and a daily pass does not clear a failure that only the whole suite
+    shows. Otherwise every failed job of a judged run needs a waiver in `waivers` that names
     the run, a bead and a reason. Anything that cannot be read is incomplete, never a pass:
     no completed scheduled run, no full-suite run that counts, an unreadable run list or
     waiver file.
@@ -868,7 +869,16 @@ def check_nightly(
         raise ValueError("no completed nightly run on main to judge")
     dispatch = _nightly_runs(runner, repo, "workflow_dispatch")
     full = _full_suite_evidence(runner, runs, dispatch, now)
-    judged = [runs[0]] if full is runs[0] else [runs[0], full]
+    daily = next(
+        (
+            run
+            for run in runs
+            if isinstance(run, dict) and run.get("display_title") != _NIGHTLY_FULL_TITLE
+        ),
+        None,
+    )
+    newer_daily = daily is not None and _run_created(daily) > _run_created(full)
+    judged = [daily, full] if newer_daily else [full]
     results = [_judge_nightly_run(runner, repo, run, waivers) for run in judged]
     status = FAIL if any(r.status == FAIL for r in results) else PASS
     return Result(
