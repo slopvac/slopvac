@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use crate::{BlockKind, DocumentView, Error, Pattern, Tag, TagSink, Tagger};
+use crate::{BlockKind, BlockView, DocumentView, Error, Pattern, Tag, TagSink, Tagger};
 
 /// The tag the tagger emits.
 const KIND: &str = "topic-heading";
@@ -58,24 +58,7 @@ impl Tagger for TopicHeadingTagger {
 
     fn tag_into(&self, doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {
         let blocks = doc.blocks();
-        let mut headings = Vec::new();
-        // The open headings above the current one, as (level, index in `headings`).
-        let mut open: Vec<(u8, usize)> = Vec::new();
-        for b in &blocks {
-            let (Some(level), Some((_, parents))) = (b.heading_level, b.heading_path.split_last())
-            else {
-                continue;
-            };
-            if b.kind != BlockKind::Heading {
-                continue;
-            }
-            while open.last().is_some_and(|&(l, _)| l >= level) {
-                open.pop();
-            }
-            let parent: Parent = (level, open.last().map(|&(_, at)| at));
-            open.push((level, headings.len()));
-            headings.push((b, parent, parents));
-        }
+        let headings = headings(&blocks);
         let mut imperative_parents: HashSet<Parent> = HashSet::new();
         for (b, parent, _) in &headings {
             if self.imperative.is_match(b.text.trim())? {
@@ -100,6 +83,32 @@ impl Tagger for TopicHeadingTagger {
         }
         Ok(())
     }
+}
+
+/// The headings of `blocks`, in order, each with what its siblings share and the texts of its
+/// enclosing headings.
+fn headings<'b, 'a>(
+    blocks: &'b [BlockView<'a>],
+) -> Vec<(&'b BlockView<'a>, Parent, &'b [&'a str])> {
+    let mut headings = Vec::new();
+    // The open headings above the current one, as (level, index in `headings`).
+    let mut open: Vec<(u8, usize)> = Vec::new();
+    for b in blocks {
+        let (Some(level), Some((_, parents))) = (b.heading_level, b.heading_path.split_last())
+        else {
+            continue;
+        };
+        if b.kind != BlockKind::Heading {
+            continue;
+        }
+        while open.last().is_some_and(|&(l, _)| l >= level) {
+            open.pop();
+        }
+        let parent: Parent = (level, open.last().map(|&(_, at)| at));
+        open.push((level, headings.len()));
+        headings.push((b, parent, parents));
+    }
+    headings
 }
 
 /// Whether the pattern matches any of `texts`.
