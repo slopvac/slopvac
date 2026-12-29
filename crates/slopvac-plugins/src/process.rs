@@ -690,6 +690,56 @@ mod unix {
         i32::try_from(raw).ok().and_then(Pid::from_raw)
     }
 
+    /// The clock the walk checks its deadline against. Tests move it forward
+    /// through `test_clock`.
+    fn now() -> Instant {
+        #[cfg(test)]
+        return test_clock::read();
+        #[cfg(not(test))]
+        Instant::now()
+    }
+
+    /// A clock for the deadline tests: the real clock, plus a jump of a day
+    /// that a test makes at a given reading or from a signal hook. Each test
+    /// thread has its own.
+    #[cfg(test)]
+    pub(super) mod test_clock {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+
+        thread_local! {
+            static AHEAD: Cell<bool> = const { Cell::new(false) };
+            static READS: Cell<u32> = const { Cell::new(0) };
+            static JUMP_AT: Cell<Option<u32>> = const { Cell::new(None) };
+        }
+
+        pub(in super::super) fn read() -> Instant {
+            let n = READS.get() + 1;
+            READS.set(n);
+            if JUMP_AT.get() == Some(n) {
+                jump();
+            }
+            let ahead = if AHEAD.get() {
+                Duration::from_hours(24)
+            } else {
+                Duration::ZERO
+            };
+            Instant::now() + ahead
+        }
+
+        /// Moves the clock a day ahead, past any deadline a test sets.
+        pub(in super::super) fn jump() {
+            AHEAD.set(true);
+        }
+
+        /// Restarts the clock, which then jumps at its `at`-th reading, if any.
+        pub(in super::super) fn reset(at: Option<u32>) {
+            AHEAD.set(false);
+            READS.set(0);
+            JUMP_AT.set(at);
+        }
+    }
+
     /// Whether the unreaped `leader` has ended by a signal, observed without
     /// reaping it. A leader still running, or one that exited, has not.
     #[cfg(target_os = "linux")]
@@ -1000,10 +1050,50 @@ mod unix {
         Walk { held, left }
     }
 
+    /// The rows of `table` outside the group whose parent is in `parents` and
+    /// that are neither held nor escaped, by pid, or `None` once `deadline`
+    /// has passed: before the scan, before a row or before the sort.
+    fn candidates<'t>(
+        table: &'t HashMap<u32, Entry>,
+        parents: &HashSet<u32>,
+        leader: u32,
+        me: u32,
+        deadline: Instant,
+        held: &[Stray],
+        left: &Teardown,
+    ) -> Option<Vec<&'t Entry>> {
+        // The deadline bounds the scan of a large table too, not only the binding.
+        if now() >= deadline {
+            return None;
+        }
+        let mut found: Vec<&Entry> = Vec::new();
+        for e in table.values() {
+            if now() >= deadline {
+                return None;
+            }
+            if e.pgid != leader
+                && e.pid != leader
+                && parents.contains(&e.ppid)
+                && e.pid > 1
+                && e.pid != me
+                && !held.iter().any(|s| s.pid == e.pid)
+                && !left.escaped.contains(&e.pid)
+            {
+                found.push(e);
+            }
+        }
+        // Sorting a large table takes time too.
+        if now() >= deadline {
+            return None;
+        }
+        found.sort_by_key(|e| e.pid);
+        Some(found)
+    }
+
     /// Hold and stop each row of `table` outside the group whose parent is in
     /// `parents` and not held yet. Returns whether it held any, or `None` when
-    /// the cap on held descendants is reached or `deadline` has passed, before
-    /// the first row or between two.
+    /// the cap on held descendants is reached or `deadline` has passed, during
+    /// the scan of `candidates` or between two bindings.
     #[expect(
         clippy::too_many_arguments,
         reason = "one walk step, split out of `walk`"
@@ -1019,30 +1109,10 @@ mod unix {
         held: &mut Vec<Stray>,
         left: &mut Teardown,
     ) -> Option<bool> {
-        // The deadline bounds the scan of a large table too, not only the binding.
-        if Instant::now() >= deadline {
-            return None;
-        }
-        let mut found: Vec<&Entry> = Vec::new();
-        for e in table.values() {
-            if Instant::now() >= deadline {
-                return None;
-            }
-            if e.pgid != leader
-                && e.pid != leader
-                && parents.contains(&e.ppid)
-                && e.pid > 1
-                && e.pid != me
-                && !held.iter().any(|s| s.pid == e.pid)
-                && !left.escaped.contains(&e.pid)
-            {
-                found.push(e);
-            }
-        }
-        found.sort_by_key(|e| e.pid);
+        let found = candidates(table, parents, leader, me, deadline, held, left)?;
         let mut grew = false;
         for e in found {
-            if Instant::now() >= deadline {
+            if now() >= deadline {
                 return None;
             }
             match Stray::reach(e, hook) {
@@ -1419,22 +1489,21 @@ mod tests {
     type Sent = Vec<(u32, HookSignal)>;
 
     /// Two children of one stopped parent, bound through a recording hook.
-    /// `stall` makes each stop outlast the deadline, which `bind_children`
-    /// then meets between two rows. Returns the result, the recorded
-    /// signals and what teardown signals afterwards.
+    /// `stall` makes the first stop move the walk's clock past `deadline`,
+    /// which `bind_children` then meets between two rows. Returns the result,
+    /// the recorded signals and what teardown signals afterwards.
     #[cfg(unix)]
     fn bind_two(deadline: Instant, stall: bool) -> (Option<bool>, Sent, Sent) {
-        use super::unix::{Entry, Walk, bind_children};
+        use super::unix::{Entry, Walk, bind_children, test_clock};
         use std::collections::{HashMap, HashSet};
         use std::sync::{Arc, Mutex};
+        test_clock::reset(None);
         let sent = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&sent);
         let hook = SignalHook(Arc::new(move |pid, sig| {
             log.lock().unwrap().push((pid, sig));
             if stall && sig == HookSignal::Stop {
-                while Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+                test_clock::jump();
             }
             Ok(())
         }));
@@ -1489,16 +1558,51 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn expiry_during_expansion_stops_the_next_binding_and_still_kills_what_is_held() {
-        let (bound, binding, killing) = bind_two(Instant::now() + Duration::from_millis(100), true);
+        let (bound, binding, killing) = bind_two(Instant::now() + Duration::from_secs(60), true);
         assert_eq!(bound, None);
-        // Under load the deadline may pass before even the first row, so the
-        // first child may be unbound. The second never is.
-        assert!(
-            binding.iter().all(|&(pid, _)| pid == 4_000_001),
-            "{binding:?}"
-        );
-        assert_eq!(killing.len(), binding.len(), "{killing:?}");
-        assert!(killing.iter().all(|&(_, sig)| sig == HookSignal::Kill));
+        assert_eq!(binding, [(4_000_001, HookSignal::Stop)]);
+        assert_eq!(killing, [(4_000_001, HookSignal::Kill)]);
+    }
+
+    /// The deadline passes after the scan read its last row: `bind_children`
+    /// reports the deadline before it sorts the candidates, even when it
+    /// found none, rather than a walk that found nothing more.
+    #[cfg(unix)]
+    #[test]
+    fn expiry_after_the_scan_is_reported_before_the_candidate_sort() {
+        use super::unix::{Entry, bind_children, test_clock};
+        use std::collections::{HashMap, HashSet};
+        let row = Entry {
+            pid: 4_000_001,
+            ppid: 4_000_099,
+            pgid: 4_000_100,
+            stat: "S".into(),
+            start: String::new(),
+        };
+        let table = HashMap::from([(row.pid, row)]);
+        let parents = HashSet::from([4_000_000]);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let bind = |jump_at| {
+            test_clock::reset(jump_at);
+            let (mut held, mut left) = (Vec::new(), Teardown::default());
+            let hook = SignalHook(std::sync::Arc::new(|_, _| Ok(())));
+            let bound = bind_children(
+                &table,
+                &parents,
+                1,
+                2,
+                8,
+                Some(&hook),
+                deadline,
+                &mut held,
+                &mut left,
+            );
+            assert!(held.is_empty() && left == Teardown::default());
+            bound
+        };
+        // Readings: before the scan, before the one row, before the sort.
+        assert_eq!(bind(None), Some(false), "control: a live deadline");
+        assert_eq!(bind(Some(3)), None);
     }
 
     /// Off the graceful path `taskkill` runs, and it exits 128 when the
