@@ -1657,6 +1657,7 @@ def test_the_sdk_conformance_item_fails_on_a_skip_or_noncollection(code, report,
 
 NIGHTLY_RUN = 51569786147
 NIGHTLY_ATTEMPT = 2
+FULL = gate._NIGHTLY_FULL_TITLE
 
 
 def fake_nightly(
@@ -1685,6 +1686,7 @@ def fake_nightly(
                 "run_attempt": NIGHTLY_ATTEMPT,
                 "conclusion": conclusion,
                 "html_url": "u",
+                "display_title": FULL,
             }
         ]
     )
@@ -1781,10 +1783,11 @@ def test_a_waiver_for_an_older_run_does_not_count(tmp_path):
     [
         {"runs_code": 1},
         {"runs": []},
-        {"runs": [{"id": 1}]},
-        {"runs": [{"id": 1, "conclusion": "failure", "html_url": "u"}]},
+        {"runs": [{"id": 1, "display_title": FULL}]},
+        {"runs": [{"id": 1, "conclusion": "failure", "html_url": "u", "display_title": FULL}]},
+        {"runs": [{"id": 1, "run_attempt": 1, "conclusion": "success", "html_url": "u"}]},
     ],
-    ids=["gh-fails", "no-run", "no-conclusion", "no-attempt"],
+    ids=["gh-fails", "no-run", "no-conclusion", "no-attempt", "no-full-run"],
 )
 def test_an_unreadable_nightly_status_is_incomplete(tmp_path, runner_args):
     result = nightly(fake_nightly("success", **runner_args), tmp_path / "none.toml")
@@ -1806,11 +1809,41 @@ def test_a_newer_green_dispatch_does_not_mask_a_red_scheduled_nightly(tmp_path):
             "conclusion": "failure",
             "event": "schedule",
             "html_url": "u",
+            "display_title": FULL,
         },
     ]
     waivers = write_waivers(tmp_path, (9, "heavy", "b-1", "dispatch only"))
     result = nightly(fake_nightly("", ["heavy"], runs=runs), waivers)
     assert (result.status, str(NIGHTLY_RUN) in result.evidence) == ("fail", True)
+
+
+def full_then_daily(full_conclusion: str) -> list[dict]:
+    """A Monday full-suite run, then a newer green daily run, newest first."""
+    full = {
+        "id": NIGHTLY_RUN,
+        "run_attempt": 1,
+        "conclusion": full_conclusion,
+        "html_url": "u",
+        "display_title": FULL,
+    }
+    daily = {"id": 9, "run_attempt": 1, "conclusion": "success", "html_url": "u"}
+    return [{**daily, "display_title": "Nightly"}, full]
+
+
+def test_a_newer_green_daily_run_does_not_clear_a_red_full_suite_run(tmp_path):
+    runs = full_then_daily("failure")
+    waivers = write_waivers(tmp_path, (9, "heavy / Rust (macos)", "b-1", "the daily run"))
+    result = nightly(fake_nightly("", ["heavy / Rust (macos)"], runs=runs), waivers)
+    assert (result.status, "heavy / Rust (macos)" in result.evidence) == ("fail", True)
+    waivers = write_waivers(tmp_path, (NIGHTLY_RUN, "heavy / Rust (macos)", "b-1", "flake"))
+    assert nightly(fake_nightly("", ["heavy / Rust (macos)"], runs=runs), waivers).status == (
+        "pass"
+    )
+
+
+def test_a_green_full_suite_run_and_a_newer_green_daily_run_pass(tmp_path):
+    result = nightly(fake_nightly("", runs=full_then_daily("success")), tmp_path / "x")
+    assert (result.status, f"run {NIGHTLY_RUN}" in result.evidence) == ("pass", True)
 
 
 def test_an_unwaived_failure_on_the_second_jobs_page_blocks(tmp_path):

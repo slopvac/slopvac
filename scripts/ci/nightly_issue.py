@@ -6,6 +6,10 @@ nightly.yml runs this as its last job, with the result of each job it needs as J
 comment to the open one, and a run with none closes it. A rerun of an older scheduled run
 keeps the `schedule` event, so a run older than the newest completed scheduled run on main
 changes nothing: its result is superseded. The REST API only, through `gh api`.
+
+The weekly full-suite run (`NIGHTLY_SCOPE=full`) keeps its own issue, and only a newer full
+run supersedes it, so a daily pass never closes a failure that only the whole suite shows.
+Each run's title (`run-name` in nightly.yml) tells the two apart.
 """
 
 from __future__ import annotations
@@ -15,9 +19,19 @@ import os
 import subprocess
 import sys
 
-LABEL = "nightly-failure"
-TITLE = "Nightly failed on main"
 WORKFLOW = "nightly.yml"
+# Per scope: the issue label, the issue title and the run title that nightly.yml's
+# `run-name` gives a scheduled run of that scope.
+SCOPES = {
+    "surface": ("nightly-failure", "Nightly failed on main", "Nightly"),
+    "full": (
+        "nightly-full-failure",
+        "Weekly full-suite nightly failed on main",
+        "Nightly (full suite)",
+    ),
+}
+# Enough runs to reach the latest of each scope: one full run a week among the daily ones.
+RUNS_PAGE = 30
 BAD = {"failure", "cancelled"}
 
 
@@ -59,42 +73,46 @@ def _already_exists(stdout: str) -> bool:
     )
 
 
-def ensure_label(repo: str) -> None:
+def ensure_label(repo: str, label: str) -> None:
     """Create the label, or keep the one that is there: a closed issue keeps its label.
 
     Only GitHub's `already_exists` conflict counts as present; any other error stops.
     """
-    args = (f"repos/{repo}/labels", "-f", f"name={LABEL}", "-f", "color=d73a4a")
+    args = (f"repos/{repo}/labels", "-f", f"name={label}", "-f", "color=d73a4a")
     done = _call(*args)
     if done.returncode != 0 and not _already_exists(done.stdout):
         _fail(args, done)
 
 
-def open_issue(repo: str) -> int | None:
-    out = gh(f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=1")
+def open_issue(repo: str, label: str) -> int | None:
+    out = gh(f"repos/{repo}/issues?labels={label}&state=open&per_page=1")
     issues = json.loads(out)
     return issues[0]["number"] if issues else None
 
 
-def superseded(repo: str, run_number: int) -> bool:
-    """Whether a newer scheduled nightly on main has completed since this run started."""
+def superseded(repo: str, run_number: int, run_title: str) -> bool:
+    """Whether a newer scheduled nightly of the same scope has completed on main."""
     out = gh(
         f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
-        "?event=schedule&branch=main&status=completed&per_page=1"
+        f"?event=schedule&branch=main&status=completed&per_page={RUNS_PAGE}"
     )
     runs = json.loads(out).get("workflow_runs")
     if not isinstance(runs, list):
         sys.exit("gh api: the nightly run list is unreadable")
-    return bool(runs) and runs[0]["run_number"] > run_number
+    return any(
+        run.get("display_title") == run_title and run["run_number"] > run_number
+        for run in runs
+    )
 
 
 def main() -> int:
     repo, run_url = os.environ["GITHUB_REPOSITORY"], os.environ["RUN_URL"]
-    if superseded(repo, int(os.environ["GITHUB_RUN_NUMBER"])):
+    label, title, run_title = SCOPES[os.environ["NIGHTLY_SCOPE"]]
+    if superseded(repo, int(os.environ["GITHUB_RUN_NUMBER"]), run_title):
         print(f"{run_url}: a newer scheduled nightly has completed; the issue stays as is")
         return 0
     failed = failing_jobs(json.loads(os.environ["NEEDS"]))
-    number = open_issue(repo)
+    number = open_issue(repo, label)
     if not failed:
         if number is not None:
             gh(
@@ -106,15 +124,15 @@ def main() -> int:
         return 0
     body = report(failed, run_url, os.environ["GITHUB_SHA"])
     if number is None:
-        ensure_label(repo)
+        ensure_label(repo, label)
         gh(
             f"repos/{repo}/issues",
             "-f",
-            f"title={TITLE}",
+            f"title={title}",
             "-f",
             f"body={body}",
             "-f",
-            f"labels[]={LABEL}",
+            f"labels[]={label}",
         )
     else:
         gh(f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}")
