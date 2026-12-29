@@ -17,6 +17,7 @@ mod comment_fix_corpus;
 mod comment_fix_invariant;
 mod comment_fixes;
 mod comments;
+mod compound_preposition_fix;
 mod context_lookup_scaling;
 mod declared_contexts;
 mod diagram_eval_example;

@@ -172,15 +172,17 @@
           "in the event that": "if",
           "for the purpose of": "to|for",
           "in order to": "to",
+          "(?<![\\w-])used\\s{1,3}in order to(?![\\w-])": "to|so that",
           "prior to": "before",
+          "(?<![\\w-])prior to and(?![\\w-])": "up to and|before",
           "subsequent to": "after",
           "at this point in time": "now",
           "with respect to": "about|for",
           "in view of": "because of",
           "by dint of": "by",
-          "with regard to": "about",
-          "in regard to": "about",
-          "with reference to": "about"
+          "with regard to": "about|regarding",
+          "in regard to": "about|regarding",
+          "with reference to": "about|regarding"
         }
       },
       "exceptions": [
