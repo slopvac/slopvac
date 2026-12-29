@@ -156,3 +156,9 @@ Use the linux-x86.64 image.
 
 <!-- silent: an arm architecture tag is not a tracker id -->
 Use the linux-arm64.2 image.
+
+<!-- silent: public standard and advisory citations are not tracker ids -->
+See RFC 9110 and CVE-2024-1234.
+
+<!-- silent: hyphenated standard and weakness ids are not tracker ids -->
+The page covers ISO-27001, RFC-9110 and CWE-79.
