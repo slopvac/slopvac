@@ -67,3 +67,25 @@ pub(crate) fn count_marker(units: usize) {
 
 #[cfg(not(feature = "test-counters"))]
 pub(crate) fn count_marker(_units: usize) {}
+
+#[cfg(feature = "test-counters")]
+static PROJECTION_INDEXES_BUILT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// The indexes of projection tokens that [`crate::ByteMapper`] built so far in this process.
+/// A test that lints many matches in one projection reads the difference to see whether the
+/// matches share one index or build one each.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn projection_indexes_built() -> usize {
+    PROJECTION_INDEXES_BUILT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-counters")]
+pub(crate) fn count_projection_index_built() {
+    PROJECTION_INDEXES_BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) const fn count_projection_index_built() {}

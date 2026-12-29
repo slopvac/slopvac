@@ -61,7 +61,13 @@ pub struct MatchSite<'a> {
 pub(crate) struct DetectorScratch {
     /// The name spans of each projection text read so far.
     names: std::cell::RefCell<std::collections::HashMap<(usize, usize), NameIndex>>,
+    /// The quotations of each text read so far, or `None` when the scan failed on it.
+    quotes: QuoteCache,
 }
+
+/// The quotations of each text a run read, keyed as [`DetectorScratch`] keys its texts.
+type QuoteCache =
+    std::cell::RefCell<std::collections::HashMap<(usize, usize), Option<Vec<Range<usize>>>>>;
 
 impl DetectorScratch {
     /// Whether `matched` lies inside a name of `text`. The index of `text` is kept for the
@@ -73,6 +79,18 @@ impl DetectorScratch {
             .entry(key)
             .or_insert_with(|| NameIndex::new(text))
             .holds(matched)
+    }
+
+    /// Whether `matched` lies inside a quotation of `text`. The quotations of `text` are kept
+    /// for the next match in it.
+    fn holds_quote(&self, text: &str, matched: &Range<usize>) -> bool {
+        let key = (text.as_ptr().addr(), text.len());
+        self.quotes
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| Quotation::scan(text))
+            .as_deref()
+            .is_some_and(|quotes| Quotation::holds(text, quotes, matched))
     }
 }
 
@@ -105,28 +123,64 @@ static QUOTED_SPAN: LazyLock<Pattern> = LazyLock::new(|| {
     .expect("the quotation pattern compiles")
 });
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Texts that `quotation` scanned for quotations on this thread.
+    static QUOTATION_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(feature = "test-counters")]
+fn count_quotation_scan() {
+    QUOTATION_SCANS.set(QUOTATION_SCANS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_quotation_scan() {}
+
+/// The texts that `quotation` scanned for quotations so far on this thread. A test that
+/// lints many matches on one line and reads the difference shows whether the detector scans
+/// the line once or once per match.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn quotation_scans() -> usize {
+    QUOTATION_SCANS.get()
+}
+
 impl Detector for Quotation {
     fn name(&self) -> &'static str {
         "quotation"
     }
 
     fn detects(&self, site: &MatchSite<'_>) -> bool {
-        // A pattern failure leaves the finding in place: the exception only ever removes.
-        QUOTED_SPAN.find_all(site.text).is_ok_and(|quotes| {
-            quotes.iter().any(|q| {
-                // One byte for each quote mark would be wrong for the curly marks, so the
-                // bound is the mark's own width, found from the text.
-                let open = site.text[q.start..]
-                    .chars()
-                    .next()
-                    .map_or(1, char::len_utf8);
-                let close = site.text[..q.end]
-                    .chars()
-                    .next_back()
-                    .map_or(1, char::len_utf8);
-                q.start + open <= site.range.start && site.range.end + close <= q.end
-            })
-        })
+        Self::scan(site.text).is_some_and(|quotes| Self::holds(site.text, &quotes, site.range))
+    }
+}
+
+impl Quotation {
+    /// The quotations of `text`, ascending and apart, or `None` when the pattern fails. A
+    /// failure leaves the finding in place: the exception only ever removes.
+    fn scan(text: &str) -> Option<Vec<Range<usize>>> {
+        count_quotation_scan();
+        QUOTED_SPAN.find_all(text).ok()
+    }
+
+    /// Whether `matched` lies inside one of `quotes`, the quotations of `text`, inside its
+    /// marks. The quotations do not overlap, so only the last one that starts at or before the
+    /// match can hold it, and a binary search finds it.
+    fn holds(text: &str, quotes: &[Range<usize>], matched: &Range<usize>) -> bool {
+        let Some(q) = quotes
+            .partition_point(|q| q.start <= matched.start)
+            .checked_sub(1)
+            .map(|i| &quotes[i])
+        else {
+            return false;
+        };
+        // One byte for each quote mark would be wrong for the curly marks, so the bound is
+        // the mark's own width, found from the text.
+        let open = text[q.start..].chars().next().map_or(1, char::len_utf8);
+        let close = text[..q.end].chars().next_back().map_or(1, char::len_utf8);
+        q.start + open <= matched.start && matched.end + close <= q.end
     }
 }
 
@@ -667,7 +721,8 @@ impl Detectors {
     }
 
     /// [`Self::detects`] for the engine, which passes the run's scratch to the built-in
-    /// `proper-noun` detector. Names are unique, so that name is always the built-in one.
+    /// `proper-noun` and `quotation` detectors. Names are unique, so those names are always
+    /// the built-in ones.
     pub(crate) fn detects_with(
         &self,
         detector: &str,
@@ -676,6 +731,9 @@ impl Detectors {
     ) -> bool {
         if detector == ProperNoun.name() && self.by_name.contains_key(detector) {
             return ProperNoun::detects_with(site, scratch);
+        }
+        if detector == Quotation.name() && self.by_name.contains_key(detector) {
+            return scratch.holds_quote(site.text, site.range);
         }
         self.detects(detector, site)
     }

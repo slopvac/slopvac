@@ -95,6 +95,9 @@ pub use directives::{
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use exceptions::proper_noun_scans;
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use exceptions::quotation_scans;
 pub use exceptions::{Detector, Detectors, DuplicateDetector, MatchSite, TextOrigin};
 pub use extracted::{
     ExtractedInput, ExtractedSegment, FixPluginLimit, fix_extracted_unavailable, fix_plugin_budget,

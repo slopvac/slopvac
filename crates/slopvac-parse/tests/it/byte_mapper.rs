@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-//! `ByteMapper::span` returns the span `Projection::span_for_bytes` returns, for every range
+//! `ByteMapper::span` returns the span `Projection::span_for_bytes` returns, and
+//! `ByteMapper::extents` the ranges `Projection::extents_in_bytes` returns, for every range
 //! of every projection. The oracle below is the code of `span_for_bytes` and
 //! `span_for_range` as it was before the mapper existed.
 
@@ -69,7 +70,8 @@ fn kind() -> impl Strategy<Value = TokenKind> {
     ]
 }
 
-/// Tokens with empty, ASCII and multibyte text, and source ranges in any order.
+/// Tokens with empty, ASCII and multibyte text, source ranges in any order, and some tokens
+/// that bridge a gap in the source.
 fn projection() -> impl Strategy<Value = Projection> {
     let token = (
         kind(),
@@ -83,11 +85,17 @@ fn projection() -> impl Strategy<Value = Projection> {
         ],
         0usize..40,
         0usize..8,
+        prop::bool::weighted(0.2),
     );
     prop::collection::vec(token, 0..12).prop_map(|tokens| {
         let mut p = Projection::new();
-        for (kind, text, start, len) in tokens {
-            p.push_unordered(kind, text, Span::new(start, start + len).unwrap());
+        for (kind, text, start, len, bridge) in tokens {
+            let src = Span::new(start, start + len).unwrap();
+            if bridge {
+                p.push_bridge(kind, text, src);
+            } else {
+                p.push_unordered(kind, text, src);
+            }
         }
         p
     })
@@ -114,6 +122,11 @@ proptest! {
     #[test]
     fn the_mapper_returns_the_span_of_the_code_it_replaces((p, start, end) in case()) {
         prop_assert_eq!(ByteMapper::new(&p).span(start, end), Some(oracle(&p, start, end)));
+    }
+
+    #[test]
+    fn the_mapper_returns_the_extents_of_the_walk_it_replaces((p, start, end) in case()) {
+        prop_assert_eq!(ByteMapper::new(&p).extents(start, end), p.extents_in_bytes(start, end));
     }
 }
 

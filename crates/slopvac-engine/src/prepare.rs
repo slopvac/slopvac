@@ -7,7 +7,7 @@ use std::ops::Range;
 use slopvac_model::SourceIndex;
 use slopvac_model::Span;
 use slopvac_parse::{
-    Block, BlockKind, Document, ParseError, Projection, Token, TokenKind, parse_html,
+    Block, BlockKind, ByteMapper, Document, ParseError, Projection, Token, TokenKind, parse_html,
     parse_html_segments, split_fences,
 };
 use slopvac_rules::Scope;
@@ -666,7 +666,10 @@ impl<'p> Unit<'p> {
         let (start, end) = (self.base + range.start, self.base + range.end);
         match self.map {
             Map::Projected(p) => {
-                let extents = p.extents_in_bytes(start, end);
+                // The projection keeps one index of its tokens for every unit, scope and rule,
+                // so each match finds its tokens by binary search, not by a walk from the
+                // block start.
+                let extents = ByteMapper::new(p).extents(start, end);
                 if extents.is_empty() {
                     let span = self.span(range);
                     vec![span.start()..span.end()]
@@ -682,7 +685,10 @@ impl<'p> Unit<'p> {
     pub(crate) fn span(&self, range: &Range<usize>) -> Span {
         let (start, end) = (self.base + range.start, self.base + range.end);
         match self.map {
-            Map::Projected(p) => p.span_for_bytes(start, end),
+            // The mapper refuses an offset off a character boundary, where the walk panics.
+            Map::Projected(p) => ByteMapper::new(p)
+                .span(start, end)
+                .unwrap_or_else(|| p.span_for_bytes(start, end)),
             Map::Source => Span::new(start, end).expect("a match ends after it starts"),
         }
     }

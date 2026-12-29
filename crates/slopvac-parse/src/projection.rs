@@ -45,12 +45,36 @@ pub struct Token {
 }
 
 /// A projected text and its mapping to source bytes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Projection {
     tokens: Vec<Token>,
     text: String,
     /// Indexes of the tokens that bridge a gap in the source, in order.
     bridges: Vec<usize>,
+    /// The byte offset in `text` where each token ends, built by the first [`ByteMapper`] of
+    /// this projection, so the mappers of every scope and rule share one index. A push
+    /// drops it.
+    ends: std::sync::OnceLock<Vec<usize>>,
+}
+
+// The index of token ends is a cache of the tokens, so it takes no part in equality or in
+// the debug form.
+impl PartialEq for Projection {
+    fn eq(&self, other: &Self) -> bool {
+        self.tokens == other.tokens && self.text == other.text && self.bridges == other.bridges
+    }
+}
+
+impl Eq for Projection {}
+
+impl std::fmt::Debug for Projection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Projection")
+            .field("tokens", &self.tokens)
+            .field("text", &self.text)
+            .field("bridges", &self.bridges)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Projection {
@@ -72,6 +96,7 @@ impl Projection {
                 last.src
             );
         }
+        self.ends.take();
         self.text.push_str(text);
         self.tokens.push(Token {
             kind,
@@ -88,6 +113,7 @@ impl Projection {
     /// range over such tokens to the hull of their source ranges: the smallest start and the
     /// largest end, so the span never inverts.
     pub fn push_unordered(&mut self, kind: TokenKind, text: &str, src: Span) {
+        self.ends.take();
         self.text.push_str(text);
         self.tokens.push(Token {
             kind,
@@ -152,6 +178,7 @@ impl Projection {
             if from >= end {
                 break;
             }
+            crate::counters::count_scan(1);
             if to <= start {
                 continue;
             }
@@ -253,27 +280,33 @@ impl Projection {
 /// token, so mapping the many sentences of one block that way costs the block's size for each
 /// sentence. This index records where each token ends once, so a lookup finds its first
 /// token by binary search and walks only the tokens in the range. It returns the span that
-/// [`Projection::span_for_bytes`] returns.
+/// [`Projection::span_for_bytes`] returns. The index belongs to the projection, so every
+/// mapper of one projection shares it.
 #[derive(Debug)]
 pub struct ByteMapper<'a> {
     projection: &'a Projection,
     /// The byte offset in the projected text where each token ends.
-    ends: Vec<usize>,
+    ends: &'a [usize],
 }
 
 impl<'a> ByteMapper<'a> {
-    /// Index `projection`.
+    /// Index `projection`, or reuse the index an earlier mapper of it built. Building the
+    /// index looks at each token once, which counts one unit of `scan_work` for each.
     #[must_use]
     pub fn new(projection: &'a Projection) -> Self {
-        let mut at = 0;
-        let ends = projection
-            .tokens
-            .iter()
-            .map(|t| {
-                at += t.text.len();
-                at
-            })
-            .collect();
+        let ends = projection.ends.get_or_init(|| {
+            crate::counters::count_projection_index_built();
+            crate::counters::count_scan(projection.tokens.len());
+            let mut at = 0;
+            projection
+                .tokens
+                .iter()
+                .map(|t| {
+                    at += t.text.len();
+                    at
+                })
+                .collect()
+        });
         Self { projection, ends }
     }
 
@@ -330,6 +363,41 @@ impl<'a> ByteMapper<'a> {
             .or_else(|| projection.tokens.last().map(|t| t.src.end()))
             .unwrap_or(0);
         Some(Span::empty(at))
+    }
+
+    /// [`Projection::extents_in_bytes`] for the range `start..end`: the source ranges of the
+    /// tokens that overlap it, cut at bridges. The first token is found by binary search, so
+    /// a lookup walks only the tokens in the range.
+    #[must_use]
+    pub fn extents(&self, start: usize, end: usize) -> Vec<Span> {
+        let projection = self.projection;
+        let first = self.ends.partition_point(|&e| e <= start);
+        let mut extents = Vec::new();
+        let mut current: Option<(usize, usize)> = None;
+        let mut from = first
+            .checked_sub(1)
+            .map_or(0, |previous| self.ends[previous]);
+        for (i, token) in projection.tokens.iter().enumerate().skip(first) {
+            if from >= end {
+                break;
+            }
+            crate::counters::count_scan(1);
+            from = self.ends[i];
+            if projection.is_bridge(i) {
+                extents.extend(current.take());
+                continue;
+            }
+            if !token.kind.is_real() {
+                continue;
+            }
+            let (a, b) = (token.src.start(), token.src.end());
+            current = Some(current.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+        }
+        extents.extend(current);
+        extents
+            .into_iter()
+            .map(|(a, b)| Span::new(a, b).expect("start <= end"))
+            .collect()
     }
 }
 

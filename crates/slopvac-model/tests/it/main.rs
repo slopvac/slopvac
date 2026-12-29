@@ -3,6 +3,7 @@
 
 mod common;
 
+mod columns;
 mod conformance;
 mod contract;
 mod finding_builder;

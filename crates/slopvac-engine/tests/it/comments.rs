@@ -616,11 +616,28 @@ fn a_relative_destination_in_a_proto_comment_is_not_fixed(#[case] source: &str) 
     "// See [leverage \u{df}] for more.\nmessage M {}\n// [leverage SS]: https://example.com/docs\n"
 )]
 fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
-    // Both the reference and its definition report, so dropping either fails the test.
+    // Both the reference and its definition report, so dropping either fails the test. Each is
+    // pinned by rule and span, so a finding that moved to another word also fails it.
     let doc = swaps()
         .lint(&Input::comments("f", source, Language::Proto))
         .unwrap();
-    assert_eq!(doc.findings.len(), 2);
+    let found: Vec<(&str, usize, usize)> = doc
+        .findings
+        .iter()
+        .map(|f| {
+            let span = f.extent().unwrap().span;
+            (f.rule_id().as_str(), span.start(), span.end())
+        })
+        .collect();
+    let reference = source.find("leverage").unwrap();
+    let definition = source.rfind("leverage").unwrap();
+    assert_eq!(
+        found,
+        [
+            ("core:cat.swap", reference, reference + "leverage".len()),
+            ("core:cat.swap", definition, definition + "leverage".len()),
+        ]
+    );
     assert_withheld(Language::Proto, source);
 }
 

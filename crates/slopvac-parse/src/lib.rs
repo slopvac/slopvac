@@ -46,7 +46,7 @@ mod work;
 pub use contain::panic_is_contained;
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use counters::{cdata_work, marker_work, scan_work};
+pub use counters::{cdata_work, marker_work, projection_indexes_built, scan_work};
 pub use document::{
     Admonition, AdmonitionSyntax, Block, BlockKind, Container, Document, HtmlBlock, ParseError,
 };

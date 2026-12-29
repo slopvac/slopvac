@@ -11,8 +11,9 @@
 //!
 //! The benchmarks are `lint_markdown` (the whole pipeline on two fixtures), `diagram_restatement`
 //! (the paragraph-against-diagram-labels check, in three sizes), `lexical_rules` (a text built
-//! from the lexical rules' own examples, in two sizes), `accuracy_subset` (one committed
-//! document per genre of the eval corpus) and `build_core_engine`.
+//! from the lexical rules' own examples, in two sizes), `long_line_matches` (many matches on one
+//! line, in three sizes), `accuracy_subset` (one committed document per genre of the eval
+//! corpus) and `build_core_engine`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -275,6 +276,30 @@ fn lexical_rules(bencher: Bencher<'_, '_>, copies: usize) {
             engine
                 .lint(&Input::markdown("lexical.md", black_box(&text)))
                 .expect("lint the lexical text"),
+        )
+    });
+}
+
+/// Lint one line of `copies` repetitions of a `negative-inventory-core` match with no sentence
+/// end, so every repetition is a finding on the same line (slopvac-8l4.23.229). The sizes show
+/// how the lint grows with the matches on one line: the time should double with the copies.
+#[divan::bench(args = [250, 500, 1_000], sample_count = 10)]
+fn long_line_matches(bencher: Bencher<'_, '_>, copies: usize) {
+    let engine = core_engine(core_sources());
+    let text = format!("{}\n", "it does not pin it ".repeat(copies));
+    let findings = engine
+        .lint(&Input::markdown("long-line.md", &text))
+        .expect("lint the long line")
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == "core:ai-tells-structure.negative-inventory-core")
+        .count();
+    assert_eq!(findings, copies, "every repetition is a finding");
+    bencher.bench_local(|| {
+        black_box(
+            engine
+                .lint(&Input::markdown("long-line.md", black_box(&text)))
+                .expect("lint the long line"),
         )
     });
 }
