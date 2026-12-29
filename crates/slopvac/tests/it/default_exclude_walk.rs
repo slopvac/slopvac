@@ -435,7 +435,17 @@ fn without_a_config_lint_reports_what_an_empty_config_reports(
             .all(|d| !d["findings"].as_array().unwrap().is_empty()),
         "{documents:?}"
     );
-    assert!(notices.is_empty(), "{notices:?}");
+    // A named directory that checks no file says why: the built-in exclude covers it.
+    let excluded: Vec<(&str, &str)> = notices
+        .iter()
+        .map(|n| (n["code"].as_str().unwrap(), n["path"].as_str().unwrap()))
+        .collect();
+    let want: &[(&str, &str)] = if linted.is_empty() {
+        &[("input-excluded", target)]
+    } else {
+        &[]
+    };
+    assert_eq!(excluded, want, "{notices:?}");
 }
 
 /// `--explain-config` leaves a named file under `vendor/` out of `inputs`, with a config or

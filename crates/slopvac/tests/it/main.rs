@@ -80,6 +80,7 @@ mod engine_diagram_unchecked;
 mod engine_owners_messages;
 mod error_codes_page;
 mod eval_config_vocabulary;
+mod excluded_directory;
 mod explain_config_catalogue_keys;
 mod explain_config_corpus;
 mod explain_config_json;
