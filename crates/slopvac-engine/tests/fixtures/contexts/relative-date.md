@@ -6,10 +6,15 @@ Each wheel's own metadata names slopvac and this version.
 <!-- fires: tp, this version as a relative time -->
 This version fixes the crash.
 
-<!-- fires: known fp, a status table has no date to give, but a rule cannot exclude a table for today alone (lead ruling in PR #1750 round 1: write "on main") -->
+<!-- fires: dropped shape (slopvac-8l4.24.138), a status cell with today is a relative date: the cell is right on the day it is written only, and no pattern tells it from "Due today" without hiding that true positive; write "on main" -->
 | Item | State today |
 |---|---|
 | `conformance-contract` | Runs today. |
+
+<!-- fires: tp, near miss for the dropped shape: a deadline cell with today -->
+| Task | When |
+|---|---|
+| Renewal | Due today |
 
 <!-- fires: tp, today in prose -->
 The gate runs today.
