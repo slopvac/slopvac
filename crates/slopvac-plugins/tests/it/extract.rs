@@ -207,6 +207,26 @@ fn a_good_archive_is_stored_under_its_hash_and_matches_a_recomputation() {
     .unwrap();
 }
 
+/// A run killed between the creation of `.staging` and its mode change, under a umask that
+/// removes the owner's search bit, leaves `.staging` at mode 0600. The next extraction restores
+/// mode 0700 through the handle it opened and checked, and succeeds (slopvac-8l4.9.185).
+#[test]
+fn a_staging_directory_left_at_0600_is_repaired_to_0700() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let store = Store::new("staging-0600");
+    fs::create_dir(store.path()).unwrap();
+    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let staging = store.path().join(".staging");
+    fs::create_dir(&staging).unwrap();
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let out = extract(&store, &archive(&[file("pack.toml", b"name = 'x'\n")]));
+
+    assert!(out.is_ok(), "{out:?}");
+    let mode = fs::symlink_metadata(&staging).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o700);
+}
+
 #[test]
 fn the_hash_does_not_depend_on_entry_order_or_directory_entries() {
     let a = Store::new("order-a");
@@ -1434,7 +1454,8 @@ const UMASK_CHILD: &str = "SLOPVAC_TEST_EXTRACT_UMASK_CHILD";
 
 /// The child half of the test below. It does nothing unless that test runs it. It takes its
 /// scratch directory, then sets the umask named in the environment for its own process, extracts
-/// a nested archive into a store created beforehand and prints the hash of the stored tree.
+/// a nested archive into a store created beforehand and prints the hash of the stored tree and
+/// the mode of each entry in it.
 #[cfg(unix)]
 #[test]
 fn umask_extract_child() {
@@ -1454,10 +1475,34 @@ fn umask_extract_child() {
     ]);
     let out = extract(&store, &a).unwrap();
     println!("HASH={}", out.hash.as_str());
+    println!("MODES={}", tree_modes(&out.root));
 }
 
+/// The mode of each entry below `root`, as sorted `<relative path>:<octal mode>` pairs.
 #[cfg(unix)]
-fn umask_extract_hash(umask: &str) -> Result<String, String> {
+fn tree_modes(root: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut modes = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            let rel = path.strip_prefix(root).unwrap().display().to_string();
+            modes.push(format!("{rel}:{:o}", meta.permissions().mode() & 0o7777));
+            if meta.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    modes.sort();
+    modes.join(",")
+}
+
+/// The hash and the entry modes of the tree that [`umask_extract_child`] extracts under
+/// `umask`.
+#[cfg(unix)]
+fn umask_extract(umask: &str) -> Result<(String, String), String> {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "extract::umask_extract_child", "--nocapture"])
         .env(UMASK_CHILD, umask)
@@ -1468,12 +1513,14 @@ fn umask_extract_hash(umask: &str) -> Result<String, String> {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let hash = shown
-        .lines()
-        .find_map(|l| l.strip_prefix("HASH="))
-        .map(str::to_owned);
-    match hash {
-        Some(h) if out.status.success() => Ok(h),
+    let field = |key: &str| {
+        shown
+            .lines()
+            .find_map(|l| l.strip_prefix(key))
+            .map(str::to_owned)
+    };
+    match (field("HASH="), field("MODES=")) {
+        (Some(hash), Some(modes)) if out.status.success() => Ok((hash, modes)),
         _ => Err(shown),
     }
 }
@@ -1481,9 +1528,23 @@ fn umask_extract_hash(umask: &str) -> Result<String, String> {
 #[cfg(unix)]
 #[test]
 fn an_archive_extracted_under_umask_0177_has_the_hash_it_has_under_umask_0022() {
-    let normal = umask_extract_hash("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
-    let strict = umask_extract_hash("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
+    let normal = umask_extract("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
+    let strict = umask_extract("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
     assert_eq!(strict, normal);
+}
+
+/// A umask that removes the owner's read, write or every bit does not stop an extraction: each
+/// file and directory gets its mode through its own handle, so the tree has the hash and the
+/// sealed modes it has under umask 0022 (slopvac-8l4.9.185). A directory closed to reading gets
+/// its mode through the checked procfs entry of its handle, which only Linux has.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn an_archive_extracted_under_umask_0400_has_the_hash_and_modes_it_has_under_umask_0022() {
+    let normal = umask_extract("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
+    for umask in ["400", "200", "700"] {
+        let strict = umask_extract(umask).unwrap_or_else(|e| panic!("umask {umask}: {e}"));
+        assert_eq!(strict, normal, "umask {umask}");
+    }
 }
 
 /// A quarantine name in the form `evict` writes, stamped `age` ago.

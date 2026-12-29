@@ -1347,34 +1347,47 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 
 ### Plugin store file operations through cap-std
 
-- Departure: The plugin store in `slopvac-plugins` reads and writes blobs, writes refs, and makes, reopens and removes staged copies and download files, through `cap-std` handles on the locked root
+- Departure: The plugin store in `slopvac-plugins` works on its blobs, refs, staged copies, download files and trees through `cap-std` handles on the locked root
 - Standard: Filesystem primitives come from `slopvac-fs`
 - Reason:
   - Reason: a copy made by path follows a link put in place of `blobs/.tmp` after the store checked it, out of the store, and a removal by path can then miss the copy.
   - `slopvac-fs` has no handle-relative create, reopen or delete.
   - The store resolves its root once when it takes the store lock.
   - It opens the lock file from that root handle.
-  - Once the lock is held, it opens `blobs`, `refs` and the staging area from the same handle, refusing a link at each, and checks that each opened directory is private to the user.
-  - A root replaced while the sync waits for the lock therefore cannot split the lock from the blobs, refs or staging area.
+  - Once the lock is held, it opens `blobs`, `refs`, `trees` and the staging area from the same handle, refusing a link at each, and checks that each opened directory is private to the user.
+  - A root replaced while the sync waits for the lock, or after it took the lock, therefore cannot split the lock from the blobs, refs, trees or staging area.
   - The handles live in the `StoreLock` guard.
-  - Every blob read, blob commit, blob removal, ref write and copy of the holder goes through them, so a second sync that prepares the store cannot redirect them.
+  - Every blob read, blob commit, blob removal, ref read and write, and copy of the holder goes through them, so a second sync that prepares the store cannot redirect them.
   - A download is moved into `blobs` by name.
   - Before the rename, the store therefore checks, without following a link, that the staging name still has the device and inode of the hashed file.
   - It refuses the commit when it does not.
-  - Extraction still writes trees by path, so the guard also keeps the device and inode of `trees` in the locked root.
-  - Every tree extraction, install and removal first checks that the `trees` path is still that directory, and stops with an error when it is not.
+  - Tree extraction creates its staging directory, directories and files from the `trees` handle, one directory at a time and without following a link.
+  - The extraction sets the listed execute bits through the handle of the staged tree, the seal changes the modes of the snapshot through handles, and the install moves the snapshot into `trees` with a rename relative to both handles.
+  - Each new file and directory gets its mode through a descriptor on it, never by name, so the umask does not change the tree.
+  - A directory that the umask closed to reading gets its mode through the checked procfs entry of its handle on Linux, and is refused elsewhere.
+  - A staging run is removed through its handle, and only while its name still leads to the directory that the run made.
+  - The check of a stored tree and an eviction open the tree from the `trees` handle.
+  - The second hash reads the published tree through the snapshot handle that the install moved into `trees`, not through a handle opened again from `trees`.
+  - Publication fails when the name no longer leads to that tree, and the tree in its place is left untouched.
+  - No tree operation under the lock resolves a store path again, so a `trees` directory swapped after the lock receives no tree.
+  - The one exception is the Python environment build, which reads an installed tree by its store path after the check below.
+  - After each install and before it reports, sync checks that the store path still names the locked `blobs`, `refs` and `trees`, by the device and inode of each directory.
+  - It fails with `StoreMoved` when one differs.
+  - The check covers the directories when it runs and does not look for each reported tree, so a success report says only that the store path named the locked directories at each check.
+  - A staged git tree, and the archive tree that the check of `plugins add` stages, close their handles once hashed, and the staged trees of one lock share one handle on `trees/.staging`.
+  - A sync that stages hundreds of git trees therefore stays within the descriptor limit.
+  - A parked tree's directories are opened again by name only while they keep their device and inode.
   - Each copy is created under a random name that must not exist, closed once written, and reopened at install without following a link and without blocking, so a FIFO in its place is refused.
   - It is then hashed again.
   - Alternatives considered: add the primitives to `slopvac-fs` now, which widens a leaf crate for one user.
   - Or keep each copy open until install, rejected because a lock that names hundreds of plugins passes the default descriptor limit of 256 on macOS.
   - Residual risk: the git scratch directory is still created in `blobs/.tmp` by path.
-  - Unlocked reads (status, trust and loads) and ref reads (`recorded`, also under the lock) still walk from the root path.
+  - Unlocked reads (status, trust and loads) still walk from the root path, and the Python environment build after an install reads the installed tree by its path, which it hashes again.
   - A swap of the staging name between its check and the rename is not caught.
-  - Trees are written by path after the identity check, so a swap between the check and the write lands in the new root.
   - A same-user writer can still change a copy between its check at install and the end of extraction (threat model R6).
-  - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `locked_trees`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob` and `record` in `sync/cache.rs`.
-  - Revisit when `slopvac-fs` gains handle-relative create and delete, or extraction writes through a directory handle.
-- Source: [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs)
+  - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `open_tree`, `inspect_locked`, `evict_tree`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob`, `recorded` and `record` in `sync/cache.rs`; `extract_targz_accepting`, `stage_targz`, `StagedExtraction`, `StagedTree`, `publish_snapshot`, `snapshot_copy`, `evict`, `evict_in` and `clean_staging` in `extract.rs`; and `extract/handle.rs`.
+  - Revisit when `slopvac-fs` gains handle-relative create and delete.
+- Source: [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs), [`extract/handle.rs`](../crates/slopvac-plugins/src/extract/handle.rs)
 
 ### Backup hashes with sha2 in slopvac-migrate
 

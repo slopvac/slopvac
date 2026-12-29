@@ -1118,6 +1118,85 @@ fn an_add_installs_the_archive_tree_that_its_check_staged() {
     assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
 }
 
+/// The install of a repaired `https://` archive still checks the tree that the check staged. The
+/// cached archive is damaged and a staged file is changed between the check and the install: the
+/// install repairs the cache from the kept copy, then refuses the changed tree, and publishes no
+/// tree and records no ref.
+#[test]
+fn an_add_that_repairs_the_archive_refuses_a_staged_tree_changed_after_its_check() {
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    let downloads = Arc::new(AtomicUsize::new(0));
+    let server = {
+        let (archive, downloads) = (archive.clone(), Arc::clone(&downloads));
+        Server::start(move |_| {
+            downloads.fetch_add(1, Ordering::SeqCst);
+            Response::new(200).body(archive.clone())
+        })
+    };
+    let mut f = Fixture::new();
+    let blob = f.blob_path(&archive);
+    let staging = f.base.path().join("cache/trees/.staging");
+    let changed = Arc::new(AtomicBool::new(false));
+    let extractions = Arc::new(AtomicUsize::new(0));
+    f.add_store = Some(between_check_and_install(Arc::clone(&extractions), {
+        let (blob, changed, original) = (blob.clone(), Arc::clone(&changed), archive.clone());
+        move || {
+            fs::write(&blob, vec![0_u8; original.len()]).unwrap();
+            let runs: Vec<PathBuf> = fs::read_dir(&staging)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            let [run] = runs.as_slice() else {
+                panic!("one staged tree: {runs:?}");
+            };
+            let file = run.join("tree/rules/a.yml");
+            assert_eq!(fs::read(&file).unwrap(), b"rule: a\n", "no staged file");
+            fs::write(&file, b"rule: b\n").unwrap();
+            changed.store(true, Ordering::SeqCst);
+        }
+    }));
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    f.write_config("schema_version = 3\n");
+    let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
+
+    let ran = f.add_with(&["acme", "--source", &source], &[], &Config::Own, &remote);
+
+    assert!(
+        changed.load(Ordering::SeqCst),
+        "the staged tree was not changed"
+    );
+    assert!(
+        !matches!(ran.result, Ok(0)),
+        "the changed tree was installed: {}",
+        ran.out
+    );
+    assert_eq!(downloads.load(Ordering::SeqCst), 1, "a second download");
+    assert_eq!(extractions.load(Ordering::SeqCst), 1, "a second extraction");
+    assert_eq!(
+        fs::read(&blob).unwrap(),
+        archive,
+        "the cached archive was not repaired"
+    );
+    let published: Vec<String> = f
+        .trees()
+        .into_iter()
+        .filter(|n| n.starts_with("tree-"))
+        .collect();
+    assert_eq!(published, Vec::<String>::new(), "a tree was published");
+    let recorded = f
+        .base
+        .path()
+        .join("cache/refs")
+        .join(Digest::of(&archive).hex());
+    assert!(!recorded.exists(), "a ref was recorded");
+}
+
 /// Cache cleanup between the check and the install removes the cached `https://` archive and the
 /// staging name of the copy that the check kept. The kept handle still holds the verified bytes,
 /// so the install restores the cache from it without a second download or extraction.

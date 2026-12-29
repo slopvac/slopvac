@@ -749,6 +749,42 @@ fn offline_with_a_warm_cache_installs_nothing_new_and_needs_no_git() {
     assert_eq!(offline.packs[0].tree, first.packs[0].tree);
 }
 
+/// A stored tree that cannot be opened for a reason other than its absence, such as descriptor
+/// exhaustion, fails the sync with that error instead of passing for a cold cache
+/// (slopvac-8l4.9.185).
+#[test]
+fn a_stored_git_tree_that_cannot_be_opened_fails_with_the_open_error() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    env.sync(Network::Online(&c), &remote, &lock).unwrap();
+    let store = env.store().with_tree_open_fault(24);
+    let revocations = Revocations::new(
+        env.data.path().join("state"),
+        vec![env.root.public()],
+        env.list.source(),
+        NOW,
+    )
+    .unwrap();
+    let policy = KeyPolicy::default();
+
+    let err = Syncer::new(
+        &store,
+        Network::Offline,
+        &policy,
+        env.project.path(),
+        &revocations,
+    )
+    .with_launcher(Launcher::Program(launcher().into()))
+    .with_git_rewrite_for_tests(LOCKED_HOST, &remote.served_from())
+    .sync(&lock)
+    .unwrap_err();
+
+    assert!(matches!(err, SyncError::Extract { .. }), "{err:?}");
+    assert!(err.to_string().contains("os error 24"), "{err}");
+}
+
 #[cfg(unix)]
 fn edit_stored_file(tree: &Path) {
     let file = tree.join("rules/a.yml");
@@ -922,6 +958,91 @@ fn a_git_sync_under_umask_0177_installs_the_tree_that_umask_0022_installs() {
     let normal = umask_sync_digest("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
     let strict = umask_sync_digest("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
     assert_eq!(strict, normal);
+}
+
+const STAGED_GIT_CHILD: &str = "SLOPVAC_TEST_STAGED_GIT_CHILD";
+
+/// The git packs the staged-trees child syncs, more than the descriptors it leaves free.
+const STAGED_GIT_PACKS: usize = 40;
+
+/// The descriptors the staged-trees child leaves free when it lowers its limit before the sync.
+const STAGED_GIT_SPARE: usize = 32;
+
+/// The child half of the test below. It does nothing unless that test runs it. It commits one
+/// repository for each pack, lowers its descriptor limit to what it holds and
+/// [`STAGED_GIT_SPARE`] more, and syncs every pack.
+#[cfg(unix)]
+#[test]
+fn staged_git_trees_child() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    use std::fmt::Write as _;
+    if std::env::var_os(STAGED_GIT_CHILD).is_none() {
+        return;
+    }
+    let served = support::scratch();
+    let mut text = String::from("schema_version = 3\n");
+    for i in 0..STAGED_GIT_PACKS {
+        let id = format!("p-{i:03}");
+        let manifest = format!(
+            "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n"
+        );
+        let work = served.path().join(&id);
+        fs::create_dir(&work).unwrap();
+        git(&work, &["init", "--quiet"]);
+        fs::write(work.join("slopvac-plugin.toml"), &manifest).unwrap();
+        git(&work, &["add", "--", "slopvac-plugin.toml"]);
+        git(&work, &["commit", "--quiet", "-m", "pack"]);
+        let commit = git(&work, &["rev-parse", "HEAD"]);
+        let digest = expected_digest(&[("slopvac-plugin.toml", manifest.as_bytes())]);
+        write!(
+            text,
+            "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"git+{LOCKED_HOST}{id}@{commit}\"\ndigest = \"{digest}\"\n",
+        )
+        .unwrap();
+    }
+    let lock = Lockfile::parse(&text).unwrap();
+    let env = Env::new();
+    let c = client();
+    let served_from = format!("file://{}/", served.path().display());
+    let held = fs::read_dir("/dev/fd").unwrap().count();
+    let hard = getrlimit(Resource::Nofile).maximum;
+    setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: Some(u64::try_from(held + STAGED_GIT_SPARE).unwrap()),
+            maximum: hard,
+        },
+    )
+    .unwrap();
+    let report = env
+        .sync_from(Network::Online(&c), &served_from, &lock, Limits::default())
+        .unwrap();
+    assert_eq!(report.packs.len(), STAGED_GIT_PACKS);
+    println!("STAGED_GIT_TREES_INSTALLED");
+}
+
+/// A sync stages every git tree before it installs the first, and a staged tree that waits holds
+/// no descriptor, so a sync of more git packs than the descriptors it has free installs them all
+/// (slopvac-8l4.9.185). The child process lowers its own limit.
+#[cfg(unix)]
+#[test]
+fn a_sync_of_more_git_packs_than_free_descriptors_installs_them_all() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "sync_git::staged_git_trees_child", "--nocapture"])
+        .env(STAGED_GIT_CHILD, "1")
+        .output_fenced()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(
+        shown.contains("STAGED_GIT_TREES_INSTALLED"),
+        "the child installed nothing: {shown}"
+    );
 }
 
 #[cfg(unix)]
