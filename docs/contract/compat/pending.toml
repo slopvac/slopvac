@@ -4,7 +4,3 @@
 # (tests/contract/test_compat_matrix.py) keeps this list equal to the rows that
 # docs/contract/compat/matrix.md marks `pending`. Tag a test for a row, then delete its
 # entry here. Keep the entries sorted by id.
-
-[[row]]
-id = "behavior:uvx-install"
-owner = "slopvac-8l4.13.2"

@@ -72,7 +72,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:stdin-text` | preserve | One document from stdin with --stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document |
 | `behavior:suppression-directives` | migrate | 2.x directive IDs are rewritten by `slopvac migrate`. | slopvac-8l4.16.1 | n/a |
 | `behavior:thresholds-exit-codes` | preserve | Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile. | slopvac-8l4.3.8 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::thresholds_come_from_the_profile_the_config_and_the_flags |
-| `behavior:uvx-install` | preserve | `uvx slopvac` keeps working through maturin wheels. | slopvac-8l4.13.2 | pending |
+| `behavior:uvx-install` | preserve | `uvx slopvac` keeps working through maturin wheels. | slopvac-8l4.13.2 | tests/test_compat_uvx.py::test_uvx_runs_the_binary_of_the_maturin_wheel |
 | `behavior:vale-binary-install` | remove | scripts/install_vale.py and the pinned Vale go away. | slopvac-8l4.16.2 | n/a |
 | `behavior:vale-subgate` | remove | The Vale sub-gate and UNCHECKED reporting go away. | slopvac-8l4.16.2 | n/a |
 | `cmd:cache` | remove | Pruned the Vale cache; removed. | slopvac-8l4.16.2 | n/a |

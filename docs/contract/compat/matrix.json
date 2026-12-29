@@ -806,7 +806,9 @@
       "disposition": "preserve",
       "note": "`uvx slopvac` keeps working through maturin wheels.",
       "owner": "slopvac-8l4.13.2",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_uvx.py::test_uvx_runs_the_binary_of_the_maturin_wheel"
+      ]
     },
     {
       "id": "behavior:vale-binary-install",
