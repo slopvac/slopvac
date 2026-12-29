@@ -38,11 +38,16 @@ supply-chain scan would report advisories for versions that no build resolves.
    events did not nest. `to_mdast` then panicked at lines 193 ("Cannot push to
    non-parent"), 1817 and 1819 (`mismatched (non-jsx)`) and at the `debug_assert_eq!` of
    line 160.
-3. `src/to_mdast.rs`, slopvac's own: an MDX JSX tag left open in setext heading text, such as
-   `<>\t -\n --`, is still the tail when the underline sequence exits, and
+3. `src/to_mdast.rs` and `src/tokenizer.rs`: markdown-rs#219 by Yuzhong Zhang
+   (https://github.com/wooorm/markdown-rs/pull/219, head
+   `a1129c332d8a45d76104973f6aedd9aaaa72b87f`), the `src/` part only; both files equal the
+   head's. An MDX JSX tag left open in setext heading text, such as `<>\t -\n --` or
+   `Hi <>\n======`, is still the tail when the underline sequence exits, and
    `on_exit_heading_setext_underline_sequence` hit `unreachable!("expected heading on
-   stack")` at line 1277. It now sets the depth only when the tail is the heading. The exit
-   of the heading then reports the unclosed tag as an MDX error. Not yet filed upstream.
+   stack")` at line 1277. It now walks up the stack to the heading and sets its depth. The
+   exit of the heading then reports the unclosed tag as an MDX error. The `tokenizer.rs`
+   part only turns a `debug_assert!` into `debug_assert_eq!`. It replaces slopvac's own
+   fix, which skipped the depth when the tail was not the heading.
 4. `src/construct/partial_whitespace.rs`: markdown-rs#207 by Christian Murphy
    (https://github.com/wooorm/markdown-rs/pull/207, fix commit
    `d2efc4814ce8b5ca2c5571a7f7a506f85075a58d`), the `src/` part only. The whitespace resolver for text trimmed a

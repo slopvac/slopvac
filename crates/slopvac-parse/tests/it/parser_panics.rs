@@ -135,10 +135,13 @@ fn stacked_setext_underlines_parse() {
 }
 
 /// An MDX JSX tag left open in setext heading text: `to_mdast.rs:1277`, "expected heading on
-/// stack". It is the error for the unclosed tag.
-#[test]
-fn an_unclosed_tag_in_setext_heading_text_is_a_syntax_error() {
-    let source = "<>\t -\n --";
+/// stack". The underline handler walks up to the heading (markdown-rs#219, whose inputs are the
+/// `hi_` cases), and the heading exit reports the unclosed tag.
+#[rstest]
+#[case::fuzz_seed("<>\t -\n --")]
+#[case::hi_fragment("Hi <>\n======")]
+#[case::hi_element("Hi <a>\n======")]
+fn an_unclosed_tag_in_setext_heading_text_is_a_syntax_error(#[case] source: &str) {
     let result = parse_mdx(source, whole(source));
     assert!(matches!(result, Err(ParseError::Mdx(_))), "{result:?}");
     let message = to_mdast(source, &ParseOptions::mdx()).unwrap_err();
