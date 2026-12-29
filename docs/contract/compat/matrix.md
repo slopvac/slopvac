@@ -68,10 +68,10 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | pending |
 | `behavior:stdin-invalid-utf8` | preserve | Invalid UTF-8 on stdin fails with a clear error and exit code. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte |
 | `behavior:stdin-language` | preserve | --language picks the parser for stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place |
-| `behavior:stdin-name-redaction` | preserve | The path shows as <stdin> in every output. | slopvac-8l4.12.9 | pending |
-| `behavior:stdin-text` | preserve | One document from stdin with --stdin. | slopvac-8l4.12.9 | pending |
+| `behavior:stdin-name-redaction` | preserve | The path shows as <stdin> in every output. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_shows_as_stdin_in_every_output |
+| `behavior:stdin-text` | preserve | One document from stdin with --stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document |
 | `behavior:suppression-directives` | migrate | 2.x directive IDs are rewritten by `slopvac migrate`. | slopvac-8l4.16.1 | n/a |
-| `behavior:thresholds-exit-codes` | preserve | Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile. | slopvac-8l4.3.8 | pending |
+| `behavior:thresholds-exit-codes` | preserve | Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile. | slopvac-8l4.3.8 | crates/slopvac/tests/it/lint_engine.rs::compat::preserve::thresholds_come_from_the_profile_the_config_and_the_flags |
 | `behavior:uvx-install` | preserve | `uvx slopvac` keeps working through maturin wheels. | slopvac-8l4.13.2 | pending |
 | `behavior:vale-binary-install` | remove | scripts/install_vale.py and the pinned Vale go away. | slopvac-8l4.16.2 | n/a |
 | `behavior:vale-subgate` | remove | The Vale sub-gate and UNCHECKED reporting go away. | slopvac-8l4.16.2 | n/a |
@@ -132,7 +132,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `opt:lint:--out` | preserve | Writes the report to a file. | slopvac-8l4.12.2 | crates/slopvac/tests/it/report.rs::compat::preserve::out_writes_the_chosen_format_to_the_file_and_names_it_on_stdout |
 | `opt:lint:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.2.10 | n/a |
 | `opt:lint:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:lint:--stdin` | preserve | Reads one document from stdin. | slopvac-8l4.12.9 | pending |
+| `opt:lint:--stdin` | preserve | Reads one document from stdin. | slopvac-8l4.12.9 | crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document |
 | `opt:lint:--verbose` | preserve | Verbosity stays. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::verbose_adds_the_category_breakdown_of_the_report |
 | `opt:lint:targets` | preserve | Paths and directories, discovered with ignore rules (3.0 file discovery). | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::targets_take_files_and_directories_with_the_exclude_rules |
 | `opt:prime:--config` | preserve | Same meaning. | slopvac-8l4.11.1 | pending |

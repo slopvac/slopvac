@@ -122,18 +122,6 @@ id = "behavior:setup-root"
 owner = "slopvac-8l4.11.2"
 
 [[row]]
-id = "behavior:stdin-name-redaction"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
-id = "behavior:stdin-text"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
-id = "behavior:thresholds-exit-codes"
-owner = "slopvac-8l4.3.8"
-
-[[row]]
 id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
 
@@ -160,10 +148,6 @@ owner = "slopvac-8l4.11.2"
 [[row]]
 id = "opt:lint:--locale"
 owner = "slopvac-8l4.3.12"
-
-[[row]]
-id = "opt:lint:--stdin"
-owner = "slopvac-8l4.12.9"
 
 [[row]]
 id = "opt:prime:--config"

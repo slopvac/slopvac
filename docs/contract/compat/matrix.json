@@ -694,7 +694,9 @@
       "disposition": "preserve",
       "note": "The path shows as <stdin> in every output.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_shows_as_stdin_in_every_output"
+      ]
     },
     {
       "id": "behavior:stdin-text",
@@ -704,7 +706,9 @@
       "disposition": "preserve",
       "note": "One document from stdin with --stdin.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document"
+      ]
     },
     {
       "id": "behavior:suppression-directives",
@@ -724,7 +728,9 @@
       "disposition": "preserve",
       "note": "Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile.",
       "owner": "slopvac-8l4.3.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_engine.rs::compat::preserve::thresholds_come_from_the_profile_the_config_and_the_flags"
+      ]
     },
     {
       "id": "behavior:uvx-install",
@@ -1547,7 +1553,9 @@
       "disposition": "preserve",
       "note": "Reads one document from stdin.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/stdin.rs::compat::preserve::stdin_is_linted_as_one_document"
+      ]
     },
     {
       "id": "opt:lint:--verbose",
