@@ -478,9 +478,13 @@
       "summary": "init flags.",
       "detail": {},
       "disposition": "preserve",
-      "note": "init flags select profile, path, harnesses and skills.",
+      "note": "init flags select the path, the harnesses and the skills.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/init.rs::compat::preserve::harness_sets_up_each_named_harness",
+        "crates/slopvac/tests/it/init.rs::compat::preserve::no_skills_writes_the_steering_but_no_skill",
+        "crates/slopvac/tests/it/init.rs::compat::preserve::path_chooses_the_file_and_creates_its_directories"
+      ]
     },
     {
       "id": "behavior:init-idempotence",

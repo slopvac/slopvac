@@ -6,10 +6,6 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "behavior:init-flags"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
 id = "behavior:inspection-filters"
 owner = "slopvac-8l4.12.11"
 

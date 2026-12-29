@@ -126,7 +126,7 @@
 "behavior:reference-write" = { summary = "reference --write.", disposition = "preserve", owner = "slopvac-8l4.12.10", note = "reference --write regenerates the rules reference." }
 "behavior:reference-check" = { summary = "reference --check.", disposition = "preserve", owner = "slopvac-8l4.12.10", note = "reference --check exits non-zero when the file is stale." }
 "behavior:onboard-output" = { summary = "onboard.", disposition = "preserve", owner = "slopvac-8l4.12.10", note = "onboard prints the agent onboarding text." }
-"behavior:init-flags" = { summary = "init flags.", disposition = "preserve", owner = "slopvac-8l4.12.8", note = "init flags select profile, path, harnesses and skills." }
+"behavior:init-flags" = { summary = "init flags.", disposition = "preserve", owner = "slopvac-8l4.12.8", note = "init flags select the path, the harnesses and the skills." }
 "behavior:init-idempotence" = { summary = "init idempotence.", disposition = "preserve", owner = "slopvac-8l4.12.8", note = "A second init leaves files unchanged unless --force." }
 "behavior:setup-list-remove-check" = { summary = "setup actions.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership." }
 "behavior:setup-root" = { summary = "setup --root.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --root targets another directory." }

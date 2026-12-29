@@ -536,7 +536,7 @@ mod compat {
 
         /// Each `--harness` gets its steering file and skill, `opencode` included, and no other
         /// harness's files are written.
-        /// Compat: opt:init:--harness
+        /// Compat: opt:init:--harness, behavior:init-flags
         #[test]
         fn harness_sets_up_each_named_harness() {
             let dir = tempfile::tempdir().unwrap();
@@ -607,7 +607,7 @@ mod compat {
             );
         }
 
-        /// Compat: opt:init:--path
+        /// Compat: opt:init:--path, behavior:init-flags
         #[test]
         fn path_chooses_the_file_and_creates_its_directories() {
             let dir = tempfile::tempdir().unwrap();
@@ -619,7 +619,7 @@ mod compat {
             assert!(dir.path().join("conf/sub/slopvac.toml").is_file());
         }
 
-        /// Compat: opt:init:--no-skills
+        /// Compat: opt:init:--no-skills, behavior:init-flags
         #[test]
         fn no_skills_writes_the_steering_but_no_skill() {
             let dir = tempfile::tempdir().unwrap();
