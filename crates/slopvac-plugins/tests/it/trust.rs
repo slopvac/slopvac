@@ -2014,7 +2014,7 @@ mod unix_only {
     use super::*;
     use crate::common::{cfg, docs, python};
     use slopvac_plugins::extract::tree_hash_as;
-    use slopvac_plugins::{Plugin, StartError};
+    use slopvac_plugins::{CleanupHook, Plugin, StartError};
 
     /// A spec that starts the fake plugin through the interpreter, which sits
     /// outside the tree and so needs an allowlist entry.
@@ -3210,6 +3210,46 @@ mod unix_only {
             copies(&s),
             Vec::<PathBuf>::new(),
             "no copy after the shutdown"
+        );
+    }
+
+    /// The exit timer covers the plugin's own exit, and the cleanup after the reap has its own
+    /// wait. The waiter is held just before it removes the run copy, and the wait for the
+    /// cleanup is spent before it starts: the plugin still acknowledged `shutdown` and left on
+    /// its own with status 0, but the shutdown is not clean while the copy stays. Once released,
+    /// the waiter removes the copy.
+    #[test]
+    fn a_shutdown_whose_copy_outlasts_the_cleanup_wait_left_on_its_own_but_is_not_clean() {
+        let s = Scratch::new("u-copy-held");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let (release, released) = crossbeam_channel::bounded::<()>(0);
+        let (removed_tx, removed) = crossbeam_channel::bounded::<()>(1);
+        let mut c = cfg();
+        c.cleanup_hook = Some(CleanupHook::new(move |remove| {
+            let _ = released.recv();
+            remove();
+            let _ = removed_tx.send(());
+        }));
+        c.cleanup_wait = std::time::Duration::ZERO;
+        let p = Plugin::start(&spec, &c, &g).unwrap();
+        let down = p.shutdown();
+        assert!(down.acknowledged, "{down:?}");
+        assert!(down.left, "the plugin left on its own: {down:?}");
+        assert!(down.status.is_some_and(|st| st.success()), "{down:?}");
+        assert!(down.cleanup_incomplete, "{down:?}");
+        assert!(!down.clean(), "clean while the copy stays: {down:?}");
+        assert_eq!(
+            copies(&s).len(),
+            1,
+            "the copy stays while the waiter is held"
+        );
+        drop(release);
+        removed.recv().unwrap();
+        assert_eq!(
+            copies(&s),
+            Vec::<PathBuf>::new(),
+            "no copy once the waiter is released"
         );
     }
 
