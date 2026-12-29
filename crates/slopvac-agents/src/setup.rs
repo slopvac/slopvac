@@ -823,7 +823,13 @@ impl Landings {
         if opts.list || opts.remove || opts.check {
             return Err(usage(AgentsPhrase::InstallFlags.as_static()));
         }
-        let (harness, managed, kept) = if opts.root.is_dir() {
+        // Only a root that does not exist takes the `else` branch; any other root, also a
+        // file, gets the checks of install, which refuse it as install does.
+        let exists = opts
+            .root
+            .try_exists()
+            .map_err(|e| AgentsError::io(".", e))?;
+        let (harness, managed, kept) = if exists {
             let p = plan(opts)?;
             let t = preflight(&p, Unrequested::Keep)?;
             let managed: Vec<PathBuf> = t.skill.into_iter().chain(t.agent).cloned().collect();
@@ -835,7 +841,10 @@ impl Landings {
             let agent = harness.agent_path()?.filter(|_| opts.agent);
             (harness, skill.into_iter().chain(agent).collect(), None)
         };
-        let land = |rel: &Path| landing::key(&opts.root.join(rel)).map(|at| (at, rel.to_owned()));
+        let land = |rel: &Path| match landing::key(&opts.root.join(rel)) {
+            Ok(at) => Ok(at.map(|at| (at, rel.to_owned()))),
+            Err(e) => Err(AgentsError::io(rel, e)),
+        };
         // Codex picks the override once an earlier run gives it text, so every steering file
         // the harness could pick counts as written.
         let steering = harness.steering_candidates()?;
@@ -845,9 +854,11 @@ impl Landings {
             .chain(managed.iter().map(|rel| (rel, Role::Managed)));
         for (rel, role) in roles {
             self.written
-                .extend(land(rel).map(|(at, rel)| (at, role, rel)));
+                .extend(land(rel)?.map(|(at, rel)| (at, role, rel)));
         }
-        self.kept.extend(kept.as_deref().and_then(land));
+        if let Some(kept) = kept.as_deref() {
+            self.kept.extend(land(kept)?);
+        }
         Ok(())
     }
 
@@ -898,7 +909,8 @@ impl Landings {
 /// and `AGENTS.md`, since an earlier run can give the override text. Across the runs and the
 /// config, every target is compared by where a write to it lands, links followed, also a
 /// dangling link or one that leaves the project, so a file that an earlier step creates
-/// counts. Names that differ only in case count as one, on every file system:
+/// counts. Names equal under Unicode full case folding count as one, on every file system,
+/// and a name that is not UTF-8 is compared as its bytes:
 /// - `config` is no target and no directory above one;
 /// - no written target lies below another;
 /// - one file is not both a steering file and a managed file;
@@ -908,14 +920,16 @@ impl Landings {
 /// before it writes.
 ///
 /// # Errors
-/// As [`install_keeping_unrequested`] for each run, and `UnsafeTarget` for a target that
-/// breaks a rule above.
+/// As [`install_keeping_unrequested`] for each run, `UnsafeTarget` for a target that
+/// breaks a rule above, and `Io` for a lookup that fails for any reason but a missing name,
+/// such as a path longer than `PATH_MAX`, since the name may still be a link.
 pub fn preflight_keeping_unrequested(config: &Path, runs: &[Options]) -> Result<(), AgentsError> {
     let mut landings = Landings::default();
     for opts in runs {
         landings.add(opts)?;
     }
-    match landings.clash(landing::key(config).as_deref()) {
+    let config_key = landing::key(config).map_err(|e| AgentsError::io_named(config, e))?;
+    match landings.clash(config_key.as_deref()) {
         Some(rel) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
         None => Ok(()),
     }

@@ -377,6 +377,10 @@ The command preflight in the `slopvac` crate resolves the configuration once for
 
 `slopvac` uses `caseless` (already a workspace dependency, used by `slopvac-plugins`) to compare the titles of the duplicate check of `report --unattended` by Unicode full case folding, which `str::to_lowercase` is not. Source: [`unattended.rs`](../crates/slopvac/src/report/unattended.rs), [`Cargo.toml`](../crates/slopvac/Cargo.toml).
 
+#### slopvac-agents and caseless
+
+`slopvac-agents` uses `caseless` to fold each name of the paths that the `init` preflight compares, so names that a case-folding file system takes as one file share a key. A name that is not UTF-8 is compared as its bytes. Source: [`landing.rs`](../crates/slopvac-agents/src/setup/landing.rs), [`Cargo.toml`](../crates/slopvac-agents/Cargo.toml).
+
 #### slopvac and gh
 
 - `slopvac` runs `gh` for `report` in a process group of its own and reads its standard output on a thread, for waiting work as the standard above asks.
@@ -775,6 +779,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The delete (remove the file, then prune an empty parent) still calls `cap-std` directly, because `slopvac-fs` has no delete.
   - Revisit when `slopvac-fs` gains link-following resolution under a policy hook.
 - Source: [`fsx.rs`](../crates/slopvac-agents/src/fsx.rs), [`io.rs`](../crates/slopvac-fs/src/io.rs)
+
+### Ambient link landing for the init preflight in slopvac-agents
+
+- Departure: a second link resolver in `slopvac-agents`, on ambient absolute paths, beside the handle-relative one in `fsx.rs`
+- Standard: [Handle-relative link resolution in slopvac-agents](#handle-relative-link-resolution-in-slopvac-agents), the one resolver for setup's targets
+- Reason:
+  - The `init` preflight compares the targets of several harnesses and the config before any of them exists. So it must follow every link, also a dangling one, an absolute one and one that leaves the project. `Project::resolve` refuses the last two by policy, and `Project::retained_identity` sees only files that exist.
+  - So `landing.rs` walks the absolute path one name at a time and follows each link it finds. It only reads link metadata and link text, and it writes nothing.
+  - A lookup that fails for any reason but a missing name refuses with `setup-io`. A name below a file that is no directory counts as missing, as in `retained_path_identity`. The refusal covers a path past `PATH_MAX` and a permission error. Such a name could still be a link, so the walk never takes it for a plain name. A project root deep enough that a target passes `PATH_MAX` therefore refuses `init`, even where the handle-relative install would succeed.
+  - The walk reads the tree once. Each install still checks its own targets through `fsx.rs` before it writes, and that check is the write guard.
+  - Revisit when `slopvac-fs` gains link-following resolution under a policy hook. Then one resolver with an unconfined policy can serve both callers.
+- Source: [`landing.rs`](../crates/slopvac-agents/src/setup/landing.rs), [`setup.rs`](../crates/slopvac-agents/src/setup.rs)
 
 ### Hand-rolled config layer stack with provenance
 

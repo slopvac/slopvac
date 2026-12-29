@@ -859,3 +859,79 @@ fn a_steering_file_linked_to_a_skill_in_another_case_leaves_the_tree_unchanged()
     let args = ["--harness", "agents", "--harness", "claude"];
     refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
+
+/// Review round 6: full case folding makes `ſ` an `s`, so `AGENTſ.md` is `AGENTS.md` on a
+/// case-folding file system such as ext4 with casefold, and `init` refuses it on every file
+/// system.
+#[test]
+fn a_config_named_like_the_steering_file_by_case_folding_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let args = ["--path", "AGENTſ.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// Review round 6: the two steering files link to the missing `mid.md` and `mid.md/child.md`,
+/// so once the agents harness writes `mid.md` the Claude write lands below a file. Neither
+/// target is near the config, so only the written-target ancestor rule refuses.
+#[cfg(unix)]
+#[test]
+fn a_steering_file_below_another_written_target_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink("mid.md", work.path().join("AGENTS.md"))?;
+    std::os::unix::fs::symlink("mid.md/child.md", work.path().join("CLAUDE.md"))?;
+    let args = ["--no-skills", "--harness", "agents", "--harness", "claude"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// Review round 6: in a project root of 4,072 bytes the config and steering paths stay under
+/// Linux's `PATH_MAX`, but the absolute path of OMP's kept skill does not. The layout is that
+/// of `kept_omp_files_linked_to_a_missing_agents_md_leave_the_tree_unchanged`. A lookup that
+/// fails for a reason other than a missing name refuses before any write, rather than take
+/// the kept skill for no link. The project is built and compared at a short path and moved
+/// deep only for the run, since the test cannot reach the skill there by an absolute path.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kept_skill_past_path_max_leaves_the_tree_unchanged() -> TestResult {
+    const ROOT_LEN: usize = 4072;
+    let outer = tempfile::tempdir()?;
+    let shallow = outer.path().join("p");
+    let skill_dir = shallow.join(".omp/skills/slopvac-prose");
+    fs::create_dir_all(&skill_dir)?;
+    std::os::unix::fs::symlink("../AGENTS.md", shallow.join(".omp/AGENTS.md"))?;
+    std::os::unix::fs::symlink("../../../AGENTS.md", skill_dir.join("SKILL.md"))?;
+    let before = tree(&shallow)?;
+    let mut parent = outer.path().to_path_buf();
+    while ROOT_LEN - parent.as_os_str().len() > 256 {
+        parent.push("d".repeat(200));
+    }
+    fs::create_dir_all(&parent)?;
+    let root = parent.join("p".repeat(ROOT_LEN - parent.as_os_str().len() - 1));
+    assert_eq!(root.as_os_str().len(), ROOT_LEN);
+    fs::rename(&shallow, &root)?;
+    slopvac(&root)
+        .args([
+            "init",
+            "--no-skills",
+            "--harness",
+            "agents",
+            "--harness",
+            "omp",
+        ])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::starts_with("error[setup-io]: "));
+    fs::rename(&root, &shallow)?;
+    assert_eq!(tree(&shallow)?, before);
+    Ok(())
+}
+
+/// Review round 6: each harness gets setup's own checks before the batch comparison, so an
+/// existing `AGENTS.md` that is not UTF-8 and is also `--path` refuses with setup's code.
+#[test]
+fn a_config_that_is_a_steering_file_not_in_utf8_keeps_the_setup_code() -> TestResult {
+    let work = tempfile::tempdir()?;
+    fs::write(work.path().join("AGENTS.md"), b"\xff\n")?;
+    let args = ["--path", "AGENTS.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, "steering-not-utf8")
+}
