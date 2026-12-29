@@ -162,3 +162,10 @@ See RFC 9110 and CVE-2024-1234.
 
 <!-- silent: hyphenated standard and weakness ids are not tracker ids -->
 The page covers ISO-27001, RFC-9110 and CWE-79.
+
+<!-- silent: a numbered PEP citation, hyphenated or spaced (slopvac-8l4.24.164) -->
+See PEP-123 and PEP 440 and CWE-79 and ISO 27001.
+
+<!-- fires: a ticket id next to a PEP citation still reports -->
+<!-- matches: PLAT-1042 -->
+The cache key changed because of PLAT-1042, see PEP-123.
