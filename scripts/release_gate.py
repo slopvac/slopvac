@@ -168,6 +168,7 @@ _CANDIDATE_KEY = "candidate"
 # tested, so a record of an earlier candidate cannot stand for the promoted one.
 _SMOKE_ITEMS = frozenset(f"signed-artifacts-{triple}" for triple in TARGET_TRIPLES)
 _CANDIDATE_TAG_KEY = "candidate_tag"
+_TIED_ITEMS = _SMOKE_ITEMS | {_CANDIDATE_ITEM}
 _FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _ISSUE_KEYS = {"id": str, "status": str, "labels": list}
 
@@ -486,6 +487,18 @@ def _missing_surfaces(files: DocsFiles) -> list[str]:
     ]
 
 
+def _docs_findings(hits: list[str], unreadable: list[str], missing: list[str]) -> str:
+    listing = "; ".join(hits[:_DOCS_SHOWN])
+    if len(hits) > _DOCS_SHOWN:
+        listing += f"; and {len(hits) - _DOCS_SHOWN} more"
+    found = f"{len(hits)} prerelease mentions: {listing}" if hits else "no prerelease mention"
+    if unreadable:
+        found += f"; unreadable: {', '.join(unreadable)}"
+    if missing:
+        found += f"; no file for: {', '.join(missing)}"
+    return found
+
+
 def check_docs_released(
     root: Path, tag: str | None, *, candidate: str | None, full: bool
 ) -> Result:
@@ -517,15 +530,7 @@ def check_docs_released(
         source = f"{selected} ({commit})"
     hits, unreadable = docs_hits(files)
     missing = _missing_surfaces(files)
-    listing = "; ".join(hits[:_DOCS_SHOWN])
-    if len(hits) > _DOCS_SHOWN:
-        listing += f"; and {len(hits) - _DOCS_SHOWN} more"
-    found = f"{len(hits)} prerelease mentions: {listing}" if hits else "no prerelease mention"
-    found = f"{source}: {found}"
-    if unreadable:
-        found += f"; unreadable: {', '.join(unreadable)}"
-    if missing:
-        found += f"; no file for: {', '.join(missing)}"
+    found = f"{source}: {_docs_findings(hits, unreadable, missing)}"
     if selected is None:
         return Result(_DOCS_ID, _DOCS_TITLE, PASS, f"reported only, not a promotion; {found}")
     if hits:
@@ -744,6 +749,24 @@ def check_candidate(
     return PASS, f"candidate {tagged} is {tag} and HEAD"
 
 
+def _allowed_keys(name: str) -> set[str]:
+    if name in _SMOKE_ITEMS:
+        return _EVIDENCE_KEYS | {_CANDIDATE_KEY, _CANDIDATE_TAG_KEY}
+    if name == _CANDIDATE_ITEM:
+        return _EVIDENCE_KEYS | {_CANDIDATE_KEY}
+    return set(_EVIDENCE_KEYS)
+
+
+def _record_problem(key: str, item: dict) -> str | None:
+    """Why the record of mandatory item `key` does not count as approved, or None."""
+    bad = _evidence_problem(item)
+    if bad is None and key in _TIED_ITEMS:
+        bad = _candidate_sha_problem(item)
+    if bad is None and key in _SMOKE_ITEMS:
+        bad = _candidate_tag_problem(item)
+    return bad
+
+
 def check_evidence(
     path: Path,
     candidate_check: Callable[[str, str | None], tuple[str, str]] | None = None,
@@ -779,12 +802,7 @@ def check_evidence(
         if not isinstance(name, str):
             problems.append(f"item id must be a string, got {name!r}")
             continue
-        allowed = set(_EVIDENCE_KEYS)
-        if name == _CANDIDATE_ITEM:
-            allowed.add(_CANDIDATE_KEY)
-        if name in _SMOKE_ITEMS:
-            allowed |= {_CANDIDATE_KEY, _CANDIDATE_TAG_KEY}
-        unknown = sorted(set(item) - allowed)
+        unknown = sorted(set(item) - _allowed_keys(name))
         if unknown:
             problems.append(f"item {name!r}: unknown keys {', '.join(unknown)}")
         if name in records:
@@ -799,18 +817,13 @@ def check_evidence(
             results.append(Result(f"evidence:{key}", title, FAIL, "no record"))
             continue
         item = records[key]
-        bad = _evidence_problem(item)
-        tied = key == _CANDIDATE_ITEM or key in _SMOKE_ITEMS
-        if bad is None and tied:
-            bad = _candidate_sha_problem(item)
-        if bad is None and key in _SMOKE_ITEMS:
-            bad = _candidate_tag_problem(item)
+        bad = _record_problem(key, item)
         if bad:
             results.append(Result(f"evidence:{key}", title, FAIL, bad))
             continue
         detail = f"{item['approver']} {item['date']}: {', '.join(item['evidence'])}"
         status = PASS
-        if tied and candidate_check is not None:
+        if key in _TIED_ITEMS and candidate_check is not None:
             status, reason = candidate_check(
                 item[_CANDIDATE_KEY], item.get(_CANDIDATE_TAG_KEY)
             )
