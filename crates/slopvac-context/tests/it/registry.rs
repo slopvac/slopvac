@@ -468,3 +468,40 @@ fn the_inventory_label_tagger_tags_one_label_per_list() {
     assert_eq!(tags("Excluded: browser checks.\n\n- A.\n"), 0);
     assert_eq!(tags("| Excluded: |\n|---|\n\n- A.\n"), 0);
 }
+
+/// The topic-heading tagger leaves a task step untagged: level 2 or deeper with a procedure
+/// heading above it or an imperative sibling. Every other topic-gerund heading is tagged.
+#[rstest::rstest]
+#[case::page_title("# Testing the Rust workspace\n", true)]
+#[case::page_title_over_a_procedure_word("# Install\n\n# Testing the plugin\n", true)]
+#[case::in_a_procedure_section("# Getting started\n\n## Testing the plugin\n", false)]
+#[case::deep_in_a_procedure_section("# Setup\n\n## A\n\n### Caching the manifest\n", false)]
+#[case::imperative_sibling("# Guide\n\n## Install the CLI\n\n## Caching the manifest\n", false)]
+#[case::imperative_sibling_after(
+    "# Guide\n\n## Caching the manifest\n\n## Install the CLI\n",
+    false
+)]
+#[case::no_procedure("# Architecture\n\n## Caching the manifest\n", true)]
+#[case::imperative_under_another_parent(
+    "# Guide\n\n## Group\n\n### Install the CLI\n\n## Caching the manifest\n",
+    true
+)]
+#[case::not_a_topic_gerund("# Guide\n\n## Installing the plugin\n", false)]
+fn the_topic_heading_tagger_leaves_a_task_step_untagged(#[case] src: &str, #[case] tagged: bool) {
+    use slopvac_context::{DocumentView, PlainDocument, Tagger, TopicHeadingTagger};
+    let doc = PlainDocument::from_markdown("a.md", src);
+    let tags = TopicHeadingTagger::new()
+        .unwrap()
+        .tag(&doc as &dyn DocumentView)
+        .unwrap();
+    let covered: Vec<&str> = tags.iter().map(|t| &src[t.span.clone()]).collect();
+    let topic_heading = src
+        .lines()
+        .find(|l| l.contains("Caching") || l.contains("Testing"))
+        .map(|l| l.trim_start_matches('#').trim());
+    assert_eq!(
+        covered.iter().any(|c| Some(c.trim()) == topic_heading),
+        tagged && topic_heading.is_some(),
+        "{covered:?}"
+    );
+}
