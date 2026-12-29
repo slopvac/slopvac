@@ -1024,6 +1024,28 @@ mod tests {
             .collect()
     }
 
+    /// A third-party destination gets each annotation that the manifest gives and no other, so a
+    /// `package_source` alone publishes no description.
+    #[test]
+    fn a_third_party_source_alone_publishes_no_description() {
+        let subject = subject().with_listing(None, Some("https://example.com/acme"));
+        let unsigned = unsigned(&subject, "ghcr.io", Vec::new());
+        assert_eq!(
+            unsigned
+                .manifest
+                .annotations
+                .get(ANNOTATION_SOURCE)
+                .map(String::as_str),
+            Some("https://example.com/acme")
+        );
+        assert!(
+            !unsigned
+                .manifest
+                .annotations
+                .contains_key(ANNOTATION_DESCRIPTION)
+        );
+    }
+
     /// Two names that a case-insensitive file system holds as one file would collide when sync
     /// extracts the layer, so the check refuses them, and the message names both.
     #[test]

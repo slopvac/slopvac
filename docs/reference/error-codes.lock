@@ -1305,7 +1305,10 @@ plugin-loader-phrase-source-invalid text
 plugin-loader-phrase-source-unusable text
 plugin-lock-changed error
 plugin-manifest-mismatch error
+plugin-manifest-not-one-line text
 plugin-manifest-schema-version text
+plugin-manifest-source-not-https text
+plugin-manifest-too-long text
 plugin-name-ambiguous error
 plugin-not-code error
 plugin-not-installed error

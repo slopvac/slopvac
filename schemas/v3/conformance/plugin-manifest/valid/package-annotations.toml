@@ -1,0 +1,7 @@
+schema_version = 3
+id = "tiny"
+version = "0.1.0"
+slopvac_api = 1
+kind = "data"
+package_description = "Words for acme"
+package_source = "https://bücher.example/acme?ref=main#readme"

@@ -288,9 +288,9 @@ The command writes an OCI image layout to `<path>/target/plugin/`. It replaces t
 - the manifest of threat-model.md section 5.1, without the two signature layers, with the `artifactType` of the plugin's kind, the empty config blob, one pack layer and the `dev.slopvac.id` and `dev.slopvac.version` annotations;
 - `statement.json`, the canonical statement for that manifest, unsigned.
 
-Only for a first-party destination, a repository under `ghcr.io/slopvac/`, does the manifest also have the `org.opencontainers.image.description` and `org.opencontainers.image.source` annotations, which verification does not read.
+The manifest can also have the `org.opencontainers.image.description` and `org.opencontainers.image.source` annotations, which verification does not read. A first-party destination, a repository under `ghcr.io/slopvac/`, gets both with fixed values: a description that names `plugins add`, and the slopvac repository. Any other destination gets each annotation only from the optional key `package_description` or `package_source` of `slopvac-plugin.toml`, and a key that is absent publishes no annotation. The first-party annotations ignore these keys, but `plugins build` checks them for every destination and refuses a value that breaks a limit.
 
-A third-party destination has those two annotations only from the optional manifest keys `package_description` and `package_source`. `package_description` is one line of at most 300 characters. `package_source` is an `https` URL of at most 512 characters, with no user-info and no white space. A manifest without a key publishes no annotation for it, and a first-party destination ignores both keys. `plugins build` refuses a value that breaks these limits.
+`package_description` is one line of at most 300 characters, with no control character and no line or paragraph separator. `package_source` is an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space.
 
 The one entry in `index.json` names the manifest. Its annotation `org.opencontainers.image.ref.name` holds the plugin version, and `dev.slopvac.destination` holds the repository of `--to`.
 

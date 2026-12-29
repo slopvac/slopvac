@@ -180,24 +180,32 @@ fn homepage(schema: &mut Schema) {
     );
 }
 
-/// The `package_description` member: absent or one line, with no control character.
+/// The `package_description` member: absent or one line, with no control character and no line
+/// or paragraph separator, as `check_description` reads it.
 fn one_line(schema: &mut Schema) {
     absent_not_null(schema);
     schema.insert(
         "pattern".into(),
-        Json::from(r"^[^\x00-\x1F\x7F]*(?![\s\S])"),
+        Json::from(r"^[^\x00-\x1F\x7F-\x9F\u2028\u2029]*(?![\s\S])"),
     );
 }
 
-/// The `package_source` member: absent or an `https` URI with no user-info, which the reader also
-/// checks with `check_uri`. The value holds no white space or control character.
+/// The `package_source` member: absent or an `https` URL whose authority is a host name alone,
+/// as `check_source` reads it. The labels hold letters, digits, `-` and non-ASCII characters, and
+/// the last label starts with a letter or a non-ASCII character. The rest holds no white space or
+/// control character.
 fn package_source(schema: &mut Schema) {
     absent_not_null(schema);
     schema.insert(
         "pattern".into(),
-        Json::from(
-            r"^https://(?![^/?#]*@)[^\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+(?![\s\S])",
-        ),
+        Json::from(concat!(
+            r"^https://",
+            r"(?:[^\x00-\x2C\x2E\x2F\x3A-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+\.)*",
+            r"[^\x00-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]",
+            r"[^\x00-\x2C\x2E\x2F\x3A-\x40\x5B-\x60\x7B-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*",
+            r"(?:[/?#][^\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?",
+            r"(?![\s\S])",
+        )),
     );
 }
 
@@ -667,13 +675,14 @@ pub struct Manifest {
     #[schemars(url, transform = homepage)]
     pub homepage: Option<String>,
     /// The package description that a third-party `plugins build` publishes as the
-    /// `org.opencontainers.image.description` annotation: one line of at most 300 characters.
+    /// `org.opencontainers.image.description` annotation: one line of at most 300 characters, with
+    /// no control character and no line or paragraph separator.
     /// It is separate from `description`, so a plugin that does not set it publishes none.
     #[schemars(length(min = 1, max = 300), transform = one_line)]
     pub package_description: Option<String>,
     /// The source repository that a third-party `plugins build` publishes as the
-    /// `org.opencontainers.image.source` annotation: `https`, no user-info, no white space and
-    /// at most 512 characters.
+    /// `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters
+    /// whose authority is a host name, with no user-info, no port and no white space.
     #[schemars(length(min = 1, max = 512), transform = package_source)]
     pub package_source: Option<String>,
     /// Files the plugin contributes.
@@ -947,27 +956,66 @@ const MAX_DESCRIPTION_CHARS: usize = 300;
 /// Longest `package_source`, in characters.
 const MAX_SOURCE_CHARS: usize = 512;
 
-/// One line of at most [`MAX_DESCRIPTION_CHARS`] characters.
+/// One line of at most [`MAX_DESCRIPTION_CHARS`] characters, with no control character and no
+/// line or paragraph separator.
 fn check_description(s: &str) -> std::result::Result<(), String> {
-    if s.chars().any(char::is_control) {
-        return Err("must be one line, with no control character".to_owned());
+    if s.chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(PackMessage::ManifestNotOneLine.to_string());
     }
     if s.chars().count() > MAX_DESCRIPTION_CHARS {
-        return Err(format!("longer than {MAX_DESCRIPTION_CHARS} characters"));
+        return Err(PackMessage::ManifestTooLong {
+            max: MAX_DESCRIPTION_CHARS,
+        }
+        .to_string());
     }
     Ok(())
 }
 
-/// An `https` URI of at most [`MAX_SOURCE_CHARS`] characters, as [`check_uri`] reads it.
+/// An `https` URL of at most [`MAX_SOURCE_CHARS`] characters whose authority is a host name
+/// alone, with no user-info or port, as [`check_uri`] and [`host_name`] read it. The URL parser
+/// then applies IDNA to the host and refuses a name that IDNA does not allow.
 fn check_source(s: &str) -> std::result::Result<(), String> {
     check_uri(s)?;
-    if !s.starts_with("https://") || s.len() == "https://".len() {
-        return Err("must be an https URL".to_owned());
-    }
     if s.chars().count() > MAX_SOURCE_CHARS {
-        return Err(format!("longer than {MAX_SOURCE_CHARS} characters"));
+        return Err(PackMessage::ManifestTooLong {
+            max: MAX_SOURCE_CHARS,
+        }
+        .to_string());
     }
-    Ok(())
+    let not_https = || PackMessage::ManifestSourceNotHttps.to_string();
+    let authority = s
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .ok_or_else(not_https)?;
+    if !host_name(authority) {
+        return Err(not_https());
+    }
+    match url::Url::parse(s) {
+        Ok(url) if matches!(url.host(), Some(url::Host::Domain(_))) => Ok(()),
+        _ => Err(not_https()),
+    }
+}
+
+/// Whether `host` is dot-separated labels of ASCII letters, digits, `-` and non-ASCII characters
+/// that are neither white space nor control. The last label starts with a letter or a non-ASCII
+/// character, so the URL parser never reads the host as an IPv4 address.
+fn host_name(host: &str) -> bool {
+    let label_char = |c: char| {
+        c.is_ascii_alphanumeric()
+            || c == '-'
+            || !(c.is_ascii() || c.is_whitespace() || c.is_control())
+    };
+    let last_starts_right = host
+        .rsplit('.')
+        .next()
+        .and_then(|label| label.chars().next())
+        .is_some_and(|c| label_char(c) && !(c.is_ascii_digit() || c == '-'));
+    last_starts_right
+        && host
+            .split('.')
+            .all(|label| !label.is_empty() && label.chars().all(label_char))
 }
 
 /// A URI with a scheme, no whitespace or control characters and no user-info.

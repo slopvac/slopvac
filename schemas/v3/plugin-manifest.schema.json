@@ -301,17 +301,17 @@
       "type": "string"
     },
     "package_description": {
-      "description": "The package description that a third-party `plugins build` publishes as the `org.opencontainers.image.description` annotation: one line of at most 300 characters. It is separate from `description`, so a plugin that does not set it publishes none.",
+      "description": "The package description that a third-party `plugins build` publishes as the `org.opencontainers.image.description` annotation: one line of at most 300 characters, with no control character and no line or paragraph separator. It is separate from `description`, so a plugin that does not set it publishes none.",
       "maxLength": 300,
       "minLength": 1,
-      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F\\u2028\\u2029]*(?![\\s\\S])",
       "type": "string"
     },
     "package_source": {
-      "description": "The source repository that a third-party `plugins build` publishes as the `org.opencontainers.image.source` annotation: `https`, no user-info, no white space and at most 512 characters.",
+      "description": "The source repository that a third-party `plugins build` publishes as the `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space.",
       "maxLength": 512,
       "minLength": 1,
-      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "pattern": "^https://(?:[^\\x00-\\x2C\\x2E\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+\\.)*[^\\x00-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000][^\\x00-\\x2C\\x2E\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?:[/?#][^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
       "type": "string"
     },
     "plugin": {
