@@ -157,7 +157,7 @@ The `perf-budgets` item runs the tests in `mod perf_budget` of `crates/slopvac/t
 
 ## Recorded approvals
 
-A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file, and it is not committed with the script. A missing file fails every item below.
+A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file from the template `scripts/release-evidence.toml.example`, and the filled file is never committed: `.gitignore` lists it. A missing file fails every item below.
 
 | Item id | Approval | Bead |
 | --- | --- | --- |
@@ -170,6 +170,29 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
 Migration end-to-end results come from the `migration-e2e` suite, not from the evidence file.
+
+## Fill the evidence file
+
+Fill the file for the final candidate of 3.0.0, before the full gate run of step 7 in [Promote to stable](candidates.md#promote-to-stable):
+
+1. Copy `scripts/release-evidence.toml.example` to `scripts/release-evidence.toml`. Each item in the template is `pending` and names its source, so an item that nobody fills in fails the gate.
+2. Dispatch the candidate smoke test on the final candidate tag, from `main`:
+
+   ```sh
+   gh workflow run release-candidate-smoke.yml -f tag=rc/v3.0.0-rc.N
+   ```
+
+   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record.
+3. Replace the four `signed-artifacts-<triple>` items of the file with the records of that run:
+
+   ```sh
+   gh run download RUN_ID -n signed-artifacts-evidence -D "$(mktemp -d)"
+   ```
+
+4. Leave every other item to the owner, who signs it off: `security-review`, `action-contract`, `hook-contract`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
+5. Run the full gate with `--candidate`, as step 7 shows.
+
+The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names its tag in `approver` and links the run and the release, but the gate does not compare them with `--candidate`, so check them when you copy the records.
 
 ## Install docs on a stable release
 

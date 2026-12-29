@@ -263,15 +263,17 @@ def _runbook_dispatches(text: str) -> list[tuple[str, dict[str, str]]]:
     return found
 
 
-def test_the_runbook_dispatches_the_homebrew_check_by_its_file_and_input():
+def test_the_runbook_dispatches_each_check_by_its_file_and_input():
     text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
-    ((name, fields),) = _runbook_dispatches(text)
-    assert name == "release-smoke-homebrew.yml"
-    assert (ROOT / ".github" / "workflows" / name).is_file()
-    inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
-    required = {key for key, spec in inputs.items() if spec.get("required")}
-    assert required <= set(fields) <= set(inputs)
-    assert fields["tag"] == "vX.Y.Z"
+    dispatches = dict(_runbook_dispatches(text))
+    assert set(dispatches) == {"release-smoke-homebrew.yml", "release-candidate-smoke.yml"}
+    for name, fields in dispatches.items():
+        assert (ROOT / ".github" / "workflows" / name).is_file()
+        inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
+        required = {key for key, spec in inputs.items() if spec.get("required")}
+        assert required <= set(fields) <= set(inputs)
+    assert dispatches["release-smoke-homebrew.yml"]["tag"] == "vX.Y.Z"
+    assert dispatches["release-candidate-smoke.yml"]["tag"] == "rc/vX.Y.Z-rc.N"
 
 
 def _resolve_outputs(tmp_path: Path, tag: str, latest_release: str) -> dict[str, str]:

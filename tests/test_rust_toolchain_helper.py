@@ -330,6 +330,10 @@ _NO_RUST_GROUPS = {
         ("release-smoke.yml", "archive"),
         ("release-smoke.yml", "shell-installer"),
         ("release-smoke-homebrew.yml", "homebrew"),
+        # Python, minisign and the released assets only: it verifies and installs a candidate.
+        ("release-candidate-smoke.yml", "verify"),
+        ("release-candidate-smoke.yml", "install"),
+        ("release-candidate-smoke.yml", "evidence"),
         ("release.yml", "plan"),
         ("release.yml", "sign"),
         ("release.yml", "host"),

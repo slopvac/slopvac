@@ -106,7 +106,11 @@ To promote `X.Y.Z`:
    ```
 
    `validate` accepts the commit because it is on `release-please--branches--main`. The candidate's Cargo and PyPI versions come from the tag, not from the `X.Y.Z` in its tree.
-6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease.
+6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease. Then dispatch the candidate smoke test from `main`, wait for it to succeed, and copy its `signed-artifacts-<triple>` records into `scripts/release-evidence.toml` (see [Fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
+
+   ```sh
+   gh workflow run release-candidate-smoke.yml -f tag=rc/vX.Y.Z-rc.N
+   ```
 7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then check out the candidate tag and run the full gate, which checks the `release-validation` approval against that tag. Squash-merge the release PR only when it exits 0:
 
    ```sh

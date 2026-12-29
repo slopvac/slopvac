@@ -1,0 +1,92 @@
+# Template for scripts/release-evidence.toml, the recorded approvals of a stable release.
+#
+# scripts/release_gate.py reads scripts/release-evidence.toml in full mode, the promotion
+# check (docs/release/readiness-gate.md, "Fill the evidence file"). Copy this file to that
+# name for the final candidate and fill in each item. Do not commit the filled copy.
+#
+# Every item below is pending, so a copy that nobody filled in fails every approval. An
+# item passes only with status = "pass", at least one https evidence link, an approver and
+# a TOML date such as 2026-12-29.
+#
+# Each item names its source:
+#   automated: a workflow run writes the record; copy it from that run.
+#   owner: the owner signs off by hand. Only the owner fills these in.
+
+# Source: owner. The security review of the plugin host, trust store, OCI client and
+# extraction (bead slopvac-8l4.9.11). Evidence: the review report or its tracking issue.
+[[item]]
+id = "security-review"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: automated. release-candidate-smoke.yml on the final candidate tag. Copy the four
+# signed-artifacts records from the run's summary or its signed-artifacts-evidence
+# artifact (bead slopvac-8l4.13.3).
+[[item]]
+id = "signed-artifacts-aarch64-apple-darwin"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: automated, from the same release-candidate-smoke.yml run.
+[[item]]
+id = "signed-artifacts-aarch64-unknown-linux-gnu"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: automated, from the same release-candidate-smoke.yml run.
+[[item]]
+id = "signed-artifacts-x86_64-unknown-linux-gnu"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: automated, from the same release-candidate-smoke.yml run.
+[[item]]
+id = "signed-artifacts-x86_64-unknown-linux-musl"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: owner. The GitHub Action contract (bead slopvac-8l4.13.6). Evidence: the
+# approving review, with a link to the action-test.yml run on the candidate.
+[[item]]
+id = "action-contract"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: owner. The published pre-commit hook contract (bead slopvac-8l4.13.8).
+[[item]]
+id = "hook-contract"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: owner. docs/contract/policies.md approved (bead slopvac-8l4.2.12). The
+# conformance-contract command item checks its section 4 rows; this is the approval.
+[[item]]
+id = "policies-doc"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: owner. The manual keyboard and screen-reader pass of policies section 2.3
+# (bead slopvac-8l4.12.2). The axe run is automated and is not this item.
+[[item]]
+id = "accessibility-manual-pass"
+status = "pending"
+evidence = []
+approver = ""
+
+# Source: owner. The release validation campaign on the final candidate (bead
+# slopvac-8l4.23.7). `candidate` is the full 40-hex commit SHA of the final candidate
+# tag; the gate requires it to equal that tag's commit and HEAD (--candidate).
+[[item]]
+id = "release-validation"
+status = "pending"
+evidence = []
+approver = ""
+candidate = ""
