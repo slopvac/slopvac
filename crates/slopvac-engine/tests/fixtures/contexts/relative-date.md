@@ -101,6 +101,13 @@ The matrix covers 3.11 and this version (3.12).
 <!-- silent: fp, the object of names with a version id in parentheses (slopvac-sc49.57) -->
 The tag names this release (v3.0.0-rc.12).
 
+<!-- silent: fp, a SemVer id with build metadata in parentheses (slopvac-sc49.57 review r6) -->
+The tag names this release (v3.0.0-rc.12+build.5).
+
+<!-- fires: tp, a SemVer id with build metadata before a subject that goes on (slopvac-sc49.57 review r6) -->
+<!-- matches: this release -->
+The trial expires and this release (v3.0.0-rc.12+build.5) removes the fallback.
+
 <!-- fires: tp, a version id in parentheses after a subject that goes on (slopvac-sc49.57) -->
 <!-- matches: this release -->
 The trial expires and this release (rc.12) removes the fallback.
