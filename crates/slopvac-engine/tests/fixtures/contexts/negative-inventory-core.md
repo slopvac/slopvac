@@ -95,6 +95,10 @@ Excluded:
 
 123. Browser checks.
 
+<!-- silent: fp, an ordered marker without a blank line fits the 4-byte limit -->
+Excluded:
+1. Browser checks.
+
 <!-- fires: tp, a main clause goes on after the comma -->
 The project does not pin, and neither does the template.
 

@@ -362,7 +362,7 @@ Both taggers match without regard to case.
 
 The core registers two more structural taggers, each emitting a tag of its own name over one block.
 
-- `inventory-label` tags a paragraph that is only `Excluded:`, `Not included:` or `Out of scope:`, in any case, when the next block is a list item and at most 4 bytes sit between them. Those bytes fit an LF blank line and a bullet marker with its space. A label before an ordered list, or one with a CRLF blank line, is not tagged, so the rule still reports it. The tagger sees only the blocks. The byte limit keeps a thematic break or another block between the two from passing.
+- `inventory-label` tags a paragraph that is only `Excluded:`, `Not included:` or `Out of scope:`, in any case, when the next block is a list item and at most 4 bytes sit between them. Those bytes fit an LF blank line and a bullet marker with its space. Without a blank line, a short ordered marker such as `1.` also fits, so that label is tagged. A label with a blank line before an ordered list, or one with a CRLF blank line, is not tagged, so the rule still reports it. The tagger sees only the blocks. The byte limit keeps a thematic break or another block between the two from passing.
   A label in a table cell, or a thematic break or a paragraph between the label and the list, gets no tag.
   `negative-inventory-core` skips it, because the list that follows is the inventory.
 - `topic-heading` tags a heading whose first word is a topic gerund, written as listed: `Logging`, `Caching`, `Testing`, `Linting`, `Versioning`, `Licensing`, `Tracing`, `Profiling`, `Debugging`, `Formatting`, `Packaging`, `Onboarding` or `Troubleshooting`.

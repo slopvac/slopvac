@@ -73,6 +73,21 @@ fn a_finding_covers_its_exact_source_bytes_and_line(#[case] source: &str) {
     assert_eq!(lines(&doc), [2]);
 }
 
+/// Current behavior, not the goal (slopvac-8l4.24.166): the comment reader has no notion of a
+/// Rust doc code block, so a word inside one is linted like the prose around it.
+#[rstest]
+#[case::block_doc_fence(
+    "/** Example.\n\n```\nlet leverage = 1;\n```\n*/\npub fn f() {}\n",
+    &[4]
+)]
+#[case::fence_after_an_unclosed_fence(
+    "/// ```\n/// let x = 1;\npub fn f() {}\n\n/// We leverage it.\n///\n/// ```\n/// let leverage = 1;\n/// ```\npub fn g() {}\n",
+    &[5]
+)]
+fn a_rust_doc_code_block_is_still_read(#[case] source: &str, #[case] lines_found: &[usize]) {
+    assert_eq!(lines(&lint(Language::Rust, source)), lines_found);
+}
+
 #[test]
 fn the_comment_marker_is_never_matched() {
     let source = "// we\n// leverage\n// it\n";
