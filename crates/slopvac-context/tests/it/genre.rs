@@ -45,21 +45,74 @@ fn heading_signal_reaches_the_threshold_exactly() {
     assert_eq!(r.reasons[0].detail, "heading `Release notes` (+3)");
 }
 
-/// A section titled Changelog, Migration or Upgrade is half the threshold: a README with one
-/// is no change communication, while two such headings or a release-notes heading decide.
+/// A section titled Changelog, Migration or Upgrade scores 1.5, half the threshold, so a
+/// README with one stays consumer. Changelog plus Migration counts once, because both match one
+/// signal; Changelog plus Summary counts twice, because they match different signals.
 #[test]
 fn a_lone_changelog_migration_or_upgrade_heading_stays_consumer() {
+    let registry = builtin_genres().unwrap();
+    let change_comms = |r: &slopvac_context::GenreResult| {
+        r.scores
+            .iter()
+            .find(|(id, _)| id == "change-comms")
+            .unwrap()
+            .1
+    };
     for heading in ["Changelog", "Migration", "Upgrade guide", "Upgrading"] {
-        let r = resolve("README.md", &format!("# T\n\n## {heading}\n\nA.\n"));
+        let r = resolve_in(
+            &registry,
+            "README.md",
+            &format!("# T\n\n## {heading}\n\nA.\n"),
+        );
         assert_eq!(r.id, "consumer", "{heading}");
+        assert!((change_comms(&r) - 1.5).abs() < f64::EPSILON, "{heading}");
     }
     for heading in ["Release notes", "What's new", "Breaking changes"] {
-        let r = resolve("README.md", &format!("# T\n\n## {heading}\n\nA.\n"));
+        let r = resolve_in(
+            &registry,
+            "README.md",
+            &format!("# T\n\n## {heading}\n\nA.\n"),
+        );
         assert_eq!(r.id, "change-comms", "{heading}");
     }
-    let r = resolve(
+    let r = resolve_in(
+        &registry,
+        "README.md",
+        "# T\n\n## Changelog\n\nA.\n\n## Migration\n\nB.\n",
+    );
+    assert!((change_comms(&r) - 1.5).abs() < f64::EPSILON);
+    let r = resolve_in(
+        &registry,
         "README.md",
         "# T\n\n## Changelog\n\nA.\n\n## Summary\n\nB.\n",
+    );
+    assert_eq!(r.id, "change-comms");
+}
+
+/// One heading that names both a release-notes phrase and an upgrade counts 3, not 3 plus 1.5,
+/// so a README with an Installation section stays consumer.
+#[test]
+fn an_upgrading_and_breaking_changes_heading_counts_once_in_a_readme() {
+    let r = resolve(
+        "README.md",
+        "# T\n\n## Installation\n\nA.\n\n## Upgrading and breaking changes\n\nB.\n",
+    );
+    assert_eq!(r.id, "consumer");
+    let change_comms = r
+        .scores
+        .iter()
+        .find(|(id, _)| id == "change-comms")
+        .unwrap();
+    assert!((change_comms.1 - 3.0).abs() < f64::EPSILON);
+}
+
+/// Separate Changelog and Breaking changes headings match different signals and add up to
+/// 4.5, which outscores a README's 3.5: the document is change-comms.
+#[test]
+fn separate_changelog_and_breaking_changes_headings_make_a_readme_change_comms() {
+    let r = resolve(
+        "README.md",
+        "# T\n\n## Installation\n\nA.\n\n## Changelog\n\nB.\n\n## Breaking changes\n\nC.\n",
     );
     assert_eq!(r.id, "change-comms");
 }
