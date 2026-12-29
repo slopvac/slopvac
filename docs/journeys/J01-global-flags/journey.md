@@ -302,7 +302,7 @@ for f in "--color never" "--no-color"; do
   k lint slop.md --format pretty $f
 done
 echo "part 3"
-for c in "rules" "explain core:orwell.unsupported-evaluative" "validate" "genre clean.md" "doctor" "setup --list"; do
+for c in "rules" "explain core:prose-inflation.slop-lexicon" "validate" "genre clean.md" "doctor" "setup --list"; do
   for f in "--offline" "--color never" "--no-color"; do
     sv_run "$c, $f first:" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" $f $c
     sv_run "$c, $f last:" sv.out env -u SLOPVAC_OFFLINE "$DENY" "$SLOPVAC" $c $f
