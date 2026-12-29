@@ -603,7 +603,9 @@ mod tests {
     /// has one.
     #[test]
     fn the_scanning_patterns_run_on_the_jit() -> TestResult {
-        if !Pattern::with_jit("a", false, true)?.is_jit() {
+        // Probed apart from the builder the scanners share: a builder that drops the JIT option
+        // would answer this probe "no JIT here" and pass the test unchecked.
+        if !Regex::new("a", Options::new().jit(true))?.is_jit() {
             return Ok(());
         }
         let on_interpreter: Vec<&str> = scanners()

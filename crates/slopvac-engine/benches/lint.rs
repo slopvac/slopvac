@@ -283,7 +283,7 @@ fn lexical_rules(bencher: Bencher<'_, '_>, copies: usize) {
 /// Lint one line of `copies` repetitions of a `negative-inventory-core` match with no sentence
 /// end, so every repetition is a finding on the same line (slopvac-8l4.23.229). The sizes show
 /// how the lint grows with the matches on one line: the time should double with the copies.
-#[divan::bench(args = [250, 500, 1_000], sample_count = 10)]
+#[divan::bench(args = [250, 500, 1000], sample_count = 10)]
 fn long_line_matches(bencher: Bencher<'_, '_>, copies: usize) {
     let engine = core_engine(core_sources());
     let text = format!("{}\n", "it does not pin it ".repeat(copies));

@@ -56,7 +56,11 @@ fn near_repeated_sentences(bencher: Bencher<'_, '_>, n: usize) {
 }
 
 /// Bytes of blank lines after the revision's one sentence.
-const BLANK_SIZES: [usize; 2] = [1 << 20, 4 << 20];
+#[expect(
+    clippy::unreadable_literal,
+    reason = "CodSpeed names a case by its value, and tests/test_codspeed_plan.py reads the literal"
+)]
+const BLANK_SIZES: [usize; 2] = [1048576, 4194304];
 
 /// A dropped sentence against a revision that is mostly blank lines (bead slopvac-8l4.11.39):
 /// the revision is tokenized in whole, which cost 276 ns for each byte on the PCRE2

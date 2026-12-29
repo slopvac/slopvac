@@ -93,12 +93,45 @@ def selected(plan: dict) -> list[str]:
     return sorted(u for u in bench_uris() if re.search(match.group(1), u))
 
 
+# The `Checked:` lines of an unfiltered run of the two benchmark binaries (cargo-codspeed 6.2.0:
+# `cargo codspeed build -m simulation --features codspeed -p slopvac-engine -p slopvac-agents`,
+# then `cargo codspeed run -p slopvac-engine -p slopvac-agents`). The names come from a run, not
+# from the sources, so a new benchmark or argument adds its line here from such a run.
+RUNTIME_URIS = [
+    f"crates/slopvac-agents/benches/claims.rs::{case}"
+    for case in (
+        "dropped_sentence_against_blank_lines[1048576]",
+        "dropped_sentence_against_blank_lines[4194304]",
+        "near_repeated_sentences[50]",
+        "near_repeated_sentences[200]",
+        "near_repeated_sentences[500]",
+        "repeated_sentences[50]",
+        "repeated_sentences[200]",
+        "repeated_sentences[500]",
+    )
+] + [
+    f"crates/slopvac-engine/benches/lint.rs::{case}"
+    for case in (
+        "diagram_restatement[25]",
+        "diagram_restatement[100]",
+        "diagram_restatement[400]",
+        "long_line_matches[250]",
+        "long_line_matches[500]",
+        "long_line_matches[1000]",
+        "build_core_engine",
+        "accuracy_subset",
+        "lint_markdown[clean.md]",
+        "lint_markdown[readme.md]",
+        "lexical_rules[1]",
+        "lexical_rules[2]",
+    )
+]
+
+
 def test_the_benchmark_sources_name_the_cases_the_runtime_ran():
-    # 12 and 8 cases: the counts of the `Checked:` lines of an unfiltered run of each binary.
     uris = bench_uris()
-    assert len(uris) == 20
+    assert sorted(uris) == sorted(RUNTIME_URIS)
     assert set(PR_URIS) <= set(uris)
-    assert "crates/slopvac-engine/benches/lint.rs::build_core_engine" in uris
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch", "release"])
