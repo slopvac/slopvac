@@ -244,7 +244,7 @@ fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn E
 /// its content gives, picks the profile. The genre `change-comms` turns the history rule off,
 /// so the comparison counts what `slopvac lint` reports.
 ///
-/// The detected case is MDX: an indented `# Changelog` is a heading in MDX, which has no
+/// The detected case is MDX: an indented `# Release notes` is a heading in MDX, which has no
 /// indented code, and code in Markdown. It scores the `change-comms` heading signal (3, the
 /// minimum) only when the document is read as MDX.
 #[rstest]
@@ -256,12 +256,12 @@ fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn E
 )]
 #[case::detected_in_mdx(
     "doc.mdx",
-    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
+    "    # Release notes\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
     0
 )]
 #[case::detected_in_upper_case_mdx(
     "doc.MDX",
-    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
+    "    # Release notes\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
     0
 )]
 #[case::no_block("doc.md", HISTORY, 1)]

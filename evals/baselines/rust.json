@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "1fed80d92efc544353aa37a2fe05ffdba3dccac9",
+  "commit": "9de4365c49a022ed0a98d969b5db0e4598241bb7",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -450,7 +450,7 @@
     },
     "core:docs-discipline.history-narration": {
       "recall": {
-        "hits": 4,
+        "hits": 5,
         "n": 5
       },
       "control_fpr": {
@@ -458,10 +458,10 @@
         "n": 1
       },
       "precision": {
-        "hits": 3,
-        "n": 14
+        "hits": 4,
+        "n": 15
       },
-      "human_findings": 22
+      "human_findings": 23
     },
     "core:docs-discipline.internal-refs": {
       "recall": {

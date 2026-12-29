@@ -176,6 +176,8 @@ pub enum PyEnvError {
         status: String,
         /// The end of its error output, raw.
         output: String,
+        /// The kept output starts inside a line, so its first line is a fragment.
+        starts_mid_line: bool,
     },
     /// The environment changed after its build (Y5).
     Changed {
@@ -250,6 +252,7 @@ impl PyEnvError {
                 step,
                 status,
                 output,
+                ..
             } => PyenvText::StepOutput {
                 head: Self::step_head(step, status),
                 output: output.clone(),
@@ -293,6 +296,7 @@ impl std::fmt::Display for PyEnvError {
                 step,
                 status,
                 output,
+                ..
             } => f.write_str(
                 &PyenvText::StepOutput {
                     head: esc(&Self::step_head(step, status)),
@@ -1300,6 +1304,7 @@ fn run(
             step: step.to_owned(),
             status: status.as_static().into(),
             output,
+            starts_mid_line: false,
         }
     })?;
     let status = loop {
@@ -1316,25 +1321,33 @@ fn run(
             step: step.to_owned(),
             status: PyenvPhrase::TimedOut.as_static().into(),
             output: String::new(),
+            starts_mid_line: false,
         });
     };
     if status.success() {
         return Ok(out_path);
     }
+    let (output, starts_mid_line) = tail(&err_path);
     Err(PyEnvError::Step {
         step: step.to_owned(),
         status: status.to_string(),
-        output: tail(&err_path),
+        output,
+        starts_mid_line,
     })
 }
 
-/// The last 4 KiB of a file, raw. [`PyEnvError`]'s `Display` escapes it.
-fn tail(path: &Path) -> String {
+/// The last 4 KiB of a file, raw, and whether they start inside a line. [`PyEnvError`]'s
+/// `Display` escapes the text.
+fn tail(path: &Path) -> (String, bool) {
     let Ok(bytes) = fs::read(path) else {
-        return String::new();
+        return (String::new(), false);
     };
     let start = bytes.len().saturating_sub(4096);
-    String::from_utf8_lossy(&bytes[start..]).into_owned()
+    let starts_mid_line = start > 0 && bytes[start - 1] != b'\n';
+    (
+        String::from_utf8_lossy(&bytes[start..]).into_owned(),
+        starts_mid_line,
+    )
 }
 
 fn probe(python: &Path, scratch: &Path, limit: Duration) -> Result<Probe, PyEnvError> {
@@ -1352,6 +1365,7 @@ fn probe(python: &Path, scratch: &Path, limit: Duration) -> Result<Probe, PyEnvE
         step: PyenvPhrase::StepProbe.as_static().into(),
         status: PyenvPhrase::UnreadableOutput.as_static().into(),
         output: e.to_string(),
+        starts_mid_line: false,
     })
 }
 
@@ -1544,6 +1558,42 @@ mod tests {
     /// the step's program never starts: a spawn that ignored the deadline would start it, or report
     /// the missing program. The test counts the give-ups of its own thread and holds no fence, so
     /// other tests in the same process neither move the count nor wait on this test.
+    /// What `sync` reports for a step that writes `stderr` and fails.
+    #[cfg(unix)]
+    fn sync_report_of_a_step_failing_with(stderr: &str) -> String {
+        let scratch = tempfile::tempdir().unwrap();
+        let written = scratch.path().join("written");
+        fs::write(&written, stderr).unwrap();
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "cat \"$1\" >&2; exit 2", "sh"])
+            .arg(&written);
+        let source = run(cmd, scratch.path(), "uv venv", Duration::from_secs(30)).unwrap_err();
+        let e = crate::sync::SyncError::PythonEnv {
+            id: "demo".parse().unwrap(),
+            source,
+        };
+        crate::cause::sync(Path::new("/project"), &e).to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stderr_tail_that_starts_inside_a_line_does_not_decide_the_kind_by_that_line() {
+        // The kept 4 KiB start at `permission denied/python`, which a path quotes in one case
+        // and which is a line of its own in the other.
+        let first = "permission denied/python\n";
+        let kept = format!("{first}{}\n", "y".repeat(4096 - first.len() - 1));
+        for (before, kind) in [
+            ("No interpreter found at /opt/", "other"),
+            ("Using CPython\n", "permission"),
+        ] {
+            assert_eq!(
+                sync_report_of_a_step_failing_with(&format!("{before}{kept}")),
+                format!("sync-failed: uv venv failed (exit status: 2): {kind}"),
+                "{before:?}"
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_spent_budget_gives_up_at_the_fence_without_starting_the_step() {

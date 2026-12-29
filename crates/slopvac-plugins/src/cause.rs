@@ -46,9 +46,152 @@ enum WithheldText {
     PluginText { code: String },
 }
 
-/// The registered entry of the withheld sentence, for the group's message registry.
-pub(crate) fn entries() -> &'static [Entry] {
-    WithheldText::entries()
+/// The kind of a failed child tool, from a closed list. It is the only part of the tool's own
+/// output that reaches the user: the output is never forwarded, because it can name paths
+/// outside the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolFailure {
+    /// The requested interpreter is not installed and could not be found.
+    PythonNotFound,
+    /// A download or connection failed.
+    Network,
+    /// The locked or requested packages could not be resolved.
+    Resolution,
+    /// The operating system refused access.
+    Permission,
+    /// Anything the allowlist does not recognise.
+    Other,
+}
+
+impl ToolFailure {
+    /// The kind of the failure that `output` (the end of a child tool's error output) reports.
+    /// Each kind has a list of known uv wordings, matched without case at the start of a
+    /// diagnostic (see [`diagnostic`]), so a path or name the diagnostic quotes never decides the
+    /// kind. A wording that is not on a list gives [`ToolFailure::Other`], and the output is
+    /// never shown.
+    pub(crate) fn classify(output: &str) -> Self {
+        const PERMISSION: &[&str] = &[
+            "permission denied",
+            "operation not permitted",
+            "access is denied",
+        ];
+        const PYTHON_NOT_FOUND: &[&str] = &[
+            "no interpreter found",
+            "no download found for request",
+            "no matching python",
+            "no python installations found",
+        ];
+        const NETWORK: &[&str] = &[
+            "failed to download",
+            "failed to fetch",
+            "dns error",
+            "connection refused",
+            "connection reset",
+            "tcp connect error",
+            "operation timed out",
+            "network is unreachable",
+        ];
+        const RESOLUTION: &[&str] = &[
+            "no solution found",
+            "failed to resolve",
+            "no matching distribution",
+            "hash mismatch",
+        ];
+        let text = output.to_ascii_lowercase();
+        let diagnostics: Vec<&str> = text.lines().map(diagnostic).collect();
+        let has = |words: &[&str]| {
+            diagnostics
+                .iter()
+                .any(|d| words.iter().any(|w| d.starts_with(w)))
+        };
+        if has(PERMISSION) {
+            Self::Permission
+        } else if has(PYTHON_NOT_FOUND) {
+            Self::PythonNotFound
+        } else if has(NETWORK) {
+            Self::Network
+        } else if has(RESOLUTION) {
+            Self::Resolution
+        } else {
+            Self::Other
+        }
+    }
+
+    /// The sentence of a failed step: its name and exit status, which are fixed phrases, and
+    /// this kind. The tool's output is not an input.
+    fn render(self, code: &str, step: &str, status: &str) -> String {
+        let (code, step, status) = (code.to_owned(), step.to_owned(), status.to_owned());
+        render(&match self {
+            Self::PythonNotFound => ToolFailedText::PythonNotFound { code, step, status },
+            Self::Network => ToolFailedText::Network { code, step, status },
+            Self::Resolution => ToolFailedText::Resolution { code, step, status },
+            Self::Permission => ToolFailedText::Permission { code, step, status },
+            Self::Other => ToolFailedText::Other { code, step, status },
+        })
+    }
+}
+
+/// The diagnostic that one lowercased stderr line carries, after its markers: leading space and
+/// symbols such as `×` or `╰─▶`, the ASCII marker `x`, and an `error:` or `caused by:` label.
+fn diagnostic(line: &str) -> &str {
+    let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let line = line.strip_prefix("x ").unwrap_or(line);
+    let line = line
+        .strip_prefix("error:")
+        .or_else(|| line.strip_prefix("caused by:"))
+        .unwrap_or(line);
+    line.trim_start()
+}
+
+/// A failed child tool: the step, its exit status and the kind, one message per kind.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+enum ToolFailedText {
+    /// The interpreter the step asked for was not found.
+    #[code("plugins-tool-failed-python-not-found")]
+    #[text("{code}: {step} failed ({status}): python-not-found")]
+    PythonNotFound {
+        code: String,
+        step: String,
+        status: String,
+    },
+    /// A download or connection failed.
+    #[code("plugins-tool-failed-network")]
+    #[text("{code}: {step} failed ({status}): network")]
+    Network {
+        code: String,
+        step: String,
+        status: String,
+    },
+    /// The packages could not be resolved.
+    #[code("plugins-tool-failed-resolution")]
+    #[text("{code}: {step} failed ({status}): resolution")]
+    Resolution {
+        code: String,
+        step: String,
+        status: String,
+    },
+    /// Access was refused.
+    #[code("plugins-tool-failed-permission")]
+    #[text("{code}: {step} failed ({status}): permission")]
+    Permission {
+        code: String,
+        step: String,
+        status: String,
+    },
+    /// A kind that is not on the list.
+    #[code("plugins-tool-failed-other")]
+    #[text("{code}: {step} failed ({status}): other")]
+    Other {
+        code: String,
+        step: String,
+        status: String,
+    },
+}
+
+/// The registered entries of the withheld sentences and the failed-tool kinds, for the group's
+/// message registry.
+pub(crate) fn entries() -> Vec<Entry> {
+    [WithheldText::entries(), ToolFailedText::entries()].concat()
 }
 
 /// The sentence that stands in for withheld detail, with the code of the failure it replaces.
@@ -176,6 +319,25 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
                 | PyEnvError::OfflinePythonMissing(_),
             ..
         } => e.to_string(),
+        // A failed child tool: the step, the status and a kind, never the tool's output.
+        SyncError::PythonEnv {
+            source:
+                PyEnvError::Step {
+                    step,
+                    status,
+                    output,
+                    starts_mid_line,
+                },
+            ..
+        } => {
+            // A fragment of a line can be the end of a quoted path, so it decides nothing.
+            let lines = if *starts_mid_line {
+                output.split_once('\n').map_or("", |(_, rest)| rest)
+            } else {
+                output
+            };
+            ToolFailure::classify(lines).render(e.code(), step, status)
+        }
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -344,6 +506,78 @@ mod tests {
         assert_eq!(slopvac_messages::Catalog::code(&reported), "sync-failed");
         assert_eq!(reported.to_string(), e.to_string());
         assert_ne!(reported.to_string(), withheld("sync-failed"));
+    }
+
+    /// uv stderr wordings, each with the kind and the label `sync-failed` shows for it. Each
+    /// names a path outside the project; one puts a wording of another kind inside its path, and
+    /// one carries a sentinel without a path.
+    const FIXTURES: [(&str, ToolFailure, &str); 8] = [
+        (
+            "error: No interpreter found for Python 3.12 in /home/u/.local/share/uv/python",
+            ToolFailure::PythonNotFound,
+            "python-not-found",
+        ),
+        (
+            "error: No interpreter found in /home/u/permission denied/python",
+            ToolFailure::PythonNotFound,
+            "python-not-found",
+        ),
+        (
+            "error: Failed to download `x`\n  Caused by: dns error: /etc/resolv.conf",
+            ToolFailure::Network,
+            "network",
+        ),
+        (
+            "  x No solution found when resolving dependencies:\n  \u{2570}\u{2500}\u{25b6} Because x was not found in /srv/private/req.txt",
+            ToolFailure::Resolution,
+            "resolution",
+        ),
+        (
+            "error: Failed to create virtual environment at /root/venv\n  Caused by: Permission denied (os error 13)",
+            ToolFailure::Permission,
+            "permission",
+        ),
+        (
+            "something new at /opt/secret that uv never said before",
+            ToolFailure::Other,
+            "other",
+        ),
+        ("uv printed SENTINEL-7Q2", ToolFailure::Other, "other"),
+        ("", ToolFailure::Other, "other"),
+    ];
+
+    fn step_failure(output: &str) -> SyncError {
+        SyncError::PythonEnv {
+            id: "demo".parse().unwrap(),
+            source: PyEnvError::Step {
+                step: "uv venv".to_owned(),
+                status: "exit status: 2".to_owned(),
+                output: output.to_owned(),
+                starts_mid_line: false,
+            },
+        }
+    }
+
+    #[test]
+    fn each_known_uv_wording_gives_its_kind_and_an_unknown_one_gives_other() {
+        for (output, kind, _) in FIXTURES {
+            assert_eq!(ToolFailure::classify(output), kind, "{output}");
+        }
+    }
+
+    #[test]
+    fn a_failed_tool_shows_its_step_status_and_kind_and_never_its_output() {
+        let registered = super::super::messages::message_entries();
+        for (output, _, label) in FIXTURES {
+            let shown = sync(Path::new("/project"), &step_failure(output)).to_string();
+            assert_eq!(
+                shown,
+                format!("sync-failed: uv venv failed (exit status: 2): {label}"),
+                "{output}"
+            );
+            let code = format!("plugins-tool-failed-{label}");
+            assert!(registered.iter().any(|e| e.code == code), "{code}");
+        }
     }
 
     #[test]
