@@ -1,7 +1,7 @@
 ---
 id: J19
 title: Learn slopvac from the documentation site
-version: 5
+version: 6
 status: draft
 last_reviewed: 2026-12-25
 actors: [new-user]
@@ -98,8 +98,8 @@ PY
 echo "under test: $SLOPVAC_RC"
 ```
 
-- **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200. For 3.0 the command of that row is `'uv tool install slopvac'`, with `pin None`. While 3.0 is a candidate, the page pins the candidate that the README names, and the command is `'uv tool install 'slopvac==V''` with `pin V`. The page copies the README install section without a PyPI lookup (`scripts/docs/install_page.py:21-31`), so the pin can lag a newer upload. The last line records the version that the run installed. The run compares it with `V`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
-- **Expect (negative):** the page presents no channel as installable now unless it can install the release under test. A row that the README marks as not available yet, such as Homebrew or the release archives before 3.0.0 (`README.md:45-46`), is an accurate notice and not a defect. The final 3.0 page lists each channel as available, and each then installs it.
+- **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200, and the command of that row is `'uv tool install slopvac'`, with `pin None`. The page describes the released 3.0.0, as the README does, and copies the README install section without a PyPI lookup (`scripts/docs/install_page.py`). The last line records the version that the run installed. Before 3.0.0 is on PyPI, the unpinned command installs the newest stable release, so S2 does not compare that version with the page (G3).
+- **Expect (negative):** the row holds no `slopvac==` pin. The page lists the uv, pip and Homebrew channels of the 3.0.0 release, as the README does, and marks none of them as a candidate.
 - **Trace:** `docs/guides/quick-start.md` ("Before you start" links the Install page), `docs/guides/install.md`, `scripts/docs/build_site.py` (`release_ref`).
 
 ### S3 -- Follow the quick start {#S3}
@@ -380,24 +380,25 @@ F https://slopvac.dev/v3/guides/formats/ formats.html | cut -d' ' -f1,3
 "$VENV/bin/python" - <<'EOF'
 import re
 text = open("formats.html").read()
-print("12 formats" in re.sub(r"<[^>]+>", "", text), [h for h in re.findall(r'<h2[^>]*id="([^"]+)"', text)][:6])
+ids = [h for h in re.findall(r'<h2[^>]*id="([^"]+)"', text) if h != "starlight__on-this-page"]
+print("12 formats" in re.sub(r"<[^>]+>", "", text), ids[:6])
 EOF
 "$SLOPVAC" lint --help | grep -o 'possible values: text[^]]*' | tr ',' '\n' | wc -l | tr -d ' '
 ```
 
-- **Expect:** `200 text/html`, then `True` and a list of second-level heading ids that starts with `input-formats`. The last line is `12`: the 12 report formats that the page names are the possible values of `--format`.
+- **Expect:** `200 text/html`, then `True` and a list of the second-level heading ids of the page body that starts with `input-formats`. The step leaves out `starlight__on-this-page`, the heading of the table of contents that Starlight adds. The last line is `12`: the 12 report formats that the page names are the possible values of `--format`.
 - **Expect (negative):** the page names no input suffix that `slopvac lint` refuses.
 - **Trace:** `docs/guides/formats.md`, `docs/site.md` (the guides are ordered by their `order` key), PR #1702, PR #1692.
 - **Needs:** the page published on `https://slopvac.dev/`. The site answered 404 for `/v3/guides/formats/` on 2026-12-24, before the deploy from `main` that follows PR #1702. The step stays unverified until that deploy, with the reason kind `candidate`.
 
 ## Success criteria
 
-- SC1: The install command of S2 agrees with the release that the site links: no pin for a final release, the same candidate for a candidate build.
+- SC1: The install command of S2 is the unpinned command of the released 3.0.0, as in the README.
 - SC2: In S3, 5 of 5 published commands, 2 of 2 input files and 5 of 5 exit codes equal the checked-in scenario. 5 of 5 candidate runs give no `check_step` problem, and the second `init` keeps the sentinel bytes.
 - SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
-- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page of a candidate build pins 1 version with a wheel on PyPI, and the Install page of the final release pins none (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
+- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins no version, as for the released 3.0.0 (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
 - SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
@@ -418,6 +419,9 @@ EOF
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ6** 2026-12-29 · S2, S11 · behavior-change
+  The README and the Install page describe the released 3.0.0, so the `uv (default)` row is `uv tool install slopvac` with no pin, also while 3.0 is a candidate. S11 leaves out the `starlight__on-this-page` heading of the table of contents when it reads the heading ids.
+  Evidence: PR #1835 (`b2ea3ae9f`), journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)
 - **Δ4** 2026-12-25 · S1, S2, S3, S8 · behavior-change
   The landing page now has the sections inputs, agents, runs, tune, plugins and next, and states the rule and category counts in the tune section. The quick start links the Install page, not the README. The quick-start scenario holds seven steps and a `slopvac.toml` block. The steps follow these pages, checked against the live site built from `8fb4516e2`.
   Evidence: `docs/landing.md`, `docs/guides/install.md`, `tests/docs/scenarios/quick-start.toml` · by: journey-scribe (intent-gated)

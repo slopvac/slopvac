@@ -1,7 +1,7 @@
 ---
 id: J02
 title: Lint files, directories and standard input
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -31,7 +31,7 @@ printf 'def f(x):\n    # This seamless helper leverages a robust loop to delve i
 printf 'The behavior of the center is gray.\n' > us.md
 printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine.\n' > w.md
 printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this fine.\n' > w59.md
-printf 'The cafe has a utilize theme and an em dash \342\200\224 here.\n' > f.md
+printf 'The cafe has a utilize theme in order to show an em dash \342\200\224 here.\n' > f.md
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 ```
 
@@ -222,22 +222,22 @@ rc=0; "$SLOPVAC" lint docs --diff-working-tree --json > r.json || rc=$?; echo "e
 
 ### S13 -- Apply safe replacements {#S13}
 
-- **Do:** copy the file with the wordy word and the em dash, run `--fix` on the copy, and compare the copy with the original. Then run `--fix` on a clean file.
+- **Do:** copy the file with the two wordy phrases and the em dash, run `--fix` on the copy, and compare the copy with the original. Then run `--fix` on a clean file.
 
 ```sh
 cd "$JROOT/work/j02"
 cp f.md fix.md
 rc=0; "$SLOPVAC" lint fix.md --fix --json > r.json || rc=$?; echo "fix exit=$rc"
 "$VENV/bin/python" "$JREP" lint r.json | grep '^F' | cut -d' ' -f4 | sort -u
-sed 's/utilize/use/' f.md | cmp - fix.md && echo "only utilize changed"
+sed 's/in order to/to/' f.md | cmp - fix.md && echo "only in order to changed"
 ls fix.md* | wc -l | tr -d ' '
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > clean-fix.md; cp clean-fix.md clean-fix.orig
 rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix exit=$rc"; cmp clean-fix.md clean-fix.orig && echo "clean file unchanged"
 ```
 
-- **Expect:** `fix exit=1`, because the em dash findings remain. The rule list holds `core:prose-format.no-unicode-dash` and `core:ai-tells-formatting.em-dash-density` and no `core:prose-craft.wordiness`, because the fix removed it. `only utilize changed` prints, and the file count is `1`. The clean file prints `clean fix exit=0` and `clean file unchanged`.
-- **Expect (negative):** the fix keeps the other words of the file and writes no backup file next to it.
-- **Trace:** `docs/reference/cli.md` (`--fix`: apply safe replacements).
+- **Expect:** `fix exit=1`, because the em dash findings remain. The rule list holds `core:prose-format.no-unicode-dash`, `core:ai-tells-formatting.em-dash-density` and `core:prose-craft.wordiness`, and no `core:orwell.compound-preposition`. The fix replaced `in order to` with `to`, so the compound preposition finding is gone. It left `utilize`, because its short form changes with the sentence, so slopvac withholds that fix and the wordiness finding stays. `only in order to changed` prints, and the file count is `1`. The clean file prints `clean fix exit=0` and `clean file unchanged`.
+- **Expect (negative):** the fix keeps the other words of the file, `utilize` included, and writes no backup file next to it.
+- **Trace:** `docs/reference/cli.md` (`--fix`: apply safe replacements), PR #1831 (withheld fixes).
 
 ### S14 -- Show categories with no findings {#S14}
 
@@ -318,18 +318,18 @@ wc -l < "$JROOT/open.record" | tr -d ' '
 
 ### S18 -- Preview a fix with --dry-run {#S18}
 
-- **Do:** copy the file with the wordy word, run `--fix --dry-run` on the copy, and check that the file did not change.
+- **Do:** copy the file with the wordy phrases, run `--fix --dry-run` on the copy, and check that the file did not change.
 
 ```sh
 cd "$JROOT/work/j02"
 cp f.md dry.md
 rc=0; "$SLOPVAC" lint dry.md --fix --dry-run > dry.out || rc=$?; echo "dry-run exit=$rc"
 cmp f.md dry.md && echo "file unchanged"
-grep -c '^-The cafe has a utilize' dry.out || true
-grep -c '^+The cafe has a use' dry.out || true
+grep -c '^-The cafe has a utilize theme in order to' dry.out || true
+grep -c '^+The cafe has a utilize theme to show' dry.out || true
 ```
 
-- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `utilize` and one `+` line that holds `use`, so both counts are `1`.
+- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `in order to` and one `+` line that holds `to` in its place and keeps `utilize`, so both counts are `1`.
 - **Expect (negative):** `--dry-run` writes nothing: the copy keeps every byte, and no file appears next to it.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and write nothing), `docs/contract/config.md` section 1.3.4.
 
@@ -390,6 +390,9 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
 
 ## Delta log
 
+- **Δ5** 2026-12-29 · P2, S13, S18 · behavior-change
+  `--fix` withholds the `utilize` replacement, because its short form depends on the sentence. The fixture adds `in order to`, which keeps its fix, so S13 and S18 still see one fix applied, and `utilize` stays with its finding.
+  Evidence: PR #1831 (`a40fbf306`), journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)
 - **Δ4** 2026-12-29 · S6 · behavior-change
   `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`. S6 selects the rule `core:prose-craft.first-person-plural` and the category `prose-craft` instead, and that rule alone passes the gate.
   Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
