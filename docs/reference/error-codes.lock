@@ -1416,6 +1416,7 @@ plugins-arg-bad-namespace text
 plugins-arg-bad-registry text
 plugins-author-input-missing text
 plugins-author-output-occupied text
+plugins-author-package-description text
 plugins-author-version-untaggable text
 plugins-budget-exceeded text
 plugins-budget-stderr-bytes text

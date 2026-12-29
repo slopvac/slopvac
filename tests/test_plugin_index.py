@@ -1013,6 +1013,13 @@ def test_a_stale_run_on_the_same_patch_leaves_both_tags(
     )
     tags = json.loads((store / "tags.json").read_text())
     assert tags[f"{INDEX}:latest"] == tags[f"{INDEX}:1.0.12"]
+    served = json.loads(FakeStore(store).get(f"{INDEX}:1.0.12") or b"{}")
+    assert served["annotations"]["org.opencontainers.image.description"] == (
+        "The slopvac plugin index. Install a plugin with: slopvac plugins add <name>"
+    )
+    assert served["annotations"]["org.opencontainers.image.source"] == (
+        "https://github.com/slopvac/slopvac"
+    )
     before = _registry_state(store)
     temp = _stage(tmp_path / "run-b", stale_snapshot, stale, signer)
     assert _index_push(temp, "1.0.12") == "Require the registry that the build read"

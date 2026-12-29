@@ -393,8 +393,14 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
         manifest["artifactType"],
         "application/vnd.slopvac.plugin.data.v1"
     );
-    assert_eq!(manifest["annotations"]["dev.slopvac.id"], "acme");
-    assert_eq!(manifest["annotations"]["dev.slopvac.version"], "0.1.0");
+    assert_eq!(
+        manifest["annotations"],
+        serde_json::json!({
+            "dev.slopvac.id": "acme",
+            "dev.slopvac.version": "0.1.0",
+        }),
+        "a third-party destination gets no package-page annotations"
+    );
 
     let statement_bytes = fs::read(layout.join("statement.json")).unwrap();
     let statement: Value = serde_json::from_slice(&statement_bytes).unwrap();
@@ -427,6 +433,46 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
         blob(&layout, manifest["config"]["digest"].as_str().unwrap()),
         b"{}"
     );
+}
+
+#[rstest::rstest]
+#[case::first_party(
+    "oci://ghcr.io/slopvac/plugins/acme",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+        "org.opencontainers.image.description":
+            "A slopvac plugin. Install with: slopvac plugins add acme",
+        "org.opencontainers.image.source": "https://github.com/slopvac/slopvac",
+    })
+)]
+#[case::first_party_namespace_on_another_registry(
+    "oci://registry.example/slopvac/plugins/acme",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+    })
+)]
+fn build_adds_package_page_annotations_only_for_a_first_party_destination(
+    #[case] to: &str,
+    #[case] annotations: Value,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox
+        .plugins(
+            Some(EPOCH),
+            &["build", "acme", "--to", to, "--key-id", KEY_ID],
+        )
+        .code(0);
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(manifest["annotations"], annotations);
 }
 
 #[test]

@@ -855,16 +855,22 @@ jobs:
             --layout "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
 
       # The document comes first, then the statement and the signature: the reader accepts
-      # these three layers only. latest does not move yet.
+      # these three layers only. latest does not move yet. The description is inline text, not
+      # a message-registry entry: this job runs no slopvac binary, and the text is the GHCR
+      # package page of the first-party index, which no slopvac command prints.
       - name: Push the index under its version
         if: ${{ steps.current.outputs.tagged == 'false' }}
         working-directory: ${{ runner.temp }}/index/layout
+        env:
+          DESCRIPTION: "The slopvac plugin index. Install a plugin with: slopvac plugins add <name>"
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- push "$INDEX:$VERSION" \
             --artifact-type "$ARTIFACT_TYPE" \
             --annotation "dev.slopvac.id=plugin-index" \
             --annotation "dev.slopvac.version=$VERSION" \
+            --annotation "org.opencontainers.image.description=$DESCRIPTION" \
+            --annotation "org.opencontainers.image.source=https://github.com/slopvac/slopvac" \
             "plugin-index.json:${MEDIA_INDEX}" \
             "statement.json:${MEDIA_STATEMENT}" \
             "statement.json.minisig:${MEDIA_SIGNATURE}"

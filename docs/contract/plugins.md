@@ -288,6 +288,8 @@ The command writes an OCI image layout to `<path>/target/plugin/`. It replaces t
 - the manifest of threat-model.md section 5.1, without the two signature layers, with the `artifactType` of the plugin's kind, the empty config blob, one pack layer and the `dev.slopvac.id` and `dev.slopvac.version` annotations;
 - `statement.json`, the canonical statement for that manifest, unsigned.
 
+Only for a first-party destination, a repository under `ghcr.io/slopvac/`, does the manifest also have the `org.opencontainers.image.description` and `org.opencontainers.image.source` annotations, which verification does not read.
+
 The one entry in `index.json` names the manifest. Its annotation `org.opencontainers.image.ref.name` holds the plugin version, and `dev.slopvac.destination` holds the repository of `--to`.
 
 The statement takes its fields from these sources:

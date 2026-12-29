@@ -289,6 +289,7 @@ fn build_with(
             key_id,
             not_before,
         ),
+        destination.registry(),
         layer,
     );
     let wrote = unsigned
