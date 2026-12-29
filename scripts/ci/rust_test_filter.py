@@ -15,11 +15,11 @@ what they build and run: the plan and the `rust` job both read its mode. The rul
   workspace crates that reach a selected crate through any dependency kind, so they hold
   every binary the filterset can match.
 * Any other path runs every test: any Cargo.toml, a crate's tests, fixtures, benches, data
-  or build script, docs, schemas, root files and anything unknown. A manifest can change
-  the features cargo unifies across the workspace build, and so the behaviour of a crate
-  that does not depend on it. A test can read any file by a path that cargo's dependency
-  graph does not show, and no scan of the sources can bound those readers, so the script
-  does not try.
+  or build script, docs, schemas, root files, a vendored crate under vendor/ and anything
+  unknown. A manifest can change the features cargo unifies across the workspace build, and
+  so the behaviour of a crate that does not depend on it. A test can read any file by a path
+  that cargo's dependency graph does not show, and no scan of the sources can bound those
+  readers, so the script does not try.
 
 A deletion and both sides of a rename are changed paths, so a rename selects both crates.
 Any doubt (an unreadable or empty diff, no crate map or dependency graph, a package name

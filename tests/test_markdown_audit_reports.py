@@ -393,6 +393,25 @@ def test_routing_covers_the_authored_documents_that_the_config_does_not_exclude(
     assert json.loads(line.removeprefix("ROUTING "))["documents"] == 3
 
 
+def test_a_vendored_upstream_document_is_not_an_authored_document(tmp_path) -> None:
+    """vendor/markdown keeps upstream's README byte for byte; its VENDOR.md is ours."""
+    seen = tmp_path / "authored-inputs.json"
+    record = (
+        f'__import__("pathlib").Path({str(seen)!r}).write_text('
+        '__import__("json").dumps([d["path"] for d in report["documents"]]))'
+    )
+    files = {
+        "vendor/markdown/README.md": "# Upstream\n",
+        "vendor/markdown/VENDOR.md": "# Vendored\n",
+        "docs/engineering.md": "# Engineering\n",
+    }
+    done = run_audit(tmp_path, {"files": files, "authored": record})
+    assert_output_contract(done, tmp_path)
+    authored = set(json.loads(seen.read_text(encoding="utf-8")))
+    assert "vendor/markdown/README.md" not in authored
+    assert {"vendor/markdown/VENDOR.md", "docs/engineering.md"} <= authored
+
+
 # ---- the routing check on `--explain-config --format json` -------------------------
 
 

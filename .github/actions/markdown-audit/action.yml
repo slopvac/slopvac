@@ -149,6 +149,10 @@ runs:
                 return "managed"
             if path.startswith(".beads/") or path.startswith(".agents/skills/beads/"):
                 return "managed"
+            # Vendored upstream copies, kept byte for byte so that an update stays a plain
+            # replacement (vendor/pcre2-sys/VENDOR.md). That file is ours and stays authored.
+            if path.startswith("vendor/") and not path.endswith("/VENDOR.md"):
+                return "managed"
             return "authored"
 
         class_counts = dict(collections.Counter(document_class(path) for path in files))

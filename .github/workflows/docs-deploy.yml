@@ -27,6 +27,7 @@ on:
       - "tests/docs/**"
       - "schemas/**"
       - "crates/**"
+      - "vendor/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

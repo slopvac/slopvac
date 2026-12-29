@@ -27,6 +27,8 @@ code:
   - 'rust-toolchain.toml'
   # .cargo/config.toml sets how the binary links PCRE2.
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   # build.rs of slopvac-report reads docs/site.toml, and the tests build with the pinned
   # toolchain that this script installs.
   - 'docs/site.toml'
@@ -107,6 +109,8 @@ py-tools:
   - 'Cargo.lock'
   - 'rust-toolchain.toml'
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   - 'crates/**'
   - 'docs/site.toml'
   - 'docs/contract/**'
@@ -134,6 +138,8 @@ py-contracts:
   - 'Cargo.lock'
   - 'rust-toolchain.toml'
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   - 'schemas/**'
   - 'docs/contract/**'
   - 'docs/site.toml'
@@ -229,6 +235,8 @@ rust:
   # from their tests. tests/test_ci_routing.py derives the include_* paths from the
   # sources, so a new embedded input cannot escape this class.
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   - '.config/**'
   - 'clippy.toml'
   - 'about.toml'
@@ -289,6 +297,8 @@ accuracy:
   - 'Cargo.lock'
   - 'rust-toolchain.toml'
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   - '.config/nextest.toml'
   - 'scripts/ci/install-rust-toolchain.sh'
   # slopvac-engine's library, its data and manifest, and its tests. The ratchet's filter
@@ -525,6 +535,8 @@ docs-site:
   - 'packages/*/pyproject.toml'
   # The tests build the Rust examples with the pinned toolchain and the checkout's cargo settings.
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   - 'scripts/ci/install-rust-toolchain.sh'
 
 # The composite action at the repository root, run with the binary built from
@@ -542,6 +554,8 @@ action:
   - 'rust-toolchain.toml'
   # The gate builds the binary, so .cargo/config.toml (PCRE2 linking) changes it too.
   - '.cargo/**'
+  # The vendored crates that Cargo.toml selects with [patch.crates-io].
+  - 'vendor/**'
   # The prime prose gate lints the guidance text that the binary renders. Besides crates/,
   # the binary embeds the config schemas and the legacy profiles, and the gate reads the
   # script and the fixture config (.github/action-fixtures/** is above).

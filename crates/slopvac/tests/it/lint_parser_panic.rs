@@ -17,8 +17,13 @@ use crate::support;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-/// The first input that `markdown` 1.0.0 panics on, from markdown-rs PR 208.
+/// The first input that `markdown` 1.0.0 panicked on, from markdown-rs PR 208. The vendored
+/// copy parses it (markdown-rs#287).
 const REPRODUCER: &[u8] = b"=\n=\n=\na\n=\n";
+
+/// An MDX JSX tag left open in ATX heading text: the vendored `markdown` still panics at
+/// `to_mdast.rs:1252`, "expected heading on stack".
+const ATX_UNCLOSED_TAG: &[u8] = b"# <a> #\n";
 
 /// The crash inputs of the `parse_document` fuzz target, without their selector byte.
 fn crash(seed: &[u8]) -> Vec<u8> {
@@ -97,39 +102,96 @@ fn the_path_check_flags_absolute_paths(#[case] text: &str, #[case] want: Option<
 }
 
 #[rstest]
-#[case::reproducer(REPRODUCER.to_vec())]
-// The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
-#[case::crash_344aa5(crash(include_bytes!("../fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
-#[case::crash_22a208(crash(include_bytes!("../fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
-#[case::crash_8876287(crash(include_bytes!("../fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
-#[case::crash_3e8920(crash(include_bytes!("../fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
+#[case::atx_unclosed_tag(ATX_UNCLOSED_TAG.to_vec())]
 fn a_parser_panic_is_a_lint_failed_notice(
     #[case] bytes: Vec<u8>,
+    #[values(false, true)] fix: bool,
+) -> TestResult {
+    assert_contained(
+        ("a.mdx", &bytes),
+        ("ok.md", "# Ok\n\nHello there.\n"),
+        &[],
+        fix,
+    )
+}
+
+/// What the report says about `a.mdx`.
+enum Read {
+    /// A document result and no notice.
+    Document,
+    /// No document result and one MDX syntax notice at this position.
+    SyntaxError(&'static str),
+}
+
+/// Inputs on which `markdown` 1.0.0 panicked in `to_mdast` (lines 193 and 1277). The
+/// vendored copy reads each one: the file lints, or it is an MDX syntax error, and never the
+/// contained parser failure. `--fix` leaves a file that does not parse alone.
+#[rstest]
+#[case::reproducer(REPRODUCER.to_vec(), Read::Document)]
+// The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
+#[case::crash_344aa5(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")),
+    Read::Document
+)]
+#[case::crash_22a208(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")),
+    Read::SyntaxError("line 2, column 3")
+)]
+#[case::crash_8876287(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")),
+    Read::SyntaxError("line 2, column 4")
+)]
+#[case::crash_3e8920(
+    crash(include_bytes!("../fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")),
+    Read::SyntaxError("line 2, column 3")
+)]
+fn a_former_parser_panic_is_not_a_parser_failure(
+    #[case] bytes: Vec<u8>,
+    #[case] read: Read,
     #[values(false, true)] fix: bool,
 ) -> TestResult {
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
     let home = tempfile::tempdir_in(support::neutral_dir())?;
     fs::write(dir.path().join("a.mdx"), &bytes)?;
-    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
-    let args: &[&str] = if fix {
-        &["lint", "--fix", "a.mdx", "ok.md"]
-    } else {
-        &["lint", "a.mdx", "ok.md"]
-    };
-    let out = slopvac(dir.path(), home.path(), args)?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut args = vec!["lint", "--format", "json"];
+    if fix {
+        args.push("--fix");
+    }
+    args.push("a.mdx");
+    let out = slopvac(dir.path(), home.path(), &args)?;
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let all = format!("{stdout}{stderr}");
-    assert_eq!(out.status.code(), Some(2), "{all}");
-    assert!(all.contains("lint-failed"), "{all}");
-    assert!(all.contains("the parser failed on this input"), "{all}");
-    assert!(
-        all.contains("ok.md"),
-        "the clean file is still reported:\n{all}"
-    );
-    assert_quiet("stdout", &stdout, dir.path(), home.path());
-    assert_quiet("stderr", &stderr, dir.path(), home.path());
-    assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+    assert!(!stderr.contains("panicked at"), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let documents: Vec<&serde_json::Value> = report["documents"]
+        .as_array()
+        .expect("the report has documents")
+        .iter()
+        .map(|d| &d["path"])
+        .collect();
+    let notices = report["notices"]
+        .as_array()
+        .expect("the report has notices");
+    match read {
+        Read::Document => {
+            assert_eq!(out.status.code(), Some(0), "{stderr}");
+            assert_eq!(documents, ["a.mdx"]);
+            assert!(notices.is_empty(), "{notices:?}");
+        }
+        Read::SyntaxError(at) => {
+            assert_eq!(out.status.code(), Some(2), "{stderr}");
+            assert!(documents.is_empty(), "{documents:?}");
+            assert_eq!(
+                *notices,
+                [serde_json::json!({
+                    "code": "lint-failed",
+                    "level": "warning",
+                    "message": format!("a.mdx: MDX syntax error: at {at}"),
+                    "path": "a.mdx",
+                })]
+            );
+            assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+        }
+    }
     Ok(())
 }
 
@@ -226,12 +288,11 @@ fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestRe
     Ok(())
 }
 
-/// The inputs below are copies of the `fuzz/seeds/config_load/` seeds. `toml_edit` panics on
-/// them when it is built with `toml_parser` 1.1.7, and the shipped lock holds 1.1.5, which
-/// returns an error. With the shipped lock these inputs do not panic, so this test pins the
-/// `config-parse` error path (exit 2) and that stdout and stderr carry no panic output, absolute paths
-/// or registry text. The silent hook under `toml_parser` 1.1.7 is shown by the one-off red run
-/// in the PR body, not by this test.
+/// The inputs below are copies of the `fuzz/seeds/config_load/` seeds. `toml_edit` 0.25.21
+/// panics on them when it is built with `toml_parser` 1.1.7, and the shipped lock holds
+/// `toml_edit` 0.25.22, which returns an error. With the shipped lock these inputs do not
+/// panic, so this test pins the `config-parse` error path (exit 2) and that stdout and stderr
+/// carry no panic output, absolute paths or registry text.
 #[rstest]
 #[case::config_d33d6d(include_bytes!("../fixtures/parser-panic/config-rv-panic-d33d6db442e836adc88e145c0573b79e23639bd8").to_vec())]
 #[case::config_cbc7a1(include_bytes!("../fixtures/parser-panic/config-rv-panic-cbc7a19558595013399799c6256ae0ada049b2c6").to_vec())]
@@ -290,5 +351,33 @@ fn an_mdx_syntax_error_notice_quotes_no_document_text() -> TestResult {
         );
         assert!(!String::from_utf8_lossy(&out.stderr).contains(tag));
     }
+    Ok(())
+}
+
+/// A character reference with no `;` at the end of a JSX attribute value made `markdown`
+/// 1.0.0 index past the value (markdown-rs#265), so the file was a `lint-failed` notice with
+/// exit 2. It now lints: exit 0 or 1, and no `lint-failed` notice in the JSON report.
+#[rstest]
+#[case::abbreviation("<abbr title=\"AT&T\">AT&T</abbr> is a company.\n")]
+#[case::minimal("<a b=\"&a\">x</a>\n")]
+fn an_attribute_reference_with_no_semicolon_lints(#[case] text: &str) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join("a.mdx"), text)?;
+    let out = slopvac(
+        dir.path(),
+        home.path(),
+        &["lint", "a.mdx", "--format", "json"],
+    )?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(matches!(out.status.code(), Some(0 | 1)), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let notices = report["notices"]
+        .as_array()
+        .expect("the report has notices");
+    assert!(
+        notices.iter().all(|n| n["code"] != "lint-failed"),
+        "{notices:?}"
+    );
     Ok(())
 }

@@ -1,5 +1,6 @@
-//! Inputs that `toml_parser` 1.1.7 turned into a `toml_edit` panic (`parser/document.rs:198`
-//! and `:201`). Shipped builds hold `toml_parser` 1.1.5 and answer each with a parse error.
+//! Inputs that `toml_parser` 1.1.7 turned into a `toml_edit` 0.25.21 panic
+//! (`parser/document.rs:198` and `:201`). Shipped builds hold `toml_edit` 0.25.22 with
+//! `toml_parser` 1.1.7 and answer each with a parse error.
 //! A dependency bump that brings the panic back fails these tests, because every call below
 //! runs bare: nothing here catches an unwind, so a panic is a failed test.
 //!

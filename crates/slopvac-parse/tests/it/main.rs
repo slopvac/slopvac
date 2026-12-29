@@ -12,6 +12,7 @@ mod html_robustness;
 mod html_segments;
 mod html_view;
 mod mdx_syntax;
+mod parser_panics;
 mod projection;
 mod projection_bytes;
 mod reference;

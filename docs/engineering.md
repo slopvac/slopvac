@@ -916,6 +916,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason: Version 0.2.10 vendors PCRE2 10.46, and the rules need 10.43 or later.
 - Source: [`Cargo.toml`](../Cargo.toml)
 
+### markdown from a vendored copy
+
+- Departure: `markdown` 1.0.0 is built from `vendor/markdown` through `[patch.crates-io]` in the root `Cargo.toml` and `fuzz/Cargo.toml`, not from the crates.io archive
+- Standard: Third-party crates come unmodified from crates.io (`deny.toml`, `[sources]`)
+- Reason:
+  - markdown 1.0.0 panics on small MDX inputs, and the upstream fixes are open pull requests with no release (`vendor/markdown/VENDOR.md` lists each change and its upstream pull request).
+  - A contained panic still fails the file with `lint-failed` and exit 2.
+  - No crate that depends on `markdown` is published (`publish = false`), so every build of this repository uses the copy.
+  - Alternatives considered: wait for a release (each panic stays a `lint-failed` file until then), or a git dependency on a fork (`deny.toml` allows no git source).
+  - Residual risk: the copy does not follow upstream; a markdown-rs release must be checked against `VENDOR.md` before the copy is dropped.
+  - Revisit when a markdown-rs release carries every change in `VENDOR.md`.
+- Source: [`Cargo.toml`](../Cargo.toml), [`VENDOR.md`](../vendor/markdown/VENDOR.md)
+
 ### jsonschema without default features
 
 - Departure: `jsonschema` with `default-features = false`
@@ -1793,7 +1806,9 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - in `slopvac-config`: the TOML parse (`toml_edit`, in `tree::parse_toml`), which `slopvac.toml` and the files it extends go through.
 - Standard: "Keep panics out of library code" ([Errors](#errors))
 - Reason:
-  - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs (`to_mdast.rs:193` and `to_mdast.rs:1277`), `toml_edit` panics on small front-matter and `slopvac.toml` inputs when it is built with `toml_parser` 1.1.7 (the shipped lock holds 1.1.5, which returns an error), and upstream has no fixed release.
+  - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs. The vendored copy fixes `to_mdast.rs:193` and `to_mdast.rs:1277`, and other `unreachable!` sites stay reachable, such as `to_mdast.rs:1252`.
+  - `toml_edit` 0.25.19 to 0.25.21 panic on small front-matter and `slopvac.toml` inputs when they are built with `toml_parser` 1.1.7. The shipped lock holds `toml_edit` 0.25.22, which returns an error.
+  - Other parsers can panic too, such as `pulldown-cmark` 0.13.6 (issue 1200).
   - Under `abort`, one such file stops the whole run with signal 6 (exit 134) and no report, and in the language server it stops the process.
   - A contained panic turns the file into a `lint-failed` notice, and the run exits 2.
   - `slopvac-parse` maps it to `ParseError::Parser` (`parse-parser-failed`, "the parser failed on this input") for MDX, Markdown and HTML, and `frontmatter-spans` and `slopvac-config` map it to their `ParseError` with the same fixed message and no span, which `slopvac-config` reports as `config-parse` with exit 2.
@@ -1827,35 +1842,34 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The binary always installs a hook that prints nothing while it is true and otherwise calls the hook that was installed before (the GitHub Actions escaping hook).
   - Residual risk: the release binary grows by 12.5 % (3.1 MB on Linux x86_64, 24.9 MB to 28.0 MB), which leaves less room under the size budget, and peak RSS grows by 1.0 to 1.5 MiB in each scenario that reads a document.
   - A panic in a callback that `slopvac-parse` passes to the parser unwinds through the parser and is caught too.
-  - Revisit when `markdown` and `toml_parser` ship releases without these panics.
+  - Revisit when `markdown` ships a release without these panics.
   - Scope: the release profile, the parser calls in `slopvac-parse`, the front-matter parse and the TOML parse in `slopvac-config`.
 - Source: [`mdx.rs`](../crates/slopvac-parse/src/mdx.rs), [`contain.rs`](../crates/slopvac-parse/src/contain.rs), [`contain.rs` of `slopvac-config`](../crates/slopvac-config/src/contain.rs), [`main.rs`](../crates/slopvac/src/main.rs), [policies, error codes](contract/policies.md#35-error-codes)
 
-### Silent panic hook in the fuzz crates
+### Silent panic hook in the fuzz crate
 
-- Departure: A panic hook in the fuzz crates that stays silent for known third-party panic locations while the panic is contained. The locations are any line of `markdown-1.0.0/src/to_mdast.rs`, `markdown-1.0.0/src/util/character_reference.rs` at line 196 and `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` at lines 198 and 201
+- Departure: A panic hook in the fuzz crate that stays silent for known third-party panic locations while the panic is contained. The location is any line of `vendor/markdown/src/to_mdast.rs`
 - Standard: "Keep panics out of library code" ([Errors](#errors)), and the no-hook rule of the parser-containment row above: the fuzz harness is meant to see every panic
 - Reason:
-  - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it (dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`; dispatch 49997175041 failed on `character_reference.rs:196`, a reference with no `;` in an MDX JSX attribute value such as `<a b="&a">`, fixed upstream in markdown-rs#265, unreleased).
+  - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it.
+  - Dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`, and dispatch 49997175041 on `character_reference.rs:196`.
+  - The vendored copy fixes `character_reference.rs:196` with markdown-rs#265, and `toml_edit` 0.25.22 fixes `document.rs:198` and `201`, so their entries are gone, with the copy of the filter in `crates/frontmatter-spans/fuzz`.
   - `known_panics::install` chains over the hook that libFuzzer installed.
   - It returns silently only when both conditions hold.
-  - First, the panic `Location` ends, by whole path components, in the crate directory with its version plus the source path of the list (and, for `character_reference.rs` and `toml_edit`, the line).
-  - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true (the front-matter fuzz crate does not link `slopvac-config` and checks the first two).
+  - First, the panic `Location` ends, by whole path components, in `vendor/markdown` plus the source path of the list.
+  - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true.
   - Every other panic calls the previous hook, which aborts.
   - Alternatives considered: remove the seeds and accept the early stop (rejected, it blinds the target to every other bug), and `catch_unwind` in the harness (rejected, libFuzzer's hook has already aborted).
-  - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817).
+  - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817). The vendored copy fixes those five, and others stay reachable (line 1252, an MDX JSX tag left open in ATX heading text, and line 160 after a link in setext heading text).
   - The file holds about 40 `unreachable!` and `debug_assert!` sites, and each one is contained and reported as `lint-failed` with exit 2.
   - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
-  - A new `toml_edit` panic at the same line of the same version is masked.
-  - In both cases this holds only while the panic is contained, where the library reports a parse error instead.
-  - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs` and `construct/*.rs`) or at other lines of `character_reference.rs` and in other versions still abort.
+  - This holds only while the panic is contained, where the library reports a parse error instead.
+  - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs`, `construct/*.rs` and `util/character_reference.rs`) and in other versions still abort.
   - Line 160 is a `debug_assert_eq!`, active only with debug assertions, as in fuzz builds and tests.
-  - The matcher sees only the `toml_edit` crate, file and line, not the `toml_parser` version, so a bump of the parser alone can leave the exception active.
-  - After the lock sync (#1234), no reachable input triggers the `toml_edit` entries in the committed fuzz locks; they stay for a bump of `toml_edit` together with `toml_parser` 1.1.7.
-  - A bump of `markdown` or `toml_edit` changes the directory name, so its entry stops matching and the panic aborts again.
-  - Revisit the entries on a bump of `toml_edit` or `toml_parser`, when `markdown` leaves 1.0.0 (the `character_reference.rs` entry goes with markdown-rs#265), and when `slopvac-8l4.23.75` (upstream fixes) lands; remove the entries on each bump.
-  - Scope: the fuzz crates only, `fuzz/src/known_panics.rs` and its copy in `crates/frontmatter-spans/fuzz`; no library crate installs a hook.
-- Source: [`known_panics.rs`](../fuzz/src/known_panics.rs), [`known_panics.rs` of the front-matter fuzz crate](../crates/frontmatter-spans/fuzz/src/known_panics.rs)
+  - A build of `markdown` from crates.io instead of `vendor/markdown` changes the directory name, so the entry stops matching and the panic aborts again.
+  - Revisit the entry when `markdown` leaves the vendored copy, and when `slopvac-8l4.23.75` (upstream fixes) lands.
+  - Scope: the fuzz crate only, `fuzz/src/known_panics.rs`; no library crate installs a hook.
+- Source: [`known_panics.rs`](../fuzz/src/known_panics.rs)
 
 ### File-wide clippy allow in test code
 
