@@ -181,6 +181,46 @@ fn a_static_deep_chain_outside_the_group_costs_the_walk_two_table_reads() {
     assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
+/// A hung plugin's chain of twelve generations outside the group dies by the host's kill when
+/// the plugin is dropped. The drop sends no `shutdown`: it takes the forced kill, which stops
+/// the launcher before the launcher can sweep. A pidfd shows each exit, so a dead process that
+/// its adopter has not reaped counts as dead. The owner is armed before the plugin starts, so
+/// it also ends a chain that stalls part way.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hung_plugins_deep_chain_outside_the_group_dies_by_the_hosts_kill() {
+    if skip_without_pidfd("a_hung_plugins_deep_chain_outside_the_group_dies_by_the_hosts_kill") {
+        return;
+    }
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let marker = Marker::new("chain-hang");
+    let _owner = marker.owner();
+    let (dir, c) = seam("chain-hang", &format!("{LOG_SETTLED}{PS}"), NO_HANG);
+    let pidfile = dir.join("pids");
+    let mut spec = spec_with("chain-hang:12", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut spec);
+    let p = Plugin::start(&spec, &c, &Allow).unwrap();
+    let generations: Vec<_> = pids_n(&pidfile, 12)
+        .into_iter()
+        .map(|pid| {
+            marker
+                .hold_within(pid, NO_HANG)
+                .expect("cannot bind a generation")
+                .expect("each generation runs and carries the marker")
+        })
+        .collect();
+    drop(p);
+    let end = Instant::now() + NO_HANG;
+    let running: Vec<i32> = generations
+        .iter()
+        .filter(|g| !g.exited_within(end.saturating_duration_since(Instant::now())))
+        .map(|g| g.pid)
+        .collect();
+    assert!(running.is_empty(), "generations {running:?} still run");
+}
+
 /// Hold the teardown that starts when the leader exits, run `action` on a
 /// thread, and fail if it returns while the teardown is held. `action` may
 /// hand the plugin back to be dropped after that check.

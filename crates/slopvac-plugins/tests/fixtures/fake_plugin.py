@@ -540,6 +540,10 @@ while True:
             spawn_nested()
         if mode.startswith("chain:"):
             spawn_chain(int(mode.split(":")[1]))
+        if mode.startswith("chain-hang:"):
+            # The chain, then a leader that stops reading, so only a kill ends it.
+            spawn_chain(int(mode.split(":")[1]))
+            time.sleep(300)
         if mode == "move-group":
             # The leader stops reading, so only a kill ends it.
             move_group()

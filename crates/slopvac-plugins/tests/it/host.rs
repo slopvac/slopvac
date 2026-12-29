@@ -2634,6 +2634,35 @@ mod conformance {
     }
 
     /// Conformance: V4
+    ///
+    /// A reply version past `u32::MAX` is still a whole number of 1 or more
+    /// (`ProtocolVersion` has no upper bound), so it is a version the host does not speak, not
+    /// an invalid reply.
+    #[rstest::rstest]
+    #[case::past_u32(4_294_967_296_u64)]
+    #[case::largest_wire_integer(9_007_199_254_740_991_u64)]
+    fn h5_reply_version_past_u32_is_unsupported_not_invalid(#[case] version: u64) {
+        let r = Plugin::start(
+            &bare(spec_with(
+                "ok",
+                &json!({"protocolVersion": version}),
+                None,
+                decl(),
+            )),
+            &cfg(),
+            &Allow,
+        );
+        assert_eq!(code(&r), "protocol-version-unsupported");
+        assert_eq!(
+            r.unwrap_err().error,
+            PluginError::ProtocolVersionUnsupported {
+                host: "1..=1".into(),
+                plugin: version.to_string(),
+            }
+        );
+    }
+
+    /// Conformance: V4
     #[test]
     fn h6_required_feature_the_host_lacks_stops_the_load_before_spawn() {
         let mut d = decl();

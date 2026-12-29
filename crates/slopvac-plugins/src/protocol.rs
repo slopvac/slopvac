@@ -360,9 +360,40 @@ impl<'de> Deserialize<'de> for NameVersion {
 }
 
 /// `protocolVersion` as found: an integer of 1 or more (`minimum` 1), so 0 makes the reply
-/// invalid rather than a version the host does not speak.
-fn protocol_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
-    std::num::NonZeroU32::deserialize(d).map(std::num::NonZeroU32::get)
+/// invalid rather than a version the host does not speak. `ProtocolVersion` has no upper
+/// bound, so a value past `u32::MAX` decodes and then fails the host's range check
+/// (`protocol-version-unsupported`) instead of the decode.
+///
+/// A refusal keeps the text of the earlier `NonZeroU32` decode, which
+/// `tests/it/protocol_host_text.rs` pins.
+fn protocol_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    use serde::de::{Error, Unexpected, Visitor};
+
+    struct Version;
+
+    impl Visitor<'_> for Version {
+        type Value = u64;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a nonzero u32")
+        }
+
+        fn visit_u64<E: Error>(self, v: u64) -> Result<u64, E> {
+            if v == 0 {
+                return Err(E::invalid_value(Unexpected::Unsigned(v), &self));
+            }
+            Ok(v)
+        }
+
+        fn visit_i64<E: Error>(self, v: i64) -> Result<u64, E> {
+            match u64::try_from(v) {
+                Ok(u) => self.visit_u64(u),
+                Err(_) => Err(E::invalid_value(Unexpected::Signed(v), &self)),
+            }
+        }
+    }
+
+    d.deserialize_u64(Version)
 }
 
 /// Capabilities in the plugin's `initialize` reply.
@@ -403,7 +434,7 @@ pub struct InitializeResult {
     /// Picked version.
     #[serde(rename = "protocolVersion", deserialize_with = "protocol_version")]
     #[schemars(with = "ProtocolVersion")]
-    pub protocol_version: u32,
+    pub protocol_version: u64,
     /// Who the plugin says it is.
     #[serde(rename = "pluginInfo")]
     pub plugin_info: NameVersion,

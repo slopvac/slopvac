@@ -1781,7 +1781,9 @@ fn check_reply(
 ) -> Result<Negotiated, PluginError> {
     let mismatch = |m: String| PluginError::DeclarationMismatch(messages::named(&spec.name, &m));
     let decl = &spec.declaration;
-    if !(MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&reply.protocol_version) {
+    if !(u64::from(MIN_PROTOCOL_VERSION)..=u64::from(PROTOCOL_VERSION))
+        .contains(&reply.protocol_version)
+    {
         return Err(PluginError::ProtocolVersionUnsupported {
             host: format!("{MIN_PROTOCOL_VERSION}..={PROTOCOL_VERSION}"),
             plugin: reply.protocol_version.to_string(),
