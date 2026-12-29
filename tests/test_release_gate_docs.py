@@ -17,6 +17,24 @@ SPEC.loader.exec_module(gate)
 
 ITEM = "docs-released"
 STABLE, RC = "v3.0.0", "rc/v3.0.0-rc.14"
+# Prerelease spellings that an earlier pattern missed: a version before a full stop or a
+# comma, the PEP 440 aliases, separators and an implicit number, SemVer dotted numbers.
+MISSED_FORMS = [
+    "Install version 3.0.0rc14.",
+    "Pin 3.0.0-rc.14, then upgrade.",
+    "pip install slopvac==3.0.0c14",
+    "pip install slopvac==3.0.0-rc14",
+    "pip install slopvac==3.0.0.rc14",
+    "pip install slopvac==3.0.0_rc14",
+    "pip install slopvac==3.0.0rc",
+    "pip install slopvac==3.0.0pre1",
+    "pip install slopvac==3.0.0preview2",
+    "pip install slopvac==3.1.0alpha1",
+    "cargo install slopvac --version 3.1.0-alpha",
+    "pip install slopvac==3.1.0-dev.3",
+    "pip install slopvac==3.1.0dev",
+    "cargo install slopvac --version 3.0.0-rc.1.2",
+]
 
 
 def tree(root: Path, files: dict[str, str | bytes]) -> Path:
@@ -47,6 +65,7 @@ def item(root: Path, tag: str | None, *, candidate: str | None = None, full: boo
         "pip install slopvac==3.1.0.dev3",
         "Until 3.0.0 ships, install the Release Candidate.",
         "Release candidates are published to PyPI.",
+        *MISSED_FORMS,
     ],
 )
 def test_a_prerelease_pin_or_candidate_wording_fails_a_stable_tag(tmp_path, line):
@@ -63,6 +82,10 @@ def test_a_prerelease_pin_or_candidate_wording_fails_a_stable_tag(tmp_path, line
         "uses: slopvac/slopvac@v3.0.0",
         "slopvac 3.0.0 reads slopvac.toml.",
         "Python 3.11.4 or later.",
+        "Install version 3.0.0.",
+        "pip install slopvac==3.0.0.post1",
+        "image: python:3.13.1-alpine",
+        "Released 3.0.0, 3.0.1 and 3.1.0.",
     ],
 )
 def test_a_stable_pin_passes_a_stable_tag(tmp_path, line):
@@ -124,6 +147,12 @@ def test_a_full_run_with_a_candidate_fails_on_a_hit(tmp_path):
     root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc9\n"})
     assert item(root, None, candidate=RC, full=True).status == gate.FAIL
     assert item(root, RC, candidate=RC, full=True).status == gate.FAIL
+
+
+@pytest.mark.parametrize("line", MISSED_FORMS)
+def test_a_full_run_with_a_candidate_fails_on_every_prerelease_form(tmp_path, line):
+    root = tree(tmp_path, {"README.md": f"{line}\n"})
+    assert item(root, None, candidate=RC, full=True).status == gate.FAIL
 
 
 def test_a_candidate_without_full_mode_only_reports(tmp_path):

@@ -208,7 +208,7 @@ The stable tree is the final candidate's tree with only the version changed, so 
 - `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and every file under `docs/guides/`
 - `plugins/*/README.md` and `packages/*/README.md`
 
-It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.1.0b1`, `3.1.0.dev3`) or SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), and for the words "release candidate", in any case. Each match is listed as `path:line`.
+It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) or SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma, and for the words "release candidate", in any case. Each match is listed as `path:line`.
 
 - On a stable `vX.Y.Z` tag, in both modes, a match fails the item.
 - In full mode with `--candidate`, the promotion check, a match fails the item as well.

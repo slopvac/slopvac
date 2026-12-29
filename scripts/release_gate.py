@@ -398,10 +398,17 @@ DOCS_SURFACES = (
     "plugins/*/README.md",
     "packages/*/README.md",
 )
-# A PEP 440 or SemVer prerelease of an X.Y.Z version (`3.0.0rc9`, `3.0.0-rc.14`, `3.1.0b1`,
-# `3.1.0-beta.1`, `3.1.0.dev3`), or the words "release candidate".
+# A PEP 440 or SemVer prerelease of an X.Y.Z version, or the words "release candidate".
+# PEP 440 spells a prerelease `a`, `b`, `rc` or an alias (`alpha`, `beta`, `c`, `pre`,
+# `preview`), or `dev`, with an optional `-`, `_` or `.` before it and before its number,
+# which may be left out: `3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.0.0rc`, `3.1.0.dev3`.
+# SemVer forms such as `3.0.0-rc.14`, `3.0.0-rc.1.2` and `3.1.0-beta.1` are among them. A
+# version ends at a character that is neither a word character nor `.` and a digit, so a
+# sentence's full stop ends it.
 _PRERELEASE = re.compile(
-    r"(?<![\d.])\d+\.\d+\.\d+(?:-?(?:rc|alpha|beta|a|b)\.?\d+|\.dev\d+)(?![\d.])"
+    r"(?<![\d.])\d+\.\d+\.\d+"
+    r"[-_.]?(?:rc|c|preview|pre|alpha|beta|a|b|dev)(?:[-_.]?\d+(?:\.\d+)*)?"
+    r"(?!\w|\.\d)"
     r"|release candidate",
     re.IGNORECASE,
 )
