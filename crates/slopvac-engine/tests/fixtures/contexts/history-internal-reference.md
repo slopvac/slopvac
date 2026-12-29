@@ -178,3 +178,13 @@ See PEP-123 and PEP 440 and CWE-79 and ISO 27001.
 <!-- fires: a ticket id next to a PEP citation still reports -->
 <!-- matches: PLAT-1042 -->
 The cache key changed because of PLAT-1042, see PEP-123.
+
+<!-- silent: a GitHub advisory citation (slopvac-8l4.24.162) -->
+See advisory GHSA-2345-c2jp-5v3q for the details.
+
+<!-- fires: a ticket id next to an advisory citation still reports -->
+<!-- matches: PLAT-1042 -->
+The cache key changed because of PLAT-1042, see GHSA-2345-c2jp-5v3q.
+
+<!-- silent: near miss, a branch named like an advisory reads as the same citation (precision over recall) -->
+The fix sits on branch GHSA-2345-c2jp-5v3q now.
