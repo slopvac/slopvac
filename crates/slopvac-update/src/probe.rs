@@ -359,24 +359,25 @@ mod tests {
         assert!(matches!(err, ProbeError::Spawn(_)), "{err}");
     }
 
-    /// The probe runs under the update lock, so a fence held for writing must not stretch its
-    /// budget. With the fence held and the budget spent, the probe times out before the fence
-    /// is released, and the executable never starts. A spawn past the fence would fail on the
-    /// file that is not executable instead of timing out. On a probe that waits for the fence,
-    /// this test hangs until the runner's timeout ends it.
+    /// A fence held for writing must not stretch the probe's budget, so its spawn takes the fence
+    /// with the budget's deadline. With the budget spent, both runs give up at the fence, and
+    /// the executable never starts: a spawn that ignored the deadline would start it, or fail on
+    /// the file that is not executable. The test counts the give-ups of its own thread and holds
+    /// no fence, so other tests in the same process neither move the count nor wait on this test.
     #[test]
-    fn a_held_fence_and_a_spent_budget_time_out_without_starting_the_probe() {
+    fn a_spent_budget_gives_up_at_the_fence_without_starting_the_probe() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("started");
         let (_exe_dir, exe) = script(&format!(": > '{}'", marker.display()));
         let not_executable = dir.path().join("slopvac");
         std::fs::write(&not_executable, b"binary").unwrap();
-        let writer = slopvac_fs::fork_fence::writing();
+        let before = slopvac_fs::fork_fence::timed_out_here();
         let started = installed_version(&exe, Duration::ZERO).unwrap_err();
         let refused = installed_version(&not_executable, Duration::ZERO).unwrap_err();
-        drop(writer);
+        let gave_up = slopvac_fs::fork_fence::timed_out_here() - before;
         assert!(matches!(started, ProbeError::Timeout(_)), "{started}");
         assert!(matches!(refused, ProbeError::Timeout(_)), "{refused}");
+        assert_eq!(gave_up, 2, "both runs give up at the fence on this thread");
         assert!(!marker.exists(), "the probe started");
     }
 }

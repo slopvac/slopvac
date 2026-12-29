@@ -74,6 +74,8 @@ slopvac-context = { workspace = true, features = ["work-counters"] }
 slopvac-diagrams = { workspace = true, features = ["test-counters"] }
 # The nearby-prose work test counts block visits.
 slopvac-engine = { path = ".", features = ["test-counters"] }
+# The fence tests count the spawns of their own thread that give up on the fork fence.
+slopvac-fs = { workspace = true, features = ["test-support"] }
 # The work-counter tests count the indexes a lint builds.
 slopvac-model = { workspace = true, features = ["test-counters"] }
 # The tagging work test counts the tokens visited to map sentences to source.

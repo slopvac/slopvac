@@ -1501,7 +1501,7 @@ mod tests {
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
-        let timed_out = slopvac_fs::fork_fence::timed_out;
+        let timed_out = slopvac_fs::fork_fence::timed_out_here;
         let before = timed_out();
         let table = TableSource {
             program: PathBuf::from("/bin/ps"),
@@ -1515,7 +1515,8 @@ mod tests {
         let left = tear_down(child.id(), Some(&table), Then::Kill);
         let status = child.wait().unwrap();
         // All three are seen while the writer still holds the fence. The walk met the held
-        // fence and gave up on it, rather than passing its deadline before it reached `ps`.
+        // fence and gave up on it, rather than passing its deadline before it reached `ps`. The
+        // walk runs on this thread, so a spawn of another test in the process does not count.
         assert!(timed_out() > before, "the walk never waited on the fence");
         assert!(left.incomplete, "{left:?}");
         assert_eq!(status.signal(), Some(9), "{status:?}");
