@@ -285,7 +285,10 @@ fn a_madr_heading_never_decides_alone() {
         &["Context and Problem Statement"],
     );
     assert_eq!(id, "decision-record", "numbered name and the title heading");
-    assert!((got - 3.0).abs() < f64::EPSILON, "title heading, numbered: {got}");
+    assert!(
+        (got - 3.0).abs() < f64::EPSILON,
+        "title heading, numbered: {got}"
+    );
 }
 
 #[test]
