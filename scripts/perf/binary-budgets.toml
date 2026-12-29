@@ -19,6 +19,9 @@
 # and a German locale set.
 # The two lint fixture rows were re-measured at 232 bytes in CI run 51962442745 (the
 # text report now leads with the verdict and the counts), then budgeted by the same rule.
+# The comments source row was re-measured on 0d4409da6, after #1763: the diagram rules
+# ship on by default (owner decision sc49.21), so the comment-rules-not-run notice
+# names five more rules.
 # Each `# measured` comment gives the base.
 # Budget = factor x base, rounded up:
 #   peak_rss_kb       = 1.25 x base, rounded up to 1024
@@ -63,7 +66,7 @@ output_bytes = 1536 # measured 1185
 
 [scenario."lint comments source"]
 peak_rss_kb = 31744 # measured 24616
-output_bytes = 896  # measured 675
+output_bytes = 1216 # measured 940
 
 [scenario."startup review plugin"]
 peak_rss_kb = 24576 # measured 18992

@@ -157,10 +157,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 2,
-        "findings": 2,
-        "per_100_words": 0.028,
-        "score": 99.7,
+        "errors": 0,
+        "findings": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 2,
-    "errors": 8,
-    "findings": 27,
+    "errors": 6,
+    "findings": 25,
     "passed": true,
-    "per_100_words": 0.378,
+    "per_100_words": 0.35,
     "prose": {
-      "errors": 8,
-      "findings": 17,
-      "per_100_words": 0.238,
+      "errors": 6,
+      "findings": 15,
+      "per_100_words": 0.21,
       "warnings": 9
     },
-    "score": 99.1,
+    "score": 99.2,
     "suggestions": 0,
     "warnings": 19,
     "words": 7135

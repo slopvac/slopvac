@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.028,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.028,
-      "score": 97.2,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 71,
+  "errors": 70,
   "findings": [
     {
       "ai_signal": "none",
@@ -2238,22 +2238,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "prose-inflation",
-      "column": 25,
-      "end_column": 40,
-      "end_line": 500,
-      "line": 500,
-      "matched_text": "take precedence",
-      "message": "nominalisation: take precedence -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error",
-      "span": {
-        "end": 24353,
-        "start": 24338
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 1,
       "end_column": 64,
@@ -2352,26 +2336,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "71 error(s), limit 0",
-      "2.61 severity-weighted findings per 100 words, budget 1.5",
-      "score 52.5, minimum 85.0",
+      "70 error(s), limit 0",
+      "2.58 severity-weighted findings per 100 words, budget 1.5",
+      "score 53.0, minimum 85.0",
       "ste-verbs at 0.66 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 3.342,
+  "per_100_words": 3.314,
   "profile": "strict",
   "prose": {
-    "errors": 69,
-    "findings": 115,
-    "per_100_words": 3.176,
+    "errors": 68,
+    "findings": 114,
+    "per_100_words": 3.148,
     "warnings": 43
   },
-  "score": 52.5,
+  "score": 53.0,
   "sentences": 312,
   "suggestions": 3,
-  "total_findings": 121,
+  "total_findings": 120,
   "unchecked": [],
   "warnings": 47,
   "words": 3621

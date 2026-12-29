@@ -112,3 +112,9 @@ We make an improvement to the loader.
 <!-- fires: tp, pay is the action behind payment -->
 <!-- matches: make a payment -->
 Please make a payment before the deadline.
+
+<!-- silent: "take precedence" is a fixed idiom, not a nominalisation -->
+Flags take precedence over the config.
+
+<!-- silent: the idiom in the third person -->
+The CLI value takes precedence.
