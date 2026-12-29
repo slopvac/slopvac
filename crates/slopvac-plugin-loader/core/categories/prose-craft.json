@@ -339,7 +339,7 @@
           "good": "The options in the Required settings section are required."
         }
       ],
-      "fix": "Name or link the target section, table or element. A table cell that says `above` or `below` stays silent, so in a cell name the target when it is not the text right before or after the table.",
+      "fix": "Name or link the target section, table or element. A sentence in a table cell that says `above` or `below` stays silent unless the same sentence names a side, such as `on the right`, so in a cell name the target when it is not the text right before or after the table.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

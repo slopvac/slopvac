@@ -1130,7 +1130,7 @@ Link the heading by name instead of by position
 - **Scope.** prose
 - **What.** Flags a reference by position instead of by name. A sentence in a table cell that points above or below its table, and names no side, stays silent: the `table-pointer` tag covers it.
 - **Why.** `Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.
-- **Fix.** Name or link the target section, table or element. A table cell that says `above` or `below` stays silent, so in a cell name the target when it is not the text right before or after the table.
+- **Fix.** Name or link the target section, table or element. A sentence in a table cell that says `above` or `below` stays silent unless the same sentence names a side, such as `on the right`, so in a cell name the target when it is not the text right before or after the table.
 - **Suppressible with.** `quotation`, `table-pointer`. Any other reason is reported, not honoured.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics>
 - **AI register signal.** `none` (unmeasured)

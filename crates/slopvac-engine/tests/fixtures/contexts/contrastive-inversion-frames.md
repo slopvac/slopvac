@@ -209,3 +209,18 @@ Not talent, deliberate practice.
 
 <!-- silent: fp, a modifier and a verb with an object, an instruction -->
 Not power. Better focus the beam.
+
+<!-- silent: fp, a noun about form before but and an instruction -->
+Not syntax, but check the schema anyway.
+
+<!-- silent: fp, a noun about form and a quantifier that opens an instruction -->
+Not syntax, more later.
+
+<!-- silent: fp, a quantifier answer with an exclamation mark -->
+Not power, more later!
+
+<!-- silent: fp, a punctuation cluster that asks a question -->
+Not speed, determinism!?
+
+<!-- silent: fp, better before a word that is also a verb, an instruction -->
+Not power. Better focus! The target is moving.
