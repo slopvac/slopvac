@@ -36,8 +36,20 @@ The archive may contain several invalid entries.
 <!-- silent: fp, "may" after a person states what is permitted -->
 You may use several fixtures in one test.
 
-<!-- fires: known fp, a bracket that lists cases with no marker: a conjunction alone does not tell a case list from an instruction (PR #1750 review) -->
+<!-- silent: fp, a bracket that lists cases with a comma and no marker names the cases (slopvac-8l4.24.141) -->
 The full format falls back to a pretty row in some cases (wide lines, odd characters).
+
+<!-- silent: fp, a bracket that lists cases with a comma and no marker names the cases (slopvac-8l4.24.141) -->
+The check skips a file in some cases (binary files, empty files, huge files).
+
+<!-- fires: tp, near miss: one word per item names no case -->
+The full format falls back to a pretty row in some cases (rare, flaky).
+
+<!-- fires: tp, near miss: an instruction to see a source is not a case list -->
+The full format falls back to a pretty row in some cases (see wide lines, odd characters).
+
+<!-- fires: tp, near miss: a single item has no list -->
+The full format falls back to a pretty row in some cases (wide lines and odd characters).
 
 <!-- fires: tp, one hedge that names no case -->
 The full format falls back to a pretty row in some cases.
