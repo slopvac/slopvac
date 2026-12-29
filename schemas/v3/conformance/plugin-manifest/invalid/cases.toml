@@ -63,6 +63,7 @@
 "package-source-port.toml" = "/package_source"
 "package-source-ip-address.toml" = "/package_source"
 "package-source-http.toml" = "/package_source"
+"package-source-trailing-dot.toml" = "/package_source"
 "package-source-user-info.toml" = "/package_source"
 "package-source-backslash-host.toml" = "/package_source"
 "package-source-513-chars.toml" = "/package_source"

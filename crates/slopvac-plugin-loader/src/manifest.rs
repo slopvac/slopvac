@@ -682,7 +682,8 @@ pub struct Manifest {
     pub package_description: Option<String>,
     /// The source repository that a third-party `plugins build` publishes as the
     /// `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters
-    /// whose authority is a host name, with no user-info, no port and no white space.
+    /// whose authority is a host name, with no user-info, no port and no white space. The host
+    /// name has no trailing dot. The loader alone also refuses a host name that IDNA does not allow.
     #[schemars(length(min = 1, max = 512), transform = package_source)]
     pub package_source: Option<String>,
     /// Files the plugin contributes.
@@ -975,16 +976,17 @@ fn check_description(s: &str) -> std::result::Result<(), String> {
 
 /// An `https` URL of at most [`MAX_SOURCE_CHARS`] characters whose authority is a host name
 /// alone, with no user-info or port, as [`check_uri`] and [`host_name`] read it. The URL parser
-/// then applies IDNA to the host and refuses a name that IDNA does not allow.
+/// then applies IDNA to the host and refuses a name that IDNA does not allow. Only this reader
+/// checks IDNA: a schema pattern cannot state it.
 fn check_source(s: &str) -> std::result::Result<(), String> {
-    check_uri(s)?;
+    let not_https = || PackMessage::ManifestSourceNotHttps.to_string();
+    check_uri(s).map_err(|_| not_https())?;
     if s.chars().count() > MAX_SOURCE_CHARS {
         return Err(PackMessage::ManifestTooLong {
             max: MAX_SOURCE_CHARS,
         }
         .to_string());
     }
-    let not_https = || PackMessage::ManifestSourceNotHttps.to_string();
     let authority = s
         .strip_prefix("https://")
         .and_then(|rest| rest.split(['/', '?', '#']).next())

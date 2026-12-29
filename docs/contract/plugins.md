@@ -290,7 +290,7 @@ The command writes an OCI image layout to `<path>/target/plugin/`. It replaces t
 
 The manifest can also have the `org.opencontainers.image.description` and `org.opencontainers.image.source` annotations, which verification does not read. A first-party destination, a repository under `ghcr.io/slopvac/`, gets both with fixed values: a description that names `plugins add`, and the slopvac repository. Any other destination gets each annotation only from the optional key `package_description` or `package_source` of `slopvac-plugin.toml`, and a key that is absent publishes no annotation. The first-party annotations ignore these keys, but `plugins build` checks them for every destination and refuses a value that breaks a limit.
 
-`package_description` is one line of at most 300 characters, with no control character and no line or paragraph separator. `package_source` is an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space.
+`package_description` is one line of at most 300 characters, with no control character and no line or paragraph separator. `package_source` is an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space. The host name has no trailing root dot. The loader also applies IDNA to the host and refuses a name that IDNA does not allow. The published schema does not check IDNA, so it can accept a manifest that `plugins build` refuses.
 
 The one entry in `index.json` names the manifest. Its annotation `org.opencontainers.image.ref.name` holds the plugin version, and `dev.slopvac.destination` holds the repository of `--to`.
 

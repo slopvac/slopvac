@@ -308,7 +308,7 @@
       "type": "string"
     },
     "package_source": {
-      "description": "The source repository that a third-party `plugins build` publishes as the `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space.",
+      "description": "The source repository that a third-party `plugins build` publishes as the `org.opencontainers.image.source` annotation: an `https` URL of at most 512 characters whose authority is a host name, with no user-info, no port and no white space. The host name has no trailing dot. The loader alone also refuses a host name that IDNA does not allow.",
       "maxLength": 512,
       "minLength": 1,
       "pattern": "^https://(?:[^\\x00-\\x2C\\x2E\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+\\.)*[^\\x00-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000][^\\x00-\\x2C\\x2E\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?:[/?#][^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",

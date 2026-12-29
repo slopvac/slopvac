@@ -233,7 +233,9 @@ pub(crate) enum PackMessage {
     /// A plugin manifest `package_source` is not an `https` URL whose authority is a host name
     /// alone. The sentence fills the `message` of a manifest error at `/package_source`.
     #[code("plugin-manifest-source-not-https")]
-    #[text("must be an https URL whose authority is a host name, with no user-info or port")]
+    #[text(
+        "must be an https URL whose authority is a host name, with no user-info, port or white space"
+    )]
     ManifestSourceNotHttps,
 }
 

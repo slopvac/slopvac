@@ -530,9 +530,31 @@ fn build_annotates_a_third_party_destination_from_the_manifest(
 /// A `package_description` or `package_source` that is not valid stops a third-party build before
 /// it writes a layout. The conformance corpus `plugin-manifest` holds the other refused values.
 #[rstest::rstest]
-#[case::two_lines("package_description = \"one\\ntwo\"\n", "/package_description")]
-#[case::no_host("package_source = \"https://?ref=main\"\n", "/package_source")]
-fn build_refuses_an_invalid_package_description_or_source(#[case] fields: &str, #[case] at: &str) {
+#[case::two_lines(
+    "package_description = \"one\\ntwo\"\n",
+    "/package_description",
+    "must be one line, with no control character or line separator"
+)]
+#[case::no_host(
+    "package_source = \"https://?ref=main\"\n",
+    "/package_source",
+    NOT_HTTPS
+)]
+#[case::user_info(
+    "package_source = \"https://user@example.com/acme\"\n",
+    "/package_source",
+    NOT_HTTPS
+)]
+#[case::white_space(
+    "package_source = \"https://example.com/a b\"\n",
+    "/package_source",
+    NOT_HTTPS
+)]
+fn build_refuses_an_invalid_package_description_or_source(
+    #[case] fields: &str,
+    #[case] at: &str,
+    #[case] reason: &str,
+) {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     edit(
@@ -544,9 +566,14 @@ fn build_refuses_an_invalid_package_description_or_source(#[case] fields: &str, 
         .build("acme")
         .code(2)
         .stderr_starts("error[plugin-invalid]: ")
-        .stderr_has(at);
+        .stderr_has(at)
+        .stderr_has(reason);
     assert!(!plugin.join("target/plugin").exists());
 }
+
+/// The registered reason of a refused `package_source`.
+const NOT_HTTPS: &str =
+    "must be an https URL whose authority is a host name, with no user-info, port or white space";
 
 #[test]
 fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {

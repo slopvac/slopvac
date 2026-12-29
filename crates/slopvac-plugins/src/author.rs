@@ -253,7 +253,7 @@ const FIRST_PARTY_NAMESPACE: &str = "slopvac";
 
 /// The unsigned artifact of `subject` with the pack layer `layer`, for a repository on the
 /// registry host `registry`. Only a first-party destination, a repository under
-/// `ghcr.io/slopvac/`, gets the description and source annotations: they link this project
+/// `ghcr.io/slopvac/`, gets the fixed description and source values: they link this project
 /// and name `plugins add`, which would be wrong on another publisher's package page. Another
 /// destination gets the annotations only from the `package_description` and `package_source`
 /// that the publisher's manifest gives.
