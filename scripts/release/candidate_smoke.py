@@ -11,7 +11,8 @@ tag. Its result is the automated source of the release gate's
     candidate_smoke.py names TARGET --tag TAG
     candidate_smoke.py check-sums MANIFEST_JSON FILE [FILE ...]
     candidate_smoke.py check-binary BINARY --tag TAG
-    candidate_smoke.py evidence --tag TAG --run-url URL --release-url URL --date YYYY-MM-DD
+    candidate_smoke.py evidence --tag TAG --commit SHA --run-url URL --release-url URL \
+        --date YYYY-MM-DD
 
 ``verify`` checks every expected asset of the candidate against the committed key
 (``keys/slopvac-release.pub``), with the trusted comment that names the file and the
@@ -24,6 +25,8 @@ the signature again.
 document in a fresh directory, and checks the JSON report.
 
 ``evidence`` prints one ``[[item]]`` table per target for ``scripts/release-evidence.toml``.
+Each names the candidate as ``candidate_tag`` and its peeled commit as ``candidate``; the
+gate's full mode requires both to be the ``--candidate`` it promotes.
 Exit 0 on success, 1 on any failed check.
 """
 
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -57,6 +61,7 @@ TARGETS = tuple(WHEEL_PLATFORMS)
 # A document with common prose tells, so a working lint reports at least one finding.
 _LINT_FIXTURE = "# Note\n\nThis tool is a game-changer that will revolutionize your workflow.\n"
 _LINT_EXITS = (0, 1)
+_FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 class SmokeError(Exception):
@@ -167,9 +172,14 @@ def check_binary(binary: Path, tag: str) -> None:
         raise SmokeError(f"the lint report shows no finding on one document: {summary}")
 
 
-def evidence(tag: str, run_url: str, release_url: str, day: date) -> str:
-    """The `signed-artifacts-<triple>` records of a passed run, as TOML."""
+def evidence(tag: str, commit: str, run_url: str, release_url: str, day: date) -> str:
+    """The `signed-artifacts-<triple>` records of a passed run, as TOML.
+
+    `commit` is the full SHA that `tag` peels to.
+    """
     parse_candidate_tag(tag)
+    if _FULL_SHA.fullmatch(commit) is None:
+        raise SmokeError(f"not a full lowercase 40-hex commit SHA: {commit!r}")
     for url in (run_url, release_url):
         if urlparse(url).scheme != "https" or not urlparse(url).netloc:
             raise SmokeError(f"not an https URL: {url!r}")
@@ -186,6 +196,8 @@ def evidence(tag: str, run_url: str, release_url: str, day: date) -> str:
             f"evidence = [{json.dumps(run_url)}, {json.dumps(release_url)}]",
             f"approver = {json.dumps(f'release-candidate-smoke.yml on {tag}')}",
             f"date = {day.isoformat()}",
+            f"candidate_tag = {json.dumps(tag)}",
+            f'candidate = "{commit}"',
         ]
     return "\n".join(lines) + "\n"
 
@@ -211,6 +223,7 @@ def _parser() -> argparse.ArgumentParser:
     binary.add_argument("--tag", required=True)
     record = sub.add_parser("evidence")
     record.add_argument("--tag", required=True)
+    record.add_argument("--commit", required=True)
     record.add_argument("--run-url", required=True)
     record.add_argument("--release-url", required=True)
     record.add_argument("--date", type=date.fromisoformat, required=True)
@@ -239,7 +252,9 @@ def _dispatch(args: argparse.Namespace) -> None:
     elif args.command == "check-binary":
         check_binary(args.binary, args.tag)
     else:
-        print(evidence(args.tag, args.run_url, args.release_url, args.date), end="")
+        print(
+            evidence(args.tag, args.commit, args.run_url, args.release_url, args.date), end=""
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

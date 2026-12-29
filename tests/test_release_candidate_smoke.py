@@ -274,26 +274,60 @@ def test_a_broken_binary_fails(tmp_path, kwargs):
 # --- evidence -----------------------------------------------------------------------
 
 RUN_URL = "https://github.com/o/r/actions/runs/123"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _records(tmp_path: Path) -> Path:
+    text = smoke.evidence(TAG, COMMIT, RUN_URL, RELEASE["html_url"], date(2026, 12, 29))
+    path = tmp_path / "release-evidence.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _promoting(candidate: str, tag_commit: str = COMMIT):
+    """The gate's candidate check for `--candidate candidate`, which peels to `tag_commit`
+    and is checked out."""
+
+    def git(argv):
+        return subprocess.CompletedProcess(argv, 0, tag_commit + "\n", "")
+
+    return lambda sha, recorded_tag: gate.check_candidate(git, candidate, sha, recorded_tag)
 
 
 def test_the_evidence_passes_every_signed_artifact_item_of_the_gate(tmp_path):
-    text = smoke.evidence(TAG, RUN_URL, RELEASE["html_url"], date(2026, 12, 29))
-    path = tmp_path / "release-evidence.toml"
-    path.write_text(text, encoding="utf-8")
-    results = {r.id: r for r in gate.check_evidence(path)}
+    results = {r.id: r for r in gate.check_evidence(_records(tmp_path), _promoting(TAG))}
     signed_items = {f"evidence:signed-artifacts-{t}" for t in gate.TARGET_TRIPLES}
     assert {i for i, r in results.items() if r.status == gate.PASS} == signed_items
     assert "evidence-file" not in results
     assert RUN_URL in results[f"evidence:signed-artifacts-{smoke.TARGETS[0]}"].evidence
 
 
+def test_the_evidence_of_one_candidate_fails_the_promotion_of_another(tmp_path):
+    check = _promoting("rc/v3.0.0-rc.15", "fedcba9876543210fedcba9876543210fedcba98")
+    results = {r.id: r for r in gate.check_evidence(_records(tmp_path), check)}
+    for target in gate.TARGET_TRIPLES:
+        assert results[f"evidence:signed-artifacts-{target}"].status == gate.FAIL
+
+
+def test_the_evidence_names_the_tag_and_its_commit(tmp_path):
+    records = gate.load_toml(_records(tmp_path))["item"]
+    assert {(r["candidate_tag"], r["candidate"]) for r in records} == {(TAG, COMMIT)}
+
+
 @pytest.mark.parametrize(
-    ("tag", "run_url"),
-    [("v3.0.0", RUN_URL), (TAG, "http://github.com/o/r/actions/runs/1"), (TAG, "runs/1")],
+    ("tag", "commit", "run_url"),
+    [
+        ("v3.0.0", COMMIT, RUN_URL),
+        (TAG, COMMIT, "http://github.com/o/r/actions/runs/1"),
+        (TAG, COMMIT, "runs/1"),
+        (TAG, COMMIT[:7], RUN_URL),
+        (TAG, COMMIT.upper(), RUN_URL),
+        (TAG, "", RUN_URL),
+    ],
 )
-def test_the_evidence_refuses_a_bad_tag_or_url(tag, run_url):
+def test_the_evidence_refuses_a_bad_tag_commit_or_url(tag, commit, run_url):
     with pytest.raises((smoke.SmokeError, ValueError)):
-        smoke.evidence(tag, run_url, RELEASE["html_url"], date(2026, 12, 29))
+        smoke.evidence(tag, commit, run_url, RELEASE["html_url"], date(2026, 12, 29))
 
 
 # --- the workflow -------------------------------------------------------------------

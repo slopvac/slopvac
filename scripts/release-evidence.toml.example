@@ -22,12 +22,15 @@ approver = ""
 
 # Source: automated. release-candidate-smoke.yml on the final candidate tag. Copy the four
 # signed-artifacts records from the run's summary or its signed-artifacts-evidence
-# artifact (bead slopvac-8l4.13.3).
+# artifact (bead slopvac-8l4.13.3). Each record names the tag it tested as `candidate_tag` and
+# that tag's commit as `candidate`; the gate requires both to be the --candidate it promotes.
 [[item]]
 id = "signed-artifacts-aarch64-apple-darwin"
 status = "pending"
 evidence = []
 approver = ""
+candidate_tag = ""
+candidate = ""
 
 # Source: automated, from the same release-candidate-smoke.yml run.
 [[item]]
@@ -35,6 +38,8 @@ id = "signed-artifacts-aarch64-unknown-linux-gnu"
 status = "pending"
 evidence = []
 approver = ""
+candidate_tag = ""
+candidate = ""
 
 # Source: automated, from the same release-candidate-smoke.yml run.
 [[item]]
@@ -42,6 +47,8 @@ id = "signed-artifacts-x86_64-unknown-linux-gnu"
 status = "pending"
 evidence = []
 approver = ""
+candidate_tag = ""
+candidate = ""
 
 # Source: automated, from the same release-candidate-smoke.yml run.
 [[item]]
@@ -49,6 +56,8 @@ id = "signed-artifacts-x86_64-unknown-linux-musl"
 status = "pending"
 evidence = []
 approver = ""
+candidate_tag = ""
+candidate = ""
 
 # Source: owner. The GitHub Action contract (bead slopvac-8l4.13.6). Evidence: the
 # approving review, with a link to the action-test.yml run on the candidate.

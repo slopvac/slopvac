@@ -182,7 +182,7 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
    gh workflow run release-candidate-smoke.yml -f tag=rc/v3.0.0-rc.N
    ```
 
-   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record.
+   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence and the tag and its commit as `candidate_tag` and `candidate`. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record.
 3. Replace the four `signed-artifacts-<triple>` items of the file with the records of that run:
 
    ```sh
@@ -192,7 +192,7 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
 4. Leave every other item to the owner, who signs it off: `security-review`, `action-contract`, `hook-contract`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
 5. Run the full gate with `--candidate`, as step 7 shows.
 
-The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names its tag in `approver` and links the run and the release, but the gate does not compare them with `--candidate`, so check them when you copy the records.
+The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`, and the full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).
 
 ## Install docs on a stable release
 
@@ -225,13 +225,13 @@ An item passes only when `status` is `pass`, `evidence` holds at least one link 
 
 The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails every approval.
 
-Only `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. Every other item rejects it as an unknown key. The item passes only when all of these hold:
+`release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. The four `signed-artifacts-<triple>` records take `candidate` and `candidate_tag`, the `rc/vX.Y.Z-rc.N` tag that the smoke run tested. Every other item rejects both as unknown keys. Each of these five items passes only when all of these hold:
 
-- The record passes the checks above, and `candidate` is a 40-hex SHA.
-- `--candidate rc/vX.Y.Z-rc.N` names the candidate tag of the promotion, and `candidate` equals the commit of that tag (an annotated tag is peeled to its commit).
+- The record passes the checks above, and `candidate` is a 40-hex SHA. A `signed-artifacts-<triple>` record also has an `rc/vX.Y.Z-rc.N` tag as `candidate_tag`.
+- `--candidate rc/vX.Y.Z-rc.N` names the candidate tag of the promotion, a `candidate_tag` is that tag, and `candidate` equals the commit of that tag (an annotated tag is peeled to its commit).
 - The checkout's `HEAD` is that commit.
 
-A `candidate` that is not the tag's commit, or a `HEAD` on another commit, fails the item. Without `--candidate`, with a value that is not an `rc/vX.Y.Z-rc.N` tag, or with a tag that does not resolve, the item is incomplete and the run exits 2 unless another item failed. `--commands-only` skips the item, so the release jobs never pass `--candidate`.
+Another `candidate_tag`, a `candidate` that is not the tag's commit, or a `HEAD` on another commit fails the item. Without `--candidate`, with a value that is not an `rc/vX.Y.Z-rc.N` tag, or with a tag that does not resolve, the item is incomplete and the run exits 2 unless another item failed. `--commands-only` skips these items, so the release jobs never pass `--candidate`.
 
 ## The accuracy ratchet
 

@@ -10,8 +10,9 @@ name: Release candidate smoke test
 #   * on each target's runner, unpacks the archive and installs the wheel, then runs
 #     `slopvac --version` and one `slopvac lint`. The musl wheel installs in Alpine;
 #   * after every target passed, writes the `signed-artifacts-<triple>` records that the
-#     release gate reads from scripts/release-evidence.toml, to the job summary and as
-#     the `signed-artifacts-evidence` artifact (docs/release/readiness-gate.md).
+#     release gate reads from scripts/release-evidence.toml, each naming the tag and the
+#     commit it peels to, to the job summary and as the `signed-artifacts-evidence` artifact
+#     (docs/release/readiness-gate.md).
 #
 # Dispatch only, from main: the scripts and the public key come from the dispatched
 # branch, the artifacts from the prerelease. The tag is untrusted input. It reaches shell
@@ -41,6 +42,7 @@ jobs:
     outputs:
       manifest: ${{ steps.verify.outputs.manifest }}
       release-url: ${{ steps.release.outputs.url }}
+      commit: ${{ steps.commit.outputs.commit }}
     env:
       TAG: ${{ inputs.tag }}
       REPO: ${{ github.repository }}
@@ -52,6 +54,15 @@ jobs:
 
       - name: Validate the tag
         run: python3 scripts/release/candidate_smoke.py plan "$TAG"
+
+      # The evidence records name the commit the tag peels to, which the release gate
+      # compares with its --candidate tag.
+      - name: Resolve the tag's commit
+        id: commit
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          echo "commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"
 
       - name: Require a published prerelease
         id: release
@@ -164,6 +175,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       RELEASE_URL: ${{ needs.verify.outputs.release-url }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,7 +185,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir evidence
-          python3 scripts/release/candidate_smoke.py evidence --tag "$TAG" \
+          python3 scripts/release/candidate_smoke.py evidence --tag "$TAG" --commit "$COMMIT" \
             --run-url "$RUN_URL" --release-url "$RELEASE_URL" --date "$(date -u +%F)" \
             > evidence/signed-artifacts.toml
           {

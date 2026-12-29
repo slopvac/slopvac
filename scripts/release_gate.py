@@ -26,7 +26,9 @@ release (scripts/release/latest_release.py). An unreadable reply is incomplete (
 
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
 `release-validation` approval passes only when its recorded `candidate` SHA is that
-tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
+tag's commit and the checkout's `HEAD`. Without it the item is incomplete. The four
+`signed-artifacts-<triple>` records also name the `candidate_tag` they tested, and pass
+only under the same checks with that tag equal to `--candidate`.
 
 The `docs-released` item reads the user install surfaces (`DOCS_SURFACES`). On a stable
 tag, and in full mode with `--candidate`, it fails when one pins a prerelease version or
@@ -36,6 +38,7 @@ says "release candidate". Other runs only list what it found.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -160,6 +163,10 @@ _EVIDENCE_KEYS = {"id", "status", "evidence", "approver", "date"}
 # The one approval that records the commit it covers, and the key that holds it.
 _CANDIDATE_ITEM = "release-validation"
 _CANDIDATE_KEY = "candidate"
+# The records that release-candidate-smoke.yml writes also name the candidate tag they
+# tested, so a record of an earlier candidate cannot stand for the promoted one.
+_SMOKE_ITEMS = frozenset(f"signed-artifacts-{triple}" for triple in TARGET_TRIPLES)
+_CANDIDATE_TAG_KEY = "candidate_tag"
 _FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _ISSUE_KEYS = {"id": str, "status": str, "labels": list}
 
@@ -615,6 +622,13 @@ def _candidate_sha_problem(item: dict) -> str | None:
     return None
 
 
+def _candidate_tag_problem(item: dict) -> str | None:
+    tag = item.get(_CANDIDATE_TAG_KEY)
+    if not isinstance(tag, str) or tag_kind(tag) != "rc":
+        return f"`{_CANDIDATE_TAG_KEY}` must be the rc/vX.Y.Z-rc.N tag the run tested"
+    return None
+
+
 def _git_commit(runner: Runner, rev: str) -> str | None:
     """The full commit SHA of `rev`, or None when git cannot resolve it."""
     try:
@@ -627,16 +641,21 @@ def _git_commit(runner: Runner, rev: str) -> str | None:
     return out
 
 
-def check_candidate(runner: Runner, tag: str | None, sha: str) -> tuple[str, str]:
+def check_candidate(
+    runner: Runner, tag: str | None, sha: str, recorded_tag: str | None = None
+) -> tuple[str, str]:
     """Whether the recorded `sha` is the commit of candidate `tag` and of `HEAD`.
 
-    Returns a (status, reason) pair. A missing, malformed or unresolvable tag, or a
-    `HEAD` git cannot read, is incomplete. Another commit is a failure.
+    `recorded_tag`, when a record names one, must be `tag` itself. Returns a (status,
+    reason) pair. A missing, malformed or unresolvable tag, or a `HEAD` git cannot read,
+    is incomplete. Another tag or another commit is a failure.
     """
     if tag is None:
         return INCOMPLETE, "no --candidate given, so the approval is tied to no commit"
     if tag_kind(tag) != "rc":
         return INCOMPLETE, f"--candidate {tag!r} is not an rc/vX.Y.Z-rc.N tag"
+    if recorded_tag is not None and recorded_tag != tag:
+        return FAIL, f"the record is for {recorded_tag}, not --candidate {tag}"
     tagged = _git_commit(runner, f"refs/tags/{tag}^{{commit}}")
     if tagged is None:
         return INCOMPLETE, f"tag {tag} does not resolve to a commit"
@@ -651,14 +670,17 @@ def check_candidate(runner: Runner, tag: str | None, sha: str) -> tuple[str, str
 
 
 def check_evidence(
-    path: Path, candidate_check: Callable[[str], tuple[str, str]] | None = None
+    path: Path,
+    candidate_check: Callable[[str, str | None], tuple[str, str]] | None = None,
 ) -> list[Result]:
     """One result per mandatory approval, read from the evidence file.
 
     A missing or malformed file fails every item. Unknown keys, unknown or
     duplicate items add an `evidence-file` failure. The `release-validation` record
-    must carry a full `candidate` SHA; once its record passes, `candidate_check` (when
-    given) decides whether that SHA is the selected candidate.
+    must carry a full `candidate` SHA, and each `signed-artifacts-<triple>` record also
+    the `candidate_tag` it tested. Once such a record passes, `candidate_check` (when
+    given) decides from the SHA and the recorded tag whether it covers the selected
+    candidate.
     """
     try:
         data = load_toml(path)
@@ -685,6 +707,8 @@ def check_evidence(
         allowed = set(_EVIDENCE_KEYS)
         if name == _CANDIDATE_ITEM:
             allowed.add(_CANDIDATE_KEY)
+        if name in _SMOKE_ITEMS:
+            allowed |= {_CANDIDATE_KEY, _CANDIDATE_TAG_KEY}
         unknown = sorted(set(item) - allowed)
         if unknown:
             problems.append(f"item {name!r}: unknown keys {', '.join(unknown)}")
@@ -701,15 +725,20 @@ def check_evidence(
             continue
         item = records[key]
         bad = _evidence_problem(item)
-        if bad is None and key == _CANDIDATE_ITEM:
+        tied = key == _CANDIDATE_ITEM or key in _SMOKE_ITEMS
+        if bad is None and tied:
             bad = _candidate_sha_problem(item)
+        if bad is None and key in _SMOKE_ITEMS:
+            bad = _candidate_tag_problem(item)
         if bad:
             results.append(Result(f"evidence:{key}", title, FAIL, bad))
             continue
         detail = f"{item['approver']} {item['date']}: {', '.join(item['evidence'])}"
         status = PASS
-        if key == _CANDIDATE_ITEM and candidate_check is not None:
-            status, reason = candidate_check(item[_CANDIDATE_KEY])
+        if tied and candidate_check is not None:
+            status, reason = candidate_check(
+                item[_CANDIDATE_KEY], item.get(_CANDIDATE_TAG_KEY)
+            )
             detail = f"{detail}; {reason}"
         results.append(Result(f"evidence:{key}", title, status, detail))
     if problems:
@@ -1062,8 +1091,13 @@ def run_gate(
         *checked,
     ]
     results += _command_results(config, runner, kind)
+    # Five records are tied to the candidate; git resolves its tag and HEAD once.
+    resolve_once = functools.cache(lambda *argv: runner(list(argv)))
     return results + check_evidence(
-        evidence, lambda sha: check_candidate(runner, candidate, sha)
+        evidence,
+        lambda sha, recorded_tag: check_candidate(
+            lambda argv: resolve_once(*argv), candidate, sha, recorded_tag
+        ),
     )
 
 

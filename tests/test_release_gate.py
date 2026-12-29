@@ -160,10 +160,12 @@ def write_evidence(
     *,
     skip: str = "",
     validation: dict | None = None,
+    smoke: dict | None = None,
     **overrides_for_first,
 ) -> Path:
-    """Write a full evidence file; `overrides_for_first` apply to security-review and
-    `validation` to release-validation, which records the candidate SHA.
+    """Write a full evidence file; `overrides_for_first` apply to security-review,
+    `validation` to release-validation, which records the candidate SHA, and `smoke` to
+    the four signed-artifacts records, which record the candidate tag and SHA.
     """
     body = ""
     for item_id in EVIDENCE_IDS:
@@ -172,6 +174,12 @@ def write_evidence(
         extra = overrides_for_first if item_id == "security-review" else {}
         if item_id == "release-validation":
             extra = {"candidate": CANDIDATE_SHA, **(validation or {})}
+        if item_id.startswith("signed-artifacts-"):
+            extra = {
+                "candidate_tag": CANDIDATE_TAG,
+                "candidate": CANDIDATE_SHA,
+                **(smoke or {}),
+            }
         body += item_toml(item_id, **extra)
     path.write_text(body, encoding="utf-8")
     return path
@@ -1479,6 +1487,70 @@ def test_the_candidate_key_is_rejected_on_every_other_item(tmp_path):
     results = by_id(gate.check_evidence(path))
     assert results["evidence-file"].status == "fail"
     assert "item 'security-review': unknown keys candidate" in (
+        results["evidence-file"].evidence
+    )
+
+
+# --- signed-artifacts records, tied to the candidate they tested ---------------
+
+SMOKE_ROWS = [f"evidence:signed-artifacts-{t}" for t in TRIPLES]
+OTHER_TAG = "rc/v3.0.0-rc.2"
+
+
+def test_smoke_records_of_another_candidate_do_not_pass(tmp_path):
+    # The records of another candidate, such as one recut since, next to a valid release-validation record and a
+    # checkout of the promoted one.
+    path = write_evidence(
+        tmp_path / "e.toml", smoke={"candidate_tag": OTHER_TAG, "candidate": OTHER_SHA}
+    )
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), path, candidate=CANDIDATE_TAG))
+    assert results[RV].status == "pass"
+    for row in SMOKE_ROWS:
+        assert results[row].status == "fail"
+        assert OTHER_TAG in results[row].evidence
+    assert gate.exit_code(list(results.values())) == 1
+
+
+def test_smoke_records_naming_the_tag_but_another_commit_fail(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", smoke={"candidate": OTHER_SHA})
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), path, candidate=CANDIDATE_TAG))
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
+
+
+def test_smoke_records_of_the_promoted_candidate_pass(evidence):
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), evidence, candidate=CANDIDATE_TAG))
+    for row in SMOKE_ROWS:
+        assert results[row].status == "pass"
+        assert CANDIDATE_TAG in results[row].evidence
+
+
+def test_smoke_records_without_candidate_are_incomplete(evidence):
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), evidence, candidate=None))
+    assert {results[row].status for row in SMOKE_ROWS} == {"incomplete"}
+
+
+@pytest.mark.parametrize(
+    "smoke",
+    [
+        {"candidate_tag": None},
+        {"candidate": None},
+        {"candidate_tag": "v3.0.0"},
+        {"candidate_tag": 7},
+        {"candidate": CANDIDATE_SHA[:7]},
+    ],
+)
+def test_a_smoke_record_needs_its_candidate_tag_and_full_sha(tmp_path, smoke):
+    path = write_evidence(tmp_path / "e.toml", smoke=smoke)
+    results = by_id(gate.check_evidence(path))
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
+
+
+def test_only_smoke_records_take_the_candidate_tag_key(tmp_path):
+    path = write_evidence(
+        tmp_path / "e.toml", validation={"candidate_tag": CANDIDATE_TAG}
+    )
+    results = by_id(gate.check_evidence(path))
+    assert "item 'release-validation': unknown keys candidate_tag" in (
         results["evidence-file"].evidence
     )
 
