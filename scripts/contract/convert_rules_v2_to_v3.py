@@ -5,11 +5,12 @@ rule files) and writes one ``<category>.json`` per category, valid against
 ``schemas/v3/category.schema.json``. Spec: docs/contract/rules.md.
 
     python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR]
-        [--tiers-out FILE]
+        [--tiers-out FILE] [--prune]
 
 2.x ``tiers`` are dropped from the instances. ``--tiers-out`` writes them to one
 JSON file keyed by ``<category>.<rule>`` so the profile mapping (slopvac-8l4.2.10)
-can consume them.
+can consume them. ``--prune`` deletes every other ``*.json`` in OUT_DIR, so a category
+that the rules no longer define does not stay behind.
 """
 
 from __future__ import annotations
@@ -1367,6 +1368,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--rules-dir", type=Path, default=DEFAULT_RULES_DIR)
     parser.add_argument("--tiers-out", type=Path)
+    parser.add_argument(
+        "--prune", action="store_true", help="delete every other *.json in OUT_DIR"
+    )
     args = parser.parse_args(argv)
 
     categories = load_categories(args.rules_dir)
@@ -1387,11 +1391,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         tiers.update(extract_tiers(category))
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    written = set()
     for converted in converted_all:
         path = args.out_dir / f"{converted['id']}.json"
         path.write_text(
             json.dumps(converted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+        written.add(path.name)
+    if args.prune:
+        for stale in args.out_dir.glob("*.json"):
+            if stale.name not in written:
+                stale.unlink()
     if args.tiers_out:
         args.tiers_out.write_text(
             json.dumps(tiers, indent=2, sort_keys=True) + "\n", encoding="utf-8"

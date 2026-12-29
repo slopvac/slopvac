@@ -1139,6 +1139,24 @@ def test_every_input_and_output_of_the_typescript_declarations_routes_to_the_dri
     assert in_class("generated", path, "removed")
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/contract/convert_rules_v2_to_v3.py",
+        "scripts/contract/v3_rule_overrides.json",
+        "scripts/contract/v3_added_rules.json",
+        "docs/contract/compat/removed-rules.toml",
+        "tests/fixtures/rules-2x/ai-residue.yml",
+        "crates/slopvac-plugin-loader/core/categories/ai-residue.json",
+    ],
+)
+def test_every_input_and_output_of_the_core_categories_routes_to_the_drift_job(path):
+    # scripts/generated.py's core-categories entry: a PR that changes only one of them must
+    # still run the regeneration.
+    assert in_class("generated", path)
+    assert in_class("generated", path, "removed")
+
+
 def test_the_generated_landing_facts_route_to_the_drift_job_and_the_docs_site():
     # scripts/generated.py writes this file from the Rust registries; a hand edit must reach
     # the drift check, and the site reads it.

@@ -465,6 +465,46 @@ def test_no_shipped_category_describes_a_removed_check() -> None:
     assert [p for p in described if p in text] == []
 
 
+def _core_categories_entry():
+    """The core-categories entry of scripts/generated.py."""
+    spec = importlib.util.spec_from_file_location("generated", ROOT / "scripts" / "generated.py")
+    assert spec is not None and spec.loader is not None
+    generated = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = generated  # a dataclass looks its module up
+    spec.loader.exec_module(generated)
+    (entry,) = [e for e in generated.ENTRIES if e.name == "core-categories"]
+    return entry
+
+
+def test_the_generated_entry_names_every_file_the_converter_reads() -> None:
+    # `--changed` and the PR path class follow the inputs; a missing one skips the check.
+    read = [
+        convert.DEFAULT_RULES_DIR,
+        convert.RULE_OVERRIDES_FILE,
+        convert.ADDED_RULES_FILE,
+        convert.REMOVED_RULES_FILE,
+        ROOT / "scripts" / "contract" / "convert_rules_v2_to_v3.py",
+    ]
+    inputs = set(_core_categories_entry().inputs)
+    assert [p for p in read if p.relative_to(ROOT).as_posix() not in inputs] == []
+
+
+def test_the_generated_entry_deletes_a_category_file_the_converter_no_longer_writes(
+    tmp_path: Path,
+) -> None:
+    # scripts/generated.py runs this command and then compares the directory with git, so
+    # a stale file left in place would pass its drift check.
+    entry = _core_categories_entry()
+    (output,) = entry.outputs
+    script = entry.command.index("scripts/contract/convert_rules_v2_to_v3.py")
+    argv = [str(tmp_path) if arg == output else arg for arg in entry.command[script + 1 :]]
+    (tmp_path / "obsolete-category.json").write_text("{}\n", encoding="utf-8")
+    assert convert.main(argv) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        p.name for p in SHIPPED_CATEGORIES.glob("*.json")
+    )
+
+
 def test_shipped_core_categories_are_exactly_the_converter_output() -> None:
     converted = {c["id"]: c for c in convert.convert_dir(convert.DEFAULT_RULES_DIR)}
     shipped = {

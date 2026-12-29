@@ -396,10 +396,10 @@ Rule ids are unique within a category; the loader checks that.
 `scripts/contract/convert_rules_v2_to_v3.py` converts a directory of 2.x rule files.
 
 ```sh
-python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--tiers-out FILE]
+python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--tiers-out FILE] [--prune]
 ```
 
-It writes one `<category>.json` per category.
+It writes one `<category>.json` per category. `--prune` deletes every other `*.json` in `OUT_DIR`.
 `tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
