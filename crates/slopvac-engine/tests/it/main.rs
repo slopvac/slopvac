@@ -26,6 +26,7 @@ mod diagram_unchecked;
 mod diff_scope;
 mod directives;
 mod discover_oracle;
+mod finding_work;
 mod fix;
 mod fix_file;
 mod fix_file_context;

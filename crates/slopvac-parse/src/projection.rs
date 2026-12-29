@@ -331,6 +331,41 @@ impl<'a> ByteMapper<'a> {
             .unwrap_or(0);
         Some(Span::empty(at))
     }
+
+    /// [`Projection::extents_in_bytes`] for the range `start..end`: the source ranges of the
+    /// tokens that overlap it, cut at bridges. The first token is found by binary search, so
+    /// a lookup walks only the tokens in the range.
+    #[must_use]
+    pub fn extents(&self, start: usize, end: usize) -> Vec<Span> {
+        let projection = self.projection;
+        let first = self.ends.partition_point(|&e| e <= start);
+        let mut extents = Vec::new();
+        let mut current: Option<(usize, usize)> = None;
+        let mut from = first
+            .checked_sub(1)
+            .map_or(0, |previous| self.ends[previous]);
+        for (i, token) in projection.tokens.iter().enumerate().skip(first) {
+            if from >= end {
+                break;
+            }
+            crate::counters::count_scan(1);
+            from = self.ends[i];
+            if projection.is_bridge(i) {
+                extents.extend(current.take());
+                continue;
+            }
+            if !token.kind.is_real() {
+                continue;
+            }
+            let (a, b) = (token.src.start(), token.src.end());
+            current = Some(current.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+        }
+        extents.extend(current);
+        extents
+            .into_iter()
+            .map(|(a, b)| Span::new(a, b).expect("start <= end"))
+            .collect()
+    }
 }
 
 /// Byte offset of the `n`th character of `text`, or its length.

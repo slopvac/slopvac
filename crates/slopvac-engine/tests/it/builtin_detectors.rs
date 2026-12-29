@@ -97,3 +97,29 @@ fn the_name_scan_runs_once_per_block_across_rules() {
         "{scans} scans for {blocks} blocks and 2 rules"
     );
 }
+
+/// With `n` matches on one line, `quotation` scans that line for quotations once, not once
+/// per match (slopvac-8l4.23.229): a scan per match made a long line of matches cost time
+/// quadratic in its length. The quoted match still drops, so the scan is still read.
+#[test]
+fn the_quotation_scan_runs_once_per_text_not_once_per_match() {
+    let n: usize = 256;
+    let rule = common::tokens(
+        "pin",
+        "pin",
+        &serde_json::json!({"exceptions": [{"name": "quoted", "detector": "quotation"}]}),
+    );
+    let engine = common::engine(&[rule]);
+    let text = format!("The \"pin\" step: {}\n", "pin it ".repeat(n));
+    let before = slopvac_engine::quotation_scans();
+    let doc = engine
+        .lint(&slopvac_engine::Input::markdown("a.md", &text))
+        .unwrap();
+    let scans = slopvac_engine::quotation_scans() - before;
+    assert_eq!(doc.findings.len(), n, "{:?}", common::matched(&doc));
+    assert!(
+        scans <= 1,
+        "{scans} scans for {} matches on one line",
+        n + 1
+    );
+}

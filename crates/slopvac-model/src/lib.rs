@@ -58,6 +58,9 @@ pub use schema::{
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
+pub use source::column_bytes_counted;
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
 pub use source::indexes_built;
 pub use source::{BomMode, ColumnUnit, PositionEncoding, SourceIndex};
 pub use span::{LineCol, LineColError, PositionError, Span, SpanError};

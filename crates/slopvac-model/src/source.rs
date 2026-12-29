@@ -16,6 +16,28 @@ pub fn indexes_built() -> usize {
     INDEXES_BUILT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Bytes of text that column lookups have counted so far in this process. A test that maps
+/// many offsets on one long line reads the difference to see whether a lookup counts from the
+/// line start or from a nearby checkpoint.
+#[cfg(feature = "test-counters")]
+static COLUMN_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of bytes that [`SourceIndex::line_col_in`] counted so far in this process.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn column_bytes_counted() -> usize {
+    COLUMN_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-counters")]
+fn count_column_bytes(bytes: usize) {
+    COLUMN_BYTES.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_column_bytes(_bytes: usize) {}
+
 /// Unit of a column number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnUnit {
@@ -94,6 +116,46 @@ pub struct SourceIndex<'a> {
     bom_len: usize,
     mode: BomMode,
     line_starts: Vec<usize>,
+    /// A [`Checkpoint`] at the first character boundary at or after every
+    /// [`CHECKPOINT_STRIDE`] bytes, the first at offset 0, so a column lookup counts at most
+    /// about that many bytes on each side however long the line is.
+    checkpoints: Vec<Checkpoint>,
+}
+
+/// Bytes between two [`Checkpoint`]s of a [`SourceIndex`].
+const CHECKPOINT_STRIDE: usize = 1_024;
+
+/// The code points and UTF-16 code units of the text before a byte offset.
+#[derive(Debug, Clone, Copy)]
+struct Checkpoint {
+    offset: usize,
+    code_points: usize,
+    utf16: usize,
+}
+
+/// A checkpoint at the first character boundary at or after every [`CHECKPOINT_STRIDE`]
+/// bytes of `text`, the first at offset 0.
+fn checkpoints(text: &str) -> Vec<Checkpoint> {
+    let mut marks = vec![Checkpoint {
+        offset: 0,
+        code_points: 0,
+        utf16: 0,
+    }];
+    let (mut code_points, mut utf16) = (0, 0);
+    let mut next = CHECKPOINT_STRIDE;
+    for (offset, c) in text.char_indices() {
+        if offset >= next {
+            marks.push(Checkpoint {
+                offset,
+                code_points,
+                utf16,
+            });
+            next = offset + CHECKPOINT_STRIDE;
+        }
+        code_points += 1;
+        utf16 += c.len_utf16();
+    }
+    marks
 }
 
 impl<'a> SourceIndex<'a> {
@@ -137,6 +199,7 @@ impl<'a> SourceIndex<'a> {
             bom_len,
             mode,
             line_starts,
+            checkpoints: checkpoints(text),
         }
     }
 
@@ -184,13 +247,29 @@ impl<'a> SourceIndex<'a> {
             .partition_point(|&s| s <= offset)
             .saturating_sub(1);
         let start = self.line_starts[line_idx];
-        let prefix = &self.text[start..offset.max(start)];
+        let offset = offset.max(start);
         let width = match unit {
-            ColumnUnit::Utf8 => prefix.len(),
-            ColumnUnit::Utf16 => prefix.encode_utf16().count(),
-            ColumnUnit::CodePoint => prefix.chars().count(),
+            ColumnUnit::Utf8 => offset - start,
+            ColumnUnit::Utf16 | ColumnUnit::CodePoint => {
+                self.units_before(offset, unit) - self.units_before(start, unit)
+            }
         };
         Ok(LineCol::new(line_idx + 1, width + 1).expect("line and column start at one"))
+    }
+
+    /// The code points or UTF-16 code units of the text before `offset`, a character
+    /// boundary, counted from the checkpoint at or before it.
+    fn units_before(&self, offset: usize, unit: ColumnUnit) -> usize {
+        let mark = self.checkpoints[self
+            .checkpoints
+            .partition_point(|c| c.offset <= offset)
+            .saturating_sub(1)];
+        let rest = &self.text[mark.offset..offset];
+        count_column_bytes(rest.len());
+        match unit {
+            ColumnUnit::Utf16 => mark.utf16 + rest.encode_utf16().count(),
+            ColumnUnit::CodePoint | ColumnUnit::Utf8 => mark.code_points + rest.chars().count(),
+        }
     }
 
     /// One-based line and column in code points.
