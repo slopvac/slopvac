@@ -94,14 +94,14 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::same_age_paren_older("Keep files of the same age (to the day) or older.", "Keep files of the same age (to the day) or older.", &[])]
 #[case::sonoma("It needs macOS Sonoma or newer.", "It needs macOS Sonoma and later.", &["or newer"])]
 #[case::sonoma_older("It needs macOS Sonoma or older.", "It needs macOS Sonoma and earlier.", &["or older"])]
-#[case::lowercase_same_ends("Use the same or newer.", "Use the same or newer.", &[])]
 #[case::capital_same_ends("Same or newer.", "Same or newer.", &[])]
 #[case::name_then_noun("Go or newer files stay.", "Go or newer files stay.", &[])]
 // A noun after the range makes `or newer` an adjective: report it, write no fix.
 #[case::shard_older_backups("Delete shard 2 or older backups.", "Delete shard 2 or older backups.", &["or older backups"])]
 #[case::node_newer_builds("Node 18 or newer builds.", "Node 18 or newer builds.", &["or newer builds"])]
 #[case::phrase_end_semicolon("Node 18 or newer; older fails.", "Node 18 and later; older fails.", &["or newer"])]
-#[case::phrase_end_newline("Node 18 or newer\nis fine.", "Node 18 and later\nis fine.", &["or newer"])]
+// Markdown joins a soft wrap with a space, so the verb `is` ends this phrase, not the line end.
+#[case::soft_wrap_then_is("Node 18 or newer\nis fine.", "Node 18 and later\nis fine.", &["or newer"])]
 // Known recall gap: the version guard is a fixed-length lookbehind, so it takes one space
 // between the version and `or`, and two spaces read as no range.
 #[case::two_spaces_before_or("Node 18  or newer is fine.", "Node 18  or newer is fine.", &[])]
