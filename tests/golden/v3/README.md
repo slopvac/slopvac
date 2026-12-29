@@ -61,7 +61,7 @@ A snapshot changes only with a reason. Review each change with `cargo insta revi
 - `stacklok`: the permissions page before and after the rewrite (`slopvac-8l4.2.8`).
 - `issues`: the regression samples for issues 252 to 257 (`slopvac-8l4.2.8`). The stacklok and issue files live under `inputs/regression/`.
 - `formats`: one sample each for MDX, HTML and reStructuredText, and code comments in Python and JavaScript. The code files run with `--mode code-comments`.
-- `corpus`: a subset of the committed human Markdown documents in `evals/manifest.json` (`slopvac-8l4.15.1`). The rule takes the documents with `origin` `human`, `format` `markdown` and `committed` true, at most 4096 bytes each, and leaves out the `vendor-docs` genre. It sorts them by manifest id and keeps every third one, starting with the first. The subset holds 13 documents. The suite reads them in place under `evals/corpus/`, where each file keeps the SHA-256 that the manifest pins. A change to `evals/manifest.json` that alters the subset changes `inputs.toml`, so `test_golden_v3.py` fails until `golden.py inputs` runs again.
+- `corpus`: a subset of the committed human Markdown documents in `evals/manifest.json` (`slopvac-8l4.15.1`). The rule selects the documents with `origin` `human`, `format` `markdown` and `committed` true, at most 4096 bytes each, and leaves out the `vendor-docs` genre. It sorts them by manifest id and keeps every third one, starting with the first. The subset holds 13 documents. The suite reads them in place under `evals/corpus/`, where each file keeps the SHA-256 that the manifest pins. A change to `evals/manifest.json` that alters the subset changes `inputs.toml`, so `test_golden_v3.py` fails until `golden.py inputs` runs again.
 
 ## Recorded 2.x data
 
