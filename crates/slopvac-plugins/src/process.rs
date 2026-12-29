@@ -197,7 +197,7 @@ struct State {
     /// How the reap of the leader went: its exit status, or why the wait
     /// failed. No kill runs once this is set.
     reaped: Option<Result<ExitStatus, String>>,
-    /// A kill ran before the leader was reaped.
+    /// A kill ran before the leader exited.
     forced: bool,
     /// The kill teardown ran. It runs once: what it found is killed and
     /// cannot fork, so another walk would find nothing new.
@@ -206,6 +206,8 @@ struct State {
     left: Teardown,
     /// The plugin answered `shutdown` with `null`. Only Windows reads it.
     acknowledged: bool,
+    /// The leader exited, whether or not it is reaped yet.
+    exited: bool,
     /// The leader is reaped and the group unregistered.
     done: bool,
 }
@@ -258,7 +260,8 @@ impl Group {
     pub(crate) fn kill(&self) {
         let mut st = lock(&self.state);
         if st.reaped.is_none() {
-            st.forced = true;
+            // A leader that already exited left on its own; the kill only ends its group.
+            st.forced |= !st.exited;
             self.kill_once(&mut st);
         }
     }
@@ -286,7 +289,7 @@ impl Group {
         }
     }
 
-    /// Whether a kill ran before the leader was reaped.
+    /// Whether a kill ran before the leader exited.
     pub(crate) fn forced(&self) -> bool {
         lock(&self.state).forced
     }
@@ -345,11 +348,31 @@ impl Group {
         self.done.notify_all();
     }
 
+    /// Record that the leader exited. Called by the waiter once the leader's exit is seen,
+    /// before the teardown and the reap that follow it.
+    pub(crate) fn mark_exited(&self) {
+        lock(&self.state).exited = true;
+        self.done.notify_all();
+    }
+
+    /// Wait up to `timeout` until the leader has exited. The wait does not include the
+    /// teardown, the reap and the `after_reap` of [`Self::finish`], which are the host's work:
+    /// under load they can take longer than the plugin's exit timer, and a plugin that left in
+    /// time still left on its own.
+    pub(crate) fn wait_exited(&self, timeout: Duration) -> bool {
+        self.wait_for(timeout, |st| st.exited)
+    }
+
     /// Wait up to `timeout` until the leader is reaped and the group unregistered.
     pub(crate) fn wait_done(&self, timeout: Duration) -> bool {
+        self.wait_for(timeout, |st| st.done)
+    }
+
+    /// Wait up to `timeout` until `reached` holds for the state.
+    fn wait_for(&self, timeout: Duration, reached: impl Fn(&State) -> bool) -> bool {
         let end = Instant::now() + timeout;
         let mut st = lock(&self.state);
-        while !st.done {
+        while !reached(&st) {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return false;
@@ -1478,6 +1501,43 @@ mod tests {
     fn a_teardown_that_cannot_name_its_leader_is_incomplete() {
         let left = tear_down(u32::MAX, None, Then::Kill);
         assert!(left.incomplete, "{left:?}");
+    }
+
+    /// The wait for the leader's exit ends once the leader has exited, while the cleanup after
+    /// the exit still runs: the host's own teardown, reap and run copy removal never count
+    /// against the plugin's exit timer. The cleanup here waits for the test's release.
+    #[cfg(unix)]
+    #[test]
+    fn the_exit_wait_ends_at_the_leaders_exit_while_its_cleanup_still_runs() {
+        let mut cmd = std::process::Command::new("/bin/true");
+        let child = leader::lead(&mut cmd)
+            .spawn_fenced()
+            .expect("start the leader");
+        let group = Group::register(child.id(), None);
+        let (release, released) = crossbeam_channel::bounded::<()>(0);
+        let waiter = {
+            let group = Arc::clone(&group);
+            std::thread::spawn(move || {
+                let mut leader = Leader::new(child);
+                leader.wait_exit();
+                group.mark_exited();
+                group.finish(leader, move || {
+                    let _ = released.recv();
+                });
+            })
+        };
+        // The bound only ends a broken wait: the leader exits at once.
+        assert!(
+            group.wait_exited(Duration::from_secs(60)),
+            "the leader's exit was not seen"
+        );
+        assert!(
+            !group.wait_done(Duration::ZERO),
+            "the cleanup ended before its release"
+        );
+        drop(release);
+        waiter.join().unwrap();
+        assert!(group.wait_done(Duration::ZERO), "the cleanup did not end");
     }
 
     /// A run copy that stays open for writing holds the spawn fence, so the walk cannot start

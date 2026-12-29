@@ -2189,8 +2189,9 @@ impl Plugin {
         }
         // Closing the pipe ends the writer after it flushes `exit`.
         lock(&shared.frames).take();
-        // The waiter reaps the leader and kills what is left of its group.
-        let exited = shared.group.wait_done(self.timeouts.exit);
+        // The exit timer covers the plugin's own exit only. The waiter then reaps the leader
+        // and kills what is left of its group, which the wait for the reap below covers.
+        let exited = shared.group.wait_exited(self.timeouts.exit);
         let left = exited && !shared.group.forced();
         shared.group.kill();
         // The waiter reaps a killed leader; its status belongs in the report.
@@ -2704,6 +2705,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         thread::spawn(move || {
             // Kill the group while the exited leader still holds its ids, then reap.
             leader.wait_exit();
+            shared.group.mark_exited();
             shared.group.finish(leader, move || drop(copy));
             shared.on_process_exit();
         });
