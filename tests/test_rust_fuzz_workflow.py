@@ -35,7 +35,7 @@ DOC = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 JOBS = DOC["jobs"]
 TARGETS = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))["targets"]
 
-# The spec's budget table: 7 heavy targets and 10 others. config_extends, extract_reply and
+# The spec's budget table: 7 heavy targets and 11 others. config_extends, extract_reply and
 # claims_compare moved to proptest (slopvac-8l4.23.186) and keep their seeds as replayed inputs.
 HEAVY = {
     "lint_document",
@@ -103,7 +103,7 @@ def declared_bins(fuzz_dir: str) -> set[str]:
 def test_budgets_list_every_campaign_target_of_the_spec():
     assert set(TARGETS) == HEAVY | OTHER
     assert len(HEAVY) == 7
-    assert len(OTHER) == 10
+    assert len(OTHER) == 11
 
 
 @pytest.mark.parametrize("target", sorted(HEAVY | OTHER))

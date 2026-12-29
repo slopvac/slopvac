@@ -365,12 +365,14 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 | Targets | CPU-hours per target, each round | Wall time with 4 workers | CPU-hours per target, final round |
 | --- | --- | --- | --- |
 | `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `plugin_frame` | 8 | 2 hours | 16 |
-| The other 10 targets | 4 | 1 hour | 8 |
+| The other 11 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
-A round spends 7 × 8 + 10 × 4 = 96 CPU-hours, and the final round spends 192. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+A round spends 7 × 8 + 11 × 4 = 100 CPU-hours, and the final round spends 200. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
 
 Amended on 2026-12-12: fork mode replaced by 4 independent workers per job (lead ruling 2026-12-12).
+
+Amended for the terms-pattern work meter: `term_pattern_work` joins the other targets, so a round spends 100 CPU-hours and the final round 200.
 
 The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-in-progress: true` (`.github/workflows/rust-fuzz.yml:21-23`). A second dispatch on the same tag cancels the first. So the lead starts exactly one `workflow_dispatch` on the candidate tag for each round, with `profile` set to `round`, or `final` on the last candidate. A failed job is rerun inside that run with "Re-run failed jobs", and the failed attempt's artifacts stay. The fuzz part of a round passes only when every job of that run concluded `success`. A `failure`, `cancelled` or `skipped` job fails the part.
 
@@ -473,7 +475,7 @@ Dependencies:
 - Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
 - The labelling needs a maintainer's time for at most 120 spot-check items in each round, and only the final round waits for them.
-- A round needs 96 CPU-hours of hosted runners, and the final round needs 192.
+- A round needs 100 CPU-hours of hosted runners, and the final round needs 200.
 
 ## Open questions
 
