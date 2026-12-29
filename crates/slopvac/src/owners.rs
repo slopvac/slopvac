@@ -260,19 +260,30 @@ pub fn terms(
         walk = walk.accepting_into(file);
         accept_check(m, &walk, upgrade)?;
     }
-    run_walked(m, &root, &target, walk, upgrade, out)
+    run_walked(m, &root, &target, walk, upgrade, out, err_out)
+}
+
+/// Whether the `terms` command `m` may change a file.
+fn writes(m: &ArgMatches) -> bool {
+    m.subcommand()
+        .is_some_and(|(name, sub)| slopvac_terms::cli::writes(name, sub))
 }
 
 /// Write the `term-pattern-slow` warning of each slow pattern of the terms files that the
 /// `terms` command `m` reads, once each, to `err_out`: the `--files` it names, else the files
 /// that `lint` reads under `config` outside every override. A file that does not load warns of
-/// nothing here; the command reports it.
+/// nothing here; the command reports it. A command that may change a file warns from the text
+/// it wrote instead ([`warn_slow_written`]), so nothing reads its target before the lock and
+/// the containment check.
 fn warn_slow_patterns(
     m: &ArgMatches,
     root: &Path,
     config: Option<&LoadedConfig>,
     err_out: &mut dyn Write,
 ) {
+    if writes(m) {
+        return;
+    }
     let named: Option<Vec<PathBuf>> = m
         .subcommand()
         .and_then(|(_, sub)| sub.try_get_many::<String>("files").ok().flatten())
@@ -286,8 +297,29 @@ fn warn_slow_patterns(
     }
 }
 
+/// Write the `term-pattern-slow` warning of each slow pattern of the text that `saver` wrote,
+/// once each, to `err_out`. That text is what the command checked against its read of the file,
+/// confined to its root and under its lock.
+fn warn_slow_written(saver: &terms_write::Confined, root: &Path, err_out: &mut dyn Write) {
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, text) in saver.written() {
+        let shown = crate::lint_terms::shown_terms_file(&path, root);
+        let Ok(slow) = slopvac_terms::TermsFile::parse(&shown, &text)
+            .and_then(|file| crate::lint_terms::check_patterns(&shown, &file))
+        else {
+            continue;
+        };
+        for pattern in slow.into_iter().filter(|p| seen.insert(p.place.clone())) {
+            let notice = pattern.notice();
+            // A warning that cannot be written leaves the command's output and exit code alone.
+            let _ = writeln!(err_out, "warning[{}]: {}", notice.code, notice.message);
+        }
+    }
+}
+
 /// Run the `terms` command `m` in `root` on the files of `walk`, after an implicit accept has
-/// checked them: the run reads the files of that check.
+/// checked them: the run reads the files of that check. A command that wrote a file warns of
+/// its slow patterns on `err_out`.
 fn run_walked(
     m: &ArgMatches,
     root: &Path,
@@ -295,6 +327,7 @@ fn run_walked(
     walk: terms_paths::Walk<'_>,
     upgrade: &UpgradeHelp,
     out: &mut dyn Write,
+    err_out: &mut dyn Write,
 ) -> Result<u8, CliError> {
     let named = m
         .subcommand()
@@ -317,6 +350,7 @@ fn run_walked(
         .with_dictionary(&dictionary);
         slopvac_terms::cli::run_in_project(m, root, &target.project, &saver, out, &source)
     };
+    warn_slow_written(&saver, root, err_out);
     // A config that stopped the walk, or a file of another dictionary, is reported in place of
     // the terms error that stopped the run.
     if let Some(failure) = walk.failure() {
@@ -1519,7 +1553,16 @@ mod tests {
         std::os::unix::fs::symlink("b/notes.md", &link).unwrap();
 
         let mut out = Vec::new();
-        let refused = run_walked(m, &root, &target, walk, &upgrade, &mut out).unwrap_err();
+        let refused = run_walked(
+            m,
+            &root,
+            &target,
+            walk,
+            &upgrade,
+            &mut out,
+            &mut std::io::sink(),
+        )
+        .unwrap_err();
 
         assert_eq!(refused.code, "terms-entry", "{}", refused.message);
         assert!(
@@ -1552,7 +1595,17 @@ mod tests {
         let checked = accept_check(m, &walk, &upgrade);
         between();
         let mut out = Vec::new();
-        let result = checked.and_then(|()| run_walked(m, root, &target, walk, &upgrade, &mut out));
+        let result = checked.and_then(|()| {
+            run_walked(
+                m,
+                root,
+                &target,
+                walk,
+                &upgrade,
+                &mut out,
+                &mut std::io::sink(),
+            )
+        });
         (result, approved)
     }
 

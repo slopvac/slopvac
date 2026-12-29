@@ -49,6 +49,8 @@ pub(super) struct Confined {
     target: WriteTarget,
     /// The lock that [`Confined::hold`] took, with the root and the relative path it covers.
     held: std::cell::OnceCell<(PathBuf, PathBuf, std::fs::File)>,
+    /// The path and the text of each save that wrote, in order.
+    written: std::cell::RefCell<Vec<(PathBuf, String)>>,
 }
 
 impl Confined {
@@ -57,7 +59,14 @@ impl Confined {
         Self {
             target,
             held: std::cell::OnceCell::new(),
+            written: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// The path and the text of each save that wrote, in order: the text that the command
+    /// checked against its read, confined and under the lock.
+    pub(super) fn written(&self) -> Vec<(PathBuf, String)> {
+        self.written.borrow().clone()
     }
 
     /// Take the lock of `path`, the file the command changes, before the command reads it, and
@@ -170,7 +179,11 @@ impl Save for Confined {
             before.map(str::as_bytes),
             text.as_bytes(),
         )
-        .map_err(|e| failed(shown, e))
+        .map_err(|e| failed(shown, e))?;
+        self.written
+            .borrow_mut()
+            .push((path.to_path_buf(), text.to_owned()));
+        Ok(())
     }
 }
 

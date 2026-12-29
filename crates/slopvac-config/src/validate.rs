@@ -107,9 +107,10 @@ pub trait ContentChecks {
     fn terms_file(&self, list: TermList, path: &Path, cwd: &Path) -> Option<Finding>;
 
     /// Check the terms files of `config`: each of `listed`, the existing files that a
-    /// `terms.files` list of its files names, and each file that a lint reads for it, such as
-    /// the default `.slopvac/terms.toml`. Each file is read once, and every check of it reads
-    /// that one load. The default checks each of `listed` with [`Self::terms_file`].
+    /// `terms.files` list of its files or of their `[[genres]]` and `[[overrides]]` blocks
+    /// names, and each file that a lint reads for one of its settings groups, such as the
+    /// default `.slopvac/terms.toml`. Each file is read once, and every check of it reads that
+    /// one load. The default checks each of `listed` with [`Self::terms_file`].
     fn terms_files(&self, config: &LoadedConfig, listed: &[&Path], cwd: &Path) -> TermsCheck {
         let _ = config;
         TermsCheck {
@@ -628,12 +629,13 @@ fn term_entries(config: &LoadedConfig, cwd: &Path) -> Vec<TermEntry> {
         let dir = Path::new(&file.display)
             .parent()
             .map_or_else(|| config.root.clone(), |p| config.root.join(p));
-        for list in [TermList::Files, TermList::Blocklists] {
-            let Some(s) = file
-                .settings
-                .iter()
-                .find(|s| s.path == ["terms", list.key()])
-            else {
+        // The whole-file settings, then each `[[genres]]` and `[[overrides]]` block: a lint
+        // reads the lists of a block for the documents it matches.
+        let scopes = std::iter::once(&file.settings).chain(file.blocks.iter().map(|b| &b.settings));
+        for (settings, list) in scopes
+            .flat_map(|settings| [TermList::Files, TermList::Blocklists].map(|l| (settings, l)))
+        {
+            let Some(s) = settings.iter().find(|s| s.path == ["terms", list.key()]) else {
                 continue;
             };
             for name in s

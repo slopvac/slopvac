@@ -9,7 +9,7 @@ use serde_json::{Map, Value as Json};
 use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 
 use crate::level::Level;
-use crate::load::{BlockKind, LoadedConfig};
+use crate::load::{Block, BlockKind, LoadedConfig};
 use crate::messages::ConfigText;
 use crate::presets::Presets;
 use crate::schema::{
@@ -663,20 +663,28 @@ impl LoadedConfig {
         inputs: &Inputs<'_>,
         detected: Option<&str>,
     ) -> Resolved {
-        self.resolve_scoped(Some(rel), inputs, detected)
+        self.resolve_scoped(&|b| b.matches(rel), inputs, detected)
     }
 
     /// As [`LoadedConfig::resolve`], for no file: the config's own settings, with every scoped
     /// block (`[[overrides]]`, `[[genres]]`) skipped, whatever its `files` globs match.
     #[must_use]
     pub fn resolve_base(&self, inputs: &Inputs<'_>) -> Resolved {
-        self.resolve_scoped(None, inputs, None)
+        self.resolve_scoped(&|_| false, inputs, None)
     }
 
-    /// The merge behind both: a `None` file matches no scoped block.
+    /// As [`LoadedConfig::resolve`], for a file that `block` alone of the scoped blocks
+    /// matches: the settings of the documents whose only block is `block`. `block` is one of
+    /// the blocks of [`LoadedConfig::files`]; any other block matches nothing.
+    #[must_use]
+    pub fn resolve_block(&self, block: &Block, inputs: &Inputs<'_>) -> Resolved {
+        self.resolve_scoped(&|b| std::ptr::eq(b, block), inputs, None)
+    }
+
+    /// The merge behind all three, with the scoped blocks that `applies` selects.
     fn resolve_scoped(
         &self,
-        rel: Option<&Path>,
+        applies: &dyn Fn(&Block) -> bool,
         inputs: &Inputs<'_>,
         detected: Option<&str>,
     ) -> Resolved {
@@ -687,7 +695,7 @@ impl LoadedConfig {
             .files
             .iter()
             .flat_map(|f| f.blocks.iter())
-            .filter(|b| rel.is_some_and(|rel| b.matches(rel)))
+            .filter(|b| applies(b))
             .collect();
 
         let styles = self

@@ -545,3 +545,132 @@ fn the_style_too_large_line_names_its_code_once() {
         "error[style-too-large]: plugins/acme: style `house` is larger than 1048576 bytes"
     );
 }
+
+/// Run `slopvac validate` with `args` in `root`; the exit code and stdout.
+fn validate_args(root: &Path, args: &[&str]) -> (i32, String) {
+    let out = Command::cargo_bin("slopvac")
+        .expect("binary builds")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .current_dir(root)
+        .arg("validate")
+        .args(args)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.code().expect("exit code"), stdout)
+}
+
+/// A terms file of `count` valid patterns, each unique to `file`.
+fn patterns_file(file: usize, count: usize) -> String {
+    let mut body = String::from("schema_version = 3\nterms = []\n");
+    for i in 0..count {
+        writeln!(
+            body,
+            "\n[[patterns]]\npattern = '\\bACME-{file}-{i}-\\d+\\b'"
+        )
+        .expect("a string takes the line");
+    }
+    body
+}
+
+/// A project whose base `terms.files` is one valid file and whose override for `b.md` lists
+/// `files` instead, with `a.md` and `b.md`.
+fn override_project(files: &[(&str, String)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let names: Vec<String> = files
+        .iter()
+        .map(|(name, _)| format!("\"{name}\""))
+        .collect();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!(
+            "schema_version = 3\n\n[terms]\nfiles = [\"a-terms.toml\"]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nfiles = [{}]\n",
+            names.join(", ")
+        ),
+    )
+    .unwrap();
+    fs::write(dir.path().join("a-terms.toml"), patterns_file(0, 1)).unwrap();
+    for (name, body) in files {
+        fs::write(dir.path().join(name), body).unwrap();
+    }
+    for doc in ["a.md", "b.md"] {
+        fs::write(dir.path().join(doc), "# Notes\n").unwrap();
+    }
+    dir
+}
+
+/// `validate` checks the terms files of an override, which a lint reads for the documents the
+/// override matches: a pattern that does not compile there, or one that calls a group, is the
+/// `terms-invalid` problem that a lint of `b.md` refuses, and the run exits 1.
+#[rstest::rstest]
+#[case::invalid("(", "is not a valid PCRE2 pattern")]
+#[case::subroutine("(ACME)-(?1)", "calls a group by recursion or as a subroutine")]
+fn validate_checks_the_patterns_of_an_override_terms_file(
+    #[case] pattern: &str,
+    #[case] problem: &str,
+) {
+    let body = format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '{pattern}'\n");
+    let dir = override_project(&[("b-terms.toml", body)]);
+    let (code, out) = validate_args(dir.path(), &["b.md"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("b-terms.toml"), "{out}");
+    assert!(out.contains(problem), "{out}");
+    assert!(out.contains("1 problem(s)"), "{out}");
+}
+
+/// The cap of 256 patterns holds for the `terms.files` list of an override as a lint applies it
+/// to the settings group of `b.md`: five files of 257 valid patterns are the problem.
+#[test]
+fn validate_sums_the_patterns_of_an_override_terms_files_list() {
+    let files: Vec<(String, String)> = (1..=5)
+        .map(|f| {
+            (
+                format!("b-{f}.toml"),
+                patterns_file(f, if f < 5 { 64 } else { 1 }),
+            )
+        })
+        .collect();
+    let borrowed: Vec<(&str, String)> =
+        files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    let dir = override_project(&borrowed);
+    let (code, out) = validate_args(dir.path(), &["b.md"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[engine-unavailable]"), "{out}");
+    assert!(out.contains("cap of 256 patterns at pattern 257"), "{out}");
+    assert!(out.contains("1 problem(s)"), "{out}");
+}
+
+/// Two configs of one run that read the same terms file warn of its slow pattern once.
+#[test]
+fn validate_warns_of_a_slow_pattern_once_per_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::write(
+        root.join("shared.toml"),
+        "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\b(?:ACME-\\d+)+\\b'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"shared.toml\"]\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"../shared.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(root.join("a.md"), "# Notes\n").unwrap();
+    fs::write(root.join("sub/b.md"), "# Notes\n").unwrap();
+    let (code, out) = validate_args(root, &["a.md", "sub/b.md"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out.matches("warning[term-pattern-slow]").count(),
+        1,
+        "{out}"
+    );
+}

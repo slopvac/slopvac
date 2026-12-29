@@ -163,14 +163,40 @@ pub(crate) fn check_patterns(
 /// `terms.files`, or the default `.slopvac/terms.toml` when no layer sets the list and the file
 /// is not missing. `slopvac validate` checks the same files.
 pub(crate) fn config_terms_files(config: &slopvac_config::LoadedConfig) -> Vec<PathBuf> {
-    let resolved = config.resolve_base(&slopvac_config::Inputs {
+    inputs(
+        &config.resolve_base(&no_document_inputs()),
+        config.project_root(),
+    )
+    .files
+}
+
+/// The inputs of a resolve for no document: the presets of a run, and no front matter,
+/// directive, flag or environment setting.
+fn no_document_inputs() -> slopvac_config::Inputs<'static> {
+    slopvac_config::Inputs {
         presets: crate::lint_settings::presets(),
         front_matter: &[],
         directives: &[],
         cli: &[],
         env: &[],
-    });
-    inputs(&resolved, config.project_root()).files
+    }
+}
+
+/// The `terms.files` lists that a lint reads for the settings groups of `config`, each once:
+/// that of the documents outside every block ([`config_terms_files`]), then, for each
+/// `[[genres]]` or `[[overrides]]` block that sets `terms.files`, that of a document the block
+/// matches. `slopvac validate` counts the patterns of each list against the group cap.
+pub(crate) fn config_terms_groups(config: &slopvac_config::LoadedConfig) -> Vec<Vec<PathBuf>> {
+    let mut groups = vec![config_terms_files(config)];
+    let blocks = config.files.iter().flat_map(|f| f.blocks.iter());
+    for block in blocks.filter(|b| b.settings.iter().any(|s| s.path == ["terms", "files"])) {
+        let resolved = config.resolve_block(block, &no_document_inputs());
+        let files = inputs(&resolved, config.project_root()).files;
+        if !groups.contains(&files) {
+            groups.push(files);
+        }
+    }
+    groups
 }
 
 /// The `term-pattern-slow` warning of each slow pattern of `files`, once each, as `lint`
@@ -573,7 +599,10 @@ impl std::fmt::Debug for DeclaredTerms {
 }
 
 /// The entries of `terms.files`, then the plugins' entries, in rank order, read once and not yet
-/// compiled.
+/// compiled. The cheap limits are checked as each file arrives: once a file holds a pattern
+/// past the group cap of [`MAX_GROUP_TERM_PATTERNS`](slopvac_engine::MAX_GROUP_TERM_PATTERNS)
+/// or one longer than an authored pattern may be, no later file is read and no later pattern
+/// kept. The compile refuses the patterns at or before that one, as it would with them all.
 ///
 /// # Errors
 /// `terms-io` for a terms file that cannot be read, `terms-file-too-large` for one over the cap,
@@ -588,12 +617,22 @@ pub(crate) fn read_declared(
         files: Vec::new(),
     };
     let what = TermsMessage::LoadTermsFile;
+    let mut kept = 0;
     for file in &terms.files {
-        let loaded = read_terms(file).map_err(|e| failed(file, &what, &e, cwd, &terms.upgrade))?;
+        let mut loaded =
+            read_terms(file).map_err(|e| failed(file, &what, &e, cwd, &terms.upgrade))?;
+        let refused_at = first_cheap_refusal(&loaded.patterns, kept);
+        if let Some(at) = refused_at {
+            loaded.patterns.truncate(at + 1);
+        }
+        kept += loaded.patterns.len();
         declared.terms.extend(loaded.terms);
         declared
             .files
             .push((DeclaredIn::Project(file.clone()), loaded.patterns));
+        if refused_at.is_some() {
+            return Ok(declared);
+        }
     }
     // The plugins' entries come after the project's, so a project term wins over a plugin term
     // with the same text, and both win over the built-in list.
@@ -605,6 +644,21 @@ pub(crate) fn read_declared(
         ));
     }
     Ok(declared)
+}
+
+/// The index in `patterns` of the first pattern that a compile refuses on a cheap limit, with
+/// `before` patterns ahead of them in the group: the first past the group cap, or the first
+/// longer than an authored pattern may be.
+fn first_cheap_refusal(patterns: &[TermPattern], before: usize) -> Option<usize> {
+    let room = slopvac_engine::MAX_GROUP_TERM_PATTERNS.saturating_sub(before);
+    let too_long = patterns
+        .iter()
+        .position(|p| p.pattern.len() > slopvac_rules::MAX_AUTHORED_PATTERN_BYTES);
+    let past_cap = (patterns.len() > room).then_some(room);
+    match (too_long, past_cap) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 impl DeclaredTerms {
@@ -909,5 +963,62 @@ mod tests {
         assert_eq!(err.code, code, "{}", err.message);
         assert!(err.message.contains(named), "{}", err.message);
         assert_eq!(slopvac_engine::term_pattern_compiles() - before, compiled);
+    }
+
+    /// `count` valid patterns, each unique to `file`.
+    fn valid_patterns(file: usize, count: usize) -> Vec<TermPattern> {
+        (0..count)
+            .map(|i| TermPattern {
+                pattern: format!(r"\bACME-{file}-{i}-\d+\b"),
+                description: None,
+            })
+            .collect()
+    }
+
+    /// The cheap limits are checked as each file arrives: past the group cap, or at a pattern
+    /// longer than an authored pattern may be, no later file is read, and the refusal is the
+    /// one that the compile of every file gives.
+    #[rstest::rstest]
+    #[case::group_cap(&[64, 64, 64, 64, 64], None, 5, "engine-unavailable", "pattern 257")]
+    #[case::too_long(&[3, 64], Some(1), 1, "terms-invalid", "longer than 8192 bytes")]
+    fn the_declarations_stop_at_the_first_file_past_a_cheap_limit(
+        #[case] counts: &[usize],
+        #[case] too_long_at: Option<usize>,
+        #[case] reads: usize,
+        #[case] code: &str,
+        #[case] named: &str,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files: Vec<PathBuf> = (0..=counts.len())
+            .map(|f| dir.path().join(format!("terms-{f}.toml")))
+            .collect();
+        let inputs = TermInputs {
+            files: files.clone(),
+            ..TermInputs::default()
+        };
+        let calls = std::cell::Cell::new(0_usize);
+        let read = |path: &Path| {
+            let f = files.iter().position(|p| p == path).expect("a listed file");
+            calls.set(calls.get() + 1);
+            assert!(
+                f < reads,
+                "file {f} is read after the first file past a cheap limit"
+            );
+            let mut patterns = valid_patterns(f, counts[f]);
+            if let (Some(at), 0) = (too_long_at, f) {
+                patterns[at].pattern = "a".repeat(8193);
+            }
+            Ok(TermsFile {
+                schema_version: 3,
+                terms: Vec::new(),
+                patterns,
+            })
+        };
+        let Err(err) = read_entries(&inputs, dir.path(), &read) else {
+            panic!("the declarations must be refused");
+        };
+        assert_eq!(calls.get(), reads);
+        assert_eq!(err.code, code, "{}", err.message);
+        assert!(err.message.contains(named), "{}", err.message);
     }
 }

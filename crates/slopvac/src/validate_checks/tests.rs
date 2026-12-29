@@ -163,3 +163,64 @@ fn the_pattern_count_comes_from_the_one_read_of_each_terms_file() {
         reads.borrow()
     );
 }
+
+/// Each settings group of a config is counted against the cap, and every group, config and
+/// check of a terms file reads it once per run: the base list of 64 patterns passes, the
+/// override's list of the same file and four more of 64 passes the cap at its fifth file, and a
+/// second config that lists the same file reads it no more.
+#[test]
+fn each_settings_group_is_counted_from_the_one_read_of_each_terms_file() {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut names = Vec::new();
+    for f in 0..5 {
+        let mut body = String::from("schema_version = 3\nterms = []\n");
+        for i in 0..64 {
+            writeln!(body, "\n[[patterns]]\npattern = '\\bACME-{f}-{i}-\\d+\\b'").unwrap();
+        }
+        let name = format!("patterns-{f}.toml");
+        fs::write(dir.path().join(&name), body).unwrap();
+        names.push(format!("\"{name}\""));
+    }
+    let config = project(
+        dir.path(),
+        ".",
+        &format!(
+            "schema_version = 3\n\n[terms]\nfiles = [\"patterns-0.toml\"]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nfiles = [{}]\n",
+            names.join(", ")
+        ),
+    );
+    let other = project(
+        dir.path(),
+        "sub",
+        "schema_version = 3\n\n[terms]\nfiles = [\"../patterns-0.toml\"]\n",
+    );
+    let reads: RefCell<BTreeMap<std::path::PathBuf, usize>> = RefCell::default();
+    let read = |path: &Path| {
+        let path = fs::canonicalize(path).unwrap();
+        *reads.borrow_mut().entry(path.clone()).or_insert(0) += 1;
+        slopvac_terms::TermsFile::load(&path)
+    };
+    let loaders = RunLoaders::new(dir.path().to_path_buf(), UpgradeHelp::default());
+    let checked = loaders.terms_files_reading(&config, &[], dir.path(), &read);
+    assert_eq!(checked.findings.len(), 1, "{:?}", checked.findings);
+    assert!(
+        checked.findings[0]
+            .rendered
+            .contains("cap of 256 patterns at pattern 257"),
+        "{:?}",
+        checked.findings
+    );
+    assert!(checked.findings[0].file.ends_with("patterns-4.toml"));
+    let again = loaders.terms_files_reading(&other, &[], dir.path(), &read);
+    assert_eq!(again.findings, []);
+    assert_eq!(reads.borrow().len(), 5);
+    assert!(
+        reads.borrow().values().all(|&n| n == 1),
+        "{:?}",
+        reads.borrow()
+    );
+}

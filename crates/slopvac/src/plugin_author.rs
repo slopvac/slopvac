@@ -590,7 +590,9 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         })?;
     }
     for (path, text) in pack.terms() {
-        // A pattern is compiled as `lint` compiles it, so a plugin that passes loads.
+        // A pattern is compiled as `lint` compiles it, so a plugin that passes loads. Its slow
+        // shapes are not printed here: they warn in the `lint` of a project that lists the
+        // plugin (plugins.md, section 6).
         let file = slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
         crate::lint_terms::check_patterns(path.as_str(), &file).map_err(|e| invalid(&e))?;
     }

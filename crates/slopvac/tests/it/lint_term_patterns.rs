@@ -365,3 +365,54 @@ fn a_terms_command_warns_of_a_slow_pattern(#[case] args: &[&str]) {
     assert_eq!(stderr.matches(warning).count(), 1, "{stderr}");
     assert_eq!(output.status.code(), Some(0), "{stderr}");
 }
+
+/// Run `slopvac` with `args` in `dir` and return its exit code and stderr.
+fn run_slopvac(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let assert = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_LOG")
+        .current_dir(dir)
+        .args(args)
+        .assert();
+    let output = assert.get_output();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// `terms add` warns of a slow pattern of the file it changed, from the text it wrote under
+/// its lock, once.
+#[test]
+fn terms_add_warns_of_a_slow_pattern_of_the_file_it_wrote() {
+    let dir = project(&owned(&[r"\b(?:ACME-\d+)+\b"]));
+    let (code, stderr) = run_slopvac(dir.path(), &["terms", "add", "Zorblax"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let warning =
+        "warning[term-pattern-slow]: terms pattern 1 of .slopvac/terms.toml has a nested repeat";
+    assert_eq!(stderr.matches(warning).count(), 1, "{stderr}");
+}
+
+/// A default terms file that leads out of the project is refused before `terms add` reads it,
+/// so no warning comes from the file outside.
+#[cfg(unix)]
+#[test]
+fn terms_add_refuses_a_default_file_outside_the_project_without_a_warning_from_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let outside = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("config");
+    let target = outside.path().join("terms.toml");
+    fs::write(
+        &target,
+        "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\b(?:ACME-\\d+)+\\b'\n",
+    )
+    .expect("terms");
+    fs::create_dir_all(dir.path().join(".slopvac")).expect("mkdir");
+    std::os::unix::fs::symlink(&target, dir.path().join(".slopvac/terms.toml")).expect("link");
+    let before = fs::read_to_string(&target).expect("terms");
+    let (code, stderr) = run_slopvac(dir.path(), &["terms", "add", "Zorblax"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(!stderr.contains("term-pattern-slow"), "{stderr}");
+    assert_eq!(fs::read_to_string(&target).expect("terms"), before);
+}
