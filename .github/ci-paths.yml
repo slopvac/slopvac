@@ -143,6 +143,8 @@ py-contracts:
   - 'scripts/action_v3.py'
   - 'scripts/release_gate.py'
   - 'scripts/perf/**/*.py'
+  # tests/test_binary_bench.py compiles the measuring shim.
+  - 'scripts/perf/*.c'
   - 'scripts/ci/install-rust-toolchain.sh'
   - 'scripts/ci/gate_prime_prose.sh'
   - 'scripts/ci/pytest_lanes.py'

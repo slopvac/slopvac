@@ -363,7 +363,22 @@ jobs:
         aqua:EmbarkStudios/cargo-deny cargo:cargo-sort
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
+      # gitleaks-cache.yml saves the pinned archive on main under this key and path; a pull
+      # request and the queue only restore it (they read what main saved). The key holds the
+      # version and the digest of this runner's build, so a pin change misses and downloads.
+      # On a hit the install below makes no network call; a miss costs one release download.
+      - name: Restore the gitleaks archive
+        id: gitleaks-archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitleaks-dl
+          key: >-
+            gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ env.GITLEAKS_VERSION }}-${{
+            runner.arch == 'ARM64' && env.GITLEAKS_SHA256_ARM64 || env.GITLEAKS_SHA256_X64 }}
+
       - name: Install gitleaks
+        env:
+          GITLEAKS_CACHE_HIT: ${{ steps.gitleaks-archive.outputs.cache-hit }}
         run: |
           set -euo pipefail
           case "$(uname -m)" in
@@ -371,14 +386,24 @@ jobs:
             aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
             *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
           esac
+          cache="$RUNNER_TEMP/gitleaks-dl"
           dir="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$dir"
-          cd "$dir"
+          mkdir -p "$cache" "$dir"
           file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
-          echo "$sum  $file" | sha256sum --check --strict -
-          tar -xzf "$file" gitleaks
+          # A hit must hold the pinned archive: a missing, empty or changed file is a bad
+          # cache entry, not a miss, so it fails here instead of downloading again.
+          if [ "$GITLEAKS_CACHE_HIT" != true ]; then
+            curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$cache/$file" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          fi
+          if ! echo "$sum  $cache/$file" | sha256sum --check --strict -; then
+            if [ "$GITLEAKS_CACHE_HIT" = true ]; then
+              echo "::error::the cached $file does not match the pin; delete the entry and rerun:" \
+                "gh cache list --key gitleaks-, then gh cache delete KEY"
+            fi
+            exit 1
+          fi
+          tar -xzf "$cache/$file" -C "$dir" gitleaks
           : > "$dir/ignore"
           echo "$dir" >> "$GITHUB_PATH"
 

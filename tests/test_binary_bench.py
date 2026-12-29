@@ -321,7 +321,7 @@ def enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_limit_kb):
     return bb.main(argv)
 
 
-SLOW_ROW = "| slow | 40 | 900 | 10000.0 | 12000.0 |"
+SLOW_ROW = "| slow | 40 | 900 | 10000.0 | 12000.0 | n/a | n/a |"
 
 
 def test_times_are_reported_and_never_fail_an_enforced_run(
@@ -992,3 +992,268 @@ def test_every_project_scenario_reads_a_3_0_config_in_its_fixture():
         assert "--config" not in scenario["args"], scenario["name"]
         with (project / "slopvac.toml").open("rb") as handle:
             assert tomllib.load(handle)["schema_version"] == 3, scenario["name"]
+
+
+# --- the I/O report: Linux only, no ptrace, never budgeted ------------------------------
+
+# Reads the file argv[1] to its end and writes argv[2] bytes to stdout, with read and
+# write only, so its counts are exact.
+IO_FIXTURE = r"""
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    char buf[4096] = {0};
+    int fd = open(argv[1], O_RDONLY);
+    if (fd < 0) return 3;
+    while (read(fd, buf, sizeof buf) > 0) {}
+    long left = strtol(argv[2], NULL, 10);
+    while (left > 0) {
+        ssize_t n = write(1, buf, left < (long)sizeof buf ? (size_t)left : sizeof buf);
+        if (n <= 0) return 4;
+        left -= n;
+    }
+    return argc > 3 ? atoi(argv[3]) : 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def io_tools(tmp_path_factory):
+    """One compiled shim and one compiled fixture program for the I/O tests."""
+    directory = tmp_path_factory.mktemp("io-tools")
+    launcher = bb.build_launcher(directory)
+    assert launcher is not None
+    source = directory / "io_fixture.c"
+    source.write_text(IO_FIXTURE)
+    program = directory / "io_fixture"
+    subprocess.run(["cc", "-O2", "-o", str(program), str(source)], check=True)
+    return launcher, program
+
+
+@linux_only
+def test_the_io_report_counts_exactly_the_bytes_a_command_reads_and_writes(io_tools, tmp_path):
+    launcher, program = io_tools
+    empty = tmp_path / "empty"
+    empty.touch()
+    data = tmp_path / "data"
+    data.write_bytes(b"y" * 30000)
+    _, read_nothing, _ = bb.count_io(launcher, [str(program), str(empty), "0"], {})
+    code, read, written = bb.count_io(launcher, [str(program), str(data), "200000"], {})
+    assert code == 0
+    assert written == 200000
+    # The loader's reads are the same in both runs; the file's 30000 bytes are the change.
+    assert read - read_nothing == 30000
+
+
+# The shim's read_io and print_io over two crafted /proc/self/io snapshots of unequal size.
+# The second one counts what the first cost to read, plus 30000 bytes read and 200000 written.
+IO_ACCOUNTING_HARNESS = r"""
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static char snapshots[2][128];
+static int opened;
+static int open_snapshot(void) {
+    int fds[2];
+    if (pipe(fds) < 0) return -1;
+    const char *text = snapshots[opened++];
+    if (write(fds[1], text, strlen(text)) < 0) return -1;
+    close(fds[1]);
+    return fds[0];
+}
+#define open(path, flags) open_snapshot()
+#define main shim_main
+#include "LAUNCHER_SOURCE"
+#undef main
+int main(void) {
+    snprintf(snapshots[0], sizeof snapshots[0], "rchar: 7\nwchar: 3\n");
+    snprintf(snapshots[1], sizeof snapshots[1], "rchar: %zu\nwchar: 200003\n",
+             7 + strlen(snapshots[0]) + 30000);
+    long long base[3];
+    if (read_io(&base[0], &base[1], &base[2]) < 0) return 3;
+    return print_io(base) < 0 ? 4 : 0;
+}
+"""
+
+
+@linux_only
+def test_the_io_report_takes_off_what_its_first_snapshot_cost(tmp_path):
+    source = tmp_path / "harness.c"
+    source.write_text(
+        IO_ACCOUNTING_HARNESS.replace("LAUNCHER_SOURCE", str(bb.LAUNCHER_SOURCE))
+    )
+    program = tmp_path / "harness"
+    subprocess.run(["cc", "-O2", "-o", str(program), str(source)], check=True)
+    out = subprocess.run([str(program)], capture_output=True, check=True)
+    assert out.stdout == b"io 30000 200000\n"
+
+
+@linux_only
+def test_the_io_report_keeps_the_exit_code_of_the_command(io_tools, tmp_path):
+    launcher, program = io_tools
+    empty = tmp_path / "empty"
+    empty.touch()
+    code, _, _ = bb.count_io(launcher, [str(program), str(empty), "0", "7"], {})
+    assert code == 7
+
+
+def _msan_cc(tmp_path: Path) -> str | None:
+    """A clang that builds and runs a MemorySanitizer program here, or None."""
+    clang = shutil.which("clang")
+    if clang is None or sys.platform != "linux":
+        return None
+    source = tmp_path / "probe.c"
+    source.write_text("int main(void) { return 0; }\n")
+    probe = tmp_path / "probe"
+    built = subprocess.run(
+        [clang, "-fsanitize=memory", "-o", str(probe), str(source)],
+        capture_output=True,
+        check=False,
+    )
+    if built.returncode != 0 or subprocess.run([str(probe)], check=False).returncode != 0:
+        return None
+    return clang
+
+
+def test_the_shim_reads_no_uninitialized_value_when_the_exec_succeeds(tmp_path):
+    clang = _msan_cc(tmp_path)
+    if clang is None:
+        pytest.skip("needs a clang with MemorySanitizer on Linux")
+        return
+    shim = tmp_path / "maxrss"
+    # The parameter check reports an uninitialized value passed to a function, not only one
+    # that a branch reads.
+    flags = ["-fsanitize=memory", "-fsanitize-memory-param-retval", "-O0", "-g"]
+    subprocess.run([clang, *flags, "-o", str(shim), str(bb.LAUNCHER_SOURCE)], check=True)
+    for args in ([], ["--io"]):
+        out = subprocess.run(
+            [str(shim), *args, "/bin/true"], capture_output=True, check=False
+        )
+        assert out.returncode == 0, out.stderr
+        assert b"MemorySanitizer" not in out.stderr
+        assert bb.RECORD.match(out.stdout)
+
+
+@linux_only
+def test_measure_reports_the_io_counts():
+    scenario = {"name": "echo", "args": ["-c", "print('hi')"]}
+    found = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
+    assert found["status"] == "ok"
+    assert found["io_read_bytes"] > 0
+    assert found["io_write_bytes"] > 0
+    assert "io_unavailable" not in found
+
+
+def _io_shim_unreadable(*args):
+    raise bb.LauncherError("the shim gave no I/O record: exit 2, cannot read /proc/self/io")
+
+
+def _io_shim_cannot_start(*args):
+    raise bb.ToolingError("cannot start the measuring shim: [Errno 26] Text file busy")
+
+
+def _io_run_exits_7(*args):
+    return 7, 0, 0
+
+
+def enforced_quiet_run_without_io_counts(tmp_path, capsys) -> str:
+    """Run `--enforce` on an under-budget scenario whose I/O run fails; return the reason.
+
+    The run passes, keeps the budgeted measurements, reports `n/a` and notes the reason.
+    """
+    budgets = tmp_path / "b.toml"
+    budgets.write_text(
+        "binary_size_bytes = 1000000000\n"
+        '[scenario."quiet"]\npeak_rss_kb = 100000000\noutput_bytes = 100\n'
+    )
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text('[[scenario]]\nname = "quiet"\nargs = ["-c", "pass"]\n')
+    out = tmp_path / "o.json"
+    argv = [
+        "run",
+        "--binary",
+        sys.executable,
+        "--scenarios",
+        str(scenarios),
+        "--runs",
+        "1",
+        "--warmup",
+        "0",
+        "--output",
+        str(out),
+        "--budgets",
+        str(budgets),
+        "--enforce",
+    ]
+    assert bb.main(argv) == 0
+    (found,) = json.loads(out.read_text())["scenarios"]
+    assert found["status"] == "ok"
+    assert found["peak_rss_kb"] > 0 and found["output_bytes"] == 0
+    assert "io_read_bytes" not in found and "io_write_bytes" not in found
+    err = capsys.readouterr().err
+    (row,) = [line for line in err.splitlines() if line.startswith("| quiet |")]
+    assert row.endswith("| n/a | n/a |")
+    assert f"note: quiet: no I/O counts: {found['io_unavailable']}" in err
+    assert "over budget" not in err
+    return found["io_unavailable"]
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("count_io", "reason"),
+    [
+        (_io_shim_unreadable, "cannot read /proc/self/io"),
+        (_io_shim_cannot_start, "Text file busy"),
+        (_io_run_exits_7, "the I/O run exited 7"),
+    ],
+)
+def test_a_failed_io_run_reports_na_and_never_fails_an_enforced_run(
+    io_tools, tmp_path, monkeypatch, capsys, count_io, reason
+):
+    monkeypatch.setattr(bb, "build_launcher", lambda directory: io_tools[0])
+    monkeypatch.setattr(bb, "count_io", count_io)
+    assert reason in enforced_quiet_run_without_io_counts(tmp_path, capsys)
+
+
+# A launcher that is the real shim except on --io. There it starts a child that says it
+# started, waits for a line on COMMAND, and says it is alive; then it waits for that child.
+# The child holds no pipe of the bench, as a command under the real shim holds none.
+HANGING_IO_LAUNCHER = """#!/bin/sh
+[ "$1" = --io ] || exec "SHIM" "$@"
+sh -c 'echo started; read line < "COMMAND"; echo alive' > "REPORT" 2> /dev/null &
+wait
+"""
+
+
+@linux_only
+def test_an_io_run_that_hangs_is_killed_with_its_child_and_never_fails_an_enforced_run(
+    io_tools, tmp_path, monkeypatch, capsys
+):
+    report, command = tmp_path / "report", tmp_path / "command"
+    os.mkfifo(report)
+    os.mkfifo(command)
+    launcher = tmp_path / "launcher"
+    launcher.write_text(
+        HANGING_IO_LAUNCHER.replace("SHIM", str(io_tools[0]))
+        .replace("COMMAND", str(command))
+        .replace("REPORT", str(report))
+    )
+    launcher.chmod(0o755)
+    monkeypatch.setattr(bb, "build_launcher", lambda directory: launcher)
+    monkeypatch.setattr(bb, "IO_TIMEOUT_S", 2)
+    reports = os.open(report, os.O_RDONLY | os.O_NONBLOCK)
+    commands = os.open(command, os.O_RDWR)
+    try:
+        reason = enforced_quiet_run_without_io_counts(tmp_path, capsys)
+        assert reason == "the I/O run timed out after 2 s"
+        # A child that outlived the run takes this line and says so before it exits. The
+        # read ends only when the child is gone.
+        os.write(commands, b"go\n")
+        os.set_blocking(reports, True)
+        with open(reports, "rb", closefd=False) as stream:
+            assert stream.read() == b"started\n"
+    finally:
+        os.close(reports)
+        os.close(commands)

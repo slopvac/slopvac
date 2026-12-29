@@ -3969,6 +3969,11 @@ def test_a_root_config_change_runs_the_contracts_lane():
     assert "py-contracts" in classes_of(["slopvac.toml"])
 
 
+def test_a_measuring_shim_change_runs_the_lane_that_compiles_it():
+    # tests/test_binary_bench.py, in the contracts lane, compiles scripts/perf/maxrss.c.
+    assert "py-contracts" in classes_of(["scripts/perf/maxrss.c"])
+
+
 # What the hygiene job does on each event: whether the plan selects it, whether the job's own
 # `if` lets it run, and the mode the shared workflow gets. A pull request is ratcheted against
 # its base; the queue and a dispatch judge every finding; a push to main skips the job.

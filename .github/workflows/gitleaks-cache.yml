@@ -1,0 +1,81 @@
+name: Gitleaks cache
+# The trusted writer of the gitleaks release archive that test.yml's `fast-checks` job restores
+# before its install step. A live release download per job failed with a 403 once, and a job
+# retry is not allowed, so the pinned archive lives in the Actions cache. `fast-checks` skips
+# pushes to main, and a pull request's or a merge-queue entry's cache is scoped to its own ref,
+# so both read only what main saved: this workflow saves it on every push to main, and weekly
+# so an evicted entry comes back. The key holds the version and the digest, so a pin change
+# saves a new entry. A run passes only after it restores the entry and the bytes match the
+# pin, on a hit as after a save; `fast-checks` checks the digest after every restore too. No
+# job is rerun: curl retries the transfer (`--retry 3`), and a download that still fails
+# fails this run, never the gate. The version, digest, key and path equal test.yml's
+# (tests/test_gitleaks_cache.py).
+#
+# A corrupt entry fails this run and every `fast-checks` hit. Delete it with
+# `gh cache list --key gitleaks-` and `gh cache delete KEY`; the next push to main saves it
+# again, and until then `fast-checks` misses and downloads.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+# One writer at a time: a second push waits, then finds the key the first one saved.
+concurrency:
+  group: gitleaks-cache
+  cancel-in-progress: false
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  warm-gitleaks:
+    name: Warm the gitleaks archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Restore the archive
+        id: archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitleaks-dl
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256_X64 }}
+      - name: Download the archive
+        if: ${{ steps.archive.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/gitleaks-dl"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$GITLEAKS_SHA256_X64  $file" | sha256sum --check --strict -
+      - name: Save the archive
+        if: ${{ steps.archive.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitleaks-dl
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256_X64 }}
+      # actions/cache/save can report success after a failed upload, so drop the local copy
+      # and restore the exact key: a missing entry fails this run.
+      - name: Clear the downloaded copy
+        if: ${{ steps.archive.outputs.cache-hit != 'true' }}
+        run: rm -rf "$RUNNER_TEMP/gitleaks-dl"
+      - name: Restore the saved archive
+        if: ${{ steps.archive.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitleaks-dl
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256_X64 }}
+          fail-on-cache-miss: true
+      # A hit and a fresh save both end here: the run passes only with the pinned bytes.
+      - name: Verify the cached archive
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/gitleaks-dl/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256_X64  $file" | sha256sum --check --strict -
