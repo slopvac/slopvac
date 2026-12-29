@@ -182,21 +182,24 @@ mod compat {
                 assert_eq!(code, Some(1), "{format}");
                 String::from_utf8(out).unwrap()
             };
-            let sarif: Value = serde_json::from_str(&render("sarif")).unwrap();
+            // The four renders are independent runs: run them side by side.
+            let [sarif, github, html, text] = std::thread::scope(|scope| {
+                ["sarif", "github", "html", "text"]
+                    .map(|format| scope.spawn(move || render(format)))
+                    .map(|run| run.join().unwrap())
+            });
+            let sarif: Value = serde_json::from_str(&sarif).unwrap();
             assert_eq!(sarif["version"], "2.1.0");
             assert_eq!(
                 sarif["runs"][0]["results"].as_array().unwrap().len() as u64,
                 findings
             );
-            let github = render("github");
             let commands = github.lines().filter(|l| l.starts_with("::")).count() as u64;
             assert_eq!(commands, findings, "{github}");
-            let html = render("html");
             assert!(
                 html.to_ascii_lowercase().starts_with("<!doctype html"),
                 "{html}"
             );
-            let text = render("text");
             let rows = text.lines().filter(|l| l.starts_with("bad.md:3:")).count() as u64;
             assert_eq!(rows, findings, "{text}");
         }

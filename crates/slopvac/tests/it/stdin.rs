@@ -266,29 +266,34 @@ mod compat {
                 assert!(!leaked, "{format} shows the --stdin-filename");
                 stdout
             };
-            let json = |format: &str| -> serde_json::Value {
-                serde_json::from_slice(&run(format)).expect("JSON output")
+            // Six independent runs, side by side.
+            let [json_out, sarif, rdjsonl, text, github, html] = std::thread::scope(|scope| {
+                ["json", "sarif", "rdjsonl", "text", "github", "html"]
+                    .map(|format| scope.spawn(move || run(format)))
+                    .map(|handle| handle.join().expect("the run thread"))
+            });
+            let json = |bytes: &[u8]| -> serde_json::Value {
+                serde_json::from_slice(bytes).expect("JSON output")
             };
-            assert_eq!(json("json")["documents"][0]["path"], "<stdin>");
-            for result in json("sarif")["runs"][0]["results"]
+            assert_eq!(json(&json_out)["documents"][0]["path"], "<stdin>");
+            for result in json(&sarif)["runs"][0]["results"]
                 .as_array()
                 .expect("results")
             {
                 let uri = &result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"];
                 assert_eq!(uri, "%3Cstdin%3E");
             }
-            let rdjsonl = run("rdjsonl");
             for line in rdjsonl.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
                 let diagnostic: serde_json::Value = serde_json::from_slice(line).expect("rdjsonl");
                 assert_eq!(diagnostic["location"]["path"], "<stdin>");
             }
-            for (format, name) in [
-                ("text", &b"<stdin>"[..]),
-                ("github", b"file=<stdin>"),
-                ("html", b"&lt;stdin&gt;"),
+            for (out, name) in [
+                (text, &b"<stdin>"[..]),
+                (github, b"file=<stdin>"),
+                (html, b"&lt;stdin&gt;"),
             ] {
-                let out = run(format);
-                assert!(out.windows(name.len()).any(|w| w == name), "{format}");
+                let shown = out.windows(name.len()).any(|w| w == name);
+                assert!(shown, "{}", String::from_utf8_lossy(name));
             }
         }
 
