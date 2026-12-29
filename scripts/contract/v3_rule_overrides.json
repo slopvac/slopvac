@@ -8838,7 +8838,9 @@
     }
   },
   "docs-discipline.history-narration": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 239) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 239) sets the rule text, which the frozen 2.x YAML does not carry. The pattern also reports \"At first,\" with a subject (we, they, I, or the team, maintainers, authors, developers, contributors), a closed past-tense verb, a determiner, one word and the end of the clause (slopvac-sc49.33). Every wider form read a participle or a modal as the verb and reported current behaviour at error level, so the shape stays closed.",
+    "source_pattern_sha256": "86c27071391a770a6638c5524f552d307aa6855ded6c97a7a6595e2441ae4d6d",
+    "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|at first,\\s+(?:(?:the|our|these|those)\\s+(?:team|maintainers|authors|developers|contributors)|we|they|i)\\s+(?:shipped|built|wrote|kept|made|tried|chose|needed|wanted|added|stored|planned|used)\\s+(?:a|an|the|every|each|all|its|their|our)\\s+\\w+(?=\\s*(?:[.;!?,]|$)))\\b",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

@@ -65,7 +65,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old)\\b",
+        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|at first,\\s+(?:(?:the|our|these|those)\\s+(?:team|maintainers|authors|developers|contributors)|we|they|i)\\s+(?:shipped|built|wrote|kept|made|tried|chose|needed|wanted|added|stored|planned|used)\\s+(?:a|an|the|every|each|all|its|their|our)\\s+\\w+(?=\\s*(?:[.;!?,]|$)))\\b",
         "ignore_case": true
       },
       "contexts": {

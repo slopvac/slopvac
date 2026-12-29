@@ -176,3 +176,4 @@ expression: out
 5857	core:docs-discipline.superseded-document-reference	0..14	"The 1.X Readme"
 5858	core:docs-discipline.superseded-document-reference	0..14	"tHE 1.X readme"
 5864	core:docs-discipline.superseded-document-reference	0..14	"The 1.x README"
+5901	core:docs-discipline.status-language	3761..3766	"draft"
