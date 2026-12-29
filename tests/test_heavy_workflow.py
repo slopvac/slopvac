@@ -36,26 +36,30 @@ def test_heavy_yml_is_only_called_and_takes_the_gate_and_scope_inputs():
     assert set(HEAVY["on"]) == {"workflow_call"}
     # `gate: false` skips the gate job; test.yml's ci-gate judges the tier in its own step.
     inputs = HEAVY["on"]["workflow_call"]["inputs"]
-    assert set(inputs) == {"gate", "scope"}
+    assert set(inputs) == {"gate", "scope", "no-runner"}
+    assert inputs["no-runner"] == {"type": "string", "default": "report"}
     assert inputs["gate"]["type"] == "boolean"
     assert inputs["gate"]["default"] == "true"
     # `surface` narrows the legs other than linux-x64 to their OS surface.
     assert inputs["scope"] == {"type": "string", "default": "surface"}
     assert set(JOBS) == {"rust", "heavy-gate"}
     assert HEAVY["permissions"] == {}
+    assert JOBS["heavy-gate"]["permissions"] == {"actions": "read", "contents": "read"}
 
 
 @pytest.mark.parametrize("workflow", CALLERS)
 def test_every_caller_names_its_job_heavy_and_passes_only_its_inputs(workflow):
     body = load(workflow)["jobs"]["heavy"]
     assert body["uses"] == "./.github/workflows/heavy.yml"
-    assert body["permissions"] == {"contents": "read"}
+    # `actions: read` lets the gate job list the run's jobs, so it must be granted here.
+    assert body["permissions"] == {"actions": "read", "contents": "read"}
     # test.yml folds the gate into ci-gate; the other callers keep `heavy / heavy-gate`.
     # A release candidate runs the whole suite on every shipped target.
     if workflow == "test.yml":
         assert body["with"] == {"gate": "false"}
     elif workflow == "publish-pypi.yml":
-        assert body["with"] == {"scope": "full"}
+        # A release candidate needs every leg to have run.
+        assert body["with"] == {"scope": "full", "no-runner": "fail"}
     else:
         assert "with" not in body
     assert "!cancelled()" in body["if"]
@@ -228,24 +232,41 @@ def test_the_gate_needs_every_leg():
     assert gate["if"] == "${{ always() && inputs.gate }}"
     assert gate["needs"] == ["rust"]
     assert gate["runs-on"] == "ubuntu-latest"
-    assert gate["permissions"] == {}
+    assert gate["permissions"] == {"actions": "read", "contents": "read"}
 
 
 @pytest.mark.parametrize(
-    ("results", "passes"),
+    ("result", "jobs", "passes"),
     [
-        ({"rust": "success"}, True),
-        ({"rust": "failure"}, False),
-        ({"rust": "skipped"}, False),
-        ({"rust": "cancelled"}, False),
+        ("success", [], True),
+        ("failure", [{"name": "heavy / Rust (linux-arm64)", "conclusion": "failure"}], False),
+        ("skipped", [], False),
+        ("cancelled", [], False),
     ],
 )
-def test_the_gate_passes_only_when_every_leg_succeeded(results, passes):
-    (step,) = JOBS["heavy-gate"]["steps"]
-    needs = {job: {"result": result, "outputs": {}} for job, result in results.items()}
+def test_the_gate_step_passes_on_success_and_otherwise_asks_the_jobs_api(
+    result, jobs, passes, tmp_path
+):
+    step = next(s for s in JOBS["heavy-gate"]["steps"] if s["name"] == "Require every heavy leg")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    lines = "\n".join(json.dumps(job) for job in jobs)
+    (fake / "gh").write_text(f"#!/bin/sh\ncat <<'EOF'\n{lines}\nEOF\n", encoding="utf-8")
+    (fake / "gh").chmod(0o755)
     proc = subprocess.run(
         ["bash", "-c", step["run"]],
-        env={**os.environ, "NEEDS": json.dumps(needs)},
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PATH": f"{fake}:{os.environ['PATH']}",
+            "RESULT": result,
+            "NO_RUNNER": "report",
+            "GH_REPO": "o/r",
+            "RUN_ID": "1",
+            "ATTEMPT": "1",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        },
         capture_output=True,
         check=False,
     )
@@ -349,3 +370,60 @@ def test_the_sdk_setup_builds_for_the_host_on_a_musl_leg(tmp_path):
     assert not [n for n in names if n.startswith("CARGO_TARGET_") and n.endswith("_LINKER")]
     # Only the target goes: the rest of the build environment still reaches maturin.
     assert "CARGO_BUILD_JOBS=2" in environment.splitlines()
+
+
+def _leg(name, conclusion, *, runner: str | None = "runner-1", steps: tuple[str, ...] | None = ("s",)):
+    return {
+        "name": f"heavy / Rust ({name})",
+        "conclusion": conclusion,
+        "runner_name": runner,
+        "steps": steps if steps is None else list(steps),
+    }
+
+
+def _gate():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("heavy_gate", ROOT / "scripts/ci/heavy_gate.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_gate_reports_a_leg_with_no_runner_and_fails_only_on_failure():
+    gate = _gate()
+    ok = _leg("linux-x64 1/2", "success")
+    # run 52425930534: the macOS leg was abandoned with no runner and no step.
+    lost = _leg("macos-arm64", "cancelled", runner="", steps=())
+    passed, summary = gate.judge([ok, lost], strict=False)
+    assert passed
+    assert "no runner: heavy / Rust (macos-arm64)" in summary
+    passed, _ = gate.judge([ok, lost, _leg("linux-arm64", "failure")], strict=False)
+    assert not passed
+
+
+def test_the_strict_gate_fails_on_a_leg_with_no_runner():
+    lost = _leg("macos-arm64", "cancelled", runner="", steps=())
+    passed, _ = _gate().judge([_leg("linux-arm64", "success"), lost], strict=True)
+    assert not passed
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        _leg("macos-arm64", "cancelled"),  # a runner ran it
+        _leg("macos-arm64", "cancelled", runner=None, steps=None),  # fields missing: may have started
+        _leg("macos-arm64", "skipped", runner="", steps=()),
+        _leg("macos-arm64", "timed_out", runner="", steps=()),
+    ],
+)
+def test_a_leg_that_may_have_started_still_fails_the_gate(job):
+    passed, _ = _gate().judge([_leg("linux-arm64", "success"), job], strict=False)
+    assert not passed
+
+
+def test_a_tier_with_no_successful_leg_never_passes():
+    lost = _leg("macos-arm64", "cancelled", runner="", steps=())
+    assert not _gate().judge([lost], strict=False)[0]
+    assert not _gate().judge([], strict=False)[0]

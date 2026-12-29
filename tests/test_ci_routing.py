@@ -1665,7 +1665,7 @@ def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
     job = JOBS["heavy"]
     assert job["uses"] == "./.github/workflows/heavy.yml"
     assert set(job["needs"]) == {"changes"} | FAST_KEYS
-    assert job["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"actions": "read", "contents": "read"}
     for runs in (True, False):
         context = {
             "needs.changes.outputs.heavy": "true" if runs else "false",

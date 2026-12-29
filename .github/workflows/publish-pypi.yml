@@ -173,11 +173,14 @@ jobs:
       ${{ !cancelled() && needs.release-gate.result == 'success' &&
       needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
     permissions:
+      actions: read
       contents: read
     uses: ./.github/workflows/heavy.yml
     # Every shipped target runs the whole suite on a candidate, not only its OS surface.
     with:
       scope: full
+      # A candidate needs every leg to have run: a leg with no runner fails the gate.
+      no-runner: fail
 
   wheels:
     name: Wheels

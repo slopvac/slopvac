@@ -48,6 +48,7 @@ jobs:
       needs.since.outputs.changed != 'false') }}
     uses: ./.github/workflows/heavy.yml
     permissions:
+      actions: read
       contents: read
 
   # Every first-party plugin, validated, tested and double-built with the binary from this

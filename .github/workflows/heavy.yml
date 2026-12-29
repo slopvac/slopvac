@@ -45,6 +45,11 @@ on:
       scope:
         type: string
         default: surface
+      # `report`: the gate lists a leg that GitHub cancelled or abandoned with no runner as
+      # "no runner" and fails only on a leg that failed. `fail`: the gate fails on it too.
+      no-runner:
+        type: string
+        default: report
 
 permissions: {}
 
@@ -251,16 +256,41 @@ jobs:
           if-no-files-found: ignore
 
   # The one result of the heavy tier. It is a plain job, not a call to ci-gate.yml, so its
-  # name stays `heavy / heavy-gate` in each caller. It fails unless every leg succeeded, so
-  # a skipped or cancelled leg fails it too.
+  # name stays `heavy / heavy-gate` in each caller. It fails unless every leg succeeded, except
+  # that with `no-runner: report` a leg GitHub never gave a runner (scripts/ci/heavy_gate.py,
+  # tested in tests/test_heavy_workflow.py) is listed in the summary and does not fail it. No
+  # leg is re-run here. A skipped leg fails it, and so does a tier with no successful leg.
   heavy-gate:
     if: ${{ always() && inputs.gate }}
     needs: [rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
     steps:
+      - name: Checkout
+        if: ${{ needs.rust.result != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/heavy_gate.py
       - name: Require every heavy leg
         env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'to_entries | all(.value.result == "success")' <<<"$NEEDS"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          RESULT: ${{ needs.rust.result }}
+          NO_RUNNER: ${{ inputs.no-runner }}
+        run: |
+          set -euo pipefail
+          if [ "$RESULT" = success ]; then exit 0; fi
+          strict=()
+          if [ "$NO_RUNNER" = fail ]; then strict=(--strict); fi
+          gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[]' > "$RUNNER_TEMP/jobs.jsonl"
+          status=0
+          python3 scripts/ci/heavy_gate.py "${strict[@]}" < "$RUNNER_TEMP/jobs.jsonl" \
+            | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          exit "$status"

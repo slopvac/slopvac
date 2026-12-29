@@ -288,6 +288,7 @@ _NO_RUST_GROUPS = {
     "Python-only or installed-package job; no cargo": [
         ("nightly-rerun.yml", "rerun"),
         ("publish-pypi.yml", "validate"),
+        ("heavy.yml", "heavy-gate"),
         ("nightly.yml", "nightly-issue"),
         ("nightly.yml", "upstream-schemas"),
         ("publish-plugin-sdk.yml", "release"),

@@ -1848,6 +1848,7 @@ jobs:
       needs.changes.outputs.heavy == 'true' }}
     uses: ./.github/workflows/heavy.yml
     permissions:
+      actions: read
       contents: read
     with:
       # ci-gate judges the heavy tier in its own `heavy-gate` step, so this call skips heavy.yml's gate job.
