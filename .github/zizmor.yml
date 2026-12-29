@@ -3,7 +3,8 @@
 rules:
   # self-repository flags every `uses: ./...`. These workflows call this repository's
   # own reusable workflows and the product action on purpose (action-test.yml tests it).
-  # markdown-audit.yml:124 calls the composite action of this repository. The `$/...` syntax
+  # markdown-audit.yml:124 calls the composite action of this repository, and accuracy.yml,
+  # heavy.yml and rust-coverage.yml call the pinned-docutils one. The `$/...` syntax
   # that zizmor 1.33.1 suggests fails actionlint (it reads the path as a missing ref) and the
   # hash-pin audit of the pinned zizmor, so the call keeps `./...`.
   self-repository:
@@ -18,6 +19,15 @@ rules:
       - test.yml
       - ts-sdk.yml
       - markdown-audit.yml:124
+      - accuracy.yml:60
+      - heavy.yml:147
+      - rust-coverage.yml:49
+  # github-env flags any write to $GITHUB_ENV or $GITHUB_PATH in a composite action, whose
+  # trigger it cannot see. The pinned-docutils action writes two fixed paths under RUNNER_TEMP
+  # and takes no input or event data, so no caller can pass text into those files.
+  github-env:
+    ignore:
+      - action.yml:16
   # cargo-dist generates this matrix `container:` expression; dist-workspace.toml sets no
   # container, so the matrix names no image.
   unpinned-images:

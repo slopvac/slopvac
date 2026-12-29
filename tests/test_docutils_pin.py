@@ -256,3 +256,24 @@ def test_no_workflow_pins_docutils_inline():
     for path in files:
         text = path.read_text().replace(PIN_FILE, "")
         assert not re.search(r"docutils\s*[=<>~]=?", text), path.name
+
+
+def test_the_zizmor_line_waivers_name_the_pinned_docutils_lines():
+    """zizmor waives the action's calls and its environment-file writes by line; an edit that
+    moves a line must move its waiver."""
+    config = yaml.safe_load((ROOT / ".github/zizmor.yml").read_text())["rules"]
+    waived = config["self-repository"]["ignore"] + config["github-env"]["ignore"]
+    files = {
+        "action.yml": ROOT / PINNED_DOCUTILS / "action.yml",
+        **{name: ROOT / ".github/workflows" / name for name, _ in RATCHET_STEPS},
+    }
+    lines = {}
+    for entry in waived:
+        name, _, line = entry.partition(":")
+        if line and name in files:
+            lines[name] = files[name].read_text().splitlines()[int(line) - 1]
+    # zizmor reports the environment-file writes at the `run:` key of the install step.
+    assert lines.pop("action.yml").strip() == "run: |"
+    assert set(lines) == {"accuracy.yml", "heavy.yml", "rust-coverage.yml"}
+    for name, text in lines.items():
+        assert text.strip() == f"uses: ./{PINNED_DOCUTILS}", name
