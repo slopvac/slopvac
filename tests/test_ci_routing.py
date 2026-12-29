@@ -4756,3 +4756,86 @@ def test_the_accuracy_job_calls_the_accuracy_workflow_and_the_gate_needs_it():
     job = load("test.yml")["jobs"]["accuracy"]
     assert job["uses"] == "./.github/workflows/accuracy.yml"
     assert "accuracy" in load("test.yml")["jobs"]["ci-gate"]["needs"]
+
+
+# ---- vendored crates: [patch.crates-io] path copies under vendor/ -------------------
+#
+# Cargo.toml selects a vendored copy of a crates.io crate with [patch.crates-io], so the
+# copy's sources are a build input of every binary, outside crates/. The pcre2-sys path is
+# the sibling copy of #1846; the globs match it before the directory exists.
+VENDORED_SOURCES = [
+    "vendor/markdown/src/to_mdast.rs",
+    "vendor/pcre2-sys/upstream/src/pcre2_compile.c",
+]
+# The writers and readers of the debug binary that the prose gate and the audit run.
+DEBUG_BINARY_KEYS = [
+    ("test.yml", "fast-checks", "actions/cache/restore@"),
+    ("markdown-audit.yml", "warm-cache", "actions/cache/restore@"),
+    ("markdown-audit.yml", "warm-cache", "actions/cache/save@"),
+    ("markdown-audit.yml", "inventory-and-audit", "actions/cache/restore@"),
+]
+
+
+def test_every_patched_crate_is_a_copy_under_vendor():
+    # The routing below covers `vendor/**`, so a patch outside it would build unrouted.
+    patches = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["patch"]
+    paths = [spec["path"] for table in patches.values() for spec in table.values()]
+    assert paths
+    assert all(path.startswith("vendor/") for path in paths), paths
+
+
+@pytest.mark.parametrize("path", VENDORED_SOURCES)
+def test_a_vendored_source_change_runs_every_rust_test(path):
+    # A pull request that edits only the copy must reach the Rust shards, and they must run
+    # the whole suite: the copy is no workspace crate's sources.
+    flags = {klass for klass in CLASSES if in_class(klass, path)}
+    assert RUST_JOBS <= selected(flags)
+    workspace = json.loads((ROOT / "tests" / "fixtures" / "ci-workspace.json").read_text())
+    spec = importlib.util.spec_from_file_location(
+        "rust_test_filter", ROOT / "scripts" / "ci" / "rust_test_filter.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    selection = module.select(
+        "pull_request", False, "rust" in flags, [path], workspace["crates"], workspace["dependencies"]
+    )
+    assert selection.mode == "all"
+
+
+@pytest.mark.parametrize("path", VENDORED_SOURCES)
+def test_a_vendored_source_trips_a_cargo_delta_wire(path):
+    wires = tomllib.loads((ROOT / ".github" / "cargo-delta.toml").read_text())["trip_wire_patterns"]
+    assert covered(wires, path)
+
+
+@pytest.mark.parametrize("path", VENDORED_SOURCES)
+def test_a_vendored_source_routes_to_every_class_that_builds_the_binary(path):
+    # A class that lists the cargo config builds the binary, so it reads the copy too.
+    builders = [klass for klass, entries in CLASSES.items() if ".cargo/**" in globs(entries)]
+    assert {"rust", "code", "action", "docs-site"} <= set(builders)
+    assert [klass for klass in builders if not in_class(klass, path)] == []
+
+
+@pytest.mark.parametrize("path", VENDORED_SOURCES)
+@pytest.mark.parametrize(("workflow", "job", "uses"), DEBUG_BINARY_KEYS)
+def test_a_vendored_source_is_hashed_in_the_debug_binary_key(workflow, job, uses, path):
+    # tests/test_docs_scope.py holds the readers to the writer's key; a glob that matches the
+    # file makes `hashFiles` and so the key change with the file's bytes.
+    steps = load(workflow)["jobs"][job]["steps"]
+    (step,) = [
+        s
+        for s in steps
+        if s.get("uses", "").startswith(uses) and "slopvac-bin" in s["with"]["path"]
+    ]
+    key = step["with"]["key"]
+    (arguments,) = re.findall(r"hashFiles\(([^)]*)\)", key)
+    assert covered(re.findall(r"'([^']+)'", arguments), path)
+
+
+@pytest.mark.parametrize("path", VENDORED_SOURCES)
+@pytest.mark.parametrize("workflow", ["markdown-audit.yml", "docs-deploy.yml"])
+def test_a_vendored_source_push_to_main_runs_the_binary_writer(workflow, path):
+    # markdown-audit.yml saves the debug binary and docs-deploy.yml builds the site with it.
+    assert covered(load(workflow)["on"]["push"]["paths"], path)

@@ -45,6 +45,9 @@ trip_wire_patterns = [
   ".slopvac/terms.toml",
   "site/**",
   "tests/**",
+  # The vendored crates that Cargo.toml selects with [patch.crates-io]: outside the
+  # workspace, so cargo-delta maps their files to no crate.
+  "vendor/**",
   # Data that a crate reads at run time or embeds. cargo-delta follows only Rust modules
   # and include macros, so a changed data file maps to no crate. The glob syntax has no
   # alternation, so each directory and extension has its own line.

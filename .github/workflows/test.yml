@@ -793,7 +793,7 @@ jobs:
           key: >-
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
-            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
+            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'vendor/**', 'schemas/**', 'keys/**',
             'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
 
       # The cache of the generated part and of the debug binary on a miss. The plugin checks

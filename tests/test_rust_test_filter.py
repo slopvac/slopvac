@@ -117,6 +117,10 @@ OUTSIDE_SOURCES = [
     ".github/pull_request_template.md",
     # A fixture that integration targets include, outside every crate.
     "test-support/child_writer.rs",
+    # A crates.io crate's vendored copy, selected by [patch.crates-io]: no workspace crate's
+    # sources, though every binary builds it.
+    "vendor/markdown/src/to_mdast.rs",
+    "vendor/pcre2-sys/upstream/src/pcre2_compile.c",
     # Anything unknown.
     "new-root-file.toml",
 ]
