@@ -54,8 +54,8 @@ use pcre2_sys::{
     PCRE2_AUTO_CALLOUT, PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED,
     PCRE2_ERROR_CALLOUT, PCRE2_ERROR_DEPTHLIMIT, PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT,
     PCRE2_ERROR_JIT_STACKLIMIT, PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
-    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS,
-    PCRE2_UCP, PCRE2_UTF,
+    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_INFO_BACKREFMAX, PCRE2_INFO_MAXLOOKBEHIND,
+    PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS, PCRE2_NO_START_OPTIMIZE, PCRE2_UCP, PCRE2_UTF,
 };
 
 use ffi::{Code, Contexts, Engine, ExecError, MatchData};
@@ -557,8 +557,8 @@ impl Regex {
 /// (the JIT copies the capture vector at each callout), plus the bytes the subject position
 /// moved since the last callout of the same match attempt, plus the advance charge of the item
 /// after the callout (see the `items` module). Each call is also charged the bytes from its
-/// start offset to the end of its match, or to the end of the subject when it finds none,
-/// which covers PCRE2's start-of-match scans.
+/// start offset to the end of its match, or to the end of the subject when it finds none: the
+/// advance from one start position to the next, which PCRE2 makes between callouts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkMeter {
     used: u64,
@@ -638,7 +638,7 @@ impl CallMeter<'_> {
             .binary_search_by_key(&item, |c| c.position)
             .ok()
             .and_then(|at| self.charges.get(at))
-            .map_or(0, |c| c.units(position, subject_length));
+            .map_or(0, |c| c.units(start, position, subject_length));
         self.meter
             .charge(self.per_callout.saturating_add(moved).saturating_add(ahead))
     }
@@ -647,7 +647,9 @@ impl CallMeter<'_> {
 /// A compiled pattern whose searches spend a [`WorkMeter`], so the work of every search of a
 /// document is bounded however the pattern backtracks or retries across start positions.
 ///
-/// It compiles with `PCRE2_AUTO_CALLOUT`, which puts a callout before every item, and with the
+/// It compiles with `PCRE2_AUTO_CALLOUT`, which puts a callout before every item, with
+/// `PCRE2_NO_START_OPTIMIZE`, so that PCRE2 reads no text outside a callout to find or skip a
+/// start position (the first and required code unit scans of `pcre2_match.c`), and with the
 /// JIT requested. A pattern the JIT refuses with a callout in it, such as an assertion
 /// condition after an automatic callout (`PCRE2_ERROR_JIT_UNSUPPORTED`), runs on the
 /// interpreter, which calls the same meter, as do the patterns [`Options::jit`] keeps there.
@@ -659,6 +661,7 @@ pub struct MeteredRegex {
     charges: Arc<[items::ItemCharge]>,
     per_callout: u64,
     slow: Option<SlowShape>,
+    calls_group: bool,
 }
 
 impl MeteredRegex {
@@ -668,20 +671,43 @@ impl MeteredRegex {
     /// As [`Regex::new`], or [`CompileError::CalloutTable`] when PCRE2 does not list the
     /// callouts of the compiled pattern.
     pub fn new(pattern: &str, options: Options) -> Result<Self, CompileError> {
-        let bits = options.bits() | PCRE2_AUTO_CALLOUT;
+        let bits = options.bits() | PCRE2_AUTO_CALLOUT | PCRE2_NO_START_OPTIMIZE;
         let regex = Regex::compile(pattern, bits, true, Limits::POLICY)?;
         let listed = regex
             .code
             .callout_items()
             .ok_or(CompileError::CalloutTable)?;
-        let charges = items::charges(pattern.as_bytes(), &listed);
-        let slow = items::slow_shape(pattern.as_bytes(), &listed);
+        // Without an answer, every `\` and number counts as a backreference and every
+        // lookbehind may walk back to the subject start: more charge, never less.
+        let facts = items::PatternFacts {
+            backref_max: regex
+                .code
+                .info_u32(PCRE2_INFO_BACKREFMAX)
+                .unwrap_or(u32::MAX),
+            max_lookbehind: regex
+                .code
+                .info_u32(PCRE2_INFO_MAXLOOKBEHIND)
+                .unwrap_or(u32::MAX),
+        };
+        // Each lookbehind, compiled alone without callouts, reports how far it reaches back.
+        let bounds = ffi::CompileBounds {
+            max_pattern_bytes: MAX_PATTERN_BYTES,
+            parens_nest_limit: PARENS_NEST_LIMIT,
+            max_var_lookbehind: MAX_VAR_LOOKBEHIND,
+        };
+        let measure = |text: &[u8]| {
+            let text = std::str::from_utf8(text).ok()?;
+            let code = Code::compile(text, options.bits(), bounds, false).ok()?;
+            code.info_u32(PCRE2_INFO_MAXLOOKBEHIND)
+        };
+        let analysis = items::analyse(pattern.as_bytes(), &listed, facts, &measure);
         let per_callout = 1 + u64::from(regex.code.capture_count() / 8);
         Ok(Self {
             regex,
-            charges: charges.into(),
+            charges: analysis.charges.into(),
             per_callout,
-            slow,
+            slow: analysis.slow,
+            calls_group: analysis.calls_group,
         })
     }
 
@@ -714,6 +740,16 @@ impl MeteredRegex {
     #[must_use]
     pub const fn slow_shape(&self) -> Option<SlowShape> {
         self.slow
+    }
+
+    /// Whether the pattern calls a group: a recursion such as `(?R)` or a subroutine call such
+    /// as `(?1)`, `(?&name)` or `\g<name>`. The meter does not charge the walk of the open
+    /// recursion frames that PCRE2 does at a call made inside another call (`OP_RECURSE`,
+    /// `pcre2_match.c`), which grows with the depth of the calls. A host that compiles
+    /// authored patterns refuses these.
+    #[must_use]
+    pub const fn calls_group(&self) -> bool {
+        self.calls_group
     }
 
     /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
@@ -759,8 +795,8 @@ impl MeteredRegex {
             } else {
                 None
             };
-            // The start-of-match scans of the call read at most to the end of its match, or to
-            // the end of the subject when it found none.
+            // The call moves its start position at most to the end of its match, or to the end
+            // of the subject when it found none.
             let scanned = found.as_ref().map_or(subject.len(), |r| r.end);
             if !meter.charge(scanned.saturating_sub(position).max(1) as u64) {
                 return Err(spent(meter));

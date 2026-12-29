@@ -2783,6 +2783,7 @@ terms-problem-missing-term text
 terms-problem-missing-word text
 terms-problem-not-suggestion text
 terms-problem-other text
+terms-problem-pattern-calls-group text
 terms-problem-pattern-duplicate text
 terms-problem-pattern-empty text
 terms-problem-pattern-empty-match text

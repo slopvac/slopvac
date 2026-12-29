@@ -375,6 +375,12 @@ pub(crate) enum TermsPhrase {
     #[code("terms-problem-pattern-empty-match")]
     #[text("of `patterns` can match an empty string")]
     ProblemPatternEmptyMatch,
+    /// A `patterns` entry calls a group by recursion or as a subroutine.
+    #[code("terms-problem-pattern-calls-group")]
+    #[text(
+        "of `patterns` calls a group by recursion or as a subroutine, such as `(?R)`, `(?1)`, `(?&name)` or `\\g<name>`"
+    )]
+    ProblemPatternCallsGroup,
     /// A file that its parser rejected. The parser's message can quote the file, so it is
     /// dropped.
     #[code("terms-parse-invalid")]

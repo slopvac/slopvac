@@ -38,6 +38,9 @@ pub enum EntryProblem {
     PatternInvalid,
     /// A pattern can match an empty string.
     PatternEmptyMatch,
+    /// A pattern calls a group: a recursion such as `(?R)` or a subroutine call such as
+    /// `(?1)`, `(?&name)` or `\g<name>`.
+    PatternCallsGroup,
 }
 
 impl EntryProblem {
@@ -61,6 +64,7 @@ impl EntryProblem {
             Self::PatternTooLong => TermsPhrase::ProblemPatternTooLong,
             Self::PatternInvalid => TermsPhrase::ProblemPatternInvalid,
             Self::PatternEmptyMatch => TermsPhrase::ProblemPatternEmptyMatch,
+            Self::PatternCallsGroup => TermsPhrase::ProblemPatternCallsGroup,
         }
         .as_static()
     }

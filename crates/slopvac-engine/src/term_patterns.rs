@@ -25,13 +25,21 @@ const _: () = assert!(MAX_AUTHORED_PATTERN_BYTES == 8192);
 /// Compile one pattern of a terms file, or say why it is refused.
 ///
 /// # Errors
-/// The [`EntryProblem`] of the refusal: too long, invalid or able to match an empty string.
+/// The [`EntryProblem`] of the refusal: too long, invalid, able to match an empty string, or
+/// calling a group by recursion or as a subroutine.
 pub fn check_term_pattern(source: &str) -> Result<MeteredPattern, EntryProblem> {
     if source.len() > MAX_AUTHORED_PATTERN_BYTES {
         return Err(EntryProblem::PatternTooLong);
     }
     count_term_pattern_compile();
     let pattern = MeteredPattern::new(source, false).map_err(|_| EntryProblem::PatternInvalid)?;
+    // The work meter does not bound PCRE2's walk of the open recursion frames at a call
+    // inside a call (`MeteredRegex::calls_group`), so an authored pattern may not call a
+    // group. PCRE2 cannot always tell whether a call matches an empty string, so this
+    // refusal comes first and names the call.
+    if pattern.calls_group() {
+        return Err(EntryProblem::PatternCallsGroup);
+    }
     if pattern.may_match_empty() {
         return Err(EntryProblem::PatternEmptyMatch);
     }
@@ -78,7 +86,7 @@ pub const MAX_GROUP_TERM_PATTERNS: usize = 256;
 pub const TERM_PATTERN_WORK_PER_BYTE: u64 = 256;
 
 /// Further work units per byte of the source for each pattern of the engine.
-pub const TERM_PATTERN_WORK_PER_PATTERN_BYTE: u64 = 64;
+pub const TERM_PATTERN_WORK_PER_PATTERN_BYTE: u64 = 128;
 
 /// Work units any document may spend, whatever its size: 1 Mi.
 pub const TERM_PATTERN_WORK_FLOOR: u64 = 1 << 20;
@@ -88,7 +96,7 @@ pub const TERM_PATTERN_WORK_FLOOR: u64 = 1 << 20;
 pub const MAX_TERM_PATTERN_WORK: u64 = 1 << 34;
 
 /// The work units the searches of `patterns` terms patterns may spend on a document of
-/// `source_len` bytes: (256 + 64 × `patterns`) per byte, plus 1 Mi, at most 2^34. A unit is a
+/// `source_len` bytes: (256 + 128 × `patterns`) per byte, plus 1 Mi, at most 2^34. A unit is a
 /// PCRE2 callout, a byte that the subject position moves between two callouts, or a byte that
 /// a backreference, `\X` or counted repeat may read ahead (`slopvac_pcre2::WorkMeter`).
 #[must_use]
@@ -550,17 +558,17 @@ mod tests {
         )
     }
 
-    /// The work budget is (256 + 64 × patterns) units per byte, plus 1 Mi, capped at 2^34, as
+    /// The work budget is (256 + 128 × patterns) units per byte, plus 1 Mi, capped at 2^34, as
     /// the policy table lists it.
     #[test]
     fn the_work_budget_is_the_documented_formula() {
         assert_eq!(TERM_PATTERN_WORK_PER_BYTE, 256);
-        assert_eq!(TERM_PATTERN_WORK_PER_PATTERN_BYTE, 64);
+        assert_eq!(TERM_PATTERN_WORK_PER_PATTERN_BYTE, 128);
         assert_eq!(TERM_PATTERN_WORK_FLOOR, 1_048_576);
         assert_eq!(MAX_TERM_PATTERN_WORK, 17_179_869_184);
         assert_eq!(work_budget(0, 25), 1_048_576);
-        assert_eq!(work_budget(1_000, 25), 1_856_000 + 1_048_576);
-        assert_eq!(work_budget(1_000, 256), 16_640_000 + 1_048_576);
+        assert_eq!(work_budget(1_000, 25), 3_456_000 + 1_048_576);
+        assert_eq!(work_budget(1_000, 256), 33_024_000 + 1_048_576);
         assert_eq!(work_budget(1 << 20, 256), MAX_TERM_PATTERN_WORK);
         assert_eq!(work_budget(usize::MAX, usize::MAX), MAX_TERM_PATTERN_WORK);
     }

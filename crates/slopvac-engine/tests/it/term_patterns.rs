@@ -79,7 +79,14 @@ fn a_match_that_consumes_no_text_exempts_nothing() {
 #[case::optional(r"(?:ACME-\d+)?", EntryProblem::PatternEmptyMatch)]
 #[case::lookahead_only(r"(?=ACME)", EntryProblem::PatternEmptyMatch)]
 #[case::empty_alternative(r"ACME-\d+|", EntryProblem::PatternEmptyMatch)]
-fn a_pattern_the_engine_cannot_compile_or_that_matches_empty_is_refused(
+#[case::recursion(r"\((?:[^()]|(?R))+\)", EntryProblem::PatternCallsGroup)]
+#[case::subroutine(r"(ACME)-\d+ (?1)", EntryProblem::PatternCallsGroup)]
+#[case::named_subroutine(
+    r"(?(DEFINE)(?<A>a(?&B)(?&A)?)(?<B>b?))(?&A)",
+    EntryProblem::PatternCallsGroup
+)]
+#[case::oniguruma_subroutine(r"(?<id>ACME)-\g<id>", EntryProblem::PatternCallsGroup)]
+fn a_pattern_the_engine_cannot_compile_that_matches_empty_or_calls_a_group_is_refused(
     #[case] source: &str,
     #[case] problem: EntryProblem,
 ) {

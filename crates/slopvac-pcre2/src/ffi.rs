@@ -271,17 +271,20 @@ impl Code {
     /// The number of capture groups of the pattern, group 0 not counted, or zero if PCRE2 does
     /// not report it.
     pub(crate) fn capture_count(&self) -> u32 {
-        let mut count = 0_u32;
-        // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_CAPTURECOUNT` writes one
+        self.info_u32(PCRE2_INFO_CAPTURECOUNT).unwrap_or(0)
+    }
+
+    /// The `u32` that `pcre2_pattern_info` reports for `what`, or `None` when it fails. Only
+    /// for the items that write one `u32`, such as `PCRE2_INFO_CAPTURECOUNT`,
+    /// `PCRE2_INFO_BACKREFMAX` and `PCRE2_INFO_MAXLOOKBEHIND`.
+    pub(crate) fn info_u32(&self, what: u32) -> Option<u32> {
+        let mut value = 0_u32;
+        // SAFETY: `self.ptr` is a live compiled pattern; the items callers pass write one
         // `u32` to `where`, which is valid for it.
         let rc = unsafe {
-            pcre2_pattern_info_8(
-                self.ptr.as_ptr(),
-                PCRE2_INFO_CAPTURECOUNT,
-                (&raw mut count).cast::<c_void>(),
-            )
+            pcre2_pattern_info_8(self.ptr.as_ptr(), what, (&raw mut value).cast::<c_void>())
         };
-        if rc == 0 { count } else { 0 }
+        (rc == 0).then_some(value)
     }
 
     /// The pattern position and item length of each callout of the compiled pattern, in

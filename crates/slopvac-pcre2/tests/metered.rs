@@ -9,9 +9,9 @@ use rstest::rstest;
 use slopvac_pcre2::{MatchError, MeteredRegex, Options, Regex, SlowShape, WorkMeter};
 
 /// The budget of a document of `bytes` bytes with one terms pattern, as `slopvac-engine` sets
-/// it: 256 + 64 units per byte, plus a floor of 1 Mi units.
+/// it: 256 + 128 units per byte, plus a floor of 1 Mi units.
 fn one_pattern_budget(bytes: usize) -> u64 {
-    (256 + 64) * bytes as u64 + (1 << 20)
+    (256 + 128) * bytes as u64 + (1 << 20)
 }
 
 /// Every match of `re` in `subject` under `meter`.
@@ -46,6 +46,14 @@ fn metered(pattern: &str) -> MeteredRegex {
 #[case::lookahead(r"(?=[a-z]*)[!?]", "a".repeat(65_536))]
 #[case::atomic(r"(?>[a-z]*)[!?]", "a".repeat(65_536))]
 #[case::exact_repeat(r"a{4000}", format!("{}c", "a".repeat(3_999)).repeat(4))]
+#[case::spaced_count(r"(*NO_JIT)(*NO_START_OPT)(?!a{ 4000 }).", "a".repeat(3_999))]
+#[case::lookbehind_walk(r"(*NO_JIT)(?<!.{4000})a", "a".repeat(3_999))]
+#[case::lookbehind_walk_jit(r"(?<!.{4000})a", "a".repeat(3_999))]
+#[case::script_run(
+    r"(*NO_JIT)(*NO_AUTO_POSSESS)(*NO_START_OPT)\A(*script_run:.+)[!?]",
+    "a".repeat(4_000)
+)]
+#[case::script_run_jit(r"\A(*sr:.+)[!?]", "a".repeat(4_000))]
 fn a_catastrophic_pattern_spends_the_budget_and_is_abandoned(
     #[case] pattern: &str,
     #[case] subject: String,
@@ -59,6 +67,15 @@ fn a_catastrophic_pattern_spends_the_budget_and_is_abandoned(
         "{pattern}"
     );
     assert!(meter.is_spent(), "{pattern}");
+}
+
+/// The JIT runs a metered pattern whose plain compile gets JIT code, so the fallback test
+/// below is not satisfied by a meter that never uses the JIT.
+#[test]
+fn a_metered_pattern_gets_jit_code_where_a_plain_one_does() {
+    let pattern = r"\bACME-\d+\b";
+    let plain = Regex::new(pattern, Options::new().ucp(true).jit(true)).unwrap();
+    assert_eq!(metered(pattern).is_jit(), plain.is_jit());
 }
 
 /// A pattern the JIT refuses once it holds callouts, an assertion condition, compiles and runs
@@ -160,4 +177,53 @@ fn the_slow_shapes_are_nested_repeats_and_backreferences(
     #[case] shape: Option<SlowShape>,
 ) {
     assert_eq!(metered(pattern).slow_shape(), shape, "{pattern}");
+}
+
+/// `\` and three digits with no capture group is an octal escape, not a backreference
+/// (PCRE2's Perl-style disambiguation): `\141` is `a`. It is charged as the literal it is.
+#[test]
+fn an_octal_escape_is_charged_as_a_literal() {
+    let subject = "a".repeat(4_000);
+    let re = metered(r"\141");
+    assert_eq!(re.slow_shape(), None);
+    let mut meter = WorkMeter::new(one_pattern_budget(subject.len()));
+    assert_eq!(matches(&re, &subject, &mut meter).unwrap().len(), 4_000);
+    assert!(meter.used() < 16 * subject.len() as u64, "{}", meter.used());
+}
+
+/// The start-of-match optimizations are off, so PCRE2 scans no text outside a callout: the
+/// required caseless `z` is not searched for ahead of each match, and every start position
+/// runs its callouts, which the meter charges.
+#[test]
+fn every_start_position_runs_its_callouts() {
+    let re = metered(r"(*NO_JIT)a[0-9](?i:z)");
+    let subject = "a0Z".repeat(30_000);
+    let mut meter = WorkMeter::new(one_pattern_budget(subject.len()));
+    let found = matches(&re, &subject, &mut meter).unwrap();
+    let expected: Vec<Range<usize>> = (0..30_000).map(|i| 3 * i..3 * i + 3).collect();
+    assert_eq!(found, expected);
+    // With a first code unit `a`, PCRE2 would skip this text without a callout and the
+    // meter would charge one unit a byte, for the scan of the one call.
+    let text = "x".repeat(10_000);
+    let mut meter = WorkMeter::new(u64::MAX);
+    assert_eq!(matches(&re, &text, &mut meter).unwrap(), []);
+    assert!(meter.used() >= 2 * text.len() as u64, "{}", meter.used());
+}
+
+/// A recursion or a subroutine call compiles and runs metered; the pattern says it calls a
+/// group, for the host that refuses such authored patterns.
+#[rstest]
+#[case::define(r"(?(DEFINE)(?<A>a(?&B)(?&A)?)(?<B>b?))(?&A)", true)]
+#[case::recursion(r"\((?:[^()]|(?R))*\)", true)]
+#[case::numbered(r"(a)(?1)", true)]
+#[case::relative(r"(a)(?-1)", true)]
+#[case::oniguruma(r"(?<w>a)\g<w>", true)]
+#[case::backreference(r"(a)\g{1}", false)]
+#[case::option(r"(?-i)a", false)]
+#[case::quoted(r"\Q(?1)\E", false)]
+fn a_metered_pattern_says_whether_it_calls_a_group(#[case] pattern: &str, #[case] calls: bool) {
+    let re = metered(pattern);
+    assert_eq!(re.calls_group(), calls, "{pattern}");
+    let mut meter = WorkMeter::new(u64::MAX);
+    assert!(matches(&re, "(a(b)) aab", &mut meter).is_ok(), "{pattern}");
 }

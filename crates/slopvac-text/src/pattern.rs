@@ -218,6 +218,14 @@ impl MeteredPattern {
         self.0.slow_shape()
     }
 
+    /// Whether the pattern calls a group: a recursion such as `(?R)` or a subroutine call such
+    /// as `(?1)`, `(?&name)` or `\g<name>`, whose work the meter does not bound in full
+    /// ([`MeteredRegex::calls_group`]).
+    #[must_use]
+    pub fn calls_group(&self) -> bool {
+        self.0.calls_group()
+    }
+
     /// Hand each non-overlapping match, left to right, to `f` as it is found, charging the
     /// search to `meter`. A `Break` from `f` stops the scan and is returned.
     ///
