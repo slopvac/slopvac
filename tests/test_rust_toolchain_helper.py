@@ -294,6 +294,7 @@ _NO_RUST_GROUPS = {
         ("publish-plugin-sdk.yml", "build"),
         ("publish-plugin-sdk.yml", "collect"),
         ("publish-plugin-sdk.yml", "pypi"),
+        ("release-guards.yml", "release-guards"),
         ("plugin-release.yml", "route"),
         ("plugin-release.yml", "ruleset"),
         ("plugin-release.yml", "index-build"),

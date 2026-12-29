@@ -1,0 +1,51 @@
+name: Release guards
+
+# Two guards on pull requests that steer the release version (scripts/ci/check_release_guards.py):
+# a release PR's root version must be the next candidate, and a PR whose body has a
+# `Release-As:` line must stay inside one package. They stop a plugin footer from retargeting
+# the root release (rc.13 became 0.1.1). Every other pull request passes in seconds.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base.
+          fetch-depth: 2
+
+      - name: Check the release version and the Release-As footer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          work="$(mktemp -d)"
+          git show HEAD^1:.release-please-manifest.json > "$work/base.json"
+          printf '%s' "$BODY" > "$work/body.md"
+          gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[].filename' > "$work/files.txt"
+          python3 scripts/ci/check_release_guards.py \
+            --base-manifest "$work/base.json" \
+            --head-manifest .release-please-manifest.json \
+            --config release-please-config.json \
+            --head-ref "$HEAD_REF" \
+            --body-file "$work/body.md" \
+            --files-file "$work/files.txt"
