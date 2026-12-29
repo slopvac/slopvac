@@ -181,6 +181,31 @@ fn a_static_deep_chain_outside_the_group_costs_the_walk_two_table_reads() {
     assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
+/// A hung plugin's chain of twelve generations outside the group dies by the host's kill when
+/// the plugin is dropped. The plugin never answers `shutdown`, and a table helper that waits
+/// 0.25 s before each read keeps the walk in flight, so the launcher's own sweep at shutdown
+/// cannot stand in for the kill of the held generations.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hung_plugins_deep_chain_outside_the_group_dies_by_the_hosts_kill() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (dir, c) = seam("chain-hang", &format!("sleep 0.25\n{PS}"), WALK);
+    let pidfile = dir.join("pids");
+    let p = start_mode("chain-hang:12", &dir, &c);
+    let pids = pids_n(&pidfile, 12);
+    // Generation 12 first: each later one is a child of the one before.
+    let guard = EndBound::fixture(&pidfile, &pids);
+    drop(p);
+    let gone = wait_gone(&pids);
+    if !gone {
+        guard.end();
+    }
+    assert!(gone, "generations {pids:?} survived");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
+}
+
 /// Hold the teardown that starts when the leader exits, run `action` on a
 /// thread, and fail if it returns while the teardown is held. `action` may
 /// hand the plugin back to be dropped after that check.
