@@ -753,7 +753,7 @@
     }
   },
   "prose-discipline.phrasal-verb": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file. The owner's rule review (2026-12-24, rule 228) sets the rule text. Bead slopvac-sc49.32 withholds every fix: each replacement names the forms or two verbs, because \"unpacks\" to \"explain\" lost the inflection and \"loop in\" to \"include\" rewrote a noun (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file. It also leaves \"loop in\" alone after a determiner or a noun such as redirect, event or for, \"reach out\" alone before \"of memory\" and similar, and \"unpacking\" alone after a Python term such as tuple or argument (slopvac-sc49.66). The owner's rule review (2026-12-24, rule 228) sets the rule text. Bead slopvac-sc49.32 withholds every fix: each replacement names the forms or two verbs, because \"unpacks\" to \"explain\" lost the inflection and \"loop in\" to \"include\" rewrote a noun (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "5aaef67a0aef76d30f882dbd067e276142b934328c4fba07effb1fb487bc739e",
@@ -763,8 +763,8 @@
           "\\bspin(?:s|ning)? down\\b": "stop|stops|stopping",
           "\\bstand(?:s|ing)? up\\b": "deploy|deploys|deploying",
           "\\bstood up\\b": "deployed|created",
-          "\\breach(?:es|ing)? out\\b": "ask|asks|asking",
-          "\\breached out\\b": "asked|contacted",
+          "\\breach(?:es|ing)? out\\b(?!\\s+of\\s+(?:memory|range|bounds|scope|space|disk|date|sync|control|order)\\b)": "ask|asks|asking",
+          "\\breached out\\b(?!\\s+of\\s+(?:memory|range|bounds|scope|space|disk|date|sync|control|order)\\b)": "asked|contacted",
           "\\bdive(?:s|d)? into\\b": "examine|examines|examined",
           "\\bdiving into\\b": "examining|studying",
           "\\bdig(?:s|ging)? into\\b": "examine|examines|examining",
@@ -777,7 +777,7 @@
           "\\bramped up\\b": "increased|raised",
           "\\bsurface(?:s|d)? up\\b": "report|reports|reported",
           "\\bbubble(?:s|d)? up\\b": "propagate|propagates|propagated",
-          "\\bloop(?:s|ing)? in\\b": "include|includes|including",
+          "(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\ban\\s)(?<!\\bthis\\s)(?<!\\bthat\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bany\\s)(?<!\\bone\\s)(?<!\\bredirect\\s)(?<!\\bevent\\s)(?<!\\bretry\\s)(?<!\\bpolling\\s)(?<!\\binfinite\\s)(?<!\\bendless\\s)(?<!\\brender\\s)(?<!\\bbusy\\s)(?<!\\bmain\\s)(?<!\\bfor\\s)(?<!\\bwhile\\s)(?<!\\bcontrol\\s)(?<!\\bfeedback\\s)(?<!\\brequest\\s)\\bloop(?:s|ing)? in\\b": "include|includes|including",
           "\\blooped in\\b": "included|added",
           "\\btouch base\\b": "speak|meet",
           "\\bdouble(?:s|d)? down on\\b": "commit to|commits to|committed to",
@@ -785,7 +785,7 @@
           "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?:(?<!\\ball\\s)|(?<=\\bwe\\sall\\s|\\byou\\sall\\s|\\bthey\\sall\\s))(?<!\\b(?:two|six|ten|few)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve|improves|improving",
           "\\bwind(?:s|ing)? down\\b": "stop|stops|stopping",
           "\\bsun ?set(?:s|ting)?\\b": "withdraw|withdraws|withdrawing",
-          "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain|explains|explaining"
+          "(?<!\\btuple\\s)(?<!\\bargument\\s)(?<!\\bdict\\s)(?<!\\bdictionary\\s)(?<!\\blist\\s)(?<!\\bstar\\s)(?<!\\bsequence\\s)(?<!\\bkeyword\\s)(?<!\\biterable\\s)(?<!\\bpython\\s)(?<!\\bkwargs\\s)\\bunpack(?:s|ing)?\\b(?!\\s+(?:operator|syntax|assignment)\\b)(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain|explains|explaining"
         }
       }
     },
