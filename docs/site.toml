@@ -26,5 +26,5 @@ legacy_url = "https://slopvac.github.io/slopvac/"
 # an SDK before its language passes. Set a language to true in the commit that publishes it.
 [sdk]
 rust = false
-python = false
+python = true
 typescript = false

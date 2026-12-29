@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
 import guide_pages
+import llms
 import mdlinks
 import nav
 import starlight
@@ -115,21 +118,55 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
         "guides/examples.md",
         "guides/index.md",
         "guides/install.md",
+        "guides/validation-plugins.md",
     }
     assert build_site.broken_links(pages) == []
 
 
-def test_the_validation_plugins_page_joins_once_every_sdk_is_published(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        validation_plugin_pages,
-        "SDK_PUBLISHED",
-        {"rust": True, "typescript": True, "python": True},
-    )
-    pages = build_site.build(build_site.load_site(), guides_dir=_guides(tmp_path))
-    assert "guides/validation-plugins.md" in pages
-    assert build_site.broken_links(pages) == []
+@functools.cache
+def _vp_entries() -> tuple[tuple[str, str], ...]:
+    index = tomllib.loads(validation_plugin_pages.INDEX.read_text())
+    return tuple((e["language"], e["id"]) for e in index["plugin"])
+
+
+def _vp_ids(language: str) -> set[str]:
+    return {i for lang, i in _vp_entries() if lang == language}
+
+
+def _vp_page(published: set[str]) -> dict[str, str]:
+    return validation_plugin_pages.generate_validation_plugins(published)
+
+
+def test_validation_plugins_page_with_python_published_names_only_python_packs() -> None:
+    page = _vp_page({"python"})[
+        "guides/validation-plugins.md"
+    ]
+    assert all(f"`{i}`" in page for i in _vp_ids("python") | _vp_ids("data"))
+    assert not any(f"`{i}`" in page for i in _vp_ids("rust") | _vp_ids("typescript"))
+    assert "The Rust and TypeScript SDKs are not published yet." in page
+    assert "cargo add" not in page and "npm" not in page
+
+
+def test_validation_plugins_page_with_every_sdk_published_names_every_pack() -> None:
+    page = _vp_page({"rust", "typescript", "python"})[
+        "guides/validation-plugins.md"
+    ]
+    for language in ("python", "rust", "typescript", "data"):
+        assert all(f"`{i}`" in page for i in _vp_ids(language))
+    assert "not published yet" not in page
+
+
+def test_validation_plugins_page_is_absent_when_no_sdk_is_published() -> None:
+    assert _vp_page(set()) == {}
+
+
+def test_the_llms_gate_accepts_the_notice_for_one_unpublished_sdk() -> None:
+    published = {"python", "rust"}
+    pages = _vp_page(published)
+    assert llms.forbidden_problems(pages, list(pages), published=published) == []
+    assert "The SDK for TypeScript is not published yet." in pages[
+        "guides/validation-plugins.md"
+    ]
 
 
 def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:
