@@ -615,9 +615,11 @@
       "summary": "RST.",
       "detail": {},
       "disposition": "preserve",
-      "note": "reStructuredText lints through a bundled docutils adapter.",
+      "note": "reStructuredText lints through an external Python with docutils 0.21 or later (SLOPVAC_RST_CONVERTER).",
       "owner": "slopvac-8l4.3.21",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::rst_lints_through_the_docutils_converter"
+      ]
     },
     {
       "id": "behavior:rule:orwell.unsupported-evaluative",

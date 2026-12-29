@@ -360,6 +360,38 @@ mod compat {
             }
         }
 
+        /// A reStructuredText file lints through the docutils converter like a Markdown one: the
+        /// same sentence gives the same rules. Without a usable docutils the test returns after a
+        /// note; with `SLOPVAC_RST_LIVE` set, as in the release gate, it fails instead.
+        /// Compat: behavior:rst-linting
+        #[test]
+        fn rst_lints_through_the_docutils_converter() {
+            let rst = "Title\n=====\n\nWe leverage synergy to delve into robust solutions.\n";
+            let dir = project("", &[("bad.md", SLOPPY), ("bad.rst", rst)]);
+            let Some(converter) = crate::golden::rst_converter(dir.path()) else {
+                return;
+            };
+            let out = slopvac(dir.path())
+                .env("SLOPVAC_RST_CONVERTER", &converter)
+                .args(["lint", "--format", "json", "bad.rst", "bad.md"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1));
+            let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(paths(&doc), ["bad.md", "bad.rst"]);
+            let rules = |path: &str| -> BTreeSet<String> {
+                let docs = doc["documents"].as_array().unwrap();
+                let one = docs.iter().find(|d| d["path"] == path).unwrap();
+                let findings = one["findings"].as_array().unwrap();
+                findings
+                    .iter()
+                    .map(|f| f["rule_id"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            assert!(rules("bad.rst").contains(SLOP_LEXICON), "{doc}");
+            assert_eq!(rules("bad.rst"), rules("bad.md"));
+        }
+
         /// Each 2.x locale value still loads from the flag, the config and the front matter.
         /// The setting is deprecated and has no effect: the run keeps its exit code, its
         /// findings and its notices.

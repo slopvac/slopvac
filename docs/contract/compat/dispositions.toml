@@ -141,7 +141,7 @@
 "behavior:lint-json-schema" = { summary = "lint JSON.", disposition = "preserve", owner = "slopvac-8l4.2.2", note = "The JSON report moves from schema version 1 to 3." }
 "behavior:suppression-directives" = { summary = "suppression directives.", disposition = "migrate", owner = "slopvac-8l4.16.1", note = "2.x directive IDs are rewritten by `slopvac migrate`." }
 "behavior:config-discovery" = { summary = "config discovery.", disposition = "migrate", owner = "slopvac-8l4.4.2", note = "2.x slopvac.toml, .slopvac.toml and pyproject.toml tables are rejected with a pointer to `slopvac migrate`, which rewrites them." }
-"behavior:rst-linting" = { summary = "RST.", disposition = "preserve", owner = "slopvac-8l4.3.21", note = "reStructuredText lints through a bundled docutils adapter." }
+"behavior:rst-linting" = { summary = "RST.", disposition = "preserve", owner = "slopvac-8l4.3.21", note = "reStructuredText lints through an external Python with docutils 0.21 or later (SLOPVAC_RST_CONVERTER)." }
 "behavior:code-comments-mode" = { summary = "code comments.", disposition = "preserve", owner = "slopvac-8l4.3.14", note = "Comment extraction for source files." }
 "behavior:vale-subgate" = { summary = "Vale sub-gate.", disposition = "remove", owner = "slopvac-8l4.16.2", note = "The Vale sub-gate and UNCHECKED reporting go away." }
 "behavior:vale-binary-install" = { summary = "Vale install.", disposition = "remove", owner = "slopvac-8l4.16.2", note = "scripts/install_vale.py and the pinned Vale go away." }
