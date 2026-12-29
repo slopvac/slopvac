@@ -34,7 +34,8 @@ DOC = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 JOBS = DOC["jobs"]
 TARGETS = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))["targets"]
 
-# The spec's budget table: 8 heavy targets and 12 others, the 16 new ones included.
+# The spec's budget table: 7 heavy targets and 10 others. config_extends, extract_reply and
+# claims_compare moved to proptest (slopvac-8l4.23.186) and keep their seeds as replayed inputs.
 HEAVY = {
     "lint_document",
     "fix_document",
@@ -42,7 +43,6 @@ HEAVY = {
     "lsp_session",
     "office_extract",
     "diagram_extract",
-    "config_extends",
     "plugin_frame",
 }
 OTHER = {
@@ -54,12 +54,10 @@ OTHER = {
     "lockfile",
     "plugin_index",
     "trust_store",
-    "extract_reply",
     "terms_import",
     "migrate_inputs",
-    "claims_compare",
 }
-EXTRACTION = {"office_extract", "diagram_extract", "extract_reply"}
+EXTRACTION = {"office_extract", "diagram_extract"}
 WORKER_COUNT = 4
 HOUR = 3600
 FUZZ_DIRS = ("fuzz", "crates/frontmatter-spans/fuzz", "crates/slopvac-comments/fuzz")
@@ -102,8 +100,8 @@ def declared_bins(fuzz_dir: str) -> set[str]:
 
 def test_budgets_list_every_campaign_target_of_the_spec():
     assert set(TARGETS) == HEAVY | OTHER
-    assert len(HEAVY) == 8
-    assert len(OTHER) == 12
+    assert len(HEAVY) == 7
+    assert len(OTHER) == 10
 
 
 @pytest.mark.parametrize("target", sorted(HEAVY | OTHER))
@@ -159,10 +157,14 @@ def test_every_fuzz_binary_has_a_budget():
             assert (fuzz_dir, name) in budgeted, f"{fuzz_dir}: {name} has no budget"
 
 
+# Targets that proptest replaced: fuzz/src/cases.rs replays their seeds and mutates them.
+REPLAYED = {"config_extends", "extract_reply", "claims_compare"}
+
+
 def test_every_seed_directory_belongs_to_a_target():
     for path in SEEDS.iterdir():
         if path.is_dir():
-            assert path.name in TARGETS, path
+            assert path.name in TARGETS or path.name in REPLAYED, path
             assert any(path.iterdir()), f"{path} is empty"
 
 

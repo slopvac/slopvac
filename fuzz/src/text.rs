@@ -1,6 +1,6 @@
 //! Text from fuzz bytes.
 //!
-//! The `terms_import` and `claims_compare` targets use it.
+//! The `terms_import` target and the `claims_compare` property use it.
 
 /// The longest valid UTF-8 prefix of `bytes`, which is how `arbitrary` reads a trailing
 /// `&str`, so a seed is a plain text file.

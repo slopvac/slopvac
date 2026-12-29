@@ -52,20 +52,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "extract_reply"
-path = "fuzz_targets/extract_reply.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "config_extends"
-path = "fuzz_targets/config_extends.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "diagram_extract"
 path = "fuzz_targets/diagram_extract.rs"
 test = false
@@ -117,13 +103,6 @@ bench = false
 [[bin]]
 name = "trust_store"
 path = "fuzz_targets/trust_store.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "claims_compare"
-path = "fuzz_targets/claims_compare.rs"
 test = false
 doc = false
 bench = false
@@ -191,6 +170,10 @@ base64 = "0.23"
 flate2 = "1.1"
 # Panics inside the unit tests of `known_panics`; the pin is the version that the allow-list names.
 markdown = "=1.0.0"
+# The bolero harnesses and the proptest properties of `src/cases.rs`, `src/claims.rs`,
+# `src/reply.rs` and `src/extends.rs`.
+bolero = "=0.13.4"
+proptest = "1.12.0"
 
 # As in the root Cargo.toml: markdown 1.0.0 from vendor/markdown, with its parser-panic fixes.
 [patch.crates-io]

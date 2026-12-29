@@ -60,12 +60,6 @@ nightly = 300
 round = 7200
 final = 14400
 
-[targets.config_extends]
-dir = "fuzz"
-nightly = 300
-round = 7200
-final = 14400
-
 [targets.plugin_frame]
 dir = "fuzz"
 nightly = 300
@@ -124,13 +118,6 @@ nightly = 300
 round = 3600
 final = 7200
 
-[targets.extract_reply]
-dir = "fuzz"
-timeout = 40
-nightly = 300
-round = 3600
-final = 7200
-
 [targets.terms_import]
 dir = "fuzz"
 nightly = 300
@@ -138,12 +125,6 @@ round = 3600
 final = 7200
 
 [targets.migrate_inputs]
-dir = "fuzz"
-nightly = 300
-round = 3600
-final = 7200
-
-[targets.claims_compare]
 dir = "fuzz"
 nightly = 300
 round = 3600

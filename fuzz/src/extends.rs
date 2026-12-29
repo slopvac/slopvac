@@ -1,4 +1,4 @@
-//! The `extends` guard of the `config_extends` target: the harness never reads a host file.
+//! The `extends` guard of the `config_extends` property (`cases.rs`): the harness never reads a host file.
 //!
 //! `docs/contract/config.md` section 2.1 lets an `extends` entry name a path, and the output
 //! contract of `explain-config` shows a target above the config root as `<external>/<file>`

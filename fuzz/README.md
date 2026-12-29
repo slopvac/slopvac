@@ -182,7 +182,7 @@ Seeds are plain files, named after their source. `conformance-` is for
 `schemas/v3/conformance/`, `crates-` and `fixtures-` for crate tests and fixtures, and `perf-`
 for `scripts/perf/fixtures/`. `generated-` is for a file that a script wrote to sit on a cap.
 
-`pack_load`, `plugin_index` and `config_extends` take more than one file in one input, through
+`pack_load`, `plugin_index` and the `config_extends` property take more than one file in one input, through
 `slopvac_fuzz::bundle::Bundle`. A record is a file name, the byte `0x1F` and the content, and the
 byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 
@@ -192,23 +192,24 @@ byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 
 | Target | Entry points | Input |
 | --- | --- | --- |
-| `config_extends` | `slopvac_config::load` | One fill byte, then a bundle. The first file is the project's `slopvac.toml` whatever its name, and the other files sit beside it. The fill byte modulo 16 picks the padding. 0 pads the project config to exactly 1 MiB, and 1 to one byte over. 2 pads the first nine other files that the loader reaches to one byte over. 3 pads the project config and the first eight other reached files to exactly 1 MiB, and 4 to 15 leave the files as written. Nine is `slopvac_fuzz::extends::pad_limit()`: the extends budget (8 MiB) in files of 1 MiB, plus one. The reached files are the ones the loader enters through `extends`, depth first and in order, each once. The walk pads a file when it enters it and reads that file's `extends` entries from the padded bytes. A padding that changes a parse (a bare trailing CR) therefore changes the edges the walk follows exactly as it changes the loader's. A file that nothing extends is never padded, so the padding cannot hide a refusal. The walk runs only for fills 2 and 3. It stops when the nine slots are spent, goes no deeper than the loader's extends depth (`budget::EXTENDS_DEPTH`), and skips a pack reference, a missing file and a file already entered. Fills 0 and 1 read no file but the project config. The limit keeps an input near 9 MiB; padding all 179 files of a large bundle moved about 180 MiB per input and ran past `-timeout=10`. The oracle and the escape guard read the final bytes. The padding is a TOML comment. |
 | `pack_load` | `LoadedPack::load` over a `MemorySource`, once for each of `Source::Pack`, `Source::Plugin` and `Source::Core`, and `Manifest::parse` | A bundle of the pack files. `slopvac-plugin.toml` is the manifest. |
 | `lockfile` | `Lockfile::parse` | One fill byte, then the lock text. The byte modulo 16 picks: 0 fills with spaces to exactly 1 MiB, 1 to one byte over, and 2 to 15 leave the text as it is. The 1 MiB is a literal of `slopvac_fuzz::contract` (`docs/contract/policies.md:224`), not the constant of the parser. A text over it must give exactly the `larger than 1048576 bytes` error. A text at or under it must not, and a text that parses without the fill parses to the same lock with it. |
 | `plugin_index` | `Index::parse` and `index::verify_index` | A bundle. `document` is the index and takes the fill of a first byte as in `lockfile`, with a 32 MiB cap. `manifest` is an OCI manifest as JSON, and `statement` and `minisig` are the signed statement and its signature. `verify_index` runs with the first test key of `crates/slopvac-plugins/tests/it/signed_fixture/mod.rs` and with the compiled key, under no floor, a low floor and a high floor. It also runs with a signed empty revocation list (`fixtures/`), without which it stops before the signature. |
 | `trust_store` | `trust::parse_store` | One fill byte, as in `lockfile` with an 8 MiB cap, then the `trust.json` bytes. |
 | `plugin_frame` | `frame::read_frame`, `strict::parse`, `host::check_envelope` and `hooks::parse_*` | One parser byte, then the parser's input. See below. |
 
-`config_extends` writes the files into a private directory below `$TMPDIR`, loads the first
-file, and removes the files. The directory must be case-sensitive: the target probes it at
-startup, before the first input (in the `init` hook, so that libFuzzer sees a plain exit 2 and
-writes no `crash-*` artifact), and exits with a message otherwise.
-
-`fuzz/check_case_folding.sh` runs the built target on a case-insensitive scratch volume and
-checks exactly that, because the oracle matches names exactly and a folding volume (the macOS
-default) makes the loader open `a.toml` for an entry `A.toml`. Set `TMPDIR` to a case-sensitive
-scratch directory; Linux tmpfs or ext4 is the supported one. APFS also folds Unicode
-normalization, which this check does not detect, so the target writes ASCII file names only.
+`config_extends` is no longer a cargo-fuzz target: `config_extends_case` in `src/cases.rs`
+holds its property, and proptest runs it (`cargo test --lib`). The seeds of
+`seeds/config_extends/` keep the input format of a bundle (one fill byte, then the bundle, the
+format of the paragraph above). One test replays each seed. A second test mutates the seeds of
+64 KiB or less (a few changed bytes, a cut tail) and runs the property on each result. The
+case writes the files into a private directory below `$TMPDIR`, loads the first file, and
+removes the files. The directory must be case-sensitive, because the oracle matches names
+exactly and a folding volume (the macOS default) makes the loader open `a.toml` for an entry
+`A.toml`: `private_scratch` refuses a folding volume, and the test fails with its message. Set
+`TMPDIR` to a case-sensitive scratch directory; Linux tmpfs or ext4 is the supported one. APFS
+also folds Unicode normalization, which the probe does not detect, so the case writes ASCII
+file names only.
 
 The config contract lets an `extends` entry name a path above the project
 (`docs/contract/config.md`, section 2.1 and line 139), so `load` may follow it. The harness
@@ -237,7 +238,7 @@ A graph that crosses one of these four gives `config-budget-exceeded`. A graph t
 none, with a file over 1 MiB, gives `config-too-large`, and a graph that crosses none loads. The
 unit tests of `budget.rs` build each of the four graphs on its own and run the real loader. The first refusal of the loader's depth-first walk decides a graph that has an invalid file and a cycle. An invalid child met before the back-edge hides the cycle, and the target then asserts only a refusal. A file is invalid when it does not parse or when `slopvac_config::validate_config` reports a diagnostic, the check that the loader runs on a whole file before it walks the file's `extends` (`load.rs:508-524`). The target asserts that the load is refused for such a file. It asserts nothing about a valid file that holds more than `schema_version` and `extends`. The applied-bytes cap has its own pair: 63 applications of one 1 MiB file, with the small files that extend it padded to exactly 64 MiB, load, and one byte more is `config-budget-exceeded`.
 
-On its first input each of `config_extends`, `lockfile`, `plugin_frame` and `trust_store` checks that the limits of the shipped crates equal the literals that the target pins. The pinned literals are the config limits, the 1 MiB lockfile, the 16 MiB frame and the 8 MiB trust store, so a changed default fails every campaign run.
+On its first input each of `lockfile`, `plugin_frame` and `trust_store` checks that the limits of the shipped crates equal the literals that the target pins. The pinned literals are the config limits, the 1 MiB lockfile, the 16 MiB frame and the 8 MiB trust store, so a changed default fails every campaign run.
 
 The `plugin_index` seeds `crates-plugins-signed-fixture-primary-*` are signed with the first
 test key. The stages of `verify_index` after the signature run on them: the rollback floor, the
@@ -269,12 +270,10 @@ kind passes the first check of its target.
 
 | Target | Input |
 | --- | --- |
-| `extract_reply` | The text form of a reply (`slopvac_fuzz::reply`): a header line `extractor kind number [budget]`, then one tab-separated `S` line for each segment and one `U` line for each skipped entry. `extractor` is `builtin`, and any other word is `plugin`. Nothing is dropped: a malformed header word or record becomes a field value that the reply carries, so `validate` sees it. The target compares `validate` with an oracle that holds the limits of `docs/contract/plugin-protocol.md` as literals, including the budget name and limit and the outcome variant. |
 | `office_extract` | Byte 0 picks a format of `BinaryFormat::ALL` (modulo its length), byte 1 modulo 3 the mode. Mode 0: the rest is a container. Mode 1: the rest is `name NUL data NUL name NUL data`, which the target packs into a stored ZIP with correct checksums. The packer is `slopvac_fuzz::zipwrite`, which writes names that are not UTF-8 through the byte-name API of the `zip` crate, and raw records only for duplicate names and lying headers (`fuzz/src/zipwrite.rs`). The target sets no deadline: the unit tests move a clock past the 30-second deadline, and the libFuzzer timeout covers hangs. Mode 2: the rest is one XML part for `parse_xml`. |
 | `diagram_extract` | Byte 0 modulo 8 picks the format (Mermaid, PlantUML, Excalidraw, draw.io, draw.io SVG, then the three PNG forms). The high nibble of byte 1 is the base offset divided by 16. A low two bits value other than 0 recomputes every PNG chunk checksum. The rest is the file. |
 | `terms_import` | Byte 0 modulo 16: 0 loads a file in a per-input temporary directory, which the target removes when the input ends (byte 1 divided by 8, modulo 3, fills it to the 1 MiB cap, one byte over it, or not at all), 1 to 7 call `Blocklist::parse` (byte 1 modulo 5 picks `toml`, `json`, `yml`, `yaml` or an unknown suffix), 8 to 15 call `import::parse` (byte 1 modulo 3 picks Vale, cspell or codespell, and byte 1 divided by 3 the path). The rest is the text. |
 | `migrate_inputs` | Byte 0 modulo 4: `migrate_config`, the same with `preserve_behavior`, `rewrite_directives`, or `rewrite_directives` with an empty rename table. The rest is the text. |
-| `claims_compare` | The original text, a NUL byte, the revised text. With no NUL byte the two texts are equal. |
 
 The office seeds named `crates-slopvac-office-tests-fixture-*` come from the builders of
 `crates/slopvac-office/tests/fixture`. Seeds named `generated-*` come from the cap tests of
