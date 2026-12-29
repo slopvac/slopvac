@@ -35,7 +35,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # pty.sh sets SHELL=/bin/sh for util-linux `script -c` itself, so the host SHELL does not
-      # matter. A hang past the timeout exits 124 and fails the step.
+      # pty.sh sets SHELL=/bin/sh for util-linux `script -c`, which runs its command through
+      # $SHELL. With SHELL=/bin/false here, a wrapper without that override fails the test; under
+      # the runner's POSIX shell it would pass. A hang past the timeout exits 124 and fails the
+      # step.
       - name: Run pty_test.sh
-        run: timeout 60 sh docs/journeys/lib/pty_test.sh
+        env:
+          SHELL: /bin/false
+          PTY_TEST_SECONDS: "60"
+        run: timeout "$PTY_TEST_SECONDS" sh docs/journeys/lib/pty_test.sh

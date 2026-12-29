@@ -644,6 +644,18 @@ REPORT_ONLY_WORKFLOWS = {"codspeed.yml", "mutation.yml"}
 # no gate, nothing needs it); the publish itself is a manual dispatch. Its types are the
 # default three, so it runs on a draft and never in the queue, like codspeed.yml.
 REPORT_ONLY_WORKFLOWS = REPORT_ONLY_WORKFLOWS | {"publish-crates.yml"}
+# journeys-pty.yml runs pty_test.sh for a change to the journey pty wrapper (path-filtered, no
+# secret, not a required check, nothing needs it). Its types are the default three, and it never
+# runs in the queue.
+REPORT_ONLY_WORKFLOWS = REPORT_ONLY_WORKFLOWS | {"journeys-pty.yml"}
+
+
+def test_the_journeys_pty_workflow_is_path_filtered_and_never_runs_in_the_queue():
+    workflow = load("journeys-pty.yml")
+    assert "merge_group" not in workflow["on"]
+    assert "types" not in workflow["on"]["pull_request"]
+    assert workflow["on"]["pull_request"]["paths"]
+    assert all("needs" not in job for job in workflow["jobs"].values())
 
 
 def pull_request_workflows() -> dict[str, dict]:
