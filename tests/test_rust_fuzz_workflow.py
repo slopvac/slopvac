@@ -56,6 +56,7 @@ OTHER = {
     "plugin_index",
     "trust_store",
     "terms_import",
+    "term_pattern_work",
     "migrate_inputs",
 }
 EXTRACTION = {"office_extract", "diagram_extract"}

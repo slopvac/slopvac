@@ -89,9 +89,17 @@ impl Form {
     }
 }
 
-/// An engine over the embedded core rules, with the default profile, in `mode`.
-fn core_engine(mode: Mode) -> Engine {
-    let packs = Packs::core().expect("the embedded core rules load");
+/// An engine over the embedded core rules, with the default profile, in `mode`. The
+/// `term_pattern_work` target builds one for each case, since setting terms patterns takes
+/// the engine by value.
+///
+/// # Panics
+/// When the embedded core rules do not load, which is a bug in the build.
+#[must_use]
+pub fn core_engine(mode: Mode) -> Engine {
+    // The rules load once per process; each engine shares their compiled sets.
+    static PACKS: OnceLock<Packs> = OnceLock::new();
+    let packs = PACKS.get_or_init(|| Packs::core().expect("the embedded core rules load"));
     let mut settings = Settings::new(
         NonEmptyString::new("normal").expect("the profile name is not empty"),
         GenreResult {

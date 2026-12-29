@@ -273,7 +273,7 @@ The parser byte of `plugin_frame`, modulo 14, picks the entry point:
 | 3 | `check_envelope` on the strict value of the rest. The `fuzzing` feature of `slopvac-plugins` exports it, because it is crate-private. |
 | 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. The byte divided by 14, modulo 3, picks the sent ids of `parse_completions`. 0 sends the `item` ids of the entries exactly (the field that `parse_completions` matches), which lets a valid reply reach the payload decoders. 1 sends them without the last id, and 2 with one more, `unsent-<n>` for the smallest `n` that no entry has. The last two must be refused. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
 
-## Inputs of the extract, terms, migrate and claims targets
+## Inputs of the extract, terms, migrate, claims and term-pattern targets
 
 The selector bytes come first. A seed is the bytes, then the file as it is, so the seed
 names say where the file came from. The unit tests of `slopvac_fuzz` show that a seed of each
@@ -285,6 +285,7 @@ kind passes the first check of its target.
 | `diagram_extract` | Byte 0 modulo 8 picks the format (Mermaid, PlantUML, Excalidraw, draw.io, draw.io SVG, then the three PNG forms). The high nibble of byte 1 is the base offset divided by 16. A low two bits value other than 0 recomputes every PNG chunk checksum. The rest is the file. |
 | `terms_import` | Byte 0 modulo 16: 0 loads a file in a per-input temporary directory, which the target removes when the input ends (byte 1 divided by 8, modulo 3, fills it to the 1 MiB cap, one byte over it, or not at all), 1 to 7 call `Blocklist::parse` (byte 1 modulo 5 picks `toml`, `json`, `yml`, `yaml` or an unknown suffix), 8 to 15 call `import::parse` (byte 1 modulo 3 picks Vale, cspell or codespell, and byte 1 divided by 3 the path). The rest is the text. |
 | `migrate_inputs` | Byte 0 modulo 4: `migrate_config`, the same with `preserve_behavior`, `rewrite_directives`, or `rewrite_directives` with an empty rename table. The rest is the text. |
+| `term_pattern_work` | A terms pattern, a NUL byte, a unit of text of at most 64 bytes, a NUL byte, and a byte `r`: the text repeats the unit `r + 1` times in one paragraph after a flagged key. The target fails when the pattern's search takes more than 200 ns for each unit of its work budget of 2^22, plus 50 ms, over the lint of the same text without the pattern. The seeds are the catastrophic shapes of the engine and `slopvac-pcre2` tests, named by shape. |
 
 The office seeds named `crates-slopvac-office-tests-fixture-*` come from the builders of
 `crates/slopvac-office/tests/fixture`. Seeds named `generated-*` come from the cap tests of
