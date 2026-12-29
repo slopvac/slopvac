@@ -1,10 +1,10 @@
 //! `core:prose-craft.versions` under `--fix`, run from the shipped rule data (slopvac-sc49.36):
 //! a plural stays plural, and `older or newer than X`, a comparison, is not rewritten as a
 //! range. `or newer` and `or older` become a range only after a version token (a digit, a
-//! capitalized name or a closing parenthesis) and only when the phrase ends there (punctuation,
-//! end of line, or a verb such as `is`); a noun after it makes it an adjective, so the finding
-//! reports with no fix. Each case is one document: the exact text the fix writes, and the
-//! matched texts.
+//! capitalized name, or one word in parentheses after a digit) and only when the phrase ends
+//! there (punctuation, end of line, or a verb such as `is`); a noun after it makes it an
+//! adjective, so the finding reports with no fix. Each case is one document: the exact text
+//! the fix writes, and the matched texts.
 
 use crate::common::{engine, matched, read_json, root};
 use rstest::rstest;
@@ -83,10 +83,15 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::same_age_or_newer_end("Keep files of the same age or newer.", "Keep files of the same age or newer.", &[])]
 #[case::the_same_or_newer("Use the same or newer.", "Use the same or newer.", &[])]
 #[case::old_or_newer_files("It reads old or newer files.", "It reads old or newer files.", &[])]
-// A version name with no digit: a capitalized word or a closing parenthesis.
+// A version name with no digit: a capitalized word, or a word in parentheses after a version.
 #[case::go_or_newer("Use Go or newer.", "Use Go and later.", &["or newer"])]
 #[case::go_or_newer_is("Go or newer is required.", "Go and later is required.", &["or newer"])]
-#[case::stable_or_newer("Use the compiler (stable) or newer.", "Use the compiler (stable) and later.", &["or newer"])]
+#[case::stable_or_newer("It compiles with Rust 1.34.0 (stable) or newer.", "It compiles with Rust 1.34.0 (stable) and later.", &["or newer"])]
+#[case::stable_or_older("It compiles with Rust 1.34.0 (stable) or older.", "It compiles with Rust 1.34.0 (stable) and earlier.", &["or older"])]
+// A closing parenthesis alone names no version.
+#[case::paren_without_version("Use the compiler (stable) or newer.", "Use the compiler (stable) or newer.", &[])]
+#[case::same_age_paren("Keep files of the same age (to the day) or newer.", "Keep files of the same age (to the day) or newer.", &[])]
+#[case::same_age_paren_older("Keep files of the same age (to the day) or older.", "Keep files of the same age (to the day) or older.", &[])]
 #[case::sonoma("It needs macOS Sonoma or newer.", "It needs macOS Sonoma and later.", &["or newer"])]
 #[case::sonoma_older("It needs macOS Sonoma or older.", "It needs macOS Sonoma and earlier.", &["or older"])]
 #[case::lowercase_same_ends("Use the same or newer.", "Use the same or newer.", &[])]
