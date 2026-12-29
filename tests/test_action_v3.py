@@ -955,7 +955,7 @@ def test_expressions_reach_scripts_only_through_env_and_actions_are_pinned():
             assert re.search(r"@[0-9a-f]{40}$", step["uses"]), step["uses"]
 
 
-GUIDANCE = "set `version: 3.0.0rc1`"
+GUIDANCE = "set `version: 3.0.0`"
 
 
 def _run_version_check(tmp_path, printed, exit_code=0, noise=""):

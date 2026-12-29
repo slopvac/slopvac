@@ -2,9 +2,17 @@
 
 A Python SDK for slopvac plugin protocol v1, and a conformance suite that tests plugins written in any language. The protocol is in [`docs/contract/plugin-protocol.md`](../../docs/contract/plugin-protocol.md).
 
-The SDK runs on the `slopvac-plugin` Rust driver, the same protocol core as the Rust SDK, built into the native module `slopvac_plugin._core`. Each release ships one abi3 wheel per target for CPython 3.11 and later: Linux x86-64 and arm64 (manylinux), Linux x86-64 musl, and macOS arm64 and x86-64. Native Windows and free-threaded CPython are not supported. The SDK has no Python dependency. The conformance suite is pure Python and needs `jsonschema`, which the `conformance` extra installs. The typed message models need Pydantic 2.5 or later in the 2.x line, which the `models` extra installs.
+The SDK runs on the `slopvac-plugin` Rust driver, the same protocol core as the Rust SDK, built into the native module `slopvac_plugin._core`. Each release ships one abi3 wheel per target for CPython 3.11 and later: Linux x86-64 and arm64 (manylinux), Linux x86-64 musl, and macOS arm64. No macOS x86-64 wheel ships. Native Windows and free-threaded CPython are not supported. The SDK has no Python dependency. The conformance suite is pure Python and needs `jsonschema`, which the `conformance` extra installs. The typed message models need Pydantic 2.5 or later in the 2.x line, which the `models` extra installs.
 
 The API reference is generated from the package: [slopvac.dev/api/python](https://slopvac.dev/api/python/slopvac_plugin.html).
+
+## Install
+
+```sh
+pip install slopvac-plugin
+```
+
+The package is on PyPI as `slopvac-plugin`, version 0.2.1 at the time of writing. The `models` extra is covered under "Typed message models" and the `conformance` extra under "Run the conformance suite". This package is the SDK for plugin authors. To install a plugin into a project, use `slopvac plugins add <name>` if an index lists it, and `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>` if none does.
 
 ## Write a plugin
 

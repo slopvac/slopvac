@@ -28,22 +28,14 @@ may need a Python runtime for its bundled docutils adapter. A plugin can need it
 
 ## Install
 
-slopvac 3.0 is still a release candidate, so every example here pins the newest published
-candidate, `3.0.0rc9`. The pin moves with each new candidate. Once 3.0.0 ships, drop
-the pin and install the plain package name.
-
-The pin matters because, until 3.0.0 ships, the stable release on PyPI is still 2.x. A plain
-`uv tool install slopvac` without a version therefore installs 2.18.1, not the 3.0 tool that the
-documentation describes.
-
-Pick a channel from the table. uv is the default, and until 3.0.0 ships it is the only channel in the table that
-installs 3.0.
+Pick a channel from the table. uv is the default.
 
 | Channel | Command |
 | --- | --- |
-| uv (default) | `uv tool install 'slopvac==3.0.0rc9'` installs the tool. To run it once without installing, use `uvx --from 'slopvac==3.0.0rc9' slopvac` |
-| Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and from then on `brew install slopvac/tap/slopvac` works |
-| Release archive or installer | Available from 3.0.0, as downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page. The rc9 release assets are source snapshots only, so use the pinned wheel until then |
+| uv (default) | `uv tool install slopvac` installs the tool. To run it once without installing, use `uvx slopvac` |
+| pip | `pip install slopvac` installs it into the active environment |
+| Homebrew | `brew install slopvac/tap/slopvac` |
+| Release archive or installer | Downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page |
 
 Release archives carry minisign signatures and GitHub attestations, so you can check that a
 download came from the slopvac release pipeline before you run it.
@@ -51,9 +43,8 @@ download came from the slopvac release pipeline before you run it.
 Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows is supported through
 WSL: inside a WSL distribution, install the Linux build through one of these channels.
 
-- The shell installer works from 3.0.0. Until then, use the pinned wheel.
-- Homebrew on Linux works from the 3.0.0 release.
-- `uvx --from 'slopvac==3.0.0rc9' slopvac` works with the pinned candidate.
+- The shell installer and Homebrew on Linux work as on macOS.
+- `uvx slopvac` works without an install.
 
 Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
@@ -65,8 +56,8 @@ releases page, where you can download the new version yourself.
 
 ## Quick start
 
-Run the commands below with `slopvac` on your `PATH`, from `uv tool install 'slopvac==3.0.0rc9'`. For
-a one-off run, replace `slopvac` with `uvx --from 'slopvac==3.0.0rc9' slopvac`.
+Run the commands below with `slopvac` on your `PATH`, from `uv tool install slopvac`. For
+a one-off run, replace `slopvac` with `uvx slopvac`.
 
 ```sh
 slopvac init
@@ -244,8 +235,6 @@ does not call a model. Set `[guidance] level` in `slopvac.toml` to change the de
 
 ## CI integration
 
-The pre-commit and GitHub Actions examples need the `v3.0.0` tag, so they are available from 3.0.0.
-
 ### pre-commit
 
 ```yaml
@@ -345,17 +334,17 @@ and release your own plugins.
 3.0 has no 2.x compatibility mode. It rejects a 2.x config with exit 2 and points to
 `slopvac migrate`. Removed flags, options, and hooks fail with an error.
 
-Work through the following steps. Run the `uvx` lines until 3.0.0, then drop the pin.
+Work through the following steps. Run the `uvx` lines if slopvac is not installed.
 
 ```sh
 # 1. Read the guide
-uvx --from 'slopvac==3.0.0rc9' slopvac prime migrate
+uvx slopvac prime migrate
 
 # 2. Preview. This writes nothing.
-uvx --from 'slopvac==3.0.0rc9' slopvac migrate
+uvx slopvac migrate
 
 # 3. After you review the diff, apply it
-uvx --from 'slopvac==3.0.0rc9' slopvac migrate --write
+uvx slopvac migrate --write
 ```
 
 `migrate --write` rewrites the config with comments kept. `migrate --restore` undoes the last write
