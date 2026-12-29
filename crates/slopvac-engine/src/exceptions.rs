@@ -452,6 +452,12 @@ impl ProperNoun {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Spans that `declared-term` inspected while masking: the work counter of the tests.
+    static SPAN_INSPECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A heading whose capitals are declared terms (built-in and project). `title-case-heading`
 /// reads two capitalised words as title case, and the name of a product, such as `MegaLinter`
 /// or `Vale`, is no such word. The detector holds when the heading reads as sentence case
@@ -460,7 +466,7 @@ impl ProperNoun {
 /// `RFC 9110` or `CVE-2024-3094` is set aside the same way.
 ///
 /// The terms are the engine's term set, which [`Detectors::with_terms`] hands over. A match
-/// in a text with no declared term is left in place.
+/// in a text with no declared term and no public identifier is left in place.
 struct DeclaredTerm {
     terms: slopvac_terms::TermSet,
 }
@@ -483,21 +489,30 @@ const IDENTIFIER_PREFIXES: [&str; 14] = [
 
 impl DeclaredTerm {
     /// The heading with each declared term replaced by a lower-case filler of its length.
-    fn without_terms(text: &str, spans: &[Range<usize>]) -> String {
+    /// The spans may overlap and come in any order. One pass over the text and the sorted
+    /// spans, so a heading with many identifiers stays linear.
+    fn without_terms(text: &str, mut spans: Vec<Range<usize>>) -> String {
+        spans.sort_unstable_by_key(|s| s.start);
+        let mut spans = spans.into_iter().peekable();
+        // The furthest end of the spans that have started.
+        let mut masked_to = 0;
         text.char_indices()
             .map(|(i, c)| {
-                if spans.iter().any(|s| s.contains(&i)) {
-                    'x'
-                } else {
-                    c
+                while let Some(span) = spans.next_if(|s| {
+                    #[cfg(test)]
+                    SPAN_INSPECTIONS.set(SPAN_INSPECTIONS.get() + 1);
+                    s.start <= i
+                }) {
+                    masked_to = masked_to.max(span.end);
                 }
+                if i < masked_to { 'x' } else { c }
             })
             .collect()
     }
 
     /// The public identifiers in `text`: a prefix of the closed list `IDENTIFIER_PREFIXES`,
-    /// written in capitals, then a space or a hyphen and a number such as `9110`, `2024-3094`
-    /// or `8.1`. A prefix with no number, and a prefix inside a longer word, are no match.
+    /// written in capitals, then spaces or tabs (as the `title-case-heading` pattern reads
+    /// them) or a hyphen, and a number such as `9110`, `2024-3094` or `8.1`. A prefix with no number, and a prefix inside a longer word, are no match.
     fn identifier_spans(text: &str) -> Vec<Range<usize>> {
         let bytes = text.as_bytes();
         let mut spans = Vec::new();
@@ -522,7 +537,13 @@ impl DeclaredTerm {
             .iter()
             .find(|p| rest.starts_with(p.as_bytes()))?;
         let number = &rest[prefix.len()..];
-        let digits_at = usize::from(matches!(number.first(), Some(b' ' | b'-')));
+        let digits_at = match number.first() {
+            Some(b'-') => 1,
+            _ => number
+                .iter()
+                .take_while(|&&b| matches!(b, b' ' | b'\t'))
+                .count(),
+        };
         if digits_at == 0 || !number.get(digits_at).is_some_and(u8::is_ascii_digit) {
             return None;
         }
@@ -574,7 +595,7 @@ impl Detector for DeclaredTerm {
         if spans.is_empty() {
             return false;
         }
-        !Self::reads_as_title_case(&Self::without_terms(site.text, &spans))
+        !Self::reads_as_title_case(&Self::without_terms(site.text, spans))
     }
 }
 
@@ -666,6 +687,25 @@ mod tests {
     use slopvac_parse::{parse_markdown, parse_mdx};
 
     use super::*;
+
+    #[test]
+    fn declared_term_masks_many_identifiers_in_linear_work() {
+        let heading = format!("{}Semantics", "RFC 9110 ".repeat(256));
+        let document = parse_markdown("", Span::new(0, 0).unwrap()).unwrap();
+        let range = 0..heading.len();
+        let site = MatchSite {
+            text: &heading,
+            range: &range,
+            span: Span::new(0, heading.len()).unwrap(),
+            origin: None,
+            document: &document,
+            tags: &[],
+        };
+        SPAN_INSPECTIONS.set(0);
+        assert!(DeclaredTerm::default().detects(&site));
+        // One inspection per character and one per span taken: at most two spans an identifier.
+        assert!(SPAN_INSPECTIONS.get() <= heading.len() + 2 * 256);
+    }
 
     const NEEDLE: &str = "The parser reads JSON; it does not read YAML";
 

@@ -19,6 +19,18 @@
 <!-- silent: fp, a two-part public identifier -->
 ## ISO/IEC 27001 Controls
 
+<!-- fires: tp, title case that has a slashed public identifier in it -->
+## ISO/IEC 27001 Controls And Implementation
+
+<!-- silent: fp, a public identifier with two spaces before its number -->
+## ISO/IEC  27001 Controls
+
+<!-- silent: fp, a public identifier with a tab before its number -->
+## ISO/IEC	27001 Controls
+
+<!-- fires: tp, title case that has a double-spaced public identifier in it -->
+## ISO/IEC  27001 Controls And Implementation
+
 <!-- fires: tp, title case that has a public identifier in it -->
 ## RFC 9110 Semantics And Content
 

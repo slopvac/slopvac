@@ -74,7 +74,9 @@
     }
   },
   "ai-tells-formatting.title-case-heading": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun. The owner's rule review (2026-12-24, rule 156) sets the rule text.",
+    "pattern": "^(?=\\S+[ \\t]+(?:\\S+[ \\t]+)*?(?!(?i:ALLOWED_WORDS)[,:;.!?)]*(?:[ \\t]|$))[A-Z][a-z]+[,:;.!?)]*(?:[ \\t]|$))(?=(?:.*\\b[A-Z][A-Za-z0-9]*(?:[-'\u2019][A-Za-z0-9]+)*\\b){2,})(?:(?:ISO/IEC(?=[ \\t]+\\d)|[A-Z][A-Za-z0-9]*(?:[-'\u2019][A-Za-z0-9]+)*|[A-Z]{2,}|`[^`\\n]+`|\\d+(?:\\.\\d+)*|a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|up|via|with|without|your|you|is|are|was|were|than|[,:;.!?&()/+-])[,:;.!?)]*(?:[ \\t]+|$))+$",
+    "source_pattern_sha256": "e8cdcbbf9364a4973558d662f54566ae24f162ab6d674f682956d5906a65f1d6",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun and reads `ISO/IEC` before a number as a word. The owner's rule review (2026-12-24, rule 156) sets the rule text.",
     "fields": {
       "exceptions": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

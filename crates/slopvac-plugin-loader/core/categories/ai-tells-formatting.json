@@ -62,7 +62,7 @@
       "scope": "heading",
       "match": {
         "kind": "pattern",
-        "pattern": "^(?=\\S+[ \\t]+(?:\\S+[ \\t]+)*?(?!(?i:ALLOWED_WORDS)[,:;.!?)]*(?:[ \\t]|$))[A-Z][a-z]+[,:;.!?)]*(?:[ \\t]|$))(?=(?:.*\\b[A-Z][A-Za-z0-9]*(?:[-'’][A-Za-z0-9]+)*\\b){2,})(?:(?:[A-Z][A-Za-z0-9]*(?:[-'’][A-Za-z0-9]+)*|[A-Z]{2,}|`[^`\\n]+`|\\d+(?:\\.\\d+)*|a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|up|via|with|without|your|you|is|are|was|were|than|[,:;.!?&()/+-])[,:;.!?)]*(?:[ \\t]+|$))+$",
+        "pattern": "^(?=\\S+[ \\t]+(?:\\S+[ \\t]+)*?(?!(?i:ALLOWED_WORDS)[,:;.!?)]*(?:[ \\t]|$))[A-Z][a-z]+[,:;.!?)]*(?:[ \\t]|$))(?=(?:.*\\b[A-Z][A-Za-z0-9]*(?:[-'’][A-Za-z0-9]+)*\\b){2,})(?:(?:ISO/IEC(?=[ \\t]+\\d)|[A-Z][A-Za-z0-9]*(?:[-'’][A-Za-z0-9]+)*|[A-Z]{2,}|`[^`\\n]+`|\\d+(?:\\.\\d+)*|a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|up|via|with|without|your|you|is|are|was|were|than|[,:;.!?&()/+-])[,:;.!?)]*(?:[ \\t]+|$))+$",
         "placeholders": {
           "ALLOWED_WORDS": "allowed-words"
         },

@@ -317,10 +317,11 @@ A declared term is the precise fix for a known name; this detector covers names 
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
 The vectors of `proper-noun` are in `detector-proper-noun.json` and, for the `raw` scope, `detector-proper-noun-raw.json` in the same directory.
 
-`declared-term` is for a heading that capitalises the name of a declared term, such as `Inspired by Vale`.
+`declared-term` is for a heading that capitalises the name of a declared term, such as `Inspired by Vale`, or a public identifier, such as `RFC 9110 Semantics`.
 It reads the text the rule matched in and finds the occurrences of the engine's declared terms in it, the project's terms and the built-in ones, by the same matching as the term-casing check.
 It sets each occurrence aside and holds when the rest reads as sentence case: fewer than two capitalised words remain, or no word after the first is a plain `Xxxx` word.
-With no declared term in the text it never holds.
+It sets a public identifier aside the same way: one of the prefixes `ISO/IEC`, `CAPEC`, `FIPS`, `IEEE`, `ECMA`, `RFC`, `BCP`, `STD`, `ISO`, `IEC`, `CVE`, `CWE`, `PEP` or `JEP` in capitals, then spaces or tabs, or a hyphen, and a number.
+With no declared term and no public identifier in the text it never holds.
 The `title-case-heading` rule uses it.
 
 ### Context tags as detectors
