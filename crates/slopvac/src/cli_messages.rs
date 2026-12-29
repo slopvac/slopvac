@@ -675,7 +675,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --stdin-filename`.
     #[code("cli-help-lint-stdin-filename")]
     #[text(
-        "Take the config of standard input from this path, which need not exist. Nothing is written to it. When `exclude` covers the path, the input is dropped with an input-excluded notice."
+        "Take the config of standard input from this path, which need not exist. Nothing is written to it. Standard input is read and checked first. When `exclude` covers the path, the input is then dropped with an input-excluded notice."
     )]
     HelpLintStdinFilename,
     /// Help for the `lint` paths.

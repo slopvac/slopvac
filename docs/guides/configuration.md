@@ -46,7 +46,7 @@ To see which setting came from where, run `slopvac lint <file> --explain-config`
 
 The input path and the config root in the output are relative to the working directory, so run the command from the project directory. A path above the working directory shows with `..` while it stays in the same repository, that is, under the same nearest `.git`. A path in another repository prints as `<external>/<name>`, including one in a checkout nested below the working directory. When no repository holds the working directory, every path outside that directory prints this way. Config files, on the `config file:` lines and in the bracketed sources, are relative to the config root instead.
 
-Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file or directory that an `exclude` pattern covers, the command prints one line, ``<path>: not checked, the `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings.
+Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file or directory that an `exclude` pattern covers, the command prints one line, ``<path>: not checked, the `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings. A directory also counts as covered when it has at least one walked file and `exclude` leaves out every one. When several patterns do so, the line names each of them: ``<path>: not checked, the `exclude` patterns `<pattern>`, `<pattern>` cover each file in it``.
 
 ## Set the strictness
 
