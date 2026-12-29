@@ -137,7 +137,7 @@ for sel in "--category prose-inflation" "--category core:prose-craft.first-perso
 
 ```sh
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.unsupported-evaluative --json > r.json || rc=$?; echo "exit=$rc"
+rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:prose-inflation.slop-lexicon --json > r.json || rc=$?; echo "exit=$rc"
 "$VENV/bin/python" "$JREP" lint r.json
 ```
 
