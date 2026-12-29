@@ -215,7 +215,7 @@ impl Download {
 
     /// Whether the staging name, read without following a link, still names the file of this
     /// download. A name that is gone or names another file is `false`.
-    fn is_staged(&self) -> io::Result<bool> {
+    pub(super) fn is_staged(&self) -> io::Result<bool> {
         use std::os::unix::fs::MetadataExt as _;
         let own = self.file.metadata()?;
         match self.staging.symlink_metadata(&self.name) {
@@ -291,6 +291,9 @@ pub struct Store {
     /// An OS error code that rewinding a staged copy fails with.
     #[cfg(feature = "test-support")]
     staging_seek_fault: Option<i32>,
+    /// Whether making the repair copy of a checked archive fails.
+    #[cfg(feature = "test-support")]
+    pub(super) repair_copy_fault: bool,
     /// Plugins whose cached files sync removed and fetched again in this run.
     repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PackId>>>,
 }
@@ -339,6 +342,8 @@ impl Store {
             staging_fault: None,
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
+            #[cfg(feature = "test-support")]
+            repair_copy_fault: false,
             repaired: std::sync::Arc::default(),
         }
     }
@@ -409,6 +414,15 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_staging_write_fault(mut self, code: i32) -> Self {
         self.staging_fault = Some(code);
+        self
+    }
+
+    /// Make the copy that `plugins add` keeps to repair the cached archive fail.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_repair_copy_fault(mut self) -> Self {
+        self.repair_copy_fault = true;
         self
     }
 

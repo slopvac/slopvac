@@ -1118,6 +1118,71 @@ fn an_add_installs_the_archive_tree_that_its_check_staged() {
     assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
 }
 
+/// Cache cleanup between the check and the install removes the cached `https://` archive and the
+/// staging name of the copy that the check kept. The kept handle still holds the verified bytes,
+/// so the install restores the cache from it without a second download or extraction.
+#[test]
+fn an_add_restores_the_archive_from_a_kept_copy_whose_name_is_gone() {
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    let downloads = Arc::new(AtomicUsize::new(0));
+    let server = {
+        let (archive, downloads) = (archive.clone(), Arc::clone(&downloads));
+        Server::start(move |_| {
+            downloads.fetch_add(1, Ordering::SeqCst);
+            Response::new(200).body(archive.clone())
+        })
+    };
+    let mut f = Fixture::new();
+    let blob = f.blob_path(&archive);
+    let removed = Arc::new(AtomicUsize::new(0));
+    let extractions = Arc::new(AtomicUsize::new(0));
+    f.add_store = Some(between_check_and_install(Arc::clone(&extractions), {
+        let (blob, removed) = (blob.clone(), Arc::clone(&removed));
+        move || {
+            fs::remove_file(&blob).unwrap();
+            for entry in fs::read_dir(blob.parent().unwrap().join(".tmp")).unwrap() {
+                let entry = entry.unwrap();
+                if entry
+                    .file_name()
+                    .to_str()
+                    .unwrap()
+                    .starts_with(".download-")
+                {
+                    fs::remove_file(entry.path()).unwrap();
+                    removed.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+    }));
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+    f.write_config("schema_version = 3\n");
+    let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
+    let ran = f.add_with(&["acme", "--source", &source], &[], &Config::Own, &remote);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        removed.load(Ordering::SeqCst),
+        1,
+        "no kept copy was removed"
+    );
+    assert_eq!(downloads.load(Ordering::SeqCst), 1, "a second download");
+    assert_eq!(extractions.load(Ordering::SeqCst), 1, "a second extraction");
+    f.assert_installed(&files);
+    assert_eq!(
+        fs::read(&blob).unwrap(),
+        archive,
+        "the cached archive was not restored"
+    );
+
+    let synced = f.run_words(&["plugins", "sync"], &[], &Config::Own, &Remote::offline());
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+}
+
 /// A project archive whose cached copy is gone by the time of the install is installed from the
 /// tree that the check staged: the install copies the project archive into the cache again and
 /// extracts nothing again.
@@ -1134,12 +1199,16 @@ fn an_add_of_a_local_archive_installs_the_staged_tree_after_a_cache_miss() {
     let blob = f.blob_path(&archive);
     let removed = Arc::new(AtomicBool::new(false));
     let extractions = Arc::new(AtomicUsize::new(0));
-    f.add_store = Some(between_check_and_install(Arc::clone(&extractions), {
+    let hook = between_check_and_install(Arc::clone(&extractions), {
         let (blob, removed) = (blob.clone(), Arc::clone(&removed));
         move || {
             fs::remove_file(&blob).unwrap();
             removed.store(true, Ordering::SeqCst);
         }
+    });
+    // A local add keeps no copy of the archive, so a copy that cannot be made changes nothing.
+    f.add_store = Some(Arc::new(move |store: Store| {
+        hook(store).with_repair_copy_fault()
     }));
     f.write_config("schema_version = 3\n");
     let ran = f.add(&["acme", "--source", "dist/acme.tar.gz"], &[], &Config::Own);

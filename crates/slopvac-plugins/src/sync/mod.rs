@@ -1494,13 +1494,22 @@ impl<'a> Syncer<'a> {
         // A cached archive that is missing, or that the lookup removed as damaged, is restored
         // from the copy that the check of `plugins add` kept while that still has the locked
         // digest, and downloaded again otherwise.
-        let (tree, kept) = prepared.map_or((None, None), |p| (Some(p.staged), Some(p.archive)));
+        let (tree, kept) = prepared.map_or((None, None), |p| (Some(p.staged), p.repair_copy));
         let kept = kept.and_then(|mut copy| {
             let intact = copy.digest().is_ok_and(|actual| actual == locked);
             intact.then_some(copy)
         });
         let mut tmp = if let Some(copy) = kept {
-            copy
+            // Cache cleanup can remove the copy's staging name, which the commit needs. Its
+            // handle still holds the bytes, so they go into a new staging file.
+            if copy
+                .is_staged()
+                .map_err(|e| SyncError::Store(messages::download_store(&e)))?
+            {
+                copy
+            } else {
+                Self::copy_download(lock, &copy)?
+            }
         } else {
             let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
             self.download(lock, client, &pack.id, url)?
@@ -1677,7 +1686,7 @@ impl<'a> Syncer<'a> {
         };
         let lock = self.store.lock()?;
         let tmp = self.copy_path(&lock, id, rel, &parent, &name)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(&lock, id, tmp, ArchiveOrigin::Project)
     }
 
     /// The content of the `https://` archive `url` of plugin `id`, which no lock entry pins yet:
@@ -1691,7 +1700,7 @@ impl<'a> Syncer<'a> {
     ) -> Result<Content, SyncError> {
         let lock = self.store.lock()?;
         let tmp = self.download(&lock, client, id, url)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(&lock, id, tmp, ArchiveOrigin::Https)
     }
 
     /// The content of `commit` of the git repository `url` of plugin `id`, which no lock entry
@@ -1724,6 +1733,7 @@ impl<'a> Syncer<'a> {
         lock: &StoreLock,
         id: &PackId,
         mut tmp: Download,
+        origin: ArchiveOrigin,
     ) -> Result<Content, SyncError> {
         let digest = tmp
             .digest()
@@ -1745,7 +1755,7 @@ impl<'a> Syncer<'a> {
             id,
             digest.as_str(),
             manifest,
-            Held::Archive(tmp, digest.clone(), staged),
+            Held::Archive(tmp, digest.clone(), staged, origin),
         )
     }
 
@@ -1761,20 +1771,29 @@ impl<'a> Syncer<'a> {
 
     /// Keeps what `content` read, once its lock entry is accepted: an archive joins the store
     /// under its digest, and a git tree or the tree of an archive is returned for
-    /// [`Syncer::sync_noting`] to install. The tree of an archive comes with a copy of the
-    /// archive, so the install can restore a cached archive that went missing in between.
+    /// [`Syncer::sync_noting`] to install. The tree of an `https://` archive comes with a copy of
+    /// the archive, so the install can restore a cached archive that went missing in between.
     pub(crate) fn keep(&self, content: Content) -> Result<Option<Fetched>, SyncError> {
         match content.held {
             Held::Nothing => Ok(None),
             Held::Tree(tree) => Ok(Some(Fetched::Git(tree))),
-            Held::Archive(tmp, digest, staged) => {
+            Held::Archive(tmp, digest, staged, origin) => {
                 let lock = self.store.lock()?;
-                let archive = Self::copy_download(&lock, &tmp)?;
+                let repair_copy = match origin {
+                    ArchiveOrigin::Project => None,
+                    ArchiveOrigin::Https => {
+                        #[cfg(feature = "test-support")]
+                        if self.store.repair_copy_fault {
+                            return Err(SyncError::Store("repair copy fault".to_owned()));
+                        }
+                        Some(Self::copy_download(&lock, &tmp)?)
+                    }
+                };
                 self.store.commit_blob(&lock, tmp, &digest)?;
                 Ok(Some(Fetched::Archive(FetchedArchive {
                     digest,
                     staged,
-                    archive,
+                    repair_copy,
                 })))
             }
         }
@@ -1799,7 +1818,15 @@ enum Held {
     Tree(FetchedTree),
     /// An archive, still a private file of the store, and its digest, with the tree that the
     /// read extracted from it.
-    Archive(Download, Digest, StagedExtraction),
+    Archive(Download, Digest, StagedExtraction, ArchiveOrigin),
+}
+
+/// Where the read of an archive took it from, which decides how the install can restore a cached
+/// archive: a project archive is copied from the project again.
+#[derive(Clone, Copy, Debug)]
+enum ArchiveOrigin {
+    Project,
+    Https,
 }
 
 /// What `plugins add` fetched and staged, for the install to use instead of a second fetch or a
@@ -1812,13 +1839,13 @@ pub(crate) enum Fetched {
     Archive(FetchedArchive),
 }
 
-/// The tree that the check of an archive staged, the digest of that archive, and a private copy
-/// of the archive.
+/// The tree that the check of an archive staged, the digest of that archive, and, for an
+/// `https://` archive, a private copy of it.
 #[derive(Debug)]
 pub(crate) struct FetchedArchive {
     digest: Digest,
     staged: StagedExtraction,
-    archive: Download,
+    repair_copy: Option<Download>,
 }
 
 /// A git tree that `plugins add` fetched, staged and hashed, for the install to use instead of
