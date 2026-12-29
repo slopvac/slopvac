@@ -7,8 +7,9 @@ name: Gitleaks cache
 # so an evicted entry comes back. The key holds the version and the digest, so a pin change
 # saves a new entry. A run passes only after it restores the entry and the bytes match the
 # pin, on a hit as after a save; `fast-checks` checks the digest after every restore too. No
-# step retries: a failed download fails this run, never the gate. The version, digest, key
-# and path equal test.yml's (tests/test_gitleaks_cache.py).
+# job is rerun: curl retries the transfer (`--retry 3`), and a download that still fails
+# fails this run, never the gate. The version, digest, key and path equal test.yml's
+# (tests/test_gitleaks_cache.py).
 #
 # A corrupt entry fails this run and every `fast-checks` hit. Delete it with
 # `gh cache list --key gitleaks-` and `gh cache delete KEY`; the next push to main saves it

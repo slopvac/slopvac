@@ -7,8 +7,8 @@ scenario sends the command's stdout and stderr to a file and counts their bytes.
 budgets cover peak RSS, output bytes and binary size; the times are reported and never
 budgeted. On Linux, one more run per scenario reports the bytes the command read and wrote
 (the shim's own /proc/self/io, with the children it waited for): no ptrace, no budget, and a
-failed I/O run only marks those counts unavailable. It does not gate unless --enforce is
-passed with a budgets file. Run
+failed or timed-out I/O run only marks those counts unavailable. It does not gate unless
+--enforce is passed with a budgets file. Run
 `binary_bench.py run --binary PATH`, then compare two JSON results with
 `binary_bench.py compare BASE HEAD`.
 """
@@ -22,6 +22,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import stat
 import statistics
 import subprocess
@@ -79,6 +80,9 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
 # so a caller can report the tool as incomplete and still fail a broken target.
 EXIT_TOOLING = 3
 LAUNCH_CHECK_TIMEOUT_S = 5
+# The I/O run is report-only, so it has a deadline of its own: a hang there must not hold
+# the release gate until its job times out.
+IO_TIMEOUT_S = 60
 
 
 class LauncherError(RuntimeError):
@@ -245,22 +249,33 @@ def count_io(
 
     The counts cover the command and the children it waited for, as read and write calls
     saw them (page cache included), so they do not move with the disk or the neighbours.
+
+    The run has IO_TIMEOUT_S to end. The shim leads a process group of its own, and the
+    group is killed when the deadline passes or the bench is interrupted.
     """
     try:
-        out = subprocess.run(
+        with subprocess.Popen(
             [str(launcher), "--io", *command],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=env,
             cwd=cwd,
-            check=False,
-        )
+            start_new_session=True,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=IO_TIMEOUT_S)
+            except BaseException:
+                os.killpg(process.pid, signal.SIGKILL)
+                raise
     except OSError as error:
         raise ToolingError(f"cannot start the measuring shim: {error}") from error
-    record = RECORD.match(out.stdout)
-    io = IO_RECORD.search(out.stdout)
-    if out.returncode != 0 or record is None or io is None:
+    except subprocess.TimeoutExpired as error:
+        raise LauncherError(f"the I/O run timed out after {IO_TIMEOUT_S} s") from error
+    record = RECORD.match(stdout)
+    io = IO_RECORD.search(stdout)
+    if process.returncode != 0 or record is None or io is None:
         raise LauncherError(
-            f"the shim gave no I/O record: exit {out.returncode}, {out.stderr[:200]!r}"
+            f"the shim gave no I/O record: exit {process.returncode}, {stderr[:200]!r}"
         )
     code = os.waitstatus_to_exitcode(int(record.group(2)))
     return code, int(io.group(1)), int(io.group(2))
