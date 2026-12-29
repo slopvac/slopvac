@@ -1,4 +1,4 @@
-"""The real nextest membership of the `ci-pr`, `ci`, `nightly` and `perf` profiles in `it` binaries.
+"""The real nextest membership of the `ci-pr`, `ci`, `nightly` and `perf` profiles.
 
 `cargo nextest list --message-format json` under each profile reports which discovered test that
 profile's default filter selects. The checks name the tests exactly, so a renamed module (one
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_nextest_tiers import parts, queue_tests
+from tests.test_nextest_tiers import PROFILES, exact_selectors, parts
 
 REPO = Path(__file__).resolve().parents[2]
 BINARY = "slopvac-plugins::it"
@@ -82,13 +82,37 @@ def membership(
     return {profile: listing(profile, binary).get(name, "absent") for profile in profiles}
 
 
+@cache
+def discovered() -> frozenset[tuple[str, str]]:
+    """Each (binary ID, test name) that the workspace holds on this platform, in every profile."""
+    argv = ["cargo", "nextest", "list", "--workspace", "--locked", "--ignore-default-filter"]
+    argv += ["--message-format", "json"]
+    done = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, check=True, timeout=1800)
+    suites = json.loads(done.stdout)["rust-suites"]
+    return frozenset((binary, name) for binary, s in suites.items() for name in s["testcases"])
+
+
+def test_every_exact_selector_of_the_tier_lists_names_a_discovered_test() -> None:
+    """nextest takes an exact name that matches nothing without a word.
+
+    The renamed test or rstest case then leaves its list and runs in pull requests.
+    """
+    selectors = {
+        selector
+        for profile in ("ci", "ci-pr", "nightly")
+        for selector in exact_selectors(PROFILES[profile]["default-filter"])
+    }
+    assert len(selectors) > 700
+    assert sorted(selectors - discovered()) == []
+
+
 def test_the_stress_test_is_discovered_in_nightly_only() -> None:
     assert membership(STRESS) == {"nightly": "matches", "ci": "mismatch", "ci-pr": "mismatch"}
 
 
 def test_the_queue_tests_run_in_ci_and_in_no_other_tier() -> None:
     _, _, queue = parts()
-    names = [name for binary, name in queue_tests(queue) if binary == QUEUE_BINARY]
+    names = [name for binary, name in exact_selectors(queue) if binary == QUEUE_BINARY]
     assert names
     got = {name: membership(name, QUEUE_BINARY) for name in names}
     want = {name: {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"} for name in names}

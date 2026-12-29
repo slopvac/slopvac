@@ -107,9 +107,14 @@ setup = "stage-validation-plugins-ts"
 # Nightly-only by cost (bead slopvac-8l4.23.175, test challenge verdicts nightly and once before 3.0
 # GA): fix::fixed_text_matches_the_2x_reference (1.68 s), migration_e2e::...::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering
 # (2.25 s) and lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it
-# (2.08 s), each the mean of the linux-x64 JUnit of five pull-request runs. The fix and the migration
-# case compare with recorded 2.x results; their sibling cases and fix.rs's other tests stay in pull
-# requests. The plugin-style case was renamed and fell out of the list; the entry follows the name.
+# (2.08 s), each the mean of the linux-x64 JUnit of five pull-request runs. fix.rs's other tests
+# stay in pull requests. No case of the migration test stays: its other two were nightly-only
+# before. It can wait for nightly because every release candidate runs the nightly tier before it
+# publishes. Pull requests still test the rewrite (slopvac-migrate::it preserve::) and the 2.x
+# levels of the word blocklist rule (slopvac::it migrate_blocklist_levels::), but none compares
+# every rule in every document with 2.x, so such a regression can merge and shows in the next
+# nightly run. The plugin-style case was renamed and fell out of the list; the entry follows the
+# name.
 # Nightly-only by cost: comment_fixes::twenty_thousand_independent_fixes_all_apply (38.4 s on
 # the fleet host). Pull requests run the same check on 100 and 200 lines in
 # comment_fixes::many_independent_fixes_all_apply, and the counted-work tests of

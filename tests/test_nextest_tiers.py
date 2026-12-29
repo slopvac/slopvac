@@ -19,6 +19,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from tests.workflow_expr import evaluate
 from tests.workflow_files import load
 
@@ -87,32 +89,66 @@ def test_the_heavy_list_holds_the_stress_test_and_the_queue_list_names_exact_tes
     assert "runner_start::stress" not in queue
 
 
-def source_functions() -> set[str]:
-    """Each function name of the crates' Rust sources, tracked files only."""
+def source_functions() -> set[tuple[str, str]]:
+    """Each (package, function name) of the crates' Rust sources, tracked files only."""
     done = subprocess.run(
-        ["git", "grep", "-ohE", r"\bfn +[A-Za-z0-9_]+", "--", "crates/*.rs"],
+        ["git", "grep", "-oE", r"\bfn +[A-Za-z0-9_]+", "--", "crates/*.rs"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     )
-    return {line.split()[1] for line in done.stdout.splitlines()}
+    return {(line.split("/")[1], line.split()[-1]) for line in done.stdout.splitlines()}
+
+
+# An rstest case (`case_2_x`) or `#[values]` argument (`config_1___legacy__`) part of a test name.
+RSTEST_PART = re.compile(r"case_\d+(_\w+)?|\w+?_\d+___\w*__")
+
+
+def without_function(
+    selectors: set[tuple[str, str]], functions: set[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """The selectors whose test function, the last non-rstest part, their package does not hold."""
+    missing = []
+    for binary, name in selectors:
+        parts = name.split("::")
+        while len(parts) > 1 and RSTEST_PART.fullmatch(parts[-1]):
+            parts.pop()
+        if (binary.split("::")[0], parts[-1]) not in functions:
+            missing.append((binary, name))
+    return sorted(missing)
+
+
+def test_a_module_or_another_packages_function_does_not_stand_for_a_renamed_function():
+    functions = {("a", "module"), ("a", "kept"), ("b", "gone")}
+    kept = ("a::it", "module::kept::case_1_x")
+    values = ("a::it", "module::kept::config_1___x__::profile_2___y__")
+    gone = ("a::it", "module::gone::case_1_x")
+    assert without_function({kept, values, gone}, functions) == [gone]
 
 
 def test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source():
-    """A renamed or removed test leaves its entry behind, and the test then runs in pull requests.
+    """A renamed or removed test function leaves its entry behind, and the test then runs in pull
+    requests.
 
-    nextest takes an exact name that matches nothing without a word, so only this check sees
-    the rot. A parametrized name (`::case_2_x`) stands on its function, one of its path parts.
+    This offline check sees only the function. The exact name, rstest case included, is checked
+    against the discovered tests in tests/contract/test_nextest_tier_membership.py.
     """
-    functions = source_functions()
-    listed = {
-        name
+    selectors = {
+        selector
         for profile in ("ci", "ci-pr", "nightly")
-        for name in re.findall(r"test\(=([^)]+)\)", PROFILES[profile]["default-filter"])
+        for selector in exact_selectors(PROFILES[profile]["default-filter"])
     }
-    assert len(listed) > 700
-    assert sorted(name for name in listed if not functions & set(name.split("::"))) == []
+    assert len(selectors) > 700
+    assert without_function(selectors, source_functions()) == []
+
+
+def test_a_rust_only_rename_runs_the_function_check_in_pre_commit():
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
+    check = test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source.__name__
+    node = f"tests/test_nextest_tiers.py::{check}"
+    [hook] = [h for repo in config["repos"] for h in repo["hooks"] if node in h.get("entry", "")]
+    assert re.search(hook["files"], "crates/slopvac/tests/it/lint_synced_plugins.rs")
 
 
 def test_the_manual_profiles_are_out_of_every_tier():
@@ -152,10 +188,10 @@ def test_a_full_leg_fails_when_the_nightly_tier_selects_nothing():
     assert "continue-on-error" not in steps_of("heavy.yml", "rust")["Test (nightly tier)"]
 
 
-def queue_tests(queue: str) -> list[tuple[str, str]]:
-    """Each (binary, exact test name) of the queue list."""
+def exact_selectors(filterset: str) -> list[tuple[str, str]]:
+    """Each (binary ID, test name) that a `test(=...)` of the filter text names."""
     pairs, binary = [], None
-    for line in queue.splitlines():
+    for line in filterset.splitlines():
         found = re.search(r"binary_id\(([^)]+)\)", line)
         binary = found.group(1) if found else binary
         pairs += [(binary, n) for n in re.findall(r"test\(=([^)]+)\)", line)]
