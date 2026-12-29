@@ -113,15 +113,55 @@ static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| re_scan(MIXED_IDENTI
 /// The patterns the count collapses, in this order, before it reads quoted spans. An
 /// abbreviated number such as `no. 5` is among them, so a quote is as long to the splitter
 /// as to the count.
-fn collapsed_before_quotes() -> [&'static Regex; 6] {
+fn collapsed_before_quotes() -> [Pass; 6] {
     [
-        &CODE_SPAN,
-        &URL_OR_PATH,
-        &FLAG_OR_ENV,
-        &IDENTIFIER,
-        &MIXED_IDENTIFIER,
-        &ABBREVIATION_NUMBER,
+        Pass::of(&CODE_SPAN),
+        Pass::needing(&URL_OR_PATH, Needs::Slash),
+        Pass::of(&FLAG_OR_ENV),
+        Pass::of(&IDENTIFIER),
+        Pass::of(&MIXED_IDENTIFIER),
+        Pass::of(&ABBREVIATION_NUMBER),
     ]
+}
+
+/// What a text must hold for a pattern to match in it.
+#[derive(Clone, Copy)]
+enum Needs {
+    /// Nothing is known to be needed: the pattern is always run.
+    Nothing,
+    /// A `/`: every alternative of the pattern has one.
+    Slash,
+    /// A decimal digit: the pattern needs `\d`, which in Unicode mode is any `Nd` character.
+    Digit,
+}
+
+/// A pattern of a collapsing pass, with what a text must hold for the pass to find a span.
+#[derive(Clone, Copy)]
+struct Pass {
+    regex: &'static Regex,
+    needs: Needs,
+}
+
+impl Pass {
+    fn of(regex: &'static Regex) -> Self {
+        Self::needing(regex, Needs::Nothing)
+    }
+
+    fn needing(regex: &'static Regex, needs: Needs) -> Self {
+        Self { regex, needs }
+    }
+
+    /// False only when the pattern cannot match in `text`, so the pass would change nothing.
+    /// A text of mostly blank lines holds neither a slash nor a digit, and the scan of the
+    /// PCRE2 JIT over it costs more than a search for one byte.
+    fn can_match(self, text: &str) -> bool {
+        match self.needs {
+            Needs::Nothing => true,
+            Needs::Slash => text.contains('/'),
+            // A byte above ASCII may be the start of a digit of another script: not skipped.
+            Needs::Digit => text.bytes().any(|b| b.is_ascii_digit() || !b.is_ascii()),
+        }
+    }
 }
 const QUOTED_SPAN_SRC: &str = concat!(
     r#"(?<![\w'])"[^"\n]{1,200}"(?!\w)|"#,
@@ -177,10 +217,12 @@ fn is_mark(c: char) -> bool {
     MARK.is_match(c.encode_utf8(&mut buf)).unwrap_or(false)
 }
 
-fn collapse(text: &str, patterns: &[&Regex]) -> Result<String, TextError> {
+fn collapse(text: &str, passes: &[Pass]) -> Result<String, TextError> {
     let mut text = text.to_owned();
-    for pattern in patterns {
-        text = replace_all(pattern, &text, |_, _| Ok(format!(" {SENTINEL} ")))?;
+    for pass in passes {
+        if pass.can_match(&text) {
+            text = replace_all(pass.regex, &text, |_, _| Ok(format!(" {SENTINEL} ")))?;
+        }
     }
     Ok(text)
 }
@@ -244,8 +286,11 @@ pub(crate) fn quote_stream(text: &str) -> Result<Option<QuoteStream>, TextError>
     let mut passes = Vec::new();
     let replacement = format!(" {SENTINEL} ");
     debug_assert_eq!(replacement.len(), REPLACEMENT_LEN);
-    for pattern in collapsed_before_quotes() {
-        let found = find_all(pattern, &stream)?;
+    for pass in collapsed_before_quotes() {
+        if !pass.can_match(&stream) {
+            continue;
+        }
+        let found = find_all(pass.regex, &stream)?;
         if found.is_empty() {
             continue;
         }
@@ -306,10 +351,16 @@ pub fn tokens(text: &str) -> Result<Vec<String>, TextError> {
 
 pub(crate) fn stepless_tokens(text: &str) -> Result<Vec<String>, TextError> {
     let text = collapse(text, &collapsed_before_quotes())?;
-    let text = collapse(&text, &[&QUOTED_SPAN])?;
+    let text = collapse(&text, &[Pass::of(&QUOTED_SPAN)])?;
     let text = collapse_proper_names(&text)?;
-    let text = collapse(&text, &[&PAREN_SPAN])?;
-    let text = collapse(&text, &[&NUMBER_WITH_UNIT, &ABBREVIATION])?;
+    let text = collapse(&text, &[Pass::of(&PAREN_SPAN)])?;
+    let text = collapse(
+        &text,
+        &[
+            Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit),
+            Pass::of(&ABBREVIATION),
+        ],
+    )?;
     Ok(split_words(&text))
 }
 
@@ -375,9 +426,9 @@ mod tests {
     use super::{
         ABBREVIATION, ABBREVIATION_NUMBER, ABBREVIATION_NUMBER_SRC, ABBREVIATION_SRC, CODE_SPAN,
         CODE_SPAN_SRC, FLAG_OR_ENV, FLAG_OR_ENV_SRC, IDENTIFIER, IDENTIFIER_SRC, MIXED_IDENTIFIER,
-        MIXED_IDENTIFIER_SRC, NUMBER_WITH_UNIT, PAREN_SPAN, PAREN_SPAN_SRC, PROPER_NAME,
-        PROPER_NAME_SRC, QUOTED_SPAN, QUOTED_SPAN_SRC, URL_OR_PATH, URL_OR_PATH_SRC, find_all,
-        number_with_unit_src, tokens,
+        MIXED_IDENTIFIER_SRC, NUMBER_WITH_UNIT, Needs, PAREN_SPAN, PAREN_SPAN_SRC, PROPER_NAME,
+        PROPER_NAME_SRC, Pass, QUOTED_SPAN, QUOTED_SPAN_SRC, URL_OR_PATH, URL_OR_PATH_SRC,
+        find_all, number_with_unit_src, tokens,
     };
     use crate::pattern::Pattern;
     use crate::rewrite::compat;
@@ -657,6 +708,62 @@ mod tests {
             pieces in proptest::collection::vec(proptest::sample::select(SCAN_PIECES), 0..60)
         ) {
             prop_assert_eq!(same_matches(&pieces.concat()), Ok(()));
+        }
+    }
+
+    /// The passes with a precondition, each with a text that holds it and one that does not.
+    #[rstest]
+    #[case::slash_missing(Pass::needing(&URL_OR_PATH, Needs::Slash), "no path, only words\n\n", false)]
+    #[case::slash_present(Pass::needing(&URL_OR_PATH, Needs::Slash), "a/b", true)]
+    #[case::digit_missing(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "words and\n\n blanks.", false)]
+    #[case::ascii_digit(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "words 5", true)]
+    #[case::digit_of_another_script(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "\u{663}", true)]
+    #[case::no_precondition(Pass::of(&PAREN_SPAN), "", true)]
+    fn a_pass_runs_on_a_text_that_may_hold_its_match(
+        #[case] pass: Pass,
+        #[case] text: &str,
+        #[case] runs: bool,
+    ) {
+        assert_eq!(pass.can_match(text), runs);
+    }
+
+    /// The precondition is a promise: a pass that is skipped would have found nothing.
+    fn skipped_passes_find_nothing(text: &str) -> Result<(), String> {
+        let passes = [
+            Pass::needing(&URL_OR_PATH, Needs::Slash),
+            Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit),
+        ];
+        for pass in passes.into_iter().filter(|pass| !pass.can_match(text)) {
+            let found = find_all(pass.regex, text).map_err(|e| e.to_string())?;
+            if !found.is_empty() {
+                return Err(format!("skipped, but found {found:?} in {text:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_skipped_pass_finds_nothing_on_the_corpus() -> TestResult {
+        let mut files = Vec::new();
+        corpus_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/corpus"),
+            &mut files,
+        )?;
+        for path in files.iter().step_by(40) {
+            // Cut each file into lines, so that some lines hold no slash and no digit.
+            for line in std::fs::read_to_string(path)?.lines() {
+                skipped_passes_find_nothing(line)?;
+            }
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #[test]
+        fn a_skipped_pass_finds_nothing_on_random_text(
+            pieces in proptest::collection::vec(proptest::sample::select(SCAN_PIECES), 0..60)
+        ) {
+            prop_assert_eq!(skipped_passes_find_nothing(&pieces.concat()), Ok(()));
         }
     }
 
