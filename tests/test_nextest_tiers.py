@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -84,6 +85,34 @@ def test_the_heavy_list_holds_the_stress_test_and_the_queue_list_names_exact_tes
     assert entries
     assert all("test(=" in e and "test(/" not in e for e in entries)
     assert "runner_start::stress" not in queue
+
+
+def source_functions() -> set[str]:
+    """Each function name of the crates' Rust sources, tracked files only."""
+    done = subprocess.run(
+        ["git", "grep", "-ohE", r"\bfn +[A-Za-z0-9_]+", "--", "crates/*.rs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {line.split()[1] for line in done.stdout.splitlines()}
+
+
+def test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source():
+    """A renamed or removed test leaves its entry behind, and the test then runs in pull requests.
+
+    nextest takes an exact name that matches nothing without a word, so only this check sees
+    the rot. A parametrized name (`::case_2_x`) stands on its function, one of its path parts.
+    """
+    functions = source_functions()
+    listed = {
+        name
+        for profile in ("ci", "ci-pr", "nightly")
+        for name in re.findall(r"test\(=([^)]+)\)", PROFILES[profile]["default-filter"])
+    }
+    assert len(listed) > 700
+    assert sorted(name for name in listed if not functions & set(name.split("::"))) == []
 
 
 def test_the_manual_profiles_are_out_of_every_tier():

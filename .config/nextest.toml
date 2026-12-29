@@ -104,6 +104,12 @@ setup = "stage-validation-plugins-ts"
 # sandbox and runs lint and `plugins sync`. Pull requests still check the lock root they
 # exercise through slopvac-config::plugins_root and the publish boundary unit test of
 # crates/slopvac/src/plugin_author/publish.rs, which take under 0.2 s.
+# Nightly-only by cost (bead slopvac-8l4.23.175, test challenge verdicts nightly and once before 3.0
+# GA): fix::fixed_text_matches_the_2x_reference (1.68 s), migration_e2e::...::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering
+# (2.25 s) and lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it
+# (2.08 s), each the mean of the linux-x64 JUnit of five pull-request runs. The fix and the migration
+# case compare with recorded 2.x results; their sibling cases and fix.rs's other tests stay in pull
+# requests. The plugin-style case was renamed and fell out of the list; the entry follows the name.
 # Nightly-only by cost: comment_fixes::twenty_thousand_independent_fixes_all_apply (38.4 s on
 # the fleet host). Pull requests run the same check on 100 and 200 lines in
 # comment_fixes::many_independent_fixes_all_apply, and the counted-work tests of
@@ -130,7 +136,6 @@ not (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
-    test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
     test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
@@ -176,6 +181,8 @@ not (
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
   )) |
   (binary_id(slopvac-engine::it) & test(=diagram_extraction::a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
+  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac::it) & test(=migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering)) |
   (binary_id(slopvac-engine::it) & test(=html_file::every_finding_span_is_inside_the_source_on_character_boundaries)) |
   (binary_id(slopvac-engine::it) & test(=lint_work::a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
   (binary_id(slopvac-engine::it) & test(=matching::a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
@@ -487,7 +494,7 @@ not (
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it) |
     test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
     test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
@@ -560,8 +567,7 @@ not (
   )) |
   (binary_id(slopvac::it) & test(=review_provider::conformance::a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2)) |
   (binary_id(slopvac::it) & (
-    test(=testing_toolkit::arbitrary_arguments_never_crash) |
-    test(=testing_toolkit::hanging_command_fails_the_case_within_the_bound)
+    test(=testing_toolkit::arbitrary_arguments_never_crash)
   )) |
   (binary_id(slopvac::it) & (
     test(=hooks_s5_journal::a_replacement_whose_target_became_a_third_state_is_abandoned) |
@@ -1225,7 +1231,6 @@ not
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
-    test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
     test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
@@ -1271,6 +1276,8 @@ not
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
   )) |
   (binary_id(slopvac-engine::it) & test(=diagram_extraction::a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
+  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac::it) & test(=migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering)) |
   (binary_id(slopvac-engine::it) & test(=html_file::every_finding_span_is_inside_the_source_on_character_boundaries)) |
   (binary_id(slopvac-engine::it) & test(=lint_work::a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
   (binary_id(slopvac-engine::it) & test(=matching::a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
@@ -1582,7 +1589,7 @@ not
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it) |
     test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
     test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
@@ -1655,8 +1662,7 @@ not
   )) |
   (binary_id(slopvac::it) & test(=review_provider::conformance::a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2)) |
   (binary_id(slopvac::it) & (
-    test(=testing_toolkit::arbitrary_arguments_never_crash) |
-    test(=testing_toolkit::hanging_command_fails_the_case_within_the_bound)
+    test(=testing_toolkit::arbitrary_arguments_never_crash)
   )) |
   (binary_id(slopvac::it) & (
     test(=hooks_s5_journal::a_replacement_whose_target_became_a_third_state_is_abandoned) |
@@ -2073,7 +2079,6 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
-    test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
     test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
@@ -2119,6 +2124,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
   )) |
   (binary_id(slopvac-engine::it) & test(=diagram_extraction::a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
+  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac::it) & test(=migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering)) |
   (binary_id(slopvac-engine::it) & test(=html_file::every_finding_span_is_inside_the_source_on_character_boundaries)) |
   (binary_id(slopvac-engine::it) & test(=lint_work::a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
   (binary_id(slopvac-engine::it) & test(=matching::a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
@@ -2430,7 +2437,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it) |
     test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
     test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
@@ -2503,8 +2510,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   )) |
   (binary_id(slopvac::it) & test(=review_provider::conformance::a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2)) |
   (binary_id(slopvac::it) & (
-    test(=testing_toolkit::arbitrary_arguments_never_crash) |
-    test(=testing_toolkit::hanging_command_fails_the_case_within_the_bound)
+    test(=testing_toolkit::arbitrary_arguments_never_crash)
   )) |
   (binary_id(slopvac::it) & (
     test(=hooks_s5_journal::a_replacement_whose_target_became_a_third_state_is_abandoned) |

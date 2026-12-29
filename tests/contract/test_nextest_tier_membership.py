@@ -37,6 +37,19 @@ QUEUE_CORPUS_GOLDENS = (
     "golden::golden::corpus_documents::config_1___legacy__::profile_1___strict__",
     "golden::golden::corpus_documents::config_1___legacy__::profile_2___normal__",
 )
+# Tests of 1 s or more in the linux-x64 JUnit of pull-request runs (2.08, 2.25 and 1.68 s, mean
+# of five runs) that carry no PR-justified reason: only the nightly tier runs them.
+NIGHTLY_ONLY = (
+    (
+        "slopvac::it",
+        "lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it",
+    ),
+    (
+        "slopvac::it",
+        "migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_2_directives_steering",
+    ),
+    ("slopvac-engine::it", "fix::fixed_text_matches_the_2x_reference"),
+)
 
 
 def _has_nextest() -> bool:
@@ -91,3 +104,9 @@ def test_the_strict_and_normal_corpus_goldens_run_in_ci_and_in_no_other_tier() -
 def test_a_nested_perf_budget_test_runs_in_the_perf_profile_only() -> None:
     got = membership(PERF_BUDGET, "slopvac-agents::it", ("perf", "nightly", "ci", "ci-pr"))
     assert got == {"perf": "matches", "nightly": "mismatch", "ci": "mismatch", "ci-pr": "mismatch"}
+
+
+def test_the_costly_tests_run_in_nightly_and_in_no_other_tier() -> None:
+    got = {name: membership(name, binary) for binary, name in NIGHTLY_ONLY}
+    want = {"nightly": "matches", "ci": "mismatch", "ci-pr": "mismatch"}
+    assert got == {name: want for _, name in NIGHTLY_ONLY}
