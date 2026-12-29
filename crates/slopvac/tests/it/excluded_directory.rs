@@ -2,6 +2,7 @@
 //! run of no documents says why (config.md, section 4). A directory with a file that no
 //! pattern covers gets none.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
@@ -38,7 +39,7 @@ struct Run {
 }
 
 #[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn lint(dir: &Path, targets: &[&str]) -> Run {
+fn lint<S: AsRef<OsStr>>(dir: &Path, targets: &[S]) -> Run {
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -125,6 +126,7 @@ fn an_excluded_file_named_before_its_directory_leaves_the_directory_notice() {
     let dir = project(&["drafts/a.md"], &["drafts/a.md"]);
     let run = lint(dir.path(), &["drafts/a.md", "drafts"]);
     assert_eq!(paths(&run), ["drafts/a.md", "drafts"], "{run:?}");
+    assert!(run.documents.is_empty(), "{run:?}");
 }
 
 /// With no one pattern deciding every file, the notice names the pattern that decides each
@@ -141,4 +143,23 @@ fn a_directory_whose_files_two_patterns_decide_names_both(#[case] patterns: &[&s
     for pattern in patterns {
         assert!(message.contains(&format!("`{pattern}`")), "{run:?}");
     }
+    assert!(run.documents.is_empty(), "{run:?}");
+}
+
+/// Discovery reads an operand as UTF-8 text, so `drafts` with an invalid byte walks the
+/// directory named with the replacement character, and the two operands get its one notice.
+/// Linux only: APFS refuses to create a name that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn two_operands_that_walk_one_directory_as_text_get_one_notice() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let walked = "drafts\u{FFFD}";
+    let file = format!("{walked}/a.md");
+    let dir = project(&[&file], &[&file]);
+    let raw = OsStr::from_bytes(b"drafts\x80");
+    fs::create_dir(dir.path().join(raw)).expect("mkdir");
+    let run = lint(dir.path(), &[raw, OsStr::new(walked)]);
+    assert_eq!(paths(&run), [walked], "{run:?}");
+    assert!(run.documents.is_empty(), "{run:?}");
 }

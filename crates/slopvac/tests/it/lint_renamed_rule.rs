@@ -489,6 +489,28 @@ fn a_renamed_key_in_two_fragments_of_one_name_is_reported_for_each() {
     );
 }
 
+/// Two fragments whose names differ in a byte that is not UTF-8 read alike as text and are two
+/// files, so the same renamed key in each is reported twice. Linux only: APFS refuses to create
+/// such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_renamed_key_in_two_fragments_whose_names_differ_in_a_non_utf8_byte_is_reported_for_each() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    for (project, name) in [("a", b"shared\x80.toml"), ("b", b"shared\x81.toml")] {
+        let fragment = root.join(OsStr::from_bytes(name));
+        fs::write(&fragment, config_with_rule(OLD, "off")).expect("write fragment");
+        let link = format!("{project}.toml");
+        std::os::unix::fs::symlink(&fragment, root.join(&link)).expect("symlink");
+        extending_project(&root.join(project), &format!("../{link}"));
+    }
+    let found = run_renamed_notices(root, &["a", "b"]);
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
 /// A parent and a child config that extend one fragment show it with two labels, a path
 /// under the parent and `<external>/shared.toml` from the child, and the run reports its
 /// renamed key once.

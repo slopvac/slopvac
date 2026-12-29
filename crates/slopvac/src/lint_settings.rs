@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
@@ -574,10 +574,25 @@ pub(crate) fn validate_in_run(
 #[derive(Default)]
 pub(crate) struct ReportedRenames(HashSet<RenamedSite>);
 
+/// The identity of a config file, as [`LoadedConfig::file_labels`] tells files apart.
+#[derive(PartialEq, Eq, Hash)]
+enum FileIdentity {
+    /// The resolved path of a file on disk, kept as a path: two names that are not UTF-8 can
+    /// read alike as text.
+    Disk(PathBuf),
+    /// The pack file that a source names, for a file that is not on disk.
+    Pack(String),
+}
+
 /// Where a renamed key sits: the identity of its file ([`file_identity`]), its line and column,
 /// and the old id. The layer is left out, as one file is the project config of one config and
 /// an `extends` target of another.
-type RenamedSite = (String, Option<NonZeroUsize>, Option<NonZeroUsize>, String);
+type RenamedSite = (
+    FileIdentity,
+    Option<NonZeroUsize>,
+    Option<NonZeroUsize>,
+    String,
+);
 
 impl ReportedRenames {
     /// Keep the keys of `renamed`, which `config` read, that the run has not reported yet. A
@@ -594,10 +609,8 @@ impl ReportedRenames {
     }
 }
 
-/// The identity of the file of `source`, one of the files of `config`, as
-/// [`LoadedConfig::file_labels`] tells files apart: the resolved path of a file on disk, else
-/// the pack file that the source names.
-fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<String> {
+/// The identity of the file of `source`, one of the files of `config`.
+fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<FileIdentity> {
     let display = source.file.as_deref()?;
     let resolved = config
         .files
@@ -605,8 +618,8 @@ fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<String>
         .find(|file| file.display == display)
         .and_then(|file| file.resolved.as_ref());
     Some(resolved.map_or_else(
-        || format!("pack\0{display}"),
-        |path| path.to_string_lossy().into_owned(),
+        || FileIdentity::Pack(display.to_owned()),
+        |path| FileIdentity::Disk(path.clone()),
     ))
 }
 

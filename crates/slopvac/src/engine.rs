@@ -1466,7 +1466,7 @@ struct TargetFiles {
     /// Explicit files that no selected kind covers, each with its one resolution: the config
     /// of the file it resolves to takes part in the run, as it would decide its lint.
     skipped: Vec<(Skipped, Resolved)>,
-    /// The directory that the target names, as discovery cleans and walks it, with its one
+    /// The directory that discovery walked for the target, with its one
     /// resolution. `None` for a file or a glob.
     directory: Option<(PathBuf, Resolved)>,
 }
@@ -1499,14 +1499,11 @@ fn discover_targets(
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
             let found = discover(&[target.to_string_lossy().into_owned()], options)?;
-            // Discovery walks the target as `resolve_target` cleans it, so `absent/../drafts`
-            // walks `drafts`.
-            let cleaned = resolve_target(target);
-            let directory = request
-                .root
-                .join(&cleaned)
-                .is_dir()
-                .then(|| (cleaned.clone(), resolve(&request.root.join(&cleaned))));
+            // The path that discovery walked: `absent/../drafts` walks `drafts`.
+            let directory = found.directories.into_iter().next().map(|walked| {
+                let resolved = resolve(&walked);
+                (walked, resolved)
+            });
             // Each file resolves once, before the selection: the config of the file it
             // resolves to decides a mapped suffix, as it decides the rest of the lint.
             let files = found
@@ -2380,11 +2377,11 @@ impl Collector<'_> {
         }
         // A named directory whose files `exclude` all covers says why it checked none, once
         // however many operands name it.
-        if let Some((cleaned, resolved)) = &found.directory
+        if let Some((walked, resolved)) = &found.directory
             && let Some(patterns) = directory.covering()
             && listing.noticed.insert(resolved.path.clone())
         {
-            run.excluded_directory(&redact::shown_path(cleaned, root), patterns);
+            run.excluded_directory(&redact::shown_path(walked, root), patterns);
         }
     }
 
