@@ -518,16 +518,6 @@ pub(crate) fn genre(
         .map(slopvac_report::render_notice)
         .collect();
     for input in &selection.inputs {
-        // A config that does not validate is already among `failures`: its inputs have no
-        // result.
-        if input.config.as_ref().is_some_and(|(config, _)| {
-            selection
-                .sets
-                .of(Some(config))
-                .is_ok_and(|(_, rules)| crate::lint_settings::validate(config, rules).is_err())
-        }) {
-            continue;
-        }
         // `lint` reads only the comments of an input whose own config sets code-comments mode,
         // which `genre` cannot classify: it would score the code too.
         if input.config.as_ref().is_some_and(|(config, _)| {
@@ -1106,6 +1096,45 @@ mod tests {
             !failures[0].message.contains(SENTINEL),
             "the refusal quotes the document"
         );
+    }
+
+    /// A config that parses but that the catalogue rejects stops its documents before any
+    /// read: only the document under the healthy config is read.
+    #[test]
+    fn a_rejected_config_has_its_documents_skipped_before_any_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("bad")).unwrap();
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        std::fs::write(
+            root.join("bad/slopvac.toml"),
+            "schema_version = 3\nstyles = [\"no-such-style\"]\n",
+        )
+        .unwrap();
+        let src = "# Title\n\nPlain words.\n";
+        std::fs::write(root.join("x.md"), src).unwrap();
+        for name in ["a.md", "b.md"] {
+            std::fs::write(root.join("bad").join(name), src).unwrap();
+        }
+        let _ = engine::document_reads::take();
+        let selection = engine::select_inputs(
+            &engine::LintRequest {
+                root: root.clone(),
+                targets: vec![
+                    root.join("bad/a.md"),
+                    root.join("bad/b.md"),
+                    root.join("x.md"),
+                ],
+                ..engine::LintRequest::default()
+            },
+            engine::Hooks::Declare,
+        )
+        .unwrap();
+        let shown: Vec<_> = selection.inputs.iter().map(|i| i.shown.as_str()).collect();
+        assert_eq!(shown, ["x.md"]);
+        assert_eq!(engine::document_reads::take(), 1);
+        assert_eq!(selection.refused.len(), 1);
     }
 
     /// Review r3, P2: a file under a config that does not parse is refused alone, and that
