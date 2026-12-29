@@ -353,8 +353,7 @@ fn frontmatter_body(c: &mut Cursor<'_>, dashes: usize) -> Result<usize, OverBudg
             .position(|byte| byte == b'\n')
             .map_or(rest.len(), |at| at + 1);
         c.charge(len)?;
-        // The recovery search reads the line again.
-        c.charge(recovery.read_line(start, rest.get(..len).unwrap_or_default()))?;
+        recovery.read_line(c, start, rest.get(..len).unwrap_or_default())?;
         start += len;
     }
     c.unsure = true;
@@ -373,17 +372,28 @@ struct Recovery {
 }
 
 impl Recovery {
-    /// Note what `line`, which starts at `start` of the body, offers, and return how many
-    /// bytes of it the search read: the whole line while an indented fence is still sought,
-    /// else the few that the prefix checks read.
-    fn read_line(&mut self, start: usize, line: &str) -> usize {
-        let mut read = 0;
+    /// Note what `line`, which starts at `start` of the body, offers. The search reads the line
+    /// again, and pays the budget before it reads: the whole line while an indented fence is
+    /// still sought, else the few bytes that the prefix checks read.
+    fn read_line(
+        &mut self,
+        c: &mut Cursor<'_>,
+        start: usize,
+        line: &str,
+    ) -> Result<(), OverBudget> {
         // The first line is the rest of the opening one, so no Rust line starts it.
-        if start > 0 {
+        let prefixes = start > 0;
+        c.charge(if self.indented_fence.is_none() {
+            line.len()
+        } else if prefixes {
+            line.len().min("use ".len())
+        } else {
+            0
+        })?;
+        if prefixes {
             if line.starts_with("---") {
                 self.shorter_fence.get_or_insert(start);
             }
-            read = line.len().min("use ".len());
             for (prefix, found) in ["use ", "//!", "#!["].iter().zip(&mut self.rust_line) {
                 if line.starts_with(prefix) {
                     // `rustc_lexer` stops before the line end that comes before the line.
@@ -393,9 +403,8 @@ impl Recovery {
         }
         if self.indented_fence.is_none() {
             self.indented_fence = indented_fence(line).map(|at| start + at);
-            read = line.len();
         }
-        read
+        Ok(())
     }
 
     fn offset(&self) -> Option<usize> {
@@ -1144,24 +1153,47 @@ mod tests {
         );
     }
 
-    /// The closing-fence probe and the recovery search read a body line again after the
-    /// search for its end, and the budget pays for each read (slopvac-suh3.7).
+    /// The recovery search and the closing-fence probe read a body line again after the search
+    /// for its end, and the budget pays for each read: a budget that covers each line once is
+    /// not enough (slopvac-suh3.7).
     #[test]
     fn frontmatter_charges_the_fence_probe_and_the_recovery_search() {
-        let steps = |source: &str| {
-            scan(source, usize::MAX)
-                .unwrap_or_else(|e| panic!("{e:?}"))
-                .steps
-        };
-        // The recovery search for an indented `---` reads the whole line again.
-        let line = format!("  {}\n", "x---".repeat(500));
-        assert!(steps(&format!("---\n{line}")) >= 2 * line.len());
+        let fits = |source: &str, budget: usize| scan(source, budget).is_ok();
+        // The recovery search for an indented `---` reads the whole line again; ten more steps
+        // pay for the opening fence, its line end read twice, the fence probe at the line's
+        // start, the recovered fence and the last line end.
+        let line = format!("{}  ---\n", "x---".repeat(500));
+        let source = format!("---\n{line}");
+        assert!(fits(&source, 2 * line.len() + 10));
+        assert!(!fits(&source, 2 * line.len() + 9));
         // The probe for a closing fence of 1000 `-` reads the 999 `-` that start a line, after
-        // an indented `---` ends the recovery search.
+        // an indented `---` ends the recovery search, and the fence that closes the body.
         let fence = "-".repeat(1000);
         let near = format!("{}x\n", "-".repeat(999));
         let source = format!("{fence}\n  ---\n{near}{fence}\n");
-        assert!(steps(&source) >= 2 * fence.len() + 2 * near.len() - 1);
+        let budget = 2 * fence.len() + 2 * near.len() + 19;
+        assert!(fits(&source, budget));
+        assert!(!fits(&source, budget - 1));
+    }
+
+    /// The recovery search pays for a line before it reads it, so a line the budget cannot pay
+    /// for is not searched: the indented `---` in it is not found.
+    #[test]
+    fn the_recovery_search_stops_before_a_line_the_budget_cannot_pay_for() {
+        let line = "  ---\n";
+        let mut c = Cursor {
+            text: line,
+            at: 0,
+            steps: 0,
+            max_steps: line.len() - 1,
+            unsure: false,
+        };
+        let mut recovery = Recovery::default();
+        assert!(recovery.read_line(&mut c, 1, line).is_err());
+        assert_eq!(recovery.offset(), None);
+        c.max_steps = usize::MAX;
+        assert!(recovery.read_line(&mut c, 1, line).is_ok());
+        assert_eq!(recovery.offset(), Some(3));
     }
 
     /// A number ends where `rustc_lexer` ends it: an exponent takes a sign, and the name
