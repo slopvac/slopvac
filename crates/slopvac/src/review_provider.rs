@@ -185,8 +185,9 @@ fn provider_host_config() -> HostConfig {
 
 /// The host code for a shutdown that was not clean, or `None` for a clean one: a protocol
 /// violation, the code of the failure that kept the plugin from acknowledging `shutdown` (an
-/// error answer, an exit, a timeout), or an exit that was not the clean status 0 after
-/// `shutdown` and `exit` (plugin-protocol.md sections 3 and 6.3).
+/// error answer, an exit, a timeout), the host's cleanup after a clean exit that outlasted its
+/// wait, or an exit that was not the clean status 0 after `shutdown` and `exit`
+/// (plugin-protocol.md sections 3, 6.3 and 10).
 fn shutdown_code(shutdown: &Shutdown) -> Option<&'static str> {
     if shutdown.clean() {
         None
@@ -194,6 +195,8 @@ fn shutdown_code(shutdown: &Shutdown) -> Option<&'static str> {
         Some("plugin-protocol-violation")
     } else if let Some(refused) = &shutdown.refused {
         Some(refused.slopvac_code())
+    } else if shutdown.clean_but_for_cleanup() {
+        Some("plugin-cleanup-incomplete")
     } else {
         Some("plugin-exited")
     }
@@ -227,6 +230,29 @@ mod tests {
     use slopvac_plugin_loader::SyncedError;
 
     use super::*;
+
+    /// A shutdown that only the host's cleanup kept from being clean reports the cleanup's own
+    /// code, not `plugin-exited`: the provider acknowledged `shutdown` and left with status 0,
+    /// so no request was pending when it ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_that_outlasts_its_wait_reports_its_own_code() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let mut shutdown = Shutdown {
+            acknowledged: true,
+            refused: None,
+            left: true,
+            cleanup_incomplete: true,
+            status: Some(std::process::ExitStatus::from_raw(0)),
+            teardown: slopvac_plugins::Teardown::default(),
+            violation: None,
+            accounting_incomplete: false,
+        };
+        assert_eq!(shutdown_code(&shutdown), Some("plugin-cleanup-incomplete"));
+        // A plugin that also did not leave on its own keeps the code of its exit.
+        shutdown.left = false;
+        assert_eq!(shutdown_code(&shutdown), Some("plugin-exited"));
+    }
 
     /// A loader refusal reaches the review error with its cause kept typed: the code, beside the
     /// same text.

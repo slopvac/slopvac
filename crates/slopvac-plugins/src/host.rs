@@ -40,7 +40,7 @@ use crate::in_flight::{InFlightBudget, Reservation};
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
 use crate::messages::trust::StrictPhrase;
-use crate::process::{Group, Leader, TableSource, Teardown};
+use crate::process::{Group, Leader, LeaderWait, TableSource, Teardown};
 use crate::protocol::{
     CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
     HostLimits, InitializeParams, InitializeResult, InitializedParams, MIN_PROTOCOL_VERSION,
@@ -58,8 +58,9 @@ const STDERR_SHOWN: usize = 4 * 1024;
 const STDERR_LOG_LINE: usize = 4 * 1024;
 /// The `tracing` target of the plugin stderr lines logged under `SLOPVAC_LOG`.
 pub const STDERR_LOG_TARGET: &str = "slopvac_plugins::stderr";
-/// How long a drop waits for a killed leader to be reaped. A leader that is
-/// still unreaped after this stays registered for `kill_all_live`.
+/// How long shutdown and a drop wait for a killed leader to be reaped and for the cleanup
+/// after the reap, such as the removal of the run copy. A leader that is still unreaped after
+/// this stays registered for `kill_all_live`.
 const REAP_WAIT: Duration = Duration::from_secs(5);
 /// How long shutdown waits for the output readers to reach end of stream.
 const DRAIN_WAIT: Duration = Duration::from_millis(500);
@@ -200,6 +201,32 @@ impl std::fmt::Debug for DrainHook {
     }
 }
 
+/// Test seam: called by the waiter once it has reaped the leader, with the removal of the run
+/// copy, which the hook runs. A production build has no such type.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct CleanupHook(Arc<dyn Fn(CopyRemoval) + Send + Sync>);
+
+/// The removal of the run copy, which a [`CleanupHook`] runs.
+#[cfg(any(test, feature = "test-support"))]
+type CopyRemoval = Box<dyn FnOnce()>;
+
+#[cfg(any(test, feature = "test-support"))]
+impl CleanupHook {
+    /// Wrap `f`.
+    pub fn new(f: impl Fn(CopyRemoval) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl std::fmt::Debug for CleanupHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CleanupHook")
+    }
+}
+
 /// What the debug log keeps of a plugin's standard error (plugin-protocol.md section 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -314,6 +341,17 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub written_hook: Option<ReadHook>,
+    /// Test seam: called by the waiter with the removal of the run copy, once it has reaped the
+    /// leader. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub cleanup_hook: Option<CleanupHook>,
+    /// Test seam: how long shutdown and a drop wait for the reap and the cleanup after it, from
+    /// the start of the wait. Shutdown gives the reap itself five seconds whatever this says. A
+    /// production build has no such field and keeps five seconds.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub cleanup_wait: Duration,
 }
 
 impl Default for HostConfig {
@@ -356,6 +394,10 @@ impl Default for HostConfig {
             write_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             written_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            cleanup_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            cleanup_wait: REAP_WAIT,
         }
     }
 }
@@ -568,6 +610,9 @@ struct Shared {
     /// The plugin wrote to standard error while [`Self::stderr_withheld`] held.
     stderr_seen: AtomicBool,
     exit_timeout: Duration,
+    /// How long shutdown and a drop wait for the reap and the cleanup after it: [`REAP_WAIT`],
+    /// or the test seam `HostConfig::cleanup_wait`.
+    cleanup_wait: Duration,
     stream: Activity,
 }
 
@@ -1621,7 +1666,7 @@ impl Drop for Conn {
         // Blocks while another kill is in flight; does nothing once reaped.
         self.shared.group.kill();
         // The waiter reaps the leader and unregisters the group.
-        let _ = self.shared.group.wait_done(REAP_WAIT);
+        let _ = self.shared.group.wait_done(self.shared.cleanup_wait);
     }
 }
 
@@ -2144,7 +2189,8 @@ impl Plugin {
     }
 
     /// Run the shutdown sequence: `shutdown`, `exit`, then a kill after the
-    /// exit timer and a wait of up to five seconds for the reap.
+    /// exit timer and a wait of up to five seconds for the reap and the
+    /// cleanup after it, such as the removal of the run copy.
     ///
     /// Descendants that left the plugin's process group are killed first,
     /// while the walk can still find them through their parents.
@@ -2189,12 +2235,21 @@ impl Plugin {
         }
         // Closing the pipe ends the writer after it flushes `exit`.
         lock(&shared.frames).take();
-        // The waiter reaps the leader and kills what is left of its group.
-        let exited = shared.group.wait_done(self.timeouts.exit);
+        // The exit timer covers the plugin's own exit only. The waiter then reaps the leader
+        // and kills what is left of its group, which the wait for the reap below covers.
+        let exited = shared.group.wait_exited(self.timeouts.exit);
         let left = exited && !shared.group.forced();
-        shared.group.kill();
-        // The waiter reaps a killed leader; its status belongs in the report.
-        let _ = shared.group.wait_done(REAP_WAIT);
+        // After an exit the waiter owns the teardown, so only a leader that is still running
+        // is killed here.
+        shared.group.kill_unless_exited();
+        // The waiter reaps a killed leader; its status belongs in the report. The cleanup after
+        // the reap, such as the removal of the run copy, ends within the same wait or the
+        // shutdown is not clean.
+        let reap_start = Instant::now();
+        let _ = shared.group.wait_reaped(REAP_WAIT);
+        let cleanup_incomplete = !shared
+            .group
+            .wait_done(shared.cleanup_wait.saturating_sub(reap_start.elapsed()));
         if let Some(hook) = &shared.drain_hook {
             (hook.0)();
         }
@@ -2225,6 +2280,7 @@ impl Plugin {
             left,
             status: shared.group.exit_status(),
             teardown: shared.group.teardown(),
+            cleanup_incomplete,
         }
     }
 
@@ -2238,6 +2294,10 @@ impl Plugin {
 
 /// How [`Plugin::shutdown`] ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact of the shutdown that `clean` reads"
+)]
 pub struct Shutdown {
     /// The plugin answered `shutdown` with `null`, and no failure had ended
     /// it before.
@@ -2249,6 +2309,10 @@ pub struct Shutdown {
     pub refused: Option<PluginError>,
     /// The plugin left on its own, without a kill.
     pub left: bool,
+    /// The host's cleanup after the reap, such as the removal of the run copy, was still
+    /// running when the wait for it ended. A copy that the cleanup did not remove before the
+    /// host exits stays for a later sweep.
+    pub cleanup_incomplete: bool,
     /// The leader's exit status, or `None` if it was not reaped by the end
     /// of the shutdown or the wait for it failed.
     pub status: Option<ExitStatus>,
@@ -2267,10 +2331,18 @@ pub struct Shutdown {
 
 impl Shutdown {
     /// The plugin answered `shutdown`, left on its own with status 0
-    /// (plugin-protocol.md section 3), and the teardowns left nothing
-    /// running that they found.
+    /// (plugin-protocol.md section 3), the teardowns left nothing
+    /// running that they found, and the host's cleanup ended within its wait.
     #[must_use]
     pub fn clean(&self) -> bool {
+        self.clean_but_for_cleanup() && !self.cleanup_incomplete
+    }
+
+    /// [`Self::clean`] whatever the host's cleanup after the reap did: the plugin answered
+    /// `shutdown`, left on its own with status 0, and the teardowns left nothing running that
+    /// they found.
+    #[must_use]
+    pub fn clean_but_for_cleanup(&self) -> bool {
         self.violation.is_none()
             && !self.accounting_incomplete
             && self.acknowledged
@@ -2641,7 +2713,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);
     let (Some(stdin), Some(stdout), Some(stderr)) = leader.take_pipes() else {
-        group.finish(leader, || {});
+        group.finish(leader, LeaderWait::NotSeen, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(
                 &spec.name,
@@ -2654,7 +2726,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     // return at once rather than wait for the plugin to read.
     #[cfg(unix)]
     if let Err(e) = set_nonblocking(&stdin) {
-        group.finish(leader, || {});
+        group.finish(leader, LeaderWait::NotSeen, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
             teardown: group.teardown(),
@@ -2695,16 +2767,29 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         stderr_withheld: !spec.env.is_empty(),
         stderr_seen: AtomicBool::new(false),
         exit_timeout: cfg.timeouts.exit,
+        #[cfg(any(test, feature = "test-support"))]
+        cleanup_wait: cfg.cleanup_wait,
+        #[cfg(not(any(test, feature = "test-support")))]
+        cleanup_wait: REAP_WAIT,
         stream: Activity::new(),
     });
     {
         let shared = Arc::clone(&shared);
         // The waiter owns the copy, so it goes only after the reap, however long that takes.
         let copy = launch.take_copy();
+        #[cfg(any(test, feature = "test-support"))]
+        let cleanup_hook = cfg.cleanup_hook.clone();
         thread::spawn(move || {
             // Kill the group while the exited leader still holds its ids, then reap.
-            leader.wait_exit();
-            shared.group.finish(leader, move || drop(copy));
+            let wait = leader.wait_exit();
+            shared.group.finish(leader, wait, move || {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(hook) = cleanup_hook {
+                    (hook.0)(Box::new(move || drop(copy)));
+                    return;
+                }
+                drop(copy);
+            });
             shared.on_process_exit();
         });
     }

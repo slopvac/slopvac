@@ -197,7 +197,7 @@ struct State {
     /// How the reap of the leader went: its exit status, or why the wait
     /// failed. No kill runs once this is set.
     reaped: Option<Result<ExitStatus, String>>,
-    /// A kill ran before the leader was reaped.
+    /// A kill ran before the leader exited.
     forced: bool,
     /// The kill teardown ran. It runs once: what it found is killed and
     /// cannot fork, so another walk would find nothing new.
@@ -206,6 +206,8 @@ struct State {
     left: Teardown,
     /// The plugin answered `shutdown` with `null`. Only Windows reads it.
     acknowledged: bool,
+    /// The leader exited, whether or not it is reaped yet.
+    exited: bool,
     /// The leader is reaped and the group unregistered.
     done: bool,
 }
@@ -258,6 +260,21 @@ impl Group {
     pub(crate) fn kill(&self) {
         let mut st = lock(&self.state);
         if st.reaped.is_none() {
+            // A leader that already exited left on its own; the kill only ends its group.
+            st.forced |= !st.exited;
+            self.kill_once(&mut st);
+        }
+    }
+
+    /// Kill the group and the leader after the exit timer of shutdown, unless the leader
+    /// exited, is reaped, or a kill already ran.
+    ///
+    /// Once the leader has exited, the teardown belongs to the waiter's [`Self::finish`]. On
+    /// Windows a kill here would run `taskkill` against the exited leader, which exits 128 and
+    /// leaves a graceful exit with an incomplete teardown.
+    pub(crate) fn kill_unless_exited(&self) {
+        let mut st = lock(&self.state);
+        if st.reaped.is_none() && !st.exited {
             st.forced = true;
             self.kill_once(&mut st);
         }
@@ -286,7 +303,7 @@ impl Group {
         }
     }
 
-    /// Whether a kill ran before the leader was reaped.
+    /// Whether a kill ran before the leader exited.
     pub(crate) fn forced(&self) -> bool {
         lock(&self.state).forced
     }
@@ -318,14 +335,17 @@ impl Group {
         lock(&self.state).acknowledged = true;
     }
 
-    /// End the group after its leader exited: kill everything still in it
+    /// End the group after the waiter's wait for its leader ended: kill everything still in it
     /// while the leader holds its ids, reap the leader, run `after_reap`, then
     /// unregister. A [`Self::wait_done`] that returns `true` has seen `after_reap` finish.
     ///
-    /// Called by the waiter only. A leader that has not exited yet is
-    /// killed and then reaped. On Windows a graceful exit, an answered
-    /// `shutdown` and then status 0 without a kill, skips the tree kill.
-    pub(crate) fn finish(&self, leader: Leader, after_reap: impl FnOnce()) {
+    /// Called by the waiter only. Only a wait that saw the exit records it: after a failed
+    /// wait the leader may still run, and it is killed and then reaped. On Windows a graceful
+    /// exit, an answered `shutdown` and then status 0 without a kill, skips the tree kill.
+    pub(crate) fn finish(&self, leader: Leader, wait: LeaderWait, after_reap: impl FnOnce()) {
+        if wait == LeaderWait::Exited {
+            self.mark_exited();
+        }
         {
             let mut st = lock(&self.state);
             #[cfg(unix)]
@@ -339,17 +359,44 @@ impl Group {
             }
             st.reaped = Some(leader.reap());
         }
+        // The status is known before the cleanup, which can take longer.
+        self.done.notify_all();
         after_reap();
         lock(&LIVE).retain(|g| !std::ptr::eq(Arc::as_ptr(g), self));
         lock(&self.state).done = true;
         self.done.notify_all();
     }
 
+    /// Record that the leader exited, before the teardown and the reap of [`Self::finish`].
+    fn mark_exited(&self) {
+        lock(&self.state).exited = true;
+        self.done.notify_all();
+    }
+
+    /// Wait up to `timeout` until the leader has exited. The wait does not include the
+    /// teardown, the reap and the `after_reap` of [`Self::finish`], which are the host's work:
+    /// under load they can take longer than the plugin's exit timer, and a plugin that left in
+    /// time still left on its own.
+    pub(crate) fn wait_exited(&self, timeout: Duration) -> bool {
+        self.wait_for(timeout, |st| st.exited)
+    }
+
+    /// Wait up to `timeout` until the leader is reaped, whether or not the `after_reap` of
+    /// [`Self::finish`] has run.
+    pub(crate) fn wait_reaped(&self, timeout: Duration) -> bool {
+        self.wait_for(timeout, |st| st.reaped.is_some())
+    }
+
     /// Wait up to `timeout` until the leader is reaped and the group unregistered.
     pub(crate) fn wait_done(&self, timeout: Duration) -> bool {
+        self.wait_for(timeout, |st| st.done)
+    }
+
+    /// Wait up to `timeout` until `reached` holds for the state.
+    fn wait_for(&self, timeout: Duration, reached: impl Fn(&State) -> bool) -> bool {
         let end = Instant::now() + timeout;
         let mut st = lock(&self.state);
-        while !st.done {
+        while !reached(&st) {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return false;
@@ -362,6 +409,16 @@ impl Group {
         }
         true
     }
+}
+
+/// How the waiter's wait for the leader's exit ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeaderWait {
+    /// The leader exited.
+    Exited,
+    /// No exit was seen: the wait failed, or the start failed before a wait. The leader may
+    /// still run.
+    NotSeen,
 }
 
 /// The plugin's top process, owned by the waiter: the launcher on Linux, the
@@ -396,29 +453,36 @@ impl Leader {
 
     /// Block until the leader exits, but leave it unreaped so its ids stay reserved.
     #[cfg(unix)]
-    pub(crate) fn wait_exit(&mut self) {
+    pub(crate) fn wait_exit(&mut self) -> LeaderWait {
         use rustix::io::Errno;
         use rustix::process::{WaitId, WaitIdOptions, waitid};
         let Some(pid) = unix::pid(self.child.id()) else {
-            return;
+            return LeaderWait::NotSeen;
         };
         let opts = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
         loop {
             match waitid(WaitId::Pid(pid), opts) {
-                Ok(Some(s)) if s.exited() || s.killed() || s.dumped() => return,
+                Ok(Some(s)) if s.exited() || s.killed() || s.dumped() => return LeaderWait::Exited,
                 Err(Errno::INTR) => {}
                 // macOS also reports a stop under WEXITED (golang/go#19314).
                 Ok(_) => std::thread::sleep(Duration::from_millis(20)),
                 // Not waitable: `finish` then kills the still unreaped leader.
-                Err(_) => return,
+                Err(_) => return LeaderWait::NotSeen,
             }
         }
     }
 
     /// Block until the leader exits. The open process handle keeps its id reserved.
     #[cfg(not(unix))]
-    pub(crate) fn wait_exit(&mut self) {
-        self.exited = Some(self.child.wait());
+    pub(crate) fn wait_exit(&mut self) -> LeaderWait {
+        let status = self.child.wait();
+        let wait = if status.is_ok() {
+            LeaderWait::Exited
+        } else {
+            LeaderWait::NotSeen
+        };
+        self.exited = Some(status);
+        wait
     }
 
     /// Whether the leader has exited with status 0.
@@ -1473,6 +1537,62 @@ mod tests {
         }
     }
 
+    /// A leader that exits with status 0 at once, as a plugin does after `shutdown` and `exit`.
+    fn exiting_leader() -> std::process::Child {
+        use slopvac_fs::fork_fence::FencedCommand as _;
+        #[cfg(unix)]
+        let mut cmd = std::process::Command::new("/bin/sh");
+        #[cfg(unix)]
+        cmd.args(["-c", "exit 0"]);
+        #[cfg(not(unix))]
+        let mut cmd = std::process::Command::new("cmd");
+        #[cfg(not(unix))]
+        cmd.args(["/C", "exit 0"]);
+        cmd.spawn_fenced().unwrap()
+    }
+
+    /// Once the waiter has published the exit, shutdown's kill after the exit timer leaves the
+    /// teardown to the waiter. A kill there would run `taskkill` on Windows against the exited
+    /// leader, which exits 128, and spoil the graceful exit.
+    #[test]
+    fn a_shutdown_kill_after_the_waiter_saw_the_exit_leaves_the_teardown_to_the_waiter() {
+        let mut leader = Leader::new(exiting_leader());
+        let group = Group::register(leader.child.id(), None);
+        group.acknowledge();
+        let wait = leader.wait_exit();
+        // The waiter published the exit and has not yet entered `finish`.
+        group.mark_exited();
+        group.kill_unless_exited();
+        assert!(
+            !lock(&group.state).killed,
+            "shutdown tore down a group whose leader had exited"
+        );
+        group.finish(leader, wait, || ());
+        assert!(!group.forced());
+        assert!(group.exit_status().is_some_and(|s| s.success()));
+        assert!(group.teardown().is_complete(), "{:?}", group.teardown());
+    }
+
+    /// A wait that saw no exit records none: the leader may still run, and `finish` kills it.
+    /// Shutdown then finds no exit, so the plugin did not leave on its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_wait_records_no_exit_and_the_leader_is_killed() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let child = std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn_fenced()
+            .unwrap();
+        let group = Group::register(child.id(), None);
+        group.finish(Leader::new(child), LeaderWait::NotSeen, || ());
+        assert!(
+            !group.wait_exited(Duration::ZERO),
+            "a failed wait counted as an exit"
+        );
+        let status = group.exit_status();
+        assert_eq!(status.and_then(|s| s.signal()), Some(9), "{status:?}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_teardown_that_cannot_name_its_leader_is_incomplete() {
@@ -1501,7 +1621,7 @@ mod tests {
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
-        let timed_out = slopvac_fs::fork_fence::timed_out;
+        let timed_out = slopvac_fs::fork_fence::timed_out_here;
         let before = timed_out();
         let table = TableSource {
             program: PathBuf::from("/bin/ps"),
@@ -1515,7 +1635,8 @@ mod tests {
         let left = tear_down(child.id(), Some(&table), Then::Kill);
         let status = child.wait().unwrap();
         // All three are seen while the writer still holds the fence. The walk met the held
-        // fence and gave up on it, rather than passing its deadline before it reached `ps`.
+        // fence and gave up on it, rather than passing its deadline before it reached `ps`. The
+        // walk runs on this thread, so a spawn of another test in the process does not count.
         assert!(timed_out() > before, "the walk never waited on the fence");
         assert!(left.incomplete, "{left:?}");
         assert_eq!(status.signal(), Some(9), "{status:?}");

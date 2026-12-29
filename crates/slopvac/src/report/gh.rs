@@ -612,13 +612,14 @@ mod tests {
         );
     }
 
-    /// A fence held for writing does not stretch the run's budget. With the fence held and the
-    /// budget spent, the run ends as one killed at its deadline before the fence is released,
-    /// and `gh` never starts. A spawn past the fence would report the missing program instead.
-    /// On a run that waits for the fence, this test hangs until the runner's timeout ends it.
+    /// A fence held for writing must not stretch the run's budget, so its spawn takes the fence
+    /// with the budget's deadline. With the budget spent, both runs give up at the fence, and
+    /// `gh` never starts: a spawn that ignored the deadline would start it, or report the
+    /// missing program. The test counts the give-ups of its own thread and holds no fence, so
+    /// other tests in the same process neither move the count nor wait on this test.
     #[cfg(unix)]
     #[test]
-    fn a_held_fence_and_a_spent_budget_time_out_without_starting_gh() {
+    fn a_spent_budget_gives_up_at_the_fence_without_starting_gh() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("started");
         let started = SystemGh::at(
@@ -626,12 +627,13 @@ mod tests {
             Duration::ZERO,
         );
         let missing = SystemGh::at(dir.path().join("missing"), Duration::ZERO);
-        let writer = slopvac_fs::fork_fence::writing();
+        let before = slopvac_fs::fork_fence::timed_out_here();
         let ran = started.create("t", Path::new("/tmp/b"));
         let refused = missing.create("t", Path::new("/tmp/b"));
-        drop(writer);
+        let gave_up = slopvac_fs::fork_fence::timed_out_here() - before;
         assert_eq!(ran, Err(GhError::Failed(None)));
         assert_eq!(refused, Err(GhError::Failed(None)));
+        assert_eq!(gave_up, 2, "both runs give up at the fence on this thread");
         assert!(!marker.exists(), "gh started");
     }
 

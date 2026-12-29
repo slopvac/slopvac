@@ -46,20 +46,24 @@ struct Fence {
     holders: Mutex<Holders>,
     /// Signalled whenever the fence may have come free.
     freed: Condvar,
-    /// How many spawns gave up on the fence at their deadline.
-    #[cfg(any(test, feature = "test-support"))]
-    timed_out: std::sync::atomic::AtomicUsize,
 }
 
 /// The process's fence, which every spawn and write through this module takes.
 static FENCE: Fence = Fence::new();
 
-/// How many spawns have given up on the fence at their deadline so far, for a test that must
-/// show a spawn met a held fence.
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// How many spawns of this thread have given up on a fence at their deadline.
+    static TIMED_OUT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many spawns of the calling thread have given up on the fence at their deadline so far,
+/// for a test that must show its own spawn met the fence. A spawn gives up on the thread that
+/// called it, so a spawn of another test in the same process never moves this count.
 #[cfg(any(test, feature = "test-support"))]
 #[must_use]
-pub fn timed_out() -> usize {
-    FENCE.timed_out.load(std::sync::atomic::Ordering::Relaxed)
+pub fn timed_out_here() -> usize {
+    TIMED_OUT_HERE.with(std::cell::Cell::get)
 }
 
 impl Fence {
@@ -71,8 +75,6 @@ impl Fence {
                 waiting: 0,
             }),
             freed: Condvar::new(),
-            #[cfg(any(test, feature = "test-support"))]
-            timed_out: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -158,8 +160,7 @@ impl Fence {
             // A writer may be waiting only for this spawn to stop waiting.
             self.freed.notify_all();
             #[cfg(any(test, feature = "test-support"))]
-            self.timed_out
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            TIMED_OUT_HERE.with(|n| n.set(n.get() + 1));
             return None;
         }
         h.spawning = true;
@@ -359,13 +360,14 @@ mod tests {
                 deadline
             }
         };
+        let before = super::timed_out_here();
         let got = spawn_by_at(fence, &mut Command::new(MISSING), deadline, clock);
         assert_eq!(kind(got), Some(std::io::ErrorKind::TimedOut));
         assert!(
             reads.load(Ordering::SeqCst) >= 2,
             "the spawn did not wait on the held fence"
         );
-        assert_eq!(fence.timed_out.load(Ordering::Relaxed), 1);
+        assert_eq!(super::timed_out_here() - before, 1);
         // The second writer runs on its own thread and is joined while the first guard is
         // live: writers do not wait for each other, and a fence that only admits reentry
         // on one thread would hang here.

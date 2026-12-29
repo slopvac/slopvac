@@ -70,6 +70,9 @@ pub use cli::{
 };
 pub use error::{CompleteError, PluginError, Refusal, RpcError, StartError, TrustTarget};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use host::CleanupHook;
 pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
     StderrLog, Timeouts,

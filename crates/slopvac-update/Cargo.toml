@@ -37,6 +37,8 @@ ureq.workspace = true
 [dev-dependencies]
 minisign.workspace = true
 rstest.workspace = true
+# The fence test counts the spawns of its own thread that give up on the fork fence.
+slopvac-fs = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

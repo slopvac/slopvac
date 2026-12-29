@@ -102,6 +102,14 @@ pub(crate) enum HostMessage {
         /// The stderr tail with a leading newline, or empty, escaped.
         stderr: String,
     },
+    /// The plugin shut down cleanly, but the host's cleanup after its exit outlasted its wait.
+    #[code("plugin-cleanup-incomplete")]
+    #[message("the host's cleanup after the plugin's exit did not finish in time")]
+    #[expect(
+        dead_code,
+        reason = "`slopvac review` reports the code from `Shutdown::clean_but_for_cleanup` under its own text; the code stays registered here"
+    )]
+    CleanupIncomplete,
     /// A framing error, a limit breach or a duplicate key.
     #[code("plugin-protocol-violation")]
     #[message("plugin protocol violation: {detail}")]

@@ -448,13 +448,14 @@ mod tests {
         assert_eq!(plain(r"C:\Users\x"), r"C:\Users\x");
     }
 
-    /// A fence held for writing does not stretch a git call's budget. With the fence held and
-    /// the budget spent, the call times out before the fence is released, and git never
-    /// starts. A spawn past the fence would report the missing program instead. On a call that
-    /// waits for the fence, this test hangs until the runner's timeout ends it.
+    /// A fence held for writing must not stretch the run's budget, so its spawn takes the fence
+    /// with the budget's deadline. With the budget spent, both runs give up at the fence, and
+    /// `git` never starts: a spawn that ignored the deadline would start it, or report the
+    /// missing program. The test counts the give-ups of its own thread and holds no fence, so
+    /// other tests in the same process neither move the count nor wait on this test.
     #[cfg(unix)]
     #[test]
-    fn a_held_fence_and_a_spent_budget_time_out_without_starting_git() {
+    fn a_spent_budget_gives_up_at_the_fence_without_starting_git() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("started");
@@ -467,14 +468,14 @@ mod tests {
             options.program = program.as_os_str().to_owned();
             options
         };
-        let writer = slopvac_fs::fork_fence::writing();
+        let before = slopvac_fs::fork_fence::timed_out_here();
         let started = run(dir.path(), &["status"], &options(&program));
         let refused = run(
             dir.path(),
             &["status"],
             &options(&dir.path().join("missing")),
         );
-        drop(writer);
+        let gave_up = slopvac_fs::fork_fence::timed_out_here() - before;
         assert!(
             matches!(started, Err(DiffError::TimedOut(_))),
             "{started:?}"
@@ -483,6 +484,7 @@ mod tests {
             matches!(refused, Err(DiffError::TimedOut(_))),
             "{refused:?}"
         );
+        assert_eq!(gave_up, 2, "both runs give up at the fence on this thread");
         assert!(!marker.exists(), "git started");
     }
 }
