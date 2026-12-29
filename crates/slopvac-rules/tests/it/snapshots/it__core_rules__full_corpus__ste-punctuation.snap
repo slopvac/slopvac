@@ -418,3 +418,7 @@ expression: out
 5902	core:ste-punctuation.semicolon-used	1315..1316	";"
 5902	core:ste-punctuation.semicolon-used	3055..3056	";"
 5902	core:ste-punctuation.semicolon-used	3660..3661	";"
+5903	core:ste-punctuation.semicolon-used	3254..3255	";"
+5903	core:ste-punctuation.semicolon-used	3324..3325	";"
+5903	core:ste-punctuation.semicolon-used	3388..3389	";"
+5904	core:ste-punctuation.hyphen-group-too-long	1210..1239	"root-notices-in-other-formats"
