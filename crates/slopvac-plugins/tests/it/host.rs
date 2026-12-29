@@ -2633,7 +2633,9 @@ mod conformance {
         assert!(shown.contains("plugin speaks 2"), "{shown}");
     }
 
-    /// Conformance: V4. A reply version past `u32::MAX` is still a whole number of 1 or more
+    /// Conformance: V4
+    ///
+    /// A reply version past `u32::MAX` is still a whole number of 1 or more
     /// (`ProtocolVersion` has no upper bound), so it is a version the host does not speak, not
     /// an invalid reply.
     #[rstest::rstest]
