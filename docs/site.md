@@ -59,7 +59,7 @@ Run `task docs-check` locally after `task docs` to check that `build/site-src` m
 
 `task docs`, `task docs-check`, and `task docs-site` build the CLI into the default `target` directory (`scripts/docs/build_site.py`), which can replace the binary that concurrent tests use. Do not run them while nextest runs.
 
-Run `task docs-site` to build the Starlight site in `site/dist` and copy the rustdoc output to `site/dist/api`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
+Run `task docs-site` to build the Starlight site in `site/dist`. It copies the rustdoc output to `site/dist/api` and renders the Python SDK reference with pdoc into `site/dist/api/python`. It needs Node from `mise.toml`. Renovate watches `site/package.json`.
 
 GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on pushes to `main`. It calls `.github/workflows/docs-site.yml`, which also runs from `test.yml` on pull requests when the `docs-site` path class matches. A pull request builds everything and deploys nothing. The build steps are:
 

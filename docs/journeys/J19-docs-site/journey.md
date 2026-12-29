@@ -417,7 +417,7 @@ EOF
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
 - SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins no version, as for the released 3.0.0 (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
-- SC8: 4 of 4 plugin and SDK pages answer 200, and the validation plugin page names every Python and data-only pack of the index (S9).
+- SC8: 4 of 4 plugin and SDK pages answer 200, and both checks of S9 on the validation plugin page print `True` (S9). Its table rows are exactly the Python and data-only packs of the index. A paragraph says that the Rust and TypeScript SDKs are not published yet.
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 

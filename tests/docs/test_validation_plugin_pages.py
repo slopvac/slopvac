@@ -50,6 +50,20 @@ pr = false
 """
 
 
+def _ids_by_heading(published: set[str], index: Path) -> dict[str, list[str]]:
+    """The plugin column of the generated page, grouped by the heading above each table."""
+    page = validation_plugin_pages.generate_validation_plugins(published, index)[
+        "guides/validation-plugins.md"
+    ]
+    ids: dict[str, list[str]] = {}
+    for line in page.splitlines():
+        if line.startswith("## "):
+            ids[line[3:]] = []
+        elif line.startswith("| `"):
+            ids[list(ids)[-1]].append(line.split(" | ")[0][2:])
+    return ids
+
+
 def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
     index = tmp_path / "index.toml"
     index.write_text(INDEX)
@@ -103,11 +117,15 @@ def test_the_repository_index_gives_a_row_per_pack() -> None:
 def test_the_page_lists_only_the_published_languages_and_the_data_packs(tmp_path: Path) -> None:
     index = tmp_path / "index.toml"
     index.write_text(INDEX)
-    page = validation_plugin_pages.generate_validation_plugins({"python"}, index)[
-        "guides/validation-plugins.md"
-    ]
-    assert "`py-tagger`" in page and "`data-full`" in page
-    assert "`rs-tagger`" not in page
+    assert _ids_by_heading({"python"}, index) == {
+        "Python": ["`py-tagger`"],
+        "Data-only packs": ["`data-full`"],
+    }
+    assert _ids_by_heading({"rust", "python"}, index) == {
+        "Rust": ["`rs-tagger`"],
+        "Python": ["`py-tagger`"],
+        "Data-only packs": ["`data-full`"],
+    }
     assert validation_plugin_pages.generate_validation_plugins(set(), index) == {}
 
 

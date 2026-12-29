@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 import json
 import sys
@@ -16,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
 import guide_pages
+import llms
 import mdlinks
 import nav
 import starlight
@@ -160,19 +160,13 @@ def test_validation_plugins_page_is_absent_when_no_sdk_is_published() -> None:
     assert _vp_page(set()) == {}
 
 
-def test_the_site_builds_with_two_sdks_published_and_one_unpublished(
-    tmp_path: Path,
-) -> None:
-    site = dataclasses.replace(
-        build_site.load_site(), sdk_published=frozenset({"python", "rust"})
-    )
-    page = build_site.build(site, guides_dir=_guides(tmp_path))[
+def test_the_llms_gate_accepts_the_notice_for_one_unpublished_sdk() -> None:
+    published = {"python", "rust"}
+    pages = _vp_page(published)
+    assert llms.forbidden_problems(pages, list(pages), published=published) == []
+    assert "The SDK for TypeScript is not published yet." in pages[
         "guides/validation-plugins.md"
     ]
-    for language in ("python", "rust", "data"):
-        assert all(f"`{i}`" in page for i in _vp_ids(language))
-    assert not any(f"`{i}`" in page for i in _vp_ids("typescript"))
-    assert "The SDK for TypeScript is not published yet." in page
 
 
 def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:
