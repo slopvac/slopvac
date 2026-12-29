@@ -269,3 +269,84 @@ fn a_named_excluded_directory_gets_the_notice(
     assert_eq!(documents(&linted).len(), 1);
     assert_eq!(excluded_notices(&linted), Vec::<String>::new());
 }
+
+/// A repository whose root config is `config`, with `drafts/<file>` for each of `files`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn drafts_project(config: &str, files: &[&str]) -> tempfile::TempDir {
+    let guard = tempfile::tempdir().unwrap();
+    let root = guard.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join("slopvac.toml"), config).unwrap();
+    for file in files {
+        let path = root.join("drafts").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "# A\n\nText here.\n").unwrap();
+    }
+    guard
+}
+
+/// The notice of a named directory follows what its walk found: it is given when `exclude`
+/// covered every walked file, and not when the walk kept one, whichever path directly under
+/// the directory a pattern would match.
+#[rstest::rstest]
+#[case::a_kept_file_beside_an_excluded_name(
+    "drafts/probe.md",
+    &["keep.md"],
+    &["drafts/keep.md"],
+    false
+)]
+#[case::a_partial_glob_that_keeps_a_nested_file(
+    "drafts/*.md",
+    &["a.md", "sub/b.md"],
+    &["drafts/sub/b.md"],
+    false
+)]
+#[case::every_walked_file_nested_and_excluded("drafts/sub/**", &["sub/b.md"], &[], true)]
+fn a_named_directory_notice_follows_its_walk(
+    #[case] pattern: &str,
+    #[case] files: &[&str],
+    #[case] linted: &[&str],
+    #[case] noticed: bool,
+) {
+    let config = format!("schema_version = 3\nexclude = [\"{pattern}\"]\n");
+    let project = drafts_project(&config, files);
+    let report = report_of(project.path(), &["drafts"], None);
+    assert_eq!(documents(&report), linted);
+    let named_drafts: Vec<String> = excluded_notices(&report)
+        .into_iter()
+        .filter(|n| n.starts_with("drafts:"))
+        .collect();
+    assert_eq!(!named_drafts.is_empty(), noticed, "{report}");
+}
+
+/// Standard input is read and checked before `exclude` applies (config.md, section 2,
+/// rule 7): a stream that is not UTF-8 fails with `input-not-utf8` and exit 2 whether or not
+/// `exclude` covers its `--stdin-filename`.
+#[rstest::rstest]
+#[case::excluded_filename("vendor/a.md")]
+#[case::included_filename("kept/a.md")]
+fn a_stdin_stream_that_is_not_utf8_fails_before_exclude_applies(#[case] name: &str) {
+    let project = named_project(None, "vendor");
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(project.path())
+        .args([
+            "lint",
+            "--stdin",
+            "--stdin-filename",
+            name,
+            "--format",
+            "json",
+        ])
+        .stdin(vec![b'#', b' ', 0xff, b'\n'])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("input-not-utf8"), "{stderr}");
+    assert!(
+        !String::from_utf8_lossy(&out.stdout).contains("input-excluded"),
+        "{out:?}"
+    );
+}
