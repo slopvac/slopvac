@@ -761,52 +761,71 @@ fn tree(root: &Path) -> std::io::Result<Vec<(String, &'static str, Vec<u8>)>> {
     Ok(out)
 }
 
-/// Run `init` with `args` in `work` and require a refusal (exit 2, empty stdout) that leaves
-/// every entry under `watched` as it was: bytes, entry types, link targets and directories.
-fn refused_unchanged(work: &Path, watched: &Path, args: &[&str]) -> TestResult {
+/// The code of a refusal by the harness preflight.
+const UNSAFE: &str = "steering-unsafe-target";
+
+/// Run `init` with `args` in `work` and require a refusal with `code` (exit 2, empty stdout)
+/// that leaves every entry under `watched` as it was: bytes, entry types, link targets and
+/// directories.
+fn refused_unchanged(work: &Path, watched: &Path, args: &[&str], code: &str) -> TestResult {
     let before = tree(watched)?;
     slopvac(work)
         .arg("init")
         .args(args)
         .assert()
         .code(2)
-        .stdout("");
+        .stdout("")
+        .stderr(predicate::str::starts_with(format!("error[{code}]: ")));
     assert_eq!(tree(watched)?, before, "{args:?}");
     Ok(())
 }
 
-/// The single-harness refusal that `main` makes before that harness writes: the skill path is
-/// a directory, so the install refuses before it writes the steering file. The config is
-/// published first and stays: `init` writes it before it installs any harness (8l4.11.63).
+/// The single-harness refusal: the skill path is a directory, so the install refuses. `init`
+/// checks every harness before it publishes the config, so the config is not written either
+/// (8l4.11.63).
 #[test]
-fn a_harness_refusal_leaves_its_own_steering_file_unwritten() -> TestResult {
-    let reference = tempfile::tempdir()?;
-    slopvac(reference.path())
-        .args(["init", "--skip-agents"])
-        .assert()
-        .success();
+fn a_harness_refusal_leaves_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     fs::create_dir_all(work.path().join(".agents/skills/slopvac-prose/SKILL.md"))?;
-    let before = tree(work.path())?;
-    slopvac(work.path())
-        .args(["init", "--harness", "agents"])
-        .assert()
-        .code(2)
-        .stdout("wrote slopvac.toml\nharnesses: agents\n");
-    assert_eq!(
-        fs::read(work.path().join("slopvac.toml"))?,
-        fs::read(reference.path().join("slopvac.toml"))?
-    );
-    let mut after = tree(work.path())?;
-    after.retain(|(rel, _, _)| rel != "slopvac.toml");
-    assert_eq!(after, before);
-    Ok(())
+    refused_unchanged(work.path(), work.path(), &["--harness", "agents"], UNSAFE)
+}
+
+/// With `--force`, a refusal also leaves the existing config as it was.
+#[test]
+fn a_harness_refusal_under_force_keeps_the_existing_config() -> TestResult {
+    let work = tempfile::tempdir()?;
+    fs::write(work.path().join("slopvac.toml"), "# mine\n")?;
+    fs::create_dir_all(work.path().join(".agents/skills/slopvac-prose/SKILL.md"))?;
+    refused_unchanged(
+        work.path(),
+        work.path(),
+        &["--force", "--harness", "agents"],
+        UNSAFE,
+    )
+}
+
+/// In a project directory that does not exist yet, a config path that is also the steering file
+/// refuses, and the directory is not created.
+#[test]
+fn a_config_that_is_the_steering_file_of_a_new_project_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let args = ["--path", "new/AGENTS.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// A later harness's refusal leaves the earlier harness's files unwritten: `claude` installs
+/// cleanly, `omp` refuses because its skill path is a directory.
+#[test]
+fn a_later_harness_refusal_leaves_the_earlier_harness_unwritten() -> TestResult {
+    let work = tempfile::tempdir()?;
+    fs::create_dir_all(work.path().join(".omp/skills/slopvac-prose/SKILL.md"))?;
+    let args = ["--harness", "claude", "--harness", "omp"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 2: `.omp` links to the config that `init` is about to create.
 #[cfg(unix)]
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn a_harness_directory_linked_to_the_new_config_leaves_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     std::os::unix::fs::symlink("target.md", work.path().join(".omp"))?;
@@ -818,35 +837,32 @@ fn a_harness_directory_linked_to_the_new_config_leaves_the_tree_unchanged() -> T
         "--harness",
         "omp",
     ];
-    refused_unchanged(work.path(), work.path(), &args)
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 2: the steering file links to the config that `init` is about to create.
 #[cfg(unix)]
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn a_steering_file_linked_to_the_new_config_leaves_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     std::os::unix::fs::symlink("config.md", work.path().join("AGENTS.md"))?;
     let args = ["--path", "config.md", "--harness", "agents"];
-    refused_unchanged(work.path(), work.path(), &args)
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 2: publishing the config gives `AGENTS.override.md` text, so Codex would
 /// pick the config as its steering file.
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn a_config_that_becomes_the_codex_override_leaves_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     let args = ["--path", "AGENTS.override.md", "--harness", "codex"];
-    refused_unchanged(work.path(), work.path(), &args)
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 3: OMP's steering file and its kept skill both link to the missing
 /// `AGENTS.md` that the agents harness creates.
 #[cfg(unix)]
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn kept_omp_files_linked_to_a_missing_agents_md_leave_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     let skill_dir = work.path().join(".omp/skills/slopvac-prose");
@@ -854,13 +870,12 @@ fn kept_omp_files_linked_to_a_missing_agents_md_leave_the_tree_unchanged() -> Te
     std::os::unix::fs::symlink("../AGENTS.md", work.path().join(".omp/AGENTS.md"))?;
     std::os::unix::fs::symlink("../../../AGENTS.md", skill_dir.join("SKILL.md"))?;
     let args = ["--no-skills", "--harness", "agents", "--harness", "omp"];
-    refused_unchanged(work.path(), work.path(), &args)
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 4: the kept skill links by an absolute path to the missing `AGENTS.md`.
 #[cfg(unix)]
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn a_kept_skill_absolutely_linked_to_a_missing_agents_md_leaves_the_tree_unchanged() -> TestResult {
     let work = tempfile::tempdir()?;
     let skill_dir = work.path().join(".agents/skills/slopvac-prose");
@@ -873,14 +888,13 @@ fn a_kept_skill_absolutely_linked_to_a_missing_agents_md_leaves_the_tree_unchang
         "--harness",
         "opencode",
     ];
-    refused_unchanged(work.path(), work.path(), &args)
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
 }
 
 /// Review round 5: the kept skill directory links by an absolute path to a sibling
 /// directory outside the project, whose `SKILL.md` links back to the missing `AGENTS.md`.
 #[cfg(unix)]
 #[test]
-#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
 fn a_two_link_chain_through_a_sibling_directory_leaves_both_trees_unchanged() -> TestResult {
     let outer = tempfile::tempdir()?;
     let project = outer.path().join("project");
@@ -896,5 +910,117 @@ fn a_two_link_chain_through_a_sibling_directory_leaves_both_trees_unchanged() ->
         "--harness",
         "opencode",
     ];
-    refused_unchanged(&project, outer.path(), &args)
+    refused_unchanged(&project, outer.path(), &args, UNSAFE)
+}
+
+/// Codex's override links, dangling, to the skill that Claude writes first. After Claude's
+/// install Codex would pick that skill as its steering file and append the block to it.
+#[cfg(unix)]
+#[test]
+fn a_codex_override_linked_to_an_earlier_harness_skill_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink(
+        ".claude/skills/slopvac-prose/SKILL.md",
+        work.path().join("AGENTS.override.md"),
+    )?;
+    let args = ["--harness", "claude", "--harness", "codex"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// A config name that differs from the steering file only in case is one file on a
+/// case-insensitive file system, so `init` refuses it on every file system.
+#[test]
+fn a_config_named_like_the_steering_file_in_another_case_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let args = ["--path", "agents.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// A steering file that links to another harness's skill spelled in another case.
+#[cfg(unix)]
+#[test]
+fn a_steering_file_linked_to_a_skill_in_another_case_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink(
+        ".claude/skills/slopvac-prose/skill.md",
+        work.path().join("AGENTS.md"),
+    )?;
+    let args = ["--harness", "agents", "--harness", "claude"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// Review round 6: full case folding makes `ſ` an `s`, so `AGENTſ.md` is `AGENTS.md` on a
+/// case-folding file system such as ext4 with casefold, and `init` refuses it on every file
+/// system.
+#[test]
+fn a_config_named_like_the_steering_file_by_case_folding_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let args = ["--path", "AGENTſ.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// Review round 6: the two steering files link to the missing `mid.md` and `mid.md/child.md`,
+/// so once the agents harness writes `mid.md` the Claude write lands below a file. Neither
+/// target is near the config, so only the written-target ancestor rule refuses.
+#[cfg(unix)]
+#[test]
+fn a_steering_file_below_another_written_target_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink("mid.md", work.path().join("AGENTS.md"))?;
+    std::os::unix::fs::symlink("mid.md/child.md", work.path().join("CLAUDE.md"))?;
+    let args = ["--no-skills", "--harness", "agents", "--harness", "claude"];
+    refused_unchanged(work.path(), work.path(), &args, UNSAFE)
+}
+
+/// Review round 6: in a project root of 4,072 bytes the config and steering paths stay under
+/// Linux's `PATH_MAX`, but the absolute path of OMP's kept skill does not. The layout is that
+/// of `kept_omp_files_linked_to_a_missing_agents_md_leave_the_tree_unchanged`. A lookup that
+/// fails for a reason other than a missing name refuses before any write, rather than take
+/// the kept skill for no link. The project is built and compared at a short path and moved
+/// deep only for the run, since the test cannot reach the skill there by an absolute path.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kept_skill_past_path_max_leaves_the_tree_unchanged() -> TestResult {
+    const ROOT_LEN: usize = 4072;
+    let outer = tempfile::tempdir()?;
+    let shallow = outer.path().join("p");
+    let skill_dir = shallow.join(".omp/skills/slopvac-prose");
+    fs::create_dir_all(&skill_dir)?;
+    std::os::unix::fs::symlink("../AGENTS.md", shallow.join(".omp/AGENTS.md"))?;
+    std::os::unix::fs::symlink("../../../AGENTS.md", skill_dir.join("SKILL.md"))?;
+    let before = tree(&shallow)?;
+    let mut parent = outer.path().to_path_buf();
+    while ROOT_LEN - parent.as_os_str().len() > 256 {
+        parent.push("d".repeat(200));
+    }
+    fs::create_dir_all(&parent)?;
+    let root = parent.join("p".repeat(ROOT_LEN - parent.as_os_str().len() - 1));
+    assert_eq!(root.as_os_str().len(), ROOT_LEN);
+    fs::rename(&shallow, &root)?;
+    slopvac(&root)
+        .args([
+            "init",
+            "--no-skills",
+            "--harness",
+            "agents",
+            "--harness",
+            "omp",
+        ])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::starts_with("error[setup-io]: "));
+    fs::rename(&root, &shallow)?;
+    assert_eq!(tree(&shallow)?, before);
+    Ok(())
+}
+
+/// Review round 6: each harness gets setup's own checks before the batch comparison, so an
+/// existing `AGENTS.md` that is not UTF-8 and is also `--path` refuses with setup's code.
+#[test]
+fn a_config_that_is_a_steering_file_not_in_utf8_keeps_the_setup_code() -> TestResult {
+    let work = tempfile::tempdir()?;
+    fs::write(work.path().join("AGENTS.md"), b"\xff\n")?;
+    let args = ["--path", "AGENTS.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args, "steering-not-utf8")
 }

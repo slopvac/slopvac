@@ -8,7 +8,7 @@ use slopvac_agents::content::{self, BlockKind};
 use slopvac_agents::harness::{AgentFormat, SKILL_NAME};
 use slopvac_agents::setup::{
     EXIT_FINDINGS, EXIT_INCOMPLETE, EXIT_OK, Options, command, execute,
-    install_keeping_unrequested, options,
+    install_keeping_unrequested, options, preflight_keeping_unrequested,
 };
 
 fn opts(root: &Path, harness: &str) -> Options {
@@ -283,6 +283,69 @@ fn usage_errors() {
     for c in cases {
         assert_eq!(execute(&c).unwrap_err().code(), "setup-usage", "{c:?}");
     }
+}
+
+/// In a project directory that does not exist yet, the preflight refuses the options that
+/// install refuses.
+#[test]
+fn preflight_in_a_missing_project_checks_the_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let config = root.join("slopvac.toml");
+    let cases = [
+        Options {
+            agent: true,
+            ..opts(&root, "kiro")
+        },
+        Options {
+            reviewer_model: Some("m".into()),
+            ..opts(&root, "claude")
+        },
+        Options {
+            agent: true,
+            reviewer_model: Some("a b\nc".into()),
+            ..opts(&root, "claude")
+        },
+        Options {
+            harness: None,
+            ..opts(&root, "claude")
+        },
+    ];
+    for c in cases {
+        let err = preflight_keeping_unrequested(&config, std::slice::from_ref(&c)).unwrap_err();
+        assert_eq!(err.code(), "setup-usage", "{c:?}");
+    }
+    assert!(!root.exists());
+}
+
+/// In a project directory that does not exist yet, the preflight compares the reviewer agent
+/// file with the config.
+#[test]
+fn preflight_in_a_missing_project_compares_the_agent_file_with_the_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let agent = Options {
+        agent: true,
+        ..opts(&root, "claude")
+    };
+    let err =
+        preflight_keeping_unrequested(&root.join(".claude/agents/slopvac-reviewer.md"), &[agent])
+            .unwrap_err();
+    assert_eq!(err.code(), "steering-unsafe-target");
+    assert!(!root.exists());
+}
+
+/// A project root that is a regular file is no missing project: the preflight refuses it as
+/// install does.
+#[test]
+fn preflight_refuses_a_project_root_that_is_a_file_as_install_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("file");
+    fs::write(&root, "x").unwrap();
+    let o = opts(&root, "agents");
+    let installed = install_keeping_unrequested(&o).unwrap_err();
+    let err = preflight_keeping_unrequested(&dir.path().join("slopvac.toml"), &[o]).unwrap_err();
+    assert_eq!(err.code(), installed.code());
 }
 
 #[test]

@@ -56,6 +56,17 @@ impl Harness {
         target(self.steering)
     }
 
+    /// Every file [`Harness::steering_path`] can pick, whichever files exist: for Codex the
+    /// override comes first.
+    pub(crate) fn steering_candidates(&self) -> Result<Vec<PathBuf>, AgentsError> {
+        let mut out = Vec::new();
+        if self.name == "codex" {
+            out.push(target("AGENTS.override.md")?);
+        }
+        out.push(target(self.steering)?);
+        Ok(out)
+    }
+
     /// The skill file, if the harness loads project skills.
     pub fn skill_path(&self) -> Result<Option<PathBuf>, AgentsError> {
         self.skills

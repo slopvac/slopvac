@@ -15,6 +15,8 @@ use crate::managed;
 use crate::messages::{AgentsMessage, AgentsPhrase, AgentsText, quoted};
 use crate::setup_output::{BuiltinFile, FileAction, FileState};
 
+mod landing;
+
 /// Exit code: pass.
 pub const EXIT_OK: u8 = 0;
 /// Exit code: a check found missing or stale files.
@@ -316,7 +318,8 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
     })
 }
 
-fn plan(opts: &Options) -> Result<Plan, AgentsError> {
+/// The harness `opts` names, once its options pass the checks that every run makes.
+fn checked(opts: &Options) -> Result<Harness, AgentsError> {
     let name = opts
         .harness
         .as_deref()
@@ -356,6 +359,11 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
             })?;
         }
     }
+    Ok(harness)
+}
+
+fn plan(opts: &Options) -> Result<Plan, AgentsError> {
+    let harness = checked(opts)?;
     // `inherit` leaves the choice to the harness, which is the same as no model.
     let model = opts
         .reviewer_model
@@ -629,7 +637,15 @@ enum Unrequested {
     Keep,
 }
 
-fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
+/// The targets `install` writes under `unrequested`, and the skill it keeps in place.
+struct Targets<'p> {
+    skill: Option<&'p PathBuf>,
+    agent: Option<&'p PathBuf>,
+    retained: Option<&'p PathBuf>,
+}
+
+/// Check every target of `p` before writing any, so a refusal leaves every file unchanged.
+fn preflight(p: &Plan, unrequested: Unrequested) -> Result<Targets<'_>, AgentsError> {
     let project = &p.project;
     // An unrequested skill goes only when no other harness that shares it still uses it.
     let (skill, retained) = skill_split(p, unrequested)?;
@@ -637,8 +653,6 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         .agent
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
-    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
-    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let mut all = vec![p.steering.as_path()];
     all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;
@@ -649,6 +663,18 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;
     }
+    Ok(Targets {
+        skill,
+        agent,
+        retained,
+    })
+}
+
+fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
+    let project = &p.project;
+    // A write that fails after an earlier one succeeded, and a change by another writer, are
+    // not rolled back.
+    let Targets { skill, agent, .. } = preflight(p, unrequested)?;
     let preamble = if p.harness.name == "kiro" && !project.exists(&p.steering)? {
         "---\ninclusion: always\n---"
     } else {
@@ -772,4 +798,139 @@ pub fn install_keeping_unrequested(opts: &Options) -> Result<Outcome, AgentsErro
         return Err(usage(AgentsPhrase::InstallFlags.as_static()));
     }
     install(&plan(opts)?, Unrequested::Keep)
+}
+
+/// What a target is to the run that touches it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// A steering file, which takes the shared block.
+    Steering,
+    /// A managed file, written whole.
+    Managed,
+}
+
+/// The targets of several installs, each as the key of where a write to it lands (see
+/// [`landing::key`]) and as spelled.
+#[derive(Default)]
+struct Landings {
+    /// Every target a run writes, with every steering file its harness could pick.
+    written: Vec<(PathBuf, Role, PathBuf)>,
+    kept: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Landings {
+    fn add(&mut self, opts: &Options) -> Result<(), AgentsError> {
+        if opts.list || opts.remove || opts.check {
+            return Err(usage(AgentsPhrase::InstallFlags.as_static()));
+        }
+        // Only a root that does not exist takes the `else` branch; any other root, also a
+        // file, gets the checks of install, which refuse it as install does.
+        let exists = opts
+            .root
+            .try_exists()
+            .map_err(|e| AgentsError::io(".", e))?;
+        let (harness, managed, kept) = if exists {
+            let p = plan(opts)?;
+            let t = preflight(&p, Unrequested::Keep)?;
+            let managed: Vec<PathBuf> = t.skill.into_iter().chain(t.agent).cloned().collect();
+            (p.harness, managed, t.retained.cloned())
+        } else {
+            // A project directory that does not exist yet holds no file to check or keep.
+            let harness = checked(opts)?;
+            let skill = harness.skill_path()?.filter(|_| !opts.no_skill);
+            let agent = harness.agent_path()?.filter(|_| opts.agent);
+            (harness, skill.into_iter().chain(agent).collect(), None)
+        };
+        let land = |rel: &Path| match landing::key(&opts.root.join(rel)) {
+            Ok(at) => Ok(at.map(|at| (at, rel.to_owned()))),
+            Err(e) => Err(AgentsError::io(rel, e)),
+        };
+        // Codex picks the override once an earlier run gives it text, so every steering file
+        // the harness could pick counts as written.
+        let steering = harness.steering_candidates()?;
+        let roles = steering
+            .iter()
+            .map(|rel| (rel, Role::Steering))
+            .chain(managed.iter().map(|rel| (rel, Role::Managed)));
+        for (rel, role) in roles {
+            self.written
+                .extend(land(rel)?.map(|(at, rel)| (at, role, rel)));
+        }
+        if let Some(kept) = kept.as_deref() {
+            self.kept.extend(land(kept)?);
+        }
+        Ok(())
+    }
+
+    /// The first target that breaks a rule of [`preflight_keeping_unrequested`].
+    fn clash(&self, config: Option<&Path>) -> Option<&Path> {
+        self.under_config(config)
+            .or_else(|| self.crossed())
+            .or_else(|| self.overwritten())
+    }
+
+    fn under_config(&self, config: Option<&Path>) -> Option<&Path> {
+        let config = config?;
+        let written = self.written.iter().map(|(at, _, rel)| (at, rel));
+        let kept = self.kept.iter().map(|(at, rel)| (at, rel));
+        written
+            .chain(kept)
+            .find(|(at, _)| at.starts_with(config))
+            .map(|(_, rel)| rel.as_path())
+    }
+
+    fn crossed(&self) -> Option<&Path> {
+        let clashes = |at: &PathBuf, role: Role| {
+            self.written.iter().any(|(other, other_role, _)| {
+                (at != other && at.starts_with(other)) || (at == other && role != *other_role)
+            })
+        };
+        self.written
+            .iter()
+            .find(|(at, role, _)| clashes(at, *role))
+            .map(|(_, _, rel)| rel.as_path())
+    }
+
+    fn overwritten(&self) -> Option<&Path> {
+        self.kept
+            .iter()
+            .find(|(at, _)| self.written.iter().any(|(other, _, _)| other == at))
+            .map(|(_, rel)| rel.as_path())
+    }
+}
+
+/// Check, before any write, that [`install_keeping_unrequested`] can run for each of `runs`
+/// in order after `config` is published, so a refusal leaves the config and every
+/// harness's files unwritten.
+///
+/// Each run gets the checks its install makes first. A run whose project directory does not
+/// exist yet has no file to check, so only its targets as spelled are compared. Every
+/// steering file a harness could pick counts as written: for Codex both `AGENTS.override.md`
+/// and `AGENTS.md`, since an earlier run can give the override text. Across the runs and the
+/// config, every target is compared by where a write to it lands, links followed, also a
+/// dangling link or one that leaves the project, so a file that an earlier step creates
+/// counts. Names equal under Unicode full case folding count as one, on every file system,
+/// and a name that is not UTF-8 is compared as its bytes:
+/// - `config` is no target and no directory above one;
+/// - no written target lies below another;
+/// - one file is not both a steering file and a managed file;
+/// - a kept file is no written target.
+///
+/// Every check reads the tree as it is now. Each install checks its own targets again
+/// before it writes.
+///
+/// # Errors
+/// As [`install_keeping_unrequested`] for each run, `UnsafeTarget` for a target that
+/// breaks a rule above, and `Io` for a lookup that fails for any reason but a missing name,
+/// such as a path longer than `PATH_MAX`, since the name may still be a link.
+pub fn preflight_keeping_unrequested(config: &Path, runs: &[Options]) -> Result<(), AgentsError> {
+    let mut landings = Landings::default();
+    for opts in runs {
+        landings.add(opts)?;
+    }
+    let config_key = landing::key(config).map_err(|e| AgentsError::io_named(config, e))?;
+    match landings.clash(config_key.as_deref()) {
+        Some(rel) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
+        None => Ok(()),
+    }
 }

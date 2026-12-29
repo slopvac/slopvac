@@ -31,6 +31,7 @@ codspeed = ["dep:codspeed-divan-compat"]
 [dependencies]
 aho-corasick.workspace = true
 cap-std.workspace = true
+caseless.workspace = true
 clap.workspace = true
 # Optional: the `codspeed` feature only, for the benchmark.
 codspeed-divan-compat = { workspace = true, optional = true }

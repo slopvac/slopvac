@@ -144,12 +144,27 @@ fn io_error(path: &Path, err: &std::io::Error) -> CliError {
     )
 }
 
+/// The harnesses to set up: each named one once, in the order given, or the default.
+fn chosen_harnesses(named: Vec<String>) -> Vec<String> {
+    let mut chosen: Vec<String> = Vec::new();
+    for h in named {
+        if !chosen.contains(&h) {
+            chosen.push(h);
+        }
+    }
+    if chosen.is_empty() {
+        chosen.push(DEFAULT_HARNESS.to_owned());
+    }
+    chosen
+}
+
 /// Run `slopvac init`.
 ///
 /// # Errors
 /// A usage error for `--skip-agents` with harness options or for a directory
 /// as `--path`; `output-failed` when the file cannot be written; the setup
-/// error code when a harness fails.
+/// error code when a harness fails. A harness that the preflight refuses fails
+/// before the config or any harness file is written.
 pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     if m.contains_id("profile")
         && let Some(message) = crate::cli::removed_message("profile")
@@ -183,16 +198,40 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             &InitText::DirectoryPath { path: shown(&path) },
         ));
     }
-    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
-        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
-        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
-    }
     // The resolved path, not the spelling: `missing/../slopvac.toml` writes to the working
     // directory, but its parent as spelled does not exist.
     let project = target
         .path
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let runs: Vec<setup::Options> = if skip_agents {
+        Vec::new()
+    } else {
+        chosen_harnesses(harnesses)
+            .into_iter()
+            .map(|name| setup::Options {
+                harness: Some(name),
+                list: false,
+                remove: false,
+                check: false,
+                root: project.clone(),
+                block: slopvac_agents::content::BlockKind::Standard,
+                no_skill: no_skills,
+                agent: false,
+                reviewer_model: None,
+            })
+            .collect()
+    };
+    // Check every harness before the config or any steering file is written, so a refusal
+    // leaves the tree as it was, also a project directory that does not exist yet.
+    if !runs.is_empty() {
+        setup::preflight_keeping_unrequested(&target.path, &runs)
+            .map_err(|err| crate::owners::agents_error(&err, &project))?;
+    }
+    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
+        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
+        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
+    }
     let detection = slopvac_styles::detect_house_styles(&project);
     for found in &detection.suggestions {
         say(
@@ -209,40 +248,21 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         let notice = slopvac_report::render_notice(&skipped.notice(&label));
         say(out, &notice)?;
     }
-    if !skip_agents {
-        let mut chosen: Vec<String> = Vec::new();
-        for h in harnesses {
-            if !chosen.contains(&h) {
-                chosen.push(h);
-            }
-        }
-        if chosen.is_empty() {
-            chosen.push(DEFAULT_HARNESS.to_owned());
-        }
+    if !runs.is_empty() {
+        let names: Vec<&str> = runs.iter().filter_map(|o| o.harness.as_deref()).collect();
         say(
             out,
             &text(&InitText::Harnesses {
-                names: chosen.join(", "),
+                names: names.join(", "),
             }),
         )?;
-        let root = project.clone();
-        for name in chosen {
-            let outcome = setup::install_keeping_unrequested(&setup::Options {
-                harness: Some(name),
-                list: false,
-                remove: false,
-                check: false,
-                root: root.clone(),
-                block: slopvac_agents::content::BlockKind::Standard,
-                no_skill: no_skills,
-                agent: false,
-                reviewer_model: None,
-            })
-            .map_err(|err| crate::owners::agents_error(&err, &root))?;
+        for opts in &runs {
+            let outcome = setup::install_keeping_unrequested(opts)
+                .map_err(|err| crate::owners::agents_error(&err, &project))?;
             for line in outcome.lines {
                 say(
                     out,
-                    &slopvac_sanitize::line(&redact::redact_root(&line, &root)),
+                    &slopvac_sanitize::line(&redact::redact_root(&line, &project)),
                 )?;
             }
         }
