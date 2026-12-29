@@ -307,44 +307,64 @@ mod tests {
     /// macOS default volume folds case, so these tests compile on Linux only.
     #[cfg(target_os = "linux")]
     mod extends_on_linux {
-        use std::path::{Path, PathBuf};
-        use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-
         use proptest::prelude::*;
+        use proptest::test_runner::TestRunner;
+        use tempfile::TempDir;
 
         use super::super::config_extends_case;
         use super::{mutated, seeds};
 
-        /// Every case rebuilds `scratch/proj/`, so the tests that use it take turns.
-        fn scratch() -> (MutexGuard<'static, ()>, &'static Path) {
-            static TURN: Mutex<()> = Mutex::new(());
-            static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
-            let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-            let dir = SCRATCH.get_or_init(|| {
-                crate::extends::private_scratch("slopvac-fuzz-extends-")
-                    .expect("a case-sensitive scratch directory")
-            });
-            (turn, dir)
+        /// The scratch directory of one test, which its cases share. Every case rebuilds
+        /// `scratch/proj/`; the directory is removed when the test ends, by a panic too.
+        fn scratch() -> TempDir {
+            crate::extends::private_scratch("slopvac-fuzz-extends-")
+                .expect("a case-sensitive scratch directory")
         }
 
         #[test]
         fn every_extends_seed_holds_the_property() {
-            let (_turn, dir) = scratch();
+            let dir = scratch();
             for seed in seeds("config_extends") {
-                config_extends_case(&seed, dir);
+                config_extends_case(&seed, dir.path());
             }
         }
 
-        proptest! {
-            #![proptest_config(ProptestConfig::with_cases(48))]
+        /// A test's scratch directory is gone once the test ends, by return or by a panic.
+        #[test]
+        fn the_scratch_directory_is_removed_when_its_test_ends() {
+            let returned = {
+                let dir = scratch();
+                dir.path().to_path_buf()
+            };
+            assert!(!returned.exists(), "{} was left behind", returned.display());
+            let mut unwound = None;
+            let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let dir = scratch();
+                unwound = Some(dir.path().to_path_buf());
+                std::panic::resume_unwind(Box::new("a failing case"));
+            }));
+            assert!(panicked.is_err());
+            let unwound = unwound.expect("the scratch directory");
+            assert!(!unwound.exists(), "{} was left behind", unwound.display());
+        }
 
-            /// `load` over any near-seed tree loads or refuses it, and holds the `extends`
-            /// budgets.
-            #[test]
-            fn config_extends_holds_for_nearby_trees(data in mutated(seeds("config_extends"))) {
-                crate::budget::check_pins();
-                let (_turn, dir) = scratch();
-                config_extends_case(&data, dir);
+        /// `load` over any near-seed tree loads or refuses it, and holds the `extends`
+        /// budgets. The runner is explicit, not `proptest!`, so that one scratch directory
+        /// serves every case of the test.
+        #[test]
+        fn config_extends_holds_for_nearby_trees() {
+            crate::budget::check_pins();
+            let dir = scratch();
+            let mut runner = TestRunner::new(ProptestConfig {
+                source_file: Some(file!()),
+                ..ProptestConfig::with_cases(48)
+            });
+            let outcome = runner.run(&mutated(seeds("config_extends")), |data| {
+                config_extends_case(&data, dir.path());
+                Ok(())
+            });
+            if let Err(failure) = outcome {
+                panic!("{failure}");
             }
         }
     }
@@ -404,7 +424,6 @@ mod tests {
     /// The committed `lint_document` seeds, each replayed once.
     #[test]
     fn every_lint_document_seed_holds_the_property() {
-        crate::known_panics::install();
         for seed in seeds("lint_document") {
             assert!(
                 with_case(&seed, lint_document).is_some(),
@@ -417,7 +436,6 @@ mod tests {
     /// containment and idempotence checks run on real edits.
     #[test]
     fn every_fix_document_seed_holds_the_property_and_one_applies_a_fix() {
-        crate::known_panics::install();
         let mut applied = 0;
         for seed in seeds("fix_document") {
             applied += with_case(&seed, fix_document_case).expect("a seed is a case");
@@ -431,14 +449,12 @@ mod tests {
         /// Every finding of any text, in any form, lies inside the text.
         #[test]
         fn lint_document_holds_for_any_text(form in any::<u8>(), text in ".{0,1000}") {
-            crate::known_panics::install();
             lint_document(&Case { form, text: &text });
         }
 
         /// A fix of any text, in any form, stays inside its findings and is idempotent.
         #[test]
         fn fix_document_holds_for_any_text(form in any::<u8>(), text in ".{0,1000}") {
-            crate::known_panics::install();
             fix_document_case(&Case { form, text: &text });
         }
     }

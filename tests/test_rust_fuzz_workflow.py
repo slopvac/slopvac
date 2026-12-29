@@ -462,12 +462,24 @@ else:
 '''
 
 # The merge child: records its arguments, exits MERGE_EXIT when set, and otherwise keeps the
-# inputs named keep-* of the later directories in the first one, as -merge=1 does.
+# inputs named keep-* of the later directories in the first one, as -merge=1 does. It prints
+# the outer merge log of libfuzzer-sys 0.4.13: `CrashResistantMerge` (FuzzerMerge.cpp) reruns
+# a failed inner merge process without the input that failed it, one attempt per such input,
+# and `Merge` (FuzzerDriver.cpp) then writes the inputs that survived and exits 0. An input
+# named fail-inner-* fails the inner process once.
 FAKE_FUZZ_BINARY = """#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$FAKE_LOG"
 [ "${MERGE_EXIT:-0}" -eq 0 ] || exit "$MERGE_EXIT"
 dirs=()
 for a in "$@"; do case $a in -*) ;; *) dirs+=("$a") ;; esac; done
+attempt=1
+for d in "${dirs[@]:1}"; do
+  for f in "$d"/fail-inner-*; do
+    [ ! -e "$f" ] || { echo "MERGE-OUTER: attempt $attempt" >&2; attempt=$((attempt + 1)); }
+  done
+done
+echo "MERGE-OUTER: attempt $attempt" >&2
+echo "MERGE-OUTER: successful in $attempt attempt(s)" >&2
 for d in "${dirs[@]:1}"; do
   for f in "$d"/keep-*; do [ ! -e "$f" ] || cp "$f" "${dirs[0]}/"; done
 done
@@ -516,6 +528,7 @@ def run_minimise_step(
         capture_output=True,
         text=True,
         check=False,
+        timeout=120,
     )
     upload = step("fuzz", "Upload the minimised lsp_wire corpus")
     return run, tmp_path / render(upload["with"]["path"], context)
@@ -548,6 +561,19 @@ def test_the_minimise_step_writes_the_merged_inputs_where_the_upload_reads(tmp_p
 def test_a_merge_that_keeps_no_input_fails_the_minimise_step(tmp_path):
     run, _ = run_minimise_step(tmp_path, ["dup-a"])
     assert run.returncode != 0, run.stdout
+
+
+def test_a_merge_that_skipped_an_input_fails_the_minimise_step_and_keeps_its_log(tmp_path):
+    run, _ = run_minimise_step(tmp_path, ["keep-a", "fail-inner-b"])
+    # A failed step skips the upload (see the routing test above).
+    assert run.returncode != 0, run.stdout
+    entry = matrix(plan(tmp_path))["lsp_wire"]
+    artifacts = step("fuzz", "Upload the worker artifacts and logs")
+    uploaded = tmp_path / render(
+        artifacts["with"]["path"], {"matrix.dir": entry["dir"], "matrix.bin": entry["bin"]}
+    )
+    logs = [p.read_text() for p in uploaded.rglob("*") if p.is_file()]
+    assert any("MERGE-OUTER: successful in 2 attempt(s)" in log for log in logs), logs
 
 
 def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess[str]:

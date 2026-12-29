@@ -197,6 +197,10 @@ jobs:
       # corpus as it was (`exec_cmin` in src/project.rs), so the step runs libFuzzer's merge
       # through `cargo fuzz run`, which fails when the fuzz binary fails, under the limits of
       # the fuzz step. The merge writes into a new directory, and the upload reads only that.
+      # libfuzzer-sys 0.4.13 reruns a failed inner merge process without the input that failed
+      # it and still exits 0 with the rest (`CrashResistantMerge` in FuzzerMerge.cpp), so the
+      # step also requires the first attempt to succeed. The merge log and any input the merge
+      # failed on go to the worker artifacts.
       - name: Minimise the lsp_wire corpus
         if: matrix.id == 'lsp_wire'
         env:
@@ -206,11 +210,17 @@ jobs:
           set -euo pipefail
           corpus="$FUZZ_DIR/corpus/$TARGET"
           minimised="$RUNNER_TEMP/corpus-minimised/$TARGET"
+          log="$FUZZ_DIR/artifacts/$TARGET/logs/minimise.log"
           rm -rf "$minimised"
-          mkdir -p "$minimised"
+          mkdir -p "$minimised" "$(dirname "$log")"
           cargo "+$NIGHTLY" fuzz run --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR" \
             "$TARGET" "$minimised" "$corpus" \
-            -- -merge=1 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT"
+            -- -merge=1 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT" \
+            2>&1 | tee "$log"
+          if ! grep -Fq 'MERGE-OUTER: successful in 1 attempt(s)' "$log"; then
+            echo "::error::An inner merge process failed, so the merge skipped an input. See $log."
+            exit 1
+          fi
           before="$(find "$corpus" -type f | wc -l)"
           after="$(find "$minimised" -type f | wc -l)"
           if [ "$after" -eq 0 ] || [ "$after" -gt "$before" ]; then

@@ -287,19 +287,20 @@ impl std::error::Error for ScratchError {
     }
 }
 
-/// Make the private scratch directory of a target and probe it. The directory is removed on
-/// every refusal before it is kept, and a failure to remove it is reported with the refusal.
+/// Make a private scratch directory and probe it. The caller owns the directory, which is
+/// removed when it drops. The directory is removed on every refusal, and a failure to remove
+/// it is reported with the refusal.
 ///
 /// # Errors
 /// A [`ScratchError`] for the operator.
-pub fn private_scratch(prefix: &str) -> Result<PathBuf, ScratchError> {
+pub fn private_scratch(prefix: &str) -> Result<tempfile::TempDir, ScratchError> {
     let mut builder = tempfile::Builder::new();
     builder.prefix(prefix);
     #[cfg(unix)]
     builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let dir = builder.tempdir().map_err(ScratchError::Create)?;
     match require_case_sensitive(dir.path()) {
-        Ok(()) => Ok(dir.keep()),
+        Ok(()) => Ok(dir),
         Err(refusal) => {
             let path = dir.path().to_path_buf();
             Err(match dir.close() {
@@ -592,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn the_private_scratch_is_kept_only_when_the_probe_passes() {
+    fn the_private_scratch_is_given_only_when_the_probe_passes_and_drops_clean() {
         let folds = run(&{
             let mut f = Files::new();
             put(&mut f, ROOT, &["A.toml"]);
@@ -603,8 +604,10 @@ mod tests {
         match private_scratch("slopvac-fuzz-test-") {
             Ok(dir) => {
                 assert!(!folds);
-                assert!(dir.is_dir());
-                std::fs::remove_dir(&dir).expect("remove what the test made");
+                let path = dir.path().to_path_buf();
+                assert!(path.is_dir());
+                drop(dir);
+                assert!(!path.exists(), "{} was left behind", path.display());
             }
             Err(e) => {
                 assert!(folds, "{e}");

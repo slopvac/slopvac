@@ -176,7 +176,10 @@ The `lsp_wire` job of `rust-fuzz.yml` merges the corpus after the fuzz step with
 `-merge=1`, through `cargo fuzz run` and under the limits of the fuzz step, into a new
 directory. `cargo fuzz cmin` is not used: cargo-fuzz 0.13.2 exits 0 when the merge fails and
 leaves the corpus as it was. The step fails when the merge fails or keeps no input, and nothing
-is uploaded then. Otherwise the job uploads that directory as the artifact
+is uploaded then. libFuzzer also reruns a failed inner merge process without the input that
+failed it, and still exits 0. The step therefore fails unless the merge log says
+`MERGE-OUTER: successful in 1 attempt(s)`. The log is `logs/minimise.log` of the worker
+artifacts, beside any input the merge failed on. Otherwise the job uploads the merged directory as the artifact
 `fuzz-corpus-lsp_wire-attempt-<run attempt>`, kept for 90 days. Download it for the round's pipe
 check. No workflow step runs the check itself.
 
@@ -210,7 +213,8 @@ holds its property, and proptest runs it (`cargo test --lib`). The seeds of
 format of the paragraph above). One test replays each seed. A second test mutates the seeds of
 64 KiB or less (a few changed bytes, a cut tail) and runs the property on each result. The
 case writes the files into a private directory below `$TMPDIR`, loads the first file, and
-removes the files. The directory must be case-sensitive, because the oracle matches names
+removes the files. Each test owns one such directory for all its cases, and the directory is
+removed when the test ends, a failing one included. The directory must be case-sensitive, because the oracle matches names
 exactly. A folding volume (the macOS default) makes the loader open `a.toml` for an entry
 `A.toml`, so `private_scratch` refuses one and the test fails with its message. The two tests
 therefore compile on Linux only (`cfg(target_os = "linux")`), where tmpfs and ext4 are
