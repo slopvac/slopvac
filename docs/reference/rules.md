@@ -689,7 +689,7 @@ Cut low-value negative inventory
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Contexts.** skip `out-of-scope`, `expectation`
+- **Contexts.** skip `out-of-scope`, `expectation`, `inventory-label`
 - **What.** Flags a statement of what's missing, with no behaviour or action.
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A later requirement in the same sentence sets the match aside. For must, shall, should, or is, are or be required, it starts within the next 200 characters. For do not, don't or never, a colon, semicolon or comma opens it, and that mark is within the next 200 characters. At most three whitespace characters separate two of its words or follow that mark. At most three introducers (please, then, and, also, always, but) come before do not, don't or never.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.

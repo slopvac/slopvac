@@ -446,3 +446,25 @@ fn a_registry_with_only_the_lead_in_tagger_reports_change_note_as_emitted() {
     assert_eq!(reg.ids(), ["change-note-list-lead-in"]);
     assert_eq!(reg.emitted_tags(), ["change-note"]);
 }
+
+/// A bare inventory label tags once for each list it opens, however many pairs the document
+/// repeats, and a label with a thematic break, a paragraph or text after the colon between it
+/// and its list stays untagged. One pass over the blocks gives one tag per label.
+#[test]
+fn the_inventory_label_tagger_tags_one_label_per_list() {
+    use slopvac_context::{DocumentView, InventoryLabelTagger, PlainDocument, Tagger};
+    let tagger = InventoryLabelTagger::new().unwrap();
+    let tags = |src: &str| {
+        let doc = PlainDocument::from_markdown("a.md", src);
+        tagger.tag(&doc as &dyn DocumentView).unwrap().len()
+    };
+    for n in [256, 512] {
+        assert_eq!(tags(&"Excluded:\n\n- Browser checks.\n\n".repeat(n)), n);
+    }
+    assert_eq!(tags("Out of scope:\n\n- A.\n"), 1);
+    assert_eq!(tags("Not included:\n\n- A.\n"), 1);
+    assert_eq!(tags("Excluded:\n\n***\n\n- A.\n"), 0);
+    assert_eq!(tags("Excluded:\n\nText.\n\n- A.\n"), 0);
+    assert_eq!(tags("Excluded: browser checks.\n\n- A.\n"), 0);
+    assert_eq!(tags("| Excluded: |\n|---|\n\n- A.\n"), 0);
+}
