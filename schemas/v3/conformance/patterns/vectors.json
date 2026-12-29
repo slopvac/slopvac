@@ -1736,6 +1736,72 @@
       "input": "https://u@example.org/",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "input": "One line.",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "input": "",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "input": "one\ntwo",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "input": "one\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "input": "tab\there",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "https://example.org/a",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "https://example.org/a\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "http://example.org/a",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "https://user@example.org/a",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "https://example.org/a b",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "input": "https://",
+      "python": false,
+      "rust": false
     }
   ]
 }

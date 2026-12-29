@@ -300,6 +300,20 @@
       "minLength": 1,
       "type": "string"
     },
+    "package_description": {
+      "description": "The package description that a third-party `plugins build` publishes as the `org.opencontainers.image.description` annotation: one line of at most 300 characters. It is separate from `description`, so a plugin that does not set it publishes none.",
+      "maxLength": 300,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1F\\x7F]*(?![\\s\\S])",
+      "type": "string"
+    },
+    "package_source": {
+      "description": "The source repository that a third-party `plugins build` publishes as the `org.opencontainers.image.source` annotation: `https`, no user-info, no white space and at most 512 characters.",
+      "maxLength": 512,
+      "minLength": 1,
+      "pattern": "^https://(?![^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+(?![\\s\\S])",
+      "type": "string"
+    },
     "plugin": {
       "$ref": "#/$defs/Plugin",
       "description": "The plugin table; present exactly when `kind` is [`PackKind::Code`]."

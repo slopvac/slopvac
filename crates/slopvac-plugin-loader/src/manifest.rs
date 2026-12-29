@@ -180,6 +180,27 @@ fn homepage(schema: &mut Schema) {
     );
 }
 
+/// The `package_description` member: absent or one line, with no control character.
+fn one_line(schema: &mut Schema) {
+    absent_not_null(schema);
+    schema.insert(
+        "pattern".into(),
+        Json::from(r"^[^\x00-\x1F\x7F]*(?![\s\S])"),
+    );
+}
+
+/// The `package_source` member: absent or an `https` URI with no user-info, which the reader also
+/// checks with `check_uri`. The value holds no white space or control character.
+fn package_source(schema: &mut Schema) {
+    absent_not_null(schema);
+    schema.insert(
+        "pattern".into(),
+        Json::from(
+            r"^https://(?![^/?#]*@)[^\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+(?![\s\S])",
+        ),
+    );
+}
+
 /// Most comparators in a requirement, as `semver::VersionReq::parse` enforces.
 const MAX_COMPARATORS: usize = 32;
 
@@ -645,6 +666,16 @@ pub struct Manifest {
     /// Home page URI. It has a scheme and no user-info, so it carries no credentials.
     #[schemars(url, transform = homepage)]
     pub homepage: Option<String>,
+    /// The package description that a third-party `plugins build` publishes as the
+    /// `org.opencontainers.image.description` annotation: one line of at most 300 characters.
+    /// It is separate from `description`, so a plugin that does not set it publishes none.
+    #[schemars(length(min = 1, max = 300), transform = one_line)]
+    pub package_description: Option<String>,
+    /// The source repository that a third-party `plugins build` publishes as the
+    /// `org.opencontainers.image.source` annotation: `https`, no user-info, no white space and
+    /// at most 512 characters.
+    #[schemars(length(min = 1, max = 512), transform = package_source)]
+    pub package_source: Option<String>,
     /// Files the plugin contributes.
     pub provides: Provides,
     /// Plugins this plugin needs. The host resolves them before it loads this one.
@@ -777,6 +808,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
             "description",
             "license",
             "homepage",
+            "package_description",
+            "package_source",
             "provides",
             "requires",
             "plugin",
@@ -818,6 +851,14 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
     if let Some(h) = &homepage {
         check_uri(h).map_err(|m| err("/homepage", m))?;
     }
+    let package_description = root.non_empty("package_description")?;
+    if let Some(d) = &package_description {
+        check_description(d).map_err(|m| err("/package_description", m))?;
+    }
+    let package_source = root.non_empty("package_source")?;
+    if let Some(u) = &package_source {
+        check_source(u).map_err(|m| err("/package_source", m))?;
+    }
     let provides = root
         .get("provides")
         .map(|v| parse_provides(v, "/provides".to_owned()))
@@ -845,6 +886,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         description,
         license,
         homepage,
+        package_description,
+        package_source,
         provides,
         requires,
         plugin,
@@ -897,6 +940,34 @@ fn parse_requirement(s: &str) -> std::result::Result<VersionReq, String> {
         }
     }
     VersionReq::parse(s).map_err(|_| bad())
+}
+
+/// Longest `package_description`, in characters.
+const MAX_DESCRIPTION_CHARS: usize = 300;
+/// Longest `package_source`, in characters.
+const MAX_SOURCE_CHARS: usize = 512;
+
+/// One line of at most [`MAX_DESCRIPTION_CHARS`] characters.
+fn check_description(s: &str) -> std::result::Result<(), String> {
+    if s.chars().any(char::is_control) {
+        return Err("must be one line, with no control character".to_owned());
+    }
+    if s.chars().count() > MAX_DESCRIPTION_CHARS {
+        return Err(format!("longer than {MAX_DESCRIPTION_CHARS} characters"));
+    }
+    Ok(())
+}
+
+/// An `https` URI of at most [`MAX_SOURCE_CHARS`] characters, as [`check_uri`] reads it.
+fn check_source(s: &str) -> std::result::Result<(), String> {
+    check_uri(s)?;
+    if !s.starts_with("https://") || s.len() == "https://".len() {
+        return Err("must be an https URL".to_owned());
+    }
+    if s.chars().count() > MAX_SOURCE_CHARS {
+        return Err(format!("longer than {MAX_SOURCE_CHARS} characters"));
+    }
+    Ok(())
 }
 
 /// A URI with a scheme, no whitespace or control characters and no user-info.

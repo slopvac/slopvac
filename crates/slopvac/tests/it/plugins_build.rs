@@ -475,6 +475,100 @@ fn build_adds_package_page_annotations_only_for_a_first_party_destination(
     assert_eq!(manifest["annotations"], annotations);
 }
 
+/// A third-party destination gets the publisher's own `package_description` and `package_source`, and a
+/// first-party destination keeps its fixed annotations.
+#[rstest::rstest]
+#[case::both(
+    "oci://ghcr.io/acme/plugins/acme",
+    "package_description = \"Words for acme\"\npackage_source = \"https://example.com/acme\"\n",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+        "org.opencontainers.image.description": "Words for acme",
+        "org.opencontainers.image.source": "https://example.com/acme",
+    })
+)]
+#[case::source_only(
+    "oci://ghcr.io/acme/plugins/acme",
+    "package_source = \"https://example.com/acme\"\n",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+        "org.opencontainers.image.source": "https://example.com/acme",
+    })
+)]
+#[case::neither(
+    "oci://ghcr.io/acme/plugins/acme",
+    "",
+    serde_json::json!({"dev.slopvac.id": "acme", "dev.slopvac.version": "0.1.0"})
+)]
+#[case::first_party_ignores_the_fields(
+    "oci://ghcr.io/slopvac/plugins/acme",
+    "package_description = \"Words for acme\"\npackage_source = \"https://example.com/acme\"\n",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+        "org.opencontainers.image.description":
+            "A slopvac plugin. Install with: slopvac plugins add acme",
+        "org.opencontainers.image.source": "https://github.com/slopvac/slopvac",
+    })
+)]
+fn build_annotates_a_third_party_destination_from_the_manifest(
+    #[case] to: &str,
+    #[case] fields: &str,
+    #[case] annotations: Value,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "kind = \"data\"\n",
+        &format!("kind = \"data\"\n{fields}"),
+    );
+    sandbox
+        .plugins(
+            Some(EPOCH),
+            &["build", "acme", "--to", to, "--key-id", KEY_ID],
+        )
+        .code(0);
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(manifest["annotations"], annotations);
+}
+
+/// A `package_description` or `package_source` that is not valid stops the build before it writes a layout.
+#[rstest::rstest]
+#[case::two_lines("package_description = \"one\\ntwo\"\n", "/package_description")]
+#[case::too_long_description("package_description = \"{LONG}\"\n", "/package_description")]
+#[case::http_source("package_source = \"http://example.com/acme\"\n", "/package_source")]
+#[case::credentials_in_source(
+    "package_source = \"https://user:pw@example.com/acme\"\n",
+    "/package_source"
+)]
+#[case::not_a_url("package_source = \"example.com/acme\"\n", "/package_source")]
+#[case::too_long_source("package_source = \"https://example.com/{LONG}\"\n", "/package_source")]
+fn build_refuses_an_invalid_package_description_or_source(#[case] fields: &str, #[case] at: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let fields = fields.replace("{LONG}", &"a".repeat(600));
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "kind = \"data\"\n",
+        &format!("kind = \"data\"\n{fields}"),
+    );
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has(at);
+    assert!(!plugin.join("target/plugin").exists());
+}
+
 #[test]
 fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
     let sandbox = Sandbox::new();

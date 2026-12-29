@@ -288,6 +288,10 @@ fn build_with(
             artifact_type,
             key_id,
             not_before,
+        )
+        .with_listing(
+            manifest.package_description.as_deref(),
+            manifest.package_source.as_deref(),
         ),
         destination.registry(),
         layer,

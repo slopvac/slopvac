@@ -290,6 +290,8 @@ The command writes an OCI image layout to `<path>/target/plugin/`. It replaces t
 
 Only for a first-party destination, a repository under `ghcr.io/slopvac/`, does the manifest also have the `org.opencontainers.image.description` and `org.opencontainers.image.source` annotations, which verification does not read.
 
+A third-party destination has those two annotations only from the optional manifest keys `package_description` and `package_source`. `package_description` is one line of at most 300 characters. `package_source` is an `https` URL of at most 512 characters, with no user-info and no white space. A manifest without a key publishes no annotation for it, and a first-party destination ignores both keys. `plugins build` refuses a value that breaks these limits.
+
 The one entry in `index.json` names the manifest. Its annotation `org.opencontainers.image.ref.name` holds the plugin version, and `dev.slopvac.destination` holds the repository of `--to`.
 
 The statement takes its fields from these sources:
