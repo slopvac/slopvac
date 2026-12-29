@@ -5,7 +5,7 @@
 //! `regarding`) that change it, so those report with no fix. Each case is one document: the
 //! exact text the fix writes, and the matched texts.
 
-use crate::common::{engine, matched, read_json, root};
+use crate::common::{core_set, engine, matched, read_json, root, settings};
 use rstest::rstest;
 use serde_json::Value;
 use slopvac_engine::{Engine, Input, fix_document};
@@ -72,4 +72,34 @@ fn compound_preposition_fix_writes(
         (fixed.as_str(), found),
         (want, want_matched.iter().map(|s| (*s).to_owned()).collect())
     );
+}
+
+/// The withheld shapes stay as written under the whole core pack: `prose-craft.wordiness`
+/// lists `in order to`, `prior to` and the `regard` phrases too, and its fix would write the
+/// swap this rule withholds.
+#[rstest]
+#[case::used_in_order_to("The flag is used in order to apply it.", "used in order to")]
+#[case::used_in_order_to_start("Used in order to apply it.", "Used in order to")]
+#[case::prior_to_and_including(
+    "Only the code prior to and including the yield runs.",
+    "prior to and"
+)]
+#[case::with_regard_to("It differs with regard to the type.", "with regard to")]
+#[case::in_regard_to("It differs in regard to the type.", "in regard to")]
+#[case::with_reference_to("See the notes with reference to the type.", "with reference to")]
+fn compound_preposition_withheld_under_the_core_pack(
+    #[case] text: &str,
+    #[case] want_matched: &str,
+) {
+    let engine = Engine::new(vec![core_set()], settings()).unwrap();
+    let input = Input::markdown("a.md", text);
+    let doc = engine.lint(&input).unwrap();
+    let compound: Vec<&str> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == "core:orwell.compound-preposition")
+        .map(slopvac_model::Finding::matched_text)
+        .collect();
+    let fixed = fix_document(&engine, &input, &doc, None).unwrap().text;
+    assert_eq!((fixed.as_str(), compound), (text, vec![want_matched]));
 }
