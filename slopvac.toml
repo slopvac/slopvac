@@ -34,8 +34,9 @@ exclude = [
   "scripts/perf/fixtures/**",
   # Third-party eval documents, kept verbatim.
   "evals/corpus/**",
-  # Third-party sources, kept as upstream wrote them (vendor/markdown/VENDOR.md).
-  "vendor/**",
+  # Third-party sources, kept as upstream wrote them; the VENDOR.md note of each copy is ours.
+  "vendor/*/*",
+  "!vendor/*/VENDOR.md",
 ]
 
 [thresholds]
