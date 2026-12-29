@@ -182,28 +182,43 @@ fn a_static_deep_chain_outside_the_group_costs_the_walk_two_table_reads() {
 }
 
 /// A hung plugin's chain of twelve generations outside the group dies by the host's kill when
-/// the plugin is dropped. The plugin never answers `shutdown`, and a table helper that waits
-/// 0.25 s before each read keeps the walk in flight, so the launcher's own sweep at shutdown
-/// cannot stand in for the kill of the held generations.
+/// the plugin is dropped. The drop sends no `shutdown`: it takes the forced kill, which stops
+/// the launcher before the launcher can sweep. A pidfd shows each exit, so a dead process that
+/// its adopter has not reaped counts as dead. The owner is armed before the plugin starts, so
+/// it also ends a chain that stalls part way.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_hung_plugins_deep_chain_outside_the_group_dies_by_the_hosts_kill() {
+    if skip_without_pidfd("a_hung_plugins_deep_chain_outside_the_group_dies_by_the_hosts_kill") {
+        return;
+    }
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (dir, c) = seam("chain-hang", &format!("sleep 0.25\n{PS}"), WALK);
+    let marker = Marker::new("chain-hang");
+    let _owner = marker.owner();
+    let (dir, c) = seam("chain-hang", &format!("{LOG_SETTLED}{PS}"), NO_HANG);
     let pidfile = dir.join("pids");
-    let p = start_mode("chain-hang:12", &dir, &c);
-    let pids = pids_n(&pidfile, 12);
-    // Generation 12 first: each later one is a child of the one before.
-    let guard = EndBound::fixture(&pidfile, &pids);
+    let mut spec = spec_with("chain-hang:12", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut spec);
+    let p = Plugin::start(&spec, &c, &Allow).unwrap();
+    let generations: Vec<_> = pids_n(&pidfile, 12)
+        .into_iter()
+        .map(|pid| {
+            marker
+                .hold_within(pid, NO_HANG)
+                .expect("cannot bind a generation")
+                .expect("each generation runs and carries the marker")
+        })
+        .collect();
     drop(p);
-    let gone = wait_gone(&pids);
-    if !gone {
-        guard.end();
-    }
-    assert!(gone, "generations {pids:?} survived");
-    assert!(guard.unexplained().is_empty(), "{guard:?}");
+    let end = Instant::now() + NO_HANG;
+    let running: Vec<i32> = generations
+        .iter()
+        .filter(|g| !g.exited_within(end.saturating_duration_since(Instant::now())))
+        .map(|g| g.pid)
+        .collect();
+    assert!(running.is_empty(), "generations {running:?} still run");
 }
 
 /// Hold the teardown that starts when the leader exits, run `action` on a
