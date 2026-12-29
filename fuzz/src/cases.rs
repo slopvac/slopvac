@@ -1,9 +1,9 @@
 //! The property of the `lint_document` and `fix_document` targets as plain functions, so the
-//! cargo-fuzz targets and the bolero harnesses below run one body.
+//! cargo-fuzz targets and the proptest properties below run one body.
 //!
-//! The bolero harnesses run under `cargo test` with bolero's default engine: a bounded run of
-//! generated inputs, each case checked by the same assertions the fuzzer uses. They need no
-//! nightly toolchain and no corpus, and `cargo bolero test` runs them as a fuzzer.
+//! The properties run under `cargo test`: the committed seeds of both targets and a bounded
+//! run of generated texts in every form, each checked by the same assertions the fuzzer uses.
+//! They need no nightly toolchain and no corpus.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -62,25 +62,27 @@ pub fn lint_document(case: &Case<'_>) {
 }
 
 /// The `fix_document` property: edits stay inside their findings and a second fix changes
-/// nothing.
-pub fn fix_document_case(case: &Case<'_>) {
+/// nothing. Returns the number of edits the first fix applied, 0 when it applied none or the
+/// text was refused.
+pub fn fix_document_case(case: &Case<'_>) -> usize {
     if !within_cap(case.text) {
-        return;
+        return 0;
     }
     let form = Form::from_byte(case.form);
     let Some(first) = lint_and_fix(form, &form.input(case.text)) else {
-        return;
+        return 0;
     };
     if first.applied == 0 {
-        return;
+        return 0;
     }
     if !within_cap(&first.text) {
-        return;
+        return first.applied;
     }
     let Some(second) = lint_and_fix(form, &form.input(&first.text)) else {
-        return;
+        return first.applied;
     };
     assert_eq!(second.text, first.text, "a second fix changed the text");
+    first.applied
 }
 
 /// No packs behind the loader: the target fuzzes the file graph alone.
@@ -244,17 +246,16 @@ fn assert_no_oversized_file_read(
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
     use libfuzzer_sys::arbitrary::{Arbitrary, Unstructured};
     use proptest::prelude::*;
 
-    use super::{Case, config_extends_case, fix_document_case, lint_document};
+    use super::{Case, fix_document_case, lint_document};
     use crate::claims;
     use crate::pins;
     use crate::reply::judge;
 
-    /// The committed inputs of a target that proptest replaced, in a fixed order.
+    /// The committed inputs of `seeds/<name>/`, in a fixed order.
     fn seeds(name: &str) -> Vec<Vec<u8>> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("seeds")
@@ -301,23 +302,50 @@ mod tests {
             })
     }
 
-    /// Every case rebuilds `scratch/proj/`, so the tests that use it take turns.
-    fn scratch() -> (MutexGuard<'static, ()>, &'static Path) {
-        static TURN: Mutex<()> = Mutex::new(());
-        static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = SCRATCH.get_or_init(|| {
-            crate::extends::private_scratch("slopvac-fuzz-extends-")
-                .expect("a case-sensitive scratch directory")
-        });
-        (turn, dir)
-    }
+    /// The `config_extends` property needs a case-sensitive scratch directory, which
+    /// `private_scratch` requires and refuses otherwise. Linux tmpfs and ext4 give one; the
+    /// macOS default volume folds case, so these tests compile on Linux only.
+    #[cfg(target_os = "linux")]
+    mod extends_on_linux {
+        use std::path::{Path, PathBuf};
+        use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-    #[test]
-    fn every_extends_seed_holds_the_property() {
-        let (_turn, dir) = scratch();
-        for seed in seeds("config_extends") {
-            config_extends_case(&seed, dir);
+        use proptest::prelude::*;
+
+        use super::super::config_extends_case;
+        use super::{mutated, seeds};
+
+        /// Every case rebuilds `scratch/proj/`, so the tests that use it take turns.
+        fn scratch() -> (MutexGuard<'static, ()>, &'static Path) {
+            static TURN: Mutex<()> = Mutex::new(());
+            static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
+            let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+            let dir = SCRATCH.get_or_init(|| {
+                crate::extends::private_scratch("slopvac-fuzz-extends-")
+                    .expect("a case-sensitive scratch directory")
+            });
+            (turn, dir)
+        }
+
+        #[test]
+        fn every_extends_seed_holds_the_property() {
+            let (_turn, dir) = scratch();
+            for seed in seeds("config_extends") {
+                config_extends_case(&seed, dir);
+            }
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            /// `load` over any near-seed tree loads or refuses it, and holds the `extends`
+            /// budgets.
+            #[test]
+            fn config_extends_holds_for_nearby_trees(data in mutated(seeds("config_extends"))) {
+                crate::budget::check_pins();
+                let (_turn, dir) = scratch();
+                config_extends_case(&data, dir);
+            }
         }
     }
 
@@ -341,14 +369,6 @@ mod tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(48))]
-
-        /// `load` over any near-seed tree loads or refuses it, and holds the `extends` budgets.
-        #[test]
-        fn config_extends_holds_for_nearby_trees(data in mutated(seeds("config_extends"))) {
-            crate::budget::check_pins();
-            let (_turn, dir) = scratch();
-            config_extends_case(&data, dir);
-        }
 
         /// `compare` reports sound counts for any two texts.
         #[test]
@@ -374,26 +394,52 @@ mod tests {
         }
     }
 
-    /// Bolero hands the harness raw bytes. Decode them as the fuzz targets do.
-    fn with_case(data: &[u8], run: impl FnOnce(&Case<'_>)) {
-        if let Ok(case) = Case::arbitrary_take_rest(Unstructured::new(data)) {
-            run(&case);
+    /// Decode raw bytes as the fuzz targets do. `None` when the bytes are no case.
+    fn with_case<R>(data: &[u8], run: impl FnOnce(&Case<'_>) -> R) -> Option<R> {
+        Case::arbitrary_take_rest(Unstructured::new(data))
+            .ok()
+            .map(|case| run(&case))
+    }
+
+    /// The committed `lint_document` seeds, each replayed once.
+    #[test]
+    fn every_lint_document_seed_holds_the_property() {
+        crate::known_panics::install();
+        for seed in seeds("lint_document") {
+            assert!(
+                with_case(&seed, lint_document).is_some(),
+                "a seed is no case"
+            );
         }
     }
 
+    /// The committed `fix_document` seeds, replayed. At least one applies a fix, so the
+    /// containment and idempotence checks run on real edits.
     #[test]
-    fn bolero_lint_document() {
+    fn every_fix_document_seed_holds_the_property_and_one_applies_a_fix() {
         crate::known_panics::install();
-        bolero::check!()
-            .with_iterations(200)
-            .for_each(|data: &[u8]| with_case(data, lint_document));
+        let mut applied = 0;
+        for seed in seeds("fix_document") {
+            applied += with_case(&seed, fix_document_case).expect("a seed is a case");
+        }
+        assert!(applied > 0, "no fix_document seed applied a fix");
     }
 
-    #[test]
-    fn bolero_fix_document() {
-        crate::known_panics::install();
-        bolero::check!()
-            .with_iterations(200)
-            .for_each(|data: &[u8]| with_case(data, fix_document_case));
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(200))]
+
+        /// Every finding of any text, in any form, lies inside the text.
+        #[test]
+        fn lint_document_holds_for_any_text(form in any::<u8>(), text in ".{0,1000}") {
+            crate::known_panics::install();
+            lint_document(&Case { form, text: &text });
+        }
+
+        /// A fix of any text, in any form, stays inside its findings and is idempotent.
+        #[test]
+        fn fix_document_holds_for_any_text(form in any::<u8>(), text in ".{0,1000}") {
+            crate::known_panics::install();
+            fix_document_case(&Case { form, text: &text });
+        }
     }
 }

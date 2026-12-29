@@ -211,9 +211,10 @@ format of the paragraph above). One test replays each seed. A second test mutate
 64 KiB or less (a few changed bytes, a cut tail) and runs the property on each result. The
 case writes the files into a private directory below `$TMPDIR`, loads the first file, and
 removes the files. The directory must be case-sensitive, because the oracle matches names
-exactly and a folding volume (the macOS default) makes the loader open `a.toml` for an entry
-`A.toml`: `private_scratch` refuses a folding volume, and the test fails with its message. Set
-`TMPDIR` to a case-sensitive scratch directory; Linux tmpfs or ext4 is the supported one. APFS
+exactly. A folding volume (the macOS default) makes the loader open `a.toml` for an entry
+`A.toml`, so `private_scratch` refuses one and the test fails with its message. The two tests
+therefore compile on Linux only (`cfg(target_os = "linux")`), where tmpfs and ext4 are
+case-sensitive. On Linux, set `TMPDIR` to such a directory when the default one folds case. APFS
 also folds Unicode normalization, which the probe does not detect, so the case writes ASCII
 file names only.
 
