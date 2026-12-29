@@ -11,7 +11,7 @@
 use crate::common;
 
 use common::manifest;
-use slopvac_model::{PackId, RuleId};
+use slopvac_model::{PluginId, RuleId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn core() -> RuleSet {
@@ -21,7 +21,7 @@ fn core() -> RuleSet {
         jit: true,
         ..CompileOptions::default()
     };
-    RuleSet::load_dir(&PackId::new("core").unwrap(), &dir, &options)
+    RuleSet::load_dir(&PluginId::new("core").unwrap(), &dir, &options)
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }
 

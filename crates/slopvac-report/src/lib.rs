@@ -246,7 +246,7 @@ impl HumanStyle {
 impl RenderOptions {
     /// The page for a rule, when a docs address is set.
     ///
-    /// `local` is the part of the rule ID after the pack, which has the form
+    /// `local` is the part of the rule ID after the plugin, which has the form
     /// `<category>.<name>` (`core:orwell.not-un` is `orwell.not-un`). The page is
     /// `<base>v3/rules/<category>/<name>/`, so the category appears once.
     #[must_use]
@@ -266,7 +266,7 @@ impl RenderOptions {
     /// id of the rule, which is how a report names a category of `core`.
     #[must_use]
     pub fn rule_page(&self, id: &slopvac_model::RuleId, category: &str) -> Option<String> {
-        if id.pack() != slopvac_model::RESERVED_ID {
+        if id.plugin() != slopvac_model::RESERVED_ID {
             return None;
         }
         self.rule_url(category, id.local())

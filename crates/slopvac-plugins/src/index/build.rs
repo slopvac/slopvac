@@ -1,16 +1,16 @@
-//! Builds the index document from pack manifests.
+//! Builds the index document from plugin manifests.
 
 use semver::Version;
 
-use super::model::{Index, IndexEntry, IndexError, PackKind, PublisherKey};
+use super::model::{Index, IndexEntry, IndexError, PluginKind, PublisherKey};
 
-/// What the scheduled job learned about one pack: fields of its manifest plus
-/// the source it found the pack at and the key that signs it.
+/// What the scheduled job learned about one plugin: fields of its manifest plus
+/// the source it found the plugin at and the key that signs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listing {
-    /// Pack id from the manifest.
+    /// Data id from the manifest.
     pub id: String,
-    /// Publisher namespace the job found the pack under.
+    /// Publisher namespace the job found the plugin under.
     pub namespace: String,
     /// Display name. The manifest has none, so `None` falls back to the id.
     pub name: Option<String>,
@@ -19,12 +19,12 @@ pub struct Listing {
     /// Manifest version.
     pub version: Version,
     /// Manifest kind.
-    pub kind: PackKind,
+    pub kind: PluginKind,
     /// Manifest `slopvac_api`.
     pub slopvac_api: u64,
-    /// Where the pack can be fetched.
+    /// Where the plugin can be fetched.
     pub source: String,
-    /// The key that signs the pack, for display.
+    /// The key that signs the plugin, for display.
     pub publisher_key: PublisherKey,
 }
 

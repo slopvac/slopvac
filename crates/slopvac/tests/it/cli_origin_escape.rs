@@ -118,7 +118,7 @@ fn markdown_escapes_the_config_origin(#[case] name: &str, #[case] want: &str) {
 /// A typed rule id, and the error line that shows it: escaped for a terminal.
 #[rstest]
 #[case::title_sequence("a\u{1b}]0;x\u{7}b", "a\\u{1b}]0;x\\u{7}b")]
-#[case::title_sequence_after_a_pack("x:a\u{1b}]0;x\u{7}b", "x:a\\u{1b}]0;x\\u{7}b")]
+#[case::title_sequence_after_a_plugin("x:a\u{1b}]0;x\u{7}b", "x:a\\u{1b}]0;x\\u{7}b")]
 #[case::carriage_return("a\rb", "a\\u{d}b")]
 #[case::osc8_hyperlink("a\u{1b}]8;;http://x\u{1b}\\b", "a\\u{1b}]8;;http://x\\u{1b}\\\\b")]
 fn explain_escapes_a_typed_rule_id_in_the_unknown_rule_error(

@@ -136,6 +136,6 @@ pub use skip::{SkipRanges, skip_ranges};
 pub use tagging::take_split_visits;
 pub use terms::terms_rule_set;
 
-/// The pack id of the built-in core rules, the prefix of every built-in rule id: the term-casing
+/// The plugin id of the built-in core rules, the prefix of every built-in rule id: the term-casing
 /// and diagram rule sets take it, so their rules read `core:terms.casing` and `core:diagram.*`.
-pub const CORE_PACK: &str = "core";
+pub const CORE_PLUGIN: &str = "core";

@@ -119,7 +119,7 @@ fn codes(notices: &[Notice]) -> Vec<(&str, NoticeLevel)> {
     notices.iter().map(|n| (n.code.as_str(), n.level)).collect()
 }
 
-/// A function that packs named entries into a ZIP.
+/// A function that plugins named entries into a ZIP.
 type ZipWriterFn = fn(&[(&str, &[u8])]) -> Vec<u8>;
 
 /// A ZIP package of stored entries.

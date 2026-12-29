@@ -10,13 +10,13 @@ use std::path::Path;
 use slopvac_context::{
     ChecklistEntry, PlainDocument, builtin_genres, checklist_rules, mixed_types_entry,
 };
-use slopvac_model::{PackId, RuleId};
+use slopvac_model::{PluginId, RuleId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// The shipped rules, as the rule crate converts them from the packaged YAML.
 fn core() -> RuleSet {
     RuleSet::load_dir(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories"),
         // The core patterns are trusted, as in the embedded core load.
         &CompileOptions {

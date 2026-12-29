@@ -102,7 +102,7 @@ fn a_lock_digest_the_user_trusted_does_not_trust_a_directory_plugin() {
         &[("categories/c.json", category())],
     );
     let lock = slopvac_plugins::lock::read_project_lock(&sandbox.project(), false).unwrap();
-    let trusted = lock.packs()[0].digest.to_string();
+    let trusted = lock.plugins()[0].digest.to_string();
     assert_acme_loaded(&sandbox.lint(), "hit");
 
     Sandbox::place_dir(

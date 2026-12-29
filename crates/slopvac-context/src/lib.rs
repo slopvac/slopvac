@@ -79,7 +79,7 @@ pub enum Error {
         /// The PCRE2 compile error.
         source: slopvac_pcre2::CompileError,
     },
-    /// A pattern is longer than the data-pack limit.
+    /// A pattern is longer than the data-plugin limit.
     PatternTooLong {
         /// Pattern length in bytes.
         len: usize,

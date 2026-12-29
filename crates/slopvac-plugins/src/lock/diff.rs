@@ -9,13 +9,13 @@ use slopvac_fs::lexical_normalize;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::oci::Reference;
 
-use super::model::{Digest, Lockfile, PackId, Source, SourceKind, ValueError};
+use super::model::{Digest, Lockfile, PluginId, Source, SourceKind, ValueError};
 
-/// One pack as the sync code resolved it, before comparing to the lock.
+/// One plugin as the sync code resolved it, before comparing to the lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedPack {
-    /// Pack id.
-    pub id: PackId,
+pub struct ResolvedPlugin {
+    /// Data id.
+    pub id: PluginId,
     /// Resolved version.
     pub version: Version,
     /// Resolved source.
@@ -39,11 +39,11 @@ impl<T: PartialEq> Delta<T> {
     }
 }
 
-/// A pack that is in both sets but differs. At least one field is `Some`.
+/// A plugin that is in both sets but differs. At least one field is `Some`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
-    /// Pack id.
-    pub id: PackId,
+    /// Data id.
+    pub id: PluginId,
     /// Set when the version differs.
     pub version: Option<Delta<Version>>,
     /// Set when the source differs.
@@ -56,29 +56,29 @@ pub struct Change {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LockDiff {
     /// Resolved but not locked.
-    pub added: Vec<ResolvedPack>,
+    pub added: Vec<ResolvedPlugin>,
     /// Locked but not resolved.
-    pub removed: Vec<PackId>,
+    pub removed: Vec<PluginId>,
     /// Configured but not locked. Only [`config_drift`] fills it: the id is all that is known
-    /// before the pack is resolved.
-    pub unlocked: Vec<PackId>,
+    /// before the plugin is resolved.
+    pub unlocked: Vec<PluginId>,
     /// In both, with a different version, source or digest.
     pub changed: Vec<Change>,
     /// Configured with a source that names a different source from the lock entry. Only
     /// [`entry_drift`] fills it. It keeps the id alone, because a configured source can carry a
     /// credential and must not reach a message.
-    pub source_differs: Vec<PackId>,
+    pub source_differs: Vec<PluginId>,
     /// Locked at a version that the configured requirement does not allow. Only
     /// [`entry_drift`] fills it.
     pub out_of_range: Vec<OutOfRange>,
 }
 
-/// A configured pack whose locked version is outside its configured requirement.
+/// A configured plugin whose locked version is outside its configured requirement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutOfRange {
-    /// Pack id.
-    pub id: PackId,
+    /// Data id.
+    pub id: PluginId,
     /// The version in the lock file.
     pub locked: Version,
     /// The requirement in the config.
@@ -88,7 +88,7 @@ pub struct OutOfRange {
 impl OutOfRange {
     /// `id` is locked at `locked`, which `range` does not allow.
     #[must_use]
-    pub fn new(id: PackId, locked: Version, range: VersionReq) -> Self {
+    pub fn new(id: PluginId, locked: Version, range: VersionReq) -> Self {
         Self { id, locked, range }
     }
 }
@@ -232,19 +232,19 @@ fn same_registry(a: &str, b: &str) -> bool {
 /// One `[[plugins]]` entry of the config, as the drift check reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct ConfiguredPack {
-    /// Pack id.
-    pub id: PackId,
+pub struct ConfiguredPlugin {
+    /// Data id.
+    pub id: PluginId,
     /// The configured source.
     pub source: ConfiguredSource,
     /// The configured version requirement, when the entry sets one.
     pub range: Option<VersionReq>,
 }
 
-impl ConfiguredPack {
+impl ConfiguredPlugin {
     /// An entry for `id` with its source and optional version requirement.
     #[must_use]
-    pub fn new(id: PackId, source: ConfiguredSource, range: Option<VersionReq>) -> Self {
+    pub fn new(id: PluginId, source: ConfiguredSource, range: Option<VersionReq>) -> Self {
         Self { id, source, range }
     }
 }
@@ -265,8 +265,8 @@ impl LockDiff {
 impl fmt::Display for LockDiff {
     /// One line per difference, for the CI message (exit 2).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for pack in &self.added {
-            writeln!(f, "{}", messages::diff_added(&pack.id, &pack.version))?;
+        for plugin in &self.added {
+            writeln!(f, "{}", messages::diff_added(&plugin.id, &plugin.version))?;
         }
         for id in &self.removed {
             writeln!(f, "{}", messages::diff_removed(id))?;
@@ -295,11 +295,11 @@ impl fmt::Display for LockDiff {
         for id in &self.source_differs {
             writeln!(f, "{}", messages::diff_config_source(id))?;
         }
-        for pack in &self.out_of_range {
+        for plugin in &self.out_of_range {
             writeln!(
                 f,
                 "{}",
-                messages::diff_out_of_range(&pack.id, &pack.locked, &pack.range)
+                messages::diff_out_of_range(&plugin.id, &plugin.locked, &plugin.range)
             )?;
         }
         Ok(())
@@ -309,8 +309,9 @@ impl fmt::Display for LockDiff {
 /// Compares the resolved set with the lock. When `resolved` repeats an id, the
 /// last entry wins.
 #[must_use]
-pub fn diff(lock: &Lockfile, resolved: &[ResolvedPack]) -> LockDiff {
-    let resolved: BTreeMap<&PackId, &ResolvedPack> = resolved.iter().map(|r| (&r.id, r)).collect();
+pub fn diff(lock: &Lockfile, resolved: &[ResolvedPlugin]) -> LockDiff {
+    let resolved: BTreeMap<&PluginId, &ResolvedPlugin> =
+        resolved.iter().map(|r| (&r.id, r)).collect();
     let mut out = LockDiff::default();
     for (id, r) in &resolved {
         match lock.get(id) {
@@ -331,7 +332,7 @@ pub fn diff(lock: &Lockfile, resolved: &[ResolvedPack]) -> LockDiff {
         }
     }
     out.removed = lock
-        .packs()
+        .plugins()
         .iter()
         .filter(|l| !resolved.contains_key(&l.id))
         .map(|l| l.id.clone())
@@ -339,13 +340,13 @@ pub fn diff(lock: &Lockfile, resolved: &[ResolvedPack]) -> LockDiff {
     out
 }
 
-/// The drift that needs no resolver: a configured pack with no lock entry, and a locked pack
-/// that no configured pack needs any more (directly or through `requires`). It checks ids
+/// The drift that needs no resolver: a configured plugin with no lock entry, and a locked plugin
+/// that no configured plugin needs any more (directly or through `requires`). It checks ids
 /// only; versions, sources and digests need the resolved set and [`diff()`].
 #[must_use]
-pub fn config_drift(lock: &Lockfile, configured: &[PackId]) -> LockDiff {
-    let mut needed: BTreeSet<&PackId> = BTreeSet::new();
-    let mut pending: Vec<&PackId> = configured.iter().collect();
+pub fn config_drift(lock: &Lockfile, configured: &[PluginId]) -> LockDiff {
+    let mut needed: BTreeSet<&PluginId> = BTreeSet::new();
+    let mut pending: Vec<&PluginId> = configured.iter().collect();
     while let Some(id) = pending.pop() {
         if needed.insert(id)
             && let Some(locked) = lock.get(id)
@@ -362,7 +363,7 @@ pub fn config_drift(lock: &Lockfile, configured: &[PackId]) -> LockDiff {
             .into_iter()
             .collect(),
         removed: lock
-            .packs()
+            .plugins()
             .iter()
             .filter(|l| !needed.contains(&l.id))
             .map(|l| l.id.clone())
@@ -376,7 +377,7 @@ pub fn config_drift(lock: &Lockfile, configured: &[PackId]) -> LockDiff {
 /// locked version outside the configured requirement. An entry with no lock entry is
 /// [`config_drift`]'s `unlocked` case, so it is skipped here. Pure: it reads only its inputs.
 #[must_use]
-pub fn entry_drift(lock: &Lockfile, configured: &[ConfiguredPack]) -> LockDiff {
+pub fn entry_drift(lock: &Lockfile, configured: &[ConfiguredPlugin]) -> LockDiff {
     let mut out = LockDiff::default();
     for entry in configured {
         let Some(locked) = lock.get(&entry.id) else {

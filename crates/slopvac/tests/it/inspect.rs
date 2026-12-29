@@ -3,7 +3,7 @@
 //! `behavior:inspection-filters`, `behavior:inspection-formats`).
 //!
 //! Expected counts come from the converted 2.x core files under
-//! `crates/slopvac-plugin-loader/core/categories` and the term-casing pack data, not from
+//! `crates/slopvac-plugin-loader/core/categories` and the term-casing plugin data, not from
 //! the code under test. The core plugin embeds those files.
 #![allow(
     clippy::expect_used,
@@ -64,14 +64,14 @@ fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
 
-/// The category files `slopvac rules` lists: the converted core files, the term-casing pack,
+/// The category files `slopvac rules` lists: the converted core files, the term-casing plugin,
 /// which the binary loads from the engine crate's data file, and the experimental diagram
-/// pack, which ships off.
+/// plugin, which ships off.
 fn category_files() -> Vec<std::path::PathBuf> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = vec![
-        manifest.join("../slopvac-engine/data/terms-pack.json"),
-        manifest.join("../slopvac-diagrams/pack/diagram.json"),
+        manifest.join("../slopvac-engine/data/terms-plugin.json"),
+        manifest.join("../slopvac-diagrams/plugin/diagram.json"),
     ];
     for entry in std::fs::read_dir(manifest.join("../slopvac-plugin-loader/core/categories"))
         .expect("fixture dir")

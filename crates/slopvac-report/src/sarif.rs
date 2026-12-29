@@ -376,7 +376,7 @@ pub(crate) fn render(
                     id: f.rule_id().as_str(),
                     properties: RuleProperties {
                         category: f.category().as_str(),
-                        plugin: f.pack().as_str(),
+                        plugin: f.plugin().as_str(),
                     },
                     short_description: Text {
                         text: f.message().as_str(),

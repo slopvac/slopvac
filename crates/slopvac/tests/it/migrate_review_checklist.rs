@@ -142,7 +142,7 @@ fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The judgement rules of the diagram pack, which 3.0 added and ships on.
+/// The judgement rules of the diagram plugin, which 3.0 added and ships on.
 const DIAGRAM_JUDGEMENT: [&str; 3] = [
     "core:diagram.note-needed",
     "core:diagram.over-explained",

@@ -88,7 +88,7 @@ pub fn core_defaults() -> Vec<Setting> {
 /// Settings that come from outside the config files, for one document.
 #[derive(Clone, Copy)]
 pub struct Inputs<'a> {
-    /// Where styles, genres and pack configs come from.
+    /// Where styles, genres and plugin configs come from.
     pub presets: &'a dyn Presets,
     /// Settings from the document's `slopvac:` block, already limited by the allow policy.
     pub front_matter: &'a [Setting],

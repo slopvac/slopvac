@@ -21,7 +21,7 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin,
 };
 use slopvac_plugins::extract::tree_hash_as;
-use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
+use slopvac_plugins::lock::{LockedPlugin, Lockfile, PluginId};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 
 const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -34,13 +34,13 @@ fn manifest(plugin: &str) -> String {
     )
 }
 
-fn locked() -> LockedPack {
+fn locked() -> LockedPlugin {
     let text = format!(
         "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
          slopvac_api = 1\nsource = \"plugins/acme\"\ndigest = \"{DIGEST}\"\n"
     );
     let lock = Lockfile::parse(&text).unwrap();
-    lock.get(&"acme".parse::<PackId>().unwrap())
+    lock.get(&"acme".parse::<PluginId>().unwrap())
         .unwrap()
         .clone()
 }

@@ -1,4 +1,4 @@
-//! A signed pack artifact, and a cache filled the way a successful sync leaves it.
+//! A signed plugin artifact, and a cache filled the way a successful sync leaves it.
 //!
 //! The two signing keys are fixed and made for tests only: they sign nothing outside this
 //! repository's tests, and no policy outside a test pins them.
@@ -17,7 +17,7 @@ use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
 };
-use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+use slopvac_plugins::sync::MEDIA_PLUGIN_LAYER;
 
 /// The `artifactType` of a data plugin, as the threat model gives it.
 pub(crate) const DATA_TYPE: &str = "application/vnd.slopvac.plugin.data.v1";
@@ -112,7 +112,7 @@ pub(crate) fn publish_code_with_modes(
     let key_id = key.public().key_id();
     sign_layer(
         CODE_TYPE,
-        MEDIA_PACK_LAYER,
+        MEDIA_PLUGIN_LAYER,
         targz_with_modes(files, executable),
         key,
         &key_id,
@@ -191,7 +191,7 @@ pub(crate) fn publish_claiming_as(
 ) -> Published {
     sign_artifact(
         artifact_type,
-        MEDIA_PACK_LAYER,
+        MEDIA_PLUGIN_LAYER,
         key,
         key_id,
         namespace,

@@ -21,33 +21,33 @@
 //!    compiled key (`crate::sign`), and any other key id fails closed (TM-22);
 //! 4. extracts the layer into the store by tree hash ([`crate::extract`]).
 //!
-//! Before any pack, sync gets the revocation list ([`crate::revoke`]): online
+//! Before any plugin, sync gets the revocation list ([`crate::revoke`]): online
 //! it fetches and caches it, offline it reads the cache. A locked digest or a
 //! signing key on the list fails with [`SyncError::Revoked`] before anything
 //! is extracted. A stale or missing cache only adds a notice to the report.
 //!
-//! Every pack is resolved and verified before the first one is extracted, so a
-//! bad pack leaves the store unchanged (all-or-nothing for verification). The
+//! Every plugin is resolved and verified before the first one is extracted, so a
+//! bad plugin leaves the store unchanged (all-or-nothing for verification). The
 //! lock file is never written here.
 //!
 //! # Cache and offline mode
 //!
 //! Content is cached under its own sha256 (see [`Store`]). A cached blob is
 //! hashed again on every use, so the network is only needed for content the
-//! cache lacks; a repeat sync makes no request for pack content (it still
+//! cache lacks; a repeat sync makes no request for plugin content (it still
 //! fetches the revocation list). Offline mode
 //! ([`Network::Offline`]) uses nothing else and fails with
-//! [`SyncError::OfflinePackMissing`] (`offline-plugin-missing`), naming the pack
+//! [`SyncError::OfflinePluginMissing`] (`offline-plugin-missing`), naming the plugin
 //! and the digest. A cached tree that no longer matches its record is removed
 //! (threat model E8): online it is installed again, offline sync exits 2.
 //!
-//! A git pack has no archive to cache: the stored tree is the cache, found by
+//! A git plugin has no archive to cache: the stored tree is the cache, found by
 //! its hash (the digest) and hashed again on every use, so a warm cache needs
 //! neither the network nor `git`.
 //!
 //! Sync never trusts a record to say which tree belongs to a digest: it
 //! extracts again from the verified blob and records the resulting tree hash.
-//! Whatever loads a pack at run time recomputes the tree hash itself.
+//! Whatever loads a plugin at run time recomputes the tree hash itself.
 //!
 //! Concurrent syncs into one store are safe for extraction (atomic renames) but
 //! may both download a blob. Locking is not implemented.
@@ -78,8 +78,8 @@ use crate::extract::{
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, OutdatedPack, PackId, PackKind, ResolvedPack, SourceKind, diff,
-    outdated as lock_outdated,
+    LockedPlugin, Lockfile, OutdatedLockedPlugin, PluginId, PluginKind, ResolvedPlugin, SourceKind,
+    diff, outdated as lock_outdated,
 };
 use crate::manifest_head::ManifestHead;
 use crate::messages::cli::Reported;
@@ -105,19 +105,19 @@ pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
 
 /// The `artifactType` that names `kind`.
 #[must_use]
-pub fn artifact_type(kind: PackKind) -> &'static str {
+pub fn artifact_type(kind: PluginKind) -> &'static str {
     match kind {
-        PackKind::Data => ARTIFACT_TYPE_DATA,
-        PackKind::Code => ARTIFACT_TYPE_CODE,
+        PluginKind::Data => ARTIFACT_TYPE_DATA,
+        PluginKind::Code => ARTIFACT_TYPE_CODE,
     }
 }
 
 /// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
 #[must_use]
-pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PluginKind> {
     match artifact_type {
-        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
-        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        ARTIFACT_TYPE_DATA => Some(PluginKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PluginKind::Code),
         _ => None,
     }
 }
@@ -127,7 +127,7 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
 ///
 /// # Errors
 /// [`SyncError::Sign`] with an artifact type mismatch for a type that names no kind.
-pub(crate) fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
+pub(crate) fn verified_kind(id: &PluginId, artifact_type: &str) -> Result<PluginKind, SyncError> {
     kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
         id: id.clone(),
         source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
@@ -135,11 +135,11 @@ pub(crate) fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind
 }
 
 /// Media type of the layer that holds the plugin as a `.tar.gz`.
-pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
-/// Longest the git commands of one pack may take together.
+pub const MEDIA_PLUGIN_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
+/// Longest the git commands of one plugin may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// The key that signed `pack`, as the policy holds it now for the registry host and namespace
+/// The key that signed `plugin`, as the policy holds it now for the registry host and namespace
 /// of its OCI source. `None` for an entry with no signature or a source that is not OCI.
 ///
 /// Every load of a synced plugin calls this before it reads the plugin's tree: a verification at
@@ -151,19 +151,19 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 /// [`crate::sign::SignError::KeyReplaced`] when the policy holds no key with the entry's key id
 /// for the pair.
 pub fn pinned_signer<'p>(
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     policy: &'p KeyPolicy,
 ) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
-    let Some(signature) = pack.signature.as_ref() else {
+    let Some(signature) = plugin.signature.as_ref() else {
         return Ok(None);
     };
-    let SourceKind::Oci(text) = pack.source.kind() else {
+    let SourceKind::Oci(text) = plugin.source.kind() else {
         return Ok(None);
     };
     let reference =
         Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
             SyncError::Fetch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             }
         })?;
@@ -172,12 +172,12 @@ pub fn pinned_signer<'p>(
         .pinned_signer(&reference.registry, namespace, signature.key_id.as_str())
         .map(Some)
         .map_err(|source| SyncError::Sign {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         })
 }
 
-/// The key that signed `pack`, for a load. For an OCI entry whose registry host and namespace
+/// The key that signed `plugin`, for a load. For an OCI entry whose registry host and namespace
 /// have a key in `policy`, the cached statement and signature that sync stored must verify
 /// against that key, with the checks of [`Syncer::verify_cached_signature`], and the key comes
 /// from the verified bytes. An entry with no key for its pair is checked as [`pinned_signer`]
@@ -193,41 +193,41 @@ pub fn pinned_signer<'p>(
 /// cached signature is missing or does not verify, or names another key than the lock, and the
 /// cache failures of [`Syncer::verify_cached_signature`].
 pub fn verified_signer<'p>(
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     store: &Store,
     policy: &'p KeyPolicy,
 ) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
-    let SourceKind::Oci(text) = pack.source.kind() else {
+    let SourceKind::Oci(text) = plugin.source.kind() else {
         return Ok(None);
     };
     let reference =
         Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
             SyncError::Fetch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             }
         })?;
     let namespace = reference.repository.split('/').next().unwrap_or_default();
     if !policy.holds_keys_for(&reference.registry, namespace) {
-        return pinned_signer(pack, policy);
+        return pinned_signer(plugin, policy);
     }
-    if pack.signature.is_none() {
+    if plugin.signature.is_none() {
         return Err(SyncError::Unsigned {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
         });
     }
     // The key id the lock names must be pinned for the pair, before any cached file is read.
-    pinned_signer(pack, policy)?;
+    pinned_signer(plugin, policy)?;
     let gate = Gate {
         store,
         network: Network::Offline,
         policy,
     };
     let sign = |source| SyncError::Sign {
-        id: pack.id.clone(),
+        id: plugin.id.clone(),
         source,
     };
-    let key_id = match gate.verify_cached_signature(pack) {
+    let key_id = match gate.verify_cached_signature(plugin) {
         Ok(key_id) => key_id,
         // A pair with a user pin that does not hold the signer's key id had its key replaced.
         // The namespace is the entry's own: the statement's is not verified. A statement whose
@@ -256,7 +256,7 @@ pub fn verified_signer<'p>(
         }
         // A cached statement or signature file that is absent is a missing signature. A
         // missing manifest stays what it is: sync installed nothing.
-        Err(SyncError::OfflinePackMissing { what, .. })
+        Err(SyncError::OfflinePluginMissing { what, .. })
             if what == SyncPhrase::WhatStatement.as_static()
                 || what == SyncPhrase::WhatSignature.as_static() =>
         {
@@ -267,15 +267,15 @@ pub fn verified_signer<'p>(
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
 }
 
-/// Refuse `pack` at load when the cached revocation list names its locked artifact or the key
+/// Refuse `plugin` at load when the cached revocation list names its locked artifact or the key
 /// that signed it (threat model K5). Every load of a synced plugin calls this before it reads the
 /// plugin's tree, for data and code plugins alike.
 ///
 /// It reads the cache only and never the network. A machine that never fetched the list has
 /// nothing cached, and every entry passes (threat model R3).
 ///
-/// `in_place` says that the load opened the path source of `pack` as a project directory that it
-/// reads in place, whose lock digest the list does not match ([`LockedPack::revocable_digest`]).
+/// `in_place` says that the load opened the path source of `plugin` as a project directory that it
+/// reads in place, whose lock digest the list does not match ([`LockedPlugin::revocable_digest`]).
 /// A caller that has not resolved the tree yet passes `true` and calls this again with the
 /// answer once it has, so a path entry read from an archive is matched before the archive is
 /// used.
@@ -286,25 +286,25 @@ pub fn verified_signer<'p>(
 /// which stops the load. That failure renders as its code alone, because its detail names the
 /// state directory (policies section 1.7).
 pub fn refuse_revoked(
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     in_place: bool,
     revocations: &Revocations,
 ) -> Result<(), Reported> {
     revocations
         .cached()
         .map_err(SyncError::from)
-        .and_then(|current| refuse_listed(pack, in_place, &current.list))
+        .and_then(|current| refuse_listed(plugin, in_place, &current.list))
         .map_err(|e| crate::cause::load_revocation(&e))
 }
 
-/// The `plugin-revoked` refusal of `pack`, for a caller whose own check found the plugin revoked
+/// The `plugin-revoked` refusal of `plugin`, for a caller whose own check found the plugin revoked
 /// after the load's list check passed: a refresh cached a list in between, or the store holds a
 /// local revocation. The refusal names the locked artifact and reads no list.
 #[must_use]
-pub fn revoked_refusal(pack: &LockedPack) -> Reported {
+pub fn revoked_refusal(plugin: &LockedPlugin) -> Reported {
     let refusal = SyncError::Revoked {
-        id: pack.id.clone(),
-        what: messages::revoked_artifact(&pack.digest),
+        id: plugin.id.clone(),
+        what: messages::revoked_artifact(&plugin.digest),
     };
     crate::cause::load_revocation(&refusal)
 }
@@ -316,18 +316,18 @@ pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
     crate::cause::revocation(error)
 }
 
-/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `plugin` or the key id its
 /// lock entry records. `in_place` is as for [`refuse_revoked`].
 fn refuse_listed(
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     in_place: bool,
     revoked: &RevocationList,
 ) -> Result<(), SyncError> {
-    refuse_listed_artifact(pack, revoked, in_place)?;
-    match pack.signature.as_ref() {
+    refuse_listed_artifact(plugin, revoked, in_place)?;
+    match plugin.signature.as_ref() {
         Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
             Err(SyncError::Revoked {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 what: messages::revoked_key(&signature.key_id.as_str().to_ascii_uppercase()),
             })
         }
@@ -335,22 +335,22 @@ fn refuse_listed(
     }
 }
 
-/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`. Every digest is
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `plugin`. Every digest is
 /// matched but that of a path source opened as a project directory read in place, which
-/// `in_place` says ([`LockedPack::revocable_digest`]): such a directory has no artifact the list
+/// `in_place` says ([`LockedPlugin::revocable_digest`]): such a directory has no artifact the list
 /// can name, and a path source read from an archive has.
 pub(crate) fn refuse_listed_artifact(
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     revoked: &RevocationList,
     in_place: bool,
 ) -> Result<(), SyncError> {
-    if pack
+    if plugin
         .revocable_digest(in_place)
         .is_some_and(|digest| revoked.revokes_digest(digest.as_str()))
     {
         return Err(SyncError::Revoked {
-            id: pack.id.clone(),
-            what: messages::revoked_artifact(&pack.digest),
+            id: plugin.id.clone(),
+            what: messages::revoked_artifact(&plugin.digest),
         });
     }
     Ok(())
@@ -370,7 +370,7 @@ pub(crate) fn image_manifest(manifest: &Manifest) -> Result<(), &'static str> {
 }
 
 /// The checks that sync makes on the manifest of a plugin artifact before it fetches the
-/// layer: an image manifest, through [`image_manifest`], with one pack layer within `limits`,
+/// layer: an image manifest, through [`image_manifest`], with one plugin layer within `limits`,
 /// through [`payload_layer`]. Returns that layer, or the sentence that says why there is none.
 /// Sync and `plugins publish` both check a manifest this way, so publish refuses what sync
 /// would refuse.
@@ -382,7 +382,7 @@ pub(crate) fn artifact_payload<'m>(
     payload_layer(manifest, limits)
 }
 
-/// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
+/// The one layer of a plugin manifest that holds the plugin, or the sentence that says why it has
 /// none. The signature layers do not count.
 pub(crate) fn payload_layer<'m>(
     manifest: &'m Manifest,
@@ -395,7 +395,7 @@ pub(crate) fn payload_layer<'m>(
     let (Some(layer), None) = (payload.next(), payload.next()) else {
         return Err(SyncPhrase::OneLayer.as_static());
     };
-    if layer.media_type != MEDIA_PACK_LAYER {
+    if layer.media_type != MEDIA_PLUGIN_LAYER {
         return Err(SyncPhrase::LayerNotArchive.as_static());
     }
     if layer.size > limits.compressed_bytes {
@@ -404,7 +404,7 @@ pub(crate) fn payload_layer<'m>(
     Ok(layer)
 }
 
-/// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
+/// A private copy of the plugin layer `layer` of plugin `id`: the cached blob when the store holds
 /// it, else the blob pulled from `reference` through the client that `client` gives, committed
 /// to the store under its digest and copied from there. `plugins sync` gets the layer this way.
 /// `plugins update` uses [`update_layer`], which keeps a damaged cached copy in place. The
@@ -414,7 +414,7 @@ pub(crate) fn payload_layer<'m>(
 pub(crate) fn cached_layer<'c>(
     store: &Store,
     lock: &StoreLock,
-    id: &PackId,
+    id: &PluginId,
     reference: &Reference,
     layer: &Descriptor,
     client: impl FnOnce() -> Result<&'c Client, SyncError>,
@@ -427,7 +427,7 @@ pub(crate) fn cached_layer<'c>(
     store.stage_written(lock, id, &layer.digest, layer.size)
 }
 
-/// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
+/// The plugin layer `layer` for `plugins update`, which removes nothing from the store. An intact
 /// cached copy is used, and an absent layer is fetched and cached as [`cached_layer`] does. A
 /// cached file that is over the cap or has another digest stays where it is: the layer is
 /// fetched to a private download file that is used once and not cached. Only `plugins sync`
@@ -435,7 +435,7 @@ pub(crate) fn cached_layer<'c>(
 pub(crate) fn update_layer(
     store: &Store,
     lock: &StoreLock,
-    id: &PackId,
+    id: &PluginId,
     reference: &Reference,
     layer: &Descriptor,
     client: &Client,
@@ -457,7 +457,7 @@ pub(crate) fn update_layer(
 /// Fetch `layer` into a new private download file in the store's staging area.
 fn pull_layer(
     lock: &StoreLock,
-    id: &PackId,
+    id: &PluginId,
     reference: &Reference,
     layer: &Descriptor,
     client: &Client,
@@ -482,12 +482,12 @@ struct Gate<'a> {
 }
 
 impl<'a> Gate<'a> {
-    fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
+    fn client(&self, plugin: &LockedPlugin, what: &str) -> Result<&'a Client, SyncError> {
         match self.network {
             Network::Online(client) => Ok(client),
-            Network::Offline => Err(SyncError::OfflinePackMissing {
-                id: pack.id.clone(),
-                digest: pack.digest.to_string(),
+            Network::Offline => Err(SyncError::OfflinePluginMissing {
+                id: plugin.id.clone(),
+                digest: plugin.digest.to_string(),
                 what: what.to_owned(),
             }),
         }
@@ -497,11 +497,11 @@ impl<'a> Gate<'a> {
     /// locked digest, from the cache when it holds it. An unsigned entry costs no request.
     fn oci_manifest(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         text: &str,
         lock: Option<&StoreLock>,
     ) -> Result<(Reference, Manifest, String), SyncError> {
-        let id = &pack.id;
+        let id = &plugin.id;
         let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
             why: why.to_owned(),
@@ -511,10 +511,10 @@ impl<'a> Gate<'a> {
             source,
         };
         // Checked first so an unsigned entry costs no request.
-        if pack.signature.is_none() {
+        if plugin.signature.is_none() {
             return Err(SyncError::Unsigned { id: id.clone() });
         }
-        let locked = Syncer::locked_digest(pack)?;
+        let locked = Syncer::locked_digest(plugin)?;
         let parsed =
             Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(fetch)?;
         if let Target::Digest(named) = &parsed.target
@@ -535,7 +535,7 @@ impl<'a> Gate<'a> {
             .unwrap_or_default()
             .to_owned();
 
-        let body = self.manifest_bytes(pack, &reference, &locked, lock)?;
+        let body = self.manifest_bytes(plugin, &reference, &locked, lock)?;
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
         image_manifest(&manifest).map_err(layout)?;
@@ -544,12 +544,12 @@ impl<'a> Gate<'a> {
     }
 
     /// [`Syncer::verify_cached_signature`].
-    fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
-        let SourceKind::Oci(text) = pack.source.kind() else {
+    fn verify_cached_signature(&self, plugin: &LockedPlugin) -> Result<Option<String>, SyncError> {
+        let SourceKind::Oci(text) = plugin.source.kind() else {
             return Ok(None);
         };
-        let (reference, manifest, namespace) = self.oci_manifest(pack, text, None)?;
-        self.verify_signature(pack, &reference, &manifest, &namespace, None)
+        let (reference, manifest, namespace) = self.oci_manifest(plugin, text, None)?;
+        self.verify_signature(plugin, &reference, &manifest, &namespace, None)
             .map(Some)
     }
 
@@ -557,14 +557,14 @@ impl<'a> Gate<'a> {
     /// artifact and is the one the lock records. Returns the signing key id.
     fn verify_signature(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         reference: &Reference,
         manifest: &Manifest,
         namespace: &str,
         lock: Option<&StoreLock>,
     ) -> Result<String, SyncError> {
-        let id = &pack.id;
-        let lock_signature = pack
+        let id = &plugin.id;
+        let lock_signature = plugin
             .signature
             .as_ref()
             .ok_or_else(|| SyncError::Unsigned { id: id.clone() })?;
@@ -574,7 +574,7 @@ impl<'a> Gate<'a> {
                 source,
             })?;
         let statement_bytes = self.small_blob(
-            pack,
+            plugin,
             reference,
             statement,
             MAX_STATEMENT_BYTES as u64,
@@ -582,7 +582,7 @@ impl<'a> Gate<'a> {
             lock,
         )?;
         let minisig_bytes = self.small_blob(
-            pack,
+            plugin,
             reference,
             minisig,
             MAX_MINISIG_BYTES as u64,
@@ -595,7 +595,7 @@ impl<'a> Gate<'a> {
             id: id.clone(),
             source: SignError::BadSignature,
         })?;
-        let version = pack.version.to_string();
+        let version = plugin.version.to_string();
         // The signed type carries the kind, so an artifact of another kind than the lock fails
         // here, before anything is extracted.
         let expect = Expectation {
@@ -603,7 +603,7 @@ impl<'a> Gate<'a> {
             registry: &reference.registry,
             namespace,
             version: &version,
-            artifact_types: &[artifact_type(pack.kind)],
+            artifact_types: &[artifact_type(plugin.kind)],
             floor: Some((&version, lock_signature.not_before.as_str())),
             allow_downgrade: false,
         };
@@ -645,7 +645,7 @@ impl<'a> Gate<'a> {
     /// [`SyncError::DigestMismatch`], and any other failure is [`SyncError::CacheUnreadable`].
     fn cached_small(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         digest: &Digest,
         max: u64,
         lock: Option<&StoreLock>,
@@ -655,37 +655,41 @@ impl<'a> Gate<'a> {
             (Ok(Cached::Absent), _) => Ok(None),
             // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
             // as one with the wrong digest.
-            (Ok(Cached::Mismatch(_)) | Err(CacheCause::TooLarge { .. }), Some(lock)) => {
-                self.store.evict_blob(lock, &pack.id, digest).map(|()| None)
-            }
+            (Ok(Cached::Mismatch(_)) | Err(CacheCause::TooLarge { .. }), Some(lock)) => self
+                .store
+                .evict_blob(lock, &plugin.id, digest)
+                .map(|()| None),
             (Ok(Cached::Mismatch(actual)), None) => Err(SyncError::DigestMismatch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 expected: digest.to_string(),
                 actual: actual.to_string(),
                 relock: None,
             }),
-            (Err(cause), _) => Err(self.store.unreadable(&pack.id, digest, cause)),
+            (Err(cause), _) => Err(self.store.unreadable(&plugin.id, digest, cause)),
         }
     }
 
     fn manifest_bytes(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         reference: &Reference,
         locked: &Digest,
         lock: Option<&StoreLock>,
     ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, lock)? {
+        if let Some(bytes) = self.cached_small(plugin, locked, MAX_MANIFEST_BYTES as u64, lock)? {
             return Ok(bytes);
         }
         let Some(lock) = lock else {
-            return Err(Syncer::missing(pack, SyncPhrase::WhatManifest.as_static()));
+            return Err(Syncer::missing(
+                plugin,
+                SyncPhrase::WhatManifest.as_static(),
+            ));
         };
-        let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
+        let client = self.client(plugin, SyncPhrase::WhatManifest.as_static())?;
         let fetched = client
             .fetch_manifest(reference)
             .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             })?;
         self.store.put_blob(lock, locked, &fetched.body)?;
@@ -694,24 +698,24 @@ impl<'a> Gate<'a> {
 
     fn small_blob(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         reference: &Reference,
         desc: &Descriptor,
         max: u64,
         what: &str,
         lock: Option<&StoreLock>,
     ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, lock)? {
+        if let Some(bytes) = self.cached_small(plugin, &desc.digest, max, lock)? {
             return Ok(bytes);
         }
         let Some(lock) = lock else {
-            return Err(Syncer::missing(pack, what));
+            return Err(Syncer::missing(plugin, what));
         };
-        let client = self.client(pack, what)?;
+        let client = self.client(plugin, what)?;
         let bytes = client
             .fetch_blob_bytes(reference, desc, max)
             .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             })?;
         self.store.put_blob(lock, &desc.digest, &bytes)?;
@@ -728,7 +732,7 @@ pub enum Network<'a> {
     Online(&'a Client),
 }
 
-/// What sync did with one pack.
+/// What sync did with one plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     /// Extracted for the first time (or after the record was lost).
@@ -741,33 +745,33 @@ pub enum Change {
     InPlace,
 }
 
-/// The result for one pack.
+/// The result for one plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackOutcome {
-    /// Pack id.
-    pub id: PackId,
+pub struct PluginOutcome {
+    /// Data id.
+    pub id: PluginId,
     /// Locked version.
     pub version: Version,
     /// What happened.
     pub change: Change,
-    /// The tree to load the pack from.
+    /// The tree to load the plugin from.
     pub tree: PathBuf,
     /// A modified tree too large to delete was moved here and keeps using storage.
     pub quarantined: Option<PathBuf>,
     /// A cached file of this plugin was not what it must be (over its size cap, or hashing to
     /// another digest), was removed and was fetched again. Only sync repairs the cache.
     pub repaired: bool,
-    /// Store key of the managed Python environment for this pack, when its
+    /// Store key of the managed Python environment for this plugin, when its
     /// manifest selects `runtime = "python"` and the syncer builds environments
     /// ([`Syncer::with_python`]).
     pub python_env: Option<String>,
 }
 
-/// What sync did, sorted by pack id.
+/// What sync did, sorted by plugin id.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncReport {
-    /// One entry per locked pack.
-    pub packs: Vec<PackOutcome>,
+    /// One entry per locked plugin.
+    pub plugins: Vec<PluginOutcome>,
     /// Revocation-list notices (stale or missing cache). They do not fail the sync.
     pub notices: Vec<RevocationNotice>,
 }
@@ -794,7 +798,7 @@ enum Acquired {
 pub struct PythonBuild<'a> {
     /// The store the environments go into.
     pub envs: &'a EnvStore,
-    /// Absolute path of the `uv` binary, or `None` when the caller found none. A pack whose
+    /// Absolute path of the `uv` binary, or `None` when the caller found none. A plugin whose
     /// manifest selects `runtime = "python"` then fails the sync: it never installs without its
     /// environment.
     pub uv: Option<&'a Path>,
@@ -888,7 +892,7 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Test seam: a shorter time limit for the git commands of one pack.
+    /// Test seam: a shorter time limit for the git commands of one plugin.
     #[doc(hidden)]
     #[must_use]
     pub fn with_git_timeout_for_tests(mut self, timeout: Duration) -> Self {
@@ -896,8 +900,8 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Build the managed Python environment of every pack whose manifest
-    /// selects `runtime = "python"`, after the pack is extracted and
+    /// Build the managed Python environment of every plugin whose manifest
+    /// selects `runtime = "python"`, after the plugin is extracted and
     /// verified. An environment that still passes its quick check is kept.
     /// A failed build fails the sync ([`SyncError::PythonEnv`]).
     #[must_use]
@@ -940,27 +944,27 @@ impl<'a> Syncer<'a> {
         let revoked = &current.list;
         // A path source is matched once acquire_path opens it: a directory read in place is
         // exempt, and an archive is matched before it is read.
-        for pack in lock.packs() {
-            refuse_listed_artifact(pack, revoked, true)?;
+        for plugin in lock.plugins() {
+            refuse_listed_artifact(plugin, revoked, true)?;
         }
         let store_lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
         // lock, so no other sync on this store can have a repair in flight.
         self.store.clear_repaired();
-        let mut acquired = Vec::with_capacity(lock.packs().len());
-        for pack in lock.packs() {
+        let mut acquired = Vec::with_capacity(lock.plugins().len());
+        for plugin in lock.plugins() {
             acquired.push((
-                pack,
-                self.acquire(&store_lock, pack, revoked, &mut fetched)?,
+                plugin,
+                self.acquire(&store_lock, plugin, revoked, &mut fetched)?,
             ));
         }
 
         let mut states = Vec::with_capacity(acquired.len());
-        for (pack, how) in &acquired {
+        for (plugin, how) in &acquired {
             if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
                 let state = self
                     .store
-                    .inspect_as(&pack.digest, exec_source_of(pack.source.kind(), false))?;
+                    .inspect_as(&plugin.digest, exec_source_of(plugin.source.kind(), false))?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
                     self.store.locked_trees(&store_lock)?;
@@ -968,7 +972,7 @@ impl<'a> Syncer<'a> {
                     set_aside.clone_from(&aside);
                     if matches!(self.network, Network::Offline) {
                         return Err(SyncError::CacheTampered {
-                            id: pack.id.clone(),
+                            id: plugin.id.clone(),
                             path: aside.unwrap_or_else(|| dir.clone()),
                         });
                     }
@@ -983,23 +987,23 @@ impl<'a> Syncer<'a> {
             notices: current.notices,
             ..SyncReport::default()
         };
-        for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
+        for ((plugin, how), (before, aside)) in acquired.into_iter().zip(states) {
             // The execute-bit source follows the acquisition that sync accepted: a path source is
             // read in place only when sync accepted it in place, so a swap after that cannot
             // change what the environment build verifies.
-            let exec = exec_source_of(pack.source.kind(), matches!(how, Acquired::InPlace(..)));
-            let (mut outcome, accepted) = self.install(&store_lock, pack, how, &before)?;
-            outcome.python_env = match self.python_env(pack, &outcome.tree, &accepted, exec) {
+            let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
+            let (mut outcome, accepted) = self.install(&store_lock, plugin, how, &before)?;
+            outcome.python_env = match self.python_env(plugin, &outcome.tree, &accepted, exec) {
                 Ok(key) => key,
                 Err(e) => {
                     self.withdraw(&store_lock, &outcome)?;
                     return Err(e);
                 }
             };
-            outcome.repaired = self.store.take_repaired(&pack.id);
+            outcome.repaired = self.store.take_repaired(&plugin.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
-            report.packs.push(outcome);
+            report.plugins.push(outcome);
         }
         Ok(report)
     }
@@ -1009,23 +1013,23 @@ impl<'a> Syncer<'a> {
     /// before it publishes or records a tree, so no Python environment is built either. A
     /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too,
     /// and so is a `slopvac_api` or `requires` that no lock entry can hold.
-    fn check_manifest(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+    fn check_manifest(plugin: &LockedPlugin, manifest: Option<&[u8]>) -> Result<(), SyncError> {
         let differs = |field| SyncError::ManifestMismatch {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             field,
         };
-        let head = ManifestHead::parse(&pack.id, manifest)?;
-        if head.kind() != pack.kind.as_str() {
+        let head = ManifestHead::parse(&plugin.id, manifest)?;
+        if head.kind() != plugin.kind.as_str() {
             return Err(differs("kind"));
         }
-        let (api, requires) = head.lock_fields(&pack.id).map_err(|e| match e {
+        let (api, requires) = head.lock_fields(&plugin.id).map_err(|e| match e {
             SyncError::ManifestField { field, .. } => differs(field),
             other => other,
         })?;
-        if api != pack.slopvac_api {
+        if api != plugin.slopvac_api {
             return Err(differs("slopvac_api"));
         }
-        let locked: BTreeSet<&PackId> = pack.requires.iter().collect();
+        let locked: BTreeSet<&PluginId> = plugin.requires.iter().collect();
         if requires.iter().collect::<BTreeSet<_>>() != locked {
             return Err(differs("requires"));
         }
@@ -1038,7 +1042,7 @@ impl<'a> Syncer<'a> {
     /// ([`cache::evict_tree`]). A tree that this sync did not publish, one used in place or one
     /// found intact, stays. A modified tree that the run replaced was already evicted the same
     /// way before the install, so the plugin is left uninstalled.
-    fn withdraw(&self, lock: &StoreLock, outcome: &PackOutcome) -> Result<(), SyncError> {
+    fn withdraw(&self, lock: &StoreLock, outcome: &PluginOutcome) -> Result<(), SyncError> {
         if matches!(outcome.change, Change::Installed | Change::Reinstalled) {
             self.store.locked_trees(lock)?;
             cache::evict_tree(&outcome.tree)?;
@@ -1048,7 +1052,7 @@ impl<'a> Syncer<'a> {
 
     fn python_env(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         tree: &Path,
         accepted: &Accepted,
         exec: ExecSource,
@@ -1057,7 +1061,7 @@ impl<'a> Syncer<'a> {
             return Ok(None);
         };
         let fail = |source| SyncError::PythonEnv {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         };
         // The hash and the manifest come from the pass that accepted the tree: the runtime is
@@ -1071,7 +1075,7 @@ impl<'a> Syncer<'a> {
             return Ok(None);
         };
         // An environment that passes the quick check is kept as `ensure_as` would keep it, so a
-        // pack that sync built once keeps working without uv. Only a build needs the build
+        // plugin that sync built once keeps working without uv. Only a build needs the build
         // inputs, and both are checked before anything runs: the interpreter directory by where
         // it resolves and who can change it (Y6), and uv by its presence.
         let key = EnvStore::key(hash, &runtime.python);
@@ -1101,13 +1105,13 @@ impl<'a> Syncer<'a> {
     fn install(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         how: Acquired,
         before: &TreeState,
-    ) -> Result<(PackOutcome, Accepted), SyncError> {
-        let outcome = |change, tree, quarantined| PackOutcome {
-            id: pack.id.clone(),
-            version: pack.version.clone(),
+    ) -> Result<(PluginOutcome, Accepted), SyncError> {
+        let outcome = |change, tree, quarantined| PluginOutcome {
+            id: plugin.id.clone(),
+            version: plugin.version.clone(),
             change,
             tree,
             quarantined,
@@ -1115,36 +1119,36 @@ impl<'a> Syncer<'a> {
             python_env: None,
         };
         let extract = |source| SyncError::Extract {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         };
         let archive = match how {
             Acquired::InPlace(dir, manifest, hash) => {
-                Self::check_manifest(pack, manifest.as_deref())?;
+                Self::check_manifest(plugin, manifest.as_deref())?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
                     Accepted { hash, manifest },
                 ));
             }
             Acquired::Stored(dir, manifest) => {
-                Self::check_manifest(pack, manifest.as_deref())?;
+                Self::check_manifest(plugin, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
-                let hash = Self::locked_tree_hash(pack)?;
-                Store::record(lock, &pack.digest, &hash)?;
+                let hash = Self::locked_tree_hash(plugin)?;
+                Store::record(lock, &plugin.digest, &hash)?;
                 return Ok((
                     outcome(Change::Unchanged, dir, None),
                     Accepted { hash, manifest },
                 ));
             }
             Acquired::Staged(staged, accepted) => {
-                Self::check_manifest(pack, accepted.manifest.as_deref())?;
+                Self::check_manifest(plugin, accepted.manifest.as_deref())?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
                     .install(&self.store.locked_trees(lock)?, &accepted.hash)
                     .map_err(extract)?;
-                Store::record(lock, &pack.digest, &done.hash)?;
+                Store::record(lock, &plugin.digest, &done.hash)?;
                 let change = match before {
                     TreeState::Tampered(_) => Change::Reinstalled,
                     _ => Change::Installed,
@@ -1163,14 +1167,14 @@ impl<'a> Syncer<'a> {
             &trees,
             Some(lock.trees_dir()),
             self.limits,
-            |manifest| Self::check_manifest(pack, manifest),
+            |manifest| Self::check_manifest(plugin, manifest),
         )
         .map_err(extract)??;
         drop(file);
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
-        Store::record(lock, &pack.digest, &done.hash)?;
+        Store::record(lock, &plugin.digest, &done.hash)?;
         let change = match before {
             TreeState::Intact(dir) if *dir == done.root => Change::Unchanged,
             TreeState::Tampered(_) => Change::Reinstalled,
@@ -1188,20 +1192,20 @@ impl<'a> Syncer<'a> {
     fn acquire(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         revoked: &RevocationList,
         fetched: &mut Option<FetchedTree>,
     ) -> Result<Acquired, SyncError> {
-        match pack.source.kind() {
-            SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
-            SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
-            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel, revoked),
-            SourceKind::Git { url, commit } => self.acquire_git(lock, pack, url, commit, fetched),
+        match plugin.source.kind() {
+            SourceKind::Oci(text) => self.acquire_oci(lock, plugin, text, revoked),
+            SourceKind::Archive(url) => self.acquire_archive(lock, plugin, url),
+            SourceKind::Path(rel) => self.acquire_path(lock, plugin, rel, revoked),
+            SourceKind::Git { url, commit } => self.acquire_git(lock, plugin, url, commit, fetched),
         }
     }
 
-    fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
-        self.gate().client(pack, what)
+    fn client(&self, plugin: &LockedPlugin, what: &str) -> Result<&'a Client, SyncError> {
+        self.gate().client(plugin, what)
     }
 
     /// The cache reads and the signature gate of this syncer.
@@ -1213,9 +1217,9 @@ impl<'a> Syncer<'a> {
         }
     }
 
-    fn locked_digest(pack: &LockedPack) -> Result<Digest, SyncError> {
-        Digest::parse_raw(pack.digest.as_str())
-            .map_err(|why| SyncError::source_text(pack.id.clone(), why))
+    fn locked_digest(plugin: &LockedPlugin) -> Result<Digest, SyncError> {
+        Digest::parse_raw(plugin.digest.as_str())
+            .map_err(|why| SyncError::source_text(plugin.id.clone(), why))
     }
 
     /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
@@ -1230,18 +1234,21 @@ impl<'a> Syncer<'a> {
     ///
     /// # Errors
     /// [`SyncError::Unsigned`] when the lock records no signature for an OCI entry,
-    /// [`SyncError::OfflinePackMissing`] when the cache lacks the manifest or a signature file,
+    /// [`SyncError::OfflinePluginMissing`] when the cache lacks the manifest or a signature file,
     /// and [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the signature
     /// does not verify.
-    pub fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
-        self.gate().verify_cached_signature(pack)
+    pub fn verify_cached_signature(
+        &self,
+        plugin: &LockedPlugin,
+    ) -> Result<Option<String>, SyncError> {
+        self.gate().verify_cached_signature(plugin)
     }
 
     /// The failure for content that only the network could supply.
-    fn missing(pack: &LockedPack, what: &str) -> SyncError {
-        SyncError::OfflinePackMissing {
-            id: pack.id.clone(),
-            digest: pack.digest.to_string(),
+    fn missing(plugin: &LockedPlugin, what: &str) -> SyncError {
+        SyncError::OfflinePluginMissing {
+            id: plugin.id.clone(),
+            digest: plugin.digest.to_string(),
             what: what.to_owned(),
         }
     }
@@ -1249,20 +1256,21 @@ impl<'a> Syncer<'a> {
     fn acquire_oci(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         text: &str,
         revoked: &RevocationList,
     ) -> Result<Acquired, SyncError> {
-        let id = &pack.id;
+        let id = &plugin.id;
         let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, Some(lock))?;
+        let (reference, manifest, namespace) =
+            self.gate().oci_manifest(plugin, text, Some(lock))?;
 
         let key_id =
             self.gate()
-                .verify_signature(pack, &reference, &manifest, &namespace, Some(lock))?;
+                .verify_signature(plugin, &reference, &manifest, &namespace, Some(lock))?;
         if revoked.revokes_key(&key_id) {
             return Err(SyncError::Revoked {
                 id: id.clone(),
@@ -1272,18 +1280,18 @@ impl<'a> Syncer<'a> {
 
         let layer = artifact_payload(&manifest, &self.limits).map_err(layout)?;
         cached_layer(self.store, lock, id, &reference, layer, || {
-            self.client(pack, SyncPhrase::WhatArchive.as_static())
+            self.client(plugin, SyncPhrase::WhatArchive.as_static())
         })
         .map(Acquired::Archive)
     }
 
-    fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
-        TreeHash::parse(pack.digest.as_str())
-            .map_err(|e| SyncError::source_text(pack.id.clone(), e.to_string()))
+    fn locked_tree_hash(plugin: &LockedPlugin) -> Result<TreeHash, SyncError> {
+        TreeHash::parse(plugin.digest.as_str())
+            .map_err(|e| SyncError::source_text(plugin.id.clone(), e.to_string()))
     }
 
     /// The launcher path for a git fetch of plugin `id`.
-    fn launcher_for(&self, id: &PackId) -> Result<PathBuf, SyncError> {
+    fn launcher_for(&self, id: &PluginId) -> Result<PathBuf, SyncError> {
         self.git.launcher.path().map_err(|e| match e {
             crate::launch::LaunchError::NotInstalled => SyncError::Launcher {
                 id: id.clone(),
@@ -1296,14 +1304,14 @@ impl<'a> Syncer<'a> {
         })
     }
 
-    /// Refuse before any side effect when a git pack must be fetched and the
+    /// Refuse before any side effect when a git plugin must be fetched and the
     /// launcher cannot start.
     fn check_git_launcher(&self, lock: &Lockfile) -> Result<(), SyncError> {
-        for pack in lock.packs() {
-            if let SourceKind::Git { .. } = pack.source.kind() {
-                let expected = Self::locked_tree_hash(pack)?;
+        for plugin in lock.plugins() {
+            if let SourceKind::Git { .. } = plugin.source.kind() {
+                let expected = Self::locked_tree_hash(plugin)?;
                 if fs::symlink_metadata(self.store.tree_dir(&expected)).is_err() {
-                    self.launcher_for(&pack.id)?;
+                    self.launcher_for(&plugin.id)?;
                 }
             }
         }
@@ -1314,21 +1322,21 @@ impl<'a> Syncer<'a> {
     /// A stored tree with that hash is used as is (offline too); otherwise the tree that
     /// `fetched` holds, when its hash is the locked one, or else the commit is fetched, exported
     /// without a checkout and hashed. The tree reaches the store only in the install step, after
-    /// every pack verified.
+    /// every plugin verified.
     fn acquire_git(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         url: &str,
         commit: &str,
         fetched: &mut Option<FetchedTree>,
     ) -> Result<Acquired, SyncError> {
-        let id = &pack.id;
+        let id = &plugin.id;
         let extract = |source| SyncError::Extract {
             id: id.clone(),
             source,
         };
-        let expected = Self::locked_tree_hash(pack)?;
+        let expected = Self::locked_tree_hash(plugin)?;
         let dir = self.store.tree_dir(&expected);
         if fs::symlink_metadata(&dir).is_ok() {
             let verified = verify_tree_capturing(&dir, &expected, ExecSource::Modes);
@@ -1354,7 +1362,7 @@ impl<'a> Syncer<'a> {
             if let Some(tree) = fetched.take_if(|f| f.accepted.hash == expected) {
                 (*tree.staged, tree.accepted)
             } else {
-                self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
+                self.client(plugin, SyncPhrase::WhatGitTree.as_static())?;
                 self.fetch_git(lock, id, url, commit)?
             };
         if accepted.hash != expected {
@@ -1375,7 +1383,7 @@ impl<'a> Syncer<'a> {
     fn fetch_git(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         url: &str,
         commit: &str,
     ) -> Result<(StagedTree, Accepted), SyncError> {
@@ -1430,24 +1438,24 @@ impl<'a> Syncer<'a> {
     fn acquire_archive(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         url: &str,
     ) -> Result<Acquired, SyncError> {
-        let locked = Self::locked_digest(pack)?;
+        let locked = Self::locked_digest(plugin)?;
         if let Some(staged) =
             self.store
-                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
+                .blob(lock, &plugin.id, &locked, self.limits.compressed_bytes)?
         {
             return Ok(Acquired::Archive(staged));
         }
-        let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
-        let mut tmp = self.download(lock, client, &pack.id, url)?;
+        let client = self.client(plugin, SyncPhrase::WhatRelease.as_static())?;
+        let mut tmp = self.download(lock, client, &plugin.id, url)?;
         let actual = tmp
             .digest()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
         if actual != locked {
             return Err(SyncError::DigestMismatch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 expected: locked.to_string(),
                 actual: actual.to_string(),
                 relock: None,
@@ -1456,7 +1464,7 @@ impl<'a> Syncer<'a> {
         self.store.commit_blob(lock, tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
-            &pack.id,
+            &plugin.id,
             &locked,
             self.limits.compressed_bytes,
         )?))
@@ -1465,16 +1473,16 @@ impl<'a> Syncer<'a> {
     fn acquire_path(
         &self,
         lock: &StoreLock,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         rel: &str,
         revoked: &RevocationList,
     ) -> Result<Acquired, SyncError> {
-        let id = &pack.id;
+        let id = &plugin.id;
         let io_source =
             |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
-            expected: pack.digest.to_string(),
+            expected: plugin.digest.to_string(),
             actual: actual.to_owned(),
             // The project's own directory: its owner can lock it again.
             relock: Some(rel.to_owned()),
@@ -1506,11 +1514,11 @@ impl<'a> Syncer<'a> {
         };
         // No directory is read in place, so the tree comes from an archive, the project file or
         // the cached one, and the list matches its digest before either is read.
-        refuse_listed_artifact(pack, revoked, false)?;
-        let locked = Self::locked_digest(pack)?;
+        refuse_listed_artifact(plugin, revoked, false)?;
+        let locked = Self::locked_digest(plugin)?;
         if let Some(staged) =
             self.store
-                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
+                .blob(lock, &plugin.id, &locked, self.limits.compressed_bytes)?
         {
             // Still check the file in the project: it is what the lock names. It is opened from
             // the handle of its directory, which the resolve opened.
@@ -1532,7 +1540,7 @@ impl<'a> Syncer<'a> {
         self.store.commit_blob(lock, tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
-            &pack.id,
+            &plugin.id,
             &locked,
             self.limits.compressed_bytes,
         )?))
@@ -1544,7 +1552,7 @@ impl<'a> Syncer<'a> {
         &self,
         lock: &StoreLock,
         client: &Client,
-        id: &PackId,
+        id: &PluginId,
         url: &str,
     ) -> Result<Download, SyncError> {
         let mut tmp = Store::blob_tempfile(lock)?;
@@ -1564,7 +1572,7 @@ impl<'a> Syncer<'a> {
     fn copy_path(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         rel: &str,
         parent: &cap_std::fs::Dir,
         name: &str,
@@ -1586,7 +1594,7 @@ impl<'a> Syncer<'a> {
     /// as [`Syncer::sync`] reads it: the tree hash of a directory, or the digest of an archive
     /// file, which the store keeps once the entry is accepted ([`Syncer::keep`]). With the
     /// manifest that the same pass read.
-    pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
+    pub(crate) fn path_content(&self, id: &PluginId, rel: &str) -> Result<Content, SyncError> {
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
                 // The lock pins the path of a directory and no content: its digest is the
@@ -1615,7 +1623,7 @@ impl<'a> Syncer<'a> {
     pub(crate) fn release_content(
         &self,
         client: &Client,
-        id: &PackId,
+        id: &PluginId,
         url: &str,
     ) -> Result<Content, SyncError> {
         let lock = self.store.lock()?;
@@ -1628,7 +1636,7 @@ impl<'a> Syncer<'a> {
     /// staged tree is held for the install ([`Syncer::keep`]).
     pub(crate) fn git_content(
         &self,
-        id: &PackId,
+        id: &PluginId,
         url: &str,
         commit: &str,
     ) -> Result<Content, SyncError> {
@@ -1651,7 +1659,7 @@ impl<'a> Syncer<'a> {
     fn archive_content(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         mut tmp: Download,
     ) -> Result<Content, SyncError> {
         let digest = tmp
@@ -1733,7 +1741,7 @@ impl Content {
     }
 
     fn new(
-        id: &PackId,
+        id: &PluginId,
         digest: &str,
         manifest: Option<Vec<u8>>,
         held: Held,
@@ -1753,9 +1761,9 @@ fn cache_hash(file: &mut File) -> io::Result<Digest> {
     cache::hash_reader(file)
 }
 
-/// How one locked pack stands in the store.
+/// How one locked plugin stands in the store.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PackState {
+pub enum PluginState {
     /// Not installed (or its record is gone).
     NotInstalled,
     /// The store records this tree for the locked digest and the tree still
@@ -1784,43 +1792,46 @@ pub struct InspectedDir {
     pub manifest: Option<Vec<u8>>,
 }
 
-/// How the managed Python environment of a pack stands. `status` leaves it at
+/// How the managed Python environment of a plugin stands. `status` leaves it at
 /// [`PythonState::NotChecked`]; [`status_with_python`] fills it in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PythonState {
-    /// Not looked at: the caller passed no environment store, the pack is not
+    /// Not looked at: the caller passed no environment store, the plugin is not
     /// a Python plugin, or its tree is not intact.
     NotChecked,
     /// The environment exists and passes the full check, which hashes every
     /// file and the interpreter (threat model Y5). Carries its store key.
     Verified(String),
-    /// The pack needs an environment and none is built. `sync` builds it.
+    /// The plugin needs an environment and none is built. `sync` builds it.
     Missing,
     /// The environment fails the full check, or the manifest cannot select
     /// one. Spawning is refused until it is rebuilt and trusted again.
     Failed(String),
 }
 
-/// The state of one locked pack.
+/// The state of one locked plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackStatus {
-    /// Pack id.
-    pub id: PackId,
+pub struct PluginStatus {
+    /// Data id.
+    pub id: PluginId,
     /// Locked version.
     pub version: Version,
     /// State in the store.
-    pub state: PackState,
+    pub state: PluginState,
     /// State of its managed Python environment.
     pub python: PythonState,
 }
 
-impl PackStatus {
-    /// True when the pack has an intact recorded tree or a matching project
+impl PluginStatus {
+    /// True when the plugin has an intact recorded tree or a matching project
     /// directory. This is a report, not a proof: the CI gate is `sync` or
     /// [`check_lock`].
     #[must_use]
     pub fn is_recorded(&self) -> bool {
-        matches!(self.state, PackState::Recorded(_) | PackState::InPlace(_))
+        matches!(
+            self.state,
+            PluginState::Recorded(_) | PluginState::InPlace(_)
+        )
     }
 }
 
@@ -1836,17 +1847,17 @@ pub fn status(
     store: &Store,
     project_root: &Path,
     lock: &Lockfile,
-) -> Result<Vec<PackStatus>, SyncError> {
+) -> Result<Vec<PluginStatus>, SyncError> {
     status_in(store, None, project_root, lock)
 }
 
 /// [`status`], plus the full check of each managed Python environment
 /// (`slopvac plugins status` and `doctor`, threat model section 6.6). For an
-/// intact pack whose manifest selects `runtime = "python"`, as `manifests`
+/// intact plugin whose manifest selects `runtime = "python"`, as `manifests`
 /// reads it from the bytes that accepted the tree, this loads the environment
 /// from `envs` and hashes every file in it and the interpreter.
 /// The hashing is the cost that the spawn gate avoids (Y5). Environments
-/// that no pack uses are listed by [`EnvStore::list`].
+/// that no plugin uses are listed by [`EnvStore::list`].
 ///
 /// # Errors
 /// As [`status`]: [`SyncError::Extract`] with the typed cause when a tree cannot be read or
@@ -1857,7 +1868,7 @@ pub fn status_with_python(
     manifests: &dyn ManifestReader,
     project_root: &Path,
     lock: &Lockfile,
-) -> Result<Vec<PackStatus>, SyncError> {
+) -> Result<Vec<PluginStatus>, SyncError> {
     status_in(store, Some((envs, manifests)), project_root, lock)
 }
 
@@ -1893,14 +1904,14 @@ fn status_in(
     envs: Option<(&EnvStore, &dyn ManifestReader)>,
     project_root: &Path,
     lock: &Lockfile,
-) -> Result<Vec<PackStatus>, SyncError> {
+) -> Result<Vec<PluginStatus>, SyncError> {
     // Each handle is dropped once its entry is read, so a lock of many directories holds one.
     status_each(store, envs, project_root, lock)
         .map(|read| read.map(|(status, _)| status))
         .collect()
 }
 
-/// The state of each pack of `lock`, as [`status`] or, with `envs`, [`status_with_python`]
+/// The state of each plugin of `lock`, as [`status`] or, with `envs`, [`status_with_python`]
 /// reads it, one entry at a time, with the [`InspectedDir`] of a directory read in place. An
 /// entry is read when the iterator reaches it, so a caller that drops each item before the next
 /// holds one directory handle at a time.
@@ -1912,13 +1923,13 @@ pub fn status_each<'a>(
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     project_root: &'a Path,
     lock: &'a Lockfile,
-) -> impl Iterator<Item = Result<(PackStatus, Option<InspectedDir>), SyncError>> + 'a {
-    lock.packs().iter().map(move |pack| {
+) -> impl Iterator<Item = Result<(PluginStatus, Option<InspectedDir>), SyncError>> + 'a {
+    lock.plugins().iter().map(move |plugin| {
         let mut accepted = None;
         // An in-place directory is resolved from the project root through handles, as sync
         // resolves it, and hashed from the last one, so a linked ancestor is refused.
-        let in_place = match pack.source.kind() {
-            SourceKind::Path(rel) => verified::in_place_tree(project_root, &pack.id, rel)?,
+        let in_place = match plugin.source.kind() {
+            SourceKind::Path(rel) => verified::in_place_tree(project_root, &plugin.id, rel)?,
             _ => None,
         };
         let mut inspected = None;
@@ -1933,7 +1944,7 @@ pub fn status_each<'a>(
                 // The lock pins no content for a directory, so it has no change to report. A
                 // pass that could not finish keeps its typed cause.
                 let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
-                    id: pack.id.clone(),
+                    id: plugin.id.clone(),
                     source,
                 })?;
                 inspected = Some(InspectedDir {
@@ -1943,33 +1954,33 @@ pub fn status_each<'a>(
                     manifest: manifest.clone(),
                 });
                 accepted = Some(Accepted { hash, manifest });
-                PackState::InPlace(dir)
+                PluginState::InPlace(dir)
             }
             None => match store
-                .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
+                .inspect_accepted(&plugin.digest, exec_source_of(plugin.source.kind(), false))
                 .map_err(|source| SyncError::Extract {
-                    id: pack.id.clone(),
+                    id: plugin.id.clone(),
                     source,
                 })? {
-                (TreeState::Absent, _) => PackState::NotInstalled,
+                (TreeState::Absent, _) => PluginState::NotInstalled,
                 (TreeState::Intact(dir), seen) => {
                     accepted = seen;
-                    PackState::Recorded(dir)
+                    PluginState::Recorded(dir)
                 }
-                (TreeState::Tampered(dir), _) => PackState::Tampered(dir),
+                (TreeState::Tampered(dir), _) => PluginState::Tampered(dir),
             },
         };
         let python = match (&state, envs, &accepted) {
             (
-                PackState::Recorded(dir) | PackState::InPlace(dir),
+                PluginState::Recorded(dir) | PluginState::InPlace(dir),
                 Some((envs, manifests)),
                 Some(seen),
             ) => python_state(envs, manifests, dir, seen),
             _ => PythonState::NotChecked,
         };
-        let status = PackStatus {
-            id: pack.id.clone(),
-            version: pack.version.clone(),
+        let status = PluginStatus {
+            id: plugin.id.clone(),
+            version: plugin.version.clone(),
             state,
             python,
         };
@@ -1977,12 +1988,12 @@ pub fn status_each<'a>(
     })
 }
 
-/// The CI check: the resolved packs must be exactly the lock (policies.md N7).
+/// The CI check: the resolved plugins must be exactly the lock (policies.md N7).
 /// Pure; the lock file is not touched.
 ///
 /// # Errors
 /// [`SyncError::LockMismatch`] with the differences.
-pub fn check_lock(lock: &Lockfile, resolved: &[ResolvedPack]) -> Result<(), SyncError> {
+pub fn check_lock(lock: &Lockfile, resolved: &[ResolvedPlugin]) -> Result<(), SyncError> {
     let delta = diff(lock, resolved);
     if delta.is_empty() {
         Ok(())
@@ -1991,7 +2002,7 @@ pub fn check_lock(lock: &Lockfile, resolved: &[ResolvedPack]) -> Result<(), Sync
     }
 }
 
-/// One line per locked pack that has a newer version available, for the
+/// One line per locked plugin that has a newer version available, for the
 /// plugin-update notice. Pure.
 ///
 /// A version inside the config range is `update`d; a newer one outside it
@@ -1999,8 +2010,8 @@ pub fn check_lock(lock: &Lockfile, resolved: &[ResolvedPack]) -> Result<(), Sync
 #[must_use]
 pub fn update_notices(
     lock: &Lockfile,
-    ranges: &BTreeMap<PackId, VersionReq>,
-    available: &BTreeMap<PackId, Vec<Version>>,
+    ranges: &BTreeMap<PluginId, VersionReq>,
+    available: &BTreeMap<PluginId, Vec<Version>>,
 ) -> Vec<String> {
     coded_update_notices(lock, ranges, available)
         .into_iter()
@@ -2011,22 +2022,22 @@ pub fn update_notices(
 /// [`update_notices`], each line with the code of its message.
 pub(crate) fn coded_update_notices(
     lock: &Lockfile,
-    ranges: &BTreeMap<PackId, VersionReq>,
-    available: &BTreeMap<PackId, Vec<Version>>,
+    ranges: &BTreeMap<PluginId, VersionReq>,
+    available: &BTreeMap<PluginId, Vec<Version>>,
 ) -> Vec<(&'static str, String)> {
     lock_outdated(lock, ranges, available)
         .iter()
         .flat_map(|o| {
             let outside = o.newest.as_ref().filter(|v| Some(*v) != o.update.as_ref());
-            pack_notices(o, outside)
+            plugin_notices(o, outside)
         })
         .collect()
 }
 
-/// The notices of the outdated pack `o`: its update, then `outside`, a newer version that its
+/// The notices of the outdated plugin `o`: its update, then `outside`, a newer version that its
 /// range does not allow, each with the code of its message.
-pub(crate) fn pack_notices(
-    o: &OutdatedPack,
+pub(crate) fn plugin_notices(
+    o: &OutdatedLockedPlugin,
     outside: Option<&Version>,
 ) -> Vec<(&'static str, String)> {
     let mut lines = Vec::new();
@@ -2082,7 +2093,11 @@ pub(super) enum Confined {
 /// # Errors
 /// [`SyncError::PathLink`] when a segment is a link, and [`SyncError::Source`] when a segment
 /// cannot be read or the path leaves the root.
-pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Confined, SyncError> {
+pub(super) fn confined(
+    project_root: &Path,
+    id: &PluginId,
+    rel: &str,
+) -> Result<Confined, SyncError> {
     let source = |why: String| SyncError::source_text(id.clone(), why);
     let link = || SyncError::PathLink {
         id: id.clone(),

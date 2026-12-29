@@ -5,12 +5,12 @@
 use std::path::Path;
 
 use rstest::rstest;
-use slopvac_config::{Inputs, PackFile, Presets, Setting, load};
+use slopvac_config::{Inputs, PluginFile, Presets, Setting, load};
 use slopvac_context::{
     GenreAssignment, GenreRegistry, PlainDocument, ResolveOptions, parse_genres,
 };
 
-/// No packs behind the loader. `slopvac-plugin-loader` depends on this crate, so it cannot stand in.
+/// No plugins behind the loader. `slopvac-plugin-loader` depends on this crate, so it cannot stand in.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -22,7 +22,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

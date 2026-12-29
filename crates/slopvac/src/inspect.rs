@@ -140,7 +140,7 @@ impl Filter {
             }
         }
         if let Some(genre) = &mut self.genre {
-            // The run's genres, its plugins' included, so a bare name that two of its packs
+            // The run's genres, its plugins' included, so a bare name that two of its plugins
             // define is refused and a plugin genre goes by its key `<plugin>:<genre>`.
             let genres = match set.context() {
                 Some(context) => {
@@ -171,7 +171,7 @@ impl Filter {
     /// dropped too, unless `--include-excluded`.
     fn keeps(&self, category: &LoadedCategory, rule: &LoadedRule) -> bool {
         // `resolved` made each value the plugin and the category id.
-        let own = format!("{}:{}", rule.id().pack(), category.id());
+        let own = format!("{}:{}", rule.id().plugin(), category.id());
         if !self.categories.is_empty() && !self.categories.contains(&own) {
             return false;
         }
@@ -726,7 +726,7 @@ mod tests {
     use super::*;
     use crate::rule_catalog::catalog_of;
     use serde_json::{Value, json};
-    use slopvac_model::PackId;
+    use slopvac_model::PluginId;
     use slopvac_rules::{CompileOptions, RuleSet};
     use std::path::PathBuf;
 
@@ -746,7 +746,7 @@ mod tests {
             rule("narrow", r#""applies_to":{"genres":["reference"]},"#)
         );
         RuleSet::from_sources(
-            &PackId::new("t").unwrap(),
+            &PluginId::new("t").unwrap(),
             [(PathBuf::from("cat.json"), text)],
             &CompileOptions::default(),
         )
@@ -778,7 +778,7 @@ mod tests {
     fn empty_category_of(plugin: &str) -> RuleSet {
         let text = r#"{"schema_version":3,"id":"style","title":"T","description":"D","rules":[]}"#;
         RuleSet::from_sources(
-            &PackId::new(plugin).unwrap(),
+            &PluginId::new(plugin).unwrap(),
             [(PathBuf::from("style.json"), text.to_owned())],
             &CompileOptions::default(),
         )
@@ -1029,7 +1029,7 @@ mod tests {
             )
         );
         let set = RuleSet::from_sources(
-            &PackId::new("acme").unwrap(),
+            &PluginId::new("acme").unwrap(),
             [(PathBuf::from("cat.json"), text)],
             &CompileOptions::default(),
         )

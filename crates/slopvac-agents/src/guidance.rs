@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 
 use crate::error::{AgentsError, ConfigFailure};
 use crate::messages::PrimeText;
@@ -92,8 +92,8 @@ impl Guidance {
             clippy::expect_used,
             reason = "the core plugin is embedded in the binary and its load is tested"
         )]
-        let packs = Packs::core().expect("the embedded core plugin loads");
-        let discovery = Discovery::new(&packs);
+        let plugins = Plugins::core().expect("the embedded core plugin loads");
+        let discovery = Discovery::new(&plugins);
         let config = match explicit {
             Some(path) => Some(discovery.explicit(path)),
             None => discovery.nearest(root).transpose(),

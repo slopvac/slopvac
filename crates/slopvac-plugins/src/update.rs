@@ -11,9 +11,9 @@
 //! (exit 2) before it reads anything, because it has nothing to resolve from.
 //! It never prompts and never touches the trust store: a new version is
 //! content the user has not reviewed, so `plugins trust` stays a separate step
-//! (a pack that needs re-trust is refused at spawn, not here). For each code plugin that it
+//! (a plugin that needs re-trust is refused at spawn, not here). For each code plugin that it
 //! moves, it reads the declaration from the verified manifest of the new version
-//! ([`PackUpdate::declaration`]), and `plugins update` prints how it differs from the trusted
+//! ([`PluginUpdate::declaration`]), and `plugins update` prints how it differs from the trusted
 //! declaration before update writes the lock.
 //!
 //! Online, it gets the revocation list ([`Revocations::refresh`]), then for each
@@ -28,11 +28,11 @@
 //!    yet has no floor, which lets `update` sign it after the user pins a key;
 //! 4. refuses an artifact digest or a signing key on the revocation list (K5).
 //!
-//! A refusal is per pack: the other packs still update and the report names the
+//! A refusal is per plugin: the other plugins still update and the report names the
 //! reason ([`Outcome::Refused`]), and the exit code is 2. Entries that are not
 //! OCI sources, or have no range, are left as they are. A newer version the
 //! range excludes is never taken; the report names it
-//! ([`PackUpdate::outside_range`]).
+//! ([`PluginUpdate::outside_range`]).
 //!
 //! The new lock is written in canonical form through a temporary file and a
 //! rename, only when it differs from the file, so a second run changes nothing.
@@ -41,7 +41,7 @@
 //! and holds an exclusive lock on a guard file ([`GUARD_PATH`]) from read to
 //! write.
 //! Update does not extract anything; `plugins sync` installs the new lock. It caches the
-//! verified pack layer, as sync does, and reads its manifest from that copy.
+//! verified plugin layer, as sync does, and reads its manifest from that copy.
 //!
 //! `plugins add` locks one new OCI entry through the same listing, checks, guard and lock
 //! write. With no lock entry to replace, it has no rollback floor, and it creates a missing
@@ -52,7 +52,7 @@
 //! version and kind are checked against what was verified ([`SyncError::ManifestMismatch`]).
 //! A version whose `slopvac_api` this build does not implement is refused
 //! ([`SyncError::ApiUnsupported`]), and the old entry stays. The report names each change of
-//! `slopvac_api` or `requires` ([`PackUpdate::api_change`], [`PackUpdate::requires_change`]).
+//! `slopvac_api` or `requires` ([`PluginUpdate::api_change`], [`PluginUpdate::requires_change`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -74,7 +74,7 @@ use crate::apply::fs::{self, Current, Expect, nonblocking};
 
 use crate::extract::{Limits, manifest_of_targz};
 use crate::lock::{
-    LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, PackId, PackKind, Signature, Source,
+    LockError, LockedPlugin, Lockfile, MAX_LOCK_BYTES, PluginId, PluginKind, Signature, Source,
     SourceKind, Version, VersionReq, outdated,
 };
 use crate::manifest_head::ManifestHead;
@@ -101,7 +101,7 @@ const LOCK_NAME: &str = "plugins.lock";
 const GUARD_NAME: &str = "plugins.lock.guard";
 
 /// Why update could not run at all. Every variant makes the command exit 2.
-/// A refusal of one pack is not an error; see [`Outcome::Refused`].
+/// A refusal of one plugin is not an error; see [`Outcome::Refused`].
 #[derive(Debug, Error)]
 pub enum UpdateError {
     /// Offline mode. Update has no cache to resolve from.
@@ -121,7 +121,7 @@ pub enum UpdateError {
     UnsupportedOnWindows(String),
     /// A named plugin is not in the lock.
     #[error("{}", messages::update_unknown_plugin(.0))]
-    UnknownPlugin(PackId),
+    UnknownPlugin(PluginId),
     /// The lock file is unreadable, too large or invalid.
     #[error("{}", messages::update_lock_file(path, message))]
     Lock {
@@ -175,7 +175,7 @@ impl UpdateError {
     }
 }
 
-/// What update did with one pack.
+/// What update did with one plugin.
 #[derive(Debug)]
 pub enum Outcome {
     /// The lock entry moved to a newer version.
@@ -189,11 +189,11 @@ pub enum Outcome {
     Refused(SyncError),
 }
 
-/// The result for one pack.
+/// The result for one plugin.
 #[derive(Debug)]
-pub struct PackUpdate {
-    /// Pack id.
-    pub id: PackId,
+pub struct PluginUpdate {
+    /// Data id.
+    pub id: PluginId,
     /// The version the lock held before.
     pub locked: Version,
     /// What happened.
@@ -216,42 +216,42 @@ pub struct PackUpdate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequiresChange {
     /// Ids that only the new version requires.
-    pub added: Vec<PackId>,
+    pub added: Vec<PluginId>,
     /// Ids that the installed version requires and the new one does not.
-    pub removed: Vec<PackId>,
+    pub removed: Vec<PluginId>,
 }
 
 impl RequiresChange {
     /// The change from `old` to `new`, or `None` when both hold the same ids.
-    fn between(old: &[PackId], new: &[PackId]) -> Option<Self> {
-        let old: BTreeSet<&PackId> = old.iter().collect();
-        let new: BTreeSet<&PackId> = new.iter().collect();
-        let added: Vec<PackId> = new.difference(&old).map(|id| (*id).clone()).collect();
-        let removed: Vec<PackId> = old.difference(&new).map(|id| (*id).clone()).collect();
+    fn between(old: &[PluginId], new: &[PluginId]) -> Option<Self> {
+        let old: BTreeSet<&PluginId> = old.iter().collect();
+        let new: BTreeSet<&PluginId> = new.iter().collect();
+        let added: Vec<PluginId> = new.difference(&old).map(|id| (*id).clone()).collect();
+        let removed: Vec<PluginId> = old.difference(&new).map(|id| (*id).clone()).collect();
         (!added.is_empty() || !removed.is_empty()).then_some(Self { added, removed })
     }
 }
 
-/// What update did, sorted by pack id.
+/// What update did, sorted by plugin id.
 #[derive(Debug, Default)]
 pub struct UpdateReport {
-    /// One entry per pack in scope.
-    pub packs: Vec<PackUpdate>,
+    /// One entry per plugin in scope.
+    pub plugins: Vec<PluginUpdate>,
     /// Revocation-list notices. They do not fail the run.
     pub notices: Vec<RevocationNotice>,
     /// Whether the lock file was rewritten.
     pub wrote_lock: bool,
     /// The new lock entry of each plugin that update moved, whose signature it verified, in
-    /// the order of [`Self::packs`]. `plugins update` records their provenance floors.
-    pub moved: Vec<LockedPack>,
+    /// the order of [`Self::plugins`]. `plugins update` records their provenance floors.
+    pub moved: Vec<LockedPlugin>,
 }
 
 impl UpdateReport {
-    /// 2 when any pack was refused, otherwise 0.
+    /// 2 when any plugin was refused, otherwise 0.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         if self
-            .packs
+            .plugins
             .iter()
             .any(|p| matches!(p.outcome, Outcome::Refused(_)))
         {
@@ -301,12 +301,12 @@ struct HeldFloor {
     /// `--allow-provenance-downgrade`: the floor comparison is waived.
     allow: bool,
     /// Each entry below a floor that marks a pending successor, and that successor's digest.
-    deferred: Vec<(LockedPack, String)>,
+    deferred: Vec<(LockedPlugin, String)>,
 }
 
 impl HeldFloor {
     /// Refuse each deferred entry that `moved` does not move to exactly its pending successor.
-    fn confirm(&self, project_root: &Path, moved: &[LockedPack]) -> Result<(), ProvenanceError> {
+    fn confirm(&self, project_root: &Path, moved: &[LockedPlugin]) -> Result<(), ProvenanceError> {
         for (locked, digest) in &self.deferred {
             let to = moved.iter().find(|m| m.id == locked.id);
             self.held.confirm(project_root, locked, to, digest)?;
@@ -315,7 +315,7 @@ impl HeldFloor {
     }
 }
 
-/// Resolves newer pack versions and rewrites the lock.
+/// Resolves newer plugin versions and rewrites the lock.
 pub struct Updater<'a> {
     store: &'a Store,
     network: Network<'a>,
@@ -330,7 +330,7 @@ pub struct Updater<'a> {
 }
 
 impl<'a> Updater<'a> {
-    /// `store` is the plugin store, where update caches the verified pack layer of each new
+    /// `store` is the plugin store, where update caches the verified plugin layer of each new
     /// version. `policy` carries the keys; `revocations` says where the revocation list comes
     /// from and is cached.
     #[must_use]
@@ -421,18 +421,18 @@ impl<'a> Updater<'a> {
     /// read to the write, so two updates cannot lose each other's changes; the
     /// write also checks that the lock still holds the bytes that were read.
     ///
-    /// `ranges` are the config version requirements by pack id; a pack with no
-    /// range stays as it is. `only` limits the run to the named packs; an empty
-    /// slice means every pack.
+    /// `ranges` are the config version requirements by plugin id; a plugin with no
+    /// range stays as it is. `only` limits the run to the named plugins; an empty
+    /// slice means every plugin.
     ///
     /// # Errors
-    /// An [`UpdateError`] when the run cannot start or finish; a pack that
+    /// An [`UpdateError`] when the run cannot start or finish; a plugin that
     /// fails a check is reported in the [`UpdateReport`] instead.
     pub fn update(
         &self,
         project_root: &Path,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
     ) -> Result<UpdateReport, UpdateError> {
         self.update_on(project_root, ranges, only, cfg!(windows), |_| Ok(()))
             .map_err(UpdateFailure::into_run)
@@ -445,8 +445,8 @@ impl<'a> Updater<'a> {
     pub(crate) fn update_then<E>(
         &self,
         project_root: &Path,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
         before_write: impl FnOnce(&UpdateReport) -> Result<(), E>,
     ) -> Result<UpdateReport, UpdateFailure<E>> {
         self.update_on(project_root, ranges, only, cfg!(windows), before_write)
@@ -458,8 +458,8 @@ impl<'a> Updater<'a> {
     pub fn update_seam(
         &self,
         project_root: &Path,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
         windows: bool,
     ) -> Result<UpdateReport, UpdateError> {
         self.update_on(project_root, ranges, only, windows, |_| Ok(()))
@@ -473,8 +473,8 @@ impl<'a> Updater<'a> {
     fn update_on<E>(
         &self,
         project_root: &Path,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
         windows: bool,
         before_write: impl FnOnce(&UpdateReport) -> Result<(), E>,
     ) -> Result<UpdateReport, UpdateFailure<E>> {
@@ -495,11 +495,11 @@ impl<'a> Updater<'a> {
         if let Some(missing) = only.iter().find(|id| lock.get(id).is_none()) {
             return Err(UpdateError::UnknownPlugin(missing.clone()).into());
         }
-        let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
+        let in_scope = |plugin: &&LockedPlugin| only.is_empty() || only.contains(&plugin.id);
         // The repository of each entry comes from the lock, so an entry that a lock edit moved
         // to another origin is refused before anything is fetched, under the write guard that
         // stays held until the new floors are recorded.
-        let mut held = self.hold_floor(project_root, lock.packs().iter().filter(in_scope))?;
+        let mut held = self.hold_floor(project_root, lock.plugins().iter().filter(in_scope))?;
         let current = self
             .revocations
             .refresh(client)
@@ -516,29 +516,37 @@ impl<'a> Updater<'a> {
             notices: current.notices,
             ..UpdateReport::default()
         };
-        let mut next: Vec<LockedPack> = lock.packs().to_vec();
-        for pack in lock.packs().iter().filter(in_scope) {
-            let found = newer.iter().find(|o| o.id == pack.id);
+        let mut next: Vec<LockedPlugin> = lock.plugins().to_vec();
+        for plugin in lock.plugins().iter().filter(in_scope) {
+            let found = newer.iter().find(|o| o.id == plugin.id);
             let target = found.and_then(|o| o.update.clone());
             let outside_range = found.and_then(|o| {
                 o.newest
                     .clone()
-                    .filter(|n| *n > o.update.clone().unwrap_or_else(|| pack.version.clone()))
+                    .filter(|n| *n > o.update.clone().unwrap_or_else(|| plugin.version.clone()))
             });
             let mut api_change = None;
             let mut requires_change = None;
             let mut declaration = None;
-            let outcome = if let Some(e) = results.remove(&pack.id) {
+            let outcome = if let Some(e) = results.remove(&plugin.id) {
                 Outcome::Refused(e)
-            } else if let (Some(version), Some(repo)) = (target, repos.get(&pack.id)) {
-                match self.resolve(client, &current.list, &pack.id, Some(pack), repo, &version) {
+            } else if let (Some(version), Some(repo)) = (target, repos.get(&plugin.id)) {
+                match self.resolve(
+                    client,
+                    &current.list,
+                    &plugin.id,
+                    Some(plugin),
+                    repo,
+                    &version,
+                ) {
                     Ok((entry, declared)) => {
-                        api_change = (entry.slopvac_api != pack.slopvac_api)
-                            .then_some((pack.slopvac_api, entry.slopvac_api));
-                        requires_change = RequiresChange::between(&pack.requires, &entry.requires);
+                        api_change = (entry.slopvac_api != plugin.slopvac_api)
+                            .then_some((plugin.slopvac_api, entry.slopvac_api));
+                        requires_change =
+                            RequiresChange::between(&plugin.requires, &entry.requires);
                         declaration = declared;
                         report.moved.push(entry.clone());
-                        if let Some(slot) = next.iter_mut().find(|p| p.id == pack.id) {
+                        if let Some(slot) = next.iter_mut().find(|p| p.id == plugin.id) {
                             *slot = entry;
                         }
                         Outcome::Updated { to: version }
@@ -548,9 +556,9 @@ impl<'a> Updater<'a> {
             } else {
                 Outcome::Unchanged
             };
-            report.packs.push(PackUpdate {
-                id: pack.id.clone(),
-                locked: pack.version.clone(),
+            report.plugins.push(PluginUpdate {
+                id: plugin.id.clone(),
+                locked: plugin.version.clone(),
                 outcome,
                 outside_range,
                 api_change,
@@ -596,7 +604,7 @@ impl<'a> Updater<'a> {
     fn record_around(
         mut held: Option<&mut HeldFloor>,
         project_root: &Path,
-        moved: &[LockedPack],
+        moved: &[LockedPlugin],
         write: impl FnOnce() -> Result<(), UpdateError>,
     ) -> Result<(), UpdateError> {
         if let Some(floor) = held.as_deref_mut() {
@@ -609,21 +617,21 @@ impl<'a> Updater<'a> {
         Ok(())
     }
 
-    /// The provenance record under its write guard, checked against `packs`; `None` when this
+    /// The provenance record under its write guard, checked against `plugins`; `None` when this
     /// updater keeps no floors.
     fn hold_floor<'p>(
         &self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
     ) -> Result<Option<HeldFloor>, UpdateError> {
         let Some((store, allow)) = self.provenance else {
             return Ok(None);
         };
         let held = store.hold()?;
         let deferred = held
-            .check_update(project_root, packs, allow)?
+            .check_update(project_root, plugins, allow)?
             .into_iter()
-            .map(|(pack, digest)| (pack.clone(), digest))
+            .map(|(plugin, digest)| (plugin.clone(), digest))
             .collect();
         Ok(Some(HeldFloor {
             held,
@@ -656,12 +664,12 @@ impl<'a> Updater<'a> {
     pub(crate) fn add<E>(
         &self,
         project_root: &Path,
-        id: &PackId,
+        id: &PluginId,
         source: &Source,
         range: Option<&VersionReq>,
         syncer: &Syncer<'_>,
         raised: &mut Vec<RevocationNotice>,
-        commit: impl FnOnce(&LockedPack) -> Result<(), E>,
+        commit: impl FnOnce(&LockedPlugin) -> Result<(), E>,
     ) -> Result<Added, AddError<E>> {
         if matches!(self.network, Network::Offline) && !matches!(source.kind(), SourceKind::Path(_))
         {
@@ -680,8 +688,8 @@ impl<'a> Updater<'a> {
         }
         .map_err(|e: LockError| lock_error(e.to_string()))?;
         let (entry, content) = self.entry_for(id, source, range, lock.get(id), syncer, raised)?;
-        let mut next: Vec<LockedPack> = lock
-            .packs()
+        let mut next: Vec<LockedPlugin> = lock
+            .plugins()
             .iter()
             .filter(|p| p.id != *id)
             .cloned()
@@ -761,13 +769,13 @@ impl<'a> Updater<'a> {
     /// keep ([`Syncer::keep`]) once the entry passes every check of the lock.
     fn entry_for<E>(
         &self,
-        id: &PackId,
+        id: &PluginId,
         source: &Source,
         range: Option<&VersionReq>,
-        prior: Option<&LockedPack>,
+        prior: Option<&LockedPlugin>,
         syncer: &Syncer<'_>,
         raised: &mut Vec<RevocationNotice>,
-    ) -> Result<(LockedPack, Option<Content>), AddError<E>> {
+    ) -> Result<(LockedPlugin, Option<Content>), AddError<E>> {
         let online = || match self.network {
             Network::Online(client) => Ok(client),
             Network::Offline => Err(UpdateError::Offline),
@@ -812,13 +820,13 @@ impl<'a> Updater<'a> {
     /// in place has no digest that the list can name.
     fn content_entry<E>(
         &self,
-        id: &PackId,
+        id: &PluginId,
         source: &Source,
         range: Option<&VersionReq>,
-        prior: Option<&LockedPack>,
+        prior: Option<&LockedPlugin>,
         content: &Content,
         revoked: &RevocationList,
-    ) -> Result<LockedPack, AddError<E>> {
+    ) -> Result<LockedPlugin, AddError<E>> {
         let mismatch = |field| SyncError::ManifestMismatch {
             id: id.clone(),
             field,
@@ -828,7 +836,7 @@ impl<'a> Updater<'a> {
             .version()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| mismatch("version"))?;
-        let kind: PackKind = head.kind().parse().map_err(|_| mismatch("kind"))?;
+        let kind: PluginKind = head.kind().parse().map_err(|_| mismatch("kind"))?;
         if let Some(api) = head.api_above_cap() {
             return Err(SyncError::ApiUnsupported {
                 id: id.clone(),
@@ -851,7 +859,7 @@ impl<'a> Updater<'a> {
         if range.is_some_and(|r| !r.matches(&version)) {
             return Err(AddError::NoVersion);
         }
-        let entry = LockedPack {
+        let entry = LockedPlugin {
             id: id.clone(),
             kind,
             version,
@@ -900,7 +908,7 @@ impl<'a> Updater<'a> {
     fn newest(
         &self,
         client: &Client,
-        id: &PackId,
+        id: &PluginId,
         source: &str,
         range: Option<&VersionReq>,
     ) -> Result<Option<(Reference, Version)>, SyncError> {
@@ -956,7 +964,7 @@ impl<E> From<UpdateError> for UpdateFailure<E> {
 #[derive(Debug)]
 pub(crate) struct Added {
     /// The new lock entry.
-    pub(crate) entry: LockedPack,
+    pub(crate) entry: LockedPlugin,
     /// The git tree that add fetched to lock the entry, for the install to use.
     pub(crate) fetched: Option<FetchedTree>,
 }
@@ -989,30 +997,30 @@ impl<E> From<SyncError> for AddError<E> {
     }
 }
 
-/// What listing the registries found, by pack id.
+/// What listing the registries found, by plugin id.
 pub(crate) struct Listed {
-    /// Packs whose listing failed.
-    pub(crate) results: BTreeMap<PackId, SyncError>,
-    pub(crate) repos: BTreeMap<PackId, Reference>,
-    pub(crate) available: BTreeMap<PackId, Vec<Version>>,
+    /// Plugins whose listing failed.
+    pub(crate) results: BTreeMap<PluginId, SyncError>,
+    pub(crate) repos: BTreeMap<PluginId, Reference>,
+    pub(crate) available: BTreeMap<PluginId, Vec<Version>>,
 }
 
 /// Most tag bytes update reads from registries in one run.
 pub const LISTING_BUDGET_BYTES: u64 = 64 << 20;
 
-/// Lists each distinct repository once and keeps at most two versions per pack:
+/// Lists each distinct repository once and keeps at most two versions per plugin:
 /// the highest in range and the highest stable one. The full tag list is
-/// dropped as soon as the packs of its repository are reduced.
+/// dropped as soon as the plugins of its repository are reduced.
 ///
 /// Tags that fail the OCI tag grammar (including its 128-byte limit) are
 /// skipped before they reach semver parsing. The tag bytes read across all
-/// repositories count against `budget`; past it, the remaining packs are
+/// repositories count against `budget`; past it, the remaining plugins are
 /// refused.
 pub(crate) fn list_candidates(
     client: &Client,
     lock: &Lockfile,
-    ranges: &BTreeMap<PackId, VersionReq>,
-    in_scope: impl Fn(&&LockedPack) -> bool,
+    ranges: &BTreeMap<PluginId, VersionReq>,
+    in_scope: impl Fn(&&LockedPlugin) -> bool,
     budget: u64,
 ) -> Listed {
     let mut listed = Listed {
@@ -1020,37 +1028,37 @@ pub(crate) fn list_candidates(
         repos: BTreeMap::new(),
         available: BTreeMap::new(),
     };
-    let mut groups: BTreeMap<(String, String), Vec<(&LockedPack, Reference)>> = BTreeMap::new();
-    for pack in lock.packs().iter().filter(in_scope) {
-        let SourceKind::Oci(text) = pack.source.kind() else {
+    let mut groups: BTreeMap<(String, String), Vec<(&LockedPlugin, Reference)>> = BTreeMap::new();
+    for plugin in lock.plugins().iter().filter(in_scope) {
+        let SourceKind::Oci(text) = plugin.source.kind() else {
             continue;
         };
-        if !ranges.contains_key(&pack.id) {
+        if !ranges.contains_key(&plugin.id) {
             continue;
         }
-        match reference_of(pack, text) {
+        match reference_of(plugin, text) {
             Ok(r) => groups
                 .entry((r.registry.clone(), r.repository.clone()))
                 .or_default()
-                .push((pack, r)),
+                .push((plugin, r)),
             Err(e) => {
-                listed.results.insert(pack.id.clone(), e);
+                listed.results.insert(plugin.id.clone(), e);
             }
         }
     }
     let allowance = AtomicU64::new(budget);
-    for packs in groups.into_values() {
-        let fail = |pack: &LockedPack, why: SyncErrorKind| match why {
+    for plugins in groups.into_values() {
+        let fail = |plugin: &LockedPlugin, why: SyncErrorKind| match why {
             SyncErrorKind::Fetch(source) => SyncError::Fetch {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             },
             SyncErrorKind::Budget => {
-                SyncError::source_text(pack.id.clone(), messages::update_budget(budget))
+                SyncError::source_text(plugin.id.clone(), messages::update_budget(budget))
             }
         };
         let tags = client
-            .list_tags_within(&packs[0].1, &allowance)
+            .list_tags_within(&plugins[0].1, &allowance)
             .map_err(|e| {
                 if allowance.load(Ordering::Relaxed) == 0 {
                     SyncErrorKind::Budget
@@ -1061,28 +1069,28 @@ pub(crate) fn list_candidates(
         let tags = match tags {
             Ok(tags) => tags,
             Err(why) => {
-                for (pack, _) in &packs {
+                for (plugin, _) in &plugins {
                     listed
                         .results
-                        .insert(pack.id.clone(), fail(pack, why.clone()));
+                        .insert(plugin.id.clone(), fail(plugin, why.clone()));
                 }
                 continue;
             }
         };
         let versions = versions_of(&tags);
         drop(tags);
-        for (pack, reference) in packs {
-            let Some(req) = ranges.get(&pack.id) else {
+        for (plugin, reference) in plugins {
+            let Some(req) = ranges.get(&plugin.id) else {
                 continue;
             };
-            let newer = || versions.iter().filter(|v| **v > pack.version);
+            let newer = || versions.iter().filter(|v| **v > plugin.version);
             let best = newer().filter(|v| req.matches(v)).max().cloned();
             let newest = newer().filter(|v| v.pre.is_empty()).max().cloned();
             let mut kept: Vec<Version> = best.into_iter().chain(newest).collect();
             kept.sort();
             kept.dedup();
-            listed.repos.insert(pack.id.clone(), reference);
-            listed.available.insert(pack.id.clone(), kept);
+            listed.repos.insert(plugin.id.clone(), reference);
+            listed.available.insert(plugin.id.clone(), kept);
         }
     }
     listed
@@ -1203,10 +1211,10 @@ fn read_lock_if_any(dir: &Dir, shown: &str) -> Result<Option<String>, ApplyError
         .map_err(|_| ApplyError::Io(messages::update_lock_not_utf8(LOCK_PATH)))
 }
 
-fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
+fn reference_of(plugin: &LockedPlugin, text: &str) -> Result<Reference, SyncError> {
     Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
         SyncError::Fetch {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         }
     })
@@ -1230,11 +1238,11 @@ impl Updater<'_> {
         &self,
         client: &Client,
         revoked: &RevocationList,
-        id: &PackId,
-        prior: Option<&LockedPack>,
+        id: &PluginId,
+        prior: Option<&LockedPlugin>,
         repository: &Reference,
         version: &Version,
-    ) -> Result<(LockedPack, Option<DeclSummary>), SyncError> {
+    ) -> Result<(LockedPlugin, Option<DeclSummary>), SyncError> {
         let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
             why: why.to_owned(),
@@ -1311,7 +1319,7 @@ impl Updater<'_> {
             ),
         };
         let invalid = |why: String| SyncError::source_text(id.clone(), why);
-        let entry = LockedPack {
+        let entry = LockedPlugin {
             id: id.clone(),
             kind,
             version: version.clone(),
@@ -1338,7 +1346,7 @@ impl Updater<'_> {
     }
 
     /// `slopvac_api`, the `requires` ids and the declaration of `version` of plugin `id`, from
-    /// the manifest in its pack layer `layer`. The declaration is that of a code plugin
+    /// the manifest in its plugin layer `layer`. The declaration is that of a code plugin
     /// ([`ManifestHead::declaration`]), read from the same parse of the same bytes as the other
     /// fields. `locked` is the `slopvac_api` of the entry that the new one replaces.
     /// The caller has verified the manifest that names `layer` and checked it
@@ -1355,11 +1363,11 @@ impl Updater<'_> {
         client: &Client,
         by_digest: &Reference,
         layer: &Descriptor,
-        id: &PackId,
+        id: &PluginId,
         locked: Option<u64>,
         version: &Version,
-        kind: PackKind,
-    ) -> Result<(u64, Vec<PackId>, Option<DeclSummary>), SyncError> {
+        kind: PluginKind,
+    ) -> Result<(u64, Vec<PluginId>, Option<DeclSummary>), SyncError> {
         let staged = {
             let store_lock = self.store.lock()?;
             update_layer(self.store, &store_lock, id, by_digest, layer, client)?

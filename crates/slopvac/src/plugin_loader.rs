@@ -19,7 +19,7 @@ use slopvac_plugin_loader::{
 };
 use slopvac_plugins::extract::{ExecSource, ExtractError, Limits, TreeHash};
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::lock::{LockedPlugin, SourceKind};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{InPlace, InspectedDir, Store, SyncError, VerifiedTree};
@@ -79,7 +79,7 @@ impl LoadRefusal {
     }
 }
 
-/// The listing of `plugins list --format json`: the files each pack provides, as the loader
+/// The listing of `plugins list --format json`: the files each plugin provides, as the loader
 /// expands the globs of its manifest.
 impl slopvac_plugins::Inventory for InstalledPlugins<'_> {
     fn core(&self) -> Result<slopvac_plugins::ListedProvides, slopvac_plugins::ListedFailure> {
@@ -94,7 +94,7 @@ impl slopvac_plugins::Inventory for InstalledPlugins<'_> {
 
     fn provides(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
     ) -> Result<slopvac_plugins::ListedProvides, slopvac_plugins::ListedFailure> {
         slopvac_plugin_loader::installed_provides(locked, &self.project_root, &self.store)
             .map(|p| listed(&p))
@@ -112,7 +112,7 @@ fn failure(code: Option<&str>, error: &dyn std::fmt::Display) -> slopvac_plugins
 
 /// `provides` as the document of `plugins list` holds it.
 fn listed(provides: &slopvac_plugin_loader::Provides) -> slopvac_plugins::ListedProvides {
-    let paths = |list: &[slopvac_plugin_loader::PackPath]| {
+    let paths = |list: &[slopvac_plugin_loader::PluginPath]| {
         list.iter().map(|p| p.as_str().to_owned()).collect()
     };
     slopvac_plugins::ListedProvides {
@@ -294,7 +294,7 @@ impl<'a> InstalledPlugins<'a> {
     ///
     /// A signed entry whose source does not parse is refused as not installed: sync parses the
     /// same source before it fetches or verifies anything, so it installed no tree for it.
-    fn fingerprint(&self, locked: &LockedPack) -> Result<Option<String>, LoadRefusal> {
+    fn fingerprint(&self, locked: &LockedPlugin) -> Result<Option<String>, LoadRefusal> {
         let live = self.live_pins.as_ref().map(|s| s as &dyn LivePins);
         match checked_signer(locked, &self.store, self.policy, live) {
             Ok(key) => Ok(key.as_ref().map(PublicKey::fingerprint)),
@@ -307,7 +307,7 @@ impl<'a> InstalledPlugins<'a> {
 
     /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
     /// synced load resolves them ([`Store::installed_tree`]).
-    fn synced_tree(&self, locked: &LockedPack) -> Result<VerifiedTree, LoadRefusal> {
+    fn synced_tree(&self, locked: &LockedPlugin) -> Result<VerifiedTree, LoadRefusal> {
         let id = locked.id.to_string();
         match self
             .store
@@ -327,7 +327,7 @@ impl<'a> InstalledPlugins<'a> {
     /// Load the plugin with the cause of a refusal kept typed.
     pub(crate) fn try_load(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
         let name = locked.id.to_string();
         // A tree that sync did not install is reported first. The pin check then runs before
@@ -386,7 +386,7 @@ impl<'a> InstalledPlugins<'a> {
     /// file is read and the path is not resolved again.
     pub(crate) fn try_load_inspected(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         inspected: &InspectedDir,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
         let fingerprint = self.fingerprint(locked)?;
@@ -409,7 +409,7 @@ impl<'a> InstalledPlugins<'a> {
     )]
     fn built(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         root: &Path,
         exec: ExecSource,
         in_place: bool,
@@ -496,7 +496,7 @@ impl TrustQuery for RecordedTrust {
         let Ok(trusted_env) = self.trusted_env.hashes() else {
             return Err(TrustQueryError::StoreUnreadable);
         };
-        if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+        if subject.locked.kind == slopvac_plugins::lock::PluginKind::Data {
             return self.data_trust(subject, trusted_env);
         }
         let mut context = CodePluginContext::new(
@@ -640,7 +640,7 @@ impl RecordedTrust {
 impl PluginLoader for InstalledPlugins<'_> {
     /// The command withholds the text of a refusal, so the cause is logged here, as a code and a
     /// plugin id only.
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         self.try_load(locked)
             .map_err(|refusal| load_error(locked, refusal))
     }
@@ -648,7 +648,7 @@ impl PluginLoader for InstalledPlugins<'_> {
     /// The cause of a refusal is logged here, as for [`PluginLoader::load`].
     fn load_inspected(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         inspected: &InspectedDir,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         self.try_load_inspected(locked, inspected)
@@ -659,7 +659,7 @@ impl PluginLoader for InstalledPlugins<'_> {
     /// [`PluginLoader::load`].
     fn check_data(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         tree: &slopvac_plugins::sync::VerifiedTree,
     ) -> Result<(), LoadError> {
         slopvac_plugin_loader::check_installed_data(locked, tree)
@@ -679,7 +679,7 @@ impl PluginLoader for InstalledPlugins<'_> {
 /// The refusal that the command reports for the load of `locked`, logged here as a code and a
 /// plugin id only. A cache that cannot be read and a manifest that differs from the lock are
 /// reported under their own codes; every other refusal reaches the command as an opaque refusal.
-fn load_error(locked: &LockedPack, refusal: LoadRefusal) -> LoadError {
+fn load_error(locked: &LockedPlugin, refusal: LoadRefusal) -> LoadError {
     tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
     match refusal {
         LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
@@ -706,7 +706,7 @@ fn load_error(locked: &LockedPack, refusal: LoadRefusal) -> LoadError {
 #[path = "../../slopvac-plugins/tests/it/signed_fixture/mod.rs"]
 pub(crate) mod signed_fixture;
 
-/// The cases every trust answer gives alike, shared with the packs test suite.
+/// The cases every trust answer gives alike, shared with the plugins test suite.
 #[cfg(test)]
 #[path = "../../slopvac-plugin-loader/tests/it/trust_conformance/mod.rs"]
 mod trust_conformance;
@@ -974,7 +974,7 @@ mod tests {
         _trees: tempfile::TempDir,
         root: std::path::PathBuf,
         tree: slopvac_plugins::extract::TreeHash,
-        locked: slopvac_plugins::lock::LockedPack,
+        locked: slopvac_plugins::lock::LockedPlugin,
         manifest: slopvac_plugin_loader::Manifest,
         owned: OwnedTrust,
         list_root: super::signed_fixture::Key,
@@ -1016,7 +1016,7 @@ mod tests {
              not_before = \"2026-11-01T00:00:00Z\"\n"
         ))
         .unwrap();
-        let locked = lock.packs()[0].clone();
+        let locked = lock.plugins()[0].clone();
         let manifest = slopvac_plugin_loader::Manifest::parse(PLUGIN_TOML).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
@@ -1084,7 +1084,7 @@ mod tests {
             "1".repeat(64)
         ))
         .unwrap();
-        let locked = lock.packs()[0].clone();
+        let locked = lock.plugins()[0].clone();
         let manifest = slopvac_plugin_loader::Manifest::parse(TOML).unwrap();
         let subject = TrustSubject::new(&locked, &root, &tree, TOML.as_bytes(), &manifest, None);
         let owned = OwnedTrust::new();
@@ -1228,7 +1228,7 @@ mod tests {
         }
 
         /// The lock entry of `fmt`, as the command reads it once and hands it to the loader.
-        fn fmt(&self) -> LockedPack {
+        fn fmt(&self) -> LockedPlugin {
             let lock = read_project_lock(&self.project(), false).unwrap();
             lock.get(&"fmt".parse().unwrap()).unwrap().clone()
         }
@@ -1333,7 +1333,7 @@ mod tests {
             ),
         ]);
         // What sync leaves in the store for an OCI plugin: the manifest that the lock pins, its
-        // pack layer and signature files, and the tree that sync unpacks from that layer.
+        // plugin layer and signature files, and the tree that sync unpacks from that layer.
         cache_published_fmt(&world, &signer, &signature_table(&on_example.key_id()));
 
         let (plugin, _) = world.loader().try_load(&world.fmt()).unwrap();

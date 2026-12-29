@@ -163,7 +163,7 @@ fn blob(layout: &Path, digest: &str) -> Vec<u8> {
     fs::read(layout.join("blobs/sha256").join(hex)).unwrap()
 }
 
-/// The files of the pack layer that the build wrote into `plugin`, by path.
+/// The files of the plugin layer that the build wrote into `plugin`, by path.
 fn layer_files(plugin: &Path) -> BTreeMap<String, Vec<u8>> {
     let layout = plugin.join("target/plugin");
     let index = json(&layout.join("index.json"));
@@ -194,7 +194,7 @@ fn make_code(plugin: &Path, table: &str) {
 }
 
 #[test]
-fn build_packs_a_command_at_the_plugin_root() {
+fn build_plugins_a_command_at_the_plugin_root() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     make_code(&plugin, "command = \"run\"\n");
@@ -210,7 +210,7 @@ fn build_packs_a_command_at_the_plugin_root() {
 /// copy of it must succeed (bead slopvac-8l4.17.5: its command was `python`, a program that no
 /// file of the plugin holds, so `validate` passed and `build` gave `plugin-input-missing`).
 #[test]
-fn build_packs_the_sdk_fence_tagger_example() {
+fn build_plugins_the_sdk_fence_tagger_example() {
     let sandbox = Sandbox::new();
     let example = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../packages/slopvac-plugin/examples/fence-tagger");
@@ -230,7 +230,7 @@ fn build_packs_the_sdk_fence_tagger_example() {
 }
 
 /// The loader runs every command from the plugin's tree, a name without a slash included, so
-/// the build must pack it or refuse.
+/// the build must plugin it or refuse.
 #[test]
 fn build_refuses_a_command_that_it_would_leave_out() {
     let sandbox = Sandbox::new();
@@ -307,7 +307,7 @@ fn build_refuses_a_python_plugin_without_a_locked_wheel() {
 }
 
 #[test]
-fn build_packs_a_python_plugin_with_its_lock_and_wheels() {
+fn build_plugins_a_python_plugin_with_its_lock_and_wheels() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     make_code(&plugin, PYTHON_TABLE);
@@ -732,7 +732,7 @@ fn validate_and_build_refuse_the_same_entries_elsewhere(#[case] what: Fill, #[ca
     assert!(!plugin.join("target").exists());
 }
 
-/// The build packs the tree that the load sees, and the load skips a special file, so a named
+/// The build plugins the tree that the load sees, and the load skips a special file, so a named
 /// pipe stays out of the layer.
 #[cfg(unix)]
 #[test]

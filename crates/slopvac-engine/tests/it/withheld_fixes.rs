@@ -11,7 +11,7 @@ use crate::common;
 use common::{root, settings};
 use serde::Deserialize;
 use slopvac_engine::{Engine, Input, Level, fix_document};
-use slopvac_model::{PackId, RuleId, Severity};
+use slopvac_model::{PluginId, RuleId, Severity};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 #[derive(Deserialize)]
@@ -64,7 +64,7 @@ fn engine() -> Engine {
         (path, text)
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         sources.to_vec(),
         &CompileOptions {
             trusted_patterns: true,

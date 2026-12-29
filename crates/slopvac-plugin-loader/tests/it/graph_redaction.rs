@@ -1,5 +1,5 @@
 //! Genre registration and graph errors never repeat a genre id or an `extends` value. Those are
-//! artifact values, so an error holds the pack-relative file and a location only
+//! artifact values, so an error holds the plugin-relative file and a location only
 //! (docs/contract/policies.md section 1.7).
 #![allow(
     clippy::expect_used,
@@ -11,7 +11,9 @@ use std::error::Error;
 use std::fs;
 
 use rstest::rstest;
-use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Packs, Source};
+use slopvac_plugin_loader::{
+    DirSource, LoadedPlugin, MANIFEST_FILE, PluginLoadError, Plugins, Source,
+};
 
 const SENTINEL: &str = "sentinel-t0ken";
 
@@ -30,8 +32,8 @@ fn every_text(error: &(dyn Error + 'static)) -> Vec<String> {
     texts
 }
 
-/// Load a pack of the given `(file, text)` genres, then register it.
-fn load_then_register(genres: &[(&str, String)]) -> PackError {
+/// Load a plugin of the given `(file, text)` genres, then register it.
+fn load_then_register(genres: &[(&str, String)]) -> PluginLoadError {
     let dir = tempfile::tempdir().unwrap();
     let list = genres
         .iter()
@@ -45,9 +47,9 @@ fn load_then_register(genres: &[(&str, String)]) -> PackError {
     for (file, text) in genres {
         fs::write(dir.path().join(file), text).unwrap();
     }
-    match LoadedPack::load(&DirSource::new(dir.path()), Source::Pack) {
+    match LoadedPlugin::load(&DirSource::new(dir.path()), Source::Data) {
         Err(error) => error,
-        Ok(pack) => Packs::new(vec![pack], &[]).expect_err("the genres are invalid"),
+        Ok(plugin) => Plugins::new(vec![plugin], &[]).expect_err("the genres are invalid"),
     }
 }
 
@@ -55,7 +57,7 @@ fn load_then_register(genres: &[(&str, String)]) -> PackError {
 #[case::overlong_id(vec![("g.yaml", genre(&format!("{SENTINEL}-{}", "a".repeat(200)), ""))])]
 #[case::missing_bare_parent(vec![("g.yaml", genre("g", SENTINEL))])]
 #[case::missing_qualified_parent(vec![("g.yaml", genre("g", &format!("acme:{SENTINEL}")))])]
-#[case::missing_parent_in_unknown_pack(vec![("g.yaml", genre("g", &format!("elsewhere:{SENTINEL}")))])]
+#[case::missing_parent_in_unknown_plugin(vec![("g.yaml", genre("g", &format!("elsewhere:{SENTINEL}")))])]
 #[case::cycle(vec![
     ("a.yaml", genre(&format!("{SENTINEL}-a"), &format!("{SENTINEL}-b"))),
     ("b.yaml", genre(&format!("{SENTINEL}-b"), &format!("{SENTINEL}-a"))),

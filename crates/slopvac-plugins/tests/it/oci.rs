@@ -2289,7 +2289,7 @@ fn refused_untrusted_client() -> Client {
     Client::with_loopback_http_for_tests(Box::new(Refusing(untrusted())))
 }
 
-/// The error a failed pack fetch reports: the code and exit 2.
+/// The error a failed plugin fetch reports: the code and exit 2.
 fn as_sync_error(source: OciError) -> slopvac_plugins::sync::SyncError {
     slopvac_plugins::sync::SyncError::Fetch {
         id: "demo".parse().unwrap(),

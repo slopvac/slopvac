@@ -212,7 +212,7 @@ mod testing_toolkit;
 mod unicode_dash_ceiling;
 mod update_notice;
 mod validate_genre;
-mod validate_packs_terms;
+mod validate_plugins_terms;
 mod validate_walk_parity;
 mod validation_plugins;
 mod version_schema;

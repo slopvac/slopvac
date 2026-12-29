@@ -628,7 +628,7 @@ pub fn check_relative_path(p: &str) -> Result<(), PathError> {
 /// default folding keeps them apart. The second key models it: NFC, then simple
 /// per-character uppercasing, keeping a character whose uppercase is more than
 /// one character. The keys can merge more names than a given file system does,
-/// which only refuses more paths; pack and recipe paths are not limited to ASCII, so
+/// which only refuses more paths; plugin and recipe paths are not limited to ASCII, so
 /// refusing non-ASCII names was not an option.
 #[must_use]
 pub fn collision_keys(path: &str) -> [String; 2] {

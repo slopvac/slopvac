@@ -1,4 +1,4 @@
-//! The built-in term-casing rule is a core rule, `core:terms.casing`, and no pack `terms` is
+//! The built-in term-casing rule is a core rule, `core:terms.casing`, and no plugin `terms` is
 //! built in, so the id `terms` is free for a user plugin (the contract reserves only `core` and
 //! the `slopvac` namespace).
 //!

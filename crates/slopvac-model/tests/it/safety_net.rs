@@ -24,7 +24,7 @@ use slopvac_model::{
     AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryName, CategoryScore,
     CategorySummary, ConfigLayer, ConfigSource, ContextTag, Contexts, Density, Document, Edit,
     Extent, Finding, Fix, Gate, GenreId, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeLevel, NoticeMessage, PackId, Report, RuleId, RuleProvenance,
+    NonEmptyString, Notice, NoticeLevel, NoticeMessage, PluginId, Report, RuleId, RuleProvenance,
     RunSummary, SchemaVersion, Score, Severity, Span,
 };
 
@@ -59,7 +59,7 @@ fn decodes_as(name: &str, value: &Value) -> bool {
         "Span" => serde_json::from_value::<Span>(v).is_ok(),
         "LineCol" => serde_json::from_value::<LineCol>(v).is_ok(),
         "Edit" => serde_json::from_value::<Edit>(v).is_ok(),
-        "PluginId" => serde_json::from_value::<PackId>(v).is_ok(),
+        "PluginId" => serde_json::from_value::<PluginId>(v).is_ok(),
         "RuleId" => serde_json::from_value::<RuleId>(v).is_ok(),
         "Severity" => serde_json::from_value::<Severity>(v).is_ok(),
         "RuleProvenance" => serde_json::from_value::<RuleProvenance>(v).is_ok(),
@@ -354,7 +354,7 @@ struct Params {
 fn built_finding(with_extent: bool) -> Finding {
     Finding::new(
         RuleId::new("core:x.y").unwrap(),
-        PackId::new("core").unwrap(),
+        PluginId::new("core").unwrap(),
         CategoryName::new("orwell").unwrap(),
         Severity::Warning,
         NonEmptyString::new("m").unwrap(),
@@ -547,7 +547,7 @@ fn a_category_name_is_bare_for_core_and_qualified_for_another_plugin(
     #[case] expected: &str,
 ) {
     let category = CategoryId::new("style").unwrap();
-    let name = CategoryName::of(&PackId::new(plugin).unwrap(), &category);
+    let name = CategoryName::of(&PluginId::new(plugin).unwrap(), &category);
     assert_eq!(name.as_str(), expected);
 }
 

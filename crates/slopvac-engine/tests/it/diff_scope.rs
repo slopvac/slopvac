@@ -31,7 +31,7 @@ use slopvac_engine::diff_scope::{
     finding_fixable, finding_in_scope, retain_in_scope,
 };
 use slopvac_model::{
-    AiSignal, CategoryName, Edit, Extent, Finding, Fix, LineCol, NonEmptyString, PackId, RuleId,
+    AiSignal, CategoryName, Edit, Extent, Finding, Fix, LineCol, NonEmptyString, PluginId, RuleId,
     Severity, Span,
 };
 use tempfile::TempDir;
@@ -627,7 +627,7 @@ fn finding(start_line: usize, end_line: usize, matched: &str, fix: bool) -> Find
     });
     Finding::new(
         RuleId::new("prose-test:rule").unwrap(),
-        PackId::new("prose-test").unwrap(),
+        PluginId::new("prose-test").unwrap(),
         CategoryName::new("test").unwrap(),
         Severity::Warning,
         NonEmptyString::new("m").unwrap(),

@@ -21,7 +21,7 @@ pub(crate) mod codes {
 }
 
 /// Sentences of the Python environment builder, the lock reader, the manifest reader and the
-/// pack index.
+/// plugin index.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum PyenvText {
     /// The lock is malformed.
@@ -37,7 +37,7 @@ pub(crate) enum PyenvText {
         package: String,
         source_kind: String,
     },
-    /// The `[plugin]` table of the pack manifest cannot select an environment.
+    /// The `[plugin]` table of the plugin manifest cannot select an environment.
     #[code("plugins-pyenv-manifest-unusable")]
     #[text("the manifest {path} cannot select a Python environment: {reason}")]
     ManifestUnusable {

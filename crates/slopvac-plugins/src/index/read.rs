@@ -21,7 +21,9 @@ use semver::Version;
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use super::model::{IndexEntry, IndexError, MAX_ENTRIES, MAX_INDEX_BYTES, PackKind, PublisherKey};
+use super::model::{
+    IndexEntry, IndexError, MAX_ENTRIES, MAX_INDEX_BYTES, PluginKind, PublisherKey,
+};
 use crate::messages::pyenv::{PyenvPhrase, PyenvText};
 
 /// `RepeatedKey` for `key`.
@@ -104,7 +106,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Vec<IndexEntry>, IndexError> {
     let mut de = serde_json::Deserializer::from_slice(bytes);
     let result = RootSeed { ctx: &ctx }
         .deserialize(&mut de)
-        .and_then(|packs| de.end().map(|()| packs));
+        .and_then(|plugins| de.end().map(|()| plugins));
     result.map_err(|e| {
         let recorded = ctx.error.borrow_mut().take();
         recorded.unwrap_or_else(|| {
@@ -183,7 +185,7 @@ impl<'de> Visitor<'de> for RootSeed<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let ctx = self.ctx;
         let mut schema_version = false;
-        let mut packs = None;
+        let mut plugins = None;
         let mut extensions = HashSet::new();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
@@ -207,10 +209,10 @@ impl<'de> Visitor<'de> for RootSeed<'_> {
                     schema_version = true;
                 }
                 "plugins" => {
-                    if packs.is_some() {
+                    if plugins.is_some() {
                         return Err(ctx.fail("", repeated("plugins")));
                     }
-                    packs = Some(map.next_value_seed(PacksSeed { ctx }).map_err(|e| {
+                    plugins = Some(map.next_value_seed(PluginsSeed { ctx }).map_err(|e| {
                         ctx.typed(e, "/plugins", PyenvPhrase::PluginsMustBeArray.as_static())
                     })?);
                 }
@@ -229,15 +231,15 @@ impl<'de> Visitor<'de> for RootSeed<'_> {
                 PyenvPhrase::SchemaVersionRequired.as_static(),
             ));
         }
-        packs.ok_or_else(|| ctx.fail("/plugins", PyenvPhrase::PluginsRequired.as_static()))
+        plugins.ok_or_else(|| ctx.fail("/plugins", PyenvPhrase::PluginsRequired.as_static()))
     }
 }
 
-struct PacksSeed<'a> {
+struct PluginsSeed<'a> {
     ctx: &'a Ctx,
 }
 
-impl<'de> DeserializeSeed<'de> for PacksSeed<'_> {
+impl<'de> DeserializeSeed<'de> for PluginsSeed<'_> {
     type Value = Vec<IndexEntry>;
 
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
@@ -245,7 +247,7 @@ impl<'de> DeserializeSeed<'de> for PacksSeed<'_> {
     }
 }
 
-impl<'de> Visitor<'de> for PacksSeed<'_> {
+impl<'de> Visitor<'de> for PluginsSeed<'_> {
     type Value = Vec<IndexEntry>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -254,9 +256,9 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let ctx = self.ctx;
-        let mut packs: Vec<IndexEntry> = Vec::new();
+        let mut plugins: Vec<IndexEntry> = Vec::new();
         loop {
-            if packs.len() == MAX_ENTRIES {
+            if plugins.len() == MAX_ENTRIES {
                 // One more element, skipped without allocating, proves an excess.
                 if seq.next_element::<IgnoredAny>()?.is_some() {
                     return Err(ctx.fail(
@@ -266,13 +268,13 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
                 }
                 break;
             }
-            let at = format!("/plugins/{}", packs.len());
+            let at = format!("/plugins/{}", plugins.len());
             let next = seq
                 .next_element_seed(EntrySeed { ctx, at: &at })
                 .map_err(|e| ctx.typed(e, &at, PyenvPhrase::EntryMustBeObject.as_static()))?;
             let Some(entry) = next else { break };
             entry.validate(&at).map_err(|e| ctx.fail_with(e))?;
-            if let Some(prev) = packs.last() {
+            if let Some(prev) = plugins.last() {
                 match (&prev.namespace, &prev.id).cmp(&(&entry.namespace, &entry.id)) {
                     Ordering::Less => {}
                     Ordering::Equal => {
@@ -290,9 +292,9 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
                     }
                 }
             }
-            packs.push(entry);
+            plugins.push(entry);
         }
-        Ok(packs)
+        Ok(plugins)
     }
 }
 
@@ -409,8 +411,8 @@ impl<'de> Visitor<'de> for EntrySeed<'_> {
                 )
             })?,
             kind: match kind_text.as_str() {
-                "data" => PackKind::Data,
-                "code" => PackKind::Code,
+                "data" => PluginKind::Data,
+                "code" => PluginKind::Code,
                 other => {
                     return Err(ctx.fail(
                         &format!("{at}/kind"),

@@ -36,17 +36,17 @@ fn category() -> String {
     )
 }
 
-/// The `SLOPVAC_TRUST` hash of the data plugin `pack` of the project at `project`: the portable
+/// The `SLOPVAC_TRUST` hash of the data plugin `plugin` of the project at `project`: the portable
 /// hash of its id and path text for a directory read in place, and the hash of the lock's digest
 /// for any other source (policies.md, section 1.6).
-fn env_hash(project: &std::path::Path, pack: &slopvac_plugins::lock::LockedPack) -> String {
-    let tree = match pack.source.kind() {
+fn env_hash(project: &std::path::Path, plugin: &slopvac_plugins::lock::LockedPlugin) -> String {
+    let tree = match plugin.source.kind() {
         slopvac_plugins::lock::SourceKind::Path(rel) if project.join(rel).is_dir() => {
             slopvac_plugins::lock::Digest::of_path_source(rel).to_string()
         }
-        _ => pack.digest.to_string(),
+        _ => plugin.digest.to_string(),
     };
-    slopvac_plugins::trust::data_trust_hash(pack.id.as_str(), &tree).to_string()
+    slopvac_plugins::trust::data_trust_hash(plugin.id.as_str(), &tree).to_string()
 }
 
 /// A data plugin for [`Sandbox::install_data`]: its id, its `provides` table and its files.
@@ -218,9 +218,9 @@ impl Sandbox {
     /// trusts each data plugin they list or require.
     fn trust_data(&self) {
         let lock = slopvac_plugins::lock::read_project_lock(&self.project(), false).unwrap();
-        for pack in lock.packs() {
-            if pack.kind == slopvac_plugins::lock::PackKind::Data {
-                self.trust(pack.id.as_str());
+        for plugin in lock.plugins() {
+            if plugin.kind == slopvac_plugins::lock::PluginKind::Data {
+                self.trust(plugin.id.as_str());
             }
         }
     }
@@ -230,9 +230,9 @@ impl Sandbox {
     fn data_trust_env(&self) -> Option<String> {
         let lock = slopvac_plugins::lock::read_project_lock(&self.project(), false).unwrap();
         let hashes: Vec<String> = lock
-            .packs()
+            .plugins()
             .iter()
-            .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
+            .filter(|p| p.kind == slopvac_plugins::lock::PluginKind::Data)
             .map(|p| env_hash(&self.project(), p))
             .collect();
         (!hashes.is_empty()).then(|| hashes.join(","))
@@ -635,7 +635,7 @@ fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root
     );
 }
 
-/// A listed data plugin's `what` and `why` survive the installed-pack load: `explain` shows
+/// A listed data plugin's `what` and `why` survive the installed-plugin load: `explain` shows
 /// both, and the lint report carries `why` on the finding of the rule that states it and on
 /// no other finding.
 #[test]
@@ -1610,13 +1610,13 @@ fn a_plugin_rule_with_the_core_term_casing_id_is_refused() {
     );
 }
 
-/// A clash with a core-pack rule and a clash with a built-in rule outside the core pack are one
+/// A clash with a core-plugin rule and a clash with a built-in rule outside the core plugin are one
 /// class, so the refusal names the lowest qualified id of the two. Plugin `zeta`, listed first,
-/// takes the core-pack id `ai-residue.chat-leakage`, and plugin `alpha` takes the term-casing
+/// takes the core-plugin id `ai-residue.chat-leakage`, and plugin `alpha` takes the term-casing
 /// id `terms.casing`. `alpha:terms.casing` sorts before `zeta:ai-residue.chat-leakage`, so the
 /// run exits 2 naming `alpha` and `terms.casing`.
 #[test]
-fn a_built_in_clash_and_a_core_pack_clash_name_the_lowest_qualified_id() {
+fn a_built_in_clash_and_a_core_plugin_clash_name_the_lowest_qualified_id() {
     let sandbox = Sandbox::new();
     sandbox.install_data(&[
         (
@@ -1670,7 +1670,7 @@ fn a_plugin_rule_in_a_terms_category_with_its_own_id_reports_its_finding() {
 /// new tree, which the content-addressed store keeps at another root, so no record covers it.
 /// The run exits 2 with `plugin-untrusted`, and the plugin adds no rule. A record holds no
 /// path, so slopvac cannot tell a moved tree from a new one (threat-model.md, section 5.4).
-/// Packs' ruling (2026-11-29T08:03:37Z) and contract's confirmation on `slopvac-8l4.9.100`
+/// Plugins' ruling (2026-11-29T08:03:37Z) and contract's confirmation on `slopvac-8l4.9.100`
 /// settle that an updated plugin reports `plugin-untrusted` at load, not `plugin-hash-mismatch`.
 #[test]
 fn a_code_plugin_updated_after_trust_needs_new_trust_and_exits_2_with_plugin_untrusted() {
@@ -2580,7 +2580,7 @@ fn minimal_rule(id: &str) -> String {
 
 /// The rule categories of a plugin whose `provides.categories` lists one more file than
 /// `plugin-files` allows (256), so the load is refused before it reads any of them
-/// (`slopvac_rules::MAX_PACK_FILES`).
+/// (`slopvac_rules::MAX_PLUGIN_FILES`).
 fn over_the_file_budget() -> (String, Vec<(String, String)>) {
     const COUNT: usize = 257;
     let provides = format!(
@@ -2601,7 +2601,7 @@ fn over_the_file_budget() -> (String, Vec<(String, String)>) {
     (provides, files)
 }
 
-/// Two category files of `RULES_PER_FILE` rules each: enough, together with the core pack's own
+/// Two category files of `RULES_PER_FILE` rules each: enough, together with the core plugin's own
 /// rules, to cross `plugin-run-rules` (20,000) while each file stays far under the 2 MiB
 /// per-file cap, so the refusal is the run budget, not a file size or a per-plugin cap.
 fn over_the_run_rule_budget() -> (String, Vec<(String, String)>) {
@@ -2765,7 +2765,7 @@ fn comment_padding(len: usize) -> String {
 /// with a manifest of 255 KiB, under the 256 KiB manifest cap. Returns the report's form of
 /// `e`'s store tree.
 ///
-/// Sizes: the files of `a` to `d` are sized so that the core pack (its manifest and embedded
+/// Sizes: the files of `a` to `d` are sized so that the core plugin (its manifest and embedded
 /// files, as `core_source` holds them), the four manifests and the files come to
 /// `plugin-run-bytes` (128 MiB) less half of `e`'s manifest. The run then stays under the
 /// budget once `d` loads, and `e`'s manifest crosses it, so the refusal comes at the manifest
@@ -2779,7 +2779,7 @@ fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
     const RUN_BYTES: usize = 128 * 1024 * 1024;
     let core = slopvac_plugin_loader::core_source();
     let core_bytes = core.files().map(|(_, text)| text.len()).sum::<usize>()
-        + slopvac_plugin_loader::PackSource::manifest_text(&core)
+        + slopvac_plugin_loader::PluginSource::manifest_text(&core)
             .unwrap()
             .len();
     let provides = format!(
@@ -2854,43 +2854,43 @@ fn rule_entries_in_place(sandbox: &Sandbox) -> String {
 /// crossed, its limit and where it tripped (lint-report.md, `rules-budget-exceeded`; policies.md,
 /// section 1.9): `data.path` is the plugin directory, relative to the root for a directory sync
 /// used in place and `<external>/<directory name>` for a store tree, or for `rule-entries` the
-/// rule file. The budget name is the one `PackBudget::as_str` gives, and the report validates
+/// rule file. The budget name is the one `PluginBudget::as_str` gives, and the report validates
 /// against the published schema, which holds the code's `data` to `budget` and `limit`.
 #[rstest]
 #[case::per_plugin_files_store(
     per_plugin_files_store as fn(&Sandbox) -> String,
     "plugin-files",
-    slopvac_rules::PackBudget::Files,
+    slopvac_rules::PluginBudget::Files,
     256
 )]
 #[case::per_run_rules_store(
     per_run_rules_store as fn(&Sandbox) -> String,
     "plugin-run-rules",
-    slopvac_rules::PackBudget::RunRules,
+    slopvac_rules::PluginBudget::RunRules,
     20_000
 )]
 #[case::per_run_rules_in_place(
     per_run_rules_in_place as fn(&Sandbox) -> String,
     "plugin-run-rules",
-    slopvac_rules::PackBudget::RunRules,
+    slopvac_rules::PluginBudget::RunRules,
     20_000
 )]
 #[case::rule_entries_in_place(
     rule_entries_in_place as fn(&Sandbox) -> String,
     "rule-entries",
-    slopvac_rules::PackBudget::RuleEntries,
+    slopvac_rules::PluginBudget::RuleEntries,
     4096
 )]
 #[case::run_bytes_at_a_manifest_charge(
     over_the_run_byte_budget_at_a_manifest as fn(&Sandbox) -> String,
     "plugin-run-bytes",
-    slopvac_rules::PackBudget::RunBytes,
+    slopvac_rules::PluginBudget::RunBytes,
     134_217_728
 )]
 fn a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
     #[case] install: fn(&Sandbox) -> String,
     #[case] budget: &str,
-    #[case] named: slopvac_rules::PackBudget,
+    #[case] named: slopvac_rules::PluginBudget,
     #[case] limit: u64,
 ) {
     assert_eq!(named.as_str(), budget);
@@ -3556,7 +3556,7 @@ fn explained_genre(sandbox: &Sandbox) -> Value {
     doc["inputs"][0]["genre"]["id"].clone()
 }
 
-/// A document may name a synced plugin's genre qualified, or bare when no other pack of the run
+/// A document may name a synced plugin's genre qualified, or bare when no other plugin of the run
 /// has a genre of that name. The run reports it as `<plugin>:<genre>` in the lint report and in
 /// `--explain-config` (config.md, section 1.3.1).
 #[rstest]
@@ -3575,7 +3575,7 @@ fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &st
 /// A bare genre name that both the core and a synced plugin define names no genre: the document
 /// is not linted and the run exits 2 with `plugin-name-ambiguous`, which names both genres.
 #[test]
-fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
+fn a_bare_genre_name_that_two_plugins_define_is_refused_as_ambiguous() {
     let sandbox = genre_sandbox("reference", Some("reference"));
 
     let (code, report, stderr) = sandbox.lint();
@@ -3990,7 +3990,7 @@ fn restricted_to_bare_g_category() -> String {
 #[case::after_unknown("styles = [\"missing\", \"google\"]", "google")]
 #[case::parent_after_unknown("styles = [\"acme:loud\"]", "missing\", \"google")]
 #[case::parent_before_unknown("styles = [\"acme:loud\"]", "google\", \"missing")]
-fn a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous(
+fn a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous(
     #[case] config: &str,
     #[case] extends: &str,
 ) {

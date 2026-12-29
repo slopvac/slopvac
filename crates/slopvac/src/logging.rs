@@ -1,7 +1,7 @@
 //! Opt-in logging to stderr (docs/contract/policies.md, 1.4).
 //!
 //! Logging stays off until `SLOPVAC_LOG` names a level. Call sites log only
-//! rule IDs, pack IDs, digests, durations, counts and redacted paths. They
+//! rule IDs, plugin IDs, digests, durations, counts and redacted paths. They
 //! never log document text, matches, front matter values or terms.
 
 use crate::env::Env;

@@ -244,7 +244,7 @@ fn alpha_set() -> slopvac_rules::RuleSet {
         &json!({"severity": "error"}),
     )];
     slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new("alpha").unwrap(),
+        &slopvac_model::PluginId::new("alpha").unwrap(),
         vec![category("docs-discipline", &rules)],
         &slopvac_rules::CompileOptions::default(),
     )
@@ -317,7 +317,7 @@ fn plugin_set_of(plugin: &str) -> Result<slopvac_rules::RuleSet, Box<dyn Error>>
         &json!({"severity": "error"}),
     )];
     Ok(slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new(plugin)?,
+        &slopvac_model::PluginId::new(plugin)?,
         vec![category("docs-discipline", &rules)],
         &slopvac_rules::CompileOptions::default(),
     )?)
@@ -366,7 +366,7 @@ fn core_rules() -> slopvac_rules::RuleSet {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories");
     slopvac_rules::RuleSet::load_dir(
-        &slopvac_model::PackId::new("core").unwrap(),
+        &slopvac_model::PluginId::new("core").unwrap(),
         &dir,
         &slopvac_rules::CompileOptions {
             trusted_patterns: true,

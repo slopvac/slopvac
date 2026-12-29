@@ -1,4 +1,4 @@
-//! Lint diagram samples with the diagram rule pack and print the findings as JSON.
+//! Lint diagram samples with the diagram rule plugin and print the findings as JSON.
 //!
 //! `cargo run -p slopvac-engine --example diagram_eval -- <file>...` reads Markdown
 //! (`.md`) and diagram files (`.mmd`, `.puml`, `.drawio`, ...) and prints one JSON object
@@ -15,8 +15,8 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use slopvac_diagrams::Format;
-use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, Settings, diagram_rule_set};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
 
 fn settings() -> Settings {
     Settings::new(
@@ -36,8 +36,8 @@ fn fail(message: &str) {
 }
 
 fn main() -> ExitCode {
-    let pack = PackId::new(CORE_PACK).expect("pack id");
-    let set = match diagram_rule_set(&pack) {
+    let plugin = PluginId::new(CORE_PLUGIN).expect("pack id");
+    let set = match diagram_rule_set(&plugin) {
         Ok(set) => set,
         Err(e) => {
             fail(&e.to_string());

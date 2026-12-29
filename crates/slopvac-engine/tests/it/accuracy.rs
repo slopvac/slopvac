@@ -61,7 +61,7 @@ mod accuracy {
     use slopvac_engine::discover::FileKind;
     use slopvac_engine::{Engine, Input, Kind};
     use slopvac_fs::fork_fence::FencedCommand as _;
-    use slopvac_model::{Document, PackId};
+    use slopvac_model::{Document, PluginId};
     use slopvac_rules::{CompileOptions, RuleSet};
     use stats::{
         Comparison, Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
@@ -139,7 +139,7 @@ mod accuracy {
             .collect();
         assert!(!sources.is_empty(), "no tracked core rule files");
         RuleSet::from_sources(
-            &PackId::new("core").unwrap(),
+            &PluginId::new("core").unwrap(),
             sources,
             // The core patterns are trusted and match on the JIT, as in the embedded core load.
             &CompileOptions {
@@ -189,7 +189,7 @@ mod accuracy {
     /// `(rule, line, matched text)` for each finding of one document.
     type Found = Vec<(String, usize, String)>;
 
-    /// Bank and label rule names may carry no pack; findings do.
+    /// Bank and label rule names may carry no plugin; findings do.
     fn qualified(rule: &str) -> String {
         if rule.contains(':') {
             rule.to_owned()

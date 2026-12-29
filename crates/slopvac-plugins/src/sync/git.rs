@@ -44,17 +44,17 @@
 //!   `--no-tags` and no submodule recursion. A deadline covers every command and
 //!   the whole process group is killed at the deadline, and a watcher kills the
 //!   fetch when the objects on disk pass the compressed size limit.
-//!   `transfer.unpackLimit=1` keeps received objects in the pack, so a pack of
+//!   `transfer.unpackLimit=1` keeps received objects in the plugin, so a plugin of
 //!   highly compressed objects is not expanded to loose files, and the watcher
 //!   sees every byte that lands on disk.
 //! - Nothing is read from an object before its size is known. `ls-tree -l`
 //!   lists every blob size, and the sum is checked against the expanded-size
-//!   limit before `cat-file` runs, so a small pack of huge blobs is refused
+//!   limit before `cat-file` runs, so a small plugin of huge blobs is refused
 //!   without materialising one.
 //!
 //! # Residual risks
 //!
-//! `git` has no option to cap the memory of `index-pack`, so every `git`
+//! `git` has no option to cap the memory of `index-plugin`, so every `git`
 //! command runs through the plugin launcher ([`crate::launch`]) with a data
 //! memory limit of 2 GiB, a CPU limit, an open-file limit and a file-size limit.
 //! The launcher sets `RLIMIT_DATA` on Linux only; macOS enforces no memory limit,
@@ -152,7 +152,7 @@ pub(super) fn find_git(project_root: &Path) -> Option<PathBuf> {
 }
 
 /// Most data memory a `git` process may use (CWE-409, threat model E4).
-/// `index-pack` rebuilds delta chains in memory, and `git` has no setting that
+/// `index-plugin` rebuilds delta chains in memory, and `git` has no setting that
 /// caps it.
 pub(super) const GIT_MEMORY_BYTES: u64 = 2 << 30;
 /// Open files for one `git` process.

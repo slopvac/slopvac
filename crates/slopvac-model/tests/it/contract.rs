@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 use slopvac_model::{
-    ColumnUnit, Edit, Finding, LineCol, PackId, PositionEncoding, RuleId, Severity, SourceIndex,
+    ColumnUnit, Edit, Finding, LineCol, PluginId, PositionEncoding, RuleId, Severity, SourceIndex,
     Span, apply_edits,
 };
 
@@ -269,9 +269,9 @@ fn rule_id_accepts_and_rejects_per_schema() {
 }
 
 #[test]
-fn rule_id_splits_pack_and_local() {
+fn rule_id_splits_plugin_and_local() {
     let id = RuleId::new("slop:no-hedge").unwrap();
-    assert_eq!((id.pack(), id.local()), ("slop", "no-hedge"));
+    assert_eq!((id.plugin(), id.local()), ("slop", "no-hedge"));
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn consumer_side_serde_ignores_unknown_fields() {
 fn finding_without_span_omits_span_and_end() {
     let f = Finding::new(
         RuleId::new("slop:x").unwrap(),
-        PackId::new("slop").unwrap(),
+        PluginId::new("slop").unwrap(),
         slopvac_model::CategoryName::new("metrics").unwrap(),
         Severity::Warning,
         slopvac_model::NonEmptyString::new("m").unwrap(),

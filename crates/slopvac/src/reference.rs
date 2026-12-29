@@ -205,7 +205,7 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
 pub(crate) fn render(catalog: &Catalog) -> String {
     let mut categories: Vec<(String, &LoadedCategory)> = catalog
         .plugin_categories()
-        .map(|(pack, c)| (format!("{pack}:{}", c.id()), c))
+        .map(|(plugin, c)| (format!("{plugin}:{}", c.id()), c))
         .collect();
     categories.sort_by(|a, b| a.0.cmp(&b.0));
     // `category_rules` pairs each rule with the one category value that `plugin_categories`
@@ -432,7 +432,8 @@ fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
         }
         lines.extend([meta, String::new()]);
         for rule in rules {
-            let ships_off = off.contains(&CategoryName::of(&rule.id().pack_id(), rule.category()))
+            let ships_off = off
+                .contains(&CategoryName::of(&rule.id().plugin_id(), rule.category()))
                 || core_off(rule);
             lines.extend(rule_section(rule, ships_off));
         }
@@ -601,7 +602,7 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
 mod tests {
     use std::path::PathBuf;
 
-    use slopvac_model::PackId;
+    use slopvac_model::PluginId;
     use slopvac_rules::{CompileOptions, RuleSet};
 
     use super::*;
@@ -635,7 +636,7 @@ mod tests {
 
     fn fixture() -> Catalog {
         let set = RuleSet::from_sources(
-            &PackId::new("t").expect("a plugin id"),
+            &PluginId::new("t").expect("a plugin id"),
             [
                 (PathBuf::from("cat.json"), CAT.to_owned()),
                 (PathBuf::from("abc.json"), ABC.to_owned()),
@@ -691,7 +692,7 @@ mod tests {
              "what":"Flags \u202e `zzz`.","why":"It pads \u2066 the sentence.",
              "ai_signal":"none","ai_signal_source":"unmeasured","citation":{"source":"s"}}]}"#;
         let set = RuleSet::from_sources(
-            &PackId::new("t").expect("a plugin id"),
+            &PluginId::new("t").expect("a plugin id"),
             [(PathBuf::from("cat.json"), cat.to_owned())],
             &CompileOptions::default(),
         )

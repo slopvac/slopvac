@@ -14,14 +14,18 @@ use common::{category, ruleset, settings};
 use rstest::rstest;
 use slopvac_diagrams::Format;
 use slopvac_engine::{
-    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input,
+    CORE_PLUGIN, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input,
     diagram_rule_set,
 };
-use slopvac_model::{Document, Notice, NoticeLevel, PackId, RuleId, Severity};
+use slopvac_model::{Document, Notice, NoticeLevel, PluginId, RuleId, Severity};
 
 fn engine() -> Engine {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    Engine::new(vec![ruleset(vec![category("cat", &[])]), pack], settings()).unwrap()
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
+    Engine::new(
+        vec![ruleset(vec![category("cat", &[])]), plugin],
+        settings(),
+    )
+    .unwrap()
 }
 
 fn codes(doc: &Document) -> Vec<&str> {

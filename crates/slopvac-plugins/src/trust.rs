@@ -50,7 +50,7 @@ use crate::error::scrub_io as scrubbed;
 use crate::error::{PluginError, TrustTarget};
 use crate::extract::{ExecSource, ExtractError, Snapshot, TreeHash, tree_snapshot, verify_tree_as};
 use crate::host::{Launch, PluginSpec, SpawnGate};
-use crate::lock::PackId;
+use crate::lock::PluginId;
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::{FeatureSet, HookDecl, PluginDeclaration};
@@ -556,17 +556,17 @@ pub enum DataKey<'a> {
 }
 
 impl<'a> DataKey<'a> {
-    /// The key of `pack` installed as `tree`: in place when the load reads a project directory,
+    /// The key of `plugin` installed as `tree`: in place when the load reads a project directory,
     /// whose handle `tree` holds, and the lock's digest for any other source.
     #[must_use]
-    pub fn of(pack: &'a crate::lock::LockedPack, tree: &'a crate::sync::VerifiedTree) -> Self {
-        match (pack.source.kind(), &tree.opened) {
+    pub fn of(plugin: &'a crate::lock::LockedPlugin, tree: &'a crate::sync::VerifiedTree) -> Self {
+        match (plugin.source.kind(), &tree.opened) {
             (crate::lock::SourceKind::Path(rel), Some(opened)) => Self::InPlace {
                 rel,
                 dir: &tree.dir,
                 opened: opened.dir(),
             },
-            _ => Self::Locked(pack.digest.as_str()),
+            _ => Self::Locked(plugin.digest.as_str()),
         }
     }
 }
@@ -1647,7 +1647,7 @@ pub struct VerifiedPlugin {
     /// its source, an archive or OCI plugin only the list (plugins.md, section 2).
     pub exec: ExecSource,
     /// The managed Python runtime that the manifest selects, `Ok(None)` for a native plugin, or
-    /// the reason a valid request has no Python form. The pack loader reads it from
+    /// the reason a valid request has no Python form. The plugin loader reads it from
     /// [`Self::manifest`] when it builds the plugin, so the gate parses nothing and never opens
     /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
     /// and the plugin's data files need no Python.
@@ -1932,7 +1932,7 @@ pub struct TrustGate {
     /// The trust hash each pinned plugin's launch must have at spawn, by plugin name.
     expected: HashMap<String, Digest>,
     /// The ids of the plugins that the config lists: only their refusals name a trust command.
-    configured: Vec<PackId>,
+    configured: Vec<PluginId>,
     /// The absolute run directory, or the reason it could not be resolved.
     run_dir: Result<PathBuf, Cause>,
     /// What a test runs after a spawn resolved a tree read in place and before it takes the
@@ -1986,7 +1986,7 @@ impl TrustGate {
     /// the plugins that the config lists. The refusal of any other plugin, such as one that a
     /// listed plugin requires, names none.
     #[must_use]
-    pub fn with_configured(mut self, ids: impl IntoIterator<Item = PackId>) -> Self {
+    pub fn with_configured(mut self, ids: impl IntoIterator<Item = PluginId>) -> Self {
         self.configured.extend(ids);
         self
     }

@@ -369,7 +369,7 @@ impl slopvac_config::Presets for Genres {
         }
     }
 
-    fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<slopvac_config::PluginFile> {
         None
     }
 }

@@ -11,7 +11,7 @@ use slopvac_plugins::EnvValue;
 use slopvac_plugins::extract::ExecSource;
 use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
+use slopvac_plugins::lock::{LockedPlugin, PluginKind as LockKind, SourceKind};
 use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 use slopvac_plugins::sync::InPlace;
@@ -19,7 +19,7 @@ use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
 use crate::synced::same_requires;
-use crate::{Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTable};
+use crate::{Manifest, ManifestError, PluginKind, PluginPath, PluginRuntime, PluginTable};
 
 /// What the caller knows about an installed tree and the child it will start.
 #[derive(Debug, Clone)]
@@ -174,7 +174,7 @@ type Result<T> = std::result::Result<T, CodePluginError>;
 /// contract (this includes a `command` that leaves the tree), and a manifest whose id, version,
 /// kind, `slopvac_api` or `requires` ids differ from the lock entry.
 pub fn load_code_plugin(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     root: &Path,
     manifest: Option<&[u8]>,
     context: &CodePluginContext,
@@ -207,7 +207,7 @@ pub fn load_code_plugin(
     if manifest.version != locked.version {
         return Err(mismatch("version"));
     }
-    if !matches!(manifest.kind, PackKind::Code) {
+    if !matches!(manifest.kind, PluginKind::Code) {
         return Err(mismatch("kind"));
     }
     if u64::from(manifest.slopvac_api.get()) != locked.slopvac_api {
@@ -221,7 +221,7 @@ pub fn load_code_plugin(
     };
     // Relative, forward slashes, no `..` segment, and no leading dash: the program is joined
     // to the tree root, and the same text is a script argument for a Python plugin.
-    if table.command.starts_with('-') || PackPath::parse(&table.command).is_err() {
+    if table.command.starts_with('-') || PluginPath::parse(&table.command).is_err() {
         return Err(CodePluginError::Command { id });
     }
     // The one read of the managed runtime: the gate takes it from the plugin and parses nothing.

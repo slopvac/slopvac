@@ -1,4 +1,4 @@
-use slopvac_config::{Code, PackFile, PresetFailure, Presets, Setting};
+use slopvac_config::{Code, PluginFile, PresetFailure, Presets, Setting};
 
 use crate::resolve::apply_order;
 use crate::{StyleError, StyleSource};
@@ -58,7 +58,7 @@ impl<S: StyleSource> Presets for StylePresets<S> {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

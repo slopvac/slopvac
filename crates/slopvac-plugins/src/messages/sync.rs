@@ -13,7 +13,7 @@ use std::path::Path;
 use slopvac_messages::{Catalog, Entry};
 use slopvac_sanitize::line as esc;
 
-use crate::lock::{LockDiff, PackId};
+use crate::lock::{LockDiff, PluginId};
 use crate::pyenv::PyEnvError;
 use crate::sync::{CacheCause, FieldFault};
 
@@ -229,7 +229,7 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-git-limit")]
     #[text("plugin `{id}`: git source passes a limit: {why}")]
     GitSourceLimit { id: String, why: String },
-    /// A failure of a pack that carries the cause's own text.
+    /// A failure of a plugin that carries the cause's own text.
     #[code("plugins-sync-plugin-cause")]
     #[text("plugin `{id}`: {cause}")]
     PluginCause { id: String, cause: String },
@@ -245,14 +245,14 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-sign-differs")]
     #[text("plugin `{id}`: the signature differs from the lock: {why}")]
     SignDiffers { id: String, why: String },
-    /// The manifest does not have the shape of a pack artifact.
+    /// The manifest does not have the shape of a plugin artifact.
     #[code("plugins-sync-layout")]
     #[text("plugin `{id}`: unexpected artifact layout: {why}")]
     Layout { id: String, why: String },
-    /// The managed Python environment of a pack could not be built.
+    /// The managed Python environment of a plugin could not be built.
     #[code("plugins-sync-plugin-env")]
     #[text("plugin `{id}`: {cause}")]
-    PackEnv { id: String, cause: String },
+    PluginEnv { id: String, cause: String },
     /// The data directory could not be prepared or written.
     #[code("plugins-sync-data-dir")]
     #[text("data directory: {detail}")]
@@ -426,7 +426,7 @@ pub(crate) enum SyncText {
         #[display_path]
         path: String,
     },
-    /// The commit holds an entry with a mode a pack may not have.
+    /// The commit holds an entry with a mode a plugin may not have.
     #[code("plugins-sync-git-mode")]
     #[text("`{path}` has the unsupported mode {mode}")]
     GitMode {
@@ -550,7 +550,7 @@ pub(crate) enum SyncText {
         #[count]
         max: u64,
     },
-    /// A pack lists too many `requires` entries.
+    /// A plugin lists too many `requires` entries.
     #[code("plugins-lock-too-many-requires")]
     #[text("more than {max} entries")]
     TooManyRequires {
@@ -568,19 +568,19 @@ pub(crate) enum SyncText {
         #[count]
         max: usize,
     },
-    /// A resolved pack is not in the lock.
+    /// A resolved plugin is not in the lock.
     #[code("plugins-lock-diff-added")]
     #[text("added: {id} {version} is not in the lock")]
     DiffAdded { id: String, version: String },
-    /// A locked pack was not resolved.
+    /// A locked plugin was not resolved.
     #[code("plugins-lock-diff-removed")]
     #[text("removed: {id} is locked but was not resolved")]
     DiffRemoved { id: String },
-    /// A configured pack has no entry in the lock.
+    /// A configured plugin has no entry in the lock.
     #[code("plugins-lock-diff-unlocked")]
     #[text("unlocked: {id} is configured but not in the lock")]
     DiffUnlocked { id: String },
-    /// The start of a changed pack.
+    /// The start of a changed plugin.
     #[code("plugins-lock-diff-changed")]
     #[text("changed: {id}")]
     DiffChanged { id: String },
@@ -650,10 +650,10 @@ pub(crate) enum SyncText {
     #[code("plugins-lock-version-invalid")]
     #[text("`{version}` is not a semantic version")]
     VersionInvalid { version: String },
-    /// A named pack is not in the lock.
+    /// A named plugin is not in the lock.
     #[code("plugins-update-unknown-plugin")]
     #[text("plugin `{id}` is not in the lock")]
-    UpdateUnknownPack { id: String },
+    UpdateUnknownPlugin { id: String },
     /// The lock file could not be used.
     #[code("plugins-update-lock-file")]
     #[text("lock file {path}: {message}")]
@@ -935,7 +935,7 @@ fn sync_failed(detail: &SyncText) -> String {
 }
 
 /// `offline-plugin-missing`.
-pub(crate) fn offline_missing(id: &PackId, digest: &str, what: &str) -> String {
+pub(crate) fn offline_missing(id: &PluginId, digest: &str, what: &str) -> String {
     SyncMessage::OfflinePluginMissing {
         id: s(id),
         digest: esc(digest),
@@ -945,7 +945,7 @@ pub(crate) fn offline_missing(id: &PackId, digest: &str, what: &str) -> String {
 }
 
 /// `sync-failed` for a lock entry that cannot be resolved.
-pub(crate) fn source_failed(id: &PackId, why: &str) -> String {
+pub(crate) fn source_failed(id: &PluginId, why: &str) -> String {
     sync_failed(&SyncText::Source {
         id: s(id),
         why: esc(why),
@@ -953,7 +953,7 @@ pub(crate) fn source_failed(id: &PackId, why: &str) -> String {
 }
 
 /// `sync-failed` for a git source that failed.
-pub(crate) fn git_source(id: &PackId, why: &str) -> String {
+pub(crate) fn git_source(id: &PluginId, why: &str) -> String {
     sync_failed(&SyncText::GitSource {
         id: s(id),
         why: esc(why),
@@ -961,7 +961,7 @@ pub(crate) fn git_source(id: &PackId, why: &str) -> String {
 }
 
 /// `sync-failed` for a git source that passed a limit.
-pub(crate) fn git_source_limit(id: &PackId, why: &str) -> String {
+pub(crate) fn git_source_limit(id: &PluginId, why: &str) -> String {
     sync_failed(&SyncText::GitSourceLimit {
         id: s(id),
         why: esc(why),
@@ -969,7 +969,7 @@ pub(crate) fn git_source_limit(id: &PackId, why: &str) -> String {
 }
 
 /// `sync-failed` for a failure that carries the cause's text.
-pub(crate) fn plugin_cause(id: &PackId, cause: &impl Display) -> String {
+pub(crate) fn plugin_cause(id: &PluginId, cause: &impl Display) -> String {
     sync_failed(&SyncText::PluginCause {
         id: s(id),
         cause: s(cause),
@@ -977,7 +977,7 @@ pub(crate) fn plugin_cause(id: &PackId, cause: &impl Display) -> String {
 }
 
 /// `sync-fetch` for a failed fetch that carries the cause's text.
-pub(crate) fn fetch_cause(id: &PackId, cause: &impl Display) -> String {
+pub(crate) fn fetch_cause(id: &PluginId, cause: &impl Display) -> String {
     SyncMessage::SyncFetch {
         detail: SyncText::PluginCause {
             id: s(id),
@@ -989,7 +989,7 @@ pub(crate) fn fetch_cause(id: &PackId, cause: &impl Display) -> String {
 }
 
 /// `signature-invalid` for a refused signature check.
-pub(crate) fn sign_failed(id: &PackId, cause: &impl Display) -> String {
+pub(crate) fn sign_failed(id: &PluginId, cause: &impl Display) -> String {
     signature_invalid(&SyncText::SignFailed {
         id: s(id),
         cause: s(cause),
@@ -997,7 +997,7 @@ pub(crate) fn sign_failed(id: &PackId, cause: &impl Display) -> String {
 }
 
 /// `sync-unsigned` for an OCI entry without a signature in the lock.
-pub(crate) fn unsigned(id: &PackId) -> String {
+pub(crate) fn unsigned(id: &PluginId) -> String {
     SyncMessage::SyncUnsigned {
         detail: SyncText::Unsigned { id: s(id) }.to_string(),
     }
@@ -1005,7 +1005,7 @@ pub(crate) fn unsigned(id: &PackId) -> String {
 }
 
 /// `signature-invalid` for a statement that differs from the lock.
-pub(crate) fn sign_differs(id: &PackId, why: &str) -> String {
+pub(crate) fn sign_differs(id: &PluginId, why: &str) -> String {
     signature_invalid(&SyncText::SignDiffers {
         id: s(id),
         why: esc(why),
@@ -1021,7 +1021,7 @@ fn signature_invalid(detail: &SyncText) -> String {
 
 /// `digest-mismatch`.
 pub(crate) fn digest_mismatch(
-    id: &PackId,
+    id: &PluginId,
     expected: &str,
     actual: &str,
     relock: Option<&str>,
@@ -1042,7 +1042,7 @@ pub(crate) fn digest_mismatch(
 }
 
 /// `sync-failed` for an unexpected artifact layout.
-pub(crate) fn layout(id: &PackId, why: &str) -> String {
+pub(crate) fn layout(id: &PluginId, why: &str) -> String {
     sync_failed(&SyncText::Layout {
         id: s(id),
         why: esc(why),
@@ -1063,7 +1063,7 @@ pub(crate) fn cache_cause(cause: &CacheCause) -> String {
 
 /// The text of an unreadable cached file: the plugin, the path as given and the cause. The
 /// caller redacts the path before it shows the text.
-pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> String {
+pub(crate) fn cache_unreadable(id: &PluginId, path: &Path, cause: &CacheCause) -> String {
     let cause = cache_cause(cause);
     SyncText::CacheUnreadable {
         id: s(id),
@@ -1074,7 +1074,7 @@ pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> 
 }
 
 /// `plugin-manifest-mismatch` for a manifest that differs in `field`.
-pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
+pub(crate) fn manifest_mismatch(id: &PluginId, field: &str) -> String {
     SyncText::ManifestMismatch {
         id: esc(id.as_str()),
         field: field.to_owned(),
@@ -1084,7 +1084,7 @@ pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
 
 /// `plugin-manifest-mismatch` for an update candidate whose manifest differs in `field` from
 /// the verified candidate.
-pub(crate) fn candidate_manifest_mismatch(id: &PackId, field: &str) -> String {
+pub(crate) fn candidate_manifest_mismatch(id: &PluginId, field: &str) -> String {
     SyncText::CandidateManifestMismatch {
         id: esc(id.as_str()),
         field: field.to_owned(),
@@ -1094,7 +1094,7 @@ pub(crate) fn candidate_manifest_mismatch(id: &PackId, field: &str) -> String {
 
 /// `sync-failed` for a manifest field that cannot go in the lock. The reason is a fixed phrase
 /// for `fault`, so no manifest text reaches the sentence.
-pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> String {
+pub(crate) fn manifest_field(id: &PluginId, field: &str, fault: FieldFault) -> String {
     let reason = match fault {
         FieldFault::ApiRange => api_range(crate::lock::MAX_API_VERSION),
         FieldFault::TooMany => too_many_requires(crate::lock::MAX_REQUIRES),
@@ -1111,7 +1111,7 @@ pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> Str
 /// `plugin-api-unsupported` for a new version whose extension API this slopvac does not
 /// implement.
 pub(crate) fn api_unsupported(
-    id: &PackId,
+    id: &PluginId,
     version: &impl Display,
     api: u64,
     locked: Option<u64>,
@@ -1133,7 +1133,7 @@ pub(crate) fn api_unsupported(
 }
 
 /// `plugin-api-unsupported` for a version that `plugins publish` refuses before any push.
-pub(crate) fn api_unsupported_publish(id: &PackId, version: &impl Display, api: u64) -> String {
+pub(crate) fn api_unsupported_publish(id: &PluginId, version: &impl Display, api: u64) -> String {
     SyncText::ApiUnsupportedPublish {
         id: esc(id.as_str()),
         version: s(version),
@@ -1143,7 +1143,7 @@ pub(crate) fn api_unsupported_publish(id: &PackId, version: &impl Display, api: 
 }
 
 /// `plugin-manifest-mismatch` for an extracted manifest that gives no kind.
-pub(crate) fn manifest_no_kind(id: &PackId) -> String {
+pub(crate) fn manifest_no_kind(id: &PluginId) -> String {
     SyncText::ManifestNoKind {
         id: esc(id.as_str()),
     }
@@ -1151,7 +1151,7 @@ pub(crate) fn manifest_no_kind(id: &PackId) -> String {
 }
 
 /// `plugin-manifest-mismatch` for an extracted manifest over the size limit.
-pub(crate) fn manifest_too_large(id: &PackId, cap: u64) -> String {
+pub(crate) fn manifest_too_large(id: &PluginId, cap: u64) -> String {
     SyncText::ManifestTooLarge {
         id: esc(id.as_str()),
         cap,
@@ -1160,7 +1160,7 @@ pub(crate) fn manifest_too_large(id: &PackId, cap: u64) -> String {
 }
 
 /// `cache-tampered`.
-pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
+pub(crate) fn cache_tampered(id: &PluginId, path: &Path) -> String {
     SyncMessage::CacheTampered {
         id: s(id),
         path: esc(&path.to_string_lossy()),
@@ -1172,8 +1172,8 @@ pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
 /// environment that could not be built: `plugins-pyenv-uv-not-found` without uv,
 /// `plugins-pyenv-python-dir-untrusted` for an interpreter directory that is refused, else
 /// `sync-failed`.
-pub(crate) fn pack_env(id: &PackId, cause: &PyEnvError) -> String {
-    let detail = SyncText::PackEnv {
+pub(crate) fn plugin_env(id: &PluginId, cause: &PyEnvError) -> String {
+    let detail = SyncText::PluginEnv {
         id: s(id),
         cause: s(cause),
     }
@@ -1195,7 +1195,7 @@ pub(crate) fn data_dir(detail: &str) -> String {
 }
 
 /// `plugin-revoked`.
-pub(crate) fn revoked(id: &PackId, what: &str) -> String {
+pub(crate) fn revoked(id: &PluginId, what: &str) -> String {
     SyncMessage::PluginRevoked {
         id: s(id),
         what: what.to_owned(),
@@ -1596,7 +1596,7 @@ pub(crate) fn api_range(max: u64) -> String {
     SyncText::ApiRange { max }.to_string()
 }
 
-/// A pack lists too many `requires` entries.
+/// A plugin lists too many `requires` entries.
 pub(crate) fn too_many_requires(max: usize) -> String {
     SyncText::TooManyRequires { max }.to_string()
 }
@@ -1611,7 +1611,7 @@ pub(crate) fn canonical_too_large(max: usize) -> String {
     SyncText::CanonicalTooLarge { max }.to_string()
 }
 
-/// The diff line for a resolved pack that is not locked.
+/// The diff line for a resolved plugin that is not locked.
 pub(crate) fn diff_added(id: &impl Display, version: &impl Display) -> String {
     SyncText::DiffAdded {
         id: s(id),
@@ -1620,12 +1620,12 @@ pub(crate) fn diff_added(id: &impl Display, version: &impl Display) -> String {
     .to_string()
 }
 
-/// The diff line for a locked pack that was not resolved.
+/// The diff line for a locked plugin that was not resolved.
 pub(crate) fn diff_removed(id: &impl Display) -> String {
     SyncText::DiffRemoved { id: s(id) }.to_string()
 }
 
-/// The diff line for a configured pack that is not locked.
+/// The diff line for a configured plugin that is not locked.
 pub(crate) fn diff_unlocked(id: &impl Display) -> String {
     SyncText::DiffUnlocked { id: s(id) }.to_string()
 }
@@ -1649,7 +1649,7 @@ pub(crate) fn diff_out_of_range(
     .to_string()
 }
 
-/// The start of the diff line for a changed pack.
+/// The start of the diff line for a changed plugin.
 pub(crate) fn diff_changed(id: &impl Display) -> String {
     SyncText::DiffChanged { id: s(id) }.to_string()
 }
@@ -1766,7 +1766,7 @@ fn update_failed(detail: &SyncText) -> String {
 /// `update-plugin-unknown` for a plugin that is not in the lock.
 pub(crate) fn update_unknown_plugin(id: &impl Display) -> String {
     SyncMessage::UpdatePluginUnknown {
-        detail: SyncText::UpdateUnknownPack { id: s(id) }.to_string(),
+        detail: SyncText::UpdateUnknownPlugin { id: s(id) }.to_string(),
     }
     .to_string()
 }
@@ -1832,7 +1832,7 @@ mod tests {
     #[test]
     fn a_control_character_in_a_name_is_escaped_in_the_offline_message() {
         // `slopvac_sanitize::line` renders ESC (U+001B) as `\u{1b}`.
-        let id: PackId = "demo".parse().expect("valid id");
+        let id: PluginId = "demo".parse().expect("valid id");
         assert_eq!(
             offline_missing(&id, "sha256:ab", "man\u{1b}ifest"),
             "offline: plugin `demo` (sha256:ab) is not in the cache: man\\u{1b}ifest"

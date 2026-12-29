@@ -8,11 +8,11 @@ use slopvac_config::{
     BUDGET_NONE, ConfigLayer, Setting, foreign_path_key, located_source, qualify_path,
 };
 use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 
-/// The file name shown in provenance for a pack file: `plugin:<id>/<path>`.
-pub(crate) fn display_path(pack: &PackId, file: &str) -> String {
-    format!("plugin:{pack}/{file}")
+/// The file name shown in provenance for a plugin file: `plugin:<id>/<path>`.
+pub(crate) fn display_path(plugin: &PluginId, file: &str) -> String {
+    format!("plugin:{plugin}/{file}")
 }
 
 fn key(parts: &[&str]) -> Vec<String> {
@@ -52,46 +52,49 @@ impl GenreFile {
 }
 
 /// The settings a genre sets itself: its profile, category dials and rule levels, each with the
-/// line and column of its key. A bare category or rule key takes the pack id as a prefix. A key
-/// that names another pack is left out, and so is the profile of a plugin's genre, a global
-/// setting that sets the core gates and budgets: a pack's genre sets only its own pack's keys
+/// line and column of its key. A bare category or rule key takes the plugin id as a prefix. A key
+/// that names another plugin is left out, and so is the profile of a plugin's genre, a global
+/// setting that sets the core gates and budgets: a plugin's genre sets only its own plugin's keys
 /// (threat-model.md, X6). [`foreign_keys`] lists the ones left out.
-pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
-    let mut out = qualified_settings(pack, file, genre);
-    out.retain(|s| ignored_key(pack, &s.path).is_none());
-    // Keys are qualified here, so a bare old id is the pack's own key and stays one; the
+pub(crate) fn settings(plugin: &PluginId, file: &str, genre: &GenreFile) -> Vec<Setting> {
+    let mut out = qualified_settings(plugin, file, genre);
+    out.retain(|s| ignored_key(plugin, &s.path).is_none());
+    // Keys are qualified here, so a bare old id is the plugin's own key and stays one; the
     // qualified old id resolves like a config key does.
     slopvac_config::rename_rules(&mut out, true);
     out
 }
 
-/// The keys of the genre that [`settings`] leaves out, in file order: a key that names a pack
-/// other than `pack`, and `profile` in a plugin's genre.
-pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
-    qualified_settings(pack, "", genre)
+/// The keys of the genre that [`settings`] leaves out, in file order: a key that names a plugin
+/// other than `plugin`, and `profile` in a plugin's genre.
+pub(crate) fn foreign_keys(plugin: &PluginId, genre: &GenreFile) -> Vec<String> {
+    qualified_settings(plugin, "", genre)
         .iter()
-        .filter_map(|s| ignored_key(pack, &s.path))
+        .filter_map(|s| ignored_key(plugin, &s.path))
         .collect()
 }
 
 /// A copy of `spec` that carries only the rule levels its plugin may set. The engine reads a
 /// genre's rule levels from the compiled genre, so the levels it gives a document of the genre
 /// are the ones the genre may set (threat-model.md, X6).
-pub(crate) fn owned_spec(pack: &PackId, spec: &GenreSpec) -> GenreSpec {
+pub(crate) fn owned_spec(plugin: &PluginId, spec: &GenreSpec) -> GenreSpec {
     let mut owned = spec.clone();
-    owned.rules = owned_rules(pack, &spec.rules);
+    owned.rules = owned_rules(plugin, &spec.rules);
     owned
 }
 
-/// The rule levels of a genre that `pack` supplies, each key qualified to its pack, without the
+/// The rule levels of a genre that `plugin` supplies, each key qualified to its plugin, without the
 /// keys that [`settings`] leaves out.
-fn owned_rules(pack: &PackId, rules: &BTreeMap<String, RuleLevel>) -> BTreeMap<String, RuleLevel> {
+fn owned_rules(
+    plugin: &PluginId,
+    rules: &BTreeMap<String, RuleLevel>,
+) -> BTreeMap<String, RuleLevel> {
     rules
         .iter()
         .filter_map(|(rule, level)| {
             let mut path = key(&["rules", rule]);
-            qualify_path(&mut path, pack.as_str());
-            if ignored_key(pack, &path).is_some() {
+            qualify_path(&mut path, plugin.as_str());
+            if ignored_key(plugin, &path).is_some() {
                 return None;
             }
             path.pop().map(|key| (key, *level))
@@ -99,17 +102,17 @@ fn owned_rules(pack: &PackId, rules: &BTreeMap<String, RuleLevel>) -> BTreeMap<S
         .collect()
 }
 
-/// The key at `path`, of a genre that `pack` supplies, when the genre may not set it.
-fn ignored_key(pack: &PackId, path: &[String]) -> Option<String> {
-    if let Some(key) = foreign_path_key(path, pack.as_str()) {
+/// The key at `path`, of a genre that `plugin` supplies, when the genre may not set it.
+fn ignored_key(plugin: &PluginId, path: &[String]) -> Option<String> {
+    if let Some(key) = foreign_path_key(path, plugin.as_str()) {
         return Some(key.to_owned());
     }
-    (pack.as_str() != slopvac_model::RESERVED_ID && path.first().is_some_and(|h| h == "profile"))
+    (plugin.as_str() != slopvac_model::RESERVED_ID && path.first().is_some_and(|h| h == "profile"))
         .then(|| "profile".to_owned())
 }
 
-/// Every setting of the genre, its bare keys qualified to `pack`.
-fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
+/// Every setting of the genre, its bare keys qualified to `plugin`.
+fn qualified_settings(plugin: &PluginId, file: &str, genre: &GenreFile) -> Vec<Setting> {
     let spec = &genre.spec;
     let mut out = Vec::new();
     let mut push = |path: Vec<String>, value: Value, written: &[&str]| {
@@ -119,7 +122,7 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
             value,
             source: located_source(
                 ConfigLayer::Genre,
-                Some(display_path(pack, file)),
+                Some(display_path(plugin, file)),
                 line.unwrap_or(0),
                 column.unwrap_or(0),
             ),
@@ -185,9 +188,9 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
             &["rules", rule.as_str()],
         );
     }
-    // A bare category or rule key names the one of the pack that supplies the genre.
+    // A bare category or rule key names the one of the plugin that supplies the genre.
     for setting in &mut out {
-        setting.qualify_to(pack.as_str());
+        setting.qualify_to(plugin.as_str());
     }
     out
 }
@@ -206,8 +209,8 @@ mod tests {
         let text = "- {schema_version: 3, id: g, categories: {c: {max_per_100_words: none}}}\n";
         let spec = parse_genres(text).unwrap().remove(0);
         let file = GenreFile::new(spec, text.to_owned(), parse_yaml(text).unwrap());
-        let pack = PackId::new("acme").unwrap();
-        let settings = qualified_settings(&pack, "genres/g.yaml", &file);
+        let plugin = PluginId::new("acme").unwrap();
+        let settings = qualified_settings(&plugin, "genres/g.yaml", &file);
         let budget = settings
             .iter()
             .find(|s| s.path.last().is_some_and(|k| k == "max_per_100_words"))
@@ -225,7 +228,7 @@ mod tests {
         let text = "- {schema_version: 3, id: g, rules: {\"ste-words.spelling\": off}}\n";
         let spec = parse_genres(text).unwrap().remove(0);
         let file = GenreFile::new(spec, text.to_owned(), parse_yaml(text).unwrap());
-        let found = settings(&PackId::new("acme").unwrap(), "genres/g.yaml", &file);
+        let found = settings(&PluginId::new("acme").unwrap(), "genres/g.yaml", &file);
         assert_eq!(found[0].path, ["rules", "acme:ste-words.spelling"]);
         assert!(found[0].renamed.is_none());
     }

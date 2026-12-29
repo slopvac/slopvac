@@ -11,7 +11,7 @@
 //! above the config root, so the target asserts no refusal. It skips, before it writes
 //! anything, an input in which any file has an `extends` entry that is absolute, starts with
 //! `~`, or lexically leaves `proj/` once resolved against the directory of the file that names
-//! it. A pack reference stays. The check reads the final bytes of every file, after the fill
+//! it. A plugin reference stays. The check reads the final bytes of every file, after the fill
 //! and the renaming of the first file to `slopvac.toml`, because a fill can turn a file that
 //! does not parse (a bare trailing CR) into one that does. `slopvac_fuzz::extends` holds it.
 //!
@@ -35,12 +35,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
-use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
+use slopvac_config::{Code, ConfigError, PluginFile, Presets, Setting, load};
 use slopvac_fuzz::budget::{CONFIG_FILE_BYTES, Expect, Shape, survey};
 use slopvac_fuzz::bundle::Bundle;
 use slopvac_fuzz::extends::{Fill, pad, writable};
 
-/// No packs behind the loader: the target fuzzes the file graph alone.
+/// No plugins behind the loader: the target fuzzes the file graph alone.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -52,7 +52,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

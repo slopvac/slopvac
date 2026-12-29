@@ -157,7 +157,7 @@ impl Sandbox {
                 &key_id,
                 "2023-11-14T22:13:20Z",
             ),
-            author::pack_layer(&files).unwrap(),
+            author::plugin_layer(&files).unwrap(),
         );
         fs::create_dir_all(self.work().join("acme")).unwrap();
         let plugin =

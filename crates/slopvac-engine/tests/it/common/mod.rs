@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use slopvac_engine::rst::RstOptions;
 use slopvac_engine::{CategoryDials, Engine, Level, Settings};
 use slopvac_model::{
-    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId, RuleId,
     Severity,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -59,7 +59,7 @@ pub fn category(id: &str, rules: &[Value]) -> (PathBuf, String) {
 
 pub fn ruleset(files: Vec<(PathBuf, String)>) -> RuleSet {
     RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         files,
         &CompileOptions::default(),
     )
@@ -220,7 +220,7 @@ pub fn legacy_engine_with_blocklist(profile: &str, blocklist: &Blocklist) -> Eng
 /// The core data with the title-case swap, as the engine reads it.
 pub fn core_set() -> RuleSet {
     RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         core_sources(),
         // The core patterns are trusted and match on the JIT, as in the embedded core load.
         &CompileOptions {

@@ -8,7 +8,7 @@
 //! `slopvac-config` expands no `~`, environment variable or glob in an entry: the loader joins
 //! the entry to the directory of the file that names it and normalises it lexically
 //! (`crates/slopvac-config/src/load.rs:942` to `:946`). It treats an entry with a `:` that is
-//! not absolute as a pack reference (`load.rs:1014`). So the forms to keep out are an absolute
+//! not absolute as a plugin reference (`load.rs:1014`). So the forms to keep out are an absolute
 //! path, a leading `~` (a plain relative name to the loader, but a home path to a shell or a
 //! later version) and a `..` that rises above the root.
 
@@ -41,7 +41,7 @@ pub fn entries(bytes: &[u8]) -> Vec<String> {
 }
 
 /// Whether the loader could read a file outside the project root for `entry`, named by a file
-/// in `dir` (relative to the root). A pack reference is no path, so it stays.
+/// in `dir` (relative to the root). A plugin reference is no path, so it stays.
 #[must_use]
 pub fn leaves_root(dir: &Path, entry: &str) -> bool {
     let path = Path::new(entry);
@@ -315,7 +315,7 @@ pub fn private_scratch(prefix: &str) -> Result<PathBuf, ScratchError> {
 }
 
 /// The path an `extends` entry of a file in `dir` names, as the loader joins and normalises it
-/// (`load.rs:942` to `:946`). A pack reference names no file, so it gives none.
+/// (`load.rs:942` to `:946`). A plugin reference names no file, so it gives none.
 #[must_use]
 pub fn edge_target(dir: &Path, entry: &str) -> Option<PathBuf> {
     (!entry.contains(':')).then(|| slopvac_fs::lexical_normalize(&dir.join(entry)))
@@ -337,7 +337,7 @@ pub fn edge_target(dir: &Path, entry: &str) -> Option<PathBuf> {
 ///
 /// The walk is bounded. `None`, `RootAtCap` and `RootOverCap` read no file but the root. The
 /// others stop once the slots are spent, enter no file deeper than the loader's extends depth
-/// ([`EXTENDS_DEPTH`], the project config at level 0), and do not follow a pack reference, a
+/// ([`EXTENDS_DEPTH`], the project config at level 0), and do not follow a plugin reference, a
 /// missing file or a file already entered.
 #[must_use]
 pub fn pad(files: BTreeMap<PathBuf, Vec<u8>>, fill: Fill) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -422,7 +422,7 @@ pub fn writable(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
+    use slopvac_config::{Code, ConfigError, PluginFile, Presets, Setting, load};
 
     type Files = BTreeMap<PathBuf, Vec<u8>>;
 
@@ -474,7 +474,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }
@@ -758,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_entries_that_stay_inside_or_are_packs() {
+    fn keeps_entries_that_stay_inside_or_are_plugins() {
         let root = Path::new("");
         assert!(!leaves_root(root, "a.toml"));
         assert!(!leaves_root(root, "./a/../b.toml"));

@@ -197,7 +197,7 @@ fn a_floor_binds_only_the_project_that_set_it() {
     );
     let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
     ProvenanceStore::open(f.state())
-        .check(&other, lock.packs(), false)
+        .check(&other, lock.plugins(), false)
         .unwrap();
 }
 
@@ -216,7 +216,7 @@ fn floor_for_signed_fake(f: &Fixture) {
     let text = format!("schema_version = 3\n{}", signed_oci_entry(&p));
     let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
     ProvenanceStore::open(f.state())
-        .record(&f.project(), lock.packs(), false)
+        .record(&f.project(), lock.plugins(), false)
         .unwrap();
 }
 
@@ -354,7 +354,7 @@ struct AcmeStyle {
 impl AcmeStyle {
     fn new(f: &Fixture) -> Self {
         let key = signed_fixture::Key::primary();
-        let pack: &[u8] = b"id = \"style\"\n";
+        let plugin: &[u8] = b"id = \"style\"\n";
         let release = |version: &str, not_before: &str| {
             let manifest = common::plugin_manifest("style", version, "data");
             signed_fixture::publish(
@@ -364,7 +364,7 @@ impl AcmeStyle {
                 version,
                 not_before,
                 &[
-                    ("pack.toml", pack),
+                    ("pack.toml", plugin),
                     ("slopvac-plugin.toml", manifest.as_bytes()),
                 ],
             )
@@ -428,7 +428,7 @@ fn floor_for_style_from(f: &Fixture, registry: &str, namespace: &str) {
     );
     let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
     ProvenanceStore::open(f.state())
-        .record(&f.project(), lock.packs(), false)
+        .record(&f.project(), lock.plugins(), false)
         .unwrap();
 }
 

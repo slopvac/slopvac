@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use rstest::rstest;
 use serde_json::{Value, json};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, RuleSet};
 
 fn rule(match_: &Value, bad: &str) -> Value {
@@ -24,7 +24,7 @@ fn load(rule: &Value, options: &CompileOptions) -> (String, Result<RuleSet, Load
     }))
     .unwrap();
     let sources = vec![(PathBuf::from("rules/cat.json"), text.clone())];
-    let result = RuleSet::from_sources(&PackId::new("core").unwrap(), sources, options);
+    let result = RuleSet::from_sources(&PluginId::new("core").unwrap(), sources, options);
     (text, result)
 }
 
@@ -106,7 +106,7 @@ fn the_refusal_line_is_the_rule_start_in_every_format(
 ) {
     let sources = vec![(PathBuf::from(file), text)];
     let errors = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         sources,
         &CompileOptions::default(),
     )

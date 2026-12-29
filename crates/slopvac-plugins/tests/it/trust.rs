@@ -185,7 +185,7 @@ fn an_untrusted_plugin_is_refused_and_names_the_command_and_hash() {
     assert_eq!(
         target
             .command_id()
-            .map(slopvac_plugins::lock::PackId::as_str),
+            .map(slopvac_plugins::lock::PluginId::as_str),
         Some("fake")
     );
     let text = err.to_string();
@@ -2206,13 +2206,13 @@ mod unix_only {
         let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let g = gate(&s, &vp).with_resolve_hook({
             let hooked = std::sync::Arc::clone(&hooked);
-            let packs = project.join("packs");
+            let plugins = project.join("packs");
             let real = project.join("packs.real");
             let target = outside.join("packs");
             std::sync::Arc::new(move |_: &Path| {
                 if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                    fs::rename(&packs, &real).unwrap();
-                    std::os::unix::fs::symlink(&target, &packs).unwrap();
+                    fs::rename(&plugins, &real).unwrap();
+                    std::os::unix::fs::symlink(&target, &plugins).unwrap();
                 }
             })
         });

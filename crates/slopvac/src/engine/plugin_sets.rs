@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_model::PluginEnvNestedIgnoredNoticeData;
-use slopvac_plugin_loader::{Budget, Limits, Packs};
+use slopvac_plugin_loader::{Budget, Limits, Plugins};
 use slopvac_plugins::lock::Lockfile;
 
 use super::messages::EngineMessage;
@@ -133,7 +133,7 @@ pub(crate) fn env_ignored(
 }
 
 /// The checked load of one set, and the lock it was checked against.
-type Loaded = (Arc<Packs>, Arc<Lockfile>);
+type Loaded = (Arc<Plugins>, Arc<Lockfile>);
 
 /// The catalogues of one run.
 pub(crate) struct PluginSets {
@@ -381,17 +381,18 @@ impl PluginSets {
         }
         plugins.check_hosts()?;
         let core = Arc::clone(&self.catalogs[0].0);
-        let (packs, lock) = if plugins.is_empty() {
+        let (loaded_plugins, lock) = if plugins.is_empty() {
             (None, None)
         } else {
-            let (packs, lock) = self.load(&plugins, &core, &shown(&config_file(config)))?;
+            let (loaded_plugins, lock) =
+                self.load(&plugins, &core, &shown(&config_file(config)))?;
             // The test seam of the handoff tests: between the checked load and the routes'
             // preflight.
             #[cfg(test)]
             crate::rule_catalog::test_seam::loaded();
-            (Some(packs), Some(lock))
+            (Some(loaded_plugins), Some(lock))
         };
-        let checked = packs.zip(lock.as_deref());
+        let checked = loaded_plugins.zip(lock.as_deref());
         let synced = plugins.synced_from(checked, self.purpose)?;
         let catalog = core.share_core().with_synced(synced);
         let info = SetInfo::of(Some(config), &plugins, lock.as_deref());
@@ -425,8 +426,8 @@ impl PluginSets {
             .entry(key)
             .or_insert_with(|| {
                 plugins
-                    .packs(&lock, reserved, &core.built_in(), budget)
-                    .map(|packs| (Arc::new(packs), Arc::new(lock)))
+                    .plugins(&lock, reserved, &core.built_in(), budget)
+                    .map(|loaded_plugins| (Arc::new(loaded_plugins), Arc::new(lock)))
                     .map_err(Failure::from)
             })
             .clone()

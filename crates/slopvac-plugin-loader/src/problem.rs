@@ -1,4 +1,4 @@
-//! Safe summaries of pack-file problems: a location and a fixed reason, never file text.
+//! Safe summaries of plugin-file problems: a location and a fixed reason, never file text.
 
 use std::fmt;
 
@@ -12,7 +12,7 @@ pub enum RuleFault {
     /// The file is over the size limit.
     #[error("the file is over the size limit")]
     TooLarge,
-    /// The pack is over a budget.
+    /// The plugin is over a budget.
     #[error("the plugin is over a budget")]
     Budget,
     /// The file does not parse as a category file.
@@ -74,7 +74,7 @@ pub enum RuleFault {
         /// Why the loader refused the rule.
         refusal: slopvac_rules::ScopeRefusal,
     },
-    /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
+    /// A problem in the embedded core plugin, in the rules loader's own words: the rule id and
     /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
     /// core is the binary's own data, so its text may be shown; a plugin's never is.
     #[error("{detail}")]
@@ -184,7 +184,7 @@ fn is_schema_name(name: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RuleProblem {
-    /// The pack-relative file.
+    /// The plugin-relative file.
     pub file: String,
     /// The one-based line, when known.
     pub line: Option<u32>,

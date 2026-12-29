@@ -1157,7 +1157,7 @@ pub(super) fn entries() -> Vec<Entry> {
 
 /// The refusal of the untrusted plugin shown as `plugin`, with the trust command for `id` when
 /// the config lists the plugin.
-pub(crate) fn untrusted(plugin: &str, id: Option<&crate::lock::PackId>) -> String {
+pub(crate) fn untrusted(plugin: &str, id: Option<&crate::lock::PluginId>) -> String {
     let command = id.map_or_else(String::new, |id| {
         HostText::TrustCommand {
             id: id.as_str().to_owned(),

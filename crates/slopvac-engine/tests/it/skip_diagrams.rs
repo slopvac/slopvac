@@ -21,10 +21,10 @@ use common::{category, id, ruleset, settings};
 use rstest::rstest;
 use slopvac_diagrams::Format;
 use slopvac_engine::{
-    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
+    CORE_PLUGIN, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
     diagram_rule_set, skip_ranges,
 };
-use slopvac_model::{PackId, Severity, Span};
+use slopvac_model::{PluginId, Severity, Span};
 use slopvac_parse::parse_markdown;
 use slopvac_rules::BlockKind;
 
@@ -71,15 +71,15 @@ fn skip_ranges_hold_list_items_and_quotes() {
 const MERMAID: &str = "Intro text.\n\n```mermaid\nflowchart TD\n  A[This label has far too many words in it] --> B[End]\n```\n";
 
 fn diagram_engine(settings: slopvac_engine::Settings) -> Engine {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    Engine::new(vec![ruleset(vec![category("cat", &[])]), pack], settings).unwrap()
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
+    Engine::new(vec![ruleset(vec![category("cat", &[])]), plugin], settings).unwrap()
 }
 
 #[test]
-fn every_signal_rule_of_the_diagram_pack_is_executed() {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+fn every_signal_rule_of_the_diagram_plugin_is_executed() {
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let engine = diagram_engine(settings());
-    let unexecuted: Vec<_> = pack
+    let unexecuted: Vec<_> = plugin
         .rules()
         .filter(|r| r.kind() != slopvac_rules::MatchKind::Judgement)
         .map(|r| (r.id().to_string(), engine.unexecuted(r)))
@@ -165,10 +165,10 @@ fn contexts_seen_lists_the_diagram_context_whether_or_not_a_checker_runs(#[case]
 
 #[test]
 fn contexts_seen_lists_every_context_of_a_document_in_order() {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let dull = common::tokens("dull", "leverage", &serde_json::json!({}));
     let engine = Engine::new(
-        vec![ruleset(vec![category("cat", &[dull])]), pack],
+        vec![ruleset(vec![category("cat", &[dull])]), plugin],
         settings(),
     )
     .unwrap();
@@ -264,8 +264,8 @@ fn a_fence_without_a_diagram_language_is_not_a_diagram() {
 }
 
 #[test]
-fn the_shipped_pack_holds_five_signal_rules_and_three_judgement_rules() {
-    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+fn the_shipped_plugin_holds_five_signal_rules_and_three_judgement_rules() {
+    let set = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let mut got: Vec<_> = set
         .rules()
         .map(|r| (r.id().to_string(), r.rule().severity))
@@ -285,7 +285,7 @@ fn the_shipped_pack_holds_five_signal_rules_and_three_judgement_rules() {
 }
 
 #[test]
-fn the_pack_severity_is_the_shipped_level_and_a_category_level_replaces_it() {
+fn the_plugin_severity_is_the_shipped_level_and_a_category_level_replaces_it() {
     let source = "flowchart TD\n  A[This label has far too many words in it] --> B[End]\n";
     let input = Input::diagram("flow.mmd", source, Format::Mermaid);
     let shipped = diagram_engine(settings()).lint(&input).unwrap();
@@ -429,7 +429,7 @@ impl DiagramChecker for EveryFragment {
 }
 
 #[test]
-fn a_custom_checker_reports_under_its_own_pack() {
+fn a_custom_checker_reports_under_its_own_plugin() {
     let e = Engine::new(vec![ruleset(vec![category("cat", &[])])], settings())
         .unwrap()
         .with_diagram_checker(Box::new(EveryFragment));
@@ -440,7 +440,7 @@ fn a_custom_checker_reports_under_its_own_pack() {
         .map(slopvac_model::Finding::matched_text)
         .collect();
     assert_eq!(texts, ["This label has far too many words in it", "End"]);
-    assert!(doc.findings.iter().all(|f| f.pack().as_str() == "acme"));
+    assert!(doc.findings.iter().all(|f| f.plugin().as_str() == "acme"));
 }
 
 const DIAGRAM: &str = "```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";

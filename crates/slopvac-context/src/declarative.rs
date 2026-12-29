@@ -1,4 +1,4 @@
-//! Declarative taggers from data packs: the `tagger` artifact of
+//! Declarative taggers from data plugins: the `tagger` artifact of
 //! `schemas/v3/tagger.schema.json`, specified in `docs/contract/plugins.md`, section 5.
 //!
 //! A tagger with `match` sets one context tag on each text unit where a `match` entry
@@ -96,7 +96,7 @@ pub struct Matcher {
     _extensions: Extensions,
 }
 
-/// A declarative tagger as written in a pack file.
+/// A declarative tagger as written in a plugin file.
 ///
 /// A tagger has either `match` entries, which read the text of one unit, or a `when` object,
 /// which reads document structure. The schema states the exclusions that `compile` checks.

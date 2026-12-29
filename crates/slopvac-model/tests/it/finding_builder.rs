@@ -4,13 +4,13 @@
 use serde_json::json;
 use slopvac_model::{
     AiSignal, CategoryName, ContextTag, Contexts, Edit, Extent, Finding, FindingError, Fix,
-    LineCol, NonEmptyString, Origin, PackId, RuleId, RuleProvenance, Severity, Span,
+    LineCol, NonEmptyString, Origin, PluginId, RuleId, RuleProvenance, Severity, Span,
 };
 
 fn base() -> Finding {
     Finding::new(
         RuleId::new("core:x.y").unwrap(),
-        PackId::new("core").unwrap(),
+        PluginId::new("core").unwrap(),
         CategoryName::new("orwell").unwrap(),
         Severity::Warning,
         NonEmptyString::new("m").unwrap(),
@@ -65,7 +65,7 @@ fn a_built_finding_round_trips_through_serde_unchanged() {
         .with_contexts(Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap())
         .with_matched_text("text")
         .with_provenance(Some(RuleProvenance {
-            pack: PackId::new("core").unwrap(),
+            plugin: PluginId::new("core").unwrap(),
             version: None,
             source: None,
         }))

@@ -9,8 +9,8 @@ use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
-use slopvac_model::{CategoryName, PackId};
-use slopvac_plugin_loader::{Limits, Packs, Registry};
+use slopvac_model::{CategoryName, PluginId};
+use slopvac_plugin_loader::{Limits, Plugins, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -70,12 +70,12 @@ impl Purpose {
     }
 }
 
-/// Load the core rules for `purpose`, from the core pack that the plugin loader embeds.
+/// Load the core rules for `purpose`, from the core plugin that the plugin loader embeds.
 ///
 /// # Errors
-/// `rules-unavailable` when the embedded core pack fails to load.
+/// `rules-unavailable` when the embedded core plugin fails to load.
 pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
-    let loaded = Packs::core_with(&purpose.options()).map_err(|err| {
+    let loaded = Plugins::core_with(&purpose.options()).map_err(|err| {
         CliError::from(RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
         })
@@ -96,8 +96,8 @@ pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
 /// The diagram rules, as the core category `diagram`. They ship on at each rule's level.
 ///
 /// # Errors
-/// `rules-unavailable` when the shipped pack fails to load.
-fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
+/// `rules-unavailable` when the shipped plugin fails to load.
+fn diagrams(core: &PluginId) -> Result<RuleSet, CliError> {
     diagram_rule_set(core).map_err(|err| {
         RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
@@ -121,7 +121,7 @@ pub struct Catalog {
     plugin_terms: crate::lint_terms::PluginTerms,
     /// Each `(plugin, key)` that a synced plugin's genre or style sets for another plugin, which
     /// the run drops.
-    settings_ignored: Vec<(PackId, String)>,
+    settings_ignored: Vec<(PluginId, String)>,
     /// The genres and taggers of the synced plugins, after the core's. `None` when no plugin
     /// loaded, so the engines use their built-in ones.
     context: Option<RunContext>,
@@ -133,9 +133,9 @@ pub struct Catalog {
 pub(crate) struct RunContext {
     genres: Arc<GenreRegistry>,
     tagger: Arc<TagRegistry>,
-    /// The genre names of the run's packs, the core's included, with who supplies each.
+    /// The genre names of the run's plugins, the core's included, with who supplies each.
     names: Arc<Registry<()>>,
-    /// The styles, genre chains and configs of the run's packs, the core's included.
+    /// The styles, genre chains and configs of the run's plugins, the core's included.
     presets: Arc<ShippedPresets>,
     /// The routes of the run's binary formats: the ambiguous ones and the ones mapped to a
     /// plugin hook.
@@ -153,20 +153,20 @@ impl std::fmt::Debug for RunContext {
 }
 
 impl RunContext {
-    /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
+    /// The genres and taggers of a run over `plugins`: the built-in genres under their bare ids
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
     /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
-    /// a detection tie goes to the plugin listed last. The run's presets keep `packs`, and its
+    /// a detection tie goes to the plugin listed last. The run's presets keep `plugins`, and its
     /// routes are those of `formats` for `purpose` ([`formats::Routing::new`]), checked against
-    /// `lock`, the lock that the load of `packs` read.
+    /// `lock`, the lock that the load of `plugins` read.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted, and the refusal of a
     /// route.
     pub(crate) fn of(
-        packs: Arc<Packs>,
+        plugins: Arc<Plugins>,
         lock: &slopvac_plugins::lock::Lockfile,
-        listed: &[PackId],
+        listed: &[PluginId],
         formats: &formats::FormatMap,
         purpose: Purpose,
     ) -> Result<Self, CliError> {
@@ -174,16 +174,16 @@ impl RunContext {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
         Ok(Self {
-            genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
-            tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
-            names: Arc::new(packs.genre_names()),
+            genres: Arc::new(plugins.genre_registry(listed).map_err(unavailable)?),
+            tagger: Arc::new(plugins.tag_registry().map_err(unavailable)?),
+            names: Arc::new(plugins.genre_names()),
             binary: Arc::new(formats::Routing::new(
-                Some(&packs),
+                Some(&plugins),
                 Some(lock),
                 formats,
                 purpose,
             )?),
-            presets: Arc::new(ShippedPresets::new(packs)),
+            presets: Arc::new(ShippedPresets::new(plugins)),
         })
     }
 
@@ -192,7 +192,7 @@ impl RunContext {
         self.binary.extractor_for(name)
     }
 
-    /// The styles, genre chains and configs of the run's packs.
+    /// The styles, genre chains and configs of the run's plugins.
     pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
         self.presets.as_ref()
     }
@@ -218,12 +218,12 @@ impl RunContext {
         &self.genres
     }
 
-    /// The genre names of the run's packs, for refusing a bare name that two packs claim.
+    /// The genre names of the run's plugins, for refusing a bare name that two plugins claim.
     pub(crate) fn genre_names(&self) -> &Registry<()> {
         &self.names
     }
 
-    /// As [`ShippedPresets::check_style_names`], over the run's packs.
+    /// As [`ShippedPresets::check_style_names`], over the run's plugins.
     pub(crate) fn check_style_names(
         &self,
         listed: &[String],
@@ -259,8 +259,8 @@ impl Catalog {
     /// rules ([`Purpose::Describe`]).
     ///
     /// # Errors
-    /// `rules-unavailable` when an embedded file or the diagram pack fails
-    /// to load, and `engine-unavailable` when the term-casing pack does not.
+    /// `rules-unavailable` when an embedded file or the diagram plugin fails
+    /// to load, and `engine-unavailable` when the term-casing plugin does not.
     pub fn load() -> Result<Self, CliError> {
         Self::load_for(Purpose::Describe)
     }
@@ -273,7 +273,7 @@ impl Catalog {
         #[cfg(test)]
         loads::count();
         let core = core(purpose)?;
-        let diagrams = diagrams(core.pack())?;
+        let diagrams = diagrams(core.plugin())?;
         let sets = vec![
             Arc::new(core),
             Arc::new(crate::lint_terms::casing_rule_set()?),
@@ -463,8 +463,8 @@ impl Catalog {
         self.context.as_ref().is_some_and(RunContext::calls_hooks)
     }
 
-    /// The styles, genre chains and configs that the run's settings resolve with: its packs',
-    /// or the core pack's when no plugin loaded.
+    /// The styles, genre chains and configs that the run's settings resolve with: its plugins',
+    /// or the core plugin's when no plugin loaded.
     pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
         match &self.context {
             Some(context) => context.presets(),
@@ -472,8 +472,8 @@ impl Catalog {
         }
     }
 
-    /// The declared conflicts between the active styles of `listed`, in the run's packs or the
-    /// core pack's when no plugin loaded.
+    /// The declared conflicts between the active styles of `listed`, in the run's plugins or the
+    /// core plugin's when no plugin loaded.
     pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
         match &self.context {
             Some(context) => context.style_conflicts(listed),
@@ -532,11 +532,11 @@ impl Catalog {
 
     /// Every category with its plugin, core first. A category that two sets of one plugin
     /// hold, such as `ste-words`, is listed once.
-    pub fn plugin_categories(&self) -> impl Iterator<Item = (&PackId, &LoadedCategory)> {
+    pub fn plugin_categories(&self) -> impl Iterator<Item = (&PluginId, &LoadedCategory)> {
         let mut seen: HashSet<(&str, &str)> = HashSet::new();
         self.sets
             .iter()
-            .flat_map(|s| s.categories().iter().map(move |c| (s.pack(), c)))
+            .flat_map(|s| s.categories().iter().map(move |c| (s.plugin(), c)))
             .filter(move |(p, c)| seen.insert((p.as_str(), c.id().as_str())))
     }
 
@@ -550,10 +550,10 @@ impl Catalog {
     #[must_use]
     pub fn category_rules(&self) -> Vec<(&LoadedCategory, &LoadedRule)> {
         self.plugin_categories()
-            .flat_map(|(pack, category)| {
+            .flat_map(|(plugin, category)| {
                 self.sets
                     .iter()
-                    .filter(move |s| s.pack() == pack)
+                    .filter(move |s| s.plugin() == plugin)
                     .flat_map(|s| s.categories().iter())
                     .filter(move |c| c.id() == category.id())
                     .flat_map(|c| c.rules().iter())
@@ -578,7 +578,7 @@ impl Catalog {
     /// `orwell`. A bare key names every category with that id, so two plugins that ship the
     /// same id make it ambiguous.
     #[must_use]
-    pub fn categories_named(&self, key: &str) -> Vec<(&PackId, &LoadedCategory)> {
+    pub fn categories_named(&self, key: &str) -> Vec<(&PluginId, &LoadedCategory)> {
         let (plugin, name) = match key.split_once(':') {
             Some((plugin, name)) => (Some(plugin), name),
             None => (None, key),
@@ -636,7 +636,7 @@ pub(crate) fn catalog_with_rules(triples: &[(&str, &str, &str)]) -> Catalog {
             }],
         });
         slopvac_rules::RuleSet::from_sources(
-            &slopvac_model::PackId::new(plugin).expect("a plugin id"),
+            &slopvac_model::PluginId::new(plugin).expect("a plugin id"),
             vec![(std::path::PathBuf::from("c.json"), file.to_string())],
             &slopvac_rules::CompileOptions::default(),
         )
@@ -667,7 +667,7 @@ pub(crate) mod loads {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use slopvac_plugin_loader::Packs;
+    use slopvac_plugin_loader::Plugins;
 
     use super::{Catalog, Purpose};
 
@@ -689,7 +689,7 @@ mod tests {
     #[case::describe(Purpose::Describe)]
     #[case::matching(Purpose::Match)]
     fn the_catalogue_takes_its_core_rules_from_the_loader(#[case] purpose: Purpose) {
-        let loader = Packs::core().expect("the core loads");
+        let loader = Plugins::core().expect("the core loads");
         let expected: Vec<_> = loader.rule_sets().flat_map(rule_rows).collect();
         assert!(
             expected.len() > 100,

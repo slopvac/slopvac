@@ -464,7 +464,7 @@ The report has one row per rule and check, with pass, fail or uncertain and the 
 | `diagrams-llm/labels.json` | The hand labels. A label names a rule and text that the finding should contain. A sample with no label is a clean negative. |
 | `diagrams-llm/samples/*.corpus` | The samples. The suffix keeps prose gates off them, and the runner stages them as `.md` or `.drawio`. |
 
-The author model wrote the samples in one session and labelled each one from the rule definitions in `crates/slopvac-diagrams/pack/diagram.json`, never from rule output. No model API was called. The author knew the thresholds, so recall is probably higher than on unprompted model output. The negatives are clean diagrams, boundary cases such as six words against seven, and prose that names every label but adds limits and reasons. draw.io files have no prose, so the two prose rules have no draw.io positives.
+The author model wrote the samples in one session and labelled each one from the rule definitions in `crates/slopvac-diagrams/plugin/diagram.json`, never from rule output. No model API was called. The author knew the thresholds, so recall is probably higher than on unprompted model output. The negatives are clean diagrams, boundary cases such as six words against seven, and prose that names every label but adds limits and reasons. draw.io files have no prose, so the two prose rules have no draw.io positives.
 
 ```sh
 task eval-diagrams                    # build the diagram_eval example of slopvac-engine, run it, score it

@@ -1,7 +1,7 @@
 //! The managed Python runtime of a plugin (`python`, `command`, `args`), built from the
-//! `[plugin]` fields that the pack loader read.
+//! `[plugin]` fields that the plugin loader read.
 //!
-//! This crate parses no manifest. The pack loader in `slopvac-plugin-loader` owns the one manifest
+//! This crate parses no manifest. The plugin loader in `slopvac-plugin-loader` owns the one manifest
 //! reader: it hands the gate the runtime on each verified plugin, and it implements
 //! [`ManifestReader`] for sync and status, which hold only the bytes that the hash pass read.
 //! The manifest bytes are part of the trust hash, so an edit changes nothing without a new trust
@@ -14,7 +14,7 @@ use slopvac_sanitize::line as esc;
 use super::{ManagedEnv, PyEnvError};
 use crate::messages::pyenv::PyenvPhrase;
 
-/// File name of the manifest at the root of a pack.
+/// File name of the manifest at the root of a plugin.
 pub const MANIFEST_FILE: &str = "slopvac-plugin.toml";
 
 /// Why a manifest cannot select a managed Python environment.
@@ -26,7 +26,7 @@ pub const MANIFEST_FILE: &str = "slopvac-plugin.toml";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuntimeError {
-    /// The manifest breaks the plugin manifest contract. The pack loader reports where.
+    /// The manifest breaks the plugin manifest contract. The plugin loader reports where.
     Invalid,
     /// The `python` value is not a plain version request.
     NotARequest,
@@ -70,7 +70,7 @@ impl std::fmt::Display for RuntimeError {
 
 /// Selects the managed runtime from manifest bytes, for sync and status, which hold the bytes
 /// that the pass that hashed a tree read and no parsed manifest. The binary implements it with
-/// the pack loader's manifest reader, so this crate never parses a manifest.
+/// the plugin loader's manifest reader, so this crate never parses a manifest.
 pub trait ManifestReader: std::fmt::Debug {
     /// The runtime that `manifest` selects, or `None` for a data plugin and a native plugin.
     ///
@@ -151,7 +151,7 @@ impl PythonRuntime {
     }
 }
 
-/// What the `PackPath` def of the plugin-manifest schema accepts, minus a
+/// What the `PluginPath` def of the plugin-manifest schema accepts, minus a
 /// leading dash (the interpreter would read it as an option): relative,
 /// forward slashes, no drive letter, no `..` segment. A NUL cannot reach an
 /// argument list, so it is refused as well.

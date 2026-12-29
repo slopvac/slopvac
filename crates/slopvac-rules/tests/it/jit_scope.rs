@@ -1,5 +1,5 @@
 //! Which rule patterns run on the PCRE2 JIT (docs/contract/rules.md, "PCRE2 patterns"). With
-//! the JIT asked for, the patterns of every pack do, where the target has a JIT: a JIT that gives
+//! the JIT asked for, the patterns of every plugin do, where the target has a JIT: a JIT that gives
 //! up is redone on the interpreter under its match limit (threat-model.md, X1), and a
 //! [`CompileBudget`] can keep a pattern on the interpreter to bound JIT code (X3).
 #![allow(
@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, LoadErrorKind, RuleSet};
 use slopvac_text::Pattern;
 
@@ -32,10 +32,10 @@ fn core_sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The JIT flag of every lexical matcher of the core files loaded as `pack`, with the JIT
+/// The JIT flag of every lexical matcher of the core files loaded as `plugin`, with the JIT
 /// asked for when `jit` is set, as a command that matches text asks for it.
-fn jit_flags(pack: &str, jit: bool) -> Vec<(String, bool)> {
-    matchers(pack, jit)
+fn jit_flags(plugin: &str, jit: bool) -> Vec<(String, bool)> {
+    matchers(plugin, jit)
         .into_iter()
         .map(|m| (m.id, m.jit))
         .collect()
@@ -49,19 +49,19 @@ struct Flags {
     skipped: bool,
 }
 
-fn matchers(pack: &str, jit: bool) -> Vec<Flags> {
+fn matchers(plugin: &str, jit: bool) -> Vec<Flags> {
     let set = RuleSet::from_sources(
-        &PackId::new(pack).expect("pack id"),
+        &PluginId::new(plugin).expect("pack id"),
         core_sources(),
-        // The core files are trusted under any pack id here: this test is about the JIT, and
-        // `unbounded_scan.rs` covers the refusal a plugin pack gets.
+        // The core files are trusted under any plugin id here: this test is about the JIT, and
+        // `unbounded_scan.rs` covers the refusal a plugin plugin gets.
         &CompileOptions {
             jit,
             trusted_patterns: true,
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("the core files load as {pack}: {e}"));
+    .unwrap_or_else(|e| panic!("the core files load as {plugin}: {e}"));
     let flags: Vec<Flags> = set
         .categories()
         .iter()
@@ -170,22 +170,22 @@ fn a_core_pattern_that_skips_the_jit_is_named_with_a_reason() {
 /// Without a JIT request nothing is skipped, so a skip is only ever a refused JIT.
 #[test]
 fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
-    for (pack, jit) in [("core", false), ("acme", false)] {
-        let skipped: Vec<String> = matchers(pack, jit)
+    for (plugin, jit) in [("core", false), ("acme", false)] {
+        let skipped: Vec<String> = matchers(plugin, jit)
             .into_iter()
             .filter(|m| m.skipped)
             .map(|m| m.id)
             .collect();
         assert!(
             skipped.is_empty(),
-            "{pack} (jit {jit}) skipped: {skipped:?}"
+            "{plugin} (jit {jit}) skipped: {skipped:?}"
         );
     }
 }
 
-/// A plugin pack's patterns take the JIT like the core's, with the same skips.
+/// A plugin plugin's patterns take the JIT like the core's, with the same skips.
 #[test]
-fn the_same_patterns_in_a_plugin_pack_run_on_the_jit_where_the_target_has_one() {
+fn the_same_patterns_in_a_plugin_plugin_run_on_the_jit_where_the_target_has_one() {
     let has_jit = target_has_jit();
     let wrong: Vec<String> = matchers("acme", true)
         .into_iter()
@@ -223,7 +223,7 @@ fn catastrophic_category() -> (PathBuf, String) {
 #[test]
 fn a_plugin_pattern_that_the_jit_gives_up_on_reports_the_interpreter_match_limit() {
     let set = RuleSet::from_sources(
-        &PackId::new("acme").expect("pack id"),
+        &PluginId::new("acme").expect("pack id"),
         [catastrophic_category()],
         &CompileOptions {
             jit: true,
@@ -255,7 +255,7 @@ fn depth_limited_category() -> (PathBuf, String) {
 #[test]
 fn a_plugin_pattern_with_a_declared_depth_limit_runs_on_the_interpreter() {
     let set = RuleSet::from_sources(
-        &PackId::new("acme").expect("pack id"),
+        &PluginId::new("acme").expect("pack id"),
         [depth_limited_category()],
         &CompileOptions {
             jit: true,
@@ -330,14 +330,14 @@ fn fit_jit_checks_the_examples_of_each_pattern_it_moves_to_the_interpreter() {
     if !target_has_jit() {
         return;
     }
-    let pack = PackId::new("acme").expect("pack id");
+    let plugin = PluginId::new("acme").expect("pack id");
     let options = CompileOptions {
         jit: true,
         ..CompileOptions::default()
     };
     let cap = |room| JitCap { room, admitted: 0 };
     let mut set = RuleSet::from_sources_budgeted(
-        &pack,
+        &plugin,
         [match_limited_category()],
         &options,
         &mut cap(usize::MAX),
@@ -345,7 +345,7 @@ fn fit_jit_checks_the_examples_of_each_pattern_it_moves_to_the_interpreter() {
     .unwrap_or_else(|e| panic!("the example passes on the JIT: {e}"));
     assert!(set.rules().next().unwrap().matcher().unwrap().is_jit());
     let direct =
-        RuleSet::from_sources_budgeted(&pack, [match_limited_category()], &options, &mut cap(0))
+        RuleSet::from_sources_budgeted(&plugin, [match_limited_category()], &options, &mut cap(0))
             .expect_err("the example fails on the interpreter");
 
     let fitted = set
@@ -366,14 +366,14 @@ fn fit_jit_checks_the_examples_of_each_pattern_it_moves_to_the_interpreter() {
 }
 
 /// A pattern whose JIT code does not fit the budget compiles for the interpreter, and the load
-/// goes on: the JIT budget keeps a pattern off the JIT and never refuses a pack.
+/// goes on: the JIT budget keeps a pattern off the JIT and never refuses a plugin.
 #[rstest::rstest]
 #[case::no_room(0)]
 #[case::room_for_some(64 * 1024)]
 fn patterns_past_the_jit_budget_compile_for_the_interpreter(#[case] room: usize) {
     let mut cap = JitCap { room, admitted: 0 };
     let set = RuleSet::from_sources_budgeted(
-        &PackId::new("acme").expect("pack id"),
+        &PluginId::new("acme").expect("pack id"),
         core_sources(),
         &CompileOptions {
             jit: true,
@@ -474,7 +474,7 @@ fn core_pattern(id: &str) -> String {
     let text = std::fs::read_to_string(&path).expect("read the category file");
     let sources = [(PathBuf::from(file), text)];
     let set = RuleSet::from_sources(
-        &PackId::new("core").expect("pack id"),
+        &PluginId::new("core").expect("pack id"),
         sources,
         &CompileOptions {
             trusted_patterns: true,

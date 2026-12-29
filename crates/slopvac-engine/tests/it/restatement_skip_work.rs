@@ -15,8 +15,8 @@
 use crate::common;
 
 use common::{category, ruleset, settings};
-use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, inline_code_probes};
-use slopvac_model::PackId;
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, diagram_rule_set, inline_code_probes};
+use slopvac_model::PluginId;
 
 const LABELS: &str = "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n  C --> D[User Database]\n";
 
@@ -31,8 +31,12 @@ fn document(paragraphs: usize) -> String {
 }
 
 fn engine() -> Engine {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    Engine::new(vec![ruleset(vec![category("cat", &[])]), pack], settings()).unwrap()
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
+    Engine::new(
+        vec![ruleset(vec![category("cat", &[])]), plugin],
+        settings(),
+    )
+    .unwrap()
 }
 
 #[test]

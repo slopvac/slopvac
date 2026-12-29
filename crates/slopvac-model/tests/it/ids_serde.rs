@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
-use slopvac_model::{ApiVersion, ContextTag, PackId, RuleId, SchemaVersion};
+use slopvac_model::{ApiVersion, ContextTag, PluginId, RuleId, SchemaVersion};
 
 fn corpus(kind: &str, name: &str) -> serde_json::Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -24,8 +24,8 @@ fn rejects<T: DeserializeOwned>(file: &str) {
 }
 
 #[test]
-fn pack_id_rejects_uppercase() {
-    rejects::<PackId>("PluginId--uppercase.json");
+fn plugin_id_rejects_uppercase() {
+    rejects::<PluginId>("PluginId--uppercase.json");
 }
 
 #[test]
@@ -51,8 +51,8 @@ fn api_version_rejects_zero_and_strings() {
 
 #[test]
 fn accepted_corpus_values_decode() {
-    let pack: PackId = serde_json::from_value(corpus("valid", "PluginId--core.json")).unwrap();
-    assert_eq!(pack.as_str(), "core");
+    let plugin: PluginId = serde_json::from_value(corpus("valid", "PluginId--core.json")).unwrap();
+    assert_eq!(plugin.as_str(), "core");
     let api: ApiVersion = serde_json::from_value(corpus("valid", "ApiVersion--one.json")).unwrap();
     assert_eq!(api.get(), 1);
     assert!(

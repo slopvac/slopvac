@@ -14,15 +14,15 @@ use crate::common::{self, category, rule, settings};
 use serde_json::json;
 use slopvac_comments::Language;
 use slopvac_engine::{Engine, Input, fix_document};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 use std::path::{Path, PathBuf};
 
-/// An engine of one pack `pack`, category `id`, holding `rules`.
+/// An engine of one plugin `plugin`, category `id`, holding `rules`.
 #[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn pack_engine(pack: &str, id: &str, rules: &[serde_json::Value]) -> Engine {
+fn plugin_engine(plugin: &str, id: &str, rules: &[serde_json::Value]) -> Engine {
     let set = RuleSet::from_sources(
-        &PackId::new(pack).unwrap(),
+        &PluginId::new(plugin).unwrap(),
         vec![category(id, rules)],
         &CompileOptions::default(),
     )
@@ -55,8 +55,8 @@ fn engines() -> Vec<Engine> {
         &json!({}),
     );
     vec![
-        pack_engine("core", "prose-craft", &[versions]),
-        pack_engine("acme", "cat", &[words]),
+        plugin_engine("core", "prose-craft", &[versions]),
+        plugin_engine("acme", "cat", &[words]),
     ]
 }
 

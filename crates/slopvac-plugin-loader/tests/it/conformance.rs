@@ -1,6 +1,6 @@
 //! The `schemas/v3/conformance/plugin-manifest` corpus, one test per file. Every `valid/` case
 //! is accepted and every `invalid/` case is refused at the JSON Pointer that `cases.toml`
-//! names. Each file goes through `Manifest::from_reader`, the entry point the pack loader uses.
+//! names. Each file goes through `Manifest::from_reader`, the entry point the plugin loader uses.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 #[allow(

@@ -362,7 +362,7 @@ fn map_finding(
     let start = index.line_col(start_at).map_err(|e| internal(&e))?;
     let placed = Finding::new(
         finding.rule_id().clone(),
-        finding.pack().clone(),
+        finding.plugin().clone(),
         finding.category().clone(),
         finding.severity(),
         finding.message().clone(),

@@ -3,7 +3,7 @@
 //! The store keeps a record from each locked digest to a tree hash, but the cache is not
 //! trusted (threat model E8): whoever can write it can write a tree and a record that points at
 //! it. A loader that grants trust or loads a plugin therefore derives the hash from the lock:
-//! the locked digest for a git pack, and for an archive the hash of the files that the cached
+//! the locked digest for a git plugin, and for an archive the hash of the files that the cached
 //! archive holds, after the archive is checked against the digest the lock pins. Nothing the
 //! store records enters the result.
 
@@ -22,7 +22,7 @@ use crate::extract::{
     tree_hash_capturing_as, tree_hash_capturing_files_as, tree_hash_capturing_files_in,
     tree_hash_capturing_in, tree_hash_keeping_small_as, tree_hash_keeping_small_in,
 };
-use crate::lock::{LockedPack, SourceKind};
+use crate::lock::{LockedPlugin, SourceKind};
 use crate::messages::sync as messages;
 use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
 
@@ -39,7 +39,7 @@ pub struct VerifiedTree {
     /// lock pins no content: its hash is the one the caller's own pass computes
     /// ([`VerifiedTree::holds`]).
     pub hash: Option<TreeHash>,
-    /// Where the tree takes its execute bits from, as the source of the pack decides.
+    /// Where the tree takes its execute bits from, as the source of the plugin decides.
     pub exec: ExecSource,
     /// The handle of a project directory that a load reads in place, resolved from the project
     /// root without following a link. A hash of the tree starts from it, not from `dir`, so an
@@ -129,7 +129,7 @@ impl VerifiedTree {
     }
 }
 
-/// Where the execute bits of the tree of a pack with source `kind` come from. `in_place` says
+/// Where the execute bits of the tree of a plugin with source `kind` come from. `in_place` says
 /// that a path source is a project directory that a load reads in place. A git or directory
 /// plugin keeps the modes of its source, which its digest covers (plugins.md, section 2); an
 /// archive or OCI plugin gets the bit on its manifest's `command` only.
@@ -143,14 +143,14 @@ pub fn exec_source_of(kind: &SourceKind, in_place: bool) -> ExecSource {
 }
 
 /// A plugin that a load reads in place from a project directory: the project root and the path
-/// source of the pack. A later read of the tree, such as the snapshot a spawn takes, resolves the
+/// source of the plugin. A later read of the tree, such as the snapshot a spawn takes, resolves the
 /// source again from the root through directory handles and walks the tree from the last one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InPlace {
     /// The project root that the path source is relative to.
     pub project_root: PathBuf,
-    /// The id of the pack.
-    pub id: crate::lock::PackId,
+    /// The id of the plugin.
+    pub id: crate::lock::PluginId,
     /// The path source, relative to the project root.
     pub rel: String,
 }
@@ -189,7 +189,7 @@ impl InPlace {
 /// read or leaves the root, naming it relative to the root.
 pub fn in_place_dir(
     project_root: &Path,
-    id: &crate::lock::PackId,
+    id: &crate::lock::PluginId,
     rel: &str,
 ) -> Result<Option<PathBuf>, SyncError> {
     in_place_tree(project_root, id, rel).map(|found| found.map(|(path, _)| path))
@@ -203,7 +203,7 @@ pub fn in_place_dir(
 /// As [`in_place_dir`].
 pub fn in_place_tree(
     project_root: &Path,
-    id: &crate::lock::PackId,
+    id: &crate::lock::PluginId,
     rel: &str,
 ) -> Result<Option<(PathBuf, cap_std::fs::Dir)>, SyncError> {
     match confined(project_root, id, rel) {
@@ -253,7 +253,7 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
 }
 
 impl Store {
-    /// The tree a load reads for `pack` and the hash it must have. A path source that names a
+    /// The tree a load reads for `plugin` and the hash it must have. A path source that names a
     /// directory under `project_root` is the tree sync used in place, with no hash: the lock pins
     /// the path and not the content, so the hash is the one that the caller's single bounded pass
     /// over the handle gives, and nothing reads the tree here. Every other source is the store
@@ -261,7 +261,7 @@ impl Store {
     /// than a directory, goes to the store. Any other failure to read the path is a refusal,
     /// never a missing install.
     ///
-    /// Returns `None` when the store has no tree for the pack.
+    /// Returns `None` when the store has no tree for the plugin.
     ///
     /// # Errors
     /// [`SyncError::PathLink`] when the path has a link (a load reports it as
@@ -271,11 +271,11 @@ impl Store {
     pub fn installed_tree(
         &self,
         project_root: &Path,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
-        if let SourceKind::Path(rel) = pack.source.kind()
-            && let Some((dir, opened)) = in_place_tree(project_root, &pack.id, rel)?
+        if let SourceKind::Path(rel) = plugin.source.kind()
+            && let Some((dir, opened)) = in_place_tree(project_root, &plugin.id, rel)?
         {
             // The caller's pass reads the tree once, under the cap of what it keeps (a data
             // plugin's 32 MiB at load), and the hash it computes is the tree's.
@@ -286,13 +286,13 @@ impl Store {
                 opened: Some(OpenedDir::new(opened)),
             }));
         }
-        self.verified_tree(pack, limits)
+        self.verified_tree(plugin, limits)
     }
 
-    /// The tree that the lock pins for `pack`, with the hash derived from the lock alone.
+    /// The tree that the lock pins for `plugin`, with the hash derived from the lock alone.
     ///
-    /// - A git pack's digest is its tree hash.
-    /// - An archive (an `https://` URL or a file in the project) and an OCI pack have a cached
+    /// - A git plugin's digest is its tree hash.
+    /// - An archive (an `https://` URL or a file in the project) and an OCI plugin have a cached
     ///   archive. It is read once, checked against the digest the lock pins (for OCI, through
     ///   the manifest the lock pins), and hashed with the rules and limits of extraction, so the
     ///   result is what extraction would give. Nothing is written and no network is used.
@@ -307,30 +307,30 @@ impl Store {
     ///
     /// # Errors
     /// [`SyncError::Extract`] when the archive breaks an extraction rule, or the lock digest of a
-    /// git pack is not a tree hash; [`SyncError::Layout`] for a manifest that is not a pack.
+    /// git plugin is not a tree hash; [`SyncError::Layout`] for a manifest that is not a plugin.
     pub fn verified_tree(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         let extract = |source| SyncError::Extract {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         };
-        let hash = match pack.source.kind() {
-            SourceKind::Git { .. } => TreeHash::parse(pack.digest.as_str()).map_err(extract)?,
+        let hash = match plugin.source.kind() {
+            SourceKind::Git { .. } => TreeHash::parse(plugin.digest.as_str()).map_err(extract)?,
             SourceKind::Path(_) | SourceKind::Archive(_) => {
-                let digest = Syncer::locked_digest(pack)?;
-                let Some(hash) = self.hash_cached_archive(pack, &digest, limits)? else {
+                let digest = Syncer::locked_digest(plugin)?;
+                let Some(hash) = self.hash_cached_archive(plugin, &digest, limits)? else {
                     return Ok(None);
                 };
                 hash
             }
             SourceKind::Oci(_) => {
-                let Some(layer) = self.cached_layer(pack, limits)? else {
+                let Some(layer) = self.cached_layer(plugin, limits)? else {
                     return Ok(None);
                 };
-                let Some(hash) = self.hash_cached_archive(pack, &layer, limits)? else {
+                let Some(hash) = self.hash_cached_archive(plugin, &layer, limits)? else {
                     return Ok(None);
                 };
                 hash
@@ -341,27 +341,31 @@ impl Store {
             Ok(_) => Ok(Some(VerifiedTree {
                 dir,
                 hash: Some(hash),
-                exec: exec_source_of(pack.source.kind(), false),
+                exec: exec_source_of(plugin.source.kind(), false),
                 opened: None,
             })),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(Store::unreadable_at(&pack.id, &dir, CacheCause::io(&e))),
+            Err(e) => Err(Store::unreadable_at(&plugin.id, &dir, CacheCause::io(&e))),
         }
     }
 
-    /// The digest of the pack layer of the cached manifest that the lock pins. The manifest is
+    /// The digest of the plugin layer of the cached manifest that the lock pins. The manifest is
     /// read once and checked in memory, so what is parsed is what the lock digest names.
-    fn cached_layer(&self, pack: &LockedPack, limits: Limits) -> Result<Option<Digest>, SyncError> {
-        let locked = Syncer::locked_digest(pack)?;
+    fn cached_layer(
+        &self,
+        plugin: &LockedPlugin,
+        limits: Limits,
+    ) -> Result<Option<Digest>, SyncError> {
+        let locked = Syncer::locked_digest(plugin)?;
         let bytes = match self
             .read_cached(None, &locked, MAX_MANIFEST_BYTES as u64)
-            .map_err(|cause| self.unreadable(&pack.id, &locked, cause))?
+            .map_err(|cause| self.unreadable(&plugin.id, &locked, cause))?
         {
             Cached::Bytes(bytes) => bytes,
             Cached::Absent => return Ok(None),
             Cached::Mismatch(actual) => {
                 return Err(SyncError::DigestMismatch {
-                    id: pack.id.clone(),
+                    id: plugin.id.clone(),
                     expected: locked.to_string(),
                     actual: actual.to_string(),
                     relock: None,
@@ -369,7 +373,7 @@ impl Store {
             }
         };
         let layout = |why: &str| SyncError::Layout {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             why: why.to_owned(),
         };
         let manifest: Manifest =
@@ -417,11 +421,11 @@ impl Store {
     /// derived, and the manifest parsed, only once the bytes match `digest`.
     fn hash_cached_archive(
         &self,
-        pack: &LockedPack,
+        plugin: &LockedPlugin,
         digest: &Digest,
         limits: Limits,
     ) -> Result<Option<TreeHash>, SyncError> {
-        let unreadable = |cause| self.unreadable(&pack.id, digest, cause);
+        let unreadable = |cause| self.unreadable(&plugin.id, digest, cause);
         let file = match self.open_blob(None, digest) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -446,7 +450,7 @@ impl Store {
             Ok(actual) if actual == *digest => {}
             Ok(actual) => {
                 return Err(SyncError::DigestMismatch {
-                    id: pack.id.clone(),
+                    id: plugin.id.clone(),
                     expected: digest.to_string(),
                     actual: actual.to_string(),
                     relock: None,
@@ -463,7 +467,7 @@ impl Store {
             .and_then(Scanned::finish)
             .map(|done| Some(done.hash))
             .map_err(|source| SyncError::Extract {
-                id: pack.id.clone(),
+                id: plugin.id.clone(),
                 source,
             })
     }

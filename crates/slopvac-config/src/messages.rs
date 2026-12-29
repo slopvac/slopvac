@@ -367,7 +367,7 @@ pub(crate) enum ConfigText {
     /// A plugin reference that no active plugin provides.
     #[code("config-extends-no-plugin")]
     #[text("no active plugin provides the config `{name}`")]
-    NoPackConfig { name: String },
+    NoPluginConfig { name: String },
     /// A value repeated under a key that must differ between list items.
     #[code("config-key-repeated")]
     #[text("`{value}` is listed more than once; each `{key}` appears once")]
@@ -564,7 +564,7 @@ pub(crate) enum ConfigPhrase {
     /// Names a plugin id in a message.
     #[code("config-noun-any-plugin-id")]
     #[text("plugin id (lowercase letters, digits and hyphens)")]
-    NounPackId,
+    NounAnyPluginId,
     /// Names a plugin id that may not be `core`, in a message.
     #[code("config-noun-plugin-id")]
     #[text(

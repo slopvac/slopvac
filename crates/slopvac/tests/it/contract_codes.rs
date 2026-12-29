@@ -32,7 +32,7 @@ const TRUST_MESSAGE: Source = ("slopvac-plugins", "TrustMessage");
 const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
 const SEARCH_NOTICE: Source = ("slopvac-plugins", "SearchNotice");
-const PACK_MESSAGE: Source = ("slopvac-plugin-loader", "PackMessage");
+const PLUGIN_MESSAGE: Source = ("slopvac-plugin-loader", "PackMessage");
 const RULE_CATALOG_NOTICE: Source = ("rule catalog notices", "RuleCatalogNotice");
 const AUTHOR_TEXT: Source = ("plugin authoring", "AuthorText");
 
@@ -105,7 +105,7 @@ const SYNC_TRUST_EXCLUDED: &[(&str, &str)] = &[
 ];
 
 /// The `PackMessage` codes that the sync-trust table lists.
-const PACK_MESSAGE_SUBSET: &[&str] = &[
+const PLUGIN_MESSAGE_SUBSET: &[&str] = &[
     "plugin-manifest-mismatch",
     "plugin-api-unsupported",
     "plugin-tampered",
@@ -218,7 +218,7 @@ fn the_lint_notice_table_lists_every_engine_notice() {
 fn the_sync_table_lists_every_sync_and_trust_code() {
     let mut expected = whole(SYNC_MESSAGE, SYNC_TRUST_EXCLUDED);
     expected.extend(whole(TRUST_MESSAGE, SYNC_TRUST_EXCLUDED));
-    expected.extend(subset(PACK_MESSAGE, PACK_MESSAGE_SUBSET));
+    expected.extend(subset(PLUGIN_MESSAGE, PLUGIN_MESSAGE_SUBSET));
     expected.extend(subset(RUN_ERROR, RUN_ERROR_SUBSET));
     expected.extend(subset(HOST_MESSAGE, HOST_MESSAGE_SUBSET));
     expected.extend(whole(SEARCH_NOTICE, &[]));
@@ -226,7 +226,7 @@ fn the_sync_table_lists_every_sync_and_trust_code() {
 }
 
 #[rstest]
-#[case::pack_message(PACK_MESSAGE, PACK_MESSAGE_SUBSET)]
+#[case::plugin_message(PLUGIN_MESSAGE, PLUGIN_MESSAGE_SUBSET)]
 #[case::run_error(RUN_ERROR, RUN_ERROR_SUBSET)]
 #[case::author_text(AUTHOR_TEXT, AUTHOR_TEXT_SUBSET)]
 #[case::config_text(CONFIG_TEXT, CONFIG_TEXT_SUBSET)]

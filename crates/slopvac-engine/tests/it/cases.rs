@@ -20,7 +20,7 @@ use common::{engine, id, ruleset, settings, tokens};
 use serde_json::{Value, json};
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, coverage, run_cases};
 use slopvac_engine::{Engine, Input, Level};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, LoadedRule, MatchKind, RuleSet};
 
 /// A tokens rule `cat.r` that matches "foo" with the given `cases` and `examples`.
@@ -466,7 +466,7 @@ fn core_set() -> RuleSet {
     let dir =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
     RuleSet::load_dir(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         &dir,
         // The core patterns are trusted and match on the JIT, as in the embedded core load.
         &CompileOptions {
@@ -757,7 +757,7 @@ fn every_reviewed_mechanical_rule_has_three_distinct_checked_pairs() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-fn pack_dir(want: u32) -> tempfile::TempDir {
+fn plugin_dir(want: u32) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let (name, text) = common::category(
         "cat",
@@ -780,7 +780,7 @@ fn cli(args: &[&str]) -> (i32, String) {
 
 #[test]
 fn the_command_exits_0_when_every_case_passes() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let (code, out) = cli(&[dir.path().to_str().unwrap()]);
     assert_eq!(
         (code, out.as_str()),
@@ -804,7 +804,7 @@ fn the_command_exits_2_on_an_incomplete_check() {
 }
 
 #[test]
-fn the_command_exits_0_on_a_pack_with_only_judgement_rules() {
+fn the_command_exits_0_on_a_plugin_with_only_judgement_rules() {
     let dir = tempfile::tempdir().unwrap();
     let judgement = common::rule(
         "j",
@@ -822,7 +822,7 @@ fn the_command_exits_0_on_a_pack_with_only_judgement_rules() {
 
 #[test]
 fn the_plugin_option_names_the_plugin_whose_rule_runs() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let (code, out) = cli(&[
         dir.path().to_str().unwrap(),
         "--plugin",
@@ -837,8 +837,8 @@ fn the_plugin_option_names_the_plugin_whose_rule_runs() {
 }
 
 #[test]
-fn the_retired_pack_option_is_a_usage_error() {
-    let dir = pack_dir(1);
+fn the_retired_plugin_option_is_a_usage_error() {
+    let dir = plugin_dir(1);
     let err = slopvac_engine::cases::cli::command()
         .try_get_matches_from(["cases", dir.path().to_str().unwrap(), "--pack", "acme"])
         .unwrap_err();
@@ -847,7 +847,7 @@ fn the_retired_pack_option_is_a_usage_error() {
 
 #[test]
 fn the_command_rejects_an_unknown_rule() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let m = slopvac_engine::cases::cli::command()
         .try_get_matches_from([
             "cases",
@@ -862,7 +862,7 @@ fn the_command_rejects_an_unknown_rule() {
 
 #[test]
 fn the_command_exits_1_on_a_failed_case_and_prints_the_coverage_of_a_corpus() {
-    let dir = pack_dir(2);
+    let dir = plugin_dir(2);
     let doc = dir.path().join("doc.md");
     std::fs::write(&doc, "no match here").unwrap();
     let (code, out) = cli(&[
@@ -880,7 +880,7 @@ fn the_command_exits_1_on_a_failed_case_and_prints_the_coverage_of_a_corpus() {
 
 #[test]
 fn a_corpus_file_one_byte_over_the_document_cap_is_refused_with_its_code() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let doc = dir.path().join("big.md");
     std::fs::File::create(&doc)
         .unwrap()
@@ -903,7 +903,7 @@ fn a_corpus_file_one_byte_over_the_document_cap_is_refused_with_its_code() {
 
 #[test]
 fn a_fifo_coverage_file_is_refused_without_blocking() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let fifo = dir.path().join("pipe.md");
     assert!(
         std::process::Command::new("mkfifo")
@@ -912,12 +912,12 @@ fn a_fifo_coverage_file_is_refused_without_blocking() {
             .unwrap()
             .success()
     );
-    let pack = dir.path().to_str().unwrap().to_owned();
+    let plugin = dir.path().to_str().unwrap().to_owned();
     let corpus = fifo.to_str().unwrap().to_owned();
     let probe = fifo.clone();
     let result = common::within_timeout(&probe, move || {
         let m = slopvac_engine::cases::cli::command()
-            .try_get_matches_from(["cases", &pack, "--coverage", &corpus])
+            .try_get_matches_from(["cases", &plugin, "--coverage", &corpus])
             .unwrap();
         slopvac_engine::cases::cli::run(&m, &mut Vec::new())
     });
@@ -928,7 +928,7 @@ fn a_fifo_coverage_file_is_refused_without_blocking() {
 /// A link to a regular corpus file is read through the link.
 #[test]
 fn a_symlinked_coverage_file_is_read() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let real = dir.path().join("real.txt");
     std::fs::write(&real, "no match here").unwrap();
     let link = dir.path().join("doc.md");
@@ -944,7 +944,7 @@ fn a_symlinked_coverage_file_is_read() {
 /// A dangling link is a missing file, as before.
 #[test]
 fn a_dangling_coverage_link_is_a_not_found_error() {
-    let dir = pack_dir(1);
+    let dir = plugin_dir(1);
     let link = dir.path().join("doc.md");
     std::os::unix::fs::symlink(dir.path().join("gone.md"), &link).unwrap();
     let m = slopvac_engine::cases::cli::command()

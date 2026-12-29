@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use slopvac_migrate::{
     EngineLinter, Error, Finding, Linter, Options, Phase, RenameTable, command, plan, run,
 };
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// A tokens rule `stale-figure` on "leverage" that lists the exception `dead-metaphor`.
@@ -37,7 +37,7 @@ fn linter_with(rules: &[Value]) -> EngineLinter {
         "rules": rules
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(PathBuf::from("orwell.json"), category.to_string())],
         &CompileOptions::default(),
     )
@@ -345,7 +345,7 @@ fn the_lint_uses_the_genre_the_settings_declare(
         "rules": [history]
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(PathBuf::from("docs-discipline.json"), category.to_string())],
         &CompileOptions::default(),
     )
@@ -376,7 +376,7 @@ fn counting_linter() -> (EngineLinter, Arc<AtomicUsize>) {
         Box::new(move || {
             counter.fetch_add(1, Ordering::SeqCst);
             RuleSet::from_sources(
-                &PackId::new("core").unwrap(),
+                &PluginId::new("core").unwrap(),
                 [(PathBuf::from("orwell.json"), category.to_string())],
                 &CompileOptions::default(),
             )
@@ -476,7 +476,7 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
     write(dir.path(), "sub/slopvac.toml", "nested");
     write(dir.path(), "sub/doc.md", "Plain text.\n");
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(
             PathBuf::from("orwell.json"),
             json!({
@@ -540,7 +540,7 @@ fn the_comparison_never_reads_an_excluded_document() {
     fs::create_dir_all(dir.path().join("fixtures")).unwrap();
     fs::write(dir.path().join("fixtures/bad.md"), b"\xff\xfe not UTF-8\n").unwrap();
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(
             PathBuf::from("orwell.json"),
             json!({
@@ -637,7 +637,7 @@ fn two_names_of_one_terms_file_in_a_group_share_its_text_and_parse() {
         "rules": [stale_figure()]
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(PathBuf::from("orwell.json"), category.to_string())],
         &CompileOptions::default(),
     )

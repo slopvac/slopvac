@@ -1,4 +1,4 @@
-//! The artifact of a plugin as `plugins build` writes it: a pack layer that the same files
+//! The artifact of a plugin as `plugins build` writes it: a plugin layer that the same files
 //! always turn into the same bytes, the manifest without its signature layers, and the
 //! statement that the publisher signs (threat model, section 5.1).
 //!
@@ -22,7 +22,7 @@ use crate::oci::{
 };
 use crate::pyenv::{LOCK_FILE, PyEnvError, PyLock};
 use crate::sign::{ANNOTATION_ID, ANNOTATION_VERSION, Statement};
-use crate::sync::MEDIA_PACK_LAYER;
+use crate::sync::MEDIA_PLUGIN_LAYER;
 
 /// The directory of the plugin that holds build output.
 pub const TARGET_DIR: &str = "target";
@@ -54,7 +54,7 @@ const LAYOUT_FILES: [&str; 3] = [MARKER_FILE, INDEX_FILE, STATEMENT_FILE];
 const STAGING_PREFIX: &str = ".plugin-new-";
 const ASIDE_PREFIX: &str = ".plugin-old-";
 
-/// Why the library cannot pack, check or write the artifact of a plugin.
+/// Why the library cannot plugin, check or write the artifact of a plugin.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum AuthorError {
@@ -125,7 +125,7 @@ pub fn check_python_inputs(files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
     lock.verify_wheel_bytes(files).map_err(AuthorError::Lock)
 }
 
-/// The pack layer for `files`, keyed by their relative paths with `/` separators.
+/// The plugin layer for `files`, keyed by their relative paths with `/` separators.
 ///
 /// The archive holds one regular-file entry per file, in path order, with mode 0644, owner
 /// and group 0, no user or group name and a modification time of 0. The gzip header has a
@@ -135,7 +135,7 @@ pub fn check_python_inputs(files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
 ///
 /// # Errors
 /// [`AuthorError::Io`] from the archive writer, such as for a path the tar format cannot hold.
-pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+pub fn plugin_layer(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
     let mut tar = tar::Builder::new(Vec::new());
     for (path, data) in files {
         let mut header = tar::Header::new_gnu();
@@ -156,7 +156,7 @@ pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
     Ok(gz.finish()?)
 }
 
-/// Check `layer` as sync checks a fetched pack layer before it installs it: the extractor's
+/// Check `layer` as sync checks a fetched plugin layer before it installs it: the extractor's
 /// own pass over the archive, with the limits that sync uses, and nothing written. It refuses
 /// what sync would refuse, such as an entry name with a colon, two names that collide, too
 /// many entries, or a layer over the compressed size, expanded size or ratio limit.
@@ -213,19 +213,19 @@ impl<'a> Subject<'a> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Unsigned {
-    /// The manifest, with the config and the pack layer.
+    /// The manifest, with the config and the plugin layer.
     pub manifest: Manifest,
-    /// The config blob and the pack layer, by digest.
+    /// The config blob and the plugin layer, by digest.
     pub blobs: BTreeMap<Digest, Vec<u8>>,
     /// The canonical statement, the bytes that the publisher signs.
     pub statement: Vec<u8>,
 }
 
-/// The unsigned artifact of `subject` with the pack layer `layer`.
+/// The unsigned artifact of `subject` with the plugin layer `layer`.
 #[must_use]
 pub fn unsigned(subject: &Subject<'_>, layer: Vec<u8>) -> Unsigned {
     let config = Descriptor::for_bytes(MEDIA_EMPTY, EMPTY_CONFIG);
-    let layer_descriptor = Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer);
+    let layer_descriptor = Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &layer);
     let manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.to_owned()),
@@ -783,7 +783,10 @@ mod tests {
     }
 
     fn built() -> Unsigned {
-        unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap())
+        unsigned(
+            &subject(),
+            plugin_layer(&files(&[("a.json", "{}")])).unwrap(),
+        )
     }
 
     /// A blob name that no layout of [`built`] holds: the digest of other bytes.
@@ -969,7 +972,8 @@ mod tests {
     /// extracts the layer, so the check refuses them, and the message names both.
     #[test]
     fn a_layer_with_two_names_that_collide_is_refused() {
-        let layer = pack_layer(&files(&[("rules/A.json", "{}"), ("rules/a.json", "{}")])).unwrap();
+        let layer =
+            plugin_layer(&files(&[("rules/A.json", "{}"), ("rules/a.json", "{}")])).unwrap();
         let err = check_layer(&layer).unwrap_err();
         assert!(matches!(err, AuthorError::Layer(_)), "{err:?}");
         let text = err.to_string();
@@ -983,12 +987,12 @@ mod tests {
     fn the_same_files_give_the_same_layer_in_any_insertion_order() {
         let a = files(&[("b.json", "{}"), ("a/x.toml", "id = 1")]);
         let b = files(&[("a/x.toml", "id = 1"), ("b.json", "{}")]);
-        assert_eq!(pack_layer(&a).unwrap(), pack_layer(&b).unwrap());
+        assert_eq!(plugin_layer(&a).unwrap(), plugin_layer(&b).unwrap());
     }
 
     #[test]
     fn the_layer_holds_regular_files_with_fixed_metadata_in_path_order() {
-        let layer = pack_layer(&files(&[("z.json", "1"), ("a/b.json", "22")])).unwrap();
+        let layer = plugin_layer(&files(&[("z.json", "1"), ("a/b.json", "22")])).unwrap();
         assert_eq!(&layer[4..8], &[0, 0, 0, 0], "gzip mtime");
         assert_eq!(layer[9], GZIP_OS_UNKNOWN);
         let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));

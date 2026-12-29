@@ -165,7 +165,7 @@ impl PyLock {
     /// Check the locked wheels among `files`, a plugin's files by relative path, as
     /// [`Self::verify_wheels`] checks them in a tree: each sha256 against its pin, each archive
     /// and its entry names, and the bounds of the environment. `plugins build` runs it on the
-    /// bytes that it packs, so it refuses what sync would refuse.
+    /// bytes that it plugins, so it refuses what sync would refuse.
     ///
     /// # Errors
     /// [`PyEnvError::Wheel`] naming the package and the problem, a wheel that `files` lacks

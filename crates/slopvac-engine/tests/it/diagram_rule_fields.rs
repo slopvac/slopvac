@@ -214,7 +214,7 @@ fn a_restatement_rule_loads_only_without_block_and_text_type_filters(
         &fields,
     );
     let loaded = slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new("core").unwrap(),
+        &slopvac_model::PluginId::new("core").unwrap(),
         [category("diagram", &[rule])],
         &slopvac_rules::CompileOptions::default(),
     );

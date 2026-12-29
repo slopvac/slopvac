@@ -475,11 +475,11 @@ not (
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
     test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_2_parent) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_2_parent) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_1_listed) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_3_after_unknown) |
     test(=lint_synced_plugins::a_synced_data_plugin_rule_carries_its_what_and_why) |
     test(=lint_synced_plugins::lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
     test(=lint_synced_plugins::rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
@@ -952,7 +952,7 @@ not (
   )) |
   (binary_id(slopvac-rules::it) & (
     test(=core_rules::every_core_category_file_validates_against_both_schemas) |
-    test(=core_rules::the_core_pack_loads_every_category_and_rule) |
+    test(=core_rules::the_core_plugin_loads_every_category_and_rule) |
     test(=core_rules::rules_are_counted_by_kind)
   )) |
   (binary_id(slopvac::it) & (
@@ -1570,11 +1570,11 @@ not
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
     test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_2_parent) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_2_parent) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_1_listed) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_3_after_unknown) |
     test(=lint_synced_plugins::a_synced_data_plugin_rule_carries_its_what_and_why) |
     test(=lint_synced_plugins::lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
     test(=lint_synced_plugins::rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
@@ -2418,11 +2418,11 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
     test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
     test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_2_parent) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
-    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_2_parent) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_1_listed) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous::case_3_after_unknown) |
     test(=lint_synced_plugins::a_synced_data_plugin_rule_carries_its_what_and_why) |
     test(=lint_synced_plugins::lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
     test(=lint_synced_plugins::rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
@@ -2895,7 +2895,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   )) |
   (binary_id(slopvac-rules::it) & (
     test(=core_rules::every_core_category_file_validates_against_both_schemas) |
-    test(=core_rules::the_core_pack_loads_every_category_and_rule) |
+    test(=core_rules::the_core_plugin_loads_every_category_and_rule) |
     test(=core_rules::rules_are_counted_by_kind)
   )) |
   (binary_id(slopvac::it) & (

@@ -710,7 +710,7 @@ mod tests {
 
     use super::*;
     use crate::frontmatter::inject_parser_failure;
-    use crate::presets::PackFile;
+    use crate::presets::PluginFile;
     use crate::source::Setting;
 
     struct NoPresets;
@@ -724,7 +724,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }

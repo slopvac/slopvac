@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use slopvac_migrate::{EngineLinter, Limits, Linter, Phase};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn linter() -> EngineLinter {
@@ -21,7 +21,7 @@ fn linter() -> EngineLinter {
         }]
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(PathBuf::from("orwell.json"), category.to_string())],
         &CompileOptions::default(),
     )

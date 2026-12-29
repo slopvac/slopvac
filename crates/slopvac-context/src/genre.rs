@@ -414,7 +414,7 @@ pub struct Detect {
     _extensions: Extensions,
 }
 
-/// A genre definition as written in a pack file.
+/// A genre definition as written in a plugin file.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GenreSpec {
     /// Must be 3.
@@ -676,9 +676,9 @@ enum Matcher {
 #[derive(Clone)]
 struct Genre {
     spec: GenreSpec,
-    /// The pack that supplies the genre, when the registry was built from packs.
-    pack: Option<String>,
-    /// The registry key: `<pack>:<genre>` for a pack genre, the bare id otherwise.
+    /// The plugin that supplies the genre, when the registry was built from plugins.
+    plugin: Option<String>,
+    /// The registry key: `<plugin>:<genre>` for a plugin genre, the bare id otherwise.
     key: String,
     min_score: f64,
     signals: Vec<CompiledSignal>,
@@ -761,25 +761,25 @@ pub struct GenreRegistry {
     /// Context tags the host declares in code, on top of the `contexts` of the genre files,
     /// see [`GenreRegistry::with_contexts`].
     contexts: BTreeMap<String, Vec<String>>,
-    /// The pack that every genre of a registry built by [`GenreRegistry::new`] belongs to, when
-    /// the caller says so with [`GenreRegistry::in_pack`]. Only that name qualifies a reference.
+    /// The plugin that every genre of a registry built by [`GenreRegistry::new`] belongs to, when
+    /// the caller says so with [`GenreRegistry::in_plugin`]. Only that name qualifies a reference.
     label: Option<String>,
 }
 
 impl GenreRegistry {
-    /// Name the pack that supplies every genre of this registry, so that `<pack>:<genre>`
-    /// references to it resolve. A registry built by [`GenreRegistry::new`] has no pack name until
+    /// Name the plugin that supplies every genre of this registry, so that `<plugin>:<genre>`
+    /// references to it resolve. A registry built by [`GenreRegistry::new`] has no plugin name until
     /// then, and no qualified reference resolves in it.
-    pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
-        if !is_slug(pack) {
+    pub fn in_plugin(mut self, plugin: &str) -> Result<Self, Error> {
+        if !is_slug(plugin) {
             return Err(Error::Parse(
                 ContextMessage::PluginIdInvalid {
-                    pack: pack.to_string(),
+                    plugin: plugin.to_string(),
                 }
                 .to_string(),
             ));
         }
-        self.label = Some(pack.to_string());
+        self.label = Some(plugin.to_string());
         Ok(self)
     }
 
@@ -827,22 +827,22 @@ impl GenreRegistry {
         }
     }
 
-    /// Validate and compile the genres of several packs, each given as `(pack, spec)`.
+    /// Validate and compile the genres of several plugins, each given as `(plugin, spec)`.
     ///
-    /// Every genre has the qualified key `<pack>:<genre>`. Two packs may define the same bare
+    /// Every genre has the qualified key `<plugin>:<genre>`. Two plugins may define the same bare
     /// id: a bare reference then resolves only when one genre claims it ([`GenreRegistry::claims`]
-    /// lists the qualified ids that do). A bare `extends` entry names a genre of the same pack
+    /// lists the qualified ids that do). A bare `extends` entry names a genre of the same plugin
     /// first. `default` is a qualified or bare key.
-    pub fn from_packs(specs: Vec<(String, GenreSpec)>, default: &str) -> Result<Self, Error> {
+    pub fn from_plugins(specs: Vec<(String, GenreSpec)>, default: &str) -> Result<Self, Error> {
         Self::keyed(specs, default, None)
     }
 
-    /// Like [`GenreRegistry::from_packs`], with the genres of the pack `bare` under their bare
+    /// Like [`GenreRegistry::from_plugins`], with the genres of the plugin `bare` under their bare
     /// ids: a run reports a built-in genre as `reference` and a plugin's as `acme:reference`.
     /// A bare reference still needs exactly one genre to claim it, except where a key is
     /// that bare id, so the registry's own keys always resolve. The default genre is stored
     /// under its key.
-    pub fn from_packs_with_bare(
+    pub fn from_plugins_with_bare(
         specs: Vec<(String, GenreSpec)>,
         default: &str,
         bare: &str,
@@ -857,14 +857,14 @@ impl GenreRegistry {
     ) -> Result<Self, Error> {
         let genres = specs
             .into_iter()
-            .map(|(pack, spec)| {
-                compile_checked(pack, spec, &mut crate::pattern::Unlimited).map(|g| g.0)
+            .map(|(plugin, spec)| {
+                compile_checked(plugin, spec, &mut crate::pattern::Unlimited).map(|g| g.0)
             })
             .collect::<Result<Vec<_>, _>>()?;
         Self::assemble(genres, default, bare)
     }
 
-    /// Like [`GenreRegistry::from_packs_with_bare`], over genres that a pack load compiled
+    /// Like [`GenreRegistry::from_plugins_with_bare`], over genres that a plugin load compiled
     /// already, such as under its run budget with [`GenreSpec::compile_within`]. Detection
     /// ties follow the order of `genres`.
     pub fn from_compiled_with_bare(
@@ -883,17 +883,17 @@ impl GenreRegistry {
         let mut seen = BTreeSet::new();
         let mut keyed = Vec::with_capacity(genres.len());
         for mut genre in genres {
-            let pack = genre.pack.clone().unwrap_or_default();
-            if !seen.insert((pack.clone(), genre.spec.id.clone())) {
+            let plugin = genre.plugin.clone().unwrap_or_default();
+            if !seen.insert((plugin.clone(), genre.spec.id.clone())) {
                 return Err(Error::Parse(
                     ContextMessage::GenreDefinedTwiceInPlugin {
                         genre: genre.spec.id.clone(),
-                        pack,
+                        plugin,
                     }
                     .to_string(),
                 ));
             }
-            if bare == Some(pack.as_str()) {
+            if bare == Some(plugin.as_str()) {
                 genre.key.clone_from(&genre.spec.id);
             }
             keyed.push(genre);
@@ -910,7 +910,7 @@ impl GenreRegistry {
                 .spec
                 .extends
                 .iter()
-                .find(|r| reg.find(g.pack.as_deref(), r).is_none())
+                .find(|r| reg.find(g.plugin.as_deref(), r).is_none())
             {
                 return Err(Error::Parse(
                     ContextMessage::GenreExtendsUnknown {
@@ -920,7 +920,7 @@ impl GenreRegistry {
                     .to_string(),
                 ));
             }
-            reg.chain_genres(g.pack.as_deref(), &g.key)?;
+            reg.chain_genres(g.plugin.as_deref(), &g.key)?;
         }
         let key = match reg.get(default) {
             Some(g) => g.key.clone(),
@@ -977,11 +977,11 @@ impl GenreRegistry {
         self.find(None, id)
     }
 
-    /// Resolve a reference. `<pack>:<genre>` names one genre of that pack exactly (the `Ref`
+    /// Resolve a reference. `<plugin>:<genre>` names one genre of that plugin exactly (the `Ref`
     /// form of `config.schema.json`), and never falls back to a bare claim, in any registry. A
-    /// registry that no pack built (`GenreRegistry::new`) knows its pack only through
-    /// [`GenreRegistry::in_pack`], and resolves no qualified reference without it. A bare name
-    /// prefers a genre of the pack `from`, then needs exactly one genre with that id.
+    /// registry that no plugin built (`GenreRegistry::new`) knows its plugin only through
+    /// [`GenreRegistry::in_plugin`], and resolves no qualified reference without it. A bare name
+    /// prefers a genre of the plugin `from`, then needs exactly one genre with that id.
     fn find(&self, from: Option<&str>, r: &str) -> Option<&Genre> {
         let unique = |name: &str| {
             let mut same = self.genres.iter().filter(|g| g.spec.id == name);
@@ -990,21 +990,21 @@ impl GenreRegistry {
                 _ => None,
             }
         };
-        if let Some((pack, name)) = r.rsplit_once(':') {
-            if self.genres.iter().all(|g| g.pack.is_none()) {
-                return (self.label.as_deref() == Some(pack))
+        if let Some((plugin, name)) = r.rsplit_once(':') {
+            if self.genres.iter().all(|g| g.plugin.is_none()) {
+                return (self.label.as_deref() == Some(plugin))
                     .then(|| unique(name))
                     .flatten();
             }
             return self
                 .genres
                 .iter()
-                .find(|g| g.pack.as_deref() == Some(pack) && g.spec.id == name);
+                .find(|g| g.plugin.as_deref() == Some(plugin) && g.spec.id == name);
         }
-        from.and_then(|pack| {
+        from.and_then(|plugin| {
             self.genres
                 .iter()
-                .find(|g| g.pack.as_deref() == Some(pack) && g.spec.id == r)
+                .find(|g| g.plugin.as_deref() == Some(plugin) && g.spec.id == r)
         })
         .or_else(|| self.genres.iter().find(|g| g.key == r))
         .or_else(|| unique(r))
@@ -1071,7 +1071,7 @@ impl GenreRegistry {
         }
         path.push(g.key.clone());
         for parent in &g.spec.extends {
-            self.visit(g.pack.as_deref(), parent, path, out)?;
+            self.visit(g.plugin.as_deref(), parent, path, out)?;
         }
         path.pop();
         out.push(g);
@@ -1220,7 +1220,7 @@ impl GenreRegistry {
         let mut best: Option<&(&Genre, f64, Vec<Reason>)> = None;
         // plugins.md section 4: a tie goes to the genre listed last in the config, then to the
         // lexically smaller qualified id. The registry holds the genres in the order the
-        // host registered them, which is the order the config lists its packs and genre
+        // host registered them, which is the order the config lists its plugins and genre
         // files, so a later position is a genre listed later. Positions are unique, so a tie
         // always resolves on the first rule; the id rule would only apply to two genres at
         // one position, and `new` rejects a repeated id. `>=` lets the later candidate win.
@@ -1265,7 +1265,7 @@ impl GenreRegistry {
                 Some(p) => {
                     g.key != p.key
                         && self
-                            .chain_genres(g.pack.as_deref(), &g.key)?
+                            .chain_genres(g.plugin.as_deref(), &g.key)?
                             .iter()
                             .any(|x| x.key == p.key)
                 }
@@ -1344,7 +1344,7 @@ fn lossy(text: &str, range: std::ops::Range<usize>) -> std::borrow::Cow<'_, str>
     String::from_utf8_lossy(text.as_bytes().get(range).unwrap_or_default())
 }
 
-/// The genre name in a `Ref`. A registry holds one set of genres, so the pack prefix of a
+/// The genre name in a `Ref`. A registry holds one set of genres, so the plugin prefix of a
 /// qualified `<plugin>:<name>` only names where the genre came from.
 fn ref_name(r: &str) -> &str {
     r.rsplit_once(':').map_or(r, |(_, name)| name)
@@ -1367,7 +1367,7 @@ fn compile(spec: GenreSpec) -> Result<Genre, Error> {
     compile_in(None, spec, &mut crate::pattern::Unlimited)
 }
 
-/// A genre of a pack with its signal patterns compiled, ready for
+/// A genre of a plugin with its signal patterns compiled, ready for
 /// [`GenreRegistry::from_compiled_with_bare`].
 #[derive(Clone)]
 pub struct CompiledGenre(Genre);
@@ -1379,37 +1379,40 @@ impl fmt::Debug for CompiledGenre {
 }
 
 impl GenreSpec {
-    /// Validate this genre of pack `pack` and compile its heading and text signal patterns
+    /// Validate this genre of plugin `plugin` and compile its heading and text signal patterns
     /// under `budget`, so the first pattern that crosses the budget stops the compile.
     ///
     /// # Errors
-    /// The genre's validation error, a pack id that is not a slug, a pattern that does not
+    /// The genre's validation error, a plugin id that is not a slug, a pattern that does not
     /// compile, or the stop of `budget`, which keeps the reason.
     pub fn compile_within(
         self,
-        pack: &str,
+        plugin: &str,
         budget: &mut dyn PatternBudget,
     ) -> Result<CompiledGenre, Error> {
-        compile_checked(pack.to_owned(), self, budget)
+        compile_checked(plugin.to_owned(), self, budget)
     }
 }
 
 fn compile_checked(
-    pack: String,
+    plugin: String,
     spec: GenreSpec,
     budget: &mut dyn PatternBudget,
 ) -> Result<CompiledGenre, Error> {
     spec.validate()?;
-    if !is_slug(&pack) {
+    if !is_slug(&plugin) {
         return Err(Error::Parse(
-            ContextMessage::PluginIdInvalid { pack: pack.clone() }.to_string(),
+            ContextMessage::PluginIdInvalid {
+                plugin: plugin.clone(),
+            }
+            .to_string(),
         ));
     }
-    compile_in(Some(pack), spec, budget).map(CompiledGenre)
+    compile_in(Some(plugin), spec, budget).map(CompiledGenre)
 }
 
 fn compile_in(
-    pack: Option<String>,
+    plugin: Option<String>,
     spec: GenreSpec,
     budget: &mut dyn PatternBudget,
 ) -> Result<Genre, Error> {
@@ -1452,12 +1455,12 @@ fn compile_in(
             });
         }
     }
-    let key = pack
+    let key = plugin
         .as_ref()
         .map_or_else(|| spec.id.clone(), |p| format!("{p}:{}", spec.id));
     Ok(Genre {
         spec,
-        pack,
+        plugin,
         key,
         min_score,
         signals,

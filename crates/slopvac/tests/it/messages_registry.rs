@@ -64,7 +64,7 @@ fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] ki
     assert_eq!(found, Some(kind), "`{code}`");
 }
 
-/// The codes and text ids that said `pack` say `plugin`. The old ids stay retired, never
+/// The codes and text ids that said `plugin` say `plugin`. The old ids stay retired, never
 /// registered again.
 #[rstest::rstest]
 #[case::name_ambiguous("pack-name-ambiguous", "plugin-name-ambiguous", Kind::Error)]
@@ -76,7 +76,7 @@ fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] ki
     "plugins-update-unknown-plugin",
     Kind::Text
 )]
-fn a_pack_code_is_renamed_to_plugin_and_the_old_code_retired(
+fn a_plugin_code_is_renamed_to_plugin_and_the_old_code_retired(
     #[case] old: &str,
     #[case] new: &str,
     #[case] kind: Kind,

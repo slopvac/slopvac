@@ -25,7 +25,7 @@ use crate::preserve::{
 use crate::provenance::KeyPath;
 use crate::{Error, RenameTable, overrides};
 
-/// The pack that ships the legacy styles (docs/contract/profiles.md, E1).
+/// The plugin that ships the legacy styles (docs/contract/profiles.md, E1).
 const STYLE_PREFIX: &str = "core:legacy-";
 /// The 2.x default profile.
 const DEFAULT_PROFILE: &str = "normal";

@@ -28,7 +28,7 @@ use revocations::{ListServer, Root, Signed, list_json};
 use rstest::rstest;
 use signed_fixture::{Key, Published, targz};
 use slopvac_plugins::lock::{
-    Lockfile, PackId, ResolvedPack, Source, Version, VersionReq, parse_version_req,
+    Lockfile, PluginId, ResolvedPlugin, Source, Version, VersionReq, parse_version_req,
 };
 use slopvac_plugins::oci::{
     Anonymous, Client, Digest, MEDIA_MANIFEST, Manifest, OciError, Reference,
@@ -36,7 +36,7 @@ use slopvac_plugins::oci::{
 use slopvac_plugins::revoke::{RevocationError, RevocationNotice, Revocations};
 use slopvac_plugins::sign::{KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, PinScope, SignError};
 use slopvac_plugins::sync::{
-    Change, Network, PackState, Store, SyncError, Syncer, available_versions, check_lock,
+    Change, Network, PluginState, Store, SyncError, Syncer, available_versions, check_lock,
     refuse_revoked, status, update_notices,
 };
 
@@ -220,7 +220,7 @@ const FILES: &[(&str, &[u8])] = &[
 ];
 
 #[test]
-fn sync_installs_exactly_the_locked_pack() {
+fn sync_installs_exactly_the_locked_plugin() {
     let key = Key::primary();
     let p = publish(&key, "acme", FILES);
     let server = registry(&[&p]);
@@ -234,9 +234,9 @@ fn sync_installs_exactly_the_locked_pack() {
     )
     .unwrap();
 
-    assert_eq!(report.packs.len(), 1);
-    assert_eq!(report.packs[0].change, Change::Installed);
-    let tree = &report.packs[0].tree;
+    assert_eq!(report.plugins.len(), 1);
+    assert_eq!(report.plugins[0].change, Change::Installed);
+    let tree = &report.plugins[0].tree;
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
     assert_eq!(
         fs::read(tree.join("pack.toml")).unwrap(),
@@ -287,9 +287,9 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     )
     .unwrap();
 
-    assert_eq!(report.packs.len(), 1);
-    assert_eq!(report.packs[0].change, Change::Installed);
-    assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
+    assert_eq!(report.plugins.len(), 1);
+    assert_eq!(report.plugins[0].change, Change::Installed);
+    assert_eq!(env.trees(), vec![report.plugins[0].tree.clone()]);
 }
 
 /// JV-0007: an OCI plugin gets the execute bit on the manifest's `command` only. A file that
@@ -327,7 +327,7 @@ fn sync_installs_an_oci_plugin_with_the_execute_bit_on_its_command_only() {
     let verified = env
         .store()
         .verified_tree(
-            &lock.packs()[0],
+            &lock.plugins()[0],
             slopvac_plugins::extract::Limits::default(),
         )
         .unwrap()
@@ -335,7 +335,7 @@ fn sync_installs_an_oci_plugin_with_the_execute_bit_on_its_command_only() {
     assert_eq!(verified.exec, slopvac_plugins::extract::ExecSource::Listed);
 
     let mode = |name: &str| {
-        fs::metadata(report.packs[0].tree.join(name))
+        fs::metadata(report.plugins[0].tree.join(name))
             .unwrap()
             .permissions()
             .mode()
@@ -347,10 +347,10 @@ fn sync_installs_an_oci_plugin_with_the_execute_bit_on_its_command_only() {
 
 /// The content layer of a plugin has the media type
 /// `application/vnd.slopvac.plugin.layer.v1.tar+gzip`. A layer of the 3.0 pre-release type
-/// `application/vnd.slopvac.pack.layer.v1.tar+gzip`, signed or not, is refused.
+/// `application/vnd.slopvac.plugin.layer.v1.tar+gzip`, signed or not, is refused.
 #[rstest]
 #[case::the_plugin_type("application/vnd.slopvac.plugin.layer.v1.tar+gzip", true)]
-#[case::the_retired_pack_type("application/vnd.slopvac.pack.layer.v1.tar+gzip", false)]
+#[case::the_retired_plugin_type("application/vnd.slopvac.pack.layer.v1.tar+gzip", false)]
 fn sync_accepts_only_the_plugin_layer_type(#[case] layer_type: &str, #[case] accepted: bool) {
     let key = Key::primary();
     let p = signed_fixture::publish_with_layer(layer_type, &key, "acme", NOT_BEFORE, FILES);
@@ -365,7 +365,7 @@ fn sync_accepts_only_the_plugin_layer_type(#[case] layer_type: &str, #[case] acc
     );
     if accepted {
         let report = result.unwrap();
-        assert_eq!(report.packs[0].change, Change::Installed);
+        assert_eq!(report.plugins[0].change, Change::Installed);
     } else {
         let err = result.unwrap_err();
         assert!(
@@ -379,13 +379,13 @@ fn sync_accepts_only_the_plugin_layer_type(#[case] layer_type: &str, #[case] acc
 #[test]
 fn a_registry_serving_other_content_for_the_locked_digest_installs_nothing() {
     let key = Key::primary();
-    let locked_pack = publish(&key, "acme", FILES);
+    let locked_plugin = publish(&key, "acme", FILES);
     let forged = publish(&key, "acme", &[("pack.toml", b"evil\n")]);
     let server = registry(&[&forged]);
     let env = Env::new();
     let c = client();
-    // The lock pins `locked_pack`, but the registry answers with the forged manifest.
-    let lock = oci_lock(&server.registry(), &locked_pack);
+    // The lock pins `locked_plugin`, but the registry answers with the forged manifest.
+    let lock = oci_lock(&server.registry(), &locked_plugin);
     let err = run(
         &env,
         Network::Online(&c),
@@ -755,7 +755,7 @@ fn a_signature_by_another_pinned_key_than_the_lock_records_is_refused() {
 }
 
 #[test]
-fn one_bad_pack_leaves_the_store_without_any_tree() {
+fn one_bad_plugin_leaves_the_store_without_any_tree() {
     let key = Key::primary();
     let good = publish(&key, "acme", FILES);
     let server = registry(&[&good]);
@@ -790,8 +790,8 @@ fn a_second_sync_changes_nothing_and_makes_no_request() {
     let first = run(&env, Network::Online(&c), &pol, &lock).unwrap();
     let requests = server.requests().len();
     let second = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-    assert_eq!(second.packs[0].change, Change::Unchanged);
-    assert_eq!(second.packs[0].tree, first.packs[0].tree);
+    assert_eq!(second.plugins[0].change, Change::Unchanged);
+    assert_eq!(second.plugins[0].tree, first.plugins[0].tree);
     assert_eq!(server.requests().len(), requests);
 }
 
@@ -814,15 +814,15 @@ fn offline_sync_from_a_warm_cache_succeeds_without_the_network() {
     slopvac_plugins::extract::evict(&env.data.path().join("slopvac/trees")).unwrap();
     fs::remove_dir_all(env.data.path().join("slopvac/refs")).unwrap();
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
     assert_eq!(
-        fs::read(report.packs[0].tree.join("rules/a.yml")).unwrap(),
+        fs::read(report.plugins[0].tree.join("rules/a.yml")).unwrap(),
         b"rule: a\n"
     );
 }
 
 #[test]
-fn offline_sync_from_a_cold_cache_names_the_missing_pack_and_digest() {
+fn offline_sync_from_a_cold_cache_names_the_missing_plugin_and_digest() {
     let key = Key::primary();
     let p = publish(&key, "acme", FILES);
     let env = Env::new();
@@ -895,16 +895,16 @@ fn a_tampered_tree_is_reinstalled_online() {
         let pol = policy(&server.registry(), "acme", &[&key]);
         let lock = oci_lock(&server.registry(), &p);
         let first = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-        let tree = first.packs[0].tree.clone();
+        let tree = first.plugins[0].tree.clone();
         tamper(&tree);
         let states = status(&env.store(), env.project.path(), &lock).unwrap();
         assert!(
-            matches!(states[0].state, PackState::Tampered(_)),
+            matches!(states[0].state, PluginState::Tampered(_)),
             "{states:?}"
         );
 
         let again = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-        assert_eq!(again.packs[0].change, Change::Reinstalled);
+        assert_eq!(again.plugins[0].change, Change::Reinstalled);
         assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
         assert!(!tree.join("extra.yml").exists());
         let states = status(&env.store(), env.project.path(), &lock).unwrap();
@@ -922,7 +922,7 @@ fn a_tampered_tree_is_refused_offline_and_removed() {
     let pol = policy(&server.registry(), "acme", &[&key]);
     let lock = oci_lock(&server.registry(), &p);
     let first = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-    tamper_edit(&first.packs[0].tree);
+    tamper_edit(&first.plugins[0].tree);
     let err = run(&env, Network::Offline, &pol, &lock).unwrap_err();
     assert!(matches!(err, SyncError::CacheTampered { .. }), "{err:?}");
     assert_eq!(err.code(), "cache-tampered");
@@ -939,7 +939,7 @@ fn status_reports_missing_then_installed() {
     let c = client();
     let lock = oci_lock(&server.registry(), &p);
     let before = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(before[0].state, PackState::NotInstalled);
+    assert_eq!(before[0].state, PluginState::NotInstalled);
     assert!(!before[0].is_recorded());
     let report = run(
         &env,
@@ -951,7 +951,7 @@ fn status_reports_missing_then_installed() {
     let after = status(&env.store(), env.project.path(), &lock).unwrap();
     assert_eq!(
         after[0].state,
-        PackState::Recorded(report.packs[0].tree.clone())
+        PluginState::Recorded(report.plugins[0].tree.clone())
     );
 }
 
@@ -1053,7 +1053,7 @@ fn a_path_archive_whose_manifest_requires_the_locked_ids_twice_installs() {
     )
     .unwrap();
 
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
 }
 
 #[test]
@@ -1065,9 +1065,9 @@ fn a_path_archive_is_installed_by_its_digest_and_cached_for_offline_use() {
     let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
     let pol = KeyPolicy::default();
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
     assert_eq!(
-        fs::read(report.packs[0].tree.join("rules/a.yml")).unwrap(),
+        fs::read(report.plugins[0].tree.join("rules/a.yml")).unwrap(),
         b"rule: a\n"
     );
 }
@@ -1083,7 +1083,7 @@ fn recorded_archive(env: &Env) -> (Lockfile, PathBuf) {
     fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
     let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
     let report = run(env, Network::Offline, &KeyPolicy::default(), &lock).unwrap();
-    let tree = report.packs[0].tree.clone();
+    let tree = report.plugins[0].tree.clone();
     fs::set_permissions(&tree, fs::Permissions::from_mode(0o755)).unwrap();
     (lock, tree)
 }
@@ -1186,25 +1186,25 @@ fn a_path_source_directory_is_used_in_place_whatever_its_content() {
     let pol = KeyPolicy::default();
     let lock = lock_text(&[entry(None)]);
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(report.packs[0].change, Change::InPlace);
-    assert_eq!(report.packs[0].tree, dir);
+    assert_eq!(report.plugins[0].change, Change::InPlace);
+    assert_eq!(report.plugins[0].tree, dir);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+    assert_eq!(states[0].state, PluginState::InPlace(dir.clone()));
 
     // An edit, such as a rebuild, is not a change that the lock refuses.
     fs::write(dir.join("rules/a.yml"), b"rule: changed\n").unwrap();
     let report = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(report.packs[0].change, Change::InPlace);
+    assert_eq!(report.plugins[0].change, Change::InPlace);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+    assert_eq!(states[0].state, PluginState::InPlace(dir.clone()));
 
     // A lock from before the path alone was pinned holds a digest that no longer matches. It is
     // ignored.
     let old = lock_text(&[entry(Some(&format!("sha256:{}", "0".repeat(64))))]);
     let report = run(&env, Network::Offline, &pol, &old).unwrap();
-    assert_eq!(report.packs[0].change, Change::InPlace);
+    assert_eq!(report.plugins[0].change, Change::InPlace);
     let states = status(&env.store(), env.project.path(), &old).unwrap();
-    assert_eq!(states[0].state, PackState::InPlace(dir.clone()));
+    assert_eq!(states[0].state, PluginState::InPlace(dir.clone()));
 }
 
 /// `plugins status` resolves an in-place directory from the project root through handles, as
@@ -1291,11 +1291,11 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
     };
     let env = Env::new();
     let outside = support::scratch();
-    let packs = env.project.path().join("packs");
-    write_tree(&packs.join("local"), b"rule: inside\n");
+    let plugins = env.project.path().join("packs");
+    write_tree(&plugins.join("local"), b"rule: inside\n");
     write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
     let hash = slopvac_plugins::extract::tree_hash_as(
-        &packs.join("local"),
+        &plugins.join("local"),
         slopvac_plugins::extract::ExecSource::Modes,
     )
     .unwrap();
@@ -1307,13 +1307,13 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
     let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let store = env.store().with_resolve_hook({
         let hooked = std::sync::Arc::clone(&hooked);
-        let packs = packs.clone();
+        let plugins = plugins.clone();
         let real = env.project.path().join("packs.real");
         let target = outside.path().join("packs");
         std::sync::Arc::new(move |_: &Path| {
             if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                fs::rename(&packs, &real).unwrap();
-                std::os::unix::fs::symlink(&target, &packs).unwrap();
+                fs::rename(&plugins, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &plugins).unwrap();
             }
         })
     });
@@ -1326,7 +1326,7 @@ fn status_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_link
         "the hook ran once, between the resolve and the hash"
     );
     assert!(
-        matches!(&states[0].state, PackState::InPlace(_)),
+        matches!(&states[0].state, PluginState::InPlace(_)),
         "status hashes the tree it opened in the project: {:?}",
         states[0].state
     );
@@ -1351,11 +1351,11 @@ fn sync_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked
     };
     let env = Env::new();
     let outside = support::scratch();
-    let packs = env.project.path().join("packs");
-    write_tree(&packs.join("local"), b"rule: inside\n");
+    let plugins = env.project.path().join("packs");
+    write_tree(&plugins.join("local"), b"rule: inside\n");
     write_tree(&outside.path().join("packs/local"), b"rule: outside\n");
     let hash = slopvac_plugins::extract::tree_hash_as(
-        &packs.join("local"),
+        &plugins.join("local"),
         slopvac_plugins::extract::ExecSource::Modes,
     )
     .unwrap();
@@ -1367,13 +1367,13 @@ fn sync_hashes_an_in_place_directory_from_its_handle_after_an_ancestor_is_linked
     let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let store = env.store().with_resolve_hook({
         let hooked = std::sync::Arc::clone(&hooked);
-        let packs = packs.clone();
+        let plugins = plugins.clone();
         let real = env.project.path().join("packs.real");
         let target = outside.path().join("packs");
         std::sync::Arc::new(move |_: &Path| {
             if hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                fs::rename(&packs, &real).unwrap();
-                std::os::unix::fs::symlink(&target, &packs).unwrap();
+                fs::rename(&plugins, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &plugins).unwrap();
             }
         })
     });
@@ -1497,8 +1497,8 @@ fn path_archive_ancestor_swap(cached: bool) {
 fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
     use std::os::unix::fs::PermissionsExt as _;
     let env = Env::new();
-    let packs = env.project.path().join("packs");
-    let dir = packs.join("local");
+    let plugins = env.project.path().join("packs");
+    let dir = plugins.join("local");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("slopvac-plugin.toml"),
@@ -1515,10 +1515,10 @@ fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
          source = \"packs/local\"\ndigest = \"{}\"\n",
         hash.as_str()
     )]);
-    fs::set_permissions(&packs, fs::Permissions::from_mode(0o111)).unwrap();
-    let listable = fs::read_dir(&packs).is_ok();
+    fs::set_permissions(&plugins, fs::Permissions::from_mode(0o111)).unwrap();
+    let listable = fs::read_dir(&plugins).is_ok();
     let result = run(&env, Network::Offline, &KeyPolicy::default(), &lock);
-    fs::set_permissions(&packs, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&plugins, fs::Permissions::from_mode(0o755)).unwrap();
     if listable {
         // Root lists a directory whatever its mode, so the case cannot be provoked.
         return;
@@ -1561,8 +1561,8 @@ fn a_path_source_that_names_a_directory_refuses_an_archive(#[case] source: &str)
     assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
 }
 
-fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPack {
-    ResolvedPack {
+fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPlugin {
+    ResolvedPlugin {
         id: id.parse().unwrap(),
         version: version.parse().unwrap(),
         source: "oci://ghcr.io/acme/style:1.2.0".parse::<Source>().unwrap(),
@@ -1591,7 +1591,7 @@ fn ci_check_passes_on_a_match_and_exits_2_on_a_mismatch() {
 fn update_notices_separate_in_range_updates_from_out_of_range_releases() {
     let digest = format!("sha256:{}", "ab".repeat(32));
     let lock = lock_text(&[oci_entry("style", "ghcr.io", &digest, "A1B2C3D4E5F60718")]);
-    let id: PackId = "style".parse().unwrap();
+    let id: PluginId = "style".parse().unwrap();
     let ranges = BTreeMap::from([(id.clone(), parse_version_req("^1").unwrap())]);
     let v = |s: &str| s.parse::<Version>().unwrap();
     let available = BTreeMap::from([(id.clone(), vec![v("1.2.0"), v("1.3.0"), v("2.0.0")])]);
@@ -1602,7 +1602,7 @@ fn update_notices_separate_in_range_updates_from_out_of_range_releases() {
             "plugin style: 2.0.0 is available but outside the configured range; change the range to use it",
         ]
     );
-    let none: BTreeMap<PackId, VersionReq> = BTreeMap::new();
+    let none: BTreeMap<PluginId, VersionReq> = BTreeMap::new();
     assert_eq!(
         update_notices(&lock, &none, &available),
         Vec::<String>::new()
@@ -1652,7 +1652,7 @@ fn local_archive(env: &Env, id: &str, files: &[(&str, &[u8])]) -> String {
     )
 }
 
-/// A lock whose one plugin pack has `source` and a placeholder digest.
+/// A lock whose one plugin plugin has `source` and a placeholder digest.
 fn git_pin_lock(source: &str) -> String {
     format!(
         "schema_version = 3\n\n[[plugins]]\nid = \"tagger\"\nkind = \"code\"\n\
@@ -1733,7 +1733,7 @@ fn a_second_sync_waits_for_the_store_lock_and_then_sees_the_first_result() {
             let report = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
                 .sync(&lock)
                 .unwrap();
-            tx.send(report.packs[0].change.clone()).unwrap();
+            tx.send(report.plugins[0].change.clone()).unwrap();
         });
         assert!(
             rx.recv_timeout(std::time::Duration::from_millis(400))
@@ -1927,7 +1927,7 @@ fn concurrent_syncs_of_one_store_all_succeed_with_an_intact_tree() {
                     Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
                         .sync(&lock)
                         .unwrap()
-                        .packs[0]
+                        .plugins[0]
                         .change
                         .clone()
                 })
@@ -1962,9 +1962,9 @@ fn an_https_archive_is_downloaded_checked_installed_and_replayed_from_cache() {
         let lock = https_archive_lock(&server, &digest);
         let c = client();
         let report = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-        assert_eq!(report.packs[0].change, Change::Installed);
+        assert_eq!(report.plugins[0].change, Change::Installed);
         assert_eq!(
-            fs::read(report.packs[0].tree.join("rules/a.yml")).unwrap(),
+            fs::read(report.plugins[0].tree.join("rules/a.yml")).unwrap(),
             b"rule: a\n"
         );
         (lock, server.requests().len())
@@ -1973,7 +1973,7 @@ fn an_https_archive_is_downloaded_checked_installed_and_replayed_from_cache() {
     // The trees are removed and the server is not consulted: the cached download is enough.
     slopvac_plugins::extract::evict(&env.data.path().join("slopvac/trees")).unwrap();
     let again = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(again.packs[0].change, Change::Installed);
+    assert_eq!(again.plugins[0].change, Change::Installed);
 }
 
 #[test]
@@ -1988,7 +1988,7 @@ fn an_https_archive_with_the_wrong_digest_installs_and_caches_nothing() {
     let err = run(&env, Network::Online(&c), &pol, &lock).unwrap_err();
     assert_eq!(err.code(), "digest-mismatch", "{err:?}");
     env.assert_no_trees();
-    // Nothing was cached either: an offline run finds the pack missing.
+    // Nothing was cached either: an offline run finds the plugin missing.
     let err = run(&env, Network::Offline, &pol, &lock).unwrap_err();
     assert_eq!(err.code(), "offline-plugin-missing", "{err:?}");
 }
@@ -2003,8 +2003,8 @@ fn an_edited_record_cannot_make_sync_keep_another_tree() {
     ]);
     let pol = KeyPolicy::default();
     let first = run(&env, Network::Offline, &pol, &lock).unwrap();
-    let (tree_a, tree_b) = (first.packs[0].tree.clone(), first.packs[1].tree.clone());
-    let digest_a = lock.packs()[0].digest.to_string();
+    let (tree_a, tree_b) = (first.plugins[0].tree.clone(), first.plugins[1].tree.clone());
+    let digest_a = lock.plugins()[0].digest.to_string();
     let record = env
         .data
         .path()
@@ -2015,14 +2015,14 @@ fn an_edited_record_cannot_make_sync_keep_another_tree() {
 
     // Status only checks the record, and says so by name.
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::Recorded(tree_b));
+    assert_eq!(states[0].state, PluginState::Recorded(tree_b));
 
     // Sync re-derives the tree from the verified download.
     let again = run(&env, Network::Offline, &pol, &lock).unwrap();
-    assert_eq!(again.packs[0].tree, tree_a);
-    assert_eq!(again.packs[0].change, Change::Installed);
+    assert_eq!(again.plugins[0].tree, tree_a);
+    assert_eq!(again.plugins[0].change, Change::Installed);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
-    assert_eq!(states[0].state, PackState::Recorded(tree_a));
+    assert_eq!(states[0].state, PluginState::Recorded(tree_a));
 }
 
 #[cfg(unix)]
@@ -2037,7 +2037,7 @@ fn a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online() {
     let pol = policy(&server.registry(), "acme", &[&key]);
     let lock = oci_lock(&server.registry(), &p);
     let first = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-    let tree = first.packs[0].tree.clone();
+    let tree = first.plugins[0].tree.clone();
     // More than 20 000 nodes: past the bound the extractor never walks.
     fs::set_permissions(&tree, fs::Permissions::from_mode(0o755)).unwrap();
     let crowd = tree.join("crowd");
@@ -2046,8 +2046,11 @@ fn a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online() {
         fs::write(crowd.join(format!("f{i}")), b"").unwrap();
     }
     let again = run(&env, Network::Online(&c), &pol, &lock).unwrap();
-    assert_eq!(again.packs[0].change, Change::Reinstalled);
-    let aside = again.packs[0].quarantined.clone().expect("quarantine path");
+    assert_eq!(again.plugins[0].change, Change::Reinstalled);
+    let aside = again.plugins[0]
+        .quarantined
+        .clone()
+        .expect("quarantine path");
     assert!(aside.exists(), "{}", aside.display());
 }
 #[test]
@@ -2155,7 +2158,7 @@ fn a_list_that_names_other_artifacts_installs_normally() {
         &oci_lock(&server.registry(), &p),
     )
     .unwrap();
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
     assert_eq!(report.notices, vec![]);
 }
 /// What the cached revocation list holds for the locked entry, in the load-time table below.
@@ -2234,7 +2237,7 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
         .replace("kind = \"data\"", &format!("kind = \"{kind}\""));
     let lock = lock_text(&[entry]);
 
-    let result = refuse_revoked(&lock.packs()[0], false, &revocations);
+    let result = refuse_revoked(&lock.plugins()[0], false, &revocations);
 
     let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
     let expected = match cached {
@@ -2305,7 +2308,7 @@ fn tm27_a_stale_cache_offline_prints_a_notice_and_the_sync_runs() {
     run(&env, Network::Online(&c), &pol, &lock).unwrap();
     // NOW plus 31 days.
     let report = run_at(&env, Network::Offline, &pol, &lock, "2026-12-15T00:00:00Z").unwrap();
-    assert_eq!(report.packs[0].change, Change::Unchanged);
+    assert_eq!(report.plugins[0].change, Change::Unchanged);
     let codes: Vec<&str> = report.notices.iter().map(RevocationNotice::code).collect();
     assert_eq!(codes, vec!["revocation-list-stale"]);
 }
@@ -2390,7 +2393,7 @@ mod io_boundary {
         let report = Syncer::new(&store, Network::Online(&c), &pol, env.project.path(), &revs)
             .sync(&lock)
             .unwrap();
-        let tree = report.packs[0].tree.clone();
+        let tree = report.plugins[0].tree.clone();
         Installed {
             env,
             store,
@@ -2430,7 +2433,7 @@ mod io_boundary {
         let direct = i
             .store
             .inspect_as(
-                &i.lock.packs()[0].digest,
+                &i.lock.plugins()[0].digest,
                 slopvac_plugins::extract::ExecSource::Listed,
             )
             .unwrap_err();
@@ -2687,7 +2690,7 @@ mod python {
         ]);
         let report = t.sync(Network::Offline, true).unwrap();
         let key = EnvStore::key(&t.hash, "3.12");
-        assert_eq!(report.packs[0].python_env, Some(key.clone()));
+        assert_eq!(report.plugins[0].python_env, Some(key.clone()));
         assert_eq!(python_states(&t), [PythonState::Verified(key)]);
     }
 
@@ -2703,7 +2706,7 @@ mod python {
         );
         let report = t.sync(Network::Offline, true).unwrap();
         assert_eq!(
-            report.packs[0].python_env,
+            report.plugins[0].python_env,
             Some(EnvStore::key(&t.hash, "3.12"))
         );
         assert!(t.envs.load(&t.hash, "3.12").unwrap().is_some());
@@ -2726,7 +2729,7 @@ mod python {
         );
         assert!(!log.contains("^3.12"), "{log}");
         let key = EnvStore::key(&t.hash, ">=3.12,<4");
-        assert_eq!(report.packs[0].python_env, Some(key.clone()));
+        assert_eq!(report.plugins[0].python_env, Some(key.clone()));
         // Status finds the same environment, and a second sync reuses it.
         assert_eq!(python_states(&t), [PythonState::Verified(key)]);
         t.sync(Network::Offline, true).unwrap();
@@ -2744,7 +2747,7 @@ mod python {
     }
 
     #[test]
-    fn sync_builds_no_environment_for_a_pack_that_is_not_a_python_plugin() {
+    fn sync_builds_no_environment_for_a_plugin_that_is_not_a_python_plugin() {
         let data_manifest = "schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
         let mut t = Setup::python(&[("slopvac-plugin.toml", data_manifest)]);
         // The lock records the kind that the manifest declares.
@@ -2755,7 +2758,7 @@ mod python {
         )
         .unwrap();
         let report = t.sync(Network::Offline, true).unwrap();
-        assert_eq!(report.packs[0].python_env, None);
+        assert_eq!(report.plugins[0].python_env, None);
         assert_eq!(t.uv_log(), "");
     }
 
@@ -2763,7 +2766,7 @@ mod python {
     fn sync_without_a_python_build_configured_builds_nothing() {
         let t = Setup::python(&PLUGIN_FILES);
         let report = t.sync(Network::Offline, false).unwrap();
-        assert_eq!(report.packs[0].python_env, None);
+        assert_eq!(report.plugins[0].python_env, None);
         assert_eq!(t.uv_log(), "");
     }
 
@@ -2901,7 +2904,7 @@ mod python {
         assert_eq!(t.uv_log(), "", "uv ran");
     }
 
-    /// A pack that sync built once keeps its environment when uv is gone and the interpreter
+    /// A plugin that sync built once keeps its environment when uv is gone and the interpreter
     /// directory is no longer acceptable: a sound environment is reused before the build inputs
     /// are required, and nothing runs.
     #[test]
@@ -2921,7 +2924,7 @@ mod python {
             .unwrap();
 
         assert_eq!(
-            report.packs[0].python_env,
+            report.plugins[0].python_env,
             Some(EnvStore::key(&t.hash, "3.12"))
         );
         assert_eq!(t.uv_log(), built, "uv ran again");
@@ -2939,7 +2942,7 @@ mod python {
         )
     }
 
-    /// A shipped wheel whose sha256 is not the locked one, and a locked wheel that the pack does
+    /// A shipped wheel whose sha256 is not the locked one, and a locked wheel that the plugin does
     /// not ship, are each refused as a wheel fault at the sync boundary before the installer
     /// runs: the fake uv records no call. The public code stays `sync-failed`.
     #[rstest]
@@ -3198,7 +3201,7 @@ mod python {
     }
 
     #[test]
-    fn status_does_not_look_for_an_environment_of_a_pack_that_is_not_a_python_plugin() {
+    fn status_does_not_look_for_an_environment_of_a_plugin_that_is_not_a_python_plugin() {
         let t = Setup::python(&[(
             "slopvac-plugin.toml",
             PLUGIN_MANIFEST
@@ -3210,8 +3213,8 @@ mod python {
     }
 }
 
-fn locked_style(lock: &Lockfile) -> &slopvac_plugins::lock::LockedPack {
-    lock.get(&"style".parse::<PackId>().unwrap()).unwrap()
+fn locked_style(lock: &Lockfile) -> &slopvac_plugins::lock::LockedPlugin {
+    lock.get(&"style".parse::<PluginId>().unwrap()).unwrap()
 }
 
 #[test]
@@ -3293,7 +3296,7 @@ mod cache_reads {
 
     use slopvac_plugins::extract::Limits;
     use slopvac_plugins::oci::MAX_MANIFEST_BYTES;
-    use slopvac_plugins::sync::{CacheCause, MEDIA_PACK_LAYER, VerifiedTree};
+    use slopvac_plugins::sync::{CacheCause, MEDIA_PLUGIN_LAYER, VerifiedTree};
 
     use super::*;
 
@@ -3324,7 +3327,7 @@ mod cache_reads {
         let layer = parsed
             .layers
             .iter()
-            .find(|l| l.media_type == MEDIA_PACK_LAYER)
+            .find(|l| l.media_type == MEDIA_PLUGIN_LAYER)
             .unwrap();
         let by_type = |media: &str| {
             parsed
@@ -3378,13 +3381,13 @@ mod cache_reads {
                 self.env.project.path(),
                 &revs,
             )
-            .verify_cached_signature(&self.lock.packs()[0])
+            .verify_cached_signature(&self.lock.plugins()[0])
         }
 
         fn verified(&self, limits: Limits) -> Result<Option<VerifiedTree>, SyncError> {
             self.env
                 .store()
-                .verified_tree(&self.lock.packs()[0], limits)
+                .verified_tree(&self.lock.plugins()[0], limits)
         }
     }
 
@@ -3512,7 +3515,7 @@ mod cache_reads {
         let states = status(&c.env.store(), c.env.project.path(), &c.lock).unwrap();
 
         assert!(
-            matches!(states[0].state, PackState::Tampered(_)),
+            matches!(states[0].state, PluginState::Tampered(_)),
             "{states:?}"
         );
         assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: evil\n");
@@ -3652,8 +3655,8 @@ mod cache_reads {
 
         let report = repaired(&c);
 
-        assert!(report.packs[0].repaired, "{report:?}");
-        assert_eq!(report.packs[0].change, Change::Unchanged);
+        assert!(report.plugins[0].repaired, "{report:?}");
+        assert_eq!(report.plugins[0].change, Change::Unchanged);
         assert_eq!(fs::read(&c.manifest).unwrap(), c.published.manifest);
     }
 
@@ -3674,7 +3677,7 @@ mod cache_reads {
 
         let report = repaired(&c);
 
-        assert!(report.packs[0].repaired, "{report:?}");
+        assert!(report.plugins[0].repaired, "{report:?}");
         assert_eq!(fs::read(blob).unwrap(), original);
     }
 
@@ -3751,7 +3754,7 @@ mod cache_reads {
 
         let report = repaired(&c);
 
-        assert!(report.packs[0].repaired, "{report:?}");
+        assert!(report.plugins[0].repaired, "{report:?}");
         assert_eq!(fs::read(&c.layer).unwrap(), c.layer_bytes);
     }
 
@@ -3762,7 +3765,7 @@ mod cache_reads {
 
         let report = repaired(&c);
 
-        assert!(report.packs[0].repaired, "{report:?}");
+        assert!(report.plugins[0].repaired, "{report:?}");
         assert_eq!(fs::read(&c.layer).unwrap(), c.layer_bytes);
     }
 
@@ -3863,7 +3866,7 @@ mod cache_reads {
             .store()
             .with_archive_byte_counter(std::sync::Arc::clone(&counter));
 
-        let result = store.verified_tree(&c.lock.packs()[0], limits);
+        let result = store.verified_tree(&c.lock.plugins()[0], limits);
 
         assert!(result.is_err(), "{result:?}");
         let consumed = counter.load(std::sync::atomic::Ordering::SeqCst);
@@ -3923,7 +3926,7 @@ mod cache_reads {
 
         // Either sync refuses, or what it installed is the archive that was checked.
         if let Ok(report) = result {
-            let tree = &report.packs[0].tree;
+            let tree = &report.plugins[0].tree;
             assert!(
                 !tree.join("evil.txt").exists(),
                 "the swapped archive was installed"
@@ -3991,7 +3994,7 @@ mod cache_reads {
             .sync(&first)
             .unwrap();
 
-        assert!(!report.packs[0].repaired, "{report:?}");
+        assert!(!report.plugins[0].repaired, "{report:?}");
     }
 
     #[test]
@@ -4002,7 +4005,7 @@ mod cache_reads {
         let blocked = fs::read_dir(&trees).is_err();
 
         let result = c.env.store().inspect_as(
-            &c.lock.packs()[0].digest,
+            &c.lock.plugins()[0].digest,
             slopvac_plugins::extract::ExecSource::Listed,
         );
 
@@ -4177,7 +4180,7 @@ mod cache_reads {
         let a = a.unwrap();
         b.unwrap();
         assert!(
-            a.packs[0].repaired,
+            a.plugins[0].repaired,
             "sync B erased the repair of sync A: {a:?}"
         );
     }
@@ -4277,7 +4280,7 @@ mod cache_reads {
         );
     }
 
-    /// Packs whose archives the store caches but whose trees are gone, so a sync copies each
+    /// Plugins whose archives the store caches but whose trees are gone, so a sync copies each
     /// archive to the staging area again, and the lock that names them.
     fn cached_but_not_installed(env: &Env, count: usize) -> Lockfile {
         let entries: Vec<String> = (0..count)
@@ -4306,9 +4309,9 @@ mod cache_reads {
     #[test]
     fn staged_archives_hold_no_descriptor_until_install() {
         use std::sync::Mutex;
-        const PACKS: usize = 48;
+        const PLUGINS: usize = 48;
         let env = Env::new();
-        let lock = cached_but_not_installed(&env, PACKS);
+        let lock = cached_but_not_installed(&env, PLUGINS);
         let blobs = env.data.path().join("slopvac/blobs");
         let open: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
         let store = env.store().with_read_observer({
@@ -4326,10 +4329,10 @@ mod cache_reads {
             .sync(&lock)
             .unwrap();
         let open = open.lock().unwrap().clone();
-        assert_eq!(open.len(), PACKS, "{open:?}");
-        let (first, last) = (open[0], open[PACKS - 1]);
+        assert_eq!(open.len(), PLUGINS, "{open:?}");
+        let (first, last) = (open[0], open[PLUGINS - 1]);
         assert!(
-            last < first + PACKS / 2,
+            last < first + PLUGINS / 2,
             "{first} descriptors after the first copy, {last} after the last"
         );
     }
@@ -4480,7 +4483,7 @@ mod executable_set {
             Digest::of(&bytes)
         )]);
         let report = run(env, Network::Offline, &KeyPolicy::default(), &lock).unwrap();
-        (lock, report.packs[0].tree.clone())
+        (lock, report.plugins[0].tree.clone())
     }
 
     /// The permission bits of every file under `dir`, by relative path.
@@ -4581,12 +4584,12 @@ fn an_in_place_path_that_cannot_be_inspected_keeps_a_scrubbed_io_cause() {
          source = \"plugins/x\"\ndigest = \"sha256:{}\"\n",
         "00".repeat(32)
     )]);
-    let pack = lock.packs().first().expect("one pack");
+    let plugin = lock.plugins().first().expect("one pack");
     let err = env
         .store()
         .installed_tree(
             env.project.path(),
-            pack,
+            plugin,
             slopvac_plugins::extract::Limits::default(),
         )
         .unwrap_err();
@@ -4607,16 +4610,16 @@ fn an_in_place_path_that_cannot_be_inspected_keeps_a_scrubbed_io_cause() {
 fn an_in_place_tree_is_hashed_from_its_handle_after_an_ancestor_is_swapped() {
     let env = Env::new();
     let outside = support::scratch();
-    let packs = env.project.path().join("packs");
+    let plugins = env.project.path().join("packs");
     for (dir, rule) in [
-        (packs.join("local"), "inside"),
+        (plugins.join("local"), "inside"),
         (outside.path().join("packs/local"), "outside"),
     ] {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("rule.yml"), rule).unwrap();
     }
     let hash = slopvac_plugins::extract::tree_hash_as(
-        &packs.join("local"),
+        &plugins.join("local"),
         slopvac_plugins::extract::ExecSource::Modes,
     )
     .unwrap();
@@ -4625,19 +4628,19 @@ fn an_in_place_tree_is_hashed_from_its_handle_after_an_ancestor_is_swapped() {
          source = \"packs/local\"\ndigest = \"{}\"\n",
         hash.as_str()
     )]);
-    let pack = lock.packs().first().expect("one pack");
+    let plugin = lock.plugins().first().expect("one pack");
     let tree = env
         .store()
         .installed_tree(
             env.project.path(),
-            pack,
+            plugin,
             slopvac_plugins::extract::Limits::default(),
         )
         .unwrap()
         .expect("an in-place tree");
     assert!(tree.opened.is_some());
-    fs::rename(&packs, env.project.path().join("packs.real")).unwrap();
-    std::os::unix::fs::symlink(outside.path().join("packs"), &packs).unwrap();
+    fs::rename(&plugins, env.project.path().join("packs.real")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("packs"), &plugins).unwrap();
     let (seen, files) = tree.hash_capturing_files(1 << 20).unwrap();
     assert_eq!(seen, hash);
     assert_eq!(files["rule.yml"], b"inside");

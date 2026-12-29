@@ -932,7 +932,8 @@ pub(crate) fn with_plugin_runner<T>(
             // An id that is not a valid plugin id stops the run, and so do an invalid range and
             // an invalid source: dropping any of them would let the drift check and `outdated`
             // ignore the entry.
-            let pack = slopvac_plugins::config_id(index + 1, id).map_err(plugin_config_invalid)?;
+            let plugin =
+                slopvac_plugins::config_id(index + 1, id).map_err(plugin_config_invalid)?;
             let text = entry.get("source").and_then(|v| v.as_str()).unwrap_or("");
             let source = slopvac_plugins::config_source(id, text, &root, &declaring_dir)
                 .map_err(plugin_config_invalid)?;
@@ -942,8 +943,8 @@ pub(crate) fn with_plugin_runner<T>(
                 }
                 None => None,
             };
-            configured.push(slopvac_plugins::lock::ConfiguredPack::new(
-                pack, source, range,
+            configured.push(slopvac_plugins::lock::ConfiguredPlugin::new(
+                plugin, source, range,
             ));
         }
     }
@@ -972,7 +973,7 @@ pub(crate) fn with_plugin_runner<T>(
     // runner resolves no cache directory, so no other command fails on one; `plugins_in` adds
     // the cache for `add`, and `plugin_search` builds no runner.
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
-        .with_configured_packs(configured)
+        .with_configured_plugins(configured)
         .with_indexes(index_specs(config))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
@@ -2486,7 +2487,7 @@ mod plugin_dir_tests {
         );
 
         let found = with_plugin_runner(true, &env, &b, Some(&config), true, |runner, _| {
-            Ok(runner.locked_code("p").map(|pack| pack.id.to_string()))
+            Ok(runner.locked_code("p").map(|plugin| plugin.id.to_string()))
         });
 
         assert_eq!(found.ok().and_then(Result::ok).as_deref(), Some("p"));
