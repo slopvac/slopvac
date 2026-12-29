@@ -1420,7 +1420,7 @@ One hedge or none
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names a case after it. `in certain cases`, `in many cases` and `in most cases` are flagged with or without a bracket.
+- **What.** Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket after it names a case. The bracket opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if`, or it lists two or more two-word plural noun phrases split by commas, such as `(wide lines, odd characters)`. `in certain cases`, `in many cases` and `in most cases` are flagged with or without a bracket.
 - **Why.** A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.
 - **Fix.** Delete the hedging verbs and the quantifier, then name what changes.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`. Any other reason is reported, not honoured.

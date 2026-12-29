@@ -36,11 +36,25 @@ The archive may contain several invalid entries.
 <!-- silent: fp, "may" after a person states what is permitted -->
 You may use several fixtures in one test.
 
-<!-- silent: fp, a bracket that lists cases with a comma and no marker names the cases (slopvac-8l4.24.141) -->
+<!-- silent: fp, a bracket of two or more comma-separated plural noun phrases names the cases (slopvac-8l4.24.141) -->
 The full format falls back to a pretty row in some cases (wide lines, odd characters).
 
-<!-- silent: fp, a bracket that lists cases with a comma and no marker names the cases (slopvac-8l4.24.141) -->
+<!-- silent: fp, a bracket of two or more comma-separated plural noun phrases names the cases (slopvac-8l4.24.141) -->
 The check skips a file in some cases (binary files, empty files, huge files).
+
+<!-- fires: tp, near miss: instructions in the bracket name no case (slopvac-8l4.24.141) -->
+<!-- matches: in some cases -->
+The fallback runs in some cases (check logs, retry).
+
+<!-- fires: tp, near miss: instructions with a determiner name no case (slopvac-8l4.24.141) -->
+<!-- matches: in some cases -->
+The fallback runs in some cases (review the logs, rerun the check).
+
+<!-- fires: tp, near miss: an item that does not end in a plural noun names no case set -->
+The full format falls back to a pretty row in some cases (wide lines, odd input).
+
+<!-- fires: tp, near miss: clauses with a pronoun subject state outcomes, not cases -->
+The fallback runs in some cases (it fails, it retries).
 
 <!-- fires: tp, near miss: one word per item names no case -->
 The full format falls back to a pretty row in some cases (rare, flaky).

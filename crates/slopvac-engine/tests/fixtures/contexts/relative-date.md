@@ -7,7 +7,8 @@ Each wheel's own metadata names slopvac and this version.
 This version fixes the crash.
 
 <!-- fires: dropped shape (slopvac-8l4.24.138), a status cell with today is a relative date: the cell is right on the day it is written only, and no pattern tells it from "Due today" without hiding that true positive; write "on main" -->
-| Item | State today |
+<!-- matches: today -->
+| Item | State |
 |---|---|
 | `conformance-contract` | Runs today. |
 
@@ -49,20 +50,11 @@ Read the notes and this version will make sense.
 <!-- silent: fp, this release or this version as a named object -->
 Install the CLI and this version of the plugin.
 
-<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
+<!-- silent: known gap, dropped shape (slopvac-8l4.24.146): "and this release of" reads as a named object, so a subject with an of-phrase is missed. Only a variable-length lookbehind could tell it from the case below, and that takes the rule off the JIT (lead ruling in PR #1750 round 3: precision over recall) -->
 The trial expires and this release of the SDK removes the fallback.
 
-<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
-Tests pass and this version of the loader drops Python 3.9.
-
-<!-- fires: tp, a subject with an of-phrase before its verb (slopvac-8l4.24.146) -->
-The flag moved and this release of the CLI will read it from the config.
-
-<!-- silent: fp, an of-phrase that ends the sentence is a named object -->
-Build the wheel and this release of the library.
-
-<!-- silent: fp, an of-phrase that ends the sentence is a named object -->
-Pin the lock file and this version of the plugin for CI.
+<!-- silent: fp, the of-phrase object of an embedded clause, before the outer verb (slopvac-8l4.24.146) -->
+The script that names the nightly build and this release of the SDK removes the fallback.
 
 <!-- fires: tp, a subject with an aside after the comma -->
 The trial expires and this release, unlike the last, removes the fallback.
