@@ -90,3 +90,21 @@ Give the king a key, then take a reading.
 
 <!-- fires: "the following" stays flagged without the noun boundary, as in the 2.x parity record (review r8) -->
 The patch performs the following changes to the template.
+
+<!-- silent: a document is a thing, not an action -->
+The rule takes the documents with the longest paragraphs.
+
+<!-- silent: the clean case for a comment -->
+Add a comment to the file.
+
+<!-- silent: a listed concrete noun after make -->
+Make a comment on the pull request.
+
+<!-- silent: a listed concrete noun without an article that starts with "a" -->
+The parser takes arguments from the shell.
+
+<!-- silent: a listed concrete noun after provide -->
+Provide the attachment with the report.
+
+<!-- fires: an action noun with the ment ending stays flagged -->
+We make an improvement to the loader.
