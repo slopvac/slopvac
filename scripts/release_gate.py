@@ -32,7 +32,8 @@ only under the same checks with that tag equal to `--candidate`.
 
 The `docs-released` item reads the user install surfaces (`DOCS_SURFACES`). On a stable
 tag, and in full mode with `--candidate`, it fails when one pins a prerelease version or
-says "release candidate". Other runs only list what it found.
+says "release candidate". Those runs read the files tracked in the selected tag's commit,
+not the working tree. Other runs only list what they found.
 """
 
 from __future__ import annotations
@@ -418,26 +419,71 @@ _DOCS_TITLE = "User install docs pin no prerelease"
 _DOCS_SHOWN = 20
 
 
-def _docs_files(root: Path) -> list[Path]:
+def _surface_regex(pattern: str) -> re.Pattern[str]:
+    """`pattern` of DOCS_SURFACES as a regex for a tracked path, with Path.glob's
+    meaning: `*` stays inside one directory and `**` spans any number of them."""
+    parts = [
+        "(?:[^/]+/)*" if segment == "**" else re.escape(segment).replace(r"\*", "[^/]*") + "/"
+        for segment in pattern.split("/")
+    ]
+    return re.compile("".join(parts).removesuffix("/"))
+
+
+_SURFACE_REGEXES = {pattern: _surface_regex(pattern) for pattern in DOCS_SURFACES}
+# A reader of one surface file's bytes; it raises OSError or RuntimeError.
+DocsFiles = dict[str, Callable[[], bytes]]
+
+
+def _working_tree_docs(root: Path) -> DocsFiles:
     found = {p for pattern in DOCS_SURFACES for p in root.glob(pattern) if p.is_file()}
-    return sorted(found)
+    return {p.relative_to(root).as_posix(): p.read_bytes for p in sorted(found)}
 
 
-def docs_hits(root: Path) -> tuple[list[str], list[str]]:
-    """The `path:line: match` hits in the install surfaces under `root`, and the files
-    that could not be read as UTF-8."""
+def _git_bytes(root: Path, *args: str) -> bytes:
+    """The stdout of `git -C root ARGS`; RuntimeError when git fails."""
+    done = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True, check=False, stdin=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        error = done.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git {args[0]} failed: {error or done.returncode}")
+    return done.stdout
+
+
+def _committed_docs(root: Path, commit: str) -> DocsFiles:
+    """The surface files tracked in `commit`, read from the commit, not the working tree."""
+    listing = _git_bytes(root, "ls-tree", "-r", "-z", "--name-only", commit)
+    names = sorted(n for n in listing.decode("utf-8", "surrogateescape").split("\0") if n)
+    return {
+        name: functools.partial(_git_bytes, root, "cat-file", "blob", f"{commit}:{name}")
+        for name in names
+        if any(regex.fullmatch(name) for regex in _SURFACE_REGEXES.values())
+    }
+
+
+def docs_hits(files: DocsFiles) -> tuple[list[str], list[str]]:
+    """The `path:line: match` hits in the install surface `files`, and the files that
+    could not be read as UTF-8."""
     hits: list[str] = []
     unreadable: list[str] = []
-    for path in _docs_files(root):
-        name = path.relative_to(root).as_posix()
+    for name, read in files.items():
         try:
-            text = path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError) as err:
+            text = read().decode("utf-8")
+        except (OSError, RuntimeError, UnicodeDecodeError) as err:
             unreadable.append(f"{name} ({err.__class__.__name__})")
             continue
         for number, line in enumerate(text.splitlines(), start=1):
             hits += [f"{name}:{number}: {m.group(0)}" for m in _PRERELEASE.finditer(line)]
     return hits, unreadable
+
+
+def _missing_surfaces(files: DocsFiles) -> list[str]:
+    return [
+        pattern
+        for pattern, regex in _SURFACE_REGEXES.items()
+        if not any(regex.fullmatch(name) for name in files)
+    ]
 
 
 def check_docs_released(
@@ -446,23 +492,45 @@ def check_docs_released(
     """Fail when a user install surface pins a prerelease or says "release candidate".
 
     The item is enforced on a stable tag, and in full mode with `--candidate`, the
-    promotion check. Any other run only lists the hits and passes, so a candidate whose
-    docs still name it is not held up. An enforced run that cannot read a surface is
-    incomplete.
+    promotion check. An enforced run reads the files tracked in the commit of the tag it
+    selects (`--candidate` in full mode, else the stable `--tag`), so a local edit hides
+    nothing. It is incomplete when that tag does not resolve, a surface file cannot be
+    read, or a DOCS_SURFACES pattern matches no tracked file. Any other run reads the
+    working tree, only lists the hits and passes, so a candidate whose docs still name it
+    is not held up.
     """
-    enforced = _run_kind(tag) == "stable" or (full and candidate is not None)
-    hits, unreadable = docs_hits(root)
+    selected = candidate if full and candidate is not None else None
+    if selected is None and _run_kind(tag) == "stable":
+        selected = tag
+    source = "the working tree"
+    if selected is None:
+        files = _working_tree_docs(root)
+    else:
+        try:
+            commit = _git_bytes(
+                root, "rev-parse", "--verify", "--quiet", f"refs/tags/{selected}^{{commit}}"
+            ).decode("ascii").strip()
+            files = _committed_docs(root, commit)
+        except (OSError, RuntimeError, UnicodeDecodeError) as err:
+            reason = f"cannot read the install docs of tag {selected}: {err}"
+            return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, reason)
+        source = f"{selected} ({commit})"
+    hits, unreadable = docs_hits(files)
+    missing = _missing_surfaces(files)
     listing = "; ".join(hits[:_DOCS_SHOWN])
     if len(hits) > _DOCS_SHOWN:
         listing += f"; and {len(hits) - _DOCS_SHOWN} more"
     found = f"{len(hits)} prerelease mentions: {listing}" if hits else "no prerelease mention"
+    found = f"{source}: {found}"
     if unreadable:
         found += f"; unreadable: {', '.join(unreadable)}"
-    if not enforced:
+    if missing:
+        found += f"; no file for: {', '.join(missing)}"
+    if selected is None:
         return Result(_DOCS_ID, _DOCS_TITLE, PASS, f"reported only, not a promotion; {found}")
     if hits:
         return Result(_DOCS_ID, _DOCS_TITLE, FAIL, found)
-    if unreadable:
+    if unreadable or missing:
         return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, found)
     return Result(_DOCS_ID, _DOCS_TITLE, PASS, found)
 

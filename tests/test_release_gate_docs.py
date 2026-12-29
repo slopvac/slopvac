@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,7 +39,24 @@ MISSED_FORMS = [
 ]
 
 
-def tree(root: Path, files: dict[str, str | bytes]) -> Path:
+if shutil.which("git") is None:
+    pytest.skip("git is not installed", allow_module_level=True)
+
+# One clean file for each DOCS_SURFACES pattern, so an enforced run finds every surface.
+CLEAN_SURFACES = {
+    "README.md": "# slopvac\n\npip install slopvac==3.0.0\n",
+    "crates/slopvac/PYPI.md": "# slopvac\n",
+    "action.yml": "name: slopvac\n",
+    "docs/ci/github.md": "uses: slopvac/slopvac@v3.0.0\n",
+    "docs/hooks.md": "rev: v3.0.0\n",
+    "docs/migrate-2-to-3.md": "# Migrate\n",
+    "docs/guides/quick-start.md": "# Quick start\n",
+    "plugins/terms/README.md": "# terms\n",
+    "packages/slopvac-plugin/README.md": "# SDK\n",
+}
+
+
+def write(root: Path, files: dict[str, str | bytes]) -> None:
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +64,35 @@ def tree(root: Path, files: dict[str, str | bytes]) -> Path:
             path.write_bytes(text)
         else:
             path.write_text(text, encoding="utf-8")
+
+
+def git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        [
+            "git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+            "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args,
+        ],
+        capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+    )
+    return done.stdout.strip()
+
+
+def tree(
+    root: Path,
+    files: dict[str, str | bytes],
+    *,
+    surfaces: dict[str, str] = CLEAN_SURFACES,
+    tags: bool = True,
+) -> Path:
+    """`files` over a clean file for each surface, committed in a new repository. With
+    `tags` the commit carries the stable tag and the annotated candidate tag."""
+    write(root, {**surfaces, **files})
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "docs")
+    if tags:
+        git(root, "tag", STABLE)
+        git(root, "tag", "-a", "-m", "candidate", RC)
     return root
 
 
@@ -174,21 +222,66 @@ def test_a_hit_outweighs_an_unreadable_surface(tmp_path):
     assert item(root, STABLE).status == gate.FAIL
 
 
-def test_a_tree_with_no_surface_passes(tmp_path):
-    assert item(tmp_path, STABLE).status == gate.PASS
+@pytest.mark.parametrize("absent", list(CLEAN_SURFACES))
+def test_a_missing_surface_is_incomplete_when_enforced(tmp_path, absent):
+    surfaces = {name: text for name, text in CLEAN_SURFACES.items() if name != absent}
+    root = tree(tmp_path, {}, surfaces=surfaces)
+    result = item(root, STABLE)
+    assert result.status == gate.INCOMPLETE
+    assert "no file for" in result.evidence
+    assert item(root, None, candidate=RC, full=True).status == gate.INCOMPLETE
+    assert item(root, RC).status == gate.PASS
 
 
-def test_run_gate_carries_the_item_in_both_modes(tmp_path):
+def test_an_enforced_run_reads_the_tagged_commit_not_the_working_tree(tmp_path):
+    root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc14\n"})
+    # A clean-looking local edit, and a pinned surface removed from the checkout.
+    write(root, {"README.md": "pip install slopvac==3.0.0\n"})
+    result = item(root, None, candidate=RC, full=True)
+    assert result.status == gate.FAIL
+    assert "README.md:1" in result.evidence
+    assert git(root, "rev-parse", "HEAD") in result.evidence
+    assert item(root, STABLE).status == gate.FAIL
+    assert item(root, RC).status == gate.PASS
+
+
+def test_an_enforced_run_ignores_a_local_file_removal(tmp_path):
+    root = tree(tmp_path, {"docs/hooks.md": "rev: v3.0.0-rc.14\n"})
+    (root / "docs" / "hooks.md").unlink()
+    assert item(root, None, candidate=RC, full=True).status == gate.FAIL
+
+
+def test_an_enforced_run_ignores_a_local_pin_on_a_clean_candidate(tmp_path):
+    root = tree(tmp_path, {})
+    write(root, {"README.md": "pip install slopvac==3.0.0rc14\n"})
+    assert item(root, None, candidate=RC, full=True).status == gate.PASS
+    # A report-only run reads the working tree and lists the local pin.
+    rc_run = item(root, RC)
+    assert rc_run.status == gate.PASS
+    assert "README.md:1" in rc_run.evidence
+
+
+def test_an_enforced_run_whose_tag_does_not_resolve_is_incomplete(tmp_path):
+    root = tree(tmp_path, {}, tags=False)
+    for result in (item(root, STABLE), item(root, None, candidate=RC, full=True)):
+        assert result.status == gate.INCOMPLETE
+        assert "cannot read the install docs" in result.evidence
+
+
+def _refuse(argv):
+    return subprocess.CompletedProcess(argv, 1, "", "not available in this test")
+
+
+def test_run_gate_enforces_the_item_in_full_mode_and_on_a_stable_tag(tmp_path):
     root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc9\n"})
+    write(root, {"README.md": "pip install slopvac==3.0.0\n"})
     evidence = tmp_path / "missing-evidence.toml"
 
-    def runner(argv):
-        raise AssertionError(f"no command expected: {argv}")
+    def docs_row(**kwargs):
+        results = gate.run_gate({}, _refuse, evidence, docs_root=root, **kwargs)
+        return {r.id: r.status for r in results}[ITEM]
 
-    commands = gate.run_gate(
-        {}, runner, evidence, commands_only=True, tag=STABLE, docs_root=root
-    )
-    assert {r.id: r.status for r in commands}[ITEM] == gate.FAIL
-    rc = gate.run_gate({}, runner, evidence, commands_only=True, tag=RC, docs_root=root)
-    assert {r.id: r.status for r in rc}[ITEM] == gate.PASS
-
+    assert docs_row(candidate=RC) == gate.FAIL
+    assert docs_row(commands_only=True, tag=STABLE) == gate.FAIL
+    assert docs_row(commands_only=True, tag=RC, candidate=RC) == gate.PASS
+    assert docs_row(commands_only=True, tag=RC) == gate.PASS

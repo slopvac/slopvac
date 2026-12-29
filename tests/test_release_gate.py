@@ -137,6 +137,17 @@ def tools_installed(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def docs_released_passes(monkeypatch):
+    """An enforced docs-released item reads the tree of a real git tag, so here it
+    passes; tests/test_release_gate_docs.py covers it against tagged repositories."""
+
+    def passes(root, tag, *, candidate, full):
+        return gate.Result("docs-released", "User install docs pin no prerelease", "pass", "")
+
+    monkeypatch.setattr(gate, "check_docs_released", passes)
+
+
 def item_toml(item_id: str, **overrides) -> str:
     fields = {
         "id": item_id,

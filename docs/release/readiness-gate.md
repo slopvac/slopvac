@@ -214,7 +214,7 @@ It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0
 - In full mode with `--candidate`, the promotion check, a match fails the item as well.
 - Any other run, such as an `rc/vX.Y.Z-rc.N` tag or a pull request run, lists the matches and passes.
 
-When the item is enforced, a file it cannot read as UTF-8 makes it incomplete, unless a match already failed it. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
+When the item is enforced, it reads the files tracked in the commit of the selected tag, `--candidate` in full mode and else the stable `--tag`, not the working tree, so a local edit or a deleted file changes nothing. Unless a match already failed it, the item is incomplete when that tag does not resolve, when a file cannot be read as UTF-8, or when a pattern of the list above matches no tracked file. A run that is not enforced reads the working tree. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
 
 Record each approval as one table:
 
