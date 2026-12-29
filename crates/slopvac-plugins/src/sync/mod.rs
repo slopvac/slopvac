@@ -73,8 +73,8 @@ use verified::Cached;
 pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_dir, in_place_tree};
 
 use crate::extract::{
-    ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
-    open_regular_at, tree_hash_capturing_in, verify_tree_capturing,
+    ExecSource, ExtractError, Limits, StagedExtraction, StagedTree, TreeHash, open_regular_at,
+    stage_targz, tree_hash_capturing_in, verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -776,6 +776,9 @@ enum Acquired {
     /// A private copy of an archive, verified while it was copied. The install extracts from
     /// the copy and opens nothing by path.
     Archive(StagedArchive),
+    /// The tree that `plugins add` extracted from this archive when it checked it, hashed and
+    /// equal to the lock, not yet in the store. The install publishes it and extracts nothing.
+    Prepared(Box<StagedExtraction>),
     /// A tree fetched from a pinned git commit, hashed and equal to the lock,
     /// not yet in the store.
     Staged(Box<StagedTree>, Accepted),
@@ -924,12 +927,14 @@ impl<'a> Syncer<'a> {
 
     /// [`Syncer::sync`], with the revocation notices copied into `raised` as soon as the sync
     /// collects them, so a caller still has them when the sync fails after that. A git entry
-    /// whose tree `fetched` holds installs that tree instead of fetching it again.
+    /// whose tree `fetched` holds installs that tree instead of fetching it again, and an
+    /// archive entry whose tree `fetched` holds installs that tree instead of extracting it
+    /// again.
     pub(crate) fn sync_noting(
         &self,
         lock: &Lockfile,
         raised: &mut Vec<RevocationNotice>,
-        mut fetched: Option<FetchedTree>,
+        mut fetched: Option<Fetched>,
     ) -> Result<SyncReport, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
@@ -957,7 +962,10 @@ impl<'a> Syncer<'a> {
 
         let mut states = Vec::with_capacity(acquired.len());
         for (pack, how) in &acquired {
-            if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
+            if matches!(
+                how,
+                Acquired::Archive(..) | Acquired::Prepared(..) | Acquired::Staged(..)
+            ) {
                 let state = self
                     .store
                     .inspect_as(&pack.digest, exec_source_of(pack.source.kind(), false))?;
@@ -1118,7 +1126,7 @@ impl<'a> Syncer<'a> {
             id: pack.id.clone(),
             source,
         };
-        let archive = match how {
+        let done = match how {
             Acquired::InPlace(dir, manifest, hash) => {
                 Self::check_manifest(pack, manifest.as_deref())?;
                 return Ok((
@@ -1151,23 +1159,33 @@ impl<'a> Syncer<'a> {
                 };
                 return Ok((outcome(change, done.root, done.quarantined), accepted));
             }
-            Acquired::Archive(archive) => archive,
+            Acquired::Prepared(staged) => {
+                Self::check_manifest(pack, staged.manifest())?;
+                staged
+                    .install(&self.store.locked_trees(lock)?, Some(lock.trees_dir()))
+                    .map_err(extract)?
+            }
+            Acquired::Archive(archive) => {
+                // The copy was verified when acquisition made it and closed. It is reopened and
+                // checked again through the staging handle, extracted from that handle, and
+                // dropped (removed) when this function returns.
+                let file = archive.open()?;
+                let trees = self.store.locked_trees(lock)?;
+                let staged = self.stage_archive(&file, &trees, lock).map_err(extract)?;
+                if let Err(refused) = Self::check_manifest(pack, staged.manifest()) {
+                    staged
+                        .discard(&trees, Some(lock.trees_dir()))
+                        .map_err(extract)?;
+                    return Err(refused);
+                }
+                let done = staged
+                    .install(&trees, Some(lock.trees_dir()))
+                    .map_err(extract)?;
+                drop(file);
+                drop(archive);
+                done
+            }
         };
-        // The copy was verified when acquisition made it and closed. It is reopened and checked
-        // again through the staging handle, extracted from that handle, and dropped (removed)
-        // when this function returns.
-        let file = archive.open()?;
-        let trees = self.store.locked_trees(lock)?;
-        let done = extract_targz_accepting(
-            &file,
-            &trees,
-            Some(lock.trees_dir()),
-            self.limits,
-            |manifest| Self::check_manifest(pack, manifest),
-        )
-        .map_err(extract)??;
-        drop(file);
-        drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
         Store::record(lock, &pack.digest, &done.hash)?;
@@ -1190,12 +1208,12 @@ impl<'a> Syncer<'a> {
         lock: &StoreLock,
         pack: &LockedPack,
         revoked: &RevocationList,
-        fetched: &mut Option<FetchedTree>,
+        fetched: &mut Option<Fetched>,
     ) -> Result<Acquired, SyncError> {
         match pack.source.kind() {
             SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
-            SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
-            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel, revoked),
+            SourceKind::Archive(url) => self.acquire_archive(lock, pack, url, fetched),
+            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel, revoked, fetched),
             SourceKind::Git { url, commit } => self.acquire_git(lock, pack, url, commit, fetched),
         }
     }
@@ -1321,7 +1339,7 @@ impl<'a> Syncer<'a> {
         pack: &LockedPack,
         url: &str,
         commit: &str,
-        fetched: &mut Option<FetchedTree>,
+        fetched: &mut Option<Fetched>,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let extract = |source| SyncError::Extract {
@@ -1350,13 +1368,14 @@ impl<'a> Syncer<'a> {
                 Err(source) => return Err(extract(source)),
             }
         }
-        let (staged, accepted) =
-            if let Some(tree) = fetched.take_if(|f| f.accepted.hash == expected) {
-                (*tree.staged, tree.accepted)
-            } else {
-                self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
-                self.fetch_git(lock, id, url, commit)?
-            };
+        let (staged, accepted) = if let Some(Fetched::Git(tree)) =
+            fetched.take_if(|f| matches!(f, Fetched::Git(tree) if tree.accepted.hash == expected))
+        {
+            (*tree.staged, tree.accepted)
+        } else {
+            self.client(pack, SyncPhrase::WhatGitTree.as_static())?;
+            self.fetch_git(lock, id, url, commit)?
+        };
         if accepted.hash != expected {
             return Err(SyncError::DigestMismatch {
                 id: id.clone(),
@@ -1427,21 +1446,74 @@ impl<'a> Syncer<'a> {
         Ok((staged, Accepted { hash, manifest }))
     }
 
+    /// Extract `archive` into the staging area of the locked store `trees` ([`stage_targz`]).
+    fn stage_archive(
+        &self,
+        archive: impl Read,
+        trees: &Path,
+        lock: &StoreLock,
+    ) -> Result<StagedExtraction, ExtractError> {
+        #[cfg(feature = "test-support")]
+        self.store.count_extraction();
+        stage_targz(archive, trees, Some(lock.trees_dir()), self.limits)
+    }
+
+    /// What the check of the archive with digest `locked` staged, when `fetched` holds it. The
+    /// install publishes its tree and extracts nothing again.
+    fn take_prepared(fetched: &mut Option<Fetched>, locked: &Digest) -> Option<FetchedArchive> {
+        match fetched.take_if(|f| matches!(f, Fetched::Archive(a) if a.digest == *locked)) {
+            Some(Fetched::Archive(archive)) => Some(archive),
+            _ => None,
+        }
+    }
+
+    /// The tree that the check staged, when `prepared` holds it, and the private copy `cached` of
+    /// the cached archive otherwise.
+    fn prepared_or(prepared: Option<FetchedArchive>, cached: StagedArchive) -> Acquired {
+        match prepared {
+            Some(prepared) => Acquired::Prepared(Box::new(prepared.staged)),
+            None => Acquired::Archive(cached),
+        }
+    }
+
     fn acquire_archive(
         &self,
         lock: &StoreLock,
         pack: &LockedPack,
         url: &str,
+        fetched: &mut Option<Fetched>,
     ) -> Result<Acquired, SyncError> {
         let locked = Self::locked_digest(pack)?;
+        let prepared = Self::take_prepared(fetched, &locked);
         if let Some(staged) =
             self.store
                 .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
-            return Ok(Acquired::Archive(staged));
+            return Ok(Self::prepared_or(prepared, staged));
         }
-        let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
-        let mut tmp = self.download(lock, client, &pack.id, url)?;
+        // A cached archive that is missing, or that the lookup removed as damaged, is restored
+        // from the copy that the check of `plugins add` kept while that still has the locked
+        // digest, and downloaded again otherwise.
+        let (tree, kept) = prepared.map_or((None, None), |p| (Some(p.staged), p.repair_copy));
+        let kept = kept.and_then(|mut copy| {
+            let intact = copy.digest().is_ok_and(|actual| actual == locked);
+            intact.then_some(copy)
+        });
+        let mut tmp = if let Some(copy) = kept {
+            // Cache cleanup can remove the copy's staging name, which the commit needs. Its
+            // handle still holds the bytes, so they go into a new staging file.
+            if copy
+                .is_staged()
+                .map_err(|e| SyncError::Store(messages::download_store(&e)))?
+            {
+                copy
+            } else {
+                Self::copy_download(lock, &copy)?
+            }
+        } else {
+            let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
+            self.download(lock, client, &pack.id, url)?
+        };
         let actual = tmp
             .digest()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
@@ -1454,6 +1526,9 @@ impl<'a> Syncer<'a> {
             });
         }
         self.store.commit_blob(lock, tmp, &locked)?;
+        if let Some(tree) = tree {
+            return Ok(Acquired::Prepared(Box::new(tree)));
+        }
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
             &pack.id,
@@ -1468,6 +1543,7 @@ impl<'a> Syncer<'a> {
         pack: &LockedPack,
         rel: &str,
         revoked: &RevocationList,
+        fetched: &mut Option<Fetched>,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let io_source =
@@ -1508,6 +1584,7 @@ impl<'a> Syncer<'a> {
         // the cached one, and the list matches its digest before either is read.
         refuse_listed_artifact(pack, revoked, false)?;
         let locked = Self::locked_digest(pack)?;
+        let prepared = Self::take_prepared(fetched, &locked);
         if let Some(staged) =
             self.store
                 .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
@@ -1520,7 +1597,7 @@ impl<'a> Syncer<'a> {
             if actual != locked {
                 return Err(mismatch(actual.as_str()));
             }
-            return Ok(Acquired::Archive(staged));
+            return Ok(Self::prepared_or(prepared, staged));
         }
         let mut tmp = self.copy_path(lock, id, rel, &parent, &name)?;
         let actual = tmp
@@ -1530,6 +1607,9 @@ impl<'a> Syncer<'a> {
             return Err(mismatch(actual.as_str()));
         }
         self.store.commit_blob(lock, tmp, &locked)?;
+        if let Some(prepared) = prepared {
+            return Ok(Acquired::Prepared(Box::new(prepared.staged)));
+        }
         Ok(Acquired::Archive(self.store.stage_written(
             lock,
             &pack.id,
@@ -1606,7 +1686,7 @@ impl<'a> Syncer<'a> {
         };
         let lock = self.store.lock()?;
         let tmp = self.copy_path(&lock, id, rel, &parent, &name)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(&lock, id, tmp, ArchiveOrigin::Project)
     }
 
     /// The content of the `https://` archive `url` of plugin `id`, which no lock entry pins yet:
@@ -1620,7 +1700,7 @@ impl<'a> Syncer<'a> {
     ) -> Result<Content, SyncError> {
         let lock = self.store.lock()?;
         let tmp = self.download(&lock, client, id, url)?;
-        self.archive_content(&lock, id, tmp)
+        self.archive_content(&lock, id, tmp, ArchiveOrigin::Https)
     }
 
     /// The content of `commit` of the git repository `url` of plugin `id`, which no lock entry
@@ -1645,14 +1725,15 @@ impl<'a> Syncer<'a> {
 
     /// The digest and manifest of the archive in `tmp`, a private file of the store that joins
     /// the store only once the entry is accepted ([`Syncer::keep`]). The archive is extracted
-    /// into the staging area of the store, as the install extracts it, and the staged tree is
-    /// then dropped: an archive whose files the store's file system cannot create is refused
-    /// here, before add writes anything.
+    /// once, into the staging area of the store, and the staged tree is held for the install: an
+    /// archive whose files the store's file system cannot create is refused here, before add
+    /// writes anything.
     fn archive_content(
         &self,
         lock: &StoreLock,
         id: &PackId,
         mut tmp: Download,
+        origin: ArchiveOrigin,
     ) -> Result<Content, SyncError> {
         let digest = tmp
             .digest()
@@ -1660,38 +1741,61 @@ impl<'a> Syncer<'a> {
         let file = tmp
             .reopen()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
-        let mut manifest = None;
-        // The pass refuses its own tree once it has the manifest, so nothing is published.
+        // The tree stays staged for the install; an archive whose files the store's file system
+        // cannot create is refused here.
         let trees = self.store.locked_trees(lock)?;
         let staged =
-            extract_targz_accepting(file, &trees, Some(lock.trees_dir()), self.limits, |read| {
-                manifest = read.map(<[u8]>::to_vec);
-                Err(())
-            })
-            .map_err(|source| SyncError::Extract {
-                id: id.clone(),
-                source,
-            })?;
-        debug_assert!(staged.is_err(), "the staging pass publishes no tree");
+            self.stage_archive(file, &trees, lock)
+                .map_err(|source| SyncError::Extract {
+                    id: id.clone(),
+                    source,
+                })?;
+        let manifest = staged.manifest().map(<[u8]>::to_vec);
         Content::new(
             id,
             digest.as_str(),
             manifest,
-            Held::Blob(tmp, digest.clone()),
+            Held::Archive(tmp, digest.clone(), staged, origin),
         )
     }
 
+    /// A private copy of the download `tmp`, for the install to restore the cached archive from
+    /// without a second download. The install checks its digest before it uses it.
+    fn copy_download(lock: &StoreLock, tmp: &Download) -> Result<Download, SyncError> {
+        let mut copy = Store::blob_tempfile(lock)?;
+        tmp.reopen()
+            .and_then(|mut file| io::copy(&mut file, copy.as_file_mut()))
+            .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
+        Ok(copy)
+    }
+
     /// Keeps what `content` read, once its lock entry is accepted: an archive joins the store
-    /// under its digest, and a git tree is returned for [`Syncer::sync_noting`] to install.
-    pub(crate) fn keep(&self, content: Content) -> Result<Option<FetchedTree>, SyncError> {
+    /// under its digest, and a git tree or the tree of an archive is returned for
+    /// [`Syncer::sync_noting`] to install. The tree of an `https://` archive comes with a copy of
+    /// the archive, so the install can restore a cached archive that went missing in between.
+    pub(crate) fn keep(&self, content: Content) -> Result<Option<Fetched>, SyncError> {
         match content.held {
             Held::Nothing => Ok(None),
-            Held::Blob(tmp, digest) => {
+            Held::Tree(tree) => Ok(Some(Fetched::Git(tree))),
+            Held::Archive(tmp, digest, staged, origin) => {
                 let lock = self.store.lock()?;
+                let repair_copy = match origin {
+                    ArchiveOrigin::Project => None,
+                    ArchiveOrigin::Https => {
+                        #[cfg(feature = "test-support")]
+                        if self.store.repair_copy_fault {
+                            return Err(SyncError::Store("repair copy fault".to_owned()));
+                        }
+                        Some(Self::copy_download(&lock, &tmp)?)
+                    }
+                };
                 self.store.commit_blob(&lock, tmp, &digest)?;
-                Ok(None)
+                Ok(Some(Fetched::Archive(FetchedArchive {
+                    digest,
+                    staged,
+                    repair_copy,
+                })))
             }
-            Held::Tree(tree) => Ok(Some(tree)),
         }
     }
 }
@@ -1710,10 +1814,38 @@ pub(crate) struct Content {
 enum Held {
     /// Nothing: a directory in the project is used in place.
     Nothing,
-    /// An archive, still a private file of the store, and its digest.
-    Blob(Download, Digest),
     /// A git tree, staged and hashed.
     Tree(FetchedTree),
+    /// An archive, still a private file of the store, and its digest, with the tree that the
+    /// read extracted from it.
+    Archive(Download, Digest, StagedExtraction, ArchiveOrigin),
+}
+
+/// Where the read of an archive took it from, which decides how the install can restore a cached
+/// archive: a project archive is copied from the project again.
+#[derive(Clone, Copy, Debug)]
+enum ArchiveOrigin {
+    Project,
+    Https,
+}
+
+/// What `plugins add` fetched and staged, for the install to use instead of a second fetch or a
+/// second extraction.
+#[derive(Debug)]
+pub(crate) enum Fetched {
+    /// A git tree.
+    Git(FetchedTree),
+    /// The tree of an archive, with the digest of the archive it came from.
+    Archive(FetchedArchive),
+}
+
+/// The tree that the check of an archive staged, the digest of that archive, and, for an
+/// `https://` archive, a private copy of it.
+#[derive(Debug)]
+pub(crate) struct FetchedArchive {
+    digest: Digest,
+    staged: StagedExtraction,
+    repair_copy: Option<Download>,
 }
 
 /// A git tree that `plugins add` fetched, staged and hashed, for the install to use instead of

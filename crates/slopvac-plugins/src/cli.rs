@@ -372,7 +372,14 @@ pub struct Runner<'a> {
     /// sets it.
     #[cfg(feature = "test-support")]
     status_observer: Option<StatusObserver>,
+    /// Applied to the store of `add`, when a test sets it.
+    #[cfg(feature = "test-support")]
+    add_store: Option<AddStoreHook>,
 }
+
+/// What a test applies to the store of `add` ([`Runner::with_add_store_for_tests`]).
+#[cfg(feature = "test-support")]
+type AddStoreHook = std::sync::Arc<dyn Fn(Store) -> Store + Send + Sync>;
 
 /// What a test hangs on each tree that `status` inspected
 /// ([`Runner::with_status_observer_for_tests`]).
@@ -419,6 +426,8 @@ impl<'a> Runner<'a> {
             git: None,
             #[cfg(feature = "test-support")]
             status_observer: None,
+            #[cfg(feature = "test-support")]
+            add_store: None,
         }
     }
 
@@ -613,6 +622,21 @@ impl<'a> Runner<'a> {
     #[cfg(feature = "test-support")]
     pub fn with_status_observer_for_tests(mut self, observer: StatusObserver) -> Self {
         self.status_observer = Some(observer);
+        self
+    }
+
+    /// Test seam: `add` passes its store through `hook`, so a test can hang a lock hook on it
+    /// ([`Store::with_lock_hook`]) to change the cache between the check of an entry and its
+    /// install, or count extractions ([`Store::with_extraction_counter`]). Not part of the
+    /// supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_add_store_for_tests(
+        mut self,
+        hook: std::sync::Arc<dyn Fn(Store) -> Store + Send + Sync>,
+    ) -> Self {
+        self.add_store = Some(hook);
         self
     }
 
@@ -2718,6 +2742,11 @@ fn run_add(
     append(version.as_deref())?;
 
     let store = Store::new(&runner.dirs.data_dir);
+    #[cfg(feature = "test-support")]
+    let store = match &runner.add_store {
+        Some(hook) => hook(store),
+        None => store,
+    };
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
     let mut raised = Vec::new();
@@ -2806,7 +2835,7 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
 }
 
 /// Installs the entry that `add` locked, alone, as `sync` installs a lock, from the git tree
-/// that add fetched when it holds one. The sync's revocation notices that `said` holds were
+/// that add fetched or the archive tree that its check staged, when it holds one. The sync's revocation notices that `said` holds were
 /// already reported and are not repeated. A failure leaves the config and the lock written,
 /// and `plugins sync` finishes the install.
 fn add_install(

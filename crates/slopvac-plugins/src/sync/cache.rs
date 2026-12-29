@@ -215,7 +215,7 @@ impl Download {
 
     /// Whether the staging name, read without following a link, still names the file of this
     /// download. A name that is gone or names another file is `false`.
-    fn is_staged(&self) -> io::Result<bool> {
+    pub(super) fn is_staged(&self) -> io::Result<bool> {
         use std::os::unix::fs::MetadataExt as _;
         let own = self.file.metadata()?;
         match self.staging.symlink_metadata(&self.name) {
@@ -274,6 +274,9 @@ pub struct Store {
     observer: Option<ReadObserver>,
     #[cfg(feature = "test-support")]
     archive_bytes: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Counts each archive that sync extracts into staging.
+    #[cfg(feature = "test-support")]
+    extractions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// Called each time the store lock is asked for, once the store is prepared and the lock
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
@@ -288,6 +291,9 @@ pub struct Store {
     /// An OS error code that rewinding a staged copy fails with.
     #[cfg(feature = "test-support")]
     staging_seek_fault: Option<i32>,
+    /// Whether making the repair copy of a checked archive fails.
+    #[cfg(feature = "test-support")]
+    pub(super) repair_copy_fault: bool,
     /// Plugins whose cached files sync removed and fetched again in this run.
     repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PackId>>>,
 }
@@ -327,6 +333,8 @@ impl Store {
             #[cfg(feature = "test-support")]
             archive_bytes: None,
             #[cfg(feature = "test-support")]
+            extractions: None,
+            #[cfg(feature = "test-support")]
             lock_hook: None,
             #[cfg(feature = "test-support")]
             resolve_hook: None,
@@ -334,6 +342,8 @@ impl Store {
             staging_fault: None,
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
+            #[cfg(feature = "test-support")]
+            repair_copy_fault: false,
             repaired: std::sync::Arc::default(),
         }
     }
@@ -364,6 +374,19 @@ impl Store {
         self
     }
 
+    /// Add one to `counter` each time sync extracts an archive into staging, the check of
+    /// `plugins add` included.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_extraction_counter(
+        mut self,
+        counter: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        self.extractions = Some(counter);
+        self
+    }
+
     /// Call `hook` each time the store lock is asked for, once the store is prepared and the lock
     /// file is open, right before the call that can block.
     #[doc(hidden)]
@@ -391,6 +414,15 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_staging_write_fault(mut self, code: i32) -> Self {
         self.staging_fault = Some(code);
+        self
+    }
+
+    /// Make the copy that `plugins add` keeps to repair the cached archive fail.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_repair_copy_fault(mut self) -> Self {
+        self.repair_copy_fault = true;
         self
     }
 
@@ -425,6 +457,14 @@ impl Store {
     pub(super) fn count_archive_bytes(&self, n: u64) {
         if let Some(counter) = &self.archive_bytes {
             counter.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Count one extraction of an archive, if a test set a counter.
+    #[cfg(feature = "test-support")]
+    pub(super) fn count_extraction(&self) {
+        if let Some(counter) = &self.extractions {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
