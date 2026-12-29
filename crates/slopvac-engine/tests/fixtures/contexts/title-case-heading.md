@@ -11,7 +11,7 @@
 ## Install The Plugin With Vale
 
 <!-- silent: fp, a public identifier (a standards-body prefix and a number) is no capitalised word (slopvac-8l4.24.149) -->
-## RFC 9110 Semantics
+## CAPEC  66 Patterns
 
 <!-- silent: fp, a hyphenated public identifier -->
 ## CVE-2024-3094 Timeline
