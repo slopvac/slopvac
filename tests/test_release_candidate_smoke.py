@@ -370,6 +370,22 @@ def test_the_tag_reaches_the_shell_only_through_the_environment(workflow):
             assert "inputs." not in step.get("run", ""), step.get("name")
 
 
+@pytest.mark.parametrize(
+    ("ref", "code"),
+    [("refs/heads/main", 0), ("refs/heads/feature", 1), ("refs/tags/rc/v3.0.0-rc.14", 1)],
+)
+def test_the_verify_job_first_requires_a_dispatch_on_main(workflow, ref, code):
+    first = workflow["jobs"]["verify"]["steps"][0]
+    done = subprocess.run(
+        ["bash", "-c", first["run"]], env={**os.environ, "GITHUB_REF": ref},
+        capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == code, done.stdout + done.stderr
+    jobs = workflow["jobs"]
+    assert jobs["install"]["needs"] == "verify"
+    assert "verify" in jobs["evidence"]["needs"]
+
+
 # --- the evidence template ----------------------------------------------------------
 
 EXAMPLE = ROOT / "scripts" / "release-evidence.toml.example"

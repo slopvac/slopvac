@@ -277,6 +277,8 @@ def test_the_runbook_dispatches_each_check_by_its_file_and_input():
         "release-smoke-homebrew.yml",
     ]
     dispatches = {name: fields for name, _, fields in found}
+    # The candidate smoke test trusts the scripts and the key of the ref it runs on.
+    assert {name: ref for name, ref, _ in found}["release-candidate-smoke.yml"] == "main"
     for name, fields in dispatches.items():
         assert (ROOT / ".github" / "workflows" / name).is_file()
         inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
