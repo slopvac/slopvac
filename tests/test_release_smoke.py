@@ -249,24 +249,34 @@ def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stab
             assert "${{" not in s.get("run", ""), s
 
 
-def _runbook_dispatches(text: str) -> list[tuple[str, dict[str, str]]]:
-    """Every `gh workflow run <file> -f key=value` command in the fenced blocks of `text`."""
+def _runbook_dispatches(text: str) -> list[tuple[str, str | None, dict[str, str]]]:
+    """Every `gh workflow run <file> [--ref REF] -f key=value` command in the fenced
+    blocks of `text`, as (file, ref, fields)."""
     found = []
     for block in re.findall(r"^\s*```sh\n(.*?)^\s*```", text, flags=re.S | re.M):
         for line in block.splitlines():
             words = shlex.split(line)
             if words[:3] != ["gh", "workflow", "run"]:
                 continue
-            fields = dict(w.split("=", 1) for w in words[4:] if "=" in w)
-            assert words[4::2] == ["-f"] * len(fields), line
-            found.append((words[3], fields))
+            flags, values = words[4::2], words[5::2]
+            assert len(flags) == len(values), line
+            assert set(flags) <= {"-f", "--ref"} and flags.count("--ref") <= 1, line
+            ref = next((v for f, v in zip(flags, values) if f == "--ref"), None)
+            fields = dict(v.split("=", 1) for f, v in zip(flags, values) if f == "-f")
+            assert len(fields) == flags.count("-f"), line
+            found.append((words[3], ref, fields))
     return found
 
 
 def test_the_runbook_dispatches_each_check_by_its_file_and_input():
     text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
-    dispatches = dict(_runbook_dispatches(text))
-    assert set(dispatches) == {"release-smoke-homebrew.yml", "release-candidate-smoke.yml"}
+    found = _runbook_dispatches(text)
+    # One dispatch per check: a runbook that runs a check twice is a mistake.
+    assert sorted(name for name, _, _ in found) == [
+        "release-candidate-smoke.yml",
+        "release-smoke-homebrew.yml",
+    ]
+    dispatches = {name: fields for name, _, fields in found}
     for name, fields in dispatches.items():
         assert (ROOT / ".github" / "workflows" / name).is_file()
         inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
