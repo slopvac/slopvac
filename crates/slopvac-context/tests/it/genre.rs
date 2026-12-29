@@ -45,6 +45,25 @@ fn heading_signal_reaches_the_threshold_exactly() {
     assert_eq!(r.reasons[0].detail, "heading `Release notes` (+3)");
 }
 
+/// A section titled Changelog, Migration or Upgrade is half the threshold: a README with one
+/// is no change communication, while two such headings or a release-notes heading decide.
+#[test]
+fn a_lone_changelog_migration_or_upgrade_heading_stays_consumer() {
+    for heading in ["Changelog", "Migration", "Upgrade guide", "Upgrading"] {
+        let r = resolve("README.md", &format!("# T\n\n## {heading}\n\nA.\n"));
+        assert_eq!(r.id, "consumer", "{heading}");
+    }
+    for heading in ["Release notes", "What's new", "Breaking changes"] {
+        let r = resolve("README.md", &format!("# T\n\n## {heading}\n\nA.\n"));
+        assert_eq!(r.id, "change-comms", "{heading}");
+    }
+    let r = resolve(
+        "README.md",
+        "# T\n\n## Changelog\n\nA.\n\n## Summary\n\nB.\n",
+    );
+    assert_eq!(r.id, "change-comms");
+}
+
 #[test]
 fn a_signal_counts_once_however_many_headings_match() {
     let r = resolve("x.md", "# T\n\n## Context\n\nA.\n\n## Decision\n\nB.\n");
