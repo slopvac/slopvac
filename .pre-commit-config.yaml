@@ -153,6 +153,23 @@ repos:
               test_workflow_write_permissions|test_nightly_rerun|test_gitleaks_cache|
               test_merge_group_ci|workflow_files)\.py
           )$
+      # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
+      # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
+      - id: codspeed-routing
+        name: codspeed routing
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_codspeed_plan.py
+          tests/test_merge_group_ci.py::test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request
+        language: system
+        pass_filenames: false
+        files: |
+          (?x)^(
+            \.github/workflows/codspeed\.yml|codspeed\.yml|
+            scripts/ci/(codspeed_plan|docs_scope)\.py|
+            (crates/[^/]+/)?Cargo\.toml|crates/[^/]+/benches/[^/]+\.rs|
+            tests/(test_codspeed_plan|test_merge_group_ci|workflow_expr)\.py
+          )$
       # The offline order of the ts-sdk contents job: the packed-set assertion runs after the pack
       # step and before the checker. actionlint does not enforce it; the check reads parsed YAML.
       - id: ts-sdk-contents-order

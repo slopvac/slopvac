@@ -15,7 +15,9 @@ name: codspeed
 #          (gen picks the generation). A pull request never runs it, the label bench:macro
 #          included: dispatch the workflow with macro_test to measure a branch.
 # exec     simulation and Memory of the shipped binary, from the `exec` entries of codspeed.yml
-#          at the repository root: process start-up and a lint of one fixture.
+#          at the repository root: process start-up and a lint of one fixture. Walltime on a
+#          Gen 1 macro runner for the same entries, which are dominated by system calls, on the
+#          same events as the benches job's walltime.
 #
 # Push to main, the nightly run and a release candidate run every benchmark, so the baseline
 # that CodSpeed fills a partial pull request run from stays complete.
@@ -141,8 +143,16 @@ jobs:
       # request the build step also cuts that file to the entries the diff can move.
       build: ${{ needs.plan.outputs.exec-build }}
       arch: '["x64"]'
-      # No paths and no macro jobs: the simulation job checks the inputs and the check job goes.
-      static-matrix: true
-      macro: none
+      # No paths. On a pull request the simulation job checks the inputs and the check job goes;
+      # every other event keeps the check job, which plans the walltime job.
+      static-matrix: ${{ github.event_name == 'pull_request' }}
+      # The four `exec` entries start the binary and spend most of their time in system calls,
+      # which simulation leaves out. Walltime measures them on a Gen 1 macro runner, nightly, on a
+      # release candidate and on a dispatch with macro_test; a pull request never runs it. No
+      # `macro-command`: the job runs the `exec` entries of ./codspeed.yml, as the simulation does.
+      macro: ${{ github.event_name == 'pull_request' && 'none' || inputs.gen || 'gen1' }}
+      macro-schedule: "17 3 * * *"
+      macro-test: ${{ inputs.macro_test || false }}
+      release: ${{ startsWith(github.ref, 'refs/tags/rc/') }}
       # The baseline build and run take about 6 minutes; a pull request targets 5.
       timeout-minutes: 60

@@ -1177,10 +1177,8 @@ def test_ts_sdk_contents_asserts_the_packed_set_before_the_checker():
 
 def test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request():
     jobs = load("codspeed.yml")["jobs"]
-    assert str(jobs["exec"]["with"]["static-matrix"]).lower() == "true"
-    assert jobs["benches"]["with"]["static-matrix"] == (
-        "${{ github.event_name == 'pull_request' }}"
-    )
+    for job in ("benches", "exec"):
+        assert jobs[job]["with"]["static-matrix"] == "${{ github.event_name == 'pull_request' }}"
 
 
 def _path_filter_matches(patterns: list[str], path: str) -> bool:

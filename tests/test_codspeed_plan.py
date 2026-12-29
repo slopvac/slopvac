@@ -306,8 +306,8 @@ JOBS = WORKFLOW["jobs"]
     ],
 )
 def test_no_walltime_job_starts_on_a_pull_request(context):
-    assert value(JOBS["benches"]["with"]["macro"], context) == "none"
-    assert JOBS["exec"]["with"]["macro"] == "none"
+    for job in ("benches", "exec"):
+        assert value(JOBS[job]["with"]["macro"], context) == "none"
 
 
 @pytest.mark.parametrize(
@@ -317,8 +317,17 @@ def test_no_walltime_job_starts_on_a_pull_request(context):
         ({"github.event_name": "workflow_dispatch", "inputs.gen": "gen2"}, "gen2"),
     ],
 )
-def test_walltime_keeps_its_generation_off_a_pull_request(context, gen):
-    assert value(JOBS["benches"]["with"]["macro"], context) == gen
+@pytest.mark.parametrize("job", ["benches", "exec"])
+def test_walltime_keeps_its_generation_off_a_pull_request(job, context, gen):
+    assert value(JOBS[job]["with"]["macro"], context) == gen
+
+
+def test_the_exec_entries_run_in_walltime_with_no_command_of_their_own():
+    # Empty `command` and `macro-command` make the macro job run the entries of codspeed.yml.
+    with_ = JOBS["exec"]["with"]
+    assert "command" not in with_
+    assert "macro-command" not in with_
+    assert with_["macro-schedule"] == JOBS["benches"]["with"]["macro-schedule"]
 
 
 # The shared block reads `pr-mode` on a pull request and `mode` on every other event.
