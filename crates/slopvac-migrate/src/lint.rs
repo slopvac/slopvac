@@ -232,14 +232,14 @@ pub struct EngineLinter {
 }
 
 /// Builds the rule sets of a deferred [`EngineLinter`].
-pub type RuleLoader = Box<dyn Fn() -> Result<Vec<RuleSet>, Error> + Send + Sync>;
+pub type RuleLoader = Box<dyn Fn() -> Result<Vec<Arc<RuleSet>>, Error> + Send + Sync>;
 
 impl EngineLinter {
-    /// An engine over `sets`, with settings from `configure`.
+    /// An engine over `sets`, owned or shared, with settings from `configure`.
     #[must_use]
-    pub fn new(sets: Vec<RuleSet>, configure: Box<dyn Configure>) -> Self {
+    pub fn new<S: Into<Arc<RuleSet>>>(sets: Vec<S>, configure: Box<dyn Configure>) -> Self {
         let cell = OnceLock::new();
-        let _ = cell.set(sets.into_iter().map(Arc::new).collect());
+        let _ = cell.set(sets.into_iter().map(Into::into).collect());
         Self {
             sets: cell,
             loader: None,
@@ -269,7 +269,7 @@ impl EngineLinter {
             return Ok(sets.clone());
         }
         let built = match &self.loader {
-            Some(load) => load()?.into_iter().map(Arc::new).collect(),
+            Some(load) => load()?,
             None => Vec::new(),
         };
         Ok(self.sets.get_or_init(|| built).clone())

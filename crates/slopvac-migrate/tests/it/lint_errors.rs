@@ -14,7 +14,10 @@ fn a_document_the_engine_refuses_keeps_the_engine_error_as_the_source() {
     let dir = tempfile::tempdir().unwrap();
     // 300000 sentences of 4 bytes are over the engine's sentence budget.
     std::fs::write(dir.path().join("big.md"), "Go. ".repeat(300_000)).unwrap();
-    let linter = EngineLinter::new(Vec::new(), Box::new(support::NoConfig));
+    let linter = EngineLinter::new(
+        Vec::<slopvac_rules::RuleSet>::new(),
+        Box::new(support::NoConfig),
+    );
     let error = linter.lint(dir.path(), Phase::Before, &[]).unwrap_err();
     assert!(matches!(error, Error::LintDocument { .. }), "{error}");
     assert_eq!(error.code(), "migrate-lint-failed");

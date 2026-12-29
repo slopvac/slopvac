@@ -48,7 +48,10 @@ fn a_lint_read_failure_under_a_relative_root_names_the_file_below_the_root() {
     std::fs::write(outer.path().join("checkout/b.md"), DIRECTIVE).unwrap();
     std::env::set_current_dir(outer.path()).unwrap();
 
-    let linter = Corrupting(EngineLinter::new(Vec::new(), Box::new(support::NoConfig)));
+    let linter = Corrupting(EngineLinter::new(
+        Vec::<slopvac_rules::RuleSet>::new(),
+        Box::new(support::NoConfig),
+    ));
     let m = command().get_matches_from(["migrate", "checkout"]);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let state = tempfile::tempdir().unwrap();

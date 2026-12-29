@@ -29,7 +29,7 @@ use slopvac_plugins::sign::{KeyPolicy, PinScope, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::OpenedDir;
 use slopvac_plugins::sync::{Store, SyncError, VerifiedTree};
 use slopvac_plugins::{PluginError, Reported, RunError};
-use slopvac_rules::{CompileOptions, RuleSet};
+use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
 use crate::pack::LoadFor;
@@ -1331,12 +1331,13 @@ impl Packs {
         load_for: LoadFor,
     ) -> Result<Self, SyncedError> {
         let limits = *budget.limits();
-        // A later load of the run reads the core again, under a budget of its own, so the run
-        // budget counts the core once.
+        // A later load of the run takes the core under a budget of its own, so the run budget
+        // counts the core once. Either load takes the process's shared core, or compiles a fresh
+        // one where the budget requires it (`LoadedPack::embedded_core_within`).
         let core = if budget.charge_core_once() {
-            LoadedPack::load_embedded_core(&mut Budget::new(limits), &CompileOptions::default())?
+            LoadedPack::embedded_core_within(&mut Budget::new(limits))?
         } else {
-            LoadedPack::load_embedded_core(budget, &CompileOptions::default())?
+            LoadedPack::embedded_core_within(budget)?
         };
         let mut packs = vec![core];
         packs.extend(load_inner(

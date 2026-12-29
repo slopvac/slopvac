@@ -380,7 +380,7 @@ fn counting_linter() -> (EngineLinter, Arc<AtomicUsize>) {
                 [(PathBuf::from("orwell.json"), category.to_string())],
                 &CompileOptions::default(),
             )
-            .map(|set| vec![set])
+            .map(|set| vec![Arc::new(set)])
             .map_err(|e| Error::Lint(e.to_string()))
         }),
         Box::new(support::NoConfig),
