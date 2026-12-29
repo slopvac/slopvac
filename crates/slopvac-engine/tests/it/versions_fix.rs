@@ -1,6 +1,7 @@
 //! `core:prose-craft.versions` under `--fix`, run from the shipped rule data (slopvac-sc49.36):
 //! a plural stays plural, and `older or newer than X`, a comparison, is not rewritten as a
-//! range. `or newer` and `or older` become a range only after a token with a digit and only when the phrase ends there (punctuation,
+//! range. `or newer` and `or older` become a range only after a version token (a digit, a
+//! capitalized name or a closing parenthesis) and only when the phrase ends there (punctuation,
 //! end of line, or a verb such as `is`); a noun after it makes it an adjective, so the finding
 //! reports with no fix. Each case is one document: the exact text the fix writes, and the
 //! matched texts.
@@ -82,7 +83,15 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::same_age_or_newer_end("Keep files of the same age or newer.", "Keep files of the same age or newer.", &[])]
 #[case::the_same_or_newer("Use the same or newer.", "Use the same or newer.", &[])]
 #[case::old_or_newer_files("It reads old or newer files.", "It reads old or newer files.", &[])]
-#[case::go_or_newer("Use Go or newer.", "Use Go or newer.", &[])]
+// A version name with no digit: a capitalized word or a closing parenthesis.
+#[case::go_or_newer("Use Go or newer.", "Use Go and later.", &["or newer"])]
+#[case::go_or_newer_is("Go or newer is required.", "Go and later is required.", &["or newer"])]
+#[case::stable_or_newer("Use the compiler (stable) or newer.", "Use the compiler (stable) and later.", &["or newer"])]
+#[case::sonoma("It needs macOS Sonoma or newer.", "It needs macOS Sonoma and later.", &["or newer"])]
+#[case::sonoma_older("It needs macOS Sonoma or older.", "It needs macOS Sonoma and earlier.", &["or older"])]
+#[case::lowercase_same_ends("Use the same or newer.", "Use the same or newer.", &[])]
+#[case::capital_same_ends("Same or newer.", "Same or newer.", &[])]
+#[case::name_then_noun("Go or newer files stay.", "Go or newer files stay.", &[])]
 // A noun after the range makes `or newer` an adjective: report it, write no fix.
 #[case::shard_older_backups("Delete shard 2 or older backups.", "Delete shard 2 or older backups.", &["or older backups"])]
 #[case::node_newer_builds("Node 18 or newer builds.", "Node 18 or newer builds.", &["or newer builds"])]
