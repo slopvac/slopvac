@@ -4,7 +4,8 @@
 # (BSD-3-Clause WITH PCRE2-exception) and sljit (BSD-2-Clause) as C sources. The clarify
 # block below makes cargo-about report all three, each tied to a checksummed excerpt of
 # the vendored source. A checksum mismatch after a `pcre2-sys` bump fails the run, which
-# is the cue to re-read the licences. The full texts ship in
+# is the cue to re-read the licences. The workspace builds vendor/pcre2-sys, PCRE2 10.50,
+# whose excerpts match those of 10.46. The full texts ship in
 # crates/slopvac-pcre2/licenses/ (PCRE2.txt, SLJIT.txt) for the release notices.
 accepted = [
   "Apache-2.0",

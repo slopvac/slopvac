@@ -35,8 +35,8 @@ use pcre2_sys::{
 
 use crate::{CallMeter, Limits};
 
-/// The callout block of PCRE2 10.46, `pcre2_callout_block` in `pcre2.h`, which `pcre2-sys`
-/// does not bind. The layout is that of version 2 of the block; the fields after
+/// The callout block of PCRE2 10.46 to 10.50, `pcre2_callout_block` in `pcre2.h`, which
+/// `pcre2-sys` does not bind. The layout is that of version 2 of the block; the fields after
 /// `next_item_length` are never read.
 #[repr(C)]
 struct CalloutBlock {
@@ -626,7 +626,7 @@ pub(crate) fn exec(
     Ok(rc)
 }
 
-/// The linked library's version string, such as `10.46 2025-08-27`.
+/// The linked library's version string, such as `10.50 2026-12-14`.
 pub(crate) fn version_string() -> String {
     // SAFETY: with a null `where`, `pcre2_config` only returns the needed buffer size
     // (in bytes, terminator included) for string-valued items such as the version.

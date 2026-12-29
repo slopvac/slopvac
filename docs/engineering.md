@@ -913,7 +913,9 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 
 - Departure: `pcre2-sys` pinned to `=0.2.10`
 - Standard: Floating dependency version
-- Reason: Version 0.2.10 vendors PCRE2 10.46, and the rules need 10.43 or later.
+- Reason: Version 0.2.10 vendors PCRE2 10.46, and the rules need 10.43 or later. The root
+  `[patch.crates-io]` replaces it with `vendor/pcre2-sys`, the same crate with PCRE2 10.50
+  (`vendor/pcre2-sys/VENDOR.md`).
 - Source: [`Cargo.toml`](../Cargo.toml)
 
 ### markdown from a vendored copy

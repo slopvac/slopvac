@@ -29,7 +29,7 @@ pub enum VersionError {
     },
 }
 
-/// The linked PCRE2's version string, such as `10.46 2025-08-27`.
+/// The linked PCRE2's version string, such as `10.50 2026-12-14`.
 #[must_use]
 pub fn linked_version() -> String {
     ffi::version_string()
@@ -105,5 +105,14 @@ mod tests {
     #[test]
     fn the_linked_library_meets_the_minimum() {
         assert_eq!(ensure_supported_version(), Ok(()), "{}", linked_version());
+    }
+
+    /// The workspace's `[patch.crates-io]` links vendor/pcre2-sys, PCRE2 10.50, not the 10.46
+    /// of the crates.io `pcre2-sys` 0.2.10, whose memory-safety bugs an authored terms pattern
+    /// can reach. A dependency change that drops the patch fails here.
+    #[test]
+    fn the_linked_pcre2_is_the_vendored_10_50_or_later() {
+        let linked = linked_version();
+        assert!(parse(&linked).is_some_and(|v| v >= (10, 50)), "{linked}");
     }
 }

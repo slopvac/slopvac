@@ -14,7 +14,8 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-# Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
+# Pinned: 0.2.10, patched by the root Cargo.toml to vendor/pcre2-sys, PCRE2 10.50; the rules
+# need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = { workspace = true }
 thiserror = { workspace = true }
 
