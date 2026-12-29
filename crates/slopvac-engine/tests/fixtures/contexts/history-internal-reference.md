@@ -162,3 +162,12 @@ See RFC 9110 and CVE-2024-1234.
 
 <!-- silent: hyphenated standard and weakness ids are not tracker ids -->
 The page covers ISO-27001, RFC-9110 and CWE-79.
+
+<!-- silent: dropped shape (#1726, lead-approved precision drop), git blame as a source for the origin of a check -->
+Git blame shows the check came from the first port.
+
+<!-- silent: dropped shape, git log as a source for the origin of a flag -->
+Git log shows the flag was added for the importer.
+
+<!-- silent: near-miss, git blame output that marks an uncommitted line -->
+Git blame shows the line was added by your working-tree edit, marked Not Committed Yet.
