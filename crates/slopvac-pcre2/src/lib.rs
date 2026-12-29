@@ -555,9 +555,8 @@ impl Regex {
 ///
 /// A search is charged one unit at each callout, plus one more for each eight capture groups
 /// (the JIT copies the capture vector at each callout), plus the bytes the subject position
-/// moved since the last callout of the same match attempt, times the units a byte of the
-/// pattern (more than one when a class of it lists several Unicode properties), plus the
-/// advance charge of the item after the callout (see the `items` module). Each call is also charged the bytes from its
+/// moved since the last callout of the same match attempt, plus the advance charge of the item
+/// after the callout (see the `items` module). Each call is also charged the bytes from its
 /// start offset to the end of its match, or to the end of the subject when it finds none: the
 /// advance from one start position to the next, which PCRE2 makes between callouts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,8 +604,6 @@ pub(crate) struct CallMeter<'a> {
     meter: &'a mut WorkMeter,
     charges: &'a [items::ItemCharge],
     per_callout: u64,
-    /// The units each byte that the subject position moves costs.
-    units_per_byte: u64,
     /// The start of the current match attempt, `None` before the first callout of a call.
     attempt: Option<usize>,
     /// The subject position at the last callout of the attempt.
@@ -634,7 +631,7 @@ impl CallMeter<'_> {
             self.attempt = Some(start);
             self.last = start;
         }
-        let moved = (position.abs_diff(self.last) as u64).saturating_mul(self.units_per_byte);
+        let moved = position.abs_diff(self.last) as u64;
         self.last = position;
         let ahead = self
             .charges
@@ -663,7 +660,6 @@ pub struct MeteredRegex {
     regex: Regex,
     charges: Arc<[items::ItemCharge]>,
     per_callout: u64,
-    units_per_byte: u64,
     slow: Option<SlowShape>,
     calls_group: bool,
     holds_script_run: bool,
@@ -711,7 +707,6 @@ impl MeteredRegex {
             regex,
             charges: analysis.charges.into(),
             per_callout,
-            units_per_byte: analysis.units_per_byte,
             slow: analysis.slow,
             calls_group: analysis.calls_group,
             holds_script_run: analysis.holds_script_run,
@@ -792,7 +787,6 @@ impl MeteredRegex {
                 meter: &mut *meter,
                 charges: &self.charges,
                 per_callout: self.per_callout,
-                units_per_byte: self.units_per_byte,
                 attempt: None,
                 last: 0,
             };

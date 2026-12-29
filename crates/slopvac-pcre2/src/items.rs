@@ -19,10 +19,7 @@
 //!
 //! A class that lists `k` Unicode properties, two or more, checks them in turn at each
 //! character it reads (`PRIV(xclass)`, `pcre2_xclass.c`), so it costs `k` units a character.
-//! It pays `k` for each character it can read and fail on ahead (its minimum and one more),
-//! and every byte the subject position of its pattern moves costs the largest such `k` of the
-//! pattern ([`Analysis::units_per_byte`]): a lazy repeat reads its next character between two
-//! callouts of the item after it.
+//! It pays `k` for each character it can read and fail on ahead: its minimum and one more.
 //!
 //! A script run is not charged: PCRE2 rescans the run at each exit of its group
 //! (`PRIV(script_run)`), which no bound linear in the subject covers, so [`Analysis`] reports
@@ -132,9 +129,6 @@ pub(crate) struct Analysis {
     /// Whether an item opens a script run: `(*sr:`, `(*script_run:`, `(*asr:` or
     /// `(*atomic_script_run:`.
     pub(crate) holds_script_run: bool,
-    /// The units each byte that the subject position moves costs: the most Unicode properties
-    /// that one class of the pattern lists, and at least one.
-    pub(crate) units_per_byte: u64,
 }
 
 /// How many characters the lookbehind whose text is the argument, from its opening item to its
@@ -168,10 +162,6 @@ pub(crate) fn analyse(
     if !structure_holds {
         conservative_group_charges(&texts, &mut charges, facts);
     }
-    let units_per_byte = charges
-        .iter()
-        .map(|(_, next)| next.class_properties)
-        .fold(1, u64::max);
     let mut charges: Vec<ItemCharge> = charges
         .into_iter()
         .filter(|(_, next)| *next != NextItem::default())
@@ -185,7 +175,6 @@ pub(crate) fn analyse(
         holds_script_run: texts
             .iter()
             .any(|&(_, item)| SCRIPT_RUN_OPENERS.iter().any(|p| item.starts_with(p))),
-        units_per_byte,
     }
 }
 
@@ -863,8 +852,7 @@ mod tests {
     }
 
     /// A class pays each of its Unicode properties, when it lists two or more, for each
-    /// character it reads ahead, and the pattern pays the most properties of one class for
-    /// each byte its position moves.
+    /// character it reads ahead.
     #[test]
     fn a_class_of_several_unicode_properties_charges_each_property() {
         for (item, properties) in [
@@ -886,12 +874,10 @@ mod tests {
                 }],
                 "{item}"
             );
-            assert_eq!(analysis.units_per_byte, properties, "{item}");
         }
         for item in [r"[\p{Latin}]+", r"\p{Lu}", r"[a-zé\w]", r"\w+"] {
             let analysis = analyse(item.as_bytes(), &[(0, item.len())], FACTS, &unmeasured);
             assert_eq!(analysis.charges, [], "{item}");
-            assert_eq!(analysis.units_per_byte, 1, "{item}");
         }
         let counted = ItemCharge {
             position: 0,

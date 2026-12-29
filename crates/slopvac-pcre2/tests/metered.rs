@@ -246,24 +246,48 @@ fn a_metered_pattern_says_whether_it_holds_a_script_run(
 
 /// A class that lists several Unicode properties checks each in turn at every character it
 /// reads above U+00FF (`PRIV(xclass)`, `pcre2_xclass.c`), which the match limit does not
-/// count. Three scripts match the same text as one and pay at least two more units for each
-/// of its characters.
+/// count. At each start position the class reads one character and the `!` after it fails, so
+/// three scripts pay at least two more units than one for each start position, on the JIT and
+/// on the interpreter alike.
 #[rstest]
-#[case::interpreter("(*NO_JIT)")]
-#[case::jit("")]
-fn a_class_of_several_unicode_properties_pays_for_each_property(#[case] mode: &str) {
+#[case::interpreter("(*NO_JIT)", false)]
+#[case::jit("", true)]
+fn a_class_of_several_unicode_properties_pays_for_each_property(
+    #[case] mode: &str,
+    #[case] jit: bool,
+) {
     let subject = "ā".repeat(128);
     let searched = |class: &str| {
+        let re = metered(&format!("{mode}{class}!"));
+        assert_eq!(re.is_jit(), jit, "{mode}{class}!");
         let mut meter = WorkMeter::new(u64::MAX);
-        let found = matches(&metered(&format!("{mode}{class}+")), &subject, &mut meter).unwrap();
+        let found = matches(&re, &subject, &mut meter).unwrap();
         (found, meter.used())
     };
     let (one_found, one) = searched(r"[\p{Latin}]");
     let (three_found, three) = searched(r"[\p{Latin}\p{Greek}\p{Cyrillic}]");
-    assert_eq!(one_found, vec![0..subject.len()]);
-    assert_eq!(three_found, one_found);
+    assert_eq!(one_found, []);
+    assert_eq!(three_found, []);
     assert!(
         three >= one + 2 * 128,
         "{three} units for three properties, {one} for one"
+    );
+}
+
+/// A class the match never reaches costs nothing: here the first branch takes the whole
+/// document and the class of 500 properties in the other branch is never tried, so an ordinary
+/// document completes inside the budget of its size.
+#[test]
+fn an_unvisited_class_of_many_properties_charges_nothing() {
+    let class = r"\pL".repeat(500);
+    let re = metered(&format!(r"(?s)\A(?:Document:.*|[{class}])"));
+    let text = format!(
+        "Document:\n{}",
+        "The quick brown fox jumps over the lazy dog.\n".repeat(512)
+    );
+    let mut meter = WorkMeter::new(one_pattern_budget(text.len()));
+    assert_eq!(
+        matches(&re, &text, &mut meter).unwrap(),
+        vec![0..text.len()]
     );
 }
