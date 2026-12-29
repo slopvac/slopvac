@@ -192,6 +192,52 @@ jobs:
           "$TARGET" "$FUZZ_DIR/corpus/$TARGET"
           -- -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT"
 
+      # The pipe check of docs/design/0003-release-validation.md, part 3, reads the minimised
+      # lsp_wire corpus. cargo-fuzz 0.13.2 `cmin` prints a failed merge and exits 0 with the
+      # corpus as it was (`exec_cmin` in src/project.rs), so the step runs libFuzzer's merge
+      # through `cargo fuzz run`, which fails when the fuzz binary fails, under the limits of
+      # the fuzz step. The merge writes into a new directory, and the upload reads only that.
+      # libfuzzer-sys 0.4.13 reruns a failed inner merge process without the input that failed
+      # it and still exits 0 with the rest (`CrashResistantMerge` in FuzzerMerge.cpp), so the
+      # step also requires the first attempt to succeed. The merge log and any input the merge
+      # failed on go to the worker artifacts.
+      - name: Minimise the lsp_wire corpus
+        if: matrix.id == 'lsp_wire'
+        env:
+          TIMEOUT: ${{ matrix.timeout }}
+          HOST_TRIPLE: ${{ steps.host.outputs.triple }}
+        run: |
+          set -euo pipefail
+          corpus="$FUZZ_DIR/corpus/$TARGET"
+          minimised="$RUNNER_TEMP/corpus-minimised/$TARGET"
+          log="$FUZZ_DIR/artifacts/$TARGET/logs/minimise.log"
+          rm -rf "$minimised"
+          mkdir -p "$minimised" "$(dirname "$log")"
+          cargo "+$NIGHTLY" fuzz run --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR" \
+            "$TARGET" "$minimised" "$corpus" \
+            -- -merge=1 -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT" \
+            2>&1 | tee "$log"
+          if ! grep -Fq 'MERGE-OUTER: successful in 1 attempt(s)' "$log"; then
+            echo "::error::An inner merge process failed, so the merge skipped an input. See $log."
+            exit 1
+          fi
+          before="$(find "$corpus" -type f | wc -l)"
+          after="$(find "$minimised" -type f | wc -l)"
+          if [ "$after" -eq 0 ] || [ "$after" -gt "$before" ]; then
+            echo "::error::The merge kept $after of $before inputs."
+            exit 1
+          fi
+          echo "The merge kept $after of $before inputs."
+
+      - name: Upload the minimised lsp_wire corpus
+        if: matrix.id == 'lsp_wire'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-lsp_wire-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/corpus-minimised/${{ matrix.bin }}
+          if-no-files-found: error
+          retention-days: 90
+
       # A rerun adds an artifact of its own attempt and never replaces one.
       # The path holds every worker's prefix (w1/ to w4/) and every worker's log (logs/).
       - name: Upload the worker artifacts and logs

@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -35,19 +36,21 @@ LIVE_SCHEMA_URL = (
     "megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json"
 )
 TRUNK = ROOT / "integrations/trunk/linters/slopvac/plugin.yaml"
-SEMVER_PIN = re.compile(r"slopvac==(\d+\.\d+\.\d+)(?![\w.])")
+# A release pin, or the candidate release-please writes: 3.0.0 or 3.0.0-rc.15.
+PIN = r"\d+\.\d+\.\d+(?:-rc\.\d+)?"
+SEMVER_PIN = re.compile(rf"slopvac==({PIN})(?![\w.])")
 
 
-def _load(path: Path) -> dict:
+def _load(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def _megalinter_linter() -> dict:
+def _megalinter_linter() -> dict[str, Any]:
     (linter,) = _load(MEGALINTER)["linters"]
     return linter
 
 
-def _trunk_linter() -> dict:
+def _trunk_linter() -> dict[str, Any]:
     (linter,) = _load(TRUNK)["lint"]["definitions"]
     return linter
 
@@ -59,7 +62,7 @@ def _megalinter_pin() -> str:
     return match.group(1)
 
 
-def _schema_errors(schema: dict) -> list[str]:
+def _schema_errors(schema: dict[str, Any]) -> list[str]:
     errors = sorted(
         Draft7Validator(schema).iter_errors(_load(MEGALINTER)),
         key=lambda e: list(e.path),
@@ -71,7 +74,7 @@ def test_megalinter_descriptor_has_the_keys_and_field_types_megalinter_reads():
     assert _megalinter_contract_errors(_load(MEGALINTER)) == []
 
 
-def _megalinter_contract_errors(descriptor: dict) -> list[str]:
+def _megalinter_contract_errors(descriptor: dict[str, Any]) -> list[str]:
     errors = []
     top = {"descriptor_id", "descriptor_type", "descriptor_label", "linters"}
     errors += [f"{key}: missing" for key in sorted(top - set(descriptor))]
@@ -128,7 +131,7 @@ def _has_type(value: object, kind: str) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def _type_errors(where: str, fields: dict, types: dict[str, str]) -> list[str]:
+def _type_errors(where: str, fields: dict[str, Any], types: dict[str, str]) -> list[str]:
     return [
         f"{where}{key}: not {kind}"
         for key, kind in types.items()
@@ -227,8 +230,18 @@ def test_trunk_tool_and_linter_share_one_version():
     (tool,) = definition["tools"]["definitions"]
     assert tool["package"] == "slopvac"
     assert _trunk_linter()["tools"] == [tool["name"]]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", str(tool["known_good_version"]))
+    assert re.fullmatch(PIN, str(tool["known_good_version"]))
     assert str(tool["known_good_version"]) == str(_trunk_linter()["known_good_version"])
+
+
+@pytest.mark.parametrize("version", ["3.0.0", "3.0.0-rc.15"])
+def test_trunk_version_regex_reads_the_whole_version_from_the_cli_output(version):
+    # Trunk's ${semver} macro is opaque here, so the regex is explicit and must keep the rc suffix.
+    command = _trunk_linter()["version_command"]
+    assert command["run"] == "slopvac --version"
+    match = re.search(command["parse_regex"], f"slopvac {version}\n")
+    assert match
+    assert match.group(1) == version
 
 
 def test_trunk_skips_native_windows():

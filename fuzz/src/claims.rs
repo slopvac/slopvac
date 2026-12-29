@@ -1,4 +1,4 @@
-//! The `claims_compare` target: how it reads its input, and what it asserts of a report.
+//! The `claims_compare` property (proptest in `cases.rs`): how it reads an input, and what it asserts of a report.
 //!
 //! The input is the original text, then a NUL byte, then the revised text.
 

@@ -8,15 +8,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use slopvac_fuzz::document::{Case, Form, assert_spans_inside, lint, within_cap};
+use slopvac_fuzz::cases::lint_document;
+use slopvac_fuzz::document::Case;
 
 fuzz_target!(init: slopvac_fuzz::known_panics::install(), |case: Case<'_>| {
-    if !within_cap(case.text) {
-        return;
-    }
-    let form = Form::from_byte(case.form);
-    let input = form.input(case.text);
-    if let Some(document) = lint(form, &input) {
-        assert_spans_inside(case.text, &document);
-    }
+    lint_document(&case);
 });

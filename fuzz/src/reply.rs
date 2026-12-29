@@ -1,6 +1,6 @@
 //! A binary extractor's reply in a text form, and the validator's rules written out again.
 //!
-//! The `extract_reply` target decodes its input with [`decode`], calls
+//! The `extract_reply` property (proptest in `cases.rs`) decodes its input with [`decode`], calls
 //! `slopvac_extract::validate`, and compares the result with [`expected`]. The limits and the
 //! codes below are literals from `docs/contract/plugin-protocol.md`, not the constants of
 //! `slopvac-extract`, so a changed constant makes the target fail.
@@ -365,7 +365,7 @@ pub fn outcome_matches(sent: &Reply, got: &Outcome) -> Result<(), String> {
 pub type Verdict = Result<Outcome, ValidationError>;
 
 /// Run one input: decode it, validate it, and compare with the oracle. This is the whole of
-/// the `extract_reply` target.
+/// the `extract_reply` property.
 ///
 /// # Errors
 /// The first disagreement.

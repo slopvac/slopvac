@@ -280,7 +280,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Front matter settings | `slopvac-config` | `frontmatter::read` | `fuzz/config_load` |
 | Comment extraction | `slopvac-comments` | `extract_with`, `extract_lexical` | `crates/slopvac-comments/fuzz/extract` |
 | Config TOML, one file | `slopvac-config` | `load` | `fuzz/config_load` |
-| Config `extends` graph | `slopvac-config` | `load` over a scratch tree of config files | Needs `config_extends` |
+| Config `extends` graph | `slopvac-config` | `load` over a scratch tree of config files | `proptest` and the seeds, in `fuzz/src/cases.rs` (replaced the `config_extends` target) |
 | Rules on any text | `slopvac-engine` | `Engine::lint` | Needs `lint_document` |
 | Safe fixes | `slopvac-engine` | `fix_document` | Needs `fix_document` |
 | Pack and manifest | `slopvac-plugin-loader` | `LoadedPack::load` over a `MemorySource`, `Manifest::parse` | Needs `pack_load` |
@@ -288,12 +288,12 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Plugin index | `slopvac-plugins` | `Index::parse`, `index::verify_index` | Needs `plugin_index` |
 | Trust store | `slopvac-plugins` | `trust::parse_store` | Needs `trust_store` |
 | Plugin protocol messages | `slopvac-plugins` | `frame::read_frame`, `strict::parse`, the `hooks::parse_*` functions | Needs `plugin_frame` |
-| Binary extractor replies | `slopvac-extract` | `validate` | Needs `extract_reply` |
+| Binary extractor replies | `slopvac-extract` | `validate` | `proptest` and the seeds, in `fuzz/src/cases.rs` (replaced the `extract_reply` target) |
 | Diagram extractors | `slopvac-diagrams` | `extract` and `extract_bytes` for each `Format`, `sniff_png` | Needs `diagram_extract` |
 | Office and binary containers | `slopvac-office` | `extract_with`, `parse_xml` | Needs `office_extract` |
 | Terms files and imports | `slopvac-terms` | `import::parse`, `Blocklist::parse` | Needs `terms_import` |
 | 2.x migration inputs | `slopvac-migrate` | `migrate_config`, `rewrite_directives` | Needs `migrate_inputs` |
-| Claims of two texts | `slopvac-agents` | `claims::compare` | Needs `claims_compare` |
+| Claims of two texts | `slopvac-agents` | `claims::compare` | `proptest` and the seeds, in `fuzz/src/cases.rs` (replaced the `claims_compare` target) |
 | Language server wire framing | `slopvac-lsp`, the bounded framer of `slopvac lsp` | `slopvac_lsp::frame::read_message` on the fuzzed bytes, then `Server::serve` with each decoded message | Needs `lsp_wire` |
 | Language server session | `slopvac-lsp` | `Server::serve` over `lsp_server::Connection::memory` | Needs `lsp_session` |
 | `--stdin` | `slopvac` | `lint --stdin --language <name>` | CLI proptest, and `lint_document` for the engine |
@@ -364,11 +364,11 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 
 | Targets | CPU-hours per target, each round | Wall time with 4 workers | CPU-hours per target, final round |
 | --- | --- | --- | --- |
-| `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
-| The other 12 targets | 4 | 1 hour | 8 |
+| `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `plugin_frame` | 8 | 2 hours | 16 |
+| The other 10 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
-A round spends 8 × 8 + 12 × 4 = 112 CPU-hours, and the final round spends 224. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+A round spends 7 × 8 + 10 × 4 = 96 CPU-hours, and the final round spends 192. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
 
 Amended on 2026-12-12: fork mode replaced by 4 independent workers per job (lead ruling 2026-12-12).
 
@@ -473,7 +473,7 @@ Dependencies:
 - Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
 - The labelling needs a maintainer's time for at most 120 spot-check items in each round, and only the final round waits for them.
-- A round needs 112 CPU-hours of hosted runners, and the final round needs 224.
+- A round needs 96 CPU-hours of hosted runners, and the final round needs 192.
 
 ## Open questions
 

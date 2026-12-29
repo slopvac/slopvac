@@ -1,0 +1,46 @@
+name: Journey pty wrapper
+
+# Runs docs/journeys/lib/pty_test.sh on Linux under a timeout, so a return of the util-linux
+# `script` hang or of the argument loss of #1288 fails this check (slopvac-8l4.23.100). It runs
+# for changes to the wrapper only and is not a required check.
+
+on:
+  pull_request:
+    paths:
+      - docs/journeys/lib/pty.sh
+      - docs/journeys/lib/pty_test.sh
+      - .github/workflows/journeys-pty.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/journeys/lib/pty.sh
+      - docs/journeys/lib/pty_test.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pty:
+    name: pty.sh keeps its arguments and does not hang
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pty.sh sets SHELL=/bin/sh for util-linux `script -c`, which runs its command through
+      # $SHELL. With SHELL=/bin/false here, a wrapper without that override fails the test; under
+      # the runner's POSIX shell it would pass. A hang past the timeout exits 124 and fails the
+      # step.
+      - name: Run pty_test.sh
+        env:
+          SHELL: /bin/false
+          PTY_TEST_SECONDS: "60"
+        run: timeout "$PTY_TEST_SECONDS" sh docs/journeys/lib/pty_test.sh

@@ -52,11 +52,13 @@ linters:
       - "slopvac lint --config slopvac.toml README.md"
     install:
       dockerfile:
+        # x-release-please-start-version
         - >-
           RUN python3 -m venv /venvs/slopvac
           && /venvs/slopvac/bin/pip install --no-cache-dir --only-binary=:all: "slopvac==3.0.0"
           && ln -s /venvs/slopvac/bin/slopvac /usr/local/bin/slopvac
           && slopvac --version
+        # x-release-please-end
     supported_platforms:
       platform:
         - linux/amd64

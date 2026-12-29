@@ -6,6 +6,7 @@
 pub mod budget;
 pub mod bundle;
 pub mod cap;
+pub mod cases;
 pub mod claims;
 pub mod contract;
 pub mod diagram;
