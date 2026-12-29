@@ -169,8 +169,10 @@ as `docs/contract/policies.md` states for the `lsp` command), on a run past the 
 `panicked at` in standard error. On a timeout the script kills that process and its process
 group, drains the pipes for at most five seconds and then closes them itself. A descendant that
 left the group therefore cannot stall it. The exit status is 1 when any input failed, 2 when the
-script could not run, and 0 otherwise. A workflow step for it is not part of `rust-fuzz.yml`
-yet.
+script could not run, and 0 otherwise. The `lsp_wire` job of `rust-fuzz.yml` runs
+`cargo fuzz cmin` after the fuzz step and uploads the minimised corpus as the artifact
+`fuzz-corpus-lsp_wire-attempt-<run attempt>`, kept for 90 days. Download it for the round's
+pipe check. No workflow step runs the check itself.
 
 ## Inputs of the config, pack, lock, index, trust and plugin targets
 

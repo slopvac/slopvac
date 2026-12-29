@@ -192,6 +192,23 @@ jobs:
           "$TARGET" "$FUZZ_DIR/corpus/$TARGET"
           -- -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT"
 
+      # The pipe check of docs/design/0003-release-validation.md, part 3, reads the minimised
+      # lsp_wire corpus. cmin rewrites the corpus directory in place.
+      - name: Minimise the lsp_wire corpus
+        if: matrix.id == 'lsp_wire'
+        env:
+          HOST_TRIPLE: ${{ steps.host.outputs.triple }}
+        run: cargo "+$NIGHTLY" fuzz cmin --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR" "$TARGET"
+
+      - name: Upload the minimised lsp_wire corpus
+        if: matrix.id == 'lsp_wire'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-lsp_wire-attempt-${{ github.run_attempt }}
+          path: ${{ matrix.dir }}/corpus/${{ matrix.bin }}
+          if-no-files-found: error
+          retention-days: 90
+
       # A rerun adds an artifact of its own attempt and never replaces one.
       # The path holds every worker's prefix (w1/ to w4/) and every worker's log (logs/).
       - name: Upload the worker artifacts and logs

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -370,7 +371,7 @@ def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
     assert "continue-on-error" not in steps[runs.index(command)]
 
 
-def step(job: str, name: str) -> dict:
+def step(job: str, name: str) -> dict[str, Any]:
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
 
 
@@ -399,7 +400,25 @@ def test_fuzz_step_passes_no_max_len():
     assert "-max_len" not in step("fuzz", "Fuzz")["run"]
 
 
-def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess:
+def test_the_lsp_wire_corpus_is_minimised_and_uploaded_for_the_pipe_check(tmp_path):
+    names = [s.get("name") for s in JOBS["fuzz"]["steps"]]
+    cmin = step("fuzz", "Minimise the lsp_wire corpus")
+    upload = step("fuzz", "Upload the minimised lsp_wire corpus")
+    assert names.index("Fuzz") < names.index(cmin["name"]) < names.index(upload["name"])
+    for each in (cmin, upload):
+        assert each["if"] == "matrix.id == 'lsp_wire'"
+    assert 'fuzz cmin --target "$HOST_TRIPLE"' in cmin["run"]
+    assert cmin["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
+    assert "github.run_attempt" in upload["with"]["name"]
+    assert upload["with"]["retention-days"] == "90"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["path"] == "${{ matrix.dir }}/corpus/${{ matrix.bin }}"
+    # The plan emits the id the steps test for, in the directory the upload reads.
+    entry = matrix(plan(tmp_path))["lsp_wire"]
+    assert (entry["dir"], entry["bin"]) == ("fuzz", "lsp_wire")
+
+
+def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     rustc = bin_dir / "rustc"
@@ -692,7 +711,7 @@ _SNAPSHOT_SPEC.loader.exec_module(tree_snapshot)
 UPLOAD_SHA = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 
 
-def cli_step(name: str) -> dict:
+def cli_step(name: str) -> dict[str, Any]:
     return step("cli-args", name)
 
 
