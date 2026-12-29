@@ -1,7 +1,7 @@
 ---
 id: J03
 title: Choose a report format
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user, ci-maintainer]
@@ -49,7 +49,7 @@ rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format json > t.json || rc=$?; echo "
 grep -cE '^b\.md:[0-9]+:[0-9]+ ' t.txt || true
 ```
 
-- **Expect:** both status lines print `exit=1`. The row count of `t.txt` equals `summary.findings` of the JSON report (6 for these fixtures), and the JSON report counts `3` documents. The row count for `b.md` is `0`.
+- **Expect:** both status lines print `exit=1`. The row count of `t.txt` equals `summary.findings` of the JSON report (4 for these fixtures), and the JSON report counts `3` documents. The row count for `b.md` is `0`.
 - **Expect (negative):** `t.txt` holds no escape byte and no padding between the fields.
 - **Trace:** `docs/contract/lint-report.md` ("Human formats", `text`).
 
@@ -65,7 +65,7 @@ grep -cE '^ *[0-9]+:[0-9]+ +(error|warning|suggestion) ' p.txt || true
 "$SLOPVAC" lint a.md b.md --json > p.json || true; "$VENV/bin/python" "$JREP" get p.json summary.findings
 ```
 
-- **Expect:** the exit code is 1. Each document has one header line that starts with `FAIL` or `PASS`, two spaces and its path, so both header counts are `1`. A summary block for the whole run comes first. The row count, where each row starts with the line and column, equals `summary.findings` of the JSON report (4).
+- **Expect:** the exit code is 1. Each document has one header line that starts with `FAIL` or `PASS`, two spaces and its path, so both header counts are `1`. A summary block for the whole run comes first. The row count, where each row starts with the line and column, equals `summary.findings` of the JSON report (3).
 - **Expect (negative):** `p.txt` holds no escape byte, because standard output is a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.2 (`pretty`), `docs/contract/lint-report.md`.
 
@@ -107,7 +107,7 @@ for u in sorted((x["rule_id"], x["help_url"]) for doc in d["documents"] for x in
 EOF
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'help_url', 'line', 'message', 'rule_id', 'severity']`. The findings of these fixtures all come from rules of the built-in plugin `core`, so each carries the `help_url` of its rule page, and the four lines after it are `core:orwell.unsupported-evaluative https://slopvac.dev/v3/rules/orwell/unsupported-evaluative/`, `core:prose-craft.first-person-plural https://slopvac.dev/v3/rules/prose-craft/first-person-plural/` and `core:prose-inflation.slop-lexicon https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/` twice.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'help_url', 'line', 'message', 'rule_id', 'severity']`. The findings of these fixtures all come from rules of the built-in plugin `core`, so each carries the `help_url` of its rule page, and the three lines after it are `core:prose-craft.first-person-plural https://slopvac.dev/v3/rules/prose-craft/first-person-plural/` and `core:prose-inflation.slop-lexicon https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/` twice.
 - **Expect (negative):** the output holds no text before or after the JSON document, so it parses as one value.
 - **Trace:** `docs/contract/lint-report.md` ("Read a report"), `docs/reference/cli.md` (`--json`).
 
@@ -314,7 +314,7 @@ wc -l < "$JROOT/open.record" | tr -d ' '
 sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** `default exit=1` and `format text exit=1` print, and `pipe default is text` prints. The `--out` and `--json --out` runs print `out exit=1` and `json out exit=1`. The `--open` run prints `open exit=1`, the opener record holds 1 line, which is a path under `$TMPDIR` (`report in TMPDIR` prints), and the record still holds 1 line after the invalid `--open --sarif` call. Both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run with no format, with `NO_COLOR=1` so that no escape bytes split a line, prints `1` `pretty` header line for `a.md` and `0` rows of the `text` form. The terminal run with `--format text` prints 4 rows of the `text` form, one per finding of `a.md`. The four invalid calls each print the code `usage` and exit 2, so `--full` is not a shorthand.
+- **Expect:** `default exit=1` and `format text exit=1` print, and `pipe default is text` prints. The `--out` and `--json --out` runs print `out exit=1` and `json out exit=1`. The `--open` run prints `open exit=1`, the opener record holds 1 line, which is a path under `$TMPDIR` (`report in TMPDIR` prints), and the record still holds 1 line after the invalid `--open --sarif` call. Both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run with no format, with `NO_COLOR=1` so that no escape bytes split a line, prints `1` `pretty` header line for `a.md` and `0` rows of the `text` form. The terminal run with `--format text` prints 3 rows of the `text` form, one per finding of `a.md`. The four invalid calls each print the code `usage` and exit 2, so `--full` is not a shorthand.
 - **Expect (negative):** the run with `--out` and no format writes no `text` lines to the file, and the terminal run does not print the `text` form. Step S5 of J01 covers `--color always` on a pipe.
 - **Trace:** `slopvac lint --help` (`--format`), `docs/contract/policies.md` section 2.2 (format order), `docs/contract/lint-report.md` ("Human formats").
 
@@ -404,6 +404,9 @@ done
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ4** 2026-12-29 · S1, S2, S4, S13 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`, so the fixtures give one finding fewer and no `orwell` help URL.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 
 - **Δ3** 2026-12-24 · +S16 · behavior-change
   SARIF output escapes C1 controls and bidirectional characters in plugin text, as the JSON report does.

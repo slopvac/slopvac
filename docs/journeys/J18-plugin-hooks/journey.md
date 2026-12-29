@@ -1,7 +1,7 @@
 ---
 id: J18
 title: Route code plugins of each SDK through every hook kind
-version: 5
+version: 6
 status: draft
 last_reviewed: 2026-12-22
 actors: [plugin-author, project-owner]
@@ -264,7 +264,7 @@ sv_run "fix" o.txt "$SLOPVAC" lint n.adoc --fix --format json --out o.json
 cmp n.adoc n.before && echo "file unchanged"
 ```
 
-- **Expect:** `lint exit=1`, the path `n.adoc`, and findings on line 2 only: `core:orwell.unsupported-evaluative`, `core:prose-craft.first-person-plural` and `core:prose-inflation.slop-lexicon`. `fix exit=1`, the notice code `fix-extracted-unavailable` among the codes, and `file unchanged`.
+- **Expect:** `lint exit=1`, the path `n.adoc`, and findings on line 2 only: `core:prose-craft.first-person-plural` and `core:prose-inflation.slop-lexicon`. `fix exit=1`, the notice code `fix-extracted-unavailable` among the codes, and `file unchanged`.
 - **Expect (negative):** `--fix` writes no byte to a file that an extractor read.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`extractors`: each segment is linted as its own run; an extracted file gets no fix and reports `fix-extracted-unavailable`).
 
@@ -535,13 +535,13 @@ done
 
 ### S17 -- Fix through the validation fixer of each SDK {#S17}
 
-- **Do:** for each language, route the fixer for `core:orwell.unsupported-evaluative`, preview the fix, apply it twice, then fix the refusal document.
+- **Do:** for each language, route the fixer for `core:prose-inflation.slop-lexicon`, preview the fix, apply it twice, then fix the refusal document.
 
 ```sh
 . "$JLIB"
 for lang in rs ts py; do
   id="$lang-fixer"; vp_new "$id"; cp "$FX/fixer/sentinel.md" a.md
-  printf '\n[[hooks.fixers]]\nhook = "%s:probe"\nrules = ["core:orwell.unsupported-evaluative"]\n' "$id" >> slopvac.toml
+  printf '\n[[hooks.fixers]]\nhook = "%s:probe"\nrules = ["core:prose-inflation.slop-lexicon"]\n' "$id" >> slopvac.toml
   jx "$id dry" d.out d.err "$SLOPVAC" lint --fix --dry-run --min-score 0 a.md; printf 'It is robust.\n' | cmp - a.md && echo "unchanged"
   for n in 1 2; do
     jx "$id fix$n" o.json e.txt "$SLOPVAC" lint --fix --format json --min-score 0 a.md; printf 'It is vpfixed.\n' | cmp - a.md && echo "fixed"
@@ -914,6 +914,9 @@ unset J18_SECRET
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ6** 2026-12-29 · S6, S17 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`: S6 lists no `orwell` finding, and S17 routes the fixer to the new id.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 - **Δ4** 2026-12-24 · S13, +S23, +S24 · behavior-change
   A Python plugin whose environment needs a build is refused with `plugins-pyenv-uv-not-found` when no trusted `PATH` directory holds uv, and no trust is recorded. A TypeScript plugin over 32 MiB loads under the manifest-only cap and exits with the protocol status.
   A Rust plugin author takes the SDK from crates.io with `cargo add slopvac-plugin` (S24). The core checks every hook reply the same way for each SDK, so the refusals of S13 to S20 match across languages.

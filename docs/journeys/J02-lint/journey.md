@@ -1,7 +1,7 @@
 ---
 id: J02
 title: Lint files, directories and standard input
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -124,11 +124,11 @@ rc=0; "$SLOPVAC" lint src/m.py --mode code-comments --json > r.json || rc=$?; ec
 
 ```sh
 cd "$JROOT/work/j02"
-for sel in "--category prose-inflation" "--category core:orwell.unsupported-evaluative" "--category prose-inflation --category orwell"; do rc=0; "$SLOPVAC" lint docs/a.md $sel --json > r.json || rc=$?; echo "$sel: exit=$rc"; "$VENV/bin/python" "$JREP" lint r.json | grep '^F' | cut -d' ' -f4 | sort -u; done
+for sel in "--category prose-inflation" "--category core:prose-craft.first-person-plural" "--category prose-inflation --category prose-craft"; do rc=0; "$SLOPVAC" lint docs/a.md $sel --json > r.json || rc=$?; echo "$sel: exit=$rc"; "$VENV/bin/python" "$JREP" lint r.json | grep '^F' | cut -d' ' -f4 | sort -u; done
 ```
 
-- **Expect:** each of the three runs prints `exit=1`. The first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:orwell.unsupported-evaluative`. The third list holds both of those ids and no other.
-- **Expect (negative):** no list holds `core:prose-craft.first-person-plural`, because it is not selected.
+- **Expect:** the first and third runs print `exit=1`, and the second prints `exit=0`: its one finding is a warning. The first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:prose-craft.first-person-plural`. The third list holds both of those ids and no other.
+- **Expect (negative):** the first list holds no `core:prose-craft.first-person-plural` and the second no `core:prose-inflation.slop-lexicon`, because neither is selected there.
 - **Trace:** `docs/reference/cli.md` (`--category`: run only these categories or rules, repeatable).
 
 ### S7 -- Disable categories and rules {#S7}
@@ -390,6 +390,9 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
 
 ## Delta log
 
+- **Δ4** 2026-12-29 · S6 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`. S6 selects the rule `core:prose-craft.first-person-plural` and the category `prose-craft` instead, and that rule alone passes the gate.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 - **Δ3** 2026-12-24 · +S20 · behavior-change
   `--explain-config` shows each `terms.files` and `terms.blocklists` entry as the label of one of four classes, so a configured URL secret never reaches the output.
   Evidence: PR #1669, `docs/contract/config.md` section 1.4.1 · by: journey-scribe (intent-gated)
