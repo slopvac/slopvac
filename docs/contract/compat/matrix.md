@@ -47,7 +47,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `behavior:init-flags` | preserve | init flags select profile, path, harnesses and skills. | slopvac-8l4.12.8 | pending |
 | `behavior:init-idempotence` | preserve | A second init leaves files unchanged unless --force. | slopvac-8l4.12.8 | pending |
 | `behavior:inspection-filters` | preserve | rules filters by category, kind, genre and profile. | slopvac-8l4.12.11 | pending |
-| `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | pending |
+| `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md, crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md |
 | `behavior:lint-json-schema` | preserve | The JSON report moves from schema version 1 to 3. | slopvac-8l4.2.2 | crates/slopvac/tests/it/report.rs::compat::preserve::json_validates_against_the_published_schema |
 | `behavior:locale-overrides` | preserve | Locale from the flag, config and front matter. | slopvac-8l4.3.12 | pending |
 | `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | crates/slopvac/tests/it/onboard.rs::compat::preserve::onboard_prints_the_agent_onboarding_text |
@@ -102,7 +102,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `opt:doctor:--config` | preserve | Same meaning. | slopvac-8l4.12.5 | crates/slopvac/tests/it/doctor.rs::compat::preserve::the_config_option_names_one_file_and_skips_discovery |
 | `opt:doctor:--format` | preserve | text and json stay. | slopvac-8l4.12.5 | pending |
 | `opt:explain:--config` | preserve | Same meaning. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::a_rules_entry_changes_the_effective_severity_and_names_its_line |
-| `opt:explain:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | pending |
+| `opt:explain:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md |
 | `opt:explain:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.12.11 | n/a |
 | `opt:explain:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
 | `opt:explain:rule_id` | migrate | IDs gain the plugin namespace; bare 2.x IDs error. `slopvac migrate` rewrites directive IDs. | slopvac-8l4.2.3 | n/a |
@@ -142,11 +142,11 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `opt:reference:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
 | `opt:reference:--write` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::write_creates_the_file_and_its_missing_directories |
 | `opt:root:--version` | preserve | Prints the version. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::version_prints_the_release_that_the_report_names |
-| `opt:rules:--category` | preserve | Filter stays. | slopvac-8l4.12.11 | pending |
+| `opt:rules:--category` | preserve | Filter stays. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category |
 | `opt:rules:--config` | preserve | Same meaning. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::a_category_entry_sets_every_rule_in_it |
-| `opt:rules:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | pending |
-| `opt:rules:--genre` | preserve | Filter stays; genres become data. | slopvac-8l4.12.11 | pending |
-| `opt:rules:--include-excluded` | preserve | Stays. | slopvac-8l4.12.11 | pending |
+| `opt:rules:--format` | preserve | text, json and md stay. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md |
+| `opt:rules:--genre` | preserve | Filter stays; genres become data. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends |
+| `opt:rules:--include-excluded` | preserve | Stays. | slopvac-8l4.12.11 | crates/slopvac/tests/it/lint_synced_plugins.rs::compat::preserve::include_excluded_keeps_a_rule_that_its_applies_to_leaves_out |
 | `opt:rules:--kind` | preserve | Kinds change with the typed match block. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine |
 | `opt:rules:--profile` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.12.11 | n/a |
 | `opt:rules:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |

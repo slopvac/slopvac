@@ -1128,6 +1128,103 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        /// The `id` and `category` of each rule that `slopvac rules <args> --format json` lists.
+        fn listed(args: &[&str]) -> Vec<(String, String)> {
+            let v = json(&[&["rules"], args, &["--format", "json"]].concat());
+            v["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    let field = |k: &str| r[k].as_str().unwrap().to_owned();
+                    (field("id"), field("category"))
+                })
+                .collect()
+        }
+
+        /// Compat: opt:rules:--category
+        #[test]
+        fn category_lists_the_rules_of_each_named_category() {
+            let orwell = listed(&["--category", "orwell"]);
+            let both = listed(&["--category", "orwell", "--category", "ai-residue"]);
+            assert!(!orwell.is_empty());
+            assert!(orwell.iter().all(|(_, c)| c == "orwell"), "{orwell:?}");
+            assert!(both.iter().all(|(_, c)| c == "orwell" || c == "ai-residue"));
+            assert!(both.iter().any(|(id, _)| id == CHAT_LEAKAGE), "{both:?}");
+            assert_eq!(
+                both.len(),
+                orwell.len() + listed(&["--category", "ai-residue"]).len()
+            );
+        }
+
+        /// `reference` recommends the ste categories and not `ai-residue`.
+        /// Compat: opt:rules:--genre
+        #[test]
+        fn genre_lists_the_rules_of_the_categories_it_recommends() {
+            let all = listed(&[]);
+            let reference = listed(&["--genre", "reference"]);
+            assert!(reference.len() < all.len());
+            assert!(reference.iter().all(|r| all.contains(r)));
+            assert!(
+                reference.iter().any(|(_, c)| c == "ste-words"),
+                "{reference:?}"
+            );
+            assert!(
+                !reference.iter().any(|(id, _)| id == CHAT_LEAKAGE),
+                "{reference:?}"
+            );
+            assert!(all.iter().any(|(id, _)| id == CHAT_LEAKAGE));
+        }
+
+        /// The text rows, the JSON list and the Markdown headings name the same rules, in the
+        /// same order; `--json` and `--md` are the same as `--format json` and `--format md`.
+        /// Compat: opt:rules:--format, behavior:inspection-formats
+        #[test]
+        fn rules_lists_the_same_rules_in_text_json_and_md() {
+            let ids: Vec<String> = listed(&["--category", "orwell"])
+                .into_iter()
+                .map(|r| r.0)
+                .collect();
+            assert_eq!(ids.len(), 4, "{ids:?}");
+            let text = stdout(&["rules", "--category", "orwell", "--format", "text"]);
+            let rows: Vec<&str> = text
+                .lines()
+                .filter_map(|l| l.split_whitespace().next())
+                .filter(|first| first.starts_with("core:"))
+                .collect();
+            assert_eq!(rows, ids);
+            let md = stdout(&["rules", "--category", "orwell", "--format", "md"]);
+            let headings: Vec<&str> = md
+                .lines()
+                .filter_map(|l| l.strip_prefix("### `"))
+                .filter_map(|l| l.split('`').next())
+                .collect();
+            assert_eq!(headings, ids);
+            assert_eq!(stdout(&["rules", "--category", "orwell", "--md"]), md);
+            assert_eq!(
+                json(&["rules", "--category", "orwell", "--json"]),
+                json(&["rules", "--category", "orwell", "--format", "json"])
+            );
+        }
+
+        /// Compat: opt:explain:--format, behavior:inspection-formats
+        #[test]
+        fn explain_shows_one_rule_in_text_json_and_md() {
+            let v = json(&["explain", CHAT_LEAKAGE, "--format", "json"]);
+            assert_eq!(v["schema_version"], 3);
+            assert_eq!(v["id"], CHAT_LEAKAGE);
+            assert_eq!(v["category"], "ai-residue");
+            let name = v["name"].as_str().unwrap();
+            let text = stdout(&["explain", CHAT_LEAKAGE, "--format", "text"]);
+            assert_eq!(
+                text.lines().next(),
+                Some(format!("{CHAT_LEAKAGE} -- {name}").as_str())
+            );
+            let md = stdout(&["explain", CHAT_LEAKAGE, "--format", "md"]);
+            let heading = format!("### `{CHAT_LEAKAGE}`: {name}");
+            assert!(md.lines().any(|l| l == heading), "{md}");
+        }
+
         /// Compat: cmd:rules
         #[test]
         fn rules_text_row_shows_id_kind_severity_scope_and_source() {

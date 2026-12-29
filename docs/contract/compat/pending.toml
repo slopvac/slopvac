@@ -98,10 +98,6 @@ id = "behavior:inspection-filters"
 owner = "slopvac-8l4.12.11"
 
 [[row]]
-id = "behavior:inspection-formats"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
 id = "behavior:locale-overrides"
 owner = "slopvac-8l4.3.12"
 
@@ -138,10 +134,6 @@ id = "opt:doctor:--format"
 owner = "slopvac-8l4.12.5"
 
 [[row]]
-id = "opt:explain:--format"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
 id = "opt:init:--harness"
 owner = "slopvac-8l4.11.2"
 
@@ -156,22 +148,6 @@ owner = "slopvac-8l4.11.1"
 [[row]]
 id = "opt:prime:topic"
 owner = "slopvac-8l4.11.1"
-
-[[row]]
-id = "opt:rules:--category"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:rules:--format"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:rules:--genre"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:rules:--include-excluded"
-owner = "slopvac-8l4.12.11"
 
 [[row]]
 id = "opt:setup:--check"

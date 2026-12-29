@@ -470,7 +470,10 @@
       "disposition": "preserve",
       "note": "rules and explain emit text, json and md.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md"
+      ]
     },
     {
       "id": "behavior:lint-json-schema",
@@ -1109,7 +1112,9 @@
       "disposition": "preserve",
       "note": "text, json and md stay.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::explain_shows_one_rule_in_text_json_and_md"
+      ]
     },
     {
       "id": "opt:explain:--profile",
@@ -1693,7 +1698,9 @@
       "disposition": "preserve",
       "note": "Filter stays.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category"
+      ]
     },
     {
       "id": "opt:rules:--config",
@@ -1724,7 +1731,9 @@
       "disposition": "preserve",
       "note": "text, json and md stay.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_lists_the_same_rules_in_text_json_and_md"
+      ]
     },
     {
       "id": "opt:rules:--genre",
@@ -1743,7 +1752,9 @@
       "disposition": "preserve",
       "note": "Filter stays; genres become data.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends"
+      ]
     },
     {
       "id": "opt:rules:--include-excluded",
@@ -1756,7 +1767,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_synced_plugins.rs::compat::preserve::include_excluded_keeps_a_rule_that_its_applies_to_leaves_out"
+      ]
     },
     {
       "id": "opt:rules:--kind",

@@ -4890,3 +4890,33 @@ fn table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
 
 /// The trust key of a data plugin read in place (plugins.md, section 8).
 mod in_place_trust;
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// A rule whose `applies_to.genres` leaves out the requested genre is dropped from
+        /// `rules --genre`, and `--include-excluded` lists it again.
+        /// Compat: opt:rules:--include-excluded
+        #[test]
+        fn include_excluded_keeps_a_rule_that_its_applies_to_leaves_out() {
+            let category = recommended_for_category(&["consumer", "how-to"]).replacen(
+                r#""severity":"warning","#,
+                r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
+                1,
+            );
+            let sandbox = acme_with(
+                "",
+                &[
+                    ("categories/c.json", category),
+                    ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+                ],
+            );
+            let how_to = snap_rule_ids(&sandbox, &["--genre", "how-to"]);
+            let included = snap_rule_ids(&sandbox, &["--genre", "how-to", "--include-excluded"]);
+            assert!(!how_to.iter().any(|id| id == "acme:c.hit"), "{how_to:?}");
+            assert!(included.iter().any(|id| id == "acme:c.hit"), "{included:?}");
+            assert!(how_to.iter().all(|id| included.contains(id)));
+        }
+    }
+}
