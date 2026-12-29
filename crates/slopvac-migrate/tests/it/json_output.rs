@@ -292,6 +292,10 @@ fn a_blocker_path_with_a_tab_decodes_to_the_file_it_names() -> Outcome {
 /// such a name, as APFS does with `EILSEQ`: no such project can exist there, so the caller skips
 /// and says so.
 #[cfg(unix)]
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped case says why on stderr, which nextest shows"
+)]
 fn non_utf8_project(config: &str) -> Outcome<Option<tempfile::TempDir>> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
