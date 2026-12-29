@@ -144,3 +144,48 @@ fn an_unclosed_tag_in_setext_heading_text_is_a_syntax_error() {
     let message = to_mdast(source, &ParseOptions::mdx()).unwrap_err();
     assert_eq!(message.rule_id.as_str(), "end-tag-mismatch", "{message}");
 }
+
+/// The title of the first link in `node`.
+fn first_title(node: &Node) -> Option<String> {
+    if let Node::Link(link) = node {
+        return link.title.clone();
+    }
+    node.children()?.iter().find_map(first_title)
+}
+
+/// The parse succeeds through both entry points, and the tree is returned for the checks.
+fn parses(source: &str) -> Node {
+    assert!(parse_mdx(source, whole(source)).is_ok(), "{source:?}");
+    assert!(
+        mdx_syntax_spans(source, whole(source)).is_ok(),
+        "{source:?}"
+    );
+    to_mdast(source, &ParseOptions::mdx()).unwrap()
+}
+
+/// A space before a line ending in a link title (markdown-rs#207, with the inputs of
+/// markdown-rs#207 and #211): `subtokenize.rs:149`, "expected link". The title keeps the
+/// space, as the spec reads it.
+#[rstest]
+#[case::parenthesized("[](a (a \n))\n", "a \n")]
+#[case::quoted("[x](/x \"> \n\")\n", "> \n")]
+fn a_space_before_a_line_ending_in_a_title_is_kept(#[case] source: &str, #[case] title: &str) {
+    assert_eq!(first_title(&parses(source)).as_deref(), Some(title));
+}
+
+/// A space before a line ending in a reference label (markdown-rs#207, the input of
+/// markdown-rs#209): `subtokenize.rs:149`, "expected link". The reference matches the
+/// definition.
+#[test]
+fn a_space_before_a_line_ending_in_a_reference_label_matches_the_definition() {
+    let tree = parses("[][a \n]\n\n[a ]:\0\n");
+    let children = tree.children().unwrap();
+    let Some(Node::LinkReference(reference)) = children[0].children().unwrap().first() else {
+        panic!("{tree:?}");
+    };
+    let Node::Definition(definition) = &children[1] else {
+        panic!("{tree:?}");
+    };
+    assert_eq!(reference.label.as_deref(), Some("a \n"));
+    assert_eq!(reference.identifier, definition.identifier);
+}

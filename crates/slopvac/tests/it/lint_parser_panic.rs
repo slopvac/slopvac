@@ -21,6 +21,10 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// copy parses it (markdown-rs#287).
 const REPRODUCER: &[u8] = b"=\n=\n=\na\n=\n";
 
+/// A space before a line ending in a link title: `subtokenize.rs:149` in `markdown` 1.0.0,
+/// "expected link" (markdown-rs#207).
+const LINK_TITLE: &[u8] = b"[x](/x \"> \n\")\n";
+
 /// An MDX JSX tag left open in ATX heading text: the vendored `markdown` still panics at
 /// `to_mdast.rs:1252`, "expected heading on stack".
 const ATX_UNCLOSED_TAG: &[u8] = b"# <a> #\n";
@@ -123,11 +127,12 @@ enum Read {
     SyntaxError(&'static str),
 }
 
-/// Inputs on which `markdown` 1.0.0 panicked in `to_mdast` (lines 193 and 1277). The
-/// vendored copy reads each one: the file lints, or it is an MDX syntax error, and never the
-/// contained parser failure. `--fix` leaves a file that does not parse alone.
+/// Inputs on which `markdown` 1.0.0 panicked in `to_mdast` (lines 193 and 1277) or in
+/// `subtokenize.rs` (line 149). The vendored copy reads each one: the file lints, or it is an
+/// MDX syntax error, and never the contained parser failure. `--fix` leaves a file that does not parse alone.
 #[rstest]
 #[case::reproducer(REPRODUCER.to_vec(), Read::Document)]
+#[case::link_title(LINK_TITLE.to_vec(), Read::Document)]
 // The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
 #[case::crash_344aa5(
     crash(include_bytes!("../fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")),

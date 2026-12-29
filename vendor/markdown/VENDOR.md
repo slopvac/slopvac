@@ -43,6 +43,13 @@ supply-chain scan would report advisories for versions that no build resolves.
    `on_exit_heading_setext_underline_sequence` hit `unreachable!("expected heading on
    stack")` at line 1277. It now sets the depth only when the tail is the heading. The exit
    of the heading then reports the unclosed tag as an MDX error. Not yet filed upstream.
+4. `src/construct/partial_whitespace.rs`: markdown-rs#207 by Christian Murphy
+   (https://github.com/wooorm/markdown-rs/pull/207, fix commit
+   `d2efc4814ce8b5ca2c5571a7f7a506f85075a58d`), the `src/` part only. The whitespace resolver for text trimmed a
+   space or tab before a line ending in a link title, a reference label or a destination,
+   such as `[x](/x "> \n")`. The subtokenizer then panicked at `subtokenize.rs:149`
+   ("expected link"). That whitespace is now kept, as
+   CommonMark reads it. It also covers the inputs of markdown-rs#209 and #211.
 
 ## Update
 
