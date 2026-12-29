@@ -65,8 +65,10 @@ pub(crate) enum ToolFailure {
 
 impl ToolFailure {
     /// The kind of the failure that `output` (the end of a child tool's error output) reports.
-    /// Each kind has a list of known uv wordings, matched without case; a wording that is not
-    /// on a list gives [`ToolFailure::Other`], and the output is never shown.
+    /// Each kind has a list of known uv wordings, matched without case at the start of a
+    /// diagnostic (see [`diagnostic`]), so a path or name the diagnostic quotes never decides the
+    /// kind. A wording that is not on a list gives [`ToolFailure::Other`], and the output is
+    /// never shown.
     pub(crate) fn classify(output: &str) -> Self {
         const PERMISSION: &[&str] = &[
             "permission denied",
@@ -86,18 +88,22 @@ impl ToolFailure {
             "connection refused",
             "connection reset",
             "tcp connect error",
-            "timed out",
+            "operation timed out",
             "network is unreachable",
         ];
         const RESOLUTION: &[&str] = &[
             "no solution found",
             "failed to resolve",
-            "was not found in the package registry",
             "no matching distribution",
             "hash mismatch",
         ];
         let text = output.to_ascii_lowercase();
-        let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+        let diagnostics: Vec<&str> = text.lines().map(diagnostic).collect();
+        let has = |words: &[&str]| {
+            diagnostics
+                .iter()
+                .any(|d| words.iter().any(|w| d.starts_with(w)))
+        };
         if has(PERMISSION) {
             Self::Permission
         } else if has(PYTHON_NOT_FOUND) {
@@ -123,6 +129,18 @@ impl ToolFailure {
             Self::Other => ToolFailedText::Other { code, step, status },
         })
     }
+}
+
+/// The diagnostic that one lowercased stderr line carries, after its markers: leading space and
+/// symbols such as `×` or `╰─▶`, the ASCII marker `x`, and an `error:` or `caused by:` label.
+fn diagnostic(line: &str) -> &str {
+    let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let line = line.strip_prefix("x ").unwrap_or(line);
+    let line = line
+        .strip_prefix("error:")
+        .or_else(|| line.strip_prefix("caused by:"))
+        .unwrap_or(line);
+    line.trim_start()
 }
 
 /// A failed child tool: the step, its exit status and the kind, one message per kind.
@@ -481,34 +499,42 @@ mod tests {
         assert_ne!(reported.to_string(), withheld("sync-failed"));
     }
 
-    /// One stderr wording per kind, as uv prints it, with a path outside the project in each.
-    const FIXTURES: [(&str, ToolFailure, &str); 6] = [
+    /// uv stderr wordings, each with the kind and the label `sync-failed` shows for it. Each
+    /// names a path outside the project; one puts a wording of another kind inside its path, and
+    /// one carries a sentinel without a path.
+    const FIXTURES: [(&str, ToolFailure, &str); 8] = [
         (
             "error: No interpreter found for Python 3.12 in /home/u/.local/share/uv/python",
             ToolFailure::PythonNotFound,
-            "plugins-tool-failed-python-not-found",
+            "python-not-found",
         ),
         (
-            "error: Failed to download `x` Caused by: dns error: /etc/resolv.conf",
+            "error: No interpreter found in /home/u/permission denied/python",
+            ToolFailure::PythonNotFound,
+            "python-not-found",
+        ),
+        (
+            "error: Failed to download `x`\n  Caused by: dns error: /etc/resolv.conf",
             ToolFailure::Network,
-            "plugins-tool-failed-network",
+            "network",
         ),
         (
-            "x No solution found when resolving dependencies: /srv/private/req.txt",
+            "  x No solution found when resolving dependencies:\n  \u{2570}\u{2500}\u{25b6} Because x was not found in /srv/private/req.txt",
             ToolFailure::Resolution,
-            "plugins-tool-failed-resolution",
+            "resolution",
         ),
         (
-            "error: failed to create /root/venv: Permission denied (os error 13)",
+            "error: Failed to create virtual environment at /root/venv\n  Caused by: Permission denied (os error 13)",
             ToolFailure::Permission,
-            "plugins-tool-failed-permission",
+            "permission",
         ),
         (
             "something new at /opt/secret that uv never said before",
             ToolFailure::Other,
-            "plugins-tool-failed-other",
+            "other",
         ),
-        ("", ToolFailure::Other, "plugins-tool-failed-other"),
+        ("uv printed SENTINEL-7Q2", ToolFailure::Other, "other"),
+        ("", ToolFailure::Other, "other"),
     ];
 
     fn step_failure(output: &str) -> SyncError {
@@ -532,18 +558,14 @@ mod tests {
     #[test]
     fn a_failed_tool_shows_its_step_status_and_kind_and_never_its_output() {
         let registered = super::super::messages::message_entries();
-        for (output, kind, code) in FIXTURES {
+        for (output, _, label) in FIXTURES {
             let shown = sync(Path::new("/project"), &step_failure(output)).to_string();
             assert_eq!(
                 shown,
-                kind.render("sync-failed", "uv venv", "exit status: 2"),
+                format!("sync-failed: uv venv failed (exit status: 2): {label}"),
                 "{output}"
             );
-            assert!(
-                shown.starts_with("sync-failed: uv venv failed (exit status: 2): "),
-                "{shown}"
-            );
-            assert!(!shown.contains('/'), "{shown}");
+            let code = format!("plugins-tool-failed-{label}");
             assert!(registered.iter().any(|e| e.code == code), "{code}");
         }
     }

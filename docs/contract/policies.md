@@ -198,7 +198,7 @@ Two features need consent beyond installing slopvac: issue submission and model-
 - Logs never contain tokens, `Authorization` headers, or URL credentials. Before it logs a URL, slopvac strips the user-info part.
 - Rule IDs, plugin IDs, digests, durations, and counts may appear in logs.
 - Panic and error output follow the same rules.
-- A failed child tool shows its step, exit status and a kind from a closed list, never its output.
+- When a managed Python build step fails, the CLI shows the step, its exit status or failure reason and a kind from a closed list, never the tool's output.
 - `SLOPVAC_LOG=trace` lifts none of these rules.
 
 ### 1.8 Data written to disk
