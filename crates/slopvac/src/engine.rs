@@ -1797,7 +1797,26 @@ fn validate_configs(
             Err(_) => {}
         }
     }
-    Ok(notices)
+    Ok(renamed_rules_once(notices))
+}
+
+/// `notices` with each `config-renamed-rule` notice that repeats an earlier one left out: the
+/// same file as the report shows it, the same text and the same data, so the same old id at the
+/// same line and column. Configs that extend one fragment each read its renamed key, and the
+/// run reports that key once, as [`style_conflicts_once`] reports a pair once.
+fn renamed_rules_once(notices: Vec<Notice>) -> Vec<Notice> {
+    let mut seen = HashSet::new();
+    notices
+        .into_iter()
+        .filter(|notice| {
+            notice.code.as_str() != "config-renamed-rule"
+                || seen.insert((
+                    notice.path.clone(),
+                    notice.message.to_string(),
+                    serde_json::Value::Object(notice.data.clone()).to_string(),
+                ))
+        })
+        .collect()
 }
 
 /// Each directory whose config the run checks, in path order, and whether the run names it:

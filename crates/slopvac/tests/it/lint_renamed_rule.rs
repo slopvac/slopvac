@@ -408,3 +408,47 @@ fn explain_resolves_the_old_id_to_the_new_rule_and_reports_the_rename_on_stderr(
         "{stderr}"
     );
 }
+
+/// Two project configs that extend one fragment read its renamed key once each, and the run
+/// reports the key once: the two notices would name the same file, line and old id.
+#[test]
+fn a_renamed_key_in_a_fragment_two_configs_extend_is_reported_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::write(root.join("shared.toml"), config_with_rule(OLD, "off")).expect("write fragment");
+    for project in ["a", "b"] {
+        let sub = root.join(project);
+        fs::create_dir(&sub).expect("mkdir");
+        fs::write(
+            sub.join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"../shared.toml\"]\n",
+        )
+        .expect("write config");
+        fs::write(sub.join("doc.md"), BODY).expect("write document");
+    }
+    let out = slopvac(root)
+        .args(["lint", "--format", "json", "a", "b"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
+    let documents = report["documents"].as_array().expect("documents");
+    assert_eq!(documents.len(), 2, "{report}");
+    let unchecked = documents
+        .iter()
+        .flat_map(|d| d["unchecked"].as_array().into_iter().flatten());
+    let found: Vec<&Value> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(unchecked)
+        .filter(|n| n["code"] == "config-renamed-rule")
+        .collect();
+    assert_eq!(found.len(), 1, "{report}");
+    // The fragment sits outside each project's root, so the report shows it as external.
+    assert_eq!(found[0]["path"], "<external>/shared.toml");
+    assert_eq!(
+        found[0]["data"],
+        json!({"rule": OLD, "renamed_to": NEW, "line": 5, "column": 1})
+    );
+}
