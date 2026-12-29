@@ -540,6 +540,15 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
         raise
 
 
+def _remove_earlier_report(out: Path) -> None:
+    """Remove a report that an earlier use of the Action in the job left at ``out``.
+
+    Otherwise it would stand in for a report that this run failed to write.
+    """
+    if out.is_file():
+        out.unlink()
+
+
 def _lint(env: Mapping[str, str]) -> int:
     """Run the gate (JSON) first, then each report the caller asked for.
 
@@ -551,9 +560,20 @@ def _lint(env: Mapping[str, str]) -> int:
     temp = Path(env.get("RUNNER_TEMP") or ".")
     targets = _read_paths(Path(env["PATH_LIST"])) if env.get("PATH_LIST") else []
     if not targets:
-        # 2.x reported zero size and density for a run with no targets.
+        # 2.x (scripts/action_entry.py in v2.18.1) wrote these values for a run with no targets.
         _write_outputs(
-            env, {"passed": "true", "documents": 0, "words": 0, "per-100-words": 0}
+            env,
+            {
+                "score": 100,
+                "findings": 0,
+                "errors": 0,
+                "warnings": 0,
+                "suggestions": 0,
+                "passed": "true",
+                "documents": 0,
+                "words": 0,
+                "per-100-words": 0,
+            },
         )
         emit("notice", "no target paths; nothing to lint")
         return 0
@@ -578,6 +598,7 @@ def _lint(env: Mapping[str, str]) -> int:
     escapes = escapes_stderr(_binary(env), env)
     for fmt, out in reports.items():
         out.parent.mkdir(parents=True, exist_ok=True)
+        _remove_earlier_report(out)
         code = _run(_command(env, fmt, out, targets), env, escapes)
         if fmt == "json":
             verdict = code

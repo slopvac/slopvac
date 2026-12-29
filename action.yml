@@ -136,19 +136,19 @@ inputs:
 
 outputs:
   score:
-    description: Overall 0-100 score.
+    description: Overall 0-100 score. A run with no targets reports "100".
     value: ${{ steps.lint.outputs.score }}
   findings:
-    description: Total finding count.
+    description: Total finding count. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.findings }}
   errors:
-    description: Error-severity finding count.
+    description: Error-severity finding count. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.errors }}
   warnings:
-    description: Warning-severity finding count.
+    description: Warning-severity finding count. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.warnings }}
   suggestions:
-    description: Suggestion-severity finding count.
+    description: Suggestion-severity finding count. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.suggestions }}
   passed:
     description: '"true" only when the lint run is complete, every report rendered and every threshold was met. A run with no targets reports "true" without rendering reports.'

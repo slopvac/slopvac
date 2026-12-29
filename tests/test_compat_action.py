@@ -268,9 +268,17 @@ def test_the_size_and_density_outputs_equal_the_json_summary(action):
 
 
 @pytest.mark.compat(
-    "action:output:documents", "action:output:words", "action:output:per-100-words"
+    "action:output:score",
+    "action:output:findings",
+    "action:output:errors",
+    "action:output:warnings",
+    "action:output:suggestions",
+    "action:output:passed",
+    "action:output:documents",
+    "action:output:words",
+    "action:output:per-100-words",
 )
-def test_no_targets_emit_zero_size_and_density_outputs(action, project):
+def test_no_targets_emit_the_2x_empty_run_outputs(action, project):
     _git(project, "init", "-q")
     _git(project, "add", "-A")
     _git(project, "commit", "-qm", "base")
@@ -281,7 +289,21 @@ def test_no_targets_emit_zero_size_and_density_outputs(action, project):
     event = {"github.event.pull_request.base.sha": base}
     code, outputs = action(event, changed_files_only="true")
     assert (code, outputs["passed"]) == (0, "true")
+    # 2.x (scripts/action_entry.py in v2.18.1) wrote these values for a run with no targets.
+    names = ("score", "findings", "errors", "warnings", "suggestions")
+    assert {k: outputs[k] for k in names} == {"score": "100"} | dict.fromkeys(names[1:], "0")
     sizes = {k: outputs[k] for k in ("documents", "words", "per-100-words")}
     assert sizes == dict.fromkeys(sizes, "0")
     assert outputs["json"] == ""
     assert not (action.temp / "slopvac-report.json").exists()
+
+
+@pytest.mark.compat("action:output:json", "action:output:findings")
+def test_a_second_run_that_writes_no_report_exposes_no_earlier_counts(action):
+    code, outputs = action(paths="slop.md")
+    assert (code, int(outputs["findings"]) > 0) == (1, True)
+    # An invalid --min-score ends the JSON run with exit 2 before it writes the report.
+    code, outputs = action(paths="slop.md", min_score="abc")
+    assert (code, outputs["passed"], outputs["json"]) == (2, "false", "")
+    names = ("score", "findings", "errors", "warnings", "suggestions", "documents", "words")
+    assert {k: outputs[k] for k in names} == dict.fromkeys(names, "")
