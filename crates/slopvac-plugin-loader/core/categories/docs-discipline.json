@@ -345,7 +345,7 @@
       "id": "prerelease-reference",
       "name": "Keep prerelease pins out of user docs",
       "message": "prerelease reference: {match} -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
-      "what": "Flags a prerelease version pin or the words `release candidate` in a doc body.",
+      "what": "Flags a prerelease version pin, the `--pre` install flag or the words `release candidate` in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.",
       "why": "User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.",
       "severity": "warning",
       "scope": "prose",
@@ -387,7 +387,7 @@
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3, slopvac-sc49.27)",
-        "note": "The pattern flags a version with an alpha, beta, rc, preview or dev suffix and the words `release candidate`. Changelog and release-note genres turn it off, because those pages exist to name prereleases. The `--pre` flag is included because `pip install --pre` selects a prerelease."
+        "note": "The pattern flags a version with an alpha, beta, rc, preview or dev suffix and the words `release candidate`. Changelog and release-note genres turn it off, because those pages exist to name prereleases. The `--pre` flag is included because `pip install --pre` selects a prerelease. A prose rule does not read Markdown inline code, so a pin such as `pip install slopvac==3.0.0rc1` in backticks is a known miss: reading inline code needs the raw scope, which is for formatting rules."
       }
     }
   ]

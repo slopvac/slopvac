@@ -909,7 +909,7 @@ Keep prerelease pins out of user docs
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
-- **What.** Flags a prerelease version pin or the words `release candidate` in a doc body.
+- **What.** Flags a prerelease version pin, the `--pre` install flag or the words `release candidate` in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
 - **Why.** User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.
 - **Fix.** Describe the released product, and name no candidate. A changelog or release note carries the prerelease history.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.

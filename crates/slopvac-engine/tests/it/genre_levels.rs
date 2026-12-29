@@ -79,32 +79,60 @@ fn the_history_rule_reports_at_the_level_of_the_genre() {
     }
 }
 
-/// `docs-discipline.prerelease-reference` is off in the change-comms genre, where a changelog
-/// or release note names prereleases, and a warning in consumer docs.
+/// `docs-discipline.prerelease-reference` from the shipped core data: a warning in consumer
+/// docs, off in the change-comms genre, where a changelog or release note names prereleases,
+/// and off in each legacy profile. A stable pin is no finding. Known miss: a pin in Markdown
+/// inline code is no finding either, because a prose rule reads no inline code.
 #[test]
-fn the_prerelease_rule_is_off_in_change_comms_only() {
-    let rules = [tokens(
-        "prerelease-reference",
-        "release candidate",
-        &json!({"severity": "error"}),
-    )];
-    let set = ruleset(vec![category("docs-discipline", &rules)]);
-    let engine = Engine::new(vec![set], settings()).unwrap();
-    let got: Vec<(&str, Vec<Severity>)> = ["change-comms", "consumer"]
-        .into_iter()
-        .map(|genre| {
-            let source = format!("---\ngenre: {genre}\n---\nTry the release candidate.\n");
-            let doc = engine
-                .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
-                .unwrap();
-            (genre, severities(&doc))
-        })
-        .collect();
+fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
+    const RULE: &str = "core:docs-discipline.prerelease-reference";
+    const PROSE_PIN: &str = "Install version 3.0.0rc1 to try the flag.";
+    const STABLE_PIN: &str = "Install version 3.0.0 to try the flag.";
+    const INLINE_PIN: &str = "Install it with `pip install slopvac==3.0.0rc1`.";
+    let levels = |engine: &Engine, genre: &str, body: &str| -> Vec<Severity> {
+        let source = format!("---\ngenre: {genre}\n---\n{body}\n");
+        let doc = engine
+            .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
+            .unwrap();
+        doc.findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == RULE)
+            .map(slopvac_model::Finding::severity)
+            .collect()
+    };
+    let core = Engine::new(vec![common::core_set()], settings()).unwrap();
+    let mut got = vec![
+        ("consumer", PROSE_PIN, levels(&core, "consumer", PROSE_PIN)),
+        (
+            "consumer",
+            STABLE_PIN,
+            levels(&core, "consumer", STABLE_PIN),
+        ),
+        (
+            "consumer",
+            INLINE_PIN,
+            levels(&core, "consumer", INLINE_PIN),
+        ),
+        (
+            "change-comms",
+            PROSE_PIN,
+            levels(&core, "change-comms", PROSE_PIN),
+        ),
+    ];
+    for profile in ["legacy-relaxed", "legacy-normal", "legacy-strict"] {
+        let legacy = common::legacy_engine(profile.trim_start_matches("legacy-"));
+        got.push((profile, PROSE_PIN, levels(&legacy, "consumer", PROSE_PIN)));
+    }
     assert_eq!(
         got,
         [
-            ("change-comms", vec![]),
-            ("consumer", vec![Severity::Error])
+            ("consumer", PROSE_PIN, vec![Severity::Warning]),
+            ("consumer", STABLE_PIN, vec![]),
+            ("consumer", INLINE_PIN, vec![]),
+            ("change-comms", PROSE_PIN, vec![]),
+            ("legacy-relaxed", PROSE_PIN, vec![]),
+            ("legacy-normal", PROSE_PIN, vec![]),
+            ("legacy-strict", PROSE_PIN, vec![]),
         ]
     );
 }
