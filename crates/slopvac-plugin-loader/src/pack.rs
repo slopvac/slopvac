@@ -449,8 +449,9 @@ impl LoadedPack {
     /// The embedded core under `options`, compiled once per process for each purpose: the
     /// interpreter (`CompileOptions::default`) and the JIT (only `jit` set). Every later call for
     /// that purpose gets a copy that shares the compiled rule set, so the presets, the catalogue
-    /// and each synced-plugin load of a run compile the core no more than once per purpose. Other
-    /// options compile the core afresh.
+    /// and the synced-plugin loads of a run share one compiled core per purpose. Two cases
+    /// compile the core afresh: options other than those two, and a budgeted synced-plugin load
+    /// that cannot take the shared core ([`Self::embedded_core_within`]).
     pub(crate) fn embedded_core(options: &CompileOptions) -> Result<Self, PackError> {
         let jit = CompileOptions {
             jit: true,
@@ -1171,8 +1172,10 @@ impl Packs {
     /// core patterns several times faster. A caller that only lists or describes rules keeps
     /// the default, because JIT code adds to peak memory. A plugin load takes the JIT from its
     /// [`crate::Limits::run_jit_bytes`] instead. The interpreter and the JIT core each compile
-    /// once per process: every later load with the same options, and every synced-plugin load,
-    /// shares that compiled rule set.
+    /// once per process, and every later load with the same options shares that compiled rule
+    /// set, as do synced-plugin loads. Two cases compile the core afresh: options other than the
+    /// default and the default with `jit` set, and a budgeted synced-plugin load whose per-plugin
+    /// caps are tighter than the defaults or whose run limits the core's charge does not fit.
     ///
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.
@@ -1610,6 +1613,7 @@ impl Presets for Packs {
 mod tests {
     use super::*;
     use crate::source::MemorySource;
+    use std::sync::TryLockError;
 
     const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\n\
         slopvac_api = 1\nkind = \"data\"\n\n[provides]\nprime = [\"prime/a.md\"]\n";
@@ -1685,8 +1689,8 @@ mod tests {
         }
     }
 
-    // The second caller arrives while the first is still loading, and takes the first's core
-    // rather than compile one of its own.
+    // The first caller holds the cell's lock while it loads, so a second caller that arrives
+    // then waits and takes the first's core rather than compile one of its own.
     #[test]
     fn a_caller_that_arrives_while_the_core_loads_shares_that_load() {
         let cell = SharedCore::new();
@@ -1705,13 +1709,16 @@ mod tests {
                 })
             });
             first_entered.recv().unwrap();
+            let held = matches!(cell.core.try_lock(), Err(TryLockError::WouldBlock));
             let second = s.spawn(move || {
                 arriving.send(()).unwrap();
                 cell.get_or_load(|| counted_load(loads))
             });
             second_arriving.recv().unwrap();
             release.send(()).unwrap();
-            (first.join().unwrap(), second.join().unwrap())
+            let loaded = (first.join().unwrap(), second.join().unwrap());
+            assert!(held, "the first load runs outside the cell's lock");
+            loaded
         });
 
         assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 1);

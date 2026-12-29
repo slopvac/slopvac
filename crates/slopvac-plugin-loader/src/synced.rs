@@ -1332,7 +1332,8 @@ impl Packs {
     ) -> Result<Self, SyncedError> {
         let limits = *budget.limits();
         // A later load of the run takes the core under a budget of its own, so the run budget
-        // counts the core once. Either way the compiled core is the process's shared one.
+        // counts the core once. Either load takes the process's shared core, or compiles a fresh
+        // one where the budget requires it (`LoadedPack::embedded_core_within`).
         let core = if budget.charge_core_once() {
             LoadedPack::embedded_core_within(&mut Budget::new(limits))?
         } else {

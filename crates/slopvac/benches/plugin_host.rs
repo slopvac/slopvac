@@ -15,10 +15,6 @@
 //! user reaches the run. The benchmarks assert no time, only that the review exits 0 and the lint
 //! exits 0 or 1.
 //!
-//! `rules_listing` runs `slopvac rules --format json` in the plugin project: a listing command
-//! that matches no text, so most of its time is the load of the core rules, which the presets and
-//! the catalogue share.
-//!
 //! `lint_corpus_directory` lints a directory of 60 copies of the README fixture (about 1.6 MB)
 //! with one `slopvac lint` call, so the files are read from disk and linted on the lint's worker
 //! threads.
@@ -184,21 +180,5 @@ fn lint_corpus_directory(bencher: Bencher<'_, '_>) {
             String::from_utf8_lossy(&output.stderr)
         );
         black_box(output)
-    });
-}
-
-/// `slopvac rules --format json` in the plugin project: load the presets and the catalogue for a
-/// listing, which compiles the core for the interpreter once.
-// walltime-justified: a process start whose time is the rule load, the same start cost that the
-// CPU simulation leaves out of `review_with_plugin`.
-#[divan::bench(sample_count = 10)]
-fn rules_listing(bencher: Bencher<'_, '_>) {
-    let scenario = SCENARIO.get().expect("main prepared the scenario");
-    bencher.bench_local(|| {
-        black_box(
-            scenario
-                .run(&["rules", "--format", "json"])
-                .expect("list the rules"),
-        )
     });
 }
