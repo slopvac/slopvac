@@ -1883,6 +1883,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Target: removal with the other Windows code after `slopvac-8l4.21.5`.
 - Source: [`host.rs`](../crates/slopvac-plugins/src/host.rs), [`trust.rs`](../crates/slopvac-plugins/src/trust.rs)
 
+### Inline plugin-index package description
+
+- Departure: The `org.opencontainers.image.description` text of the plugin index is inline in the "Push the index under its version" step of `.github/workflows/plugin-release.yml`
+- Standard: Every user-facing message comes from one message registry ([Logging and output](#logging-and-output))
+- Reason:
+  - The job that pushes the index runs no slopvac binary, so it cannot render a registry message.
+  - The text appears only on the GHCR package page of the first-party index, and no slopvac command prints it.
+  - Alternatives considered: build the slopvac binary in that job to render the text, rejected because it adds a toolchain build to the publishing job for one fixed sentence.
+  - Passing the rendered text from an earlier job, rejected because it needs a new job output and a new command path that prints the message for this workflow alone.
+  - Residual risk: the text can drift from the `plugins add` command without a registry test noticing. `tests/test_plugin_index.py` pins the exact value, but not that the command still exists.
+  - Revisit when the index push job runs a slopvac binary, or when a slopvac command prints this description.
+- Source: [`plugin-release.yml`](../.github/workflows/plugin-release.yml), [`test_plugin_index.py`](../tests/test_plugin_index.py)
+
 ## How to request a departure
 
 1. Open the pull request that needs the departure. State the rule and the files it affects.

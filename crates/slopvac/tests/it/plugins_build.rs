@@ -435,21 +435,34 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
     );
 }
 
-#[test]
-fn build_for_a_first_party_destination_adds_the_package_page_annotations() {
+#[rstest::rstest]
+#[case::first_party(
+    "oci://ghcr.io/slopvac/plugins/acme",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+        "org.opencontainers.image.description":
+            "A slopvac plugin. Install with: slopvac plugins add acme",
+        "org.opencontainers.image.source": "https://github.com/slopvac/slopvac",
+    })
+)]
+#[case::first_party_namespace_on_another_registry(
+    "oci://registry.example/slopvac/plugins/acme",
+    serde_json::json!({
+        "dev.slopvac.id": "acme",
+        "dev.slopvac.version": "0.1.0",
+    })
+)]
+fn build_adds_package_page_annotations_only_for_a_first_party_destination(
+    #[case] to: &str,
+    #[case] annotations: Value,
+) {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     sandbox
         .plugins(
             Some(EPOCH),
-            &[
-                "build",
-                "acme",
-                "--to",
-                "oci://ghcr.io/slopvac/plugins/acme",
-                "--key-id",
-                KEY_ID,
-            ],
+            &["build", "acme", "--to", to, "--key-id", KEY_ID],
         )
         .code(0);
     let layout = plugin.join("target/plugin");
@@ -459,16 +472,7 @@ fn build_for_a_first_party_destination_adds_the_package_page_annotations() {
         index["manifests"][0]["digest"].as_str().unwrap(),
     ))
     .unwrap();
-    assert_eq!(
-        manifest["annotations"],
-        serde_json::json!({
-            "dev.slopvac.id": "acme",
-            "dev.slopvac.version": "0.1.0",
-            "org.opencontainers.image.description":
-                "A slopvac plugin. Install with: slopvac plugins add acme",
-            "org.opencontainers.image.source": "https://github.com/slopvac/slopvac",
-        })
-    );
+    assert_eq!(manifest["annotations"], annotations);
 }
 
 #[test]
