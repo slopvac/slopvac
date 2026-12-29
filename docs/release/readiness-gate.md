@@ -20,7 +20,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 
 ## Command items in the release jobs
 
-`--commands-only` runs the twelve pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-sdk`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the twelve pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-sdk`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and three rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)), and the `docs-released` row reads the install docs (see [Install docs on a stable release](#install-docs-on-a-stable-release)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -64,6 +64,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Installed binary budgets | `perf-installed-binary` |
 | Landing page from the core plugin and a real landing-scenario run | `landing-real` |
 | Every mandatory suite is configured | `release-gate.toml` lists all twelve commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| User install docs pin no prerelease | `docs-released`, see [Install docs on a stable release](#install-docs-on-a-stable-release). |
 | Recorded approvals | One passing record for each approval in the evidence file (see [Recorded approvals](#recorded-approvals)). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -169,6 +170,22 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
 Migration end-to-end results come from the `migration-e2e` suite, not from the evidence file.
+
+## Install docs on a stable release
+
+The stable tree is the final candidate's tree with only the version changed, so the docs a user installs from must describe the stable release before the final candidate is cut. The `docs-released` item reads these files:
+
+- `README.md`, `crates/slopvac/PYPI.md` and `action.yml`
+- `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and every file under `docs/guides/`
+- `plugins/*/README.md` and `packages/*/README.md`
+
+It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.1.0b1`, `3.1.0.dev3`) or SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), and for the words "release candidate", in any case. Each match is listed as `path:line`.
+
+- On a stable `vX.Y.Z` tag, in both modes, a match fails the item.
+- In full mode with `--candidate`, the promotion check, a match fails the item as well.
+- Any other run, such as an `rc/vX.Y.Z-rc.N` tag or a pull request run, lists the matches and passes.
+
+When the item is enforced, a file it cannot read as UTF-8 makes it incomplete, unless a match already failed it. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
 
 Record each approval as one table:
 

@@ -27,6 +27,10 @@ release (scripts/release/latest_release.py). An unreadable reply is incomplete (
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
 `release-validation` approval passes only when its recorded `candidate` SHA is that
 tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
+
+The `docs-released` item reads the user install surfaces (`DOCS_SURFACES`). On a stable
+tag, and in full mode with `--candidate`, it fails when one pins a prerelease version or
+says "release candidate". Other runs only list what it found.
 """
 
 from __future__ import annotations
@@ -371,6 +375,82 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
         PASS,
         f"no --tag given, so reported as on an rc tag; {pending}",
     )
+
+
+# The user install surfaces: the files a user copies an install command or a version pin
+# from. On a stable release none of them may pin a prerelease or speak of a release
+# candidate, because the stable tree is the final candidate's tree with the version swapped.
+DOCS_SURFACES = (
+    "README.md",
+    "crates/slopvac/PYPI.md",
+    "action.yml",
+    "docs/ci/*.md",
+    "docs/hooks.md",
+    "docs/migrate-2-to-3.md",
+    "docs/guides/**/*",
+    "plugins/*/README.md",
+    "packages/*/README.md",
+)
+# A PEP 440 or SemVer prerelease of an X.Y.Z version (`3.0.0rc9`, `3.0.0-rc.14`, `3.1.0b1`,
+# `3.1.0-beta.1`, `3.1.0.dev3`), or the words "release candidate".
+_PRERELEASE = re.compile(
+    r"(?<![\d.])\d+\.\d+\.\d+(?:-?(?:rc|alpha|beta|a|b)\.?\d+|\.dev\d+)(?![\d.])"
+    r"|release candidate",
+    re.IGNORECASE,
+)
+_DOCS_ID = "docs-released"
+_DOCS_TITLE = "User install docs pin no prerelease"
+# The hits a row lists before it counts the rest.
+_DOCS_SHOWN = 20
+
+
+def _docs_files(root: Path) -> list[Path]:
+    found = {p for pattern in DOCS_SURFACES for p in root.glob(pattern) if p.is_file()}
+    return sorted(found)
+
+
+def docs_hits(root: Path) -> tuple[list[str], list[str]]:
+    """The `path:line: match` hits in the install surfaces under `root`, and the files
+    that could not be read as UTF-8."""
+    hits: list[str] = []
+    unreadable: list[str] = []
+    for path in _docs_files(root):
+        name = path.relative_to(root).as_posix()
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as err:
+            unreadable.append(f"{name} ({err.__class__.__name__})")
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            hits += [f"{name}:{number}: {m.group(0)}" for m in _PRERELEASE.finditer(line)]
+    return hits, unreadable
+
+
+def check_docs_released(
+    root: Path, tag: str | None, *, candidate: str | None, full: bool
+) -> Result:
+    """Fail when a user install surface pins a prerelease or says "release candidate".
+
+    The item is enforced on a stable tag, and in full mode with `--candidate`, the
+    promotion check. Any other run only lists the hits and passes, so a candidate whose
+    docs still name it is not held up. An enforced run that cannot read a surface is
+    incomplete.
+    """
+    enforced = _run_kind(tag) == "stable" or (full and candidate is not None)
+    hits, unreadable = docs_hits(root)
+    listing = "; ".join(hits[:_DOCS_SHOWN])
+    if len(hits) > _DOCS_SHOWN:
+        listing += f"; and {len(hits) - _DOCS_SHOWN} more"
+    found = f"{len(hits)} prerelease mentions: {listing}" if hits else "no prerelease mention"
+    if unreadable:
+        found += f"; unreadable: {', '.join(unreadable)}"
+    if not enforced:
+        return Result(_DOCS_ID, _DOCS_TITLE, PASS, f"reported only, not a promotion; {found}")
+    if hits:
+        return Result(_DOCS_ID, _DOCS_TITLE, FAIL, found)
+    if unreadable:
+        return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, found)
+    return Result(_DOCS_ID, _DOCS_TITLE, PASS, found)
 
 
 def _junit_counts(report: Path) -> tuple[int, int]:
@@ -932,16 +1012,22 @@ def run_gate(
     nightly_repo: str | None = None,
     waivers: Path = _WAIVERS,
     release_repo: str | None = None,
+    docs_root: Path = REPO_ROOT,
 ) -> list[Result]:
     """Run every item, or with `commands_only` just the pinned commands.
 
     Command-only mode skips the tracker queries and the evidence file. It still
-    checks that every mandatory suite is configured with its pinned argv, and the
-    pending compatibility rows for `tag`. Full mode also ties the `release-validation`
-    approval to the `candidate` tag.
+    checks that every mandatory suite is configured with its pinned argv, the
+    pending compatibility rows for `tag` and the install docs under `docs_root`. Full
+    mode also ties the `release-validation` approval to the `candidate` tag, and holds
+    the install docs to the stable rules.
     """
     kind = _run_kind(tag)
-    checked = [check_suites_configured(config), check_compat_pending(pending, tag)]
+    checked = [
+        check_suites_configured(config),
+        check_compat_pending(pending, tag),
+        check_docs_released(docs_root, tag, candidate=candidate, full=not commands_only),
+    ]
     if nightly_repo:
         repo = nightly_repo
         checked.append(

@@ -610,7 +610,7 @@ def test_a_non_string_evidence_id_is_an_evidence_file_failure(tmp_path, bad_id):
 # 3 tracker items + suites-configured + compat-pending + 12 commands + 10 approvals.
 EXPECTED_IDS = sorted([
     "release-beads", "no-stubs", "soft-blocked", "suites-configured", "compat-pending",
-    *COMMANDS, *(f"evidence:{i}" for i in EVIDENCE_IDS),
+    "docs-released", *COMMANDS, *(f"evidence:{i}" for i in EVIDENCE_IDS),
 ])
 
 
@@ -632,7 +632,7 @@ def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     assert code == 0
     assert sorted(r["id"] for r in rows) == EXPECTED_IDS
-    assert len(rows) == 27
+    assert len(rows) == 28
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -681,7 +681,7 @@ def test_main_prints_a_table_by_default(cli, monkeypatch, capsys, evidence):
     # One table row per JSON row: the same items in the same order, none dropped.
     assert [row[0] for row in table] == [r["title"] for r in rows]
     assert [row[1].lower() for row in table] == [r["status"] for r in rows]
-    assert len(table) == 27
+    assert len(table) == 28
 
 
 # --- command-only mode -------------------------------------------------------
@@ -727,7 +727,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
 def test_commands_only_runs_the_twelve_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
-    assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]
+    assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", "docs-released", *COMMANDS]
     assert {r["status"] for r in rows} == {"pass"}
 
 
