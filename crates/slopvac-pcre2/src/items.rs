@@ -176,6 +176,9 @@ pub(crate) struct ItemCharges {
     facts: PatternFacts,
     /// One slot for each byte offset of the pattern and one for its end, empty until a callout
     /// names the item there.
+    ///
+    /// Memory bound: 16 bytes per pattern byte, so a settings group at the cap of 256 patterns
+    /// of 8 KiB holds at most 32 MiB of slots, plus 4 KiB for the end slots.
     slots: Box<[Slot]>,
     /// Sorted by position.
     lookbehinds: Box<[Lookbehind]>,
