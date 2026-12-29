@@ -11,7 +11,7 @@
 //!
 //! # Inputs
 //!
-//! A corpus document runs as `lint` runs a Markdown file with no config: its upstream
+//! A corpus document runs as `lint` runs a file with no config: its upstream
 //! `source.path` is its relative path, its own `slopvac:` front matter and inline directives
 //! declare its genre (read through `slopvac_config::document`, as `lint` reads them), and the
 //! engine detects the genre otherwise. The parser comes from the file kind of `source.path`, as
@@ -272,7 +272,7 @@ mod accuracy {
         );
     }
 
-    /// Lint each text as Markdown and return the report of each.
+    /// Lint each text by its parser kind and return the report of each.
     fn lint_documents(engine: &Engine, texts: &[Doc]) -> Vec<Document> {
         let inputs: Vec<Input<'_>> = texts
             .iter()
@@ -300,7 +300,8 @@ mod accuracy {
             .collect()
     }
 
-    /// Lint each text as Markdown and return the `(rule, line, matched text)` of its findings.
+    /// Lint each text by its parser kind and return the `(rule, line, matched text)` of its
+    /// findings.
     fn lint_all(engine: &Engine, texts: &[Doc]) -> Vec<Found> {
         lint_documents(engine, texts)
             .iter()
@@ -774,8 +775,7 @@ mod accuracy {
     /// A corpus document's own declaration picks its genre in `measure`, as `lint` reads it:
     /// a `slopvac:` front-matter block or an inline directive makes `guide.md` change-comms,
     /// which turns the history rule off. The plain Markdown control under the same path
-    /// reports the finding. The harness lints every document as Markdown, so an RST
-    /// declaration or heading is not read as `lint` reads it: see the module documentation.
+    /// reports the finding.
     #[test]
     fn a_declared_genre_reaches_the_engine_through_the_corpus_loader() {
         let body = "We refactored the parser.\n";
@@ -787,6 +787,17 @@ mod accuracy {
             ("guide.md", body),
         ]);
         assert_eq!(found, [0, 0, 1]);
+    }
+
+    /// `measure` parses a corpus document by the file kind of its upstream path. Under
+    /// `src/parser.rs` the text is Rust: only the comment is prose, so the identifier in the
+    /// code line reports nothing. Under `notes.md` the same bytes are Markdown, and both lines
+    /// report.
+    #[test]
+    fn the_upstream_path_picks_the_parser_of_a_corpus_document() {
+        let text = "// We refactored the parser.\nfn refactored() {}\n";
+        let found = measured_findings(&[("src/parser.rs", text), ("notes.md", text)]);
+        assert_eq!(found, [1, 2]);
     }
 
     /// Where [`a_fixture_repository_leaves_the_callers_index_alone`] has its child process
