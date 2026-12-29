@@ -270,6 +270,13 @@ fn a_metered_pattern_says_whether_it_holds_a_grapheme_cluster(
     );
 }
 
+/// Whether this build of PCRE2 compiles JIT code: the bundled build leaves the JIT out on
+/// some targets (`aarch64-unknown-linux-musl`), where every pattern runs on the interpreter.
+/// `limits.rs` requires it on the targets that must have it.
+fn jit_available() -> bool {
+    Regex::new("a", Options::new().jit(true)).unwrap().is_jit()
+}
+
 /// A class that lists several Unicode properties checks each in turn at every character it
 /// reads above U+00FF (`PRIV(xclass)`, `pcre2_xclass.c`), which the match limit does not
 /// count. At each start position the class reads one character and the `!` after it fails, so
@@ -285,7 +292,7 @@ fn a_class_of_several_unicode_properties_pays_for_each_property(
     let subject = "ā".repeat(128);
     let searched = |class: &str| {
         let re = metered(&format!("{mode}{class}!"));
-        assert_eq!(re.is_jit(), jit, "{mode}{class}!");
+        assert_eq!(re.is_jit(), jit && jit_available(), "{mode}{class}!");
         let mut meter = WorkMeter::new(u64::MAX);
         let found = matches(&re, &subject, &mut meter).unwrap();
         (found, meter.used())
@@ -368,7 +375,7 @@ fn a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(
     #[case] jit: bool,
 ) {
     let re = metered(&format!(r"{mode}(?i)\b{doubled}\b"));
-    assert_eq!(re.is_jit(), jit, "{mode}");
+    assert_eq!(re.is_jit(), jit && jit_available(), "{mode}");
     let (text, plants) = prose_with_doubled_words();
     let mut meter = WorkMeter::new(one_pattern_budget(text.len()));
     let found: Vec<&str> = matches(&re, &text, &mut meter)
