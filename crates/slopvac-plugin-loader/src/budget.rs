@@ -204,28 +204,48 @@ mod tests {
         let interpreted = slopvac_rules::CompileOptions::default();
         let mut fresh = Budget::default();
         LoadedPack::load_embedded_core(&mut fresh, &interpreted).unwrap();
-        // The first call compiles the shared core, so the second takes the cached copy.
-        LoadedPack::embedded_core_within(&mut Budget::default()).unwrap();
+        // The first call compiles the shared core, so the later calls take the shared copy.
+        let first = LoadedPack::embedded_core_within(&mut Budget::default()).unwrap();
         let mut shared = Budget::default();
 
         let core = LoadedPack::embedded_core_within(&mut shared).unwrap();
 
-        assert_eq!(format!("{shared:?}"), format!("{fresh:?}"));
+        assert_eq!(
+            (
+                shared.bytes,
+                shared.rules,
+                shared.pattern_bytes,
+                shared.jit_bytes
+            ),
+            (
+                fresh.bytes,
+                fresh.rules,
+                fresh.pattern_bytes,
+                fresh.jit_bytes
+            )
+        );
+        assert!(std::ptr::eq(core.rules(), first.rules()));
         let exact = Limits {
             run_rules: core.rule_count(),
             ..Limits::default()
         };
-        assert!(LoadedPack::embedded_core_within(&mut Budget::new(exact)).is_ok());
+        let at_the_limit = LoadedPack::embedded_core_within(&mut Budget::new(exact)).unwrap();
+        assert!(std::ptr::eq(at_the_limit.rules(), first.rules()));
         let tight = Limits {
             run_rules: core.rule_count() - 1,
             ..Limits::default()
         };
-        let fresh = LoadedPack::load_embedded_core(&mut Budget::new(tight), &interpreted);
-        let shared = LoadedPack::embedded_core_within(&mut Budget::new(tight));
+        let fresh =
+            LoadedPack::load_embedded_core(&mut Budget::new(tight), &interpreted).unwrap_err();
+        let shared = LoadedPack::embedded_core_within(&mut Budget::new(tight)).unwrap_err();
         assert_eq!(
-            shared.unwrap_err().to_string(),
-            fresh.unwrap_err().to_string()
+            shared.budget(),
+            Some((PackBudget::RunRules, tight.run_rules as u64))
         );
+        assert_eq!(shared.budget(), fresh.budget());
+        assert_eq!(shared.budget_plugin(), Some("core"));
+        assert_eq!(shared.budget_plugin(), fresh.budget_plugin());
+        assert_eq!(shared.tree(), fresh.tree());
     }
 
     #[test]

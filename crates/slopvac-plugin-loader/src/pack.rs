@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use semver::Version;
 use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
@@ -327,6 +327,56 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackErro
     }
 }
 
+/// The embedded core compiled for the interpreter, shared by the presets, the catalogue and the
+/// synced-plugin loads ([`LoadedPack::embedded_core`]).
+static INTERPRETED_CORE: SharedCore = SharedCore::new();
+/// The embedded core compiled for the JIT, shared by the callers that match documents.
+static JIT_CORE: SharedCore = SharedCore::new();
+
+/// One compiled embedded core, shared by every load for its purpose once a load has compiled it.
+struct SharedCore {
+    core: Mutex<Option<LoadedPack>>,
+}
+
+/// Whether [`SharedCore::get_or_load`] took the shared core or loaded it.
+enum Taken {
+    /// A copy of the core that an earlier load compiled.
+    Shared(LoadedPack),
+    /// The core that this call loaded, which the cell now shares.
+    Loaded(LoadedPack),
+}
+
+impl SharedCore {
+    const fn new() -> Self {
+        Self {
+            core: Mutex::new(None),
+        }
+    }
+
+    /// A copy of the shared core, or else the core that `load` returns, which the cell then
+    /// shares. `load` runs under the cell's lock, so a caller that arrives while another loads
+    /// waits for that load instead of compiling the core again. A `load` that fails or panics
+    /// shares nothing, and the next caller loads afresh.
+    fn get_or_load(
+        &self,
+        load: impl FnOnce() -> Result<LoadedPack, PackError>,
+    ) -> Result<Taken, PackError> {
+        let mut shared = self.lock();
+        if let Some(core) = shared.as_ref() {
+            return Ok(Taken::Shared(core.share()));
+        }
+        let core = load()?;
+        *shared = Some(core.share());
+        Ok(Taken::Loaded(core))
+    }
+
+    /// The cell's lock. A load that panicked poisons it with nothing shared, so the next caller
+    /// takes the lock and loads afresh.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<LoadedPack>> {
+        self.core.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl LoadedPack {
     /// Read the pack in `source` and check its rules, genres and styles.
     ///
@@ -402,24 +452,20 @@ impl LoadedPack {
     /// and each synced-plugin load of a run compile the core no more than once per purpose. Other
     /// options compile the core afresh.
     pub(crate) fn embedded_core(options: &CompileOptions) -> Result<Self, PackError> {
-        static INTERPRETED: OnceLock<LoadedPack> = OnceLock::new();
-        static JIT: OnceLock<LoadedPack> = OnceLock::new();
         let jit = CompileOptions {
             jit: true,
             ..CompileOptions::default()
         };
         let cell = if *options == CompileOptions::default() {
-            &INTERPRETED
+            &INTERPRETED_CORE
         } else if *options == jit {
-            &JIT
+            &JIT_CORE
         } else {
             return Self::load_embedded_core(&mut Budget::default(), options);
         };
-        if let Some(core) = cell.get() {
-            return Ok(core.share());
+        match cell.get_or_load(|| Self::load_embedded_core(&mut Budget::default(), options))? {
+            Taken::Shared(core) | Taken::Loaded(core) => Ok(core),
         }
-        let core = Self::load_embedded_core(&mut Budget::default(), options)?;
-        Ok(cell.get_or_init(|| core).share())
     }
 
     /// A copy of this pack that shares its compiled rule set and taggers. Only the embedded core
@@ -444,22 +490,35 @@ impl LoadedPack {
     }
 
     /// The interpreted embedded core, charged to `budget` with the bytes, rules and pattern bytes
-    /// that a fresh load of it charges. The compiled core is shared ([`Self::embedded_core`])
-    /// when `budget`'s per-plugin caps are no tighter than the defaults it was compiled under
-    /// and the charge fits the run's limits. Otherwise the core loads afresh under `budget`, so
-    /// a refusal names the same budget and limit as before.
+    /// that a fresh load of it charges. When no load has compiled the core yet, it loads under
+    /// `budget`, and the cell shares it only once that load succeeds: a refusal compiles what a
+    /// fresh load compiles and leaves nothing shared. A compiled core is shared
+    /// ([`Self::embedded_core`]) when `budget`'s per-plugin caps are no tighter than the defaults
+    /// and the charge fits the run's limits. Otherwise the core loads afresh under `budget`, so a
+    /// refusal names the same budget, limit and plugin as a fresh load.
     pub(crate) fn embedded_core_within(budget: &mut Budget) -> Result<Self, PackError> {
+        Self::embedded_core_in(&INTERPRETED_CORE, budget)
+    }
+
+    /// [`Self::embedded_core_within`], with the compiled core shared through `cell`.
+    fn embedded_core_in(cell: &SharedCore, budget: &mut Budget) -> Result<Self, PackError> {
+        let interpreted = CompileOptions::default();
+        // An interpreter load that succeeds under any budget compiles the same core as one under
+        // the defaults, so the cell can share it.
+        let core = match cell.get_or_load(|| Self::load_embedded_core(budget, &interpreted))? {
+            Taken::Loaded(core) => return Ok(core),
+            Taken::Shared(core) => core,
+        };
         let defaults = Limits::default();
         let limits = budget.limits();
         if limits.pack_files >= defaults.pack_files && limits.pack_bytes >= defaults.pack_bytes {
-            let core = Self::embedded_core(&CompileOptions::default())?;
             let mut charged = budget.clone();
             if charged.charge_pack(&core).is_ok() {
                 *budget = charged;
                 return Ok(core);
             }
         }
-        Self::load_embedded_core(budget, &CompileOptions::default())
+        Self::load_embedded_core(budget, &interpreted)
     }
 
     /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
@@ -1613,5 +1672,93 @@ mod tests {
     fn a_snippet_within_the_byte_budgets_that_is_not_utf8_is_not_text() {
         let err = prime_load(Limits::default());
         assert_eq!(err.code(), Some("plugin-file-not-text"), "{err:?}");
+    }
+
+    fn counted_load(loads: &std::sync::atomic::AtomicUsize) -> Result<LoadedPack, PackError> {
+        loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        LoadedPack::load(&source(), Source::Pack)
+    }
+
+    fn taken(taken: Taken) -> LoadedPack {
+        match taken {
+            Taken::Shared(core) | Taken::Loaded(core) => core,
+        }
+    }
+
+    // The second caller arrives while the first is still loading, and takes the first's core
+    // rather than compile one of its own.
+    #[test]
+    fn a_caller_that_arrives_while_the_core_loads_shares_that_load() {
+        let cell = SharedCore::new();
+        let loads = std::sync::atomic::AtomicUsize::new(0);
+        let (entered, first_entered) = std::sync::mpsc::channel();
+        let (release, first_released) = std::sync::mpsc::channel::<()>();
+        let (arriving, second_arriving) = std::sync::mpsc::channel();
+
+        let (cell, loads) = (&cell, &loads);
+        let (first, second) = std::thread::scope(|s| {
+            let first = s.spawn(move || {
+                cell.get_or_load(|| {
+                    entered.send(()).unwrap();
+                    first_released.recv().unwrap();
+                    counted_load(loads)
+                })
+            });
+            first_entered.recv().unwrap();
+            let second = s.spawn(move || {
+                arriving.send(()).unwrap();
+                cell.get_or_load(|| counted_load(loads))
+            });
+            second_arriving.recv().unwrap();
+            release.send(()).unwrap();
+            (first.join().unwrap(), second.join().unwrap())
+        });
+
+        assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let (first, second) = (taken(first.unwrap()), taken(second.unwrap()));
+        assert!(Arc::ptr_eq(&first.rules, &second.rules));
+    }
+
+    // A load that fails or panics shares nothing, so the next caller loads again.
+    #[test]
+    fn a_failed_or_panicked_load_leaves_the_cell_for_the_next_caller() {
+        let cell = SharedCore::new();
+        let loads = std::sync::atomic::AtomicUsize::new(0);
+
+        let failed = cell.get_or_load(|| Err(PackError::NotCore));
+        let panicked = std::thread::scope(|s| {
+            s.spawn(|| cell.get_or_load(|| panic!("the load panicked")))
+                .join()
+        });
+        let loaded = cell.get_or_load(|| counted_load(&loads)).unwrap();
+
+        assert!(matches!(failed, Err(PackError::NotCore)));
+        assert!(panicked.is_err());
+        assert!(matches!(loaded, Taken::Loaded(_)));
+        assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    // A cold load under a run budget with no room for a rule refuses as a fresh load does,
+    // before any pattern compiles, and leaves nothing shared.
+    #[test]
+    fn a_cold_core_load_over_the_run_budget_refuses_before_compiling_and_shares_nothing() {
+        let tight = Limits {
+            run_rules: 0,
+            ..Limits::default()
+        };
+        let fresh =
+            LoadedPack::load_embedded_core(&mut Budget::new(tight), &CompileOptions::default())
+                .unwrap_err();
+        let cell = SharedCore::new();
+        let mut budget = Budget::new(tight);
+
+        let refused = LoadedPack::embedded_core_in(&cell, &mut budget).unwrap_err();
+
+        assert_eq!(refused.budget(), Some((PackBudget::RunRules, 0)));
+        assert_eq!(refused.budget(), fresh.budget());
+        assert_eq!(refused.budget_plugin(), fresh.budget_plugin());
+        assert_eq!(refused.tree(), fresh.tree());
+        assert_eq!(budget.pattern_used(), 0);
+        assert!(cell.lock().is_none());
     }
 }
