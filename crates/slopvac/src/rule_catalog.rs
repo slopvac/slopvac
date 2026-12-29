@@ -482,17 +482,21 @@ impl Catalog {
     }
 
     /// The engine for a group of documents: the sets, `settings`, the terms
-    /// and blocklists of `terms`, and this catalogue's genres and taggers.
+    /// and blocklists of `terms`, and this catalogue's genres and taggers. The groups of a run
+    /// share one byte budget of compiled terms patterns: `spent` is what the groups before this
+    /// one took, and it grows by what this one compiles.
     ///
     /// # Errors
-    /// As [`crate::lint_terms::build_with_entries`].
+    /// As [`crate::lint_terms::build_with_entries`], and `engine-unavailable` for the first
+    /// pattern past the run's byte budget.
     pub(crate) fn engine_for(
         &self,
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
+        spent: &mut usize,
     ) -> Result<Engine, CliError> {
-        self.engine_reading(settings, terms, cwd, &slopvac_terms::TermsFile::load)
+        self.engine_reading(settings, terms, cwd, &slopvac_terms::TermsFile::load, spent)
     }
 
     /// [`Catalog::engine_for`] with the terms files read through `read_terms`, so a test can
@@ -506,8 +510,9 @@ impl Catalog {
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
         read_terms: &crate::lint_terms::ReadTerms<'_>,
+        spent: &mut usize,
     ) -> Result<Engine, CliError> {
-        let entries = crate::lint_terms::read_entries(terms, cwd, read_terms)?;
+        let entries = crate::lint_terms::read_entries(terms, cwd, read_terms, spent)?;
         let sets = self.shared_sets();
         crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }

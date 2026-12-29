@@ -176,7 +176,7 @@ fn heavy_terms(file: &str, repeat: usize) -> String {
         .collect()
 }
 
-/// The byte budget holds for the engine of each settings group, not for the run. Settings
+/// The byte budget holds for the run, and a group past it stops the run there. Settings
 /// groups run in the order of their keys: here the group of `a.md`, whose terms file is
 /// `a-terms.toml`, runs before the group of `b.md`, whose four heavy files pass the budget.
 /// `--fix` has already written `a.md` when the second group refuses its patterns, and the run
@@ -228,11 +228,13 @@ fn the_byte_budget_holds_for_each_settings_group_and_an_earlier_group_keeps_its_
     assert_eq!(read("b.md"), fixable, "the refused group writes nothing");
 }
 
-/// Each settings group has a byte budget of its own. Two groups of three heavy files each, about
-/// 11 MiB of compiled patterns, fit the budget alone and pass it together: both complete, and
-/// the light pattern of each group exempts its own key in its own document.
+/// The byte budget holds for the run, not for each settings group. Two groups of three heavy
+/// files each, about 11 MiB of compiled patterns, each fit the budget alone: a lint of either
+/// document completes, and the light pattern of its group exempts its own key. A lint of both
+/// documents compiles both groups and passes the budget at the second: it exits 2 with
+/// `engine-unavailable`.
 #[test]
-fn two_settings_groups_that_pass_the_byte_budget_together_each_fit_their_own() {
+fn two_settings_groups_that_each_fit_the_byte_budget_pass_it_together() {
     let dir = tempfile::tempdir().expect("tempdir");
     let files = |group: &str, key: &str| {
         let light = format!("{group}-light.toml");
@@ -264,24 +266,17 @@ fn two_settings_groups_that_pass_the_byte_budget_together_each_fit_their_own() {
     for doc in ["a.md", "b.md"] {
         fs::write(dir.path().join(doc), DOC).expect("doc");
     }
-    let out = Command::new(cargo_bin!("slopvac"))
-        .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .env_remove("SLOPVAC_LOG")
-        .current_dir(dir.path())
-        .args(["lint", "--format", "json", "a.md", "b.md"])
-        .assert()
-        .code(0)
-        .get_output()
-        .stdout
-        .clone();
-    let report = report(&out);
-    assert_eq!(report.summary.documents, 2, "{report:?}");
-    assert_eq!(report.codes(), Vec::<&str>::new(), "{report:?}");
-    assert_eq!(
-        report.matches_of(RULE),
-        ["PLAT-2001", "ACME-1042"],
-        "{report:?}"
+    let alone = lint_docs(dir.path(), &["a.md"], 0);
+    assert_eq!(alone.codes(), Vec::<&str>::new(), "{alone:?}");
+    assert_eq!(alone.matches_of(RULE), ["PLAT-2001"], "{alone:?}");
+    let alone = lint_docs(dir.path(), &["b.md"], 0);
+    assert_eq!(alone.codes(), Vec::<&str>::new(), "{alone:?}");
+    assert_eq!(alone.matches_of(RULE), ["ACME-1042"], "{alone:?}");
+    let both = lint_docs(dir.path(), &["a.md", "b.md"], 2);
+    assert_eq!(both.codes(), ["engine-unavailable"], "{both:?}");
+    assert!(
+        both.notices[0].message.contains("compiled bytes"),
+        "{both:?}"
     );
 }
 

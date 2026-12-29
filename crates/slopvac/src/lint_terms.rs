@@ -82,11 +82,12 @@ pub struct TermDecls {
 }
 
 impl TermDecls {
-    /// The declarations of no file, whose patterns may take `byte_budget` compiled bytes.
-    fn within(byte_budget: usize) -> Self {
+    /// The declarations of no file, whose patterns may take what is left of `byte_budget`
+    /// compiled bytes once `spent` are taken.
+    fn within(byte_budget: usize, spent: usize) -> Self {
         Self {
             terms: Vec::new(),
-            patterns: CompiledTermPatterns::with_byte_budget(byte_budget),
+            patterns: CompiledTermPatterns::with_byte_budget(byte_budget).after_spent(spent),
         }
     }
 
@@ -545,7 +546,8 @@ pub(crate) type ReadTerms<'a> = dyn Fn(&Path) -> Result<TermsFile, TermsError> +
 /// once, and the engine gets the entries that passed validation. A second read by the engine
 /// could fail with a message that holds the file's text. Each pattern compiles once, here, and
 /// the patterns of the project's and the plugins' files share one byte budget,
-/// [`MAX_TERM_PATTERN_BYTES`].
+/// [`MAX_TERM_PATTERN_BYTES`], with the groups of the run compiled before them: `spent` is
+/// what those took, and it grows by what this group compiles.
 ///
 /// # Errors
 /// `terms-io` for a terms file that cannot be read, `terms-file-too-large` for one over the cap,
@@ -555,8 +557,16 @@ pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
+    spent: &mut usize,
 ) -> Result<TermDecls, CliError> {
-    read_declared(terms, read_terms, cwd)?.compile(terms, cwd, MAX_TERM_PATTERN_BYTES)
+    let entries = read_declared(terms, read_terms, cwd)?.compile_after(
+        terms,
+        cwd,
+        MAX_TERM_PATTERN_BYTES,
+        *spent,
+    )?;
+    *spent = entries.patterns.spent();
+    Ok(entries)
 }
 
 /// Where a terms file with patterns comes from, for the message of a refused pattern.
@@ -665,7 +675,22 @@ impl DeclaredTerms {
         cwd: &Path,
         byte_budget: usize,
     ) -> Result<TermDecls, CliError> {
-        let mut entries = TermDecls::within(byte_budget);
+        self.compile_after(terms, cwd, byte_budget, 0)
+    }
+
+    /// [`DeclaredTerms::compile`] with `spent` bytes of `byte_budget` already taken by the
+    /// groups of the run compiled before this one.
+    ///
+    /// # Errors
+    /// As [`DeclaredTerms::compile`].
+    fn compile_after(
+        self,
+        terms: &TermInputs,
+        cwd: &Path,
+        byte_budget: usize,
+        spent: usize,
+    ) -> Result<TermDecls, CliError> {
+        let mut entries = TermDecls::within(byte_budget, spent);
         let what = TermsMessage::LoadTermsFile;
         for (from, patterns) in &self.files {
             match from {
@@ -889,7 +914,7 @@ mod tests {
             loaded
         };
         let engine = catalog
-            .engine_reading(settings, &inputs, dir.path(), &read_once)
+            .engine_reading(settings, &inputs, dir.path(), &read_once, &mut 0)
             .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine
             .lint(&Input::markdown(
@@ -1006,7 +1031,7 @@ mod tests {
                 patterns,
             })
         };
-        let Err(err) = read_entries(&inputs, dir.path(), &read) else {
+        let Err(err) = read_entries(&inputs, dir.path(), &read, &mut 0) else {
             panic!("the declarations must be refused");
         };
         assert_eq!(calls.get(), reads);
