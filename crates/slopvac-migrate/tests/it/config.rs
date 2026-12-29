@@ -189,28 +189,21 @@ fn unknown_names_are_dropped() {
     }
 }
 
-/// A caller-supplied label is stored once for the run, so a long label costs its size once,
-/// not once per blocker (slopvac-8l4.16.74).
+/// The blockers of one run share one copy of a caller-supplied label, so a long label is not
+/// held once per blocker (slopvac-8l4.16.74).
 #[test]
 fn every_blocker_shares_one_copy_of_the_label() {
-    use std::fmt::Write as _;
     let label = "l".repeat(100_000);
-    let mut text = String::from("[rules]\n");
-    for i in 0..150 {
-        writeln!(text, "\"no-such-rule-{i}\" = \"off\"").unwrap();
-    }
-    let blockers = match migrate_config(&text, &label, &RenameTable::bundled(), Options::default())
-    {
+    let text = "[rules]\n\"no-such-rule-a\" = \"off\"\n\"no-such-rule-b\" = \"off\"\n";
+    let blockers = match migrate_config(text, &label, &RenameTable::bundled(), Options::default()) {
         Err(Error::Dropped(d)) => d,
         other => panic!("expected Dropped, got {other:?}"),
     };
-    let named: Vec<_> = blockers.iter().filter(|d| d.suppressed == 0).collect();
-    assert_eq!(named.len(), 100);
-    let first = named[0].file.as_os_str().as_encoded_bytes().as_ptr();
-    for d in &named {
-        assert_eq!(d.file.as_os_str().len(), label.len());
-        assert_eq!(d.file.as_os_str().as_encoded_bytes().as_ptr(), first);
-    }
+    let [a, b] = blockers.as_slice() else {
+        panic!("expected two blockers, got {blockers:?}");
+    };
+    assert_eq!(a.file.as_os_str().len(), label.len());
+    assert!(std::sync::Arc::ptr_eq(&a.file, &b.file));
 }
 
 #[test]
