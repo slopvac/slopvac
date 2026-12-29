@@ -14,8 +14,10 @@ least one test that passes (a skipped test does not count), while an `rc/vX.Y.Z-
 Any other tag makes the run incomplete.
 
 `--nightly-repo OWNER/NAME` adds the nightly check: the latest completed scheduled run of nightly.yml
-on main, and the latest weekly full-suite run, must have succeeded, or each of their failed jobs
-needs an entry in `nightly-waivers.toml` that names that run, a bead and a reason. An
+on main, and the latest full-suite run, must have succeeded, or each of their failed jobs
+needs an entry in `nightly-waivers.toml` that names that run, a bead and a reason. The
+full-suite run is the weekly scheduled one or a dispatch with `scope: full`; it counts only
+when it tested an ancestor of `HEAD` and is at most seven days old. An
 unreadable status is incomplete (exit 2).
 
 `--release-repo OWNER/NAME` adds the latest release check: GitHub's `releases/latest` of the
@@ -41,7 +43,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlparse
@@ -642,10 +644,16 @@ _NIGHTLY_TITLE = "The latest nightly on main is green, or each failure is waived
 _NIGHTLY_FAILED = {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
 # The waiver `job` that stands for a run that failed with no failed job to name.
 _WHOLE_RUN = "(run)"
-# nightly.yml's `run-name` for the weekly run that tests the whole suite on every heavy leg.
+# nightly.yml's `run-name` for a run that tests the whole suite on every heavy leg: the weekly
+# scheduled run, or a manual dispatch with `scope: full`. The run list carries no dispatch
+# inputs, so this title is how the gate tells a full dispatch from a surface one.
 _NIGHTLY_FULL_TITLE = "Nightly (full suite)"
-# Enough scheduled runs to reach the latest full-suite one: one a week among the daily ones.
+# Enough runs of each event to reach the latest full-suite one: one a week among the daily ones.
 _NIGHTLY_RUNS_PAGE = 30
+# The events whose full-suite runs count as evidence, each listed by its own query.
+_NIGHTLY_FULL_EVENTS = ("schedule", "workflow_dispatch")
+# The oldest full-suite run that still counts as evidence, by its `created_at`.
+_NIGHTLY_FULL_MAX_AGE = timedelta(days=7)
 
 
 def _gh_json(runner: Runner, path: str) -> dict:
@@ -769,36 +777,97 @@ def _judge_nightly_run(runner: Runner, repo: str, run: object, waivers: Path) ->
     )
 
 
-def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
-    """Pass when the latest completed scheduled nightly run on main succeeded.
-
-    The latest weekly full-suite run (`_NIGHTLY_FULL_TITLE`) is judged too, when a daily
-    run is newer: a daily pass does not clear a failure that only the whole suite shows.
-    Otherwise every failed job of a judged run needs a waiver in `waivers` that names the
-    run, a bead and a reason. Anything that cannot be read is incomplete, never a pass: no
-    completed run, no full-suite run among the latest `_NIGHTLY_RUNS_PAGE`, an unreadable
-    run list or waiver file.
-    """
+def _nightly_runs(runner: Runner, repo: str, event: str) -> list[object]:
+    """The latest completed nightly.yml runs on main started by `event`, newest first."""
     runs = _gh_json(
         runner,
         f"repos/{repo}/actions/workflows/nightly.yml/runs"
-        f"?event=schedule&branch=main&status=completed&per_page={_NIGHTLY_RUNS_PAGE}",
+        f"?event={event}&branch=main&status=completed&per_page={_NIGHTLY_RUNS_PAGE}",
     ).get("workflow_runs")
-    if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
-        raise ValueError("no completed nightly run on main to judge")
-    full = next(
-        (
-            run
-            for run in runs
-            if isinstance(run, dict) and run.get("display_title") == _NIGHTLY_FULL_TITLE
-        ),
-        None,
-    )
-    if full is None:
-        raise ValueError(
-            f"no completed full-suite nightly ({_NIGHTLY_FULL_TITLE!r}) among the latest "
-            f"{_NIGHTLY_RUNS_PAGE} scheduled runs on main to judge"
+    if not isinstance(runs, list):
+        raise ValueError(f"the {event} nightly run list is unreadable")
+    return runs
+
+
+def _run_created(run: dict) -> datetime:
+    """The run's `created_at`, or ValueError when it is not a UTC-offset ISO timestamp."""
+    created = run.get("created_at")
+    try:
+        when = datetime.fromisoformat(created) if isinstance(created, str) else None
+    except ValueError:
+        when = None
+    if when is None or when.tzinfo is None:
+        raise ValueError(f"full-suite run {run.get('id')} lacks a readable `created_at`")
+    return when
+
+
+def _full_suite_problem(runner: Runner, run: dict, created: datetime, now: datetime) -> str | None:
+    """Why full-suite `run` is no evidence for the release commit, `HEAD`, or None."""
+    if now - created > _NIGHTLY_FULL_MAX_AGE:
+        return f"run {run.get('id')} was created {created.isoformat()}, over 7 days ago"
+    sha = run.get("head_sha")
+    if not isinstance(sha, str) or _FULL_SHA.fullmatch(sha) is None:
+        return f"run {run.get('id')} lacks a full `head_sha`"
+    try:
+        known = runner(["git", "cat-file", "-e", f"{sha}^{{commit}}"]).returncode == 0
+        ancestor = known and (
+            runner(["git", "merge-base", "--is-ancestor", sha, "HEAD"]).returncode == 0
         )
+    except OSError:
+        known = ancestor = False
+    if not ancestor:
+        why = "not an ancestor of HEAD" if known else "not in this checkout"
+        return f"run {run.get('id')} tested {sha}, {why}"
+    return None
+
+
+def _full_suite_evidence(
+    runner: Runner, schedule: list[object], dispatch: list[object], now: datetime
+) -> dict:
+    """The newest full-suite run, scheduled or dispatched, that counts for `HEAD`.
+
+    It counts when it tested an ancestor of `HEAD` and is at most `_NIGHTLY_FULL_MAX_AGE`
+    old. ValueError when none among the listed runs does, naming why each one does not.
+    """
+    full = [
+        (run, _run_created(run))
+        for run in (*schedule, *dispatch)
+        if isinstance(run, dict) and run.get("display_title") == _NIGHTLY_FULL_TITLE
+    ]
+    full.sort(key=lambda pair: pair[1], reverse=True)
+    skipped = []
+    for run, created in full:
+        problem = _full_suite_problem(runner, run, created, now)
+        if problem is None:
+            return run
+        skipped.append(problem)
+    raise ValueError(
+        f"no completed full-suite nightly ({_NIGHTLY_FULL_TITLE!r}) on main from the last "
+        f"7 days on an ancestor of HEAD among the latest {_NIGHTLY_RUNS_PAGE} scheduled and "
+        f"{_NIGHTLY_RUNS_PAGE} dispatched runs" + (f": {'; '.join(skipped)}" if skipped else "")
+    )
+
+
+def check_nightly(
+    runner: Runner, repo: str, waivers: Path, *, now: datetime | None = None
+) -> Result:
+    """Pass when the latest completed scheduled nightly run on main succeeded.
+
+    The latest full-suite run (`_NIGHTLY_FULL_TITLE`) is judged too, when a daily run is
+    newer: a daily pass does not clear a failure that only the whole suite shows. That run
+    is the weekly scheduled one or a dispatch with `scope: full`, whichever is newer, among
+    those that tested an ancestor of `HEAD` and were created at most seven days before
+    `now`. Otherwise every failed job of a judged run needs a waiver in `waivers` that names
+    the run, a bead and a reason. Anything that cannot be read is incomplete, never a pass:
+    no completed scheduled run, no full-suite run that counts, an unreadable run list or
+    waiver file.
+    """
+    now = now or datetime.now(UTC)
+    runs = _nightly_runs(runner, repo, "schedule")
+    if not runs or not isinstance(runs[0], dict):
+        raise ValueError("no completed nightly run on main to judge")
+    dispatch = _nightly_runs(runner, repo, "workflow_dispatch")
+    full = _full_suite_evidence(runner, runs, dispatch, now)
     judged = [runs[0]] if full is runs[0] else [runs[0], full]
     results = [_judge_nightly_run(runner, repo, run, waivers) for run in judged]
     status = FAIL if any(r.status == FAIL for r in results) else PASS

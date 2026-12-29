@@ -421,6 +421,8 @@ def test_the_gate_checks_out_the_pull_request_head_or_the_callers_commit(docs):
     assert checkout["with"] == {
         "persist-credentials": "false",
         "ref": GATE_CHECKOUT_REF,
+        # The nightly item checks that the full-suite run tested an ancestor of HEAD.
+        "fetch-depth": "0",
         # V6 reads the previous release's lock from its tag, so the tags must be there.
         "fetch-tags": "true",
     }

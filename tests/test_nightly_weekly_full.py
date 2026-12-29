@@ -1,7 +1,8 @@
 """The weekly nightly run tests the whole suite on every heavy leg (slopvac-8l4.23.177.106).
 
-The real expressions of nightly.yml run through tests.workflow_expr, so swapping the scope
-branches or dropping the weekly run's bypass of the unchanged-main skip fails here.
+A manual dispatch with `scope: full` runs the whole suite too. The real expressions of
+nightly.yml run through tests.workflow_expr, so swapping the scope branches or dropping the
+weekly run's bypass of the unchanged-main skip fails here.
 """
 
 from __future__ import annotations
@@ -24,22 +25,37 @@ def test_monday_runs_once_and_every_other_day_runs_the_daily_schedule() -> None:
 
 
 @pytest.mark.parametrize(
-    ("event", "schedule", "changed", "runs", "scope", "title"),
+    ("event", "schedule", "inputs", "changed", "runs", "scope", "title"),
     [
-        ("schedule", "41 3 * * 1", "true", True, "full", "Nightly (full suite)"),
-        ("schedule", "41 3 * * 1", "false", True, "full", "Nightly (full suite)"),
-        ("schedule", "41 3 * * 0,2-6", "true", True, "surface", "Nightly"),
-        ("schedule", "41 3 * * 0,2-6", "false", False, "surface", "Nightly"),
-        ("workflow_dispatch", None, "false", True, "surface", "Nightly"),
+        ("schedule", "41 3 * * 1", None, "true", True, "full", "Nightly (full suite)"),
+        ("schedule", "41 3 * * 1", None, "false", True, "full", "Nightly (full suite)"),
+        ("schedule", "41 3 * * 0,2-6", None, "true", True, "surface", "Nightly"),
+        ("schedule", "41 3 * * 0,2-6", None, "false", False, "surface", "Nightly"),
+        ("workflow_dispatch", None, "surface", "false", True, "surface", "Nightly"),
+        ("workflow_dispatch", None, "full", "false", True, "full", "Nightly (full suite)"),
     ],
-    ids=["weekly", "weekly-unchanged-main", "daily", "daily-unchanged-main", "dispatch"],
+    ids=[
+        "weekly",
+        "weekly-unchanged-main",
+        "daily",
+        "daily-unchanged-main",
+        "dispatch",
+        "dispatch-full",
+    ],
 )
-def test_the_weekly_schedule_alone_runs_the_full_scope(
-    event: str, schedule: str | None, changed: str, runs: bool, scope: str, title: str
+def test_the_weekly_schedule_or_a_full_dispatch_runs_the_full_scope(
+    event: str,
+    schedule: str | None,
+    inputs: str | None,
+    changed: str,
+    runs: bool,
+    scope: str,
+    title: str,
 ) -> None:
     context = {
         "github.event_name": event,
         "github.event.schedule": schedule,
+        "inputs.scope": inputs,
         "needs.since.outputs.changed": changed,
     }
     heavy = NIGHTLY["jobs"]["heavy"]
