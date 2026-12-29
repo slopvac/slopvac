@@ -50,7 +50,7 @@ pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,
     MAX_EXTENDS_DEPTH, MAX_EXTENDS_FILES, MAX_FILE_BLOCKS, MAX_INDEX_EXTRA,
 };
-pub use renamed_rule::{RenamedRule, hook_rule, renamed_rules};
+pub use renamed_rule::{RenamedRule, hook_rule, renamed_fixer_rules, renamed_rules};
 pub use resolve::{
     ConfigLevel, Contribution, Explained, GroupedKey, Inputs, LevelFrom, Resolved, ResolvedLevel,
     core_defaults, describe, render_explain,

@@ -92,37 +92,38 @@ impl RenamedRule {
 }
 
 /// The settings in `settings` whose `rules` key a layer wrote as a renamed id, in the order the
-/// settings list them, then each `[[hooks.fixers]]` `rules` entry that names a renamed id.
+/// settings list them.
 #[must_use]
 pub fn renamed_rules(settings: &[Setting]) -> Vec<RenamedRule> {
-    let keys = settings.iter().filter_map(|setting| {
-        let renamed = setting.renamed.as_ref()?;
-        let new = slopvac_model::renamed_rule(&renamed.from)?;
-        Some(RenamedRule::new(
-            &renamed.from,
-            new,
-            renamed.lost_to.clone(),
-            setting.source.clone(),
-        ))
-    });
-    keys.chain(settings.iter().flat_map(renamed_hook_rules))
+    settings
+        .iter()
+        .filter_map(|setting| {
+            let renamed = setting.renamed.as_ref()?;
+            let new = slopvac_model::renamed_rule(&renamed.from)?;
+            Some(RenamedRule::new(
+                &renamed.from,
+                new,
+                renamed.lost_to.clone(),
+                setting.source.clone(),
+            ))
+        })
         .collect()
 }
 
-/// The renamed ids in the `rules` lists of a `[[hooks.fixers]]` setting, each at the place of
-/// the setting. The fixer routes the new id ([`hook_rule`]).
-fn renamed_hook_rules(setting: &Setting) -> Vec<RenamedRule> {
-    if setting.path != ["hooks", "fixers"] {
-        return Vec::new();
-    }
-    let entries = setting.value.as_array().into_iter().flatten();
+/// The renamed ids in the `rules` lists of `fixers`, each at the place of the setting. Pass the
+/// `hooks.fixers` setting that won ([`crate::LoadedConfig::project_setting`]): the fixer routes
+/// only that list, with the new id ([`hook_rule`]), so a list that a later layer replaced
+/// reports nothing.
+#[must_use]
+pub fn renamed_fixer_rules(fixers: &Setting) -> Vec<RenamedRule> {
+    let entries = fixers.value.as_array().into_iter().flatten();
     let rules = entries.filter_map(|entry| entry.get("rules")?.as_array());
     rules
         .flatten()
         .filter_map(serde_json::Value::as_str)
         .filter_map(|old| {
             let new = slopvac_model::renamed_rule(old)?;
-            Some(RenamedRule::new(old, new, None, setting.source.clone()))
+            Some(RenamedRule::new(old, new, None, fixers.source.clone()))
         })
         .collect()
 }
@@ -185,7 +186,7 @@ mod tests {
             "[[hooks.fixers]]\nhook = \"acme:fix\"\nrules = [\"core:ste-verbs.nominalized-action\", \"acme:*\"]\n",
             ConfigLayer::Project,
         );
-        let found = renamed_rules(&settings);
+        let found = renamed_fixer_rules(&settings[0]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule(), "core:ste-verbs.nominalized-action");
         assert_eq!(found[0].renamed_to(), NEW);
