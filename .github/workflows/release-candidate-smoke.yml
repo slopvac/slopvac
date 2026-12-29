@@ -9,7 +9,7 @@ name: Release candidate smoke test
 #     match the sha256 of the verified bytes;
 #   * on each target's runner, unpacks the archive and installs the wheel, then runs
 #     `slopvac --version` and one `slopvac lint`, whose JSON report must be valid against
-#     schemas/v3/lint-report.schema.json.
+#     schemas/v3/lint-report.schema.json. The archive's binary must already be executable.
 #     The musl wheel installs in Alpine;
 #   * after every target passed, writes the `signed-artifacts-<triple>` records that the
 #     release gate reads from scripts/release-evidence.toml, each naming the tag and the
@@ -157,7 +157,8 @@ jobs:
           tar -xzf "assets/$ARCHIVE" -C unpacked
           bin="$(find unpacked -name slopvac -type f | head -n 1)"
           test -n "$bin"
-          chmod +x "$bin"
+          # The archive must ship the binary executable; the job does not repair its mode.
+          test -x "$bin"
           uv run --locked --script scripts/release/candidate_smoke.py check-binary "$bin" --tag "$TAG"
 
       - name: Install the wheel and run it
