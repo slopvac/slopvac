@@ -395,20 +395,9 @@ expression: document
       "column": 1,
       "end_column": 19,
       "end_line": 37,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 453,
-              "start": 435
-            },
-            "text": "Earlier on this page"
-          }
-        ]
-      },
       "line": 37,
       "matched_text": "As mentioned above",
-      "message": "directional reference: As mentioned above -- position breaks for screen readers and on reflow. Use \"earlier on this page\", or link the heading by name.",
+      "message": "directional reference: As mentioned above -- position breaks for screen readers and on reflow. Use \"earlier on this page (name the section)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "suggestion",
       "span": {

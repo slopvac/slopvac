@@ -554,22 +554,22 @@
     }
   },
   "prose-craft.wordiness": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text. Bead slopvac-sc49.32 keeps the fix only for a phrase whose short form reads the same in every sentence; the others name two choices or a placeholder, because \"attributable to\" to \"caused by\" and \"a small number of\" to \"many\" change the meaning, and a verb key such as \"commence(s|d)\" gave one form for every inflection (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "4f2fe83868d51c997a137210eaab0bfc9dd8fdc2c74a9e680aac4fbb92ebfff5",
         "value": {
-          "a (?:large |small |good |fair )?(?:number|amount) of": "many",
-          "a (?:large )?majority of": "most",
+          "a (?:large |small |good |fair )?(?:number|amount) of": "(give the count)",
+          "a (?:large )?majority of": "most|most of",
           "a myriad of": "myriad",
-          "a variety of": "several kinds of",
+          "a variety of": "various|several kinds of",
           "along the lines of": "like",
           "an adequate number of": "enough",
-          "an appreciable number of": "many",
+          "an appreciable number of": "(give the count)",
           "any and all": "all",
           "are in agreement": "agree",
           "as a matter of fact": "in fact",
-          "as a means (?:of|to)": "to",
+          "as a means (?:of|to)": "to|for",
           "as a result of": "because of",
           "as of yet": "yet",
           "at a later date": "later",
@@ -578,97 +578,97 @@
           "at this (?:point in )?time": "now",
           "by means of": "by",
           "by virtue of the fact that": "because",
-          "by virtue of": "through",
+          "by virtue of": "through|because of",
           "despite the fact that": "although",
           "due to the fact that": "because",
           "during the (?:course|period) of": "during",
           "each and every": "every",
           "for all intents and purposes": "effectively",
-          "for the purpose of": "to",
+          "for the purpose of": "to|for",
           "for the reason that": "because",
           "give consideration to": "consider",
           "has the ability to": "can",
           "have a tendency to": "tend to",
-          "in a manner of speaking": "effectively",
-          "in accordance with": "under",
+          "in a manner of speaking": "in effect|so to speak",
+          "in accordance with": "under|following",
           "in advance of": "before",
           "in all likelihood": "probably",
-          "in an effort to": "to",
+          "in an effort to": "to|trying to",
           "in close proximity to": "near",
           "in conjunction with": "with",
           "in excess of": "more than",
           "in light of the fact that": "because",
           "in order to": "to",
           "in regard to": "about",
-          "in some instances": "sometimes",
+          "in some instances": "sometimes|in some cases",
           "in spite of the fact that": "although",
-          "in terms of": "for",
-          "in the (?:course|process) of": "during",
+          "in terms of": "for|about",
+          "in the (?:course|process) of": "during|while",
           "in the absence of": "without",
-          "in the case of": "for",
+          "in the case of": "for|in",
           "in the event that": "if",
-          "in the final analysis": "finally",
+          "in the final analysis": "ultimately|in the end",
           "in the majority of instances": "usually",
           "in the near future": "soon",
-          "in the neighborhood of": "about",
+          "in the neighborhood of": "about|near",
           "in the vicinity of": "near",
           "is able to": "can",
           "is applicable to": "applies to",
-          "is authorized to": "may",
-          "is capable of": "can",
+          "is authorized to": "may|can",
+          "is capable of": "can|can do",
           "is in a position to": "can",
           "is unable to": "cannot",
-          "it is essential that": "must",
-          "it is necessary that": "must",
+          "it is essential that": "(subject) must",
+          "it is necessary that": "(subject) must",
           "null and void": "void",
           "on a (?:daily|weekly|monthly|yearly) basis": "daily|weekly|monthly|yearly",
           "on the grounds that": "because",
           "owing to the fact that": "because",
           "point in time": "time",
           "prior to": "before",
-          "provided that": "if",
+          "provided that": "if|as long as",
           "pursuant to": "under",
           "subsequent to": "after",
           "take into consideration": "consider",
           "the (?:manner|way) in which": "how",
-          "the majority of": "most",
-          "the question as to whether": "whether",
-          "this day and age": "now",
+          "the majority of": "most|most of",
+          "the question as to whether": "whether|the question whether",
+          "this day and age": "now|today",
           "under the provisions of": "under",
           "until such time as": "until",
           "various different": "different",
           "with regard to": "about",
-          "with respect to": "about",
+          "with respect to": "about|for",
           "with the exception of": "except for",
           "with the result that": "so",
-          "accentuate(?:s|d)?": "stress",
+          "accentuate(?:s|d)?": "stress|stresses|stressed",
           "accomplish(?:es|ed)?": "do|carry out",
-          "acquiesce": "agree",
+          "acquiesce": "agree|accept",
           "additionally": "also",
           "adversely impact": "hurt",
           "ameliorate": "improve",
-          "ascertain(?:s|ed)?": "find out",
-          "attributable to": "caused by",
+          "ascertain(?:s|ed)?": "find out|finds out|found out",
+          "attributable to": "caused by|due to",
           "cognizant of": "aware of",
-          "commence(?:s|d)?": "start",
+          "commence(?:s|d)?": "start|starts|started",
           "component part": "component",
-          "demonstrate(?:s|d)?": "show",
+          "demonstrate(?:s|d)?": "show|shows|showed|shown",
           "disseminate(?:s|d)?": "send|share",
-          "endeavor to": "try to",
+          "endeavor to": "try to|attempt to",
           "expend": "spend",
-          "expedite(?:s|d)?": "speed up",
+          "expedite(?:s|d)?": "speed up|speeds up|sped up",
           "facilitate(?:s|d)?": "help|ease",
-          "finaliz(?:e|es|ed)": "finish",
-          "incumbent upon": "up to",
-          "initiate(?:s|d)?": "start",
+          "finaliz(?:e|es|ed)": "finish|complete",
+          "incumbent upon": "required of|the duty of",
+          "initiate(?:s|d)?": "start|starts|started",
           "necessitate(?:s|d)?": "need|require",
           "promulgate": "publish",
           "remuneration": "pay",
-          "strategiz(?:e|es|ed)": "plan",
+          "strategiz(?:e|es|ed)": "plan|plans|planned",
           "subsequently": "later",
-          "transpire(?:s|d)?": "happen",
-          "utilizations?": "use",
-          "utiliz(?:e|es|ed)": "use",
+          "transpire(?:s|d)?": "happen|become known",
+          "utilizations?": "use|usage",
+          "utiliz(?:e|es|ed)": "use|uses|used",
           "utilizing": "using",
           "(?<=decide |decides |decided |check |checks |checked |know |knows |ask |asks |asked |determine |determines |determined |wonder |wonders |wondered )whether or not": "whether"
         }
@@ -749,39 +749,39 @@
     }
   },
   "prose-discipline.phrasal-verb": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file. The owner's rule review (2026-12-24, rule 228) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file. The owner's rule review (2026-12-24, rule 228) sets the rule text. Bead slopvac-sc49.32 withholds every fix: each replacement names the forms or two verbs, because \"unpacks\" to \"explain\" lost the inflection and \"loop in\" to \"include\" rewrote a noun (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "5aaef67a0aef76d30f882dbd067e276142b934328c4fba07effb1fb487bc739e",
         "value": {
-          "\\bspin(?:s|ning)? up\\b": "start",
-          "\\bspun up\\b": "started",
-          "\\bspin(?:s|ning)? down\\b": "stop",
-          "\\bstand(?:s|ing)? up\\b": "deploy",
-          "\\bstood up\\b": "deployed",
-          "\\breach(?:es|ing)? out\\b": "ask",
-          "\\breached out\\b": "asked",
-          "\\bdive(?:s|d)? into\\b": "examine",
-          "\\bdiving into\\b": "examining",
-          "\\bdig(?:s|ging)? into\\b": "examine",
-          "\\bkick(?:s|ing)? off\\b": "start",
-          "\\bkicked off\\b": "started",
-          "\\bcircle back\\b": "return to this",
-          "\\bcircling back\\b": "returning to this",
-          "\\bdrill(?:s|ing)? down\\b": "examine in detail",
-          "\\bramp(?:s|ing)? up\\b": "increase",
-          "\\bramped up\\b": "increased",
-          "\\bsurface(?:s|d)? up\\b": "report",
-          "\\bbubble(?:s|d)? up\\b": "propagate",
-          "\\bloop(?:s|ing)? in\\b": "include",
-          "\\blooped in\\b": "included",
-          "\\btouch base\\b": "speak",
-          "\\bdouble(?:s|d)? down on\\b": "commit to",
-          "\\blean(?:s|ing)? into\\b": "prioritize",
-          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?:(?<!\\ball\\s)|(?<=\\bwe\\sall\\s|\\byou\\sall\\s|\\bthey\\sall\\s))(?<!\\b(?:two|six|ten|few)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
-          "\\bwind(?:s|ing)? down\\b": "stop",
-          "\\bsun ?set(?:s|ting)?\\b": "withdraw",
-          "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
+          "\\bspin(?:s|ning)? up\\b": "start|starts|starting",
+          "\\bspun up\\b": "started|launched",
+          "\\bspin(?:s|ning)? down\\b": "stop|stops|stopping",
+          "\\bstand(?:s|ing)? up\\b": "deploy|deploys|deploying",
+          "\\bstood up\\b": "deployed|created",
+          "\\breach(?:es|ing)? out\\b": "ask|asks|asking",
+          "\\breached out\\b": "asked|contacted",
+          "\\bdive(?:s|d)? into\\b": "examine|examines|examined",
+          "\\bdiving into\\b": "examining|studying",
+          "\\bdig(?:s|ging)? into\\b": "examine|examines|examining",
+          "\\bkick(?:s|ing)? off\\b": "start|starts|starting",
+          "\\bkicked off\\b": "started|began",
+          "\\bcircle back\\b": "return to this|revisit this",
+          "\\bcircling back\\b": "returning to this|revisiting this",
+          "\\bdrill(?:s|ing)? down\\b": "examine in detail|examines in detail|examining in detail",
+          "\\bramp(?:s|ing)? up\\b": "increase|increases|increasing",
+          "\\bramped up\\b": "increased|raised",
+          "\\bsurface(?:s|d)? up\\b": "report|reports|reported",
+          "\\bbubble(?:s|d)? up\\b": "propagate|propagates|propagated",
+          "\\bloop(?:s|ing)? in\\b": "include|includes|including",
+          "\\blooped in\\b": "included|added",
+          "\\btouch base\\b": "speak|meet",
+          "\\bdouble(?:s|d)? down on\\b": "commit to|commits to|committed to",
+          "\\blean(?:s|ing)? into\\b": "prioritize|prioritizes|prioritizing",
+          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?:(?<!\\ball\\s)|(?<=\\bwe\\sall\\s|\\byou\\sall\\s|\\bthey\\sall\\s))(?<!\\b(?:two|six|ten|few)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve|improves|improving",
+          "\\bwind(?:s|ing)? down\\b": "stop|stops|stopping",
+          "\\bsun ?set(?:s|ting)?\\b": "withdraw|withdraws|withdrawing",
+          "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain|explains|explaining"
         }
       }
     },
@@ -1559,7 +1559,7 @@
     }
   },
   "orwell.compound-preposition": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x map adds with regard to, in regard to and with reference to (slopvac-sc49.6). The owner's rule review (2026-12-24, rule 124) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x map adds with regard to, in regard to and with reference to (slopvac-sc49.6). for the purpose of and with respect to carry two choices, as in prose-craft.wordiness, so neither has a fix (slopvac-sc49.32). The owner's rule review (2026-12-24, rule 124) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "c5a84b40cfd653e228233eb144cb4e106c22665b9db34e712d7fd67a5e019800",
@@ -1568,12 +1568,12 @@
           "in spite of the fact that": "although",
           "despite the fact that": "although",
           "in the event that": "if",
-          "for the purpose of": "to",
+          "for the purpose of": "to|for",
           "in order to": "to",
           "prior to": "before",
           "subsequent to": "after",
           "at this point in time": "now",
-          "with respect to": "about",
+          "with respect to": "about|for",
           "in view of": "because of",
           "by dint of": "by",
           "with regard to": "about",
@@ -3178,7 +3178,7 @@
     }
   },
   "ste-practices.phrasal-verb": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 44) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 44) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-sc49.32 withholds every fix: each replacement names two verbs, because \"break down\" to \"fail\" and \"back up\" to \"copy\" change the meaning (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3208,6 +3208,38 @@
             "good": "Stop the worker before the upgrade."
           }
         ]
+      }
+    },
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "432436abe10fce6305f712eedcfcea42d5d520e784e4b9360c61c9853ce382c9",
+        "value": {
+          "set up": "configure|set",
+          "spin up": "start|run",
+          "tear down": "stop|remove",
+          "bring up": "start|mention",
+          "bring down": "stop|lower",
+          "shut down": "stop|close",
+          "turn off": "disable|stop",
+          "turn on": "enable|start",
+          "back up": "copy|support",
+          "roll back": "revert|undo",
+          "roll out": "release|deploy",
+          "figure out": "find|calculate",
+          "carry out": "do|perform",
+          "look into": "examine|look in",
+          "end up": "become|finish",
+          "take down": "stop|remove",
+          "throw away": "discard|waste",
+          "put off": "delay|discourage",
+          "give up": "stop|abandon",
+          "run into": "find|hit",
+          "come up with": "write|find",
+          "point out": "show|tell",
+          "break down": "fail|divide",
+          "pick up": "read|lift",
+          "hold off": "wait|delay"
+        }
       }
     }
   },
@@ -6315,7 +6347,7 @@
     }
   },
   "ai-tells-content-shape.durable-vocabulary-habits": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 150) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 150) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-sc49.32 withholds every fix: each replacement names two choices or a placeholder, because \"offers\" to \"has\" and \"acts as\" to \"is\" change what the sentence says (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6353,6 +6385,23 @@
             "good": "Tests catch regressions before they reach users."
           }
         ]
+      }
+    },
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "86ad9bcfa26ad92b300bb0621618697600b1c2c294e4ea0503c3d268eb409ba3",
+        "value": {
+          "\\bserves as\\b": "is|works as",
+          "\\bstands as\\b": "is|remains",
+          "\\brepresents(?=\\s+(?:a|an)\\s+(?:\\w+\\s+)?(?:significant|substantial|major|important|pivotal|key|fundamental|dramatic|bold|huge|giant|big|step|shift|leap|milestone|turning|departure|evolution|breakthrough|commitment)\\b)": "is|marks",
+          "(?<!such )\\bacts as\\b": "is|works as",
+          "\\bboasts\\b": "has|claims",
+          "\\boffers(?!\\s+(?:you\\s+)?(?:a|an|the)\\s+(?:[\\w-]+\\s+)?(?:path|way|approach|means|route|balance|trade-?off|alternative|compromise|middle)\\b)(?=\\s+(?:a|an|the|you|\\d)\\b)": "has|gives",
+          "\\bfeatures(?=\\s+(?:a|an|the|\\d)\\b)": "has|includes",
+          "\\bis designed to\\b": "(write what it does)",
+          "\\bplays a (?:vital|key|crucial|critical|central|pivotal) role\\b": "(say what it does)",
+          "\\bunderscores the importance of\\b": "(state the consequence)"
+        }
       }
     }
   },
@@ -6983,7 +7032,7 @@
     }
   },
   "prose-craft.directional-ref": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 170) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-8l4.24.91 adds the table-pointer exception, so a table cell may point above or below its table.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 170) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-8l4.24.91 adds the table-pointer exception, so a table cell may point above or below its table. Bead slopvac-sc49.32 withholds every fix: the replacement is an instruction, because \"the command below\" to \"the following one\" names no target (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -7033,7 +7082,27 @@
       }
     },
     "note": "WCAG 2.2 SC 1.3.3: position breaks for every reader who zooms, reflows, uses a screen reader, or reads the source out of order, and for the reader of a single section extracted into search results or an AI summary. Modelled on Elastic's DirectionalLanguage rather than neighbor's: neighbor matches a bare `bar` via `(side)?bar`, which fired on the word \"bar\" in ordinary prose, so every entry here needs a directional word. A sentence in a table cell that says `above` or `below` is excepted (table-pointer): a cell points at the text before or after its table, which often has no heading to name. Spatial words in a cell still fire, and a sentence that also names a side is not excepted, so both its findings stay. Enforced at every tier because it is an accessibility defect, not a register preference. Overlaps the formatting catalog's \"Cross-reference signposting\" tell; that tell's remaining forms (\"as we'll see\", \"recall that\") are ai-tells-formatting.cross-reference-signposting.",
-    "source_note_sha256": "b42f70ac7a97e280fdebe2d6ad7ac9f110013b611a46b75ba8e6070f8475ff18"
+    "source_note_sha256": "b42f70ac7a97e280fdebe2d6ad7ac9f110013b611a46b75ba8e6070f8475ff18",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "49f9e550452f875107c0a146f7d29876b703e2fa106d3725844b48bd515bb0fb",
+        "value": {
+          "(?:as )?(?:shown|described|outlined|listed|defined|detailed|specified|explained|discussed|noted) below": "in the following section (name it)",
+          "the below (?:table|section|figure|diagram|image|example|list|code|command|step)s?": "the following one (name it)",
+          "(?:the |this )?(?:table|section|figure|diagram|example|screenshot|chart|step|command|code) below": "the following one (name it)",
+          "see below": "see (name the section)",
+          "(?:as )?(?:shown|described|outlined|listed|defined|detailed|specified|explained|discussed|mentioned|noted) above": "earlier on this page (name the section)",
+          "the above (?:table|section|figure|diagram|image|example|list|code|command|step)s?": "the preceding one (name it)",
+          "(?:the |this )?(?:table|section|figure|diagram|example|screenshot|chart|step|command|code) above": "the preceding one (name it)",
+          "see above": "see (name the section)",
+          "(?:to|on|in) the (?:left|right)(?: side)?(?: of)?": "(name the element)",
+          "(?:left|right)[- ]hand side": "(name the element)",
+          "(?:left|right) side of the (?:page|screen|window)": "(name the element)",
+          "in the (?:left|right) (?:column|panel|sidebar|nav|navigation|menu|pane)": "(name the element)",
+          "scroll (?:left|right)": "(name the element)"
+        }
+      }
+    }
   },
   "prose-craft.first-person-plural": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 171) sets the rule text, which the frozen 2.x YAML does not carry.",

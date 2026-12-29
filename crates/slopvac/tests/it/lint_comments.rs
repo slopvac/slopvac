@@ -189,18 +189,40 @@ mod compat {
 /// report carries none, and the Reviewdog stream carries no suggestion for it. The same text
 /// in a Markdown file does.
 #[rstest]
-#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
-#[case::c("a.c", "// We utilize it.\nint main(void) {}\n")]
-#[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
+#[case::rust("src/a.rs", "// We cache it in order to save time.\nfn main() {}\n")]
+#[case::c("a.c", "// We cache it in order to save time.\nint main(void) {}\n")]
+#[case::proto("a.proto", "// We cache it in order to save time.\nmessage M {}\n")]
 fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
     let (_, report) = lint(CONFIG, file, source);
     let found = wordiness(&report);
     assert!(found.get("fix").is_none_or(Value::is_null), "{found:?}");
 
     let out = run_lint(CONFIG, file, source, "rdjsonl");
-    let stream = String::from_utf8(out.stdout).expect("utf-8");
-    assert!(stream.contains("wordiness"), "{stream}");
-    assert!(!stream.contains("suggestions"), "{stream}");
+    let stream = diagnostics(&out.stdout);
+    wordiness_diagnostic(&stream);
+    for diagnostic in &stream {
+        assert!(diagnostic.get("suggestions").is_none(), "{diagnostic:?}");
+    }
+}
+
+/// Each diagnostic of an rdjsonl stream.
+fn diagnostics(stream: &[u8]) -> Vec<Value> {
+    std::str::from_utf8(stream)
+        .expect("utf-8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("json line"))
+        .collect()
+}
+
+/// The one `wordiness` diagnostic of an rdjsonl stream. Another rule can match the same
+/// words, so a check of its suggestion selects it by rule id.
+fn wordiness_diagnostic(stream: &[Value]) -> &Value {
+    let found: Vec<&Value> = stream
+        .iter()
+        .filter(|d| d["code"]["value"] == "core:prose-craft.wordiness")
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.into_iter().next().expect("one diagnostic")
 }
 
 /// The one `wordiness` finding of the first document of `report`.
@@ -416,7 +438,11 @@ fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] source: &str) {
 fn the_same_prose_in_markdown_carries_a_suggestion() {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("write config");
-    fs::write(dir.path().join("a.md"), "We utilize it.\n").expect("write");
+    fs::write(
+        dir.path().join("a.md"),
+        "We cache it in order to save time.\n",
+    )
+    .expect("write");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -424,6 +450,13 @@ fn the_same_prose_in_markdown_carries_a_suggestion() {
         .args(["lint", "--format", "rdjsonl", "a.md"])
         .output()
         .expect("run");
-    let stream = String::from_utf8(out.stdout).expect("utf-8");
-    assert!(stream.contains("suggestions"), "{stream}");
+    let stream = diagnostics(&out.stdout);
+    let found = wordiness_diagnostic(&stream);
+    let texts: Vec<_> = found["suggestions"]
+        .as_array()
+        .expect("suggestions")
+        .iter()
+        .map(|suggestion| suggestion["text"].as_str())
+        .collect();
+    assert_eq!(texts, [Some("to")], "{found:?}");
 }

@@ -411,20 +411,9 @@ expression: document
       "column": 14,
       "end_column": 32,
       "end_line": 127,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 5630,
-              "start": 5612
-            },
-            "text": "in the following section"
-          }
-        ]
-      },
       "line": 127,
       "matched_text": "as described below",
-      "message": "directional reference: as described below -- position breaks for screen readers and on reflow. Use \"in the following section\", or link the heading by name.",
+      "message": "directional reference: as described below -- position breaks for screen readers and on reflow. Use \"in the following section (name it)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "warning",
       "span": {

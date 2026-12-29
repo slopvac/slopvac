@@ -459,20 +459,9 @@ expression: document
       "column": 12,
       "end_column": 21,
       "end_line": 21,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 368,
-              "start": 359
-            },
-            "text": "is"
-          }
-        ]
-      },
       "line": 21,
       "matched_text": "serves as",
-      "message": "indirect verb: use \"is\" for \"serves as\" -- it blurs the plain action and adds length.",
+      "message": "indirect verb: use \"is|works as\" for \"serves as\" -- it blurs the plain action and adds length.",
       "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
       "severity": "suggestion",
       "span": {
@@ -486,17 +475,6 @@ expression: document
       "column": 10,
       "end_column": 24,
       "end_line": 25,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 430,
-              "start": 416
-            },
-            "text": "(write what it does)"
-          }
-        ]
-      },
       "line": 25,
       "matched_text": "is designed to",
       "message": "indirect verb: use \"(write what it does)\" for \"is designed to\" -- it blurs the plain action and adds length.",
@@ -529,20 +507,9 @@ expression: document
       "column": 11,
       "end_column": 19,
       "end_line": 29,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 487,
-              "start": 479
-            },
-            "text": "has"
-          }
-        ]
-      },
       "line": 29,
       "matched_text": "features",
-      "message": "indirect verb: use \"has\" for \"features\" -- it blurs the plain action and adds length.",
+      "message": "indirect verb: use \"has|includes\" for \"features\" -- it blurs the plain action and adds length.",
       "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
       "severity": "suggestion",
       "span": {
@@ -556,20 +523,9 @@ expression: document
       "column": 9,
       "end_column": 15,
       "end_line": 33,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 564,
-              "start": 558
-            },
-            "text": "has"
-          }
-        ]
-      },
       "line": 33,
       "matched_text": "offers",
-      "message": "indirect verb: use \"has\" for \"offers\" -- it blurs the plain action and adds length.",
+      "message": "indirect verb: use \"has|gives\" for \"offers\" -- it blurs the plain action and adds length.",
       "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
       "severity": "suggestion",
       "span": {
@@ -599,20 +555,9 @@ expression: document
       "column": 24,
       "end_column": 36,
       "end_line": 35,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 617,
-              "start": 605
-            },
-            "text": "in the following section"
-          }
-        ]
-      },
       "line": 35,
       "matched_text": "listed below",
-      "message": "directional reference: listed below -- position breaks for screen readers and on reflow. Use \"in the following section\", or link the heading by name.",
+      "message": "directional reference: listed below -- position breaks for screen readers and on reflow. Use \"in the following section (name it)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "suggestion",
       "span": {
@@ -642,20 +587,9 @@ expression: document
       "column": 14,
       "end_column": 24,
       "end_line": 37,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 643,
-              "start": 633
-            },
-            "text": "is"
-          }
-        ]
-      },
       "line": 37,
       "matched_text": "represents",
-      "message": "indirect verb: use \"is\" for \"represents\" -- it blurs the plain action and adds length.",
+      "message": "indirect verb: use \"is|marks\" for \"represents\" -- it blurs the plain action and adds length.",
       "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
       "severity": "suggestion",
       "span": {
@@ -669,20 +603,9 @@ expression: document
       "column": 11,
       "end_column": 18,
       "end_line": 41,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 750,
-              "start": 743
-            },
-            "text": "is"
-          }
-        ]
-      },
       "line": 41,
       "matched_text": "acts as",
-      "message": "indirect verb: use \"is\" for \"acts as\" -- it blurs the plain action and adds length.",
+      "message": "indirect verb: use \"is|works as\" for \"acts as\" -- it blurs the plain action and adds length.",
       "rule_id": "core:ai-tells-content-shape.durable-vocabulary-habits",
       "severity": "suggestion",
       "span": {
@@ -696,17 +619,6 @@ expression: document
       "column": 13,
       "end_column": 29,
       "end_line": 45,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 841,
-              "start": 825
-            },
-            "text": "(say what it does)"
-          }
-        ]
-      },
       "line": 45,
       "matched_text": "plays a key role",
       "message": "indirect verb: use \"(say what it does)\" for \"plays a key role\" -- it blurs the plain action and adds length.",

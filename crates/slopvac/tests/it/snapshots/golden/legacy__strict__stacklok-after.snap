@@ -571,20 +571,9 @@ expression: document
       "column": 10,
       "end_column": 19,
       "end_line": 131,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 6150,
-              "start": 6141
-            },
-            "text": "revert"
-          }
-        ]
-      },
       "line": 131,
       "matched_text": "roll back",
-      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert\"",
+      "message": "phrasal verb \"roll back\" -- its meaning is idiomatic and readers misread it. Use \"revert|undo\"",
       "rule_id": "core:ste-practices.phrasal-verb",
       "severity": "warning",
       "span": {

@@ -31,7 +31,7 @@ Score 30.0, 11 words, 6 findings.
 | --- | --- | --- | --- |
 | 1:1 | warning | core:prose-craft.first-person-plural | first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact. |
 | 1:4 | warning | core:prose-craft.future-tense | future tense: will -- a future verb can read as a promise. Describe what it does now. |
-| 1:9 | warning | core:prose-craft.wordiness | wordy: utilize -- the short word carries the same meaning. Use "use". |
+| 1:9 | warning | core:prose-craft.wordiness | wordy: utilize -- the short word carries the same meaning. Use "use\|uses\|used". |
 | 1:33 | warning | core:orwell.compound-preposition | compound preposition: use "to" for "in order to" -- the extra words add length and no meaning |
 | 1:33 | warning | core:prose-craft.wordiness | wordy: in order to -- the short word carries the same meaning. Use "to". |
 | 1:45 | error | core:prose-inflation.slop-lexicon | slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it |

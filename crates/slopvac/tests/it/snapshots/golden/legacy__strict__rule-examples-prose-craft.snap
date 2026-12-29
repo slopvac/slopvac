@@ -588,20 +588,9 @@ expression: document
       "column": 5,
       "end_column": 20,
       "end_line": 45,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 573,
-              "start": 558
-            },
-            "text": "the following one"
-          }
-        ]
-      },
       "line": 45,
       "matched_text": "the table below",
-      "message": "directional reference: the table below -- position breaks for screen readers and on reflow. Use \"the following one\", or link the heading by name.",
+      "message": "directional reference: the table below -- position breaks for screen readers and on reflow. Use \"the following one (name it)\", or link the heading by name.",
       "rule_id": "core:prose-craft.directional-ref",
       "severity": "warning",
       "span": {
@@ -1080,20 +1069,9 @@ expression: document
       "column": 1,
       "end_column": 8,
       "end_line": 133,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 1763,
-              "start": 1756
-            },
-            "text": "use"
-          }
-        ]
-      },
       "line": 133,
       "matched_text": "utilize",
-      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
+      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\".",
       "rule_id": "core:prose-craft.wordiness",
       "severity": "warning",
       "span": {

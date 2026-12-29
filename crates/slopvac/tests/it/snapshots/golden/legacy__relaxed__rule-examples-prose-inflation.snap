@@ -395,20 +395,9 @@ expression: document
       "column": 9,
       "end_column": 20,
       "end_line": 5,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 97,
-              "start": 86
-            },
-            "text": "return to this"
-          }
-        ]
-      },
       "line": 5,
       "matched_text": "circle back",
-      "message": "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\".",
+      "message": "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this|revisit this\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "suggestion",
       "span": {

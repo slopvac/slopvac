@@ -363,20 +363,9 @@ expression: document
       "column": 30,
       "end_column": 37,
       "end_line": 1,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 36,
-              "start": 29
-            },
-            "text": "start"
-          }
-        ]
-      },
       "line": 1,
       "matched_text": "spin up",
-      "message": "phrasal verb: spin up -- its idiomatic meaning is easy to misread. Use \"start\".",
+      "message": "phrasal verb: spin up -- its idiomatic meaning is easy to misread. Use \"start|starts|starting\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "suggestion",
       "span": {

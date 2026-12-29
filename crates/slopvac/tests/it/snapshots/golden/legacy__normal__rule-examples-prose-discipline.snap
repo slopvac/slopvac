@@ -619,20 +619,9 @@ expression: document
       "column": 1,
       "end_column": 8,
       "end_line": 25,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 847,
-              "start": 840
-            },
-            "text": "Start"
-          }
-        ]
-      },
       "line": 25,
       "matched_text": "Spin up",
-      "message": "phrasal verb: Spin up -- its idiomatic meaning is easy to misread. Use \"start\".",
+      "message": "phrasal verb: Spin up -- its idiomatic meaning is easy to misread. Use \"start|starts|starting\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "error",
       "span": {
@@ -646,20 +635,9 @@ expression: document
       "column": 1,
       "end_column": 8,
       "end_line": 25,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 847,
-              "start": 840
-            },
-            "text": "Start"
-          }
-        ]
-      },
       "line": 25,
       "matched_text": "Spin up",
-      "message": "phrasal verb \"Spin up\" -- its meaning is idiomatic and readers misread it. Use \"start\"",
+      "message": "phrasal verb \"Spin up\" -- its meaning is idiomatic and readers misread it. Use \"start|run\"",
       "rule_id": "core:ste-practices.phrasal-verb",
       "severity": "suggestion",
       "span": {
@@ -705,20 +683,9 @@ expression: document
       "column": 4,
       "end_column": 15,
       "end_line": 29,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 930,
-              "start": 919
-            },
-            "text": "asked"
-          }
-        ]
-      },
       "line": 29,
       "matched_text": "reached out",
-      "message": "phrasal verb: reached out -- its idiomatic meaning is easy to misread. Use \"asked\".",
+      "message": "phrasal verb: reached out -- its idiomatic meaning is easy to misread. Use \"asked|contacted\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "error",
       "span": {
@@ -764,20 +731,9 @@ expression: document
       "column": 14,
       "end_column": 21,
       "end_line": 33,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 999,
-              "start": 992
-            },
-            "text": "explain"
-          }
-        ]
-      },
       "line": 33,
       "matched_text": "unpacks",
-      "message": "phrasal verb: unpacks -- its idiomatic meaning is easy to misread. Use \"explain\".",
+      "message": "phrasal verb: unpacks -- its idiomatic meaning is easy to misread. Use \"explain|explains|explaining\".",
       "rule_id": "core:prose-discipline.phrasal-verb",
       "severity": "error",
       "span": {
