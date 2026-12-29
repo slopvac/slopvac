@@ -163,7 +163,13 @@ def test_the_workflow_step_reads_the_merge_commit_diff(
     (step,) = [
         s for s in load("release-guards.yml")["jobs"]["release-guards"]["steps"] if "run" in s
     ]
-    env = {**os.environ, "HEAD_REF": "feat/x", "BODY": "fix\n\nRelease-As: 0.1.1\n"}
+    env = {
+        **os.environ,
+        "HEAD_REF": "feat/x",
+        "BODY": "fix\n\nRelease-As: 0.1.1\n",
+        # The step's `mktemp -d` lands under tmp_path, not in the caller's temp directory.
+        "TMPDIR": str(tmp_path),
+    }
     done = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=repo,
