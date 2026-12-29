@@ -298,3 +298,20 @@ def test_an_explicit_version_passes_through_unchanged(monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     assert action.install({"VERSION": "3.0.0rc9"}, fetch=lambda: pytest.fail("resolved")) == 0
     assert commands == [["uv", "tool", "install", "--quiet", "slopvac==3.0.0rc9"]]
+
+
+@pytest.mark.compat("action:input:version")
+def test_the_version_input_installs_exactly_that_release(runner, tmp_path, monkeypatch):
+    # `uv tool install` keeps the tool environment under XDG_DATA_HOME: keep it in the test.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    run, links, temp = runner
+    build_wheel(links, "3.0.1")
+    build_wheel(links, "3.0.2")
+    done = run("Install slopvac", version="3.0.1")
+    assert done.returncode == 0, done.stdout + done.stderr
+    checked = run("Check the slopvac version", version="3.0.1")
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    out = subprocess.run(
+        [str(temp / "slopvac-bin" / "slopvac")], capture_output=True, text=True, check=False
+    )
+    assert out.stdout.strip() == "slopvac 3.0.1"

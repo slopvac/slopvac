@@ -24,10 +24,12 @@ def _hooks() -> dict[str, dict]:
     return {h["id"]: h for h in yaml.safe_load(HOOKS_FILE.read_text(encoding="utf-8"))}
 
 
+@pytest.mark.compat("hook:slopvac")
 def test_published_hook_ids():
     assert set(_hooks()) == {"slopvac"}
 
 
+@pytest.mark.compat("hook:slopvac")
 def test_hook_runs_the_binary_from_path():
     hook = _hooks()["slopvac"]
     assert (hook["language"], hook["entry"]) == ("system", "slopvac lint")
@@ -82,6 +84,7 @@ def _run_hook(
     )
 
 
+@pytest.mark.compat("hook:slopvac")
 @pytest.mark.parametrize("runner", RUNNERS)
 def test_hook_passes_on_clean_prose(tmp_path, runner, slopvac_binary):
     done = _run_hook(tmp_path, runner, "slopvac", slopvac_binary, CLEAN)
@@ -99,6 +102,7 @@ def test_hook_fails_with_exit_2_when_the_check_is_incomplete(
     assert "not valid UTF-8" in done.stdout + done.stderr
 
 
+@pytest.mark.compat("hook:slopvac")
 @pytest.mark.parametrize("runner", RUNNERS)
 def test_hook_fails_with_exit_1_on_findings(tmp_path, runner, slopvac_binary):
     done = _run_hook(tmp_path, runner, "slopvac", slopvac_binary, BAD)

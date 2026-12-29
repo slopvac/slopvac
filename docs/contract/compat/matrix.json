@@ -23,7 +23,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_changed_files_only_lints_the_prose_files_the_change_touched"
+      ]
     },
     {
       "id": "action:input:config",
@@ -35,7 +37,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_config_names_the_config_file"
+      ]
     },
     {
       "id": "action:input:fail-on-findings",
@@ -47,7 +51,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_fail_on_findings_false_reports_findings_without_failing"
+      ]
     },
     {
       "id": "action:input:max-per-100-words",
@@ -59,7 +65,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_max_per_100_words_fails_a_run_above_it"
+      ]
     },
     {
       "id": "action:input:min-score",
@@ -71,7 +79,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_min_score_fails_a_run_below_it"
+      ]
     },
     {
       "id": "action:input:paths",
@@ -83,7 +93,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_paths_names_the_files_and_directories_to_lint"
+      ]
     },
     {
       "id": "action:input:profile",
@@ -119,7 +131,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:input:sarif-file",
@@ -131,7 +145,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:input:source",
@@ -191,7 +207,9 @@
       "disposition": "preserve",
       "note": "Pins the binary version.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_action_install.py::test_the_version_input_installs_exactly_that_release"
+      ]
     },
     {
       "id": "action:output:documents",
@@ -211,7 +229,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:findings",
@@ -221,7 +241,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:json",
@@ -231,7 +253,9 @@
       "disposition": "preserve",
       "note": "Path to the report; the JSON uses schema version 3.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_json_output_is_the_path_of_a_schema_3_report"
+      ]
     },
     {
       "id": "action:output:passed",
@@ -241,7 +265,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:per-100-words",
@@ -261,7 +287,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says"
+      ]
     },
     {
       "id": "action:output:score",
@@ -271,7 +299,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:suggestions",
@@ -281,7 +311,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:warnings",
@@ -291,7 +323,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": [
+        "tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary"
+      ]
     },
     {
       "id": "action:output:words",
@@ -924,7 +958,12 @@
       "disposition": "preserve",
       "note": "Hook ID stays; entry runs the 3.0 binary.",
       "owner": "slopvac-8l4.13.8",
-      "test": "pending"
+      "test": [
+        "tests/test_pre_commit_hooks.py::test_hook_fails_with_exit_1_on_findings",
+        "tests/test_pre_commit_hooks.py::test_hook_passes_on_clean_prose",
+        "tests/test_pre_commit_hooks.py::test_hook_runs_the_binary_from_path",
+        "tests/test_pre_commit_hooks.py::test_published_hook_ids"
+      ]
     },
     {
       "id": "hook:slopvac-no-vale",

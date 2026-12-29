@@ -6,79 +6,11 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "action:input:changed-files-only"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:config"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:fail-on-findings"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:max-per-100-words"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:min-score"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:paths"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:sarif"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:sarif-file"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:version"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
 id = "action:output:documents"
 owner = "slopvac-8l4.13.6"
 
 [[row]]
-id = "action:output:errors"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:findings"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:json"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:passed"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
 id = "action:output:per-100-words"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:sarif"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:score"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:suggestions"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:output:warnings"
 owner = "slopvac-8l4.13.6"
 
 [[row]]
@@ -104,10 +36,6 @@ owner = "slopvac-8l4.3.21"
 [[row]]
 id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
-
-[[row]]
-id = "hook:slopvac"
-owner = "slopvac-8l4.13.8"
 
 [[row]]
 id = "opt:lint:--locale"

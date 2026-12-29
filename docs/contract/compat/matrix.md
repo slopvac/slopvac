@@ -7,31 +7,31 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | Row | Disposition | 3.0 note | Owner | Test |
 | --- | --- | --- | --- | --- |
 | `action:input:annotate` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Use `reporter` (`annotations` or `none`) instead. | slopvac-8l4.13.6 | n/a |
-| `action:input:changed-files-only` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:config` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:fail-on-findings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:max-per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:min-score` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:paths` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:input:changed-files-only` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_changed_files_only_lints_the_prose_files_the_change_touched |
+| `action:input:config` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_config_names_the_config_file |
+| `action:input:fail-on-findings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_fail_on_findings_false_reports_findings_without_failing |
+| `action:input:max-per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_max_per_100_words_fails_a_run_above_it |
+| `action:input:min-score` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_min_score_fails_a_run_below_it |
+| `action:input:paths` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_paths_names_the_files_and_directories_to_lint |
 | `action:input:profile` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set the `profile` or `styles` key in `slopvac.toml` instead. | slopvac-8l4.13.6 | n/a |
 | `action:input:rules-dir` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.13.6 | n/a |
-| `action:input:sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:sarif-file` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:input:sarif` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
+| `action:input:sarif-file` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
 | `action:input:source` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`. | slopvac-8l4.13.6 | n/a |
 | `action:input:upload-sarif` | remove | Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set `sarif: false` to skip the SARIF write and upload. The 3.0 Action has no write-only mode. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale-version` | remove | Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. | slopvac-8l4.13.6 | n/a |
-| `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | pending |
+| `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | tests/test_action_install.py::test_the_version_input_installs_exactly_that_release |
 | `action:output:documents` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:errors` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:findings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:json` | preserve | Path to the report; the JSON uses schema version 3. | slopvac-8l4.13.6 | pending |
-| `action:output:passed` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:output:errors` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:findings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:json` | preserve | Path to the report; the JSON uses schema version 3. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_json_output_is_the_path_of_a_schema_3_report |
+| `action:output:passed` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:per-100-words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:score` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:suggestions` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:output:warnings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:output:sarif` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_sarif_writes_the_report_where_sarif_file_says |
+| `action:output:score` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:suggestions` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
+| `action:output:warnings` | preserve | Stays. | slopvac-8l4.13.6 | tests/test_compat_action.py::test_the_summary_outputs_equal_the_json_summary |
 | `action:output:words` | preserve | Stays. | slopvac-8l4.13.6 | pending |
 | `behavior:bare-path-lint` | preserve | `slopvac README.md` lints without a subcommand. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
 | `behavior:category-disable-filters` | preserve | --category and --disable select rules for a run. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::category_and_disable_combine_to_select_the_rules_of_a_run |
@@ -87,7 +87,7 @@ Totals: migrate 3, preserve 104, remove 42, 149 rows.
 | `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | crates/slopvac/tests/it/lint_compat.rs::compat::preserve::bare_paths_give_the_report_of_the_lint_command |
 | `cmd:rules` | preserve | Rule listing. | slopvac-8l4.12.11 | crates/slopvac/tests/it/inspect.rs::compat::preserve::rules_text_row_shows_id_kind_severity_scope_and_source |
 | `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | crates/slopvac/tests/it/setup_compat.rs::compat::preserve::every_built_in_harness_installs_and_then_checks_current |
-| `hook:slopvac` | preserve | Hook ID stays; entry runs the 3.0 binary. | slopvac-8l4.13.8 | pending |
+| `hook:slopvac` | preserve | Hook ID stays; entry runs the 3.0 binary. | slopvac-8l4.13.8 | tests/test_pre_commit_hooks.py::test_hook_fails_with_exit_1_on_findings, tests/test_pre_commit_hooks.py::test_hook_passes_on_clean_prose, tests/test_pre_commit_hooks.py::test_hook_runs_the_binary_from_path, tests/test_pre_commit_hooks.py::test_published_hook_ids |
 | `hook:slopvac-no-vale` | remove | Vale is gone; the hook ID is removed. | slopvac-8l4.13.8 | n/a |
 | `hook:slopvac-strict` | remove | The 3.0 CLI has no style or profile option, so the hook ID is removed; set a style in slopvac.toml and scope the slopvac hook with `files:`. | slopvac-8l4.13.34 | n/a |
 | `opt:cache:--all` | remove | Vale cache option. | slopvac-8l4.16.2 | n/a |
