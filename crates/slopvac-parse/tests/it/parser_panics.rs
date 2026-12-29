@@ -176,6 +176,18 @@ fn a_space_before_a_line_ending_in_a_title_is_kept(#[case] source: &str, #[case]
     assert_eq!(first_title(&parses(source)).as_deref(), Some(title));
 }
 
+/// markdown-rs#207 also changes a definition title, which never panicked: the space before a
+/// line ending is kept, as in a link title. Its input is from the `tests/definition.rs` of that
+/// PR.
+#[test]
+fn a_space_before_a_line_ending_in_a_definition_title_is_kept() {
+    let tree = parses("[a]: b \"c \nd\"\n\n[a]");
+    let Some(Node::Definition(definition)) = tree.children().unwrap().first() else {
+        panic!("{tree:?}");
+    };
+    assert_eq!(definition.title.as_deref(), Some("c \nd"));
+}
+
 /// A space before a line ending in a reference label (markdown-rs#207, the input of
 /// markdown-rs#209): `subtokenize.rs:149`, "expected link". The reference matches the
 /// definition.
