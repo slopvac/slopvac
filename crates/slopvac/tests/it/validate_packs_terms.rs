@@ -602,13 +602,14 @@ fn override_project(files: &[(&str, String)]) -> tempfile::TempDir {
 }
 
 /// `validate` checks the terms files of an override, which a lint reads for the documents the
-/// override matches: a pattern that does not compile there, one that calls a group or one that
-/// holds a script run is the `terms-invalid` problem that a lint of `b.md` refuses, and the run
-/// exits 1.
+/// override matches: a pattern that does not compile there, one that calls a group, one that
+/// holds a script run or one that holds `\X` is the `terms-invalid` problem that a lint of
+/// `b.md` refuses, and the run exits 1.
 #[rstest::rstest]
 #[case::invalid("(", "is not a valid PCRE2 pattern")]
 #[case::subroutine("(ACME)-(?1)", "calls a group by recursion or as a subroutine")]
 #[case::script_run("ACME-(*sr:\\d+)", "holds a script run")]
+#[case::grapheme_cluster("ACME\\X", "matches an extended grapheme cluster")]
 fn validate_checks_the_patterns_of_an_override_terms_file(
     #[case] pattern: &str,
     #[case] problem: &str,

@@ -34,14 +34,13 @@ fn metered(pattern: &str) -> MeteredRegex {
 }
 
 /// The shapes whose work grows faster than the subject: a scan retried at every start
-/// position with the start-of-match skips off, a nested repeat, a counted `\X`, a backreference,
-/// a repeat inside a lookahead or an atomic group, and a counted repeat that fails short of its
+/// position with the start-of-match skips off, a nested repeat, a backreference, a repeat
+/// inside a lookahead or an atomic group, and a counted repeat that fails short of its
 /// minimum. Each spends the budget of its subject and is abandoned.
 #[rstest]
 #[case::retried_scan(r"(*NO_JIT)(*NO_START_OPT)[a-z]*[!?]", "a".repeat(65_536))]
 #[case::retried_scan_jit(r"(*NO_START_OPT)(?:a|b)*[!?]", "a".repeat(65_536))]
 #[case::nested_repeat(r"(a+)+$", format!("{}!", "a".repeat(30)))]
-#[case::counted_grapheme(r"\X{2}", format!("e{}", "\u{301}".repeat(32_768)))]
 #[case::backreference(r"(?i)(a+)\1[!?]", "a".repeat(4_000))]
 #[case::lookahead(r"(?=[a-z]*)[!?]", "a".repeat(65_536))]
 #[case::atomic(r"(?>[a-z]*)[!?]", "a".repeat(65_536))]
@@ -249,6 +248,28 @@ fn a_metered_pattern_says_whether_it_holds_a_script_run(
     assert!(matches(&re, "(*sr:a) x12", &mut meter).is_ok(), "{pattern}");
 }
 
+/// `\X` compiles and runs metered; the pattern says it holds one, for the host that refuses
+/// such authored patterns. A quoted `\X` counts too, as the meter reads the text, not PCRE2's
+/// items; one whose backslash a backslash escapes does not.
+#[rstest]
+#[case::bare(r"\X", true)]
+#[case::counted(r"a\X{2}", true)]
+#[case::quoted(r"\Q\X\E", true)]
+#[case::escaped(r"\\X", false)]
+#[case::letter("X", false)]
+fn a_metered_pattern_says_whether_it_holds_a_grapheme_cluster(
+    #[case] pattern: &str,
+    #[case] holds: bool,
+) {
+    let re = metered(pattern);
+    assert_eq!(re.holds_grapheme_cluster(), holds, "{pattern}");
+    let mut meter = WorkMeter::new(u64::MAX);
+    assert!(
+        matches(&re, "ae\u{301}x \\X", &mut meter).is_ok(),
+        "{pattern}"
+    );
+}
+
 /// A class that lists several Unicode properties checks each in turn at every character it
 /// reads above U+00FF (`PRIV(xclass)`, `pcre2_xclass.c`), which the match limit does not
 /// count. At each start position the class reads one character and the `!` after it fails, so
@@ -306,6 +327,56 @@ fn a_lookbehind_spelling_in_a_class_charges_no_walk() {
     let text = "The quick brown fox jumps over the lazy dog.\n".repeat(512);
     let mut meter = WorkMeter::new(one_pattern_budget(text.len()));
     assert_eq!(matches(&re, &text, &mut meter), Ok(vec![]));
+}
+
+/// A mebibyte of ordinary prose, with a doubled word planted in it at three places: the text
+/// of each plant, in document order.
+fn prose_with_doubled_words() -> (String, [&'static str; 3]) {
+    const SENTENCES: [&str; 4] = [
+        "The quick brown fox jumps over a lazy dog near the river bank. ",
+        "Our café serves coffee, tea and pastries to every visitor before noon. ",
+        "Each request reads the record, checks its owner and writes a new version.\n",
+        "An island is land with water on all sides; this one has two small harbours. ",
+    ];
+    let plants = ["is is", "Paris paris", "the  THE"];
+    let mut text = String::new();
+    let mut sentence = 0;
+    while text.len() < 1 << 20 {
+        match sentence {
+            1_000 => text.push_str("Here it is is ready. "),
+            6_000 => text.push_str("We met in Paris paris last spring. "),
+            12_000 => text.push_str("Then the  THE end came. "),
+            _ => text.push_str(SENTENCES[sentence % SENTENCES.len()]),
+        }
+        sentence += 1;
+    }
+    (text, plants)
+}
+
+/// A backreference pays for what its group captured, not for the rest of the subject: a
+/// doubled-word search, caseless, of a mebibyte of ordinary prose completes under the budget
+/// of one pattern and finds the planted doubled words, on the JIT and on the interpreter, with
+/// a numbered and with a named backreference.
+#[rstest]
+#[case::jit("", r"(\w+)\s+\1", true)]
+#[case::interpreter("(*NO_JIT)", r"(\w+)\s+\1", false)]
+#[case::jit_named("", r"(?<w>\w+)\s+\k<w>", true)]
+#[case::interpreter_named("(*NO_JIT)", r"(?<w>\w+)\s+\k<w>", false)]
+fn a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(
+    #[case] mode: &str,
+    #[case] doubled: &str,
+    #[case] jit: bool,
+) {
+    let re = metered(&format!(r"{mode}(?i)\b{doubled}\b"));
+    assert_eq!(re.is_jit(), jit, "{mode}");
+    let (text, plants) = prose_with_doubled_words();
+    let mut meter = WorkMeter::new(one_pattern_budget(text.len()));
+    let found: Vec<&str> = matches(&re, &text, &mut meter)
+        .unwrap()
+        .into_iter()
+        .map(|range| &text[range])
+        .collect();
+    assert_eq!(found, plants, "{mode}");
 }
 
 /// A class of six characters from U+4E00 up stores its character lists ahead of the compiled

@@ -26,7 +26,8 @@ const _: () = assert!(MAX_AUTHORED_PATTERN_BYTES == 8192);
 ///
 /// # Errors
 /// The [`EntryProblem`] of the refusal: too long, invalid, able to match an empty string,
-/// calling a group by recursion or as a subroutine, or holding a script run.
+/// calling a group by recursion or as a subroutine, holding a script run, or matching an
+/// extended grapheme cluster with `\X`.
 pub fn check_term_pattern(source: &str) -> Result<MeteredPattern, EntryProblem> {
     if source.len() > MAX_AUTHORED_PATTERN_BYTES {
         return Err(EntryProblem::PatternTooLong);
@@ -34,15 +35,19 @@ pub fn check_term_pattern(source: &str) -> Result<MeteredPattern, EntryProblem> 
     count_term_pattern_compile();
     let pattern = MeteredPattern::new(source, false).map_err(|_| EntryProblem::PatternInvalid)?;
     // The work meter does not bound PCRE2's walk of the open recursion frames at a call
-    // inside a call (`MeteredRegex::calls_group`), nor its rescan of a script run at each exit
-    // of the group (`MeteredRegex::holds_script_run`), so an authored pattern may hold
-    // neither. PCRE2 cannot always tell whether a call matches an empty string, so these
-    // refusals come first and name the construct.
+    // inside a call (`MeteredRegex::calls_group`), its rescan of a script run at each exit of
+    // the group (`MeteredRegex::holds_script_run`), nor the grapheme cluster of any length
+    // that `\X` reads (`MeteredRegex::holds_grapheme_cluster`), so an authored pattern may
+    // hold none of them. PCRE2 cannot always tell whether a call matches an empty string, so
+    // these refusals come first and name the construct.
     if pattern.calls_group() {
         return Err(EntryProblem::PatternCallsGroup);
     }
     if pattern.holds_script_run() {
         return Err(EntryProblem::PatternScriptRun);
+    }
+    if pattern.holds_grapheme_cluster() {
+        return Err(EntryProblem::PatternGraphemeCluster);
     }
     if pattern.may_match_empty() {
         return Err(EntryProblem::PatternEmptyMatch);

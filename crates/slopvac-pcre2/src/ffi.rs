@@ -107,12 +107,24 @@ unsafe extern "C" fn meter_callout(block: *mut CalloutBlock, data: *mut c_void) 
     // SAFETY: `data` is the `&mut CallMeter` that `exec` registered for this one
     // `pcre2_match` call; no other reference to it is used while the call runs.
     let meter = unsafe { &mut *data.cast::<CallMeter<'_>>() };
+    let pairs = usize::try_from(block.capture_top).unwrap_or(0);
+    let captures: &[usize] = if block.offset_vector.is_null() {
+        &[]
+    } else {
+        // SAFETY: PCRE2 points `offset_vector` at a vector that holds a start and an end for
+        // each group below `capture_top`, readable for the duration of the callout
+        // (`pcre2callout`): the frame's vector of the interpreter (`do_callout` in
+        // `pcre2_match.c`) or the copy of the JIT's (`do_callout_jit`), each sized for every
+        // group of the pattern.
+        unsafe { std::slice::from_raw_parts(block.offset_vector, pairs.saturating_mul(2)) }
+    };
     if meter.on_callout(
         block.start_match,
         block.current_position,
         block.pattern_position,
         block.next_item_length,
         block.subject_length,
+        captures,
     ) {
         0
     } else {

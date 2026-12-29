@@ -233,6 +233,13 @@ impl MeteredPattern {
         self.0.holds_script_run()
     }
 
+    /// Whether the pattern matches an extended grapheme cluster with `\X`, whose read the
+    /// meter does not charge ([`MeteredRegex::holds_grapheme_cluster`]).
+    #[must_use]
+    pub fn holds_grapheme_cluster(&self) -> bool {
+        self.0.holds_grapheme_cluster()
+    }
+
     /// Hand each non-overlapping match, left to right, to `f` as it is found, charging the
     /// search to `meter`. A `Break` from `f` stops the scan and is returned.
     ///

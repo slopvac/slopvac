@@ -614,8 +614,9 @@ impl CallMeter<'_> {
     }
 
     /// Charge one callout at `position` of the attempt that starts at `start`, before the item
-    /// at `item` in the pattern, `item_length` bytes long. False once the meter is spent, which
-    /// abandons the match. It must not panic: PCRE2 calls it through C.
+    /// at `item` in the pattern, `item_length` bytes long, with the capture offsets `captures`
+    /// of the callout block ([`items::backreference_units`]). False once the meter is spent,
+    /// which abandons the match. It must not panic: PCRE2 calls it through C.
     pub(crate) fn on_callout(
         &mut self,
         start: usize,
@@ -623,6 +624,7 @@ impl CallMeter<'_> {
         item: usize,
         item_length: usize,
         subject_length: usize,
+        captures: &[usize],
     ) -> bool {
         if self.attempt != Some(start) {
             self.attempt = Some(start);
@@ -630,9 +632,11 @@ impl CallMeter<'_> {
         }
         let moved = position.abs_diff(self.last) as u64;
         self.last = position;
-        let ahead = self
-            .items
-            .units(item, item_length, position, subject_length);
+        let at = items::Position {
+            current: position,
+            subject_length,
+        };
+        let ahead = self.items.units(item, item_length, at, captures);
         self.meter
             .charge(self.per_callout.saturating_add(moved).saturating_add(ahead))
     }
@@ -657,6 +661,7 @@ pub struct MeteredRegex {
     slow: Option<SlowShape>,
     calls_group: bool,
     holds_script_run: bool,
+    holds_grapheme_cluster: bool,
 }
 
 impl MeteredRegex {
@@ -700,6 +705,7 @@ impl MeteredRegex {
             slow: analysis.slow,
             calls_group: analysis.calls_group,
             holds_script_run: analysis.holds_script_run,
+            holds_grapheme_cluster: analysis.holds_grapheme_cluster,
         })
     }
 
@@ -751,6 +757,14 @@ impl MeteredRegex {
     #[must_use]
     pub const fn holds_script_run(&self) -> bool {
         self.holds_script_run
+    }
+
+    /// Whether the pattern matches an extended grapheme cluster with `\X`. The meter does not
+    /// charge the cluster that `\X` reads before the next callout (`pcre2_extuni.c`), which has
+    /// no length limit. A host that compiles authored patterns refuses these.
+    #[must_use]
+    pub const fn holds_grapheme_cluster(&self) -> bool {
+        self.holds_grapheme_cluster
     }
 
     /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to

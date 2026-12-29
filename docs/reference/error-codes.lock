@@ -2787,6 +2787,7 @@ terms-problem-pattern-calls-group text
 terms-problem-pattern-duplicate text
 terms-problem-pattern-empty text
 terms-problem-pattern-empty-match text
+terms-problem-pattern-grapheme-cluster text
 terms-problem-pattern-invalid text
 terms-problem-pattern-limit text
 terms-problem-pattern-script-run text

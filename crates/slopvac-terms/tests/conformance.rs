@@ -40,6 +40,7 @@ mod conformance {
             "match an empty string",
             "calls a group by recursion or as a subroutine",
             "holds a script run",
+            "matches an extended grapheme cluster",
         ] {
             assert!(description.contains(refusal), "{refusal}: {description}");
         }

@@ -44,6 +44,8 @@ pub enum EntryProblem {
     /// A pattern holds a script run: `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or
     /// `(*atomic_script_run:…)`.
     PatternScriptRun,
+    /// A pattern matches an extended grapheme cluster with `\X`.
+    PatternGraphemeCluster,
 }
 
 impl EntryProblem {
@@ -69,6 +71,7 @@ impl EntryProblem {
             Self::PatternEmptyMatch => TermsPhrase::ProblemPatternEmptyMatch,
             Self::PatternCallsGroup => TermsPhrase::ProblemPatternCallsGroup,
             Self::PatternScriptRun => TermsPhrase::ProblemPatternScriptRun,
+            Self::PatternGraphemeCluster => TermsPhrase::ProblemPatternGraphemeCluster,
         }
         .as_static()
     }

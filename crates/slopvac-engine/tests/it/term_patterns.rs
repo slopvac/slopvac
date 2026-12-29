@@ -91,7 +91,11 @@ fn a_match_that_consumes_no_text_exempts_nothing() {
 #[case::atomic_script_run(r"(*asr:\w+)", EntryProblem::PatternScriptRun)]
 #[case::atomic_script_run_long(r"(*atomic_script_run:\w+)", EntryProblem::PatternScriptRun)]
 #[case::script_run_that_matches_empty(r"(*sr:\w*)", EntryProblem::PatternScriptRun)]
-fn a_pattern_the_engine_cannot_compile_that_matches_empty_calls_a_group_or_holds_a_script_run_is_refused(
+#[case::grapheme_cluster(r"\bACME\X", EntryProblem::PatternGraphemeCluster)]
+#[case::counted_grapheme_cluster(r"\X{2}", EntryProblem::PatternGraphemeCluster)]
+#[case::quoted_grapheme_cluster(r"ACME\Q\X\E", EntryProblem::PatternGraphemeCluster)]
+#[case::grapheme_cluster_that_matches_empty(r"\X*", EntryProblem::PatternGraphemeCluster)]
+fn a_pattern_the_engine_cannot_compile_that_matches_empty_or_holds_a_refused_construct_is_refused(
     #[case] source: &str,
     #[case] problem: EntryProblem,
 ) {
@@ -271,13 +275,11 @@ fn flagged(body: &str) -> String {
 
 /// The shapes whose work grows faster than the document stop it at the work budget of its size
 /// and their count, naming the pattern and its terms file: a scan retried at every start with
-/// the start-of-match skips off, a nested repeat, a counted `\X` and a backreference. The
-/// outcome is asserted, never a time. `ACME x` is three pairs of graphemes, so `\X{2}` starts
-/// at the long grapheme and then inside it.
+/// the start-of-match skips off, a nested repeat and a backreference. The outcome is asserted,
+/// never a time.
 #[rstest]
 #[case::retried_scan(r"(*NO_JIT)(*NO_START_OPT)[a-z]*[!?]", "a".repeat(65_536))]
 #[case::nested_repeat(r"(a+)+$", format!("{}!", "a".repeat(30)))]
-#[case::counted_grapheme(r"\X{2}", format!("xe{}", "\u{301}".repeat(32_768)))]
 #[case::backreference(r"(?i)(a+)\1[!?]", "a".repeat(4_000))]
 fn a_catastrophic_pattern_stops_the_document_at_the_work_budget(
     #[case] source: &str,

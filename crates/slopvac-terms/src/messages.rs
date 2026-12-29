@@ -387,6 +387,10 @@ pub(crate) enum TermsPhrase {
         "of `patterns` holds a script run, such as `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or `(*atomic_script_run:…)`"
     )]
     ProblemPatternScriptRun,
+    /// A `patterns` entry matches an extended grapheme cluster with `\X`.
+    #[code("terms-problem-pattern-grapheme-cluster")]
+    #[text("of `patterns` matches an extended grapheme cluster with `\\X`")]
+    ProblemPatternGraphemeCluster,
     /// A file that its parser rejected. The parser's message can quote the file, so it is
     /// dropped.
     #[code("terms-parse-invalid")]
