@@ -74,7 +74,9 @@
     }
   },
   "ai-tells-formatting.title-case-heading": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun. The owner's rule review (2026-12-24, rule 156) sets the rule text.",
+    "pattern": "^(?=\\S+[ \\t]+(?:\\S+[ \\t]+)*?(?!(?i:ALLOWED_WORDS)[,:;.!?)]*(?:[ \\t]|$))[A-Z][a-z]+[,:;.!?)]*(?:[ \\t]|$))(?=(?:.*\\b[A-Z][A-Za-z0-9]*(?:[-'\u2019][A-Za-z0-9]+)*\\b){2,})(?:(?:ISO/IEC(?=[ \\t]+\\d)|[A-Z][A-Za-z0-9]*(?:[-'\u2019][A-Za-z0-9]+)*|[A-Z]{2,}|`[^`\\n]+`|\\d+(?:\\.\\d+)*|a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|up|via|with|without|your|you|is|are|was|were|than|[,:;.!?&()/+-])[,:;.!?)]*(?:[ \\t]+|$))+$",
+    "source_pattern_sha256": "e8cdcbbf9364a4973558d662f54566ae24f162ab6d674f682956d5906a65f1d6",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun and reads `ISO/IEC` before a number as a word. The owner's rule review (2026-12-24, rule 156) sets the rule text.",
     "fields": {
       "exceptions": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -776,7 +778,7 @@
           "\\btouch base\\b": "speak",
           "\\bdouble(?:s|d)? down on\\b": "commit to",
           "\\blean(?:s|ing)? into\\b": "prioritize",
-          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?<!\\b(?:two|six|ten|few|all)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
+          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?:(?<!\\ball\\s)|(?<=\\bwe\\sall\\s|\\byou\\sall\\s|\\bthey\\sall\\s))(?<!\\b(?:two|six|ten|few)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
           "\\bwind(?:s|ing)? down\\b": "stop",
           "\\bsun ?set(?:s|ting)?\\b": "withdraw",
           "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
