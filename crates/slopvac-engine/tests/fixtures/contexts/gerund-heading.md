@@ -47,6 +47,27 @@
 
 ## Caching the manifest
 
+<!-- silent: near-miss, the imperative heading is under another section of the same name -->
+# Guide
+
+## API
+
+### Install the CLI
+
+## API
+
+### Caching the manifest
+
+<!-- fires: tp, the imperative and the topic gerund share one section -->
+<!-- matches: Caching the manifest -->
+# Guide
+
+## API
+
+### Install the CLI
+
+### Caching the manifest
+
 <!-- silent: near-miss, a page title that sits in no procedure -->
 # Caching the manifest
 

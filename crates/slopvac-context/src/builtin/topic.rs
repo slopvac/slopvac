@@ -37,8 +37,9 @@ impl TopicHeadingTagger {
     }
 }
 
-/// A heading's level and the text of its enclosing headings: what siblings share.
-type Parent<'a> = (u8, &'a [&'a str]);
+/// A heading's level and the index of its enclosing heading among the headings, `None` at
+/// the top: what siblings share. Two sections of one name are two parents.
+type Parent = (u8, Option<usize>);
 
 impl Tagger for TopicHeadingTagger {
     fn id(&self) -> &'static str {
@@ -57,26 +58,37 @@ impl Tagger for TopicHeadingTagger {
 
     fn tag_into(&self, doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {
         let blocks = doc.blocks();
-        let headings = || {
-            blocks.iter().filter_map(|b| {
-                let level = b.heading_level?;
-                let (_, parents) = b.heading_path.split_last()?;
-                (b.kind == BlockKind::Heading).then_some((b, level, parents))
-            })
-        };
-        let mut imperative_parents: HashSet<Parent<'_>> = HashSet::new();
-        for (b, level, parents) in headings() {
+        let mut headings = Vec::new();
+        // The open headings above the current one, as (level, index in `headings`).
+        let mut open: Vec<(u8, usize)> = Vec::new();
+        for b in &blocks {
+            let (Some(level), Some((_, parents))) = (b.heading_level, b.heading_path.split_last())
+            else {
+                continue;
+            };
+            if b.kind != BlockKind::Heading {
+                continue;
+            }
+            while open.last().is_some_and(|&(l, _)| l >= level) {
+                open.pop();
+            }
+            let parent: Parent = (level, open.last().map(|&(_, at)| at));
+            open.push((level, headings.len()));
+            headings.push((b, parent, parents));
+        }
+        let mut imperative_parents: HashSet<Parent> = HashSet::new();
+        for (b, parent, _) in &headings {
             if self.imperative.is_match(b.text.trim())? {
-                imperative_parents.insert((level, parents));
+                imperative_parents.insert(*parent);
             }
         }
-        for (b, level, parents) in headings() {
+        for (b, parent, parents) in &headings {
             if !self.topic.is_match(b.text.trim())? {
                 continue;
             }
+            let (level, _) = *parent;
             let step = level >= 2
-                && (imperative_parents.contains(&(level, parents))
-                    || any_match(&self.procedure, parents)?);
+                && (imperative_parents.contains(parent) || any_match(&self.procedure, parents)?);
             if !step {
                 sink.push_with(|| Tag {
                     kind: KIND.to_string(),
