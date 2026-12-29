@@ -55,9 +55,9 @@ mod accuracy {
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
     use sha2::{Digest, Sha256};
+    use slopvac_comments::Language;
     use slopvac_config::document::Blocks;
     use slopvac_config::frontmatter::Policy;
-    use slopvac_comments::Language;
     use slopvac_engine::discover::FileKind;
     use slopvac_engine::{Engine, Input, Kind};
     use slopvac_fs::fork_fence::FencedCommand as _;
