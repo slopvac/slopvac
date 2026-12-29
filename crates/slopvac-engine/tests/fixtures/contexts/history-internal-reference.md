@@ -162,3 +162,29 @@ See RFC 9110 and CVE-2024-1234.
 
 <!-- silent: hyphenated standard and weakness ids are not tracker ids -->
 The page covers ISO-27001, RFC-9110 and CWE-79.
+
+<!-- silent: dropped shape (#1726, lead-approved precision drop), git blame as a source for the origin of a check -->
+Git blame shows the check came from the first port.
+
+<!-- silent: dropped shape, git log as a source for the origin of a flag -->
+Git log shows the flag was added for the importer.
+
+<!-- silent: near-miss, git blame output that marks an uncommitted line -->
+Git blame shows the line was added by your working-tree edit, marked Not Committed Yet.
+
+<!-- silent: a numbered PEP citation, hyphenated or spaced (slopvac-8l4.24.164) -->
+See PEP-123 and PEP 440 and CWE-79 and ISO 27001.
+
+<!-- fires: a ticket id next to a PEP citation still reports -->
+<!-- matches: PLAT-1042 -->
+The cache key changed because of PLAT-1042, see PEP-123.
+
+<!-- silent: a GitHub advisory citation (slopvac-8l4.24.162) -->
+See advisory GHSA-2345-c2jp-5v3q for the details.
+
+<!-- fires: a ticket id next to an advisory citation still reports -->
+<!-- matches: PLAT-1042 -->
+The cache key changed because of PLAT-1042, see GHSA-2345-c2jp-5v3q.
+
+<!-- silent: near miss, a branch named like an advisory reads as the same citation (precision over recall) -->
+The fix sits on branch GHSA-2345-c2jp-5v3q now.

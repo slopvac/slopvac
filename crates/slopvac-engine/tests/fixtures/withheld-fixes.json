@@ -367,13 +367,6 @@
   },
   {
    "rule": "core:prose-craft.wordiness",
-   "text": "The server commenced the job.",
-   "matched": "commenced",
-   "old_fix": "The server start the job.",
-   "why": "\"commenced\" becomes \"start\""
-  },
-  {
-   "rule": "core:prose-craft.wordiness",
    "text": "The example below demonstrates the API.",
    "matched": "demonstrates",
    "old_fix": "The example below show the API.",
@@ -436,13 +429,6 @@
    "why": "a share of busy time becomes \"use\""
   },
   {
-   "rule": "core:prose-craft.wordiness",
-   "text": "The service utilizes two threads.",
-   "matched": "utilizes",
-   "old_fix": "The service use two threads.",
-   "why": "\"utilizes\" becomes \"use\""
-  },
-  {
    "rule": "core:prose-discipline.phrasal-verb",
    "text": "The script spins up a container.",
    "matched": "spins up",
@@ -476,13 +462,6 @@
    "matched": "stood up",
    "old_fix": "He deployed and left.",
    "why": "a person rising becomes \"deployed\""
-  },
-  {
-   "rule": "core:prose-discipline.phrasal-verb",
-   "text": "Windows won't reach out of memory the same way.",
-   "matched": "reach out",
-   "old_fix": "Windows won't ask of memory the same way.",
-   "why": "\"reach out of memory\" becomes \"ask of memory\""
   },
   {
    "rule": "core:prose-discipline.phrasal-verb",
@@ -574,13 +553,6 @@
    "matched": "bubbles up",
    "old_fix": "The error propagate to the caller.",
    "why": "\"bubbles up\" becomes \"propagate\""
-  },
-  {
-   "rule": "core:prose-discipline.phrasal-verb",
-   "text": "Fix the redirect loop in Node.js.",
-   "matched": "loop in",
-   "old_fix": "Fix the redirect include Node.js.",
-   "why": "the noun \"loop in\" becomes \"include\""
   },
   {
    "rule": "core:prose-discipline.phrasal-verb",
@@ -842,6 +814,38 @@
   {
    "text": "Decide whether or not to retry.",
    "fixed": "Decide whether to retry."
+  },
+  {
+   "text": "Operators utilize the retry budget.",
+   "fixed": "Operators use the retry budget."
+  },
+  {
+   "text": "The client utilizes a retry budget.",
+   "fixed": "The client uses a retry budget."
+  },
+  {
+   "text": "The budget was utilized in full.",
+   "fixed": "The budget was used in full."
+  },
+  {
+   "text": "Operators commence the rollout.",
+   "fixed": "Operators start the rollout."
+  },
+  {
+   "text": "The job commences at noon.",
+   "fixed": "The job starts at noon."
+  },
+  {
+   "text": "The job commenced at noon.",
+   "fixed": "The job started at noon."
+  },
+  {
+   "text": "The server commenced the job.",
+   "fixed": "The server started the job."
+  },
+  {
+   "text": "The service utilizes two threads.",
+   "fixed": "The service uses two threads."
   }
  ]
 }

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "356e30d8d15a3c200521e67a0c4a383fb89a5eca",
+  "commit": "1fed80d92efc544353aa37a2fe05ffdba3dccac9",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -790,7 +790,7 @@
         "hits": 0,
         "n": 3
       },
-      "human_findings": 16
+      "human_findings": 12
     },
     "core:prose-discipline.run-on": {
       "human_findings": 2
@@ -911,7 +911,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 114
+      "human_findings": 115
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {

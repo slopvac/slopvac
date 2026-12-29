@@ -118,3 +118,34 @@ Flags take precedence over the config.
 
 <!-- silent: the idiom in the third person -->
 The CLI value takes precedence.
+
+<!-- fires: perform and an ing action noun outside the closed list, with no article (slopvac-sc49.60) -->
+<!-- matches: performs training -->
+The service performs training on each site.
+
+<!-- fires: perform and a listed noun before a preposition outside the old list (slopvac-sc49.60) -->
+<!-- matches: performs logging -->
+The job performs logging across services.
+
+<!-- fires: carry out and an article before an ing noun at the end of the clause (slopvac-sc49.60) -->
+<!-- matches: carries out a grounding -->
+The team carries out a grounding.
+
+<!-- fires: do and an article before an ing noun and of (slopvac-sc49.60) -->
+<!-- matches: Do a grouping -->
+Do a grouping of the rows.
+
+<!-- silent: does nothing is no nominalisation (slopvac-sc49.60) -->
+The job does nothing.
+
+<!-- silent: a finding is a result, not an action (slopvac-sc49.60) -->
+The check does a finding.
+
+<!-- silent: an ing word before another noun modifies it -->
+Perform a rolling restart of the pool.
+
+<!-- silent: do and a gerund subject with no article, a cut shape of slopvac-sc49.60 -->
+Does parsing and sorting matter?
+
+<!-- silent: a gerund subject after does, with no article -->
+Does caching in memory help?

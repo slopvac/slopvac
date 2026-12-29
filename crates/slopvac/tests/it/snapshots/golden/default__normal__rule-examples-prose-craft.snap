@@ -930,9 +930,20 @@ expression: document
       "column": 1,
       "end_column": 8,
       "end_line": 133,
+      "fix": {
+        "edits": [
+          {
+            "span": {
+              "end": 1763,
+              "start": 1756
+            },
+            "text": "use"
+          }
+        ]
+      },
       "line": 133,
       "matched_text": "utilize",
-      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use|uses|used\".",
+      "message": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
       "rule_id": "core:prose-craft.wordiness",
       "severity": "warning",
       "span": {

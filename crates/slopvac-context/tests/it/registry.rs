@@ -446,3 +446,76 @@ fn a_registry_with_only_the_lead_in_tagger_reports_change_note_as_emitted() {
     assert_eq!(reg.ids(), ["change-note-list-lead-in"]);
     assert_eq!(reg.emitted_tags(), ["change-note"]);
 }
+
+/// A bare inventory label tags once for each list it opens, however many pairs the document
+/// repeats, and a label with a thematic break, a paragraph or text after the colon between it
+/// and its list stays untagged. Known misses, kept so that nothing between the two can pass:
+/// the tagger sees blocks, not the bytes between them, so it takes at most four bytes, a blank
+/// line and a bullet marker, as adjacent. A CRLF blank line is longer; the ordered marker case is
+/// in the `negative-inventory-core` context fixture, which reads real Markdown.
+#[test]
+fn the_inventory_label_tagger_tags_one_label_per_list() {
+    use slopvac_context::{DocumentView, InventoryLabelTagger, PlainDocument, Tagger};
+    let tagger = InventoryLabelTagger::new().unwrap();
+    let tags = |src: &str| {
+        let doc = PlainDocument::from_markdown("a.md", src);
+        tagger.tag(&doc as &dyn DocumentView).unwrap().len()
+    };
+    for n in [1, 3] {
+        assert_eq!(tags(&"Excluded:\n\n- Browser checks.\n\n".repeat(n)), n);
+    }
+    assert_eq!(tags("Out of scope:\n\n- A.\n"), 1);
+    assert_eq!(tags("Not included:\n\n- A.\n"), 1);
+    assert_eq!(tags("Excluded:\n\n***\n\n- A.\n"), 0);
+    assert_eq!(tags("Excluded:\n\nText.\n\n- A.\n"), 0);
+    assert_eq!(tags("Excluded: browser checks.\n\n- A.\n"), 0);
+    assert_eq!(tags("| Excluded: |\n|---|\n\n- A.\n"), 0);
+    assert_eq!(tags("Excluded:\n- A.\n"), 1);
+    assert_eq!(tags("Excluded:\r\n\r\n- A.\r\n"), 0);
+}
+
+/// The topic-heading tagger leaves a task step untagged: level 2 or deeper with a procedure
+/// heading above it or an imperative sibling. Every other topic-gerund heading is tagged.
+/// Siblings share their parent heading, not its text: two sections of one name are two
+/// parents. Each case lists the text of every tagged heading.
+#[rstest::rstest]
+#[case::page_title("# Testing the Rust workspace\n", &["Testing the Rust workspace"])]
+#[case::page_title_over_a_procedure_word(
+    "# Install\n\n# Testing the plugin\n",
+    &["Testing the plugin"]
+)]
+#[case::in_a_procedure_section("# Getting started\n\n## Testing the plugin\n", &[])]
+#[case::deep_in_a_procedure_section("# Setup\n\n## A\n\n### Caching the manifest\n", &[])]
+#[case::imperative_sibling("# Guide\n\n## Install the CLI\n\n## Caching the manifest\n", &[])]
+#[case::imperative_sibling_after("# Guide\n\n## Caching the manifest\n\n## Install the CLI\n", &[])]
+#[case::no_procedure("# Architecture\n\n## Caching the manifest\n", &["Caching the manifest"])]
+#[case::imperative_under_another_parent(
+    "# Guide\n\n## Group\n\n### Install the CLI\n\n## Caching the manifest\n",
+    &["Caching the manifest"]
+)]
+#[case::imperative_under_a_same_named_parent(
+    "# Guide\n\n## API\n\n### Install the CLI\n\n## API\n\n### Caching the manifest\n",
+    &["Caching the manifest"]
+)]
+#[case::imperative_under_the_same_parent(
+    "# Guide\n\n## API\n\n### Install the CLI\n\n### Caching the manifest\n",
+    &[]
+)]
+#[case::not_a_topic_gerund("# Guide\n\n## Installing the plugin\n", &[])]
+#[case::a_topic_gerund_beside_another_gerund(
+    "# Guide\n\n## Installing the plugin\n\n## Caching the manifest\n",
+    &["Caching the manifest"]
+)]
+fn the_topic_heading_tagger_leaves_a_task_step_untagged(
+    #[case] src: &str,
+    #[case] expected: &[&str],
+) {
+    use slopvac_context::{DocumentView, PlainDocument, Tagger, TopicHeadingTagger};
+    let doc = PlainDocument::from_markdown("a.md", src);
+    let tags = TopicHeadingTagger::new()
+        .unwrap()
+        .tag(&doc as &dyn DocumentView)
+        .unwrap();
+    let covered: Vec<&str> = tags.iter().map(|t| src[t.span.clone()].trim()).collect();
+    assert_eq!(covered, expected);
+}

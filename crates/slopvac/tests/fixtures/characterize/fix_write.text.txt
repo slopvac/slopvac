@@ -1,36 +1,33 @@
 args: lint --fix a.md g2/b.md c.md
 exit: Some(1)
 --- stdout
-FAIL: 3 documents, 3 errors, 9 warnings, 0 suggestions, 0 notices, 27 words
-score 50.0, -
-a.md: FAIL, 1 error, 3 warnings, 0 suggestions, 0 notices, 9 words
-a.md: score 50.0, -
+FAIL: 3 documents, 3 errors, 6 warnings, 0 suggestions, 0 notices, 27 words
+score 60.0, -
+a.md: FAIL, 1 error, 2 warnings, 0 suggestions, 0 notices, 9 words
+a.md: score 60.0, -
 a.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 a.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
-a.md:1:9 warning core:prose-craft.wordiness wordy: utilize -- the short word carries the same meaning. Use "use|uses|used".
-a.md:1:36 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
+a.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 a.md: 1 error(s), limit 0
-a.md: score 50.0, minimum 70.0
-g2/b.md: FAIL, 1 error, 3 warnings, 0 suggestions, 0 notices, 9 words
-g2/b.md: score 50.0, -
+a.md: score 60.0, minimum 70.0
+g2/b.md: FAIL, 1 error, 2 warnings, 0 suggestions, 0 notices, 9 words
+g2/b.md: score 60.0, -
 g2/b.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 g2/b.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
-g2/b.md:1:9 warning core:prose-craft.wordiness wordy: utilize -- the short word carries the same meaning. Use "use|uses|used".
-g2/b.md:1:36 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
+g2/b.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 g2/b.md: 1 error(s), limit 0
-g2/b.md: score 50.0, minimum 70.0
-c.md: FAIL, 1 error, 3 warnings, 0 suggestions, 0 notices, 9 words
-c.md: score 50.0, -
+g2/b.md: score 60.0, minimum 70.0
+c.md: FAIL, 1 error, 2 warnings, 0 suggestions, 0 notices, 9 words
+c.md: score 60.0, -
 c.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 c.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
-c.md:1:9 warning core:prose-craft.wordiness wordy: utilize -- the short word carries the same meaning. Use "use|uses|used".
-c.md:1:36 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
+c.md:1:32 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 c.md: 1 error(s), limit 0
-c.md: score 50.0, minimum 70.0
+c.md: score 60.0, minimum 70.0
 --- stderr
 --- file a.md
-We will utilize the colour tool to leverage it.
+We will use the colour tool to leverage it.
 --- file g2/b.md
-We will utilize the colour tool to leverage it.
+We will use the colour tool to leverage it.
 --- file c.md
-We will utilize the colour tool to leverage it.
+We will use the colour tool to leverage it.

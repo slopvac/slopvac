@@ -61,6 +61,9 @@ If the status is red: then retry the job.
 <!-- silent: fn, recall item: an unlisted third verb after a ", then" pair (slopvac-sc49.37) -->
 Open the console, then check the file and archive the logs.
 
+<!-- silent: tn, "archive the server returned" is a noun and a relative clause, not a third command -->
+Open the console, then compare the receipt and archive the server returned.
+
 <!-- fires: tp, two commands joined by "and then" -->
 <!-- matches: Delete the stale branch and then -->
 Delete the stale branch and then push the new tag.

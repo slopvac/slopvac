@@ -94,5 +94,29 @@ At first, we had better keep both keys, or the importer will refuse the file.
 <!-- silent: at first with a hyphenated subject, a past at-first false positive -->
 At first, we used-car dealers receive the preliminary quote.
 
-<!-- silent: at first before a pronoun and a past verb, a known miss (slopvac-sc49.33) -->
+<!-- fires: at first, a pronoun and a closed past verb with a short object -->
 At first, we kept every row.
+
+<!-- fires: at first, an agent noun and a past verb (slopvac-sc49.33) -->
+At first, the team shipped a stub.
+
+<!-- fires: at first, a plural agent noun -->
+At first, the maintainers wrote the parser.
+
+<!-- silent: at first, a participle after an agent noun takes no object -->
+At first, the team shipped to each site consists of two technicians.
+
+<!-- silent: at first, a participle with an adverb -->
+At first, the team shipped yesterday consists of two technicians.
+
+<!-- silent: at first, a time phrase after the verb runs on past one word -->
+At first, the team switched the week before rollout sees the legacy dashboard.
+
+<!-- silent: at first, a present-tense verb after a noun subject -->
+At first, the loader reads cached responses.
+
+<!-- silent: at first, a present-tense pronoun clause -->
+At first, we need a token.
+
+<!-- silent: at first, the object runs on after one word -->
+At first, the team kept the draft private until review.
