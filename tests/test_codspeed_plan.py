@@ -94,9 +94,9 @@ def selected(plan: dict) -> list[str]:
 
 
 def test_the_benchmark_sources_name_the_cases_the_runtime_ran():
-    # 12 and 6 cases: the counts of the `Checked:` lines of an unfiltered run of each binary.
+    # 12 and 8 cases: the counts of the `Checked:` lines of an unfiltered run of each binary.
     uris = bench_uris()
-    assert len(uris) == 18
+    assert len(uris) == 20
     assert set(PR_URIS) <= set(uris)
     assert "crates/slopvac-engine/benches/lint.rs::build_core_engine" in uris
 
