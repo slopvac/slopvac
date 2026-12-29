@@ -171,6 +171,14 @@ struct ConfigRead {
     stamps: Arc<Stamps>,
 }
 
+/// A config read that failed, with the stamps of the files it read taken before it began, as
+/// a [`ConfigRead`] keeps them: a file repaired after the read failed then differs from its
+/// stamp once the client's watch covers it.
+struct FailedRead {
+    error: ConfigError,
+    stamps: Stamps,
+}
+
 /// A warning that a catalogue gave and the server has not taken yet, with what drops it: the
 /// files whose change drops that catalogue, and whether a change of the plugin state does. It
 /// outlives the catalogue when the cache evicts it, as the build that gave it finished.
@@ -565,27 +573,29 @@ fn nearest(presets: &dyn Presets, dir: &Path) -> Result<Option<Arc<LoadedConfig>
 /// was stamped: `found` names the files, they are stamped, and the config is read again. A
 /// read that goes through a file with no stamp yet, as when an `extends` entry changed
 /// meanwhile, has its new files stamped and is read again, up to [`MAX_READS`] reads in all;
-/// then the answer is `None`. No config, or a read that fails, is the answer as it is: it
-/// builds nothing.
+/// then the answer is `None`. A read that fails is kept the same way, with the stamps of the
+/// files it went through. No config is the answer as it is: it builds nothing.
 fn read_stamped(
     presets: &dyn Presets,
     dir: &Path,
     mut found: Result<Option<Arc<LoadedConfig>>, ConfigError>,
-) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+) -> Option<Result<Option<ConfigRead>, FailedRead>> {
     let mut stamps = Stamps::new();
     for reads in 1..=MAX_READS {
-        let config = match found {
-            Ok(Some(config)) => config,
+        let names = match &found {
+            Ok(Some(config)) => config_names(config),
             Ok(None) => return Some(Ok(None)),
-            Err(error) => return Some(Err(error)),
+            Err(error) => error_names(error),
         };
-        let names = config_names(&config);
         if names.iter().all(|name| stamps.contains_key(name)) {
             stamps.retain(|name, _| names.contains(name));
-            return Some(Ok(Some(ConfigRead {
-                config,
-                stamps: Arc::new(stamps),
-            })));
+            return Some(match found {
+                Ok(config) => Ok(config.map(|config| ConfigRead {
+                    config,
+                    stamps: Arc::new(stamps),
+                })),
+                Err(error) => Err(FailedRead { error, stamps }),
+            });
         }
         if reads == MAX_READS {
             break;
@@ -598,6 +608,14 @@ fn read_stamped(
         found = nearest(presets, dir);
     }
     None
+}
+
+/// The files that the failed read `error` read or tried to read, each under every name it has
+/// (see [`watch_all`]).
+fn error_names(error: &ConfigError) -> BTreeSet<PathBuf> {
+    let mut names = BTreeSet::new();
+    watch_all(&mut names, error.dependencies());
+    names
 }
 
 /// The files that `config` read, each under every name it has (see [`watch_all`]), absolute
@@ -926,11 +944,15 @@ impl Project {
         };
         let found = match found {
             Ok(found) => found,
-            Err(ConfigError::Io { file: None, .. }) if dir != self.root => return,
-            Err(error) => {
-                self.remember(epoch, dir, Err(&error));
-                if !known(failures, &self.failure_path(&error)) {
-                    failures.push(self.failure_of(&error).shown());
+            Err(FailedRead {
+                error: ConfigError::Io { file: None, .. },
+                ..
+            }) if dir != self.root => return,
+            Err(failed) => {
+                self.remember(epoch, dir, Err(&failed));
+                let error = &failed.error;
+                if !known(failures, &self.failure_path(error)) {
+                    failures.push(self.failure_of(error).shown());
                 }
                 return;
             }
@@ -956,7 +978,7 @@ impl Project {
         dir: &Path,
         discovery: &Discovery<'_>,
         stamped: &mut BTreeMap<ConfigKey, ConfigRead>,
-    ) -> Option<Result<Option<ConfigRead>, ConfigError>> {
+    ) -> Option<Result<Option<ConfigRead>, FailedRead>> {
         let first = discovery.nearest(dir);
         if let Ok(Some(config)) = &first
             && let Some(read) = stamped.get(&ConfigKey::of(Some(config)))
@@ -976,16 +998,12 @@ impl Project {
     /// failed, or fails on another file than the one before it, queues the file of the earlier
     /// failure to be cleared, unless the failed read of another folder still shows on it, and
     /// drops that failure from the queue (config.md, section 2.2).
-    fn remember(&self, epoch: u64, dir: &Path, found: Result<Option<&ConfigRead>, &ConfigError>) {
+    fn remember(&self, epoch: u64, dir: &Path, found: Result<Option<&ConfigRead>, &FailedRead>) {
         let stamps = match found {
             Ok(read) => read.map_or_default(|read| Stamps::clone(&read.stamps)),
-            Err(error) => {
-                let mut files = BTreeSet::new();
-                watch_all(&mut files, error.dependencies());
-                // Stamped without the lock, so a lint goes on meanwhile.
-                lsp_stamp::stamps(&files)
-            }
+            Err(failed) => failed.stamps.clone(),
         };
+        let found = found.map_err(|failed| &failed.error);
         let Some(mut loaded) = self.current(epoch) else {
             return;
         };
@@ -1312,10 +1330,10 @@ impl Project {
         self.paused_at(Stage::ConfigRead);
         // A reload that ran meanwhile keeps nothing of an answer for the old config.
         self.remember(epoch, dir, found.as_ref().map(Option::as_ref));
-        if let Err(error) = &found {
-            self.queue_failure(epoch, dir, error);
+        if let Err(failed) = &found {
+            self.queue_failure(epoch, dir, &failed.error);
         }
-        found.map_err(|e| LintError(config_error(&e, &self.root).message))
+        found.map_err(|failed| LintError(config_error(&failed.error, &self.root).message))
     }
 
     /// Queue the failure of reading the config of `dir` under `epoch` for the server, which
@@ -2099,7 +2117,39 @@ mod tests {
         assert!(!lexicon_found(&linter, &document));
     }
 
-    /// The check that follows a watch the client took covers a build still in progress: the
+    /// A failed read of an extended file that no watch covers yet, repaired before the stamp
+    /// of that file is taken, still differs at the check after the client takes the watch:
+    /// the stamps of a failed read predate a read that failed too, so the server reloads and
+    /// the document is linted again (slopvac-kjzt.38).
+    #[test]
+    fn an_extended_file_repaired_after_a_failed_read_is_reloaded_at_the_watch_check() {
+        let (_dir, root, server) = nested_project();
+        let base = root.join("base.toml");
+        std::fs::write(&base, "this is not [ toml\n").unwrap();
+        std::fs::write(
+            root.join("sub/slopvac.toml"),
+            "schema_version = 3\nextends = [\"../base.toml\"]\n",
+        )
+        .unwrap();
+        let linter = server.linter;
+        let project = Arc::clone(&linter.project);
+        let document = root.join("sub/a.md");
+        let (reached, proceed) = pause_at(&project, Stage::ConfigRead);
+        std::thread::scope(|scope| {
+            let lint = scope.spawn(|| linter.lint(&document.display().to_string(), SLOPPY));
+            // The lookup failed on the extended file and has not stamped what it read.
+            reached.recv_timeout(WAIT).unwrap();
+            std::fs::write(&base, "schema_version = 3\n").unwrap();
+            *project.pause.lock().unwrap() = None;
+            proceed.send(()).unwrap();
+            assert!(
+                lint.join().unwrap().is_err(),
+                "the lint read the broken file"
+            );
+        });
+        let changed = linter.reconcile(&linter.watched());
+        assert!(changed.contains(&base), "{changed:?}");
+    }
     /// plugin lock that the catalogue of the root config read, created before that build
     /// joined the cache, is named, though no cached build read it.
     #[test]
