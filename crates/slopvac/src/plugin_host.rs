@@ -208,7 +208,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                     .and_then(serde_json::Value::as_array)
                     .into_iter()
                     .flatten()
-                    .filter_map(|r| r.as_str().map(str::to_owned))
+                    .filter_map(|r| r.as_str().map(|r| slopvac_config::hook_rule(r).to_owned()))
                     .collect(),
                 key: format!("hooks.{key}"),
                 place: place_of(setting),

@@ -227,3 +227,28 @@ fn a_metric_finding_with_a_span_is_not_sent() {
     assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
     assert_eq!(world.text("a.md"), long);
 }
+
+/// A `rules` entry with an id that 3.0 renamed routes the findings of the new id, as a `[rules]`
+/// key does, and the run reports the info notice `config-renamed-rule` for it
+/// (`docs/contract/config.md`, section 1.3.1).
+#[rstest::rstest]
+#[case::qualified("core:orwell.unsupported-evaluative")]
+#[case::bare("orwell.unsupported-evaluative")]
+fn a_renamed_rule_id_routes_the_new_rule_and_reports_the_rename(#[case] old: &str) {
+    let world = acme(&[old], "");
+    world.write("a.md", DOC);
+    let run = world.fix("a.md", &[]);
+    let rules: Vec<String> = world
+        .sent_findings("acme")
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect();
+    assert!(rules.iter().any(|r| r == INFLATION), "{rules:?}");
+    assert!(rules.iter().all(|r| r == INFLATION), "{rules:?}");
+    let found = run.notices("config-renamed-rule");
+    assert_eq!(found.len(), 1, "{}", run.report());
+    assert_eq!(found[0]["level"], "info", "{:?}", found[0]);
+    assert_eq!(found[0]["path"], "slopvac.toml", "{:?}", found[0]);
+    assert_eq!(found[0]["data"]["rule"], old, "{:?}", found[0]);
+    assert_eq!(found[0]["data"]["renamed_to"], INFLATION, "{:?}", found[0]);
+}
