@@ -508,9 +508,9 @@
         "source_sha256": "f713e10f30c8fe9f5c8359ce4c2a04eeab07526ca56eeea5b3738d475fecf3a4",
         "value": {
           "(?<![\\w-])and newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
-          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or newer(?![\\w-]|\\s{1,16}than\\b)": "and later|reword the comparison",
           "(?<![\\w-])and older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
-          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or older(?![\\w-]|\\s{1,16}than\\b)": "and earlier|reword the comparison",
           "newer versions": "later versions",
           "newer version": "later version",
           "older versions": "earlier versions",
@@ -527,7 +527,7 @@
             "good": "Python 3.2 and later"
           },
           {
-            "bad": "version 1.4 or older",
+            "bad": "version 1.4 and older",
             "good": "version 1.4 and earlier"
           },
           {
@@ -535,7 +535,7 @@
             "good": "Use later versions of the loader."
           },
           {
-            "bad": "Node 18 or newer is required.",
+            "bad": "Node 18 and newer is required.",
             "good": "Node 18 and later is required."
           }
         ]
@@ -546,7 +546,7 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order."
+        "value": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order. `--fix` leaves `or newer` and `or older` as written: a noun after them can make `newer` an adjective, as in `Node 18 or newer supported builds`, and the pattern cannot tell."
       },
       "message": {
         "source_sha256": "948c6c5b8b5fcb3fa3790cee0eb03c2257aa65e9c51d08aa542756efaf17383f",
@@ -555,7 +555,7 @@
     }
   },
   "prose-craft.wordiness": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text. Bead slopvac-sc49.32 keeps the fix only for a phrase whose short form reads the same in every sentence; the others name two choices or a placeholder, because \"attributable to\" to \"caused by\" and \"a small number of\" to \"many\" change the meaning, and one verb key per inflection (commence, commences, commenced, utilize, utilizes, utilized) keeps the single-form fix that a shared \"commence(s|d)\" key withheld (slopvac-sc49.64) (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text. Bead slopvac-sc49.32 keeps the fix only for a phrase whose short form reads the same in every sentence; the others name two choices or a placeholder, because \"attributable to\" to \"caused by\" and \"a small number of\" to \"many\" change the meaning, and one verb key per inflection (commence, commences, commenced, utilize, utilizes, utilized) keeps the single-form fix that a shared \"commence(s|d)\" key withheld (slopvac-sc49.64) (crates/slopvac-engine/tests/fixtures/withheld-fixes.json). It withholds the swaps that orwell.compound-preposition withholds, \"used in order to\", \"prior to and\" and the \"regard to\" phrases, so --fix writes neither rule's swap there (slopvac-sc49.65).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "4f2fe83868d51c997a137210eaab0bfc9dd8fdc2c74a9e680aac4fbb92ebfff5",
@@ -600,7 +600,8 @@
           "in excess of": "more than",
           "in light of the fact that": "because",
           "in order to": "to",
-          "in regard to": "about",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
+          "in regard to": "about|regarding",
           "in some instances": "sometimes|in some cases",
           "in spite of the fact that": "although",
           "in terms of": "for|about",
@@ -627,6 +628,7 @@
           "owing to the fact that": "because",
           "point in time": "time",
           "prior to": "before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
           "provided that": "if|as long as",
           "pursuant to": "under",
           "subsequent to": "after",
@@ -638,7 +640,7 @@
           "under the provisions of": "under",
           "until such time as": "until",
           "various different": "different",
-          "with regard to": "about",
+          "with regard to": "about|regarding",
           "with respect to": "about|for",
           "with the exception of": "except for",
           "with the result that": "so",
@@ -1575,15 +1577,17 @@
           "in the event that": "if",
           "for the purpose of": "to|for",
           "in order to": "to",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
           "prior to": "before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
           "subsequent to": "after",
           "at this point in time": "now",
           "with respect to": "about|for",
           "in view of": "because of",
           "by dint of": "by",
-          "with regard to": "about",
-          "in regard to": "about",
-          "with reference to": "about"
+          "with regard to": "about|regarding",
+          "in regard to": "about|regarding",
+          "with reference to": "about|regarding"
         }
       }
     },
@@ -2000,7 +2004,33 @@
     }
   },
   "ste-words.approved-word-substitution": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 8) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 8) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x map withholds the swaps that orwell.compound-preposition withholds, \"used in order to\" and \"prior to and\", so --fix writes no rule's swap there (slopvac-sc49.65).",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "560ba444da183ebad1fb023a0f69120b8b917fc5034414d3b42c9fa585862750",
+        "value": {
+          "utilize": "use",
+          "utilise": "use",
+          "ensure": "make sure",
+          "perform": "do",
+          "commence": "start",
+          "initiate": "start",
+          "terminate": "stop",
+          "leverage": "use",
+          "facilitate": "help",
+          "obtain": "get",
+          "require": "need",
+          "prior to": "before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
+          "subsequent to": "after",
+          "in order to": "to",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
+          "due to the fact that": "because",
+          "a number of": "some",
+          "at this point in time": "now"
+        }
+      }
+    },
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

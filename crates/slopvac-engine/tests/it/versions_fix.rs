@@ -1,7 +1,8 @@
 //! `core:prose-craft.versions` under `--fix`, run from the shipped rule data (slopvac-sc49.36):
 //! a plural stays plural, and `older or newer than X`, a comparison, is not rewritten as a
-//! range. `or newer` and `or older` become a range only after a token with a digit. Each case
-//! is one document: the exact text the fix writes, and the matched texts.
+//! range. `or newer` and `or older` report and are never rewritten: a noun after them can make
+//! `newer` an adjective (`Node 18 or newer supported builds`), and the pattern cannot tell.
+//! Each case is one document: the exact text the fix writes, and the matched texts.
 
 use crate::common::{engine, matched, read_json, root};
 use rstest::rstest;
@@ -62,31 +63,45 @@ fn fix(engine: &Engine, text: &str) -> (String, Vec<String>) {
 #[case::older_version("An older version fails.", "An earlier version fails.", &["older version"])]
 #[case::older_version_number("Older version 2 fails.", "Earlier version 2 fails.", &["Older version"])]
 #[case::mixed_case("Install older Versions first.", "Install earlier versions first.", &["older Versions"])]
-// The owner-approved ranges (rule 188).
-#[case::or_newer("Node 18 or newer is required.", "Node 18 and later is required.", &["or newer"])]
+// The `and` ranges are still written (rule 188).
 #[case::and_newer("Python 3.2 and newer works.", "Python 3.2 and later works.", &["and newer"])]
-#[case::or_older("Use version 1.4 or older.", "Use version 1.4 and earlier.", &["or older"])]
-// `or newer` and `or older` read as a range only after a token with a digit.
-#[case::windows_8("Windows 8 or newer works.", "Windows 8 and later works.", &["or newer"])]
-#[case::power8("POWER8 or older lacks it.", "POWER8 and earlier lacks it.", &["or older"])]
-#[case::release_2017a("Use 2017a or newer.", "Use 2017a and later.", &["or newer"])]
-#[case::gnu_ld("GNU ld 2.35 or older fails.", "GNU ld 2.35 and earlier fails.", &["or older"])]
-#[case::go_toolchain("Build with go1.22 or newer.", "Build with go1.22 and later.", &["or newer"])]
-#[case::same_age_or_newer(
-    "Keep files of the same age or newer in the cache.",
-    "Keep files of the same age or newer in the cache.",
-    &[]
-)]
+#[case::and_older("Go 1.21 and older lack it.", "Go 1.21 and earlier lack it.", &["and older"])]
+// `or newer` and `or older` after a token with a digit report, and nothing is written.
+#[case::or_newer("Node 18 or newer is required.", "Node 18 or newer is required.", &["or newer"])]
+#[case::or_older("Use version 1.4 or older.", "Use version 1.4 or older.", &["or older"])]
+#[case::windows_8("Windows 8 or newer is required.", "Windows 8 or newer is required.", &["or newer"])]
+#[case::power8("POWER8 or older.", "POWER8 or older.", &["or older"])]
+#[case::release_2017a("Use 2017a or newer.", "Use 2017a or newer.", &["or newer"])]
+#[case::gnu_ld("GNU ld 2.35 or older, fails.", "GNU ld 2.35 or older, fails.", &["or older"])]
+#[case::go_toolchain("Build with go1.22 or newer.", "Build with go1.22 or newer.", &["or newer"])]
+#[case::shard_older_backups("Delete shard 2 or older backups.", "Delete shard 2 or older backups.", &["or older"])]
+#[case::node_newer_builds("Node 18 or newer builds.", "Node 18 or newer builds.", &["or newer"])]
+#[case::newer_supported_builds("Use Node 18 or newer supported builds.", "Use Node 18 or newer supported builds.", &["or newer"])]
+#[case::phrase_end_semicolon("Node 18 or newer; older fails.", "Node 18 or newer; older fails.", &["or newer"])]
+#[case::soft_wrap_then_is("Node 18 or newer\nis fine.", "Node 18 or newer\nis fine.", &["or newer"])]
+// No digit in the token before `or`: no finding, so nothing to write.
+#[case::same_age_or_newer_in("Keep files of the same age or newer in the cache.", "Keep files of the same age or newer in the cache.", &[])]
+#[case::same_age_or_newer_end("Keep files of the same age or newer.", "Keep files of the same age or newer.", &[])]
 #[case::the_same_or_newer("Use the same or newer.", "Use the same or newer.", &[])]
 #[case::old_or_newer_files("It reads old or newer files.", "It reads old or newer files.", &[])]
 #[case::go_or_newer("Use Go or newer.", "Use Go or newer.", &[])]
-// Known recall gap: the digit guard is a fixed-length lookbehind, so it takes one space
+#[case::go_or_newer_is("Go or newer is required.", "Go or newer is required.", &[])]
+#[case::stable_or_newer("It compiles with Rust 1.34.0 (stable) or newer.", "It compiles with Rust 1.34.0 (stable) or newer.", &[])]
+#[case::stable_or_older("It compiles with Rust 1.34.0 (stable) or older.", "It compiles with Rust 1.34.0 (stable) or older.", &[])]
+#[case::paren_without_version("Use the compiler (stable) or newer.", "Use the compiler (stable) or newer.", &[])]
+#[case::same_age_paren("Keep files of the same age (to the day) or newer.", "Keep files of the same age (to the day) or newer.", &[])]
+#[case::same_age_paren_older("Keep files of the same age (to the day) or older.", "Keep files of the same age (to the day) or older.", &[])]
+#[case::specimen_minimum_or_older("Select a specimen aged 2 (minimum) or older.", "Select a specimen aged 2 (minimum) or older.", &[])]
+#[case::sonoma("It needs macOS Sonoma or newer.", "It needs macOS Sonoma or newer.", &[])]
+#[case::sonoma_older("It needs macOS Sonoma or older.", "It needs macOS Sonoma or older.", &[])]
+#[case::capital_same_ends("Same or newer.", "Same or newer.", &[])]
+#[case::name_then_noun("Go or newer files stay.", "Go or newer files stay.", &[])]
+// Known recall gap: the version guard is a fixed-length lookbehind, so it takes one space
 // between the version and `or`, and two spaces read as no range.
-#[case::two_spaces_before_or("Node 18  or newer works.", "Node 18  or newer works.", &[])]
-#[case::and_older("Go 1.21 and older lack it.", "Go 1.21 and earlier lack it.", &["and older"])]
+#[case::two_spaces_before_or("Node 18  or newer is fine.", "Node 18  or newer is fine.", &[])]
 #[case::range_and_plural(
     "It runs on 2.0 or newer and on newer versions of Linux.",
-    "It runs on 2.0 and later and on later versions of Linux.",
+    "It runs on 2.0 or newer and on later versions of Linux.",
     &["or newer", "newer versions"]
 )]
 // A comparison is left as written.
@@ -118,19 +133,13 @@ fn versions_fix_writes(#[case] text: &str, #[case] want: &str, #[case] want_matc
     );
 }
 
-/// Known miss: the comparison lookahead allows at most 16 whitespace characters before
-/// `than`, so 17 spaces read as a range. The case pins the documented limit.
+/// Known limit: the comparison lookahead allows at most 16 whitespace characters before
+/// `than`, so 17 spaces leave `or newer` reported as a range. Nothing is written.
 #[test]
-fn versions_fix_known_miss_seventeen_spaces_before_than() {
+fn versions_fix_known_limit_seventeen_spaces_before_than() {
     let text = "Is 1.5 or newer                 than 1.4?";
     let (fixed, found) = fix(&versions(), text);
-    assert_eq!(
-        (fixed.as_str(), found),
-        (
-            "Is 1.5 and later                 than 1.4?",
-            vec!["or newer".to_owned()]
-        )
-    );
+    assert_eq!((fixed.as_str(), found), (text, vec!["or newer".to_owned()]));
 }
 
 /// `slopvac explain` prints each stored example verbatim: every one fixes to its `good` text.

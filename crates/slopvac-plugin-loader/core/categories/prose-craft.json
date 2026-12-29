@@ -1109,16 +1109,16 @@
       "name": "State version order, not magnitude",
       "message": "version comparison: {match} -- versions do not sort as numbers, so state the order. Use \"{replacement}\".",
       "what": "Flags a version range written with higher, lower, newer or older.",
-      "why": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order.",
+      "why": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order. `--fix` leaves `or newer` and `or older` as written: a noun after them can make `newer` an adjective, as in `Node 18 or newer supported builds`, and the pattern cannot tell.",
       "severity": "warning",
       "scope": "prose",
       "match": {
         "kind": "substitution",
         "substitutions": {
           "(?<![\\w-])and newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
-          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or newer(?![\\w-]|\\s{1,16}than\\b)": "and later|reword the comparison",
           "(?<![\\w-])and older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
-          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
+          "(?<=\\d\\s|\\d\\S\\s|\\d\\S{2}\\s|\\d\\S{3}\\s|\\d\\S{4}\\s|\\d\\S{5}\\s|\\d\\S{6}\\s|\\d\\S{7}\\s|\\d\\S{8}\\s|\\d\\S{9}\\s|\\d\\S{10}\\s|\\d\\S{11}\\s|\\d\\S{12}\\s)or older(?![\\w-]|\\s{1,16}than\\b)": "and earlier|reword the comparison",
           "newer versions": "later versions",
           "newer version": "later version",
           "older versions": "earlier versions",
@@ -1132,7 +1132,7 @@
           "good": "Python 3.2 and later"
         },
         {
-          "bad": "version 1.4 or older",
+          "bad": "version 1.4 and older",
           "good": "version 1.4 and earlier"
         },
         {
@@ -1140,7 +1140,7 @@
           "good": "Use later versions of the loader."
         },
         {
-          "bad": "Node 18 or newer is required.",
+          "bad": "Node 18 and newer is required.",
           "good": "Node 18 and later is required."
         }
       ],
@@ -1204,7 +1204,8 @@
           "in excess of": "more than",
           "in light of the fact that": "because",
           "in order to": "to",
-          "in regard to": "about",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
+          "in regard to": "about|regarding",
           "in some instances": "sometimes|in some cases",
           "in spite of the fact that": "although",
           "in terms of": "for|about",
@@ -1231,6 +1232,7 @@
           "owing to the fact that": "because",
           "point in time": "time",
           "prior to": "before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
           "provided that": "if|as long as",
           "pursuant to": "under",
           "subsequent to": "after",
@@ -1242,7 +1244,7 @@
           "under the provisions of": "under",
           "until such time as": "until",
           "various different": "different",
-          "with regard to": "about",
+          "with regard to": "about|regarding",
           "with respect to": "about|for",
           "with the exception of": "except for",
           "with the result that": "so",

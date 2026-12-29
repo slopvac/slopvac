@@ -646,7 +646,7 @@ FIX_OVERRIDES = {
     ),
     "orwell.compound-preposition": (
         "Substitute the single word.",
-        "Use the single word.",
+        "Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.",
     ),
     "ai-tells-agentic.formulaic-universal-heading": (
         "Name the section with a noun phrase, or scope the claim and state it as a sentence.",

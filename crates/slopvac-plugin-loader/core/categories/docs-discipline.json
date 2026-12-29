@@ -340,6 +340,55 @@
         "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
         "note": "Judgement remainder of docs-discipline.superseded-document-reference."
       }
+    },
+    {
+      "id": "prerelease-reference",
+      "name": "Keep prerelease pins out of user docs",
+      "message": "prerelease reference: {match} -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
+      "what": "Flags a prerelease version pin, the `--pre` install flag or the words `release candidate` in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.",
+      "why": "User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.",
+      "severity": "warning",
+      "scope": "prose",
+      "match": {
+        "kind": "pattern",
+        "pattern": "\\b(?:release[- ]candidates?|v?\\d+\\.\\d+(?:\\.\\d+)?[-.]?(?:alpha|beta|rc|preview|dev)(?:[-.]?\\d+)?)\\b|(?<![\\w-])--pre(?![\\w-])",
+        "ignore_case": true
+      },
+      "contexts": {
+        "skip": [
+          "structural-change-note"
+        ]
+      },
+      "exceptions": [
+        {
+          "name": "quotation",
+          "detector": "quotation"
+        },
+        {
+          "name": "versioned-change-note"
+        }
+      ],
+      "examples": [
+        {
+          "bad": "Install version 3.0.0rc1 to try the flag.",
+          "good": "Install the current release to try the flag."
+        },
+        {
+          "bad": "This guide covers the release candidate.",
+          "good": "This guide covers the current release."
+        },
+        {
+          "bad": "Pin the action to v2.1.0-beta.3 in your workflow.",
+          "good": "Pin the action to the latest release in your workflow."
+        }
+      ],
+      "fix": "Describe the released product, and name no candidate. A changelog or release note carries the prerelease history.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "citation": {
+        "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3, slopvac-sc49.27)",
+        "note": "The pattern flags a version with an alpha, beta, rc, preview or dev suffix and the words `release candidate`. Changelog and release-note genres turn it off, because those pages exist to name prereleases. The `--pre` flag is included because `pip install --pre` selects a prerelease. A prose rule does not read Markdown inline code, so a pin such as `pip install slopvac==3.0.0rc1` in backticks is a known miss: reading inline code needs the raw scope, which is for formatting rules."
+      }
     }
   ]
 }

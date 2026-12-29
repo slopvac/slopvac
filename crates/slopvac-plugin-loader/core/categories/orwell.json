@@ -172,15 +172,17 @@
           "in the event that": "if",
           "for the purpose of": "to|for",
           "in order to": "to",
+          "(?<![\\w-])used\\s{1,16}in\\s{1,16}order\\s{1,16}to(?![\\w-])": "to|so that",
           "prior to": "before",
+          "(?<![\\w-])prior\\s{1,16}to\\s{1,16}and(?![\\w-])": "up to and|before",
           "subsequent to": "after",
           "at this point in time": "now",
           "with respect to": "about|for",
           "in view of": "because of",
           "by dint of": "by",
-          "with regard to": "about",
-          "in regard to": "about",
-          "with reference to": "about"
+          "with regard to": "about|regarding",
+          "in regard to": "about|regarding",
+          "with reference to": "about|regarding"
         }
       },
       "exceptions": [
@@ -209,7 +211,7 @@
           "good": "If the lock is held, wait one minute."
         }
       ],
-      "fix": "Use the single word.",
+      "fix": "Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
