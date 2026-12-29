@@ -297,6 +297,17 @@ fn an_unvisited_class_of_many_properties_charges_nothing() {
     );
 }
 
+/// A lookbehind spelling inside a class is literal text, not a lookbehind: the class is charged
+/// as one, and an ordinary document completes inside the budget of its size, though the class
+/// holds a `|` and the pattern's real lookbehind reaches 1024 characters back.
+#[test]
+fn a_lookbehind_spelling_in_a_class_charges_no_walk() {
+    let re = metered(r"(*NO_JIT)[(?<=|](?<=.{1024})Z");
+    let text = "The quick brown fox jumps over the lazy dog.\n".repeat(512);
+    let mut meter = WorkMeter::new(one_pattern_budget(text.len()));
+    assert_eq!(matches(&re, &text, &mut meter), Ok(vec![]));
+}
+
 /// A class of six characters from U+4E00 up stores its character lists ahead of the compiled
 /// code. PCRE2 10.46's `pcre2_callout_enumerate` read them as code (the `term_pattern_work`
 /// fuzz crash, PCRE2 10.47 change log, item 16); the meter no longer calls it, and the pattern

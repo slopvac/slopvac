@@ -295,8 +295,17 @@ pub(crate) fn analyse(
         Vec::new()
     };
     // A lookbehind spelling that the items did not read as one, inside a class say, still pays
-    // for every branch of the pattern.
+    // for every branch of the pattern, unless the items know the bounds of the class that holds
+    // it: there it is literal text.
+    let in_class = |at: usize| {
+        texts.iter().any(|&(position, item)| {
+            item.starts_with(b"[") && position < at && at < position + item.len()
+        })
+    };
     for conservative in conservative_lookbehinds(pattern, facts) {
+        if structure_holds && in_class(conservative.position) {
+            continue;
+        }
         if !lookbehinds
             .iter()
             .any(|l| l.position == conservative.position)
@@ -1306,23 +1315,32 @@ mod tests {
         }
     }
 
-    /// A lookbehind spelling that the items do not read as one, such as one in a class, pays
-    /// for every branch of the pattern.
+    /// A lookbehind spelling that the items do not read as one pays for every branch of the
+    /// pattern, unless it stands inside a class whose bounds the items know: `[(?<=]` is three
+    /// literals. Where the text can hide a parenthesis, as after a `#`, no bound is known.
     #[test]
-    fn a_lookbehind_spelling_outside_the_groups_still_pays() {
-        let pattern = "[(?<=]|a";
-        let analysis = analyse(
-            pattern.as_bytes(),
-            &split_items(pattern.as_bytes()),
-            FACTS,
-            &unmeasured,
-        );
+    fn a_lookbehind_spelling_outside_the_groups_pays_unless_a_class_holds_it() {
+        let read = |pattern: &str| {
+            analyse(
+                pattern.as_bytes(),
+                &split_items(pattern.as_bytes()),
+                FACTS,
+                &unmeasured,
+            )
+            .lookbehinds
+        };
+        assert_eq!(read("[(?<=]|a"), []);
+        let positions: Vec<usize> = read("[(?<=|](?<=.{4})Z")
+            .iter()
+            .map(|l| l.position)
+            .collect();
+        assert_eq!(positions, [7], "only the real lookbehind");
         let conservative = Lookbehind {
-            position: 1,
+            position: 2,
             branches: 2,
             length: 4,
         };
-        assert_eq!(analysis.lookbehinds, [conservative]);
+        assert_eq!(read("#[(?<=]|a"), [conservative]);
     }
 
     /// The first callout at a position reads the item and keeps its charge; a lookbehind pays
@@ -1379,12 +1397,21 @@ mod tests {
         listed: Vec<(usize, usize)>,
     }
 
+    /// Why [`both_readings`] has no readings to compare.
+    #[derive(Debug)]
+    enum ReadingFailure {
+        /// PCRE2 does not compile the pattern: a generated input to skip.
+        CompileRejected,
+        /// PCRE2 compiled the pattern but reported no callout list or no fact.
+        MissingOracle,
+    }
+
     /// What the meter reads from `pattern` cut by [`split_items`] and by PCRE2's own callout
-    /// list, or `None` when the pattern does not compile. Only for ASCII patterns:
-    /// `pcre2_callout_enumerate` of PCRE2 10.46 reads past a class that lists characters above
-    /// U+00FF.
-    fn both_readings(pattern: &str) -> Option<Readings> {
+    /// list. Only for ASCII patterns: `pcre2_callout_enumerate` of PCRE2 10.46 reads past a
+    /// class that lists characters above U+00FF.
+    fn both_readings(pattern: &str) -> Result<Readings, ReadingFailure> {
         use crate::ffi::{Code, CompileBounds};
+        use ReadingFailure::{CompileRejected, MissingOracle};
         assert!(pattern.is_ascii());
         let bounds = CompileBounds {
             max_pattern_bytes: crate::MAX_PATTERN_BYTES,
@@ -1393,11 +1420,19 @@ mod tests {
         };
         let options = crate::Options::new().ucp(true).bits();
         let bits = options | pcre2_sys::PCRE2_AUTO_CALLOUT | pcre2_sys::PCRE2_NO_START_OPTIMIZE;
-        let code = Code::compile(pattern, bits, bounds, false).ok()?;
-        let listed = code.callout_items()?;
+        let code = Code::compile(pattern, bits, bounds, false).map_err(|_| CompileRejected)?;
+        // Automatic callouts put one at the end of the pattern at least.
+        let listed = code
+            .callout_items()
+            .filter(|listed| !listed.is_empty())
+            .ok_or(MissingOracle)?;
         let facts = PatternFacts {
-            backref_max: code.info_u32(pcre2_sys::PCRE2_INFO_BACKREFMAX)?,
-            max_lookbehind: code.info_u32(pcre2_sys::PCRE2_INFO_MAXLOOKBEHIND)?,
+            backref_max: code
+                .info_u32(pcre2_sys::PCRE2_INFO_BACKREFMAX)
+                .ok_or(MissingOracle)?,
+            max_lookbehind: code
+                .info_u32(pcre2_sys::PCRE2_INFO_MAXLOOKBEHIND)
+                .ok_or(MissingOracle)?,
         };
         let measure = |text: &[u8]| {
             let text = std::str::from_utf8(text).ok()?;
@@ -1407,23 +1442,29 @@ mod tests {
         let bytes = pattern.as_bytes();
         let ours = analyse(bytes, &split_items(bytes), facts, &measure);
         let theirs = analyse(bytes, &listed, facts, &measure);
-        Some(Readings {
+        Ok(Readings {
             ours,
             theirs,
             listed,
         })
     }
 
+    /// The reading of the named `pattern` is at least as strict as the one of PCRE2's callout
+    /// list; a pattern that does not compile or reports no callout list fails.
+    fn assert_named_as_strict(pattern: &str) {
+        match both_readings(pattern) {
+            Ok(readings) => assert_as_strict(pattern, &readings),
+            Err(failure) => panic!("{pattern}: no readings to compare: {failure:?}"),
+        }
+    }
+
     /// The reading of the text is at least as strict as the one of PCRE2's callout list.
-    fn assert_as_strict(pattern: &str) {
-        let Some(Readings {
+    fn assert_as_strict(pattern: &str, readings: &Readings) {
+        let Readings {
             ours,
             theirs,
             listed,
-        }) = both_readings(pattern)
-        else {
-            return;
-        };
+        } = readings;
         let bytes = pattern.as_bytes();
         let items: Vec<&[u8]> = listed
             .iter()
@@ -1455,7 +1496,7 @@ mod tests {
             );
         }
         // The meter keeps one charge for each position, so a position names one item.
-        for &(at, length) in &listed {
+        for &(at, length) in listed {
             assert!(
                 listed.iter().all(|&(other, l)| other != at || l == length),
                 "{pattern}: two items at {at}"
@@ -1467,7 +1508,7 @@ mod tests {
     /// `\Q…\E`, classes, escapes, callout strings, verb names and conditionals.
     #[rstest::rstest]
     #[case(r"(?<=a|bc)x(?<!d)")]
-    #[case(r"(?x)(?<=a # ) | ( \n|b)c")]
+    #[case("(?x)(?<=a # ) | ( \n|b)c")]
     #[case(r"(?#(?<=)(?<=a|b)c")]
     #[case(r"\Q(?<=\E(?<=a|b)c")]
     #[case(r"[(?<=](?<=a|b)c")]
@@ -1487,7 +1528,22 @@ mod tests {
     #[case(r"(?|(a)|(b))\1")]
     #[case(r"\c(a(?<=a)")]
     fn the_text_reading_is_as_strict_as_the_callout_list(#[case] pattern: &str) {
-        assert_as_strict(pattern);
+        assert_named_as_strict(pattern);
+    }
+
+    /// A named case that does not compile fails rather than passing with nothing compared.
+    #[test]
+    #[should_panic(expected = "CompileRejected")]
+    fn a_named_case_that_does_not_compile_fails() {
+        assert_named_as_strict("(");
+    }
+
+    /// The extended-mode comment ends at a real newline, so the case compiles and PCRE2 lists
+    /// the lookbehind after it for the comparison.
+    #[test]
+    fn the_extended_comment_case_reaches_the_comparison() {
+        let readings = both_readings("(?x)(?<=a # ) | ( \n|b)c").unwrap();
+        assert_eq!(readings.theirs.lookbehinds.len(), 1);
     }
 
     /// ASCII patterns built from atoms and balanced groups, so that most compile: lookbehinds,
@@ -1554,7 +1610,12 @@ mod tests {
         fn every_compiled_pattern_is_read_as_strictly_as_its_callout_list(
             pattern in ascii_pattern()
         ) {
-            assert_as_strict(&pattern);
+            match both_readings(&pattern) {
+                Ok(readings) => assert_as_strict(&pattern, &readings),
+                // A generated pattern PCRE2 rejects has nothing to compare.
+                Err(ReadingFailure::CompileRejected) => {}
+                Err(failure) => panic!("{pattern}: compiled, but {failure:?}"),
+            }
         }
     }
 }
