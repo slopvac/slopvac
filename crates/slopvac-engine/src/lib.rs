@@ -78,6 +78,7 @@ mod settings;
 mod skip;
 mod structure;
 mod tagging;
+mod term_patterns;
 mod terms;
 
 pub use binary::{BinaryExtractor, BinaryInput, BinaryRead, HookFailure, builtin_binary_extractor};
@@ -134,6 +135,15 @@ pub use skip::{SkipRanges, skip_ranges};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use tagging::take_split_visits;
+pub use term_patterns::{
+    CompiledTermPatterns, MAX_GROUP_TERM_PATTERNS, MAX_TERM_PATTERN_BYTES, MAX_TERM_PATTERN_SPANS,
+    MAX_TERM_PATTERN_WORK, SlowTermPattern, TERM_PATTERN_WORK_FLOOR, TERM_PATTERN_WORK_PER_BYTE,
+    TERM_PATTERN_WORK_PER_PATTERN_BYTE, TermPatternPlace, TermPatternRefusal, check_term_pattern,
+    work_budget as term_pattern_work_budget,
+};
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use term_patterns::{last_term_pattern_work, term_pattern_compiles};
 pub use terms::terms_rule_set;
 
 /// The pack id of the built-in core rules, the prefix of every built-in rule id: the term-casing

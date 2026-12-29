@@ -624,6 +624,15 @@ pub(crate) enum Frame {
     Block(usize),
 }
 
+/// The text that a `find` of [`Prepared::block_ranges`] reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum BlockText {
+    /// The projection of the prose block at this index, in its own offsets.
+    Projection(usize),
+    /// A slice of the source, for `raw` lines.
+    Source,
+}
+
 /// One text a lexical rule matches in.
 pub(crate) struct Unit<'p> {
     /// The text to match.
@@ -1030,28 +1039,33 @@ impl<'a> Prepared<'a> {
     /// source extent for `raw` lines. So a range never crosses from one block into the next,
     /// and a sentence of a block gets the ranges of the whole block, even one that crosses a
     /// sentence split. A block whose text is not where the join puts it gives no range.
+    /// `find` also gets which text it reads, so a caller can find the ranges of a block's
+    /// projection once for both the `prose` and the `document` scope.
     pub(crate) fn block_ranges(
         &self,
         frame: Frame,
-        find: impl Fn(&str) -> Vec<Range<usize>>,
+        find: impl Fn(BlockText, &str) -> Vec<Range<usize>>,
     ) -> Vec<Range<usize>> {
-        let shifted = |at: usize, text: &str| {
-            find(text)
+        let shifted = |at: usize, which: BlockText, text: &str| {
+            find(which, text)
                 .into_iter()
                 .map(move |r| r.start + at..r.end + at)
         };
         match frame {
-            Frame::Block(index) => find(self.blocks[index].projection.text()),
+            Frame::Block(index) => find(
+                BlockText::Projection(index),
+                self.blocks[index].projection.text(),
+            ),
             Frame::Source => {
                 let prose = self.blocks.iter().flat_map(|b| {
                     let (start, end) = (b.span.start(), b.span.end());
                     let text = self.source.get(start..end).unwrap_or_default();
-                    shifted(start, text).filter(|r| run_holds(&b.runs, r))
+                    shifted(start, BlockText::Source, text).filter(|r| run_holds(&b.runs, r))
                 });
                 let code = self.unprojected.iter().flat_map(|span| {
                     let (start, end) = (span.start(), span.end());
                     let text = self.source.get(start..end).unwrap_or_default();
-                    shifted(start, text)
+                    shifted(start, BlockText::Source, text)
                 });
                 prose.chain(code).collect()
             }
@@ -1063,14 +1077,15 @@ impl<'a> Prepared<'a> {
                 let mut out = Vec::new();
                 let mut at = 0;
                 // The same blocks and separators as `join`.
-                for block in self
+                for (index, block) in self
                     .blocks
                     .iter()
-                    .filter(|b| !b.projection.tokens().is_empty())
+                    .enumerate()
+                    .filter(|(_, b)| !b.projection.tokens().is_empty())
                 {
                     let text = block.projection.text();
                     if joined.get(at..at + text.len()) == Some(text) {
-                        out.extend(shifted(at, text));
+                        out.extend(shifted(at, BlockText::Projection(index), text));
                     }
                     at += text.len() + 1;
                 }

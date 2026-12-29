@@ -298,7 +298,9 @@ mod tests {
 
     #[test]
     fn a_backreference_and_a_grapheme_charge_the_rest_of_the_subject() {
-        for item in [r"\1", r"\g{1}", r"\g-1", r"\k<n>", "(?P=n)", r"\X", r"\X{2}", r"\1*"] {
+        for item in [
+            r"\1", r"\g{1}", r"\g-1", r"\k<n>", "(?P=n)", r"\X", r"\X{2}", r"\1*",
+        ] {
             let charged = charges(item.as_bytes(), &whole(item));
             assert_eq!(
                 charged,
@@ -334,15 +336,7 @@ mod tests {
     #[test]
     fn items_that_move_the_position_charge_nothing_ahead() {
         for item in [
-            "a",
-            "[a-z]*",
-            r"\p{L}",
-            r"\x{41}",
-            "a{,5}",
-            "){1000}",
-            r"\g<1>",
-            "[{5}]",
-            r"\{5}",
+            "a", "[a-z]*", r"\p{L}", r"\x{41}", "a{,5}", "){1000}", r"\g<1>", "[{5}]", r"\{5}",
             r"\Q{5}\E",
         ] {
             assert_eq!(charges(item.as_bytes(), &whole(item)), [], "{item}");
@@ -384,7 +378,10 @@ mod tests {
             ("(a+)?b", vec!["(", "a+", ")?", "b"]),
             ("(ab)+", vec!["(", "a", "b", ")+"]),
             ("(a+){1}", vec!["(", "a+", "){1}"]),
-            (r"(?i)\bACME-\d+\b", vec!["(?i)", r"\b", "A", "C", "M", "E", "-", r"\d+", r"\b"]),
+            (
+                r"(?i)\bACME-\d+\b",
+                vec!["(?i)", r"\b", "A", "C", "M", "E", "-", r"\d+", r"\b"],
+            ),
         ] {
             let items = split(pattern, &items);
             assert_eq!(slow_shape(pattern.as_bytes(), &items), None, "{pattern}");

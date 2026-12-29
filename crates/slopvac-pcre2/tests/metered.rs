@@ -9,9 +9,9 @@ use rstest::rstest;
 use slopvac_pcre2::{MatchError, MeteredRegex, Options, Regex, SlowShape, WorkMeter};
 
 /// The budget of a document of `bytes` bytes with one terms pattern, as `slopvac-engine` sets
-/// it: 256 + 16 units per byte, plus a floor of 1 Mi units.
+/// it: 256 + 64 units per byte, plus a floor of 1 Mi units.
 fn one_pattern_budget(bytes: usize) -> u64 {
-    (256 + 16) * bytes as u64 + (1 << 20)
+    (256 + 64) * bytes as u64 + (1 << 20)
 }
 
 /// Every match of `re` in `subject` under `meter`.
@@ -68,10 +68,7 @@ fn a_pattern_the_jit_refuses_runs_metered_on_the_interpreter() {
     let re = metered(r"(?(?=[a-z]*!)[a-z]+|\d+)");
     assert!(!re.is_jit());
     let mut meter = WorkMeter::new(u64::MAX);
-    assert_eq!(
-        matches(&re, "abc! 12", &mut meter).unwrap(),
-        [0..3, 5..7]
-    );
+    assert_eq!(matches(&re, "abc! 12", &mut meter).unwrap(), [0..3, 5..7]);
     assert!(meter.used() > 0);
     let subject = "a".repeat(65_536);
     let limit = one_pattern_budget(subject.len());

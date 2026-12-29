@@ -169,10 +169,15 @@ pub enum MeteredError {
     Match(TextError),
 }
 
-/// A pattern compiled as [`Pattern::new`] compiles it, whose searches spend a [`WorkMeter`]
-/// (`slopvac_pcre2::MeteredRegex`). A host that shares one meter across the searches of a
-/// document bounds their work by the meter's limit, whatever the pattern. It runs on the JIT
-/// when PCRE2 gives it JIT code, else on the interpreter, under the same meter.
+/// A PCRE2 pattern in UTF and Unicode-property mode (`PCRE2_UCP`), whose searches spend a
+/// [`WorkMeter`] (`slopvac_pcre2::MeteredRegex`). A host that shares one meter across the
+/// searches of a document bounds their work by the meter's limit, whatever the pattern. It
+/// runs on the JIT when PCRE2 gives it JIT code, else on the interpreter, under the same meter.
+///
+/// Unlike [`Pattern`], the source compiles as written, without the rewrite that gives `\w`
+/// and `\b` the Python `regex` semantics: that rewrite turns each `\b` into a subroutine call
+/// and makes a search spend about four times the units (`docs/contract/policies.md`,
+/// section 1.9, `term-pattern-work`).
 #[derive(Debug)]
 pub struct MeteredPattern(MeteredRegex);
 
@@ -182,12 +187,9 @@ impl MeteredPattern {
     /// # Errors
     /// The pattern does not compile.
     pub fn new(source: &str, caseless: bool) -> Result<Self, PatternError> {
-        MeteredRegex::new(
-            &compat_shared(source),
-            Options::new().caseless(caseless).ucp(true),
-        )
-        .map(Self)
-        .map_err(|e| PatternError(e.to_string()))
+        MeteredRegex::new(source, Options::new().caseless(caseless).ucp(true))
+            .map(Self)
+            .map_err(|e| PatternError(e.to_string()))
     }
 
     /// Size in bytes of the compiled pattern (`PCRE2_INFO_SIZE`).
@@ -324,6 +326,30 @@ mod tests {
     fn an_empty_match_may_follow_a_match_like_python() {
         // Python: re.finditer("a*", "baac") yields '', 'aa', '', ''.
         assert_eq!(spans("a*", "baac"), [0..0, 1..3, 3..3, 4..4]);
+    }
+
+    /// A metered pattern compiles as written, with PCRE2's Unicode classes: `²` is a word
+    /// character there (`\p{No}`), so `\bm\b` does not match in `m²`. A rule pattern gets the
+    /// Python `regex` word class, which holds only decimal digits, so it matches.
+    #[test]
+    fn a_metered_pattern_keeps_pcre2_word_semantics_where_a_rule_pattern_follows_python() {
+        let text = "an area of 5 m² here";
+        let mut meter = WorkMeter::new(u64::MAX);
+        let mut metered = Vec::new();
+        let flow = MeteredPattern::new(r"\bm\b", false)
+            .unwrap()
+            .try_for_each_match(text, &mut meter, |r| {
+                metered.push(r);
+                std::ops::ControlFlow::<()>::Continue(())
+            })
+            .unwrap();
+        assert!(flow.is_continue());
+        assert_eq!(metered, []);
+        let rule = Pattern::new(r"\bm\b", false)
+            .unwrap()
+            .find_all(text)
+            .unwrap();
+        assert_eq!(rule, [13..14]);
     }
 
     #[test]

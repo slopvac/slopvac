@@ -42,6 +42,23 @@ pub(crate) fn rule_match(
         reason: source.reason().to_owned(),
     }
 }
+pub(crate) fn term_pattern_match(
+    place: &crate::TermPatternPlace,
+    source: &slopvac_text::TextError,
+) -> EngineText {
+    EngineText::TermPatternMatchFailed {
+        entry: place.entry,
+        file: place.file.clone(),
+        reason: source.reason().to_owned(),
+    }
+}
+pub(crate) fn term_pattern_work(place: &crate::TermPatternPlace, limit: u64) -> EngineText {
+    EngineText::TermPatternWorkBudget {
+        entry: place.entry,
+        file: place.file.clone(),
+        limit,
+    }
+}
 pub(crate) fn no_rule(rule: &impl ToString) -> EngineText {
     EngineText::NoRule {
         rule: rule.to_string(),
@@ -181,6 +198,65 @@ pub(crate) enum EngineText {
     #[code("engine-rule-match-failed")]
     #[text("rule `{rule}` failed while matching: {reason}")]
     RuleMatchFailed { rule: String, reason: String },
+    /// The terms files of one engine, for one settings group, hold more patterns than the cap.
+    #[code("engine-term-pattern-count")]
+    #[text(
+        "the terms patterns pass their cap of {limit} patterns at pattern {pattern}: the run stops before the documents of this settings group are checked"
+    )]
+    TermPatternCount {
+        #[count]
+        limit: usize,
+        pattern: usize,
+    },
+    /// The compiled terms patterns of one engine, for one settings group, would pass their
+    /// byte budget.
+    #[code("engine-term-pattern-bytes")]
+    #[text(
+        "the terms patterns pass their budget of {limit} compiled bytes at pattern {pattern}: the run stops before the documents of this settings group are checked"
+    )]
+    TermPatternBytes {
+        #[count]
+        limit: usize,
+        pattern: usize,
+    },
+    /// A terms pattern failed while matching, for example at the match limit.
+    #[code("engine-term-pattern-match-failed")]
+    #[text(
+        "terms pattern {entry} of {file} failed while matching: {reason}: the document is not checked"
+    )]
+    TermPatternMatchFailed {
+        entry: usize,
+        file: String,
+        reason: String,
+    },
+    /// A document's terms patterns match more often than its budget allows.
+    #[code("engine-term-pattern-budget")]
+    #[text(
+        "the terms patterns match more than {limit} times in the document: the document is not checked"
+    )]
+    TermPatternBudget {
+        #[count]
+        limit: usize,
+    },
+    /// A terms pattern's search spent the work budget of the document.
+    #[code("engine-term-pattern-work-budget")]
+    #[text(
+        "terms pattern {entry} of {file} spent the work budget of {limit} units that the terms patterns have on the document: the document is not checked"
+    )]
+    TermPatternWorkBudget {
+        entry: usize,
+        file: String,
+        #[count]
+        limit: u64,
+    },
+    /// The slow shape of a terms pattern: a nested repeat.
+    #[code("engine-term-pattern-shape-nested-repeat")]
+    #[text("a nested repeat")]
+    ShapeNestedRepeat,
+    /// The slow shape of a terms pattern: a backreference.
+    #[code("engine-term-pattern-shape-backreference")]
+    #[text("a backreference")]
+    ShapeBackreference,
     /// Context lookups passed their work budget.
     #[code("engine-tag-lookup-budget")]
     #[text("context lookups passed their budget of {limit} tag looks: the document is not checked")]
@@ -1015,6 +1091,16 @@ pub(crate) enum EngineNotice {
         #[count]
         count: usize,
         owner: String,
+    },
+    /// A terms pattern has a shape whose search work can grow fast with a document.
+    #[code("term-pattern-slow")]
+    #[notice(
+        "terms pattern {entry} of {file} has {shape}, so its search work can grow fast with the document: a document whose terms patterns spend its work budget is not checked"
+    )]
+    TermPatternSlow {
+        entry: usize,
+        file: String,
+        shape: String,
     },
     /// Lowercase single-word terms exempt no span from lexical rules.
     #[code("term-exemption-refused")]

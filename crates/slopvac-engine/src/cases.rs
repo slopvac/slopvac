@@ -252,7 +252,11 @@ impl Engine {
         }
         Self::new_shared(self.sets.clone(), settings)?
             .with_blocklist(&self.blocklist)
-            .map(|engine| engine.with_terms(self.terms.clone()))
+            .map(|engine| {
+                let mut engine = engine.with_terms(self.terms.clone());
+                engine.term_patterns = self.term_patterns.clone();
+                engine
+            })
     }
 }
 

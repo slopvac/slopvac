@@ -328,6 +328,57 @@ pub enum EngineError {
         /// The tags the document was allowed.
         limit: usize,
     },
+    /// The terms files of the engine hold more patterns than
+    /// [`MAX_GROUP_TERM_PATTERNS`](crate::MAX_GROUP_TERM_PATTERNS), so the engine is not built.
+    /// It names the first pattern past the count by its place among the engine's patterns,
+    /// one-based; that pattern and the later ones are not compiled.
+    #[error("{}", crate::messages::EngineText::TermPatternCount { limit: *.limit, pattern: *.pattern })]
+    TermPatternCount {
+        /// The patterns the engine may hold.
+        limit: usize,
+        /// The place of the first pattern past the count, one-based.
+        pattern: usize,
+    },
+    /// The compiled terms patterns of the engine would take more bytes than their budget, so the
+    /// engine is not built. It names the first pattern past the budget by its place among the
+    /// engine's patterns, one-based; that pattern is not kept and no later one compiles.
+    #[error("{}", crate::messages::EngineText::TermPatternBytes { limit: *.limit, pattern: *.pattern })]
+    TermPatternBytes {
+        /// The compiled bytes the patterns were allowed.
+        limit: usize,
+        /// The place of the first pattern past the budget, one-based.
+        pattern: usize,
+    },
+    /// A terms pattern failed while matching, for example at the match limit, so the lexical
+    /// exemptions of the text are unknown and the document is not checked. It names the pattern
+    /// by its terms file and its place there, never by its text.
+    #[error("{}", crate::messages::term_pattern_match(.place, .source))]
+    TermPatternMatch {
+        /// Where the pattern comes from.
+        place: crate::TermPatternPlace,
+        /// The failure.
+        source: TextError,
+    },
+    /// The terms patterns matched the document more often than its budget allows, so its
+    /// lexical exemptions are unknown and the document is not checked. Many patterns that each
+    /// match one character cause it.
+    #[error("{}", crate::messages::EngineText::TermPatternBudget { limit: *.limit })]
+    TermPatternBudget {
+        /// The matches the document was allowed.
+        limit: usize,
+    },
+    /// A terms pattern's search spent the work budget that the terms patterns share on the
+    /// document, so its lexical exemptions are unknown and the document is not checked. It names
+    /// the pattern whose search spent the last unit by its terms file and its place there. A
+    /// pattern whose backtracking grows fast with the text causes it
+    /// ([`work_budget`](crate::term_pattern_work_budget)).
+    #[error("{}", crate::messages::term_pattern_work(.place, *.limit))]
+    TermPatternWorkBudget {
+        /// Where the pattern comes from.
+        place: crate::TermPatternPlace,
+        /// The work units the searches of the document were allowed.
+        limit: u64,
+    },
     /// The document holds more sentences than its size allows, so it was not split and the
     /// document is not checked. A very large document of very short sentences causes it.
     #[error("{}", crate::messages::EngineText::SentenceBudget { limit: *.limit })]
@@ -461,6 +512,8 @@ pub struct Engine {
     casing_rules: Vec<Active>,
     /// The terms the casing rules enforce. Their occurrences also exempt lexical matches.
     pub(crate) terms: TermSet,
+    /// The `patterns` of the terms files. Their matches also exempt lexical matches.
+    pub(crate) term_patterns: crate::term_patterns::TermPatterns,
     /// The project, plugin and style term spellings that exempt nothing, trimmed and sorted.
     refused_terms: BTreeSet<String>,
     /// Metric rules that run.
@@ -544,9 +597,31 @@ struct DiagramResult {
 struct TermIndex {
     starts: Vec<usize>,
     max_ends: Vec<usize>,
+    /// The scan of a terms pattern that did not complete: a match error, the work budget or
+    /// the span budget.
+    failed: Option<crate::term_patterns::ScanError>,
 }
 
 impl TermIndex {
+    /// Whether the scan that built the index completed. A pattern that failed to match, as at
+    /// a match limit, that spent the work budget or that passed the span budget leaves
+    /// exemptions unknown, so the caller must not read the index. `patterns` name the pattern.
+    fn complete(&self, patterns: &crate::term_patterns::TermPatterns) -> Result<(), EngineError> {
+        use crate::term_patterns::ScanError;
+        match &self.failed {
+            None => Ok(()),
+            Some(ScanError::Match { pattern, source }) => Err(EngineError::TermPatternMatch {
+                place: patterns.place(*pattern),
+                source: source.clone(),
+            }),
+            Some(ScanError::Spans(limit)) => Err(EngineError::TermPatternBudget { limit: *limit }),
+            Some(ScanError::Work { pattern, limit }) => Err(EngineError::TermPatternWorkBudget {
+                place: patterns.place(*pattern),
+                limit: *limit,
+            }),
+        }
+    }
+
     fn new(mut spans: Vec<Range<usize>>) -> Self {
         spans.sort_unstable_by_key(|r| r.start);
         let max_ends = spans
@@ -559,6 +634,7 @@ impl TermIndex {
         Self {
             starts: spans.iter().map(|r| r.start).collect(),
             max_ends,
+            failed: None,
         }
     }
 
@@ -578,6 +654,21 @@ impl TermIndex {
 thread_local! {
     /// Term occurrences compared on this thread to decide whether a match is exempt.
     static TERM_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The engine error for a refused pattern of the terms file shown as `shown`.
+fn term_pattern_refusal(shown: &str, refusal: crate::TermPatternRefusal) -> EngineError {
+    match refusal {
+        crate::TermPatternRefusal::Pattern { entry, problem } => EngineError::Terms(
+            slopvac_terms::TermsError::pattern(shown, entry, problem).to_string(),
+        ),
+        crate::TermPatternRefusal::Count { limit, pattern } => {
+            EngineError::TermPatternCount { limit, pattern }
+        }
+        crate::TermPatternRefusal::Bytes { limit, pattern } => {
+            EngineError::TermPatternBytes { limit, pattern }
+        }
+    }
 }
 
 /// The term occurrences compared so far on this thread to decide whether a lexical match lies
@@ -871,6 +962,7 @@ impl Engine {
             vocabulary: Vocabulary::default(),
             casing_rules: Vec::new(),
             terms: TermSet::default(),
+            term_patterns: crate::term_patterns::TermPatterns::default(),
             refused_terms: BTreeSet::new(),
             metrics: Vec::new(),
             structure: Vec::new(),
@@ -916,23 +1008,34 @@ impl Engine {
 
     /// Set the terms from project terms files, then the built-in list. A spelling in an
     /// earlier file wins over a later file and over the built-in list. The paths are the
-    /// resolved `terms.files` of the configuration and the `terms` of the active styles.
+    /// resolved `terms.files` of the configuration and the `terms` of the active styles. The
+    /// `patterns` of every file add up, each checked and compiled once against the byte budget
+    /// of [`with_term_patterns`](Self::with_term_patterns).
     ///
     /// # Errors
-    /// A file cannot be read or is not a valid terms file.
+    /// A file cannot be read or is not a valid terms file, or one of its patterns is refused;
+    /// the refusal names the file and the pattern's place in it.
+    /// [`EngineError::TermPatternBytes`] when the patterns of every file together pass the byte
+    /// budget. No pattern after the refused one compiles.
     pub fn with_term_files<P: AsRef<std::path::Path>>(
         self,
         files: &[P],
     ) -> Result<Self, EngineError> {
         let mut entries = Vec::new();
+        let mut patterns =
+            crate::CompiledTermPatterns::with_byte_budget(self.term_patterns.byte_budget());
         for path in files {
-            entries.extend(
-                slopvac_terms::TermsFile::load(path.as_ref())
-                    .map_err(|e| EngineError::Terms(e.to_string()))?
-                    .terms,
-            );
+            let shown = path.as_ref().display().to_string();
+            let file = slopvac_terms::TermsFile::load(path.as_ref())
+                .map_err(|e| EngineError::Terms(e.to_string()))?;
+            patterns
+                .add_file(&shown, &file.patterns)
+                .map_err(|refusal| term_pattern_refusal(&shown, refusal))?;
+            entries.extend(file.terms);
         }
-        Ok(self.with_term_entries(entries))
+        Ok(self
+            .with_term_entries(entries)
+            .with_compiled_term_patterns(patterns))
     }
 
     /// Set the terms from entries the caller has already read and validated, then the
@@ -949,6 +1052,76 @@ impl Engine {
         entries.extend(slopvac_terms::TermsFile::builtin().terms);
         self.terms = TermSet::new(entries);
         self.detectors.with_terms(&self.terms);
+        self
+    }
+
+    /// Set the `patterns` of the terms files, whose matches exempt their span from the lexical
+    /// rules as an occurrence of a term does, compiled as one file shown as `file`.
+    ///
+    /// The compiled patterns together may take at most
+    /// [`MAX_TERM_PATTERN_BYTES`](crate::MAX_TERM_PATTERN_BYTES), or the limit of
+    /// [`with_term_pattern_byte_budget`](Self::with_term_pattern_byte_budget).
+    ///
+    /// # Errors
+    /// [`EngineError::Terms`] naming the first refused pattern by its place and problem, or
+    /// [`EngineError::TermPatternBytes`] naming the first pattern past the byte budget. No
+    /// pattern after it compiles.
+    pub fn with_term_patterns(
+        self,
+        file: &str,
+        patterns: &[slopvac_terms::TermPattern],
+    ) -> Result<Self, EngineError> {
+        let mut compiled =
+            crate::CompiledTermPatterns::with_byte_budget(self.term_patterns.byte_budget());
+        compiled
+            .add_file(file, patterns)
+            .map_err(|refusal| term_pattern_refusal(file, refusal))?;
+        Ok(self.with_compiled_term_patterns(compiled))
+    }
+
+    /// Set the `patterns` of the terms files from a set the caller compiled, as
+    /// [`with_term_patterns`](Self::with_term_patterns) does, under the set's own byte budget.
+    #[must_use]
+    pub fn with_compiled_term_patterns(mut self, patterns: crate::CompiledTermPatterns) -> Self {
+        self.term_patterns = self.term_patterns.with_compiled(patterns);
+        self
+    }
+
+    /// Set how many bytes the compiled terms patterns may take together, in place of
+    /// [`MAX_TERM_PATTERN_BYTES`](crate::MAX_TERM_PATTERN_BYTES). It applies to the patterns
+    /// that [`with_term_patterns`](Self::with_term_patterns) or
+    /// [`with_term_files`](Self::with_term_files) set after it.
+    #[must_use]
+    pub fn with_term_pattern_byte_budget(mut self, limit: usize) -> Self {
+        self.term_patterns = self.term_patterns.with_byte_budget(limit);
+        self
+    }
+
+    /// Set how many work units the terms patterns may spend on one document, whatever its size,
+    /// in place of [`term_pattern_work_budget`](crate::term_pattern_work_budget). A document
+    /// whose patterns would spend more is not checked: its lint fails with
+    /// [`EngineError::TermPatternWorkBudget`].
+    #[must_use]
+    pub fn with_term_pattern_work_budget(mut self, limit: u64) -> Self {
+        self.term_patterns = self.term_patterns.with_work_limit(limit);
+        self
+    }
+
+    /// The terms patterns of the engine with a shape whose search work can grow fast with a
+    /// document, in rank order, for the `term-pattern-slow` warning. A run with several engines
+    /// reports each pattern once ([`SlowTermPattern::notice`](crate::SlowTermPattern::notice)).
+    #[must_use]
+    pub fn slow_term_patterns(&self) -> &[crate::SlowTermPattern] {
+        self.term_patterns.slow()
+    }
+
+    /// Set how many terms-pattern matches one document may hold, in place of
+    /// [`MAX_TERM_PATTERN_SPANS`](crate::MAX_TERM_PATTERN_SPANS). A document whose patterns
+    /// match more often is not checked: its lint fails with
+    /// [`EngineError::TermPatternBudget`].
+    #[must_use]
+    pub fn with_term_pattern_span_budget(mut self, limit: usize) -> Self {
+        self.term_patterns = self.term_patterns.with_span_budget(limit);
         self
     }
 
@@ -2371,6 +2544,10 @@ impl Run<'_> {
         // The term occurrences in the text each unit is cut from, built once on the first match
         // there. Each is found within one block, so a term is never assembled across blocks.
         let mut term_spans: HashMap<Frame, TermIndex> = HashMap::new();
+        // The terms-pattern matches of the document, found once for each text and shared by
+        // its frames.
+        let pattern_scan =
+            crate::term_patterns::DocumentScan::new(&engine.term_patterns, self.input.source.len());
         for active in &engine.active {
             let set = &engine.sets[active.set];
             let loaded = &set.categories()[active.category].rules()[active.rule];
@@ -2410,12 +2587,10 @@ impl Run<'_> {
                 if ranges.is_empty() {
                     continue;
                 }
-                let terms = term_spans.entry(unit.frame()).or_insert_with(|| {
-                    let spans = self
-                        .prepared
-                        .block_ranges(unit.frame(), |text| engine.terms.exempt_spans(text));
-                    TermIndex::new(spans)
-                });
+                let terms = term_spans
+                    .entry(unit.frame())
+                    .or_insert_with(|| self.term_index(unit.frame(), &pattern_scan));
+                terms.complete(&engine.term_patterns)?;
                 for range in ranges {
                     if let Some(c) = self.candidate(
                         active,
@@ -2435,6 +2610,28 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The term occurrences and terms-pattern matches in the text that `frame` is cut from,
+    /// each found within one block. `scan` finds the pattern matches of each text of the
+    /// document once, whichever frame reads it first. A pattern that fails to match, a search
+    /// that spends the document's work budget or a match past its span budget marks the index
+    /// incomplete.
+    fn term_index(&self, frame: Frame, scan: &crate::term_patterns::DocumentScan<'_>) -> TermIndex {
+        let engine = self.engine;
+        let failed = std::cell::RefCell::new(None);
+        let spans = self.prepared.block_ranges(frame, |which, text| {
+            let mut spans = engine.terms.exempt_spans(text);
+            let stopped = failed.borrow().is_some();
+            if !stopped && let Err(e) = scan.spans_into(which, text, &mut spans) {
+                *failed.borrow_mut() = Some(e);
+            }
+            spans
+        });
+        TermIndex {
+            failed: failed.into_inner(),
+            ..TermIndex::new(spans)
+        }
     }
 
     /// What each active diagram rule must not report in, as [`Self::rule_skip`] builds it for

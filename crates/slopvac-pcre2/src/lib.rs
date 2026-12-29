@@ -51,9 +51,9 @@ pub use items::SlowShape;
 pub use version::{VersionError, ensure_supported_version, linked_version};
 
 use pcre2_sys::{
-    PCRE2_AUTO_CALLOUT, PCRE2_CASELESS, PCRE2_ERROR_CALLOUT, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
-    PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
-    PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
+    PCRE2_AUTO_CALLOUT, PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED,
+    PCRE2_ERROR_CALLOUT, PCRE2_ERROR_DEPTHLIMIT, PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT,
+    PCRE2_ERROR_JIT_STACKLIMIT, PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
     PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_NO_AUTO_POSSESS,
     PCRE2_UCP, PCRE2_UTF,
 };
@@ -670,7 +670,10 @@ impl MeteredRegex {
     pub fn new(pattern: &str, options: Options) -> Result<Self, CompileError> {
         let bits = options.bits() | PCRE2_AUTO_CALLOUT;
         let regex = Regex::compile(pattern, bits, true, Limits::POLICY)?;
-        let listed = regex.code.callout_items().ok_or(CompileError::CalloutTable)?;
+        let listed = regex
+            .code
+            .callout_items()
+            .ok_or(CompileError::CalloutTable)?;
         let charges = items::charges(pattern.as_bytes(), &listed);
         let slow = items::slow_shape(pattern.as_bytes(), &listed);
         let per_callout = 1 + u64::from(regex.code.capture_count() / 8);
