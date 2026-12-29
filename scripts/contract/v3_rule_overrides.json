@@ -190,7 +190,8 @@
         "value": {
           "skip": [
             "out-of-scope",
-            "expectation"
+            "expectation",
+            "inventory-label"
           ]
         }
       },
