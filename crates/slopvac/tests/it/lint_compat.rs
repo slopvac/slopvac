@@ -129,6 +129,8 @@ mod compat {
     mod preserve {
         use super::super::*;
 
+        /// PR-justified: two lint runs, a failing and a passing document. The exit code is the 2.x
+        /// contract, and only the binary's exit code and report show it.
         /// Compat: cmd:lint
         #[test]
         fn lint_gates_each_document_and_exits_on_the_verdict() {
@@ -144,6 +146,8 @@ mod compat {
             assert_eq!(doc["summary"]["findings"], 0);
         }
 
+        /// PR-justified: two runs, bare paths and `lint`. The row says that both give one report,
+        /// so the test needs both runs.
         /// Compat: cmd:root, behavior:bare-path-lint
         #[test]
         fn bare_paths_give_the_report_of_the_lint_command() {
@@ -170,6 +174,8 @@ mod compat {
 
         /// Directories are walked; the built-in `exclude` list and the config's `exclude` leave
         /// files out, and a file named outright is linted.
+        /// PR-justified: two lint runs, named targets and a walk of `.`. The walk and the exclude
+        /// rules run in the binary, and only its report lists the files it selected.
         /// Compat: opt:lint:targets
         #[test]
         fn targets_take_files_and_directories_with_the_exclude_rules() {
@@ -192,6 +198,8 @@ mod compat {
 
         /// text, json, github, sarif and html still render; every format reports the findings of
         /// the JSON report, each by its rule, line and column, and json is schema version 3.
+        /// PR-justified: five runs, the JSON report and four renders side by side. The renders are
+        /// compared with the JSON report, so each format needs its run.
         /// Compat: opt:lint:--format
         #[test]
         fn the_2x_formats_render_the_same_findings() {
@@ -270,6 +278,9 @@ mod compat {
 
         /// `--config` reads the named 3.0 file instead of the nearest one, and a 2.x file is
         /// refused (exit 2) with the notice that points to `slopvac migrate`.
+        /// PR-justified: three lint runs: the nearest config, the named one and a 2.x file. Config
+        /// discovery and the legacy refusal happen in the binary, and only the binary's exit code
+        /// and report show it.
         /// Compat: opt:lint:--config
         #[test]
         fn config_names_one_file_and_refuses_a_2x_config() {
@@ -301,6 +312,9 @@ mod compat {
         }
 
         /// prose stays the default mode; `code-comments` lints the comments of source files.
+        /// PR-justified: three lint runs: the default, `--mode prose` and `--mode code-comments`.
+        /// The row compares the default with each mode, and only the binary's exit code and report
+        /// show it.
         /// Compat: opt:lint:--mode
         #[test]
         fn prose_is_the_default_mode_and_code_comments_lints_source_comments() {
@@ -331,6 +345,8 @@ mod compat {
         }
 
         /// A rule ID disables with or without the `core:` plugin namespace.
+        /// PR-justified: two lint runs, one per spelling of the rule ID. Each spelling is a 2.x
+        /// form of the flag, and the flag is parsed only in the binary.
         /// Compat: opt:lint:--disable
         #[test]
         fn disable_turns_off_a_rule_by_its_id_with_or_without_the_namespace() {
@@ -360,6 +376,8 @@ mod compat {
 
         /// The pretty format is styled when colour is forced; `--no-color` and `NO_COLOR` turn
         /// the styling off, and the words stay the same.
+        /// PR-justified: three runs: forced colour, `--no-color` and `NO_COLOR`. The terminal
+        /// styling is decided at process start, so each setting needs its own process.
         /// Compat: opt:lint:--no-color, behavior:colour-verbosity
         #[test]
         fn no_color_and_the_no_color_variable_leave_the_output_unstyled() {
@@ -392,6 +410,8 @@ mod compat {
 
         /// `--verbose` adds each category of the JSON report to the text output, which
         /// otherwise lists none.
+        /// PR-justified: three runs: the JSON report, the text output and `--verbose`. The row
+        /// compares the two text outputs with the categories of the JSON report.
         /// Compat: opt:lint:--verbose, behavior:colour-verbosity
         #[test]
         fn verbose_adds_the_category_breakdown_of_the_report() {
@@ -423,14 +443,16 @@ mod compat {
             }
         }
 
-        /// A reStructuredText file lints through the docutils converter like a Markdown one: the
-        /// same sentence gives the same rules. The test fails without a usable docutils, so a run
-        /// that selects it never passes without linting the file.
+        /// A reStructuredText file lints through the docutils converter: the prose sentence gives
+        /// its findings, and the same sentence in an RST comment, which a Markdown parse would
+        /// read as prose, gives none. The test fails without a usable docutils, so a run that
+        /// selects it never passes without linting the file.
         /// Compat: behavior:rst-linting
         #[test]
         fn rst_lints_through_the_docutils_converter() {
-            let rst = "Title\n=====\n\nWe leverage synergy to delve into robust solutions.\n";
-            let dir = project("", &[("bad.md", SLOPPY), ("bad.rst", rst)]);
+            let sentence = "We leverage synergy to delve into robust solutions.";
+            let rst = format!("Title\n=====\n\n{sentence}\n\n.. {sentence}\n");
+            let dir = project("", &[("bad.rst", &rst)]);
             let converter = crate::golden::rst_converter(dir.path()).unwrap_or_else(|| {
                 panic!(
                     "behavior:rst-linting needs docutils; set SLOPVAC_RST_CONVERTER to its Python"
@@ -438,23 +460,35 @@ mod compat {
             });
             let out = slopvac(dir.path())
                 .env("SLOPVAC_RST_CONVERTER", &converter)
-                .args(["lint", "--format", "json", "bad.rst", "bad.md"])
+                .args(["lint", "--format", "json", "bad.rst"])
                 .output()
                 .unwrap();
             assert_eq!(out.status.code(), Some(1));
             let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-            assert_eq!(paths(&doc), ["bad.md", "bad.rst"]);
-            let rules = |path: &str| -> BTreeSet<String> {
-                let docs = doc["documents"].as_array().unwrap();
-                let one = docs.iter().find(|d| d["path"] == path).unwrap();
-                let findings = one["findings"].as_array().unwrap();
-                findings
-                    .iter()
-                    .map(|f| f["rule_id"].as_str().unwrap().to_owned())
-                    .collect()
-            };
-            assert!(rules("bad.rst").contains(SLOP_LEXICON), "{doc}");
-            assert_eq!(rules("bad.rst"), rules("bad.md"));
+            assert_eq!(paths(&doc), ["bad.rst"]);
+            let findings: Vec<(&str, u64, &str)> = doc["documents"][0]["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| {
+                    (
+                        f["rule_id"].as_str().unwrap(),
+                        f["line"].as_u64().unwrap(),
+                        f["matched_text"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                findings,
+                [
+                    ("core:prose-craft.first-person-plural", 4, "We "),
+                    (SLOP_LEXICON, 4, "leverage"),
+                    ("core:prose-inflation.business-jargon", 4, "synergy"),
+                    (SLOP_LEXICON, 4, "delve"),
+                    (SLOP_LEXICON, 4, "robust"),
+                ],
+                "{doc}"
+            );
         }
 
         /// Each 2.x locale value still loads from the flag, the config and the front matter.
