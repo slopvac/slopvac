@@ -84,43 +84,74 @@ pub(crate) fn charges(pattern: &[u8], items: &[(usize, usize)]) -> Vec<ItemCharg
 
 /// The first slow shape of `pattern`, in pattern order, read from its `items`.
 pub(crate) fn slow_shape(pattern: &[u8], items: &[(usize, usize)]) -> Option<SlowShape> {
-    // Whether each open group, innermost last, holds a repeat so far. The first entry is the
-    // top level, which is never closed.
-    let mut holds_repeat = vec![false];
     let mut sorted = items.to_vec();
     sorted.sort_unstable_by_key(|&(position, _)| position);
-    for (position, length) in sorted {
-        let item = item_text(pattern, position, length);
+    let mut groups = Groups::default();
+    sorted
+        .into_iter()
+        .find_map(|(position, length)| groups.read(item_text(pattern, position, length)))
+}
+
+/// Whether each open group, innermost last, holds a repeat so far, as [`slow_shape`] reads
+/// the items in order. The first entry is the top level, which is never closed.
+struct Groups(Vec<bool>);
+
+impl Default for Groups {
+    fn default() -> Self {
+        Self(vec![false])
+    }
+}
+
+impl Groups {
+    /// Read one item; the slow shape it completes, if any.
+    fn read(&mut self, item: &[u8]) -> Option<SlowShape> {
         if scan_item(item).backreference {
             return Some(SlowShape::Backreference);
         }
         if let Some(rest) = item.strip_prefix(b")") {
-            let inner = if holds_repeat.len() > 1 {
-                holds_repeat.pop().unwrap_or(false)
-            } else {
-                false
-            };
-            let repeated = quantifier_repeats(rest);
-            if repeated && inner {
-                return Some(SlowShape::NestedRepeat);
-            }
-            if let Some(top) = holds_repeat.last_mut() {
-                *top |= repeated || inner;
-            }
-        } else if item.starts_with(b"(") {
-            let (mut opens, mut closes) = (0_usize, 0_usize);
-            for &b in item {
-                opens += usize::from(b == b'(');
-                closes += usize::from(b == b')');
-            }
-            holds_repeat.extend(std::iter::repeat_n(false, opens.saturating_sub(closes)));
-        } else if quantifier_repeats(&item[atom_end(item)..])
-            && let Some(top) = holds_repeat.last_mut()
-        {
-            *top = true;
+            return self.close(quantifier_repeats(rest));
+        }
+        if item.starts_with(b"(") {
+            self.open(item);
+        } else if quantifier_repeats(&item[atom_end(item)..]) {
+            self.mark(true);
+        }
+        None
+    }
+
+    /// Open the groups that the opening item `item` leaves open: an option setting such as
+    /// `(?i)` or a verb opens none, a conditional such as `(?(1)` one.
+    fn open(&mut self, item: &[u8]) {
+        let (mut opens, mut closes) = (0_usize, 0_usize);
+        for &b in item {
+            opens += usize::from(b == b'(');
+            closes += usize::from(b == b')');
+        }
+        self.0
+            .extend(std::iter::repeat_n(false, opens.saturating_sub(closes)));
+    }
+
+    /// Close the innermost group, which `repeated` repeats: a nested repeat when it holds a
+    /// repeat too.
+    fn close(&mut self, repeated: bool) -> Option<SlowShape> {
+        let inner = if self.0.len() > 1 {
+            self.0.pop().unwrap_or(false)
+        } else {
+            false
+        };
+        if repeated && inner {
+            return Some(SlowShape::NestedRepeat);
+        }
+        self.mark(repeated || inner);
+        None
+    }
+
+    /// Record in the innermost open group whether it now holds a repeat.
+    fn mark(&mut self, repeat: bool) {
+        if let Some(top) = self.0.last_mut() {
+            *top |= repeat;
         }
     }
-    None
 }
 
 /// The bytes of the item at `position`, cut to the pattern.
