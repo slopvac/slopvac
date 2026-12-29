@@ -9,6 +9,7 @@ Release-please cuts each candidate. The root package in `release-please-config.j
 - `versioning: prerelease`, `prerelease: true` and `prerelease-type: rc` bump `3.0.0-rc.N` to `3.0.0-rc.N+1` for any releasable commit, breaking changes included.
 - `component: rc`, `include-component-in-tag: true` and `tag-separator: /` make the tag `rc/vX.Y.Z-rc.N`. The `rc/` prefix is a deliberate exception to the plain `vX.Y.Z-rc.N` form that release-please uses by default, as [Tag format](#tag-format) explains.
 - `.release-please-manifest.json` holds the last candidate, for example `3.0.0-rc.3`. Release-please finds the `rc/v3.0.0-rc.3` tag, so the changelog starts after that commit, and the release PR that follows proposes `3.0.0-rc.4`. A stable version in the manifest would restart the count at `rc.1`.
+- A `Release-As:` footer applies to every package whose paths the commit touches. A plugin release commit that also changes a root path, such as `.slopvac/plugins.lock`, retargets the candidate to the plugin's version. Keep plugin `Release-As:` commits to the plugin's own paths. When one has already landed, a later commit that touches a root path and carries `Release-As: 3.0.0-rc.N` sets the candidate back, because release-please takes the newest footer.
 
 The plugin packages (`packages/slopvac-plugin`, `plugins/terms`) carry none of these keys. They keep their own release PRs and `<component>-vX.Y.Z` tags.
 
