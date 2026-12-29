@@ -3,7 +3,7 @@ source: crates/slopvac/tests/it/golden.rs
 expression: "run_record(code, &summary)"
 ---
 {
-  "exit_code": 1,
+  "exit_code": 0,
   "summary": {
     "ai_register": {
       "strong": {
@@ -157,10 +157,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 2,
-        "findings": 2,
-        "per_100_words": 0.028,
-        "score": 98.6,
+        "errors": 0,
+        "findings": 0,
+        "per_100_words": 0.0,
+        "score": 100.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 2,
-    "errors": 2,
-    "findings": 188,
-    "passed": false,
-    "per_100_words": 2.635,
+    "errors": 0,
+    "findings": 186,
+    "passed": true,
+    "per_100_words": 2.607,
     "prose": {
-      "errors": 2,
-      "findings": 178,
-      "per_100_words": 2.495,
+      "errors": 0,
+      "findings": 176,
+      "per_100_words": 2.467,
       "warnings": 65
     },
-    "score": 90.6,
+    "score": 90.9,
     "suggestions": 113,
     "warnings": 73,
     "words": 7135

@@ -201,12 +201,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.028,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.028,
-      "score": 97.2,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 40,
+  "errors": 39,
   "findings": [
     {
       "ai_signal": "none",
@@ -1405,22 +1405,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "prose-inflation",
-      "column": 74,
-      "end_column": 89,
-      "end_line": 512,
-      "line": 512,
-      "matched_text": "take precedence",
-      "message": "nominalisation: take precedence -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error",
-      "span": {
-        "end": 23594,
-        "start": 23579
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 1,
       "end_column": 56,
@@ -1455,25 +1439,24 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "40 error(s), limit 0",
-      "1.52 severity-weighted findings per 100 words, budget 1.5",
-      "score 69.7, minimum 85.0"
+      "39 error(s), limit 0",
+      "score 70.1, minimum 85.0"
     ]
   },
   "paragraphs": 83,
   "path": "stacklok-after.md",
-  "per_100_words": 1.907,
+  "per_100_words": 1.878,
   "profile": "strict",
   "prose": {
-    "errors": 40,
-    "findings": 63,
-    "per_100_words": 1.793,
+    "errors": 39,
+    "findings": 62,
+    "per_100_words": 1.764,
     "warnings": 23
   },
-  "score": 69.7,
+  "score": 70.1,
   "sentences": 351,
   "suggestions": 0,
-  "total_findings": 67,
+  "total_findings": 66,
   "unchecked": [],
   "warnings": 27,
   "words": 3514
