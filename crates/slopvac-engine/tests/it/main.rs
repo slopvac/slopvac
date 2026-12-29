@@ -54,6 +54,7 @@ mod rst_live;
 mod rule_contexts;
 mod run;
 mod score;
+mod shared_paragraph_scope;
 mod shared_paragraph_work;
 mod skip_diagrams;
 mod split_evidence;
