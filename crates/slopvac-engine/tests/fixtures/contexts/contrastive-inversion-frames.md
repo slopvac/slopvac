@@ -87,11 +87,20 @@ Not speed. Patience.
 <!-- silent: fp, a listed noun and an exhortation noun after a bare comma -->
 Not speed, patience.
 
-<!-- silent: fp, a listed noun and an answer word that ends in an exclamation mark, an interjection -->
+<!-- fires: tp, a listed answer that ends in an exclamation mark (slopvac-sc49.53) -->
+<!-- matches: Not tooling. Rigor -->
 Not tooling. Rigor!
 
-<!-- silent: fp, a listed noun and an answer word with an exclamation mark after a bare comma -->
+<!-- fires: tp, a listed answer with an exclamation mark after a bare comma -->
+<!-- matches: Not hope, consistency -->
 Not hope, consistency!
+
+<!-- fires: tp, an exclaimed answer in a second fragment -->
+<!-- matches: Not speed. Determinism -->
+Not speed. Determinism!
+
+<!-- silent: fp, a listed answer as a question asks rather than states -->
+Not speed, determinism?
 
 <!-- silent: fp, a listed noun and an instruction after a bare comma (PR review r2) -->
 Not power, try another cable.
