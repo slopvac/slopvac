@@ -106,13 +106,32 @@ fn a_fuzz_seed_is_never_a_parser_failure(#[case] seed: &[u8]) {
     }
 }
 
+/// The depth and text of every heading in `node`, in document order.
+fn headings(node: &Node) -> Vec<(u8, String)> {
+    let mut found = Vec::new();
+    if let Node::Heading(heading) = node {
+        found.push((heading.depth, node.to_string()));
+    }
+    for child in node.children().into_iter().flatten() {
+        found.extend(headings(child));
+    }
+    found
+}
+
 /// Setext underlines after an underline that follows no paragraph (markdown-rs#287, the
-/// input of markdown-rs#208): `to_mdast.rs:193`, "Cannot push to non-parent".
+/// input of markdown-rs#208): `to_mdast.rs:193`, "Cannot push to non-parent". As the
+/// spec reads, the second line underlines the first and the last underlines the two lines
+/// before it.
 #[test]
 fn stacked_setext_underlines_parse() {
     let source = "=\n=\n=\na\n=\n";
     assert!(parse_mdx(source, whole(source)).is_ok());
     assert!(mdx_syntax_spans(source, whole(source)).is_ok());
+    let tree = to_mdast(source, &ParseOptions::mdx()).unwrap();
+    assert_eq!(
+        headings(&tree),
+        [(1, "=".to_owned()), (1, "=\na".to_owned())]
+    );
 }
 
 /// An MDX JSX tag left open in setext heading text: `to_mdast.rs:1277`, "expected heading on
@@ -122,4 +141,6 @@ fn an_unclosed_tag_in_setext_heading_text_is_a_syntax_error() {
     let source = "<>\t -\n --";
     let result = parse_mdx(source, whole(source));
     assert!(matches!(result, Err(ParseError::Mdx(_))), "{result:?}");
+    let message = to_mdast(source, &ParseOptions::mdx()).unwrap_err();
+    assert_eq!(message.rule_id.as_str(), "end-tag-mismatch", "{message}");
 }
