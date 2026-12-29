@@ -288,16 +288,26 @@ fn a_blocker_path_with_a_tab_decodes_to_the_file_it_names() -> Outcome {
 }
 
 /// A directory whose name is not UTF-8 holds a config.
+/// A project with a directory whose name is not UTF-8, or `None` on a file system that refuses
+/// such a name, as APFS does with `EILSEQ`: no such project can exist there, so the caller skips
+/// and says so.
 #[cfg(unix)]
-fn non_utf8_project(config: &str) -> Outcome<tempfile::TempDir> {
+fn non_utf8_project(config: &str) -> Outcome<Option<tempfile::TempDir>> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let dir = tempfile::tempdir()?;
     let sub = dir.path().join(OsStr::from_bytes(b"d\xff"));
-    fs::create_dir(&sub)?;
+    match fs::create_dir(&sub) {
+        Ok(()) => {}
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::ILSEQ.raw_os_error()) => {
+            eprintln!("skipped: this file system refuses a name that is not UTF-8 ({e})");
+            return Ok(None);
+        }
+        Err(e) => return Err(e.into()),
+    }
     fs::write(sub.join(".slopvac.toml"), config)?;
-    Ok(dir)
+    Ok(Some(dir))
 }
 
 /// A report names a file by a string a consumer resolves, so a path that is not UTF-8 is
@@ -305,7 +315,9 @@ fn non_utf8_project(config: &str) -> Outcome<tempfile::TempDir> {
 #[cfg(unix)]
 #[test]
 fn a_change_under_a_non_utf8_directory_is_refused() -> Outcome {
-    let dir = non_utf8_project("profile = \"strict\"\n")?;
+    let Some(dir) = non_utf8_project("profile = \"strict\"\n")? else {
+        return Ok(());
+    };
     let ran = migrate(dir.path(), &[], &NullLinter)?;
     assert_eq!(ran.code, 2, "{}", ran.doc);
     assert_eq!(ran.doc["error"]["code"], "migrate-not-utf8", "{}", ran.doc);
@@ -317,7 +329,9 @@ fn a_change_under_a_non_utf8_directory_is_refused() -> Outcome {
 #[cfg(unix)]
 #[test]
 fn a_blocker_under_a_non_utf8_directory_is_refused() -> Outcome {
-    let dir = non_utf8_project("profile = \"normal\"\nbogus = 1\n")?;
+    let Some(dir) = non_utf8_project("profile = \"normal\"\nbogus = 1\n")? else {
+        return Ok(());
+    };
     let ran = migrate(dir.path(), &[], &NullLinter)?;
     assert_eq!(ran.code, 2, "{}", ran.doc);
     assert_eq!(ran.doc["error"]["code"], "migrate-not-utf8", "{}", ran.doc);
