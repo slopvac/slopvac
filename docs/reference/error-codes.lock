@@ -2250,6 +2250,11 @@ plugins-sync-what-manifest text
 plugins-sync-what-release text
 plugins-sync-what-signature text
 plugins-sync-what-statement text
+plugins-tool-failed-network text
+plugins-tool-failed-other text
+plugins-tool-failed-permission text
+plugins-tool-failed-python-not-found text
+plugins-tool-failed-resolution text
 plugins-trust-creating text
 plugins-trust-diff-added text
 plugins-trust-diff-format-added text

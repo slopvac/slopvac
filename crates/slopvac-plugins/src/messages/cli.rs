@@ -949,7 +949,7 @@ pub(super) fn entries() -> Vec<Entry> {
         SearchNotice::entries(),
         AddNotice::entries(),
         RunError::entries(),
-        crate::cause::entries(),
+        &crate::cause::entries(),
     ]
     .concat()
 }
