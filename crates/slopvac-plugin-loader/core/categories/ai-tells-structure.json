@@ -1102,12 +1102,12 @@
       "name": "Cut low-value negative inventory",
       "message": "negative inventory: {match} -- the reader learns only what's absent. State the behaviour, the constraint, or what to do",
       "what": "Flags a statement of what's missing, with no behaviour or action.",
-      "why": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.",
+      "why": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A requirement (must, shall, should, is required, or a following do not or never) that starts within the next 200 characters of the sentence sets the match aside.",
       "severity": "warning",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]{0,200}(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
+        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]{0,200}(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s{1,3}required\\b|[:;,]\\s{0,3}(?:(?:please|then|and|also|always|but)\\s{1,3}){0,3}(?:do\\s{1,3}not|don't|never)\\b))",
         "ignore_case": true
       },
       "exceptions": [

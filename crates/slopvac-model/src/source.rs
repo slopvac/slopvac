@@ -133,6 +133,16 @@ struct Checkpoint {
     utf16: usize,
 }
 
+impl Checkpoint {
+    /// The code points or UTF-16 code units of the text before the checkpoint.
+    const fn units(self, unit: ColumnUnit) -> usize {
+        match unit {
+            ColumnUnit::Utf16 => self.utf16,
+            ColumnUnit::CodePoint | ColumnUnit::Utf8 => self.code_points,
+        }
+    }
+}
+
 /// A checkpoint at the first character boundary at or after every [`CHECKPOINT_STRIDE`]
 /// bytes of `text`, the first at offset 0.
 fn checkpoints(text: &str) -> Vec<Checkpoint> {
@@ -251,24 +261,43 @@ impl<'a> SourceIndex<'a> {
         let width = match unit {
             ColumnUnit::Utf8 => offset - start,
             ColumnUnit::Utf16 | ColumnUnit::CodePoint => {
-                self.units_before(offset, unit) - self.units_before(start, unit)
+                let mark = self.checkpoint_before(offset);
+                if mark.offset <= start {
+                    // No checkpoint falls in the line before `offset`, so the line itself is
+                    // the shortest text to count.
+                    self.units_in(start, offset, unit)
+                } else {
+                    mark.units(unit) + self.units_in(mark.offset, offset, unit)
+                        - self.units_before(start, unit)
+                }
             }
         };
         Ok(LineCol::new(line_idx + 1, width + 1).expect("line and column start at one"))
     }
 
+    /// The last checkpoint at or before `offset`.
+    fn checkpoint_before(&self, offset: usize) -> Checkpoint {
+        self.checkpoints[self
+            .checkpoints
+            .partition_point(|c| c.offset <= offset)
+            .saturating_sub(1)]
+    }
+
     /// The code points or UTF-16 code units of the text before `offset`, a character
     /// boundary, counted from the checkpoint at or before it.
     fn units_before(&self, offset: usize, unit: ColumnUnit) -> usize {
-        let mark = self.checkpoints[self
-            .checkpoints
-            .partition_point(|c| c.offset <= offset)
-            .saturating_sub(1)];
-        let rest = &self.text[mark.offset..offset];
-        count_column_bytes(rest.len());
+        let mark = self.checkpoint_before(offset);
+        mark.units(unit) + self.units_in(mark.offset, offset, unit)
+    }
+
+    /// The code points or UTF-16 code units of the text from `from` to `to`, both character
+    /// boundaries.
+    fn units_in(&self, from: usize, to: usize, unit: ColumnUnit) -> usize {
+        let text = &self.text[from..to];
+        count_column_bytes(text.len());
         match unit {
-            ColumnUnit::Utf16 => mark.utf16 + rest.encode_utf16().count(),
-            ColumnUnit::CodePoint | ColumnUnit::Utf8 => mark.code_points + rest.chars().count(),
+            ColumnUnit::Utf16 => text.encode_utf16().count(),
+            ColumnUnit::CodePoint | ColumnUnit::Utf8 => text.chars().count(),
         }
     }
 

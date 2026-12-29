@@ -98,28 +98,43 @@ fn the_name_scan_runs_once_per_block_across_rules() {
     );
 }
 
-/// With `n` matches on one line, `quotation` scans that line for quotations once, not once
+/// With many matches on one line, `quotation` scans that line for quotations once, not once
 /// per match (slopvac-8l4.23.229): a scan per match made a long line of matches cost time
-/// quadratic in its length. The quoted match still drops, so the scan is still read.
+/// quadratic in its length. The two paragraphs have the same length and their quotations in
+/// other places, so a scan kept for one text and read for the other drops the wrong match.
 #[test]
 fn the_quotation_scan_runs_once_per_text_not_once_per_match() {
-    let n: usize = 256;
+    let n: usize = 128;
     let rule = common::tokens(
         "pin",
         "pin",
         &serde_json::json!({"exceptions": [{"name": "quoted", "detector": "quotation"}]}),
     );
     let engine = common::engine(&[rule]);
-    let text = format!("The \"pin\" step: {}\n", "pin it ".repeat(n));
+    let (quoted, repeated) = ("\"pin\" ", "pin it ".repeat(n));
+    let first = format!("{quoted}{repeated}");
+    let second = format!("{repeated}{quoted}");
+    assert_eq!(first.len(), second.len());
+    let text = format!("{first}\n\n{second}\n");
     let before = slopvac_engine::quotation_scans();
     let doc = engine
         .lint(&slopvac_engine::Input::markdown("a.md", &text))
         .unwrap();
     let scans = slopvac_engine::quotation_scans() - before;
-    assert_eq!(doc.findings.len(), n, "{:?}", common::matched(&doc));
-    assert!(
-        scans <= 1,
-        "{scans} scans for {} matches on one line",
-        n + 1
-    );
+    let found: Vec<(usize, usize)> = doc
+        .findings
+        .iter()
+        .map(|f| {
+            let span = f.extent().unwrap().span;
+            (span.start(), span.end())
+        })
+        .collect();
+    let second_at = first.len() + 2;
+    let expected: Vec<(usize, usize)> = (0..n)
+        .map(|i| quoted.len() + 7 * i)
+        .chain((0..n).map(|i| second_at + 7 * i))
+        .map(|at| (at, at + 3))
+        .collect();
+    assert_eq!(found, expected);
+    assert_eq!(scans, 2, "one scan for each paragraph");
 }

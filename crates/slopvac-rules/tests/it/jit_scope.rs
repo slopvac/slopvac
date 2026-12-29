@@ -468,9 +468,11 @@ fn core_pattern(id: &str) -> String {
         .and_then(|rest| rest.split_once('.'))
         .map_or_else(|| panic!("{id} is a core rule id"), |(c, _)| c);
     let file = format!("{category}.json");
-    let sources = core_sources()
-        .into_iter()
-        .filter(|(p, _)| p.as_os_str() == file.as_str());
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories")
+        .join(&file);
+    let text = std::fs::read_to_string(&path).expect("read the category file");
+    let sources = [(PathBuf::from(file), text)];
     let set = RuleSet::from_sources(
         &PackId::new("core").expect("pack id"),
         sources,
@@ -572,26 +574,62 @@ fn vague_quantifier_guard_admits_only_the_counting_phrases() {
 }
 
 /// `negative-inventory-core` sets a match aside when a requirement follows it in the same
-/// sentence within 200 characters (slopvac-8l4.23.229). The window counts characters, not
-/// bytes, so a gap of two-byte characters has the same cutoff as a gap of ASCII.
+/// sentence, starting within the next 200 characters (slopvac-8l4.23.229). Every suffix
+/// branch reads a bounded length: at most three whitespace characters between its words and
+/// at most three introducers before `do not` or `never`, so no branch reads further than about
+/// 240 characters past the match. The window counts characters, not bytes, so a gap of
+/// two-byte characters has the same cutoff as a gap of ASCII.
+///
+/// The gap to the requirement is the space after `pin`, `count` fillers and any space that
+/// opens the suffix: a gap of 200 sets the match aside and one of 201 does not, for each
+/// branch.
 #[rstest::rstest]
-#[case::ascii_inside("a", 198, false)]
-#[case::ascii_past("a", 199, true)]
-#[case::multibyte_inside("é", 198, false)]
-#[case::multibyte_past("é", 199, true)]
+#[case::keyword_inside("a", 198, " must hold.", false)]
+#[case::keyword_past("a", 199, " must hold.", true)]
+#[case::keyword_multibyte_inside("é", 198, " must hold.", false)]
+#[case::keyword_multibyte_past("é", 199, " must hold.", true)]
+#[case::required_inside("a", 198, " is required.", false)]
+#[case::required_past("a", 199, " is required.", true)]
+#[case::required_three_spaces("a", 1, " is   required.", false)]
+#[case::required_four_spaces("a", 1, " is    required.", true)]
+#[case::mark_inside("a", 199, "; do not run it.", false)]
+#[case::mark_past("a", 200, "; do not run it.", true)]
+#[case::do_not_three_spaces("a", 1, "; do   not run it.", false)]
+#[case::do_not_four_spaces("a", 1, "; do    not run it.", true)]
+#[case::three_introducers("a", 1, "; then then then never run it.", false)]
+#[case::four_introducers("a", 1, "; then then then then never run it.", true)]
+#[case::three_spaces_after_the_mark("a", 1, ";   never run it.", false)]
+#[case::four_spaces_after_the_mark("a", 1, ";    never run it.", true)]
 fn negative_inventory_reads_a_requirement_within_200_characters(
     #[case] filler: &str,
     #[case] count: usize,
+    #[case] suffix: &str,
     #[case] flagged: bool,
 ) {
     let id = "core:ai-tells-structure.negative-inventory-core";
     let pattern = Pattern::with_match_limit(&core_pattern(id), true, 10_000_000)
         .unwrap_or_else(|e| panic!("{id} compiles: {e}"));
-    // The gap from the end of the match to `must` is `count` fillers and a space on each
-    // side: 200 characters for 198 fillers, 201 for 199.
-    let text = format!("The key does not pin {} must hold.", filler.repeat(count));
+    let text = format!("The key does not pin {}{suffix}", filler.repeat(count));
     let spans = pattern
         .find_all(&text)
         .expect("the match stays within the limit");
     assert_eq!(!spans.is_empty(), flagged, "{spans:?}");
+}
+
+/// A run of introducers after the mark is a bounded part of the suffix, so a long run of them
+/// does not set the match aside however close the mark is (slopvac-8l4.23.229).
+#[test]
+fn negative_inventory_reads_no_requirement_past_a_long_run_of_introducers() {
+    let id = "core:ai-tells-structure.negative-inventory-core";
+    let pattern = Pattern::with_match_limit(&core_pattern(id), true, 10_000_000)
+        .unwrap_or_else(|e| panic!("{id} compiles: {e}"));
+    let text = format!(
+        "The key does not pin it; {}never run this.",
+        "then ".repeat(50)
+    );
+    let spans = pattern
+        .find_all(&text)
+        .expect("the match stays within the limit");
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    assert_eq!(spans[0], 8..20, "the match is `does not pin`");
 }

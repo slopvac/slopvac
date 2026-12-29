@@ -631,9 +631,6 @@ pub(crate) struct Unit<'p> {
     /// Where `text` starts: in the projection, or in the source for a `raw` unit.
     base: usize,
     map: Map<'p>,
-    /// The index of the projection's tokens, built at the first match that maps to source, so
-    /// each match finds its tokens by binary search and not by a walk from the block start.
-    mapper: OnceCell<ByteMapper<'p>>,
     frame: Frame,
     /// The sentences of the text `text` is cut from, in the offsets of that text.
     pub(crate) sentences: Option<Sentences<'p>>,
@@ -669,7 +666,10 @@ impl<'p> Unit<'p> {
         let (start, end) = (self.base + range.start, self.base + range.end);
         match self.map {
             Map::Projected(p) => {
-                let extents = self.mapper(p).extents(start, end);
+                // The projection keeps one index of its tokens for every unit, scope and rule,
+                // so each match finds its tokens by binary search, not by a walk from the
+                // block start.
+                let extents = ByteMapper::new(p).extents(start, end);
                 if extents.is_empty() {
                     let span = self.span(range);
                     vec![span.start()..span.end()]
@@ -686,17 +686,11 @@ impl<'p> Unit<'p> {
         let (start, end) = (self.base + range.start, self.base + range.end);
         match self.map {
             // The mapper refuses an offset off a character boundary, where the walk panics.
-            Map::Projected(p) => self
-                .mapper(p)
+            Map::Projected(p) => ByteMapper::new(p)
                 .span(start, end)
                 .unwrap_or_else(|| p.span_for_bytes(start, end)),
             Map::Source => Span::new(start, end).expect("a match ends after it starts"),
         }
-    }
-
-    /// The token index of `projection`, the projection of this unit.
-    fn mapper(&self, projection: &'p Projection) -> &ByteMapper<'p> {
-        self.mapper.get_or_init(|| ByteMapper::new(projection))
     }
 }
 
@@ -1106,7 +1100,6 @@ impl<'a> Prepared<'a> {
                         text,
                         base: lines.start(number),
                         map: Map::Source,
-                        mapper: OnceCell::new(),
                         frame: Frame::Source,
                         sentences: None,
                     });
@@ -1119,7 +1112,6 @@ impl<'a> Prepared<'a> {
                         text: composite.projection.text(),
                         base: 0,
                         map: Map::Projected(&composite.projection),
-                        mapper: OnceCell::new(),
                         frame: Frame::Document,
                         sentences: Some(Sentences::Document(composite, &self.blocks)),
                     });
@@ -1134,7 +1126,6 @@ impl<'a> Prepared<'a> {
                         text: block.projection.text(),
                         base: 0,
                         map: Map::Projected(block.projection),
-                        mapper: OnceCell::new(),
                         frame: Frame::Block(index),
                         sentences: Some(Sentences::Block(&block.sentences)),
                     });
@@ -1155,7 +1146,6 @@ impl<'a> Prepared<'a> {
                             text: &block.projection.text()[s.start..s.end],
                             base: s.start,
                             map: Map::Projected(block.projection),
-                            mapper: OnceCell::new(),
                             frame: Frame::Block(index),
                             sentences: Some(Sentences::Block(&block.sentences)),
                         });
