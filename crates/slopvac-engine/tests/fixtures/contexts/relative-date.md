@@ -92,8 +92,22 @@ Build the wheel and this version from the same commit.
 <!-- silent: fp, this release or this version as a named object -->
 Pin the action and this version in the lock file.
 
-<!-- fires: known fp, a named object before a parenthesis reads like a subject before an aside (slopvac-sc49.57) -->
+<!-- silent: fp, a named object whose parenthesis holds only a version id and ends the clause (slopvac-sc49.57) -->
 The diff spans 3.0.0 and this release (rc.12).
+
+<!-- silent: fp, a named object whose parenthesis holds only a version id and ends the clause (slopvac-sc49.57) -->
+The matrix covers 3.11 and this version (3.12).
+
+<!-- silent: fp, the object of names with a version id in parentheses (slopvac-sc49.57) -->
+The tag names this release (v3.0.0-rc.12).
+
+<!-- fires: tp, a version id in parentheses after a subject that goes on (slopvac-sc49.57) -->
+<!-- matches: this release -->
+The trial expires and this release (rc.12) removes the fallback.
+
+<!-- fires: tp, a parenthesis that holds words, not a version id, at the end of the clause (slopvac-sc49.57) -->
+<!-- matches: this release -->
+The diff spans 3.0.0 and this release (the next one).
 
 <!-- silent: fp, this release or this version as a named object -->
 The matrix covers 3.11 and this version.
