@@ -174,3 +174,98 @@ fn a_named_file_under_a_failed_config_gets_the_notice_of_the_root_exclude() {
     let named = report(dir.path(), "sub/deep/e.md");
     assert_named_excluded(&named, "sub/deep/e.md");
 }
+
+/// The JSON report of `slopvac lint` with `args` in `dir`, fed `stdin` when given. The run must
+/// exit 0 with no warning or error notice.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn report_of(dir: &Path, args: &[&str], stdin: Option<&str>) -> Value {
+    let mut command = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .arg("lint")
+        .args(args)
+        .args(["--format", "json"]);
+    if let Some(text) = stdin {
+        command = command.stdin(text);
+    }
+    let out = command.output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let failures: Vec<&Value> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["level"] == "warning" || n["level"] == "error")
+        .collect();
+    assert!(failures.is_empty(), "{failures:?}");
+    report
+}
+
+/// A repository with `excluded/a.md` and `kept/a.md`, whose root config is `config` or absent.
+/// With no config the built-in list excludes `vendor`, so `excluded` is `vendor` then.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn named_project(config: Option<&str>, excluded: &str) -> tempfile::TempDir {
+    let guard = tempfile::tempdir().unwrap();
+    let root = guard.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    if let Some(config) = config {
+        fs::write(root.join("slopvac.toml"), config).unwrap();
+    }
+    for dir in [excluded, "kept"] {
+        fs::create_dir(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join("a.md"), "# A\n\nText here.\n").unwrap();
+    }
+    guard
+}
+
+const OWN_EXCLUDE: &str = "schema_version = 3\nexclude = [\"third_party/**\"]\n";
+
+/// `--stdin-filename` under an `exclude` is not linted and gets the `input-excluded` notice,
+/// as a named file does; a name outside it is linted.
+#[rstest::rstest]
+#[case::built_in_list(None, "vendor")]
+#[case::config_exclude(Some(OWN_EXCLUDE), "third_party")]
+fn a_stdin_filename_under_an_exclude_is_not_linted(
+    #[case] config: Option<&str>,
+    #[case] excluded: &str,
+) {
+    let project = named_project(config, excluded);
+    let name = format!("{excluded}/a.md");
+    let skipped = report_of(
+        project.path(),
+        &["--stdin", "--stdin-filename", &name],
+        Some("# A\n\nText here.\n"),
+    );
+    assert_eq!(documents(&skipped), Vec::<String>::new());
+    assert_eq!(excluded_notices(&skipped).len(), 1);
+
+    let linted = report_of(
+        project.path(),
+        &["--stdin", "--stdin-filename", "kept/a.md"],
+        Some("# A\n\nText here.\n"),
+    );
+    assert_eq!(documents(&linted).len(), 1);
+    assert_eq!(excluded_notices(&linted), Vec::<String>::new());
+}
+
+/// A named directory that an `exclude` covers gets the `input-excluded` notice, not a silent
+/// run of no documents; a directory outside it is linted.
+#[rstest::rstest]
+#[case::built_in_list(None, "vendor")]
+#[case::config_exclude(Some(OWN_EXCLUDE), "third_party")]
+fn a_named_excluded_directory_gets_the_notice(
+    #[case] config: Option<&str>,
+    #[case] excluded: &str,
+) {
+    let project = named_project(config, excluded);
+    let skipped = report_of(project.path(), &[excluded], None);
+    assert_eq!(documents(&skipped), Vec::<String>::new());
+    let notices = excluded_notices(&skipped);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains(excluded), "{notices:?}");
+
+    let linted = report_of(project.path(), &["kept"], None);
+    assert_eq!(documents(&linted).len(), 1);
+    assert_eq!(excluded_notices(&linted), Vec::<String>::new());
+}

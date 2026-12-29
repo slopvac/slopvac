@@ -1998,6 +1998,25 @@ fn stdin_config(
     }))
 }
 
+/// Whether an `exclude` covers the `--stdin-filename` of the request, which is named as a file
+/// is: it is not linted and the run records the notice of [`Run::named_excluded`]. Standard
+/// input with no filename has no path to match.
+fn stdin_excluded(
+    request: &LintRequest,
+    config: Option<&(Arc<LoadedConfig>, PathBuf)>,
+    run: &mut Run,
+) -> bool {
+    let Some(identity) = &request.stdin_identity else {
+        return false;
+    };
+    let Some(pattern) = excluded_pattern(config, &request.root, &identity.path) else {
+        return false;
+    };
+    let shown = redact::shown_path(&identity.path, &request.root);
+    run.named_excluded(&shown, false, pattern);
+    true
+}
+
 fn collect_stdin(
     request: &LintRequest,
     bytes: &[u8],
@@ -2014,6 +2033,9 @@ fn collect_stdin(
         (Ok(kind), Ok(text)) => {
             let config =
                 stdin_config(configs, request).map_err(|e| config_error(&e, &request.root))?;
+            if stdin_excluded(request, config.as_ref(), run) {
+                return Ok(());
+            }
             let loaded = config.as_ref().map(|(c, _)| c.as_ref());
             if let Err(err) = sets.of(loaded) {
                 run.catalogue_failed(&err, loaded, &request.root);
@@ -2239,6 +2261,7 @@ impl Collector<'_> {
         };
         #[cfg(test)]
         after_discovery::run();
+        self.note_excluded_directory(target, run);
         for (skipped, _) in &found.skipped {
             let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
@@ -2251,6 +2274,27 @@ impl Collector<'_> {
             if let Some(item) = self.item_of_file(&file, resolved, run) {
                 items.push(item);
             }
+        }
+    }
+
+    /// Record the notice of [`Run::named_excluded`] for a named directory that an `exclude`
+    /// covers, so a run of no documents says why. The directory is covered when its contents
+    /// are: a path directly under it is matched, as `exclude` matches the files that a walk
+    /// finds there. A config that does not load gives no notice here; its failure is reported
+    /// with its files.
+    fn note_excluded_directory(&self, target: &Path, run: &mut Run) {
+        let root = &self.request.root;
+        let path = root.join(target);
+        if !path.is_dir() {
+            return;
+        }
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        let probe = path.join(EXCLUDE_PROBE);
+        let Ok(config) = config_for_file(self.configs, root, &probe) else {
+            return;
+        };
+        if let Some(pattern) = excluded_pattern(config.as_ref(), root, &probe) {
+            run.named_excluded(&redact::shown_path(target, root), false, pattern);
         }
     }
 
@@ -2301,6 +2345,10 @@ impl Collector<'_> {
         text_item(rules, file, shown, config, canonical, run)
     }
 }
+
+/// The name of the path that stands for the contents of a named directory, when `exclude` is
+/// matched against the directory as a whole.
+const EXCLUDE_PROBE: &str = "probe.md";
 
 /// Whether the config of `file` excludes it. A named file that `exclude` covers is recorded
 /// by [`Run::named_excluded`]. A walked one is dropped silently.
