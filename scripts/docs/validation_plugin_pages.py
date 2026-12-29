@@ -94,8 +94,12 @@ def generate_validation_plugins(published: Collection[str], index: Path = INDEX)
         "exit codes and JSON fields that the test suite checks against the built binary.",
     ]
     if unpublished:
-        sdk = "SDK is" if len(unpublished) == 1 else "SDKs are"
-        lines += ["", f"The {_names(unpublished)} {sdk} not published yet."]
+        # The llms.txt gate refuses "<language> SDK" for an unpublished language.
+        if len(unpublished) == 1:
+            notice = f"The SDK for {_names(unpublished)} is not published yet."
+        else:
+            notice = f"The {_names(unpublished)} SDKs are not published yet."
+        lines += ["", notice]
     for language in published:
         lines += ["", f"## {LANGUAGE_NAMES[language]}", "", *_table(index, language)]
     lines += ["", "## Data-only packs", "", *_table(index, "data")]

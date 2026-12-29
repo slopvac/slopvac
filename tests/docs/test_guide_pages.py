@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import json
 import sys
 import tomllib
@@ -121,12 +123,14 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
     assert build_site.broken_links(pages) == []
 
 
+@functools.cache
+def _vp_entries() -> tuple[tuple[str, str], ...]:
+    index = tomllib.loads(validation_plugin_pages.INDEX.read_text())
+    return tuple((e["language"], e["id"]) for e in index["plugin"])
+
+
 def _vp_ids(language: str) -> set[str]:
-    return {
-        e["id"]
-        for e in tomllib.loads(validation_plugin_pages.INDEX.read_text())["plugin"]
-        if e["language"] == language
-    }
+    return {i for lang, i in _vp_entries() if lang == language}
 
 
 def _vp_page(published: set[str]) -> dict[str, str]:
@@ -156,12 +160,19 @@ def test_validation_plugins_page_is_absent_when_no_sdk_is_published() -> None:
     assert _vp_page(set()) == {}
 
 
-def test_the_site_ships_the_validation_plugins_page_for_the_published_sdk(
+def test_the_site_builds_with_two_sdks_published_and_one_unpublished(
     tmp_path: Path,
 ) -> None:
-    pages = build_site.build(build_site.load_site(), guides_dir=_guides(tmp_path))
-    assert "guides/validation-plugins.md" in pages
-    assert build_site.broken_links(pages) == []
+    site = dataclasses.replace(
+        build_site.load_site(), sdk_published=frozenset({"python", "rust"})
+    )
+    page = build_site.build(site, guides_dir=_guides(tmp_path))[
+        "guides/validation-plugins.md"
+    ]
+    for language in ("python", "rust", "data"):
+        assert all(f"`{i}`" in page for i in _vp_ids(language))
+    assert not any(f"`{i}`" in page for i in _vp_ids("typescript"))
+    assert "The SDK for TypeScript is not published yet." in page
 
 
 def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:

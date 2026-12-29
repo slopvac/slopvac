@@ -42,6 +42,7 @@ Everything below the API major lives under `/v3/`, so a future major version get
 | `/v3/rules/<category>/<rule>/` | One page per rule of the built-in `core` plugin. Outputs link here. A rule of another plugin has no page, and its output carries no link. |
 | `/v3/rules/<category>/` | Category index. |
 | `/v3/guides/<slug>/` | One page per hand-written guide in `docs/guides/`. `/v3/guides/` lists them. |
+| `/v3/guides/validation-plugins/` | Generated from `examples/validation-plugins/index.toml`, with no file in `docs/guides/`. It has one table per SDK language that is `true` under `[sdk]`, then a data-only packs section, and it names each other language as not published yet. When no SDK is published, the build writes no page. |
 | `/v3/styles/`, `/v3/genres/` | Style presets and genres. |
 | `/v3/plugins/protocol/` | Plugin protocol v1 reference. |
 | `/v3/plugins/bundled/` | Reference pages for the bundled plugins. |

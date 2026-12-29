@@ -310,14 +310,47 @@ for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/vali
 done
 F https://slopvac.dev/v3/guides/validation-plugins/ vp.html > /dev/null
 "$VENV/bin/python" - "$REPO/examples/validation-plugins/index.toml" <<'EOF'
-import re, sys, tomllib
+import sys, tomllib
+from html.parser import HTMLParser
+
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids, self.paragraphs, self.column, self.tag = [], [], 0, None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.column = 0
+        elif tag == "td":
+            self.column += 1
+            if self.column == 1:
+                self.ids.append("")
+                self.tag = "td"
+        elif tag == "p":
+            self.paragraphs.append("")
+            self.tag = "p"
+
+    def handle_endtag(self, tag):
+        if tag == self.tag:
+            self.tag = None
+
+    def handle_data(self, data):
+        if self.tag == "td":
+            self.ids[-1] += data
+        elif self.tag == "p":
+            self.paragraphs[-1] += data
+
+
 ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"] if p["language"] in ("python", "data")]
-text = open("vp.html").read()
-print(len(ids), sum(1 for i in ids if f">{i}<" in text))
+page = Page()
+page.feed(open("vp.html").read())
+notice = "The Rust and TypeScript SDKs are not published yet."
+print(len(ids), sorted(page.ids) == sorted(ids), notice in [" ".join(p.split()) for p in page.paragraphs])
 EOF
 ```
 
-- **Expect:** four lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page and the Python SDK reference. Then `<n> <n>`: the validation plugin page names every Python pack and every data-only pack of `examples/validation-plugins/index.toml`. It names no Rust or TypeScript pack and says only that those SDKs are not published yet.
+- **Expect:** four lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page and the Python SDK reference. Then `<n> True True`: the table rows of the validation plugin page are exactly the Python and data-only packs of `examples/validation-plugins/index.toml`, with no Rust or TypeScript pack, and a paragraph says that those two SDKs are not published yet.
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ### S10 -- Open the site for the first time in a browser {#S10}

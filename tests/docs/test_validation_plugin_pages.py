@@ -108,7 +108,6 @@ def test_the_page_lists_only_the_published_languages_and_the_data_packs(tmp_path
     ]
     assert "`py-tagger`" in page and "`data-full`" in page
     assert "`rs-tagger`" not in page
-    assert "The Rust SDK is not published yet." in page
     assert validation_plugin_pages.generate_validation_plugins(set(), index) == {}
 
 
