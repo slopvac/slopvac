@@ -1,7 +1,7 @@
 schema_version: 3
 id: decision-record
 extends: [internal]
-description: Decision records under adr/ and decisions/, or named in front matter. A record narrates the past on purpose.
+description: Decision records under adr/ and decisions/, named adr-*, numbered with a MADR title heading, or named in front matter. A record narrates the past on purpose.
 profile: normal
 detect:
   min_score: 3
@@ -9,9 +9,19 @@ detect:
     # Above 4.5, the score of `internal` for its own adr/ or decisions/ path plus one of its
     # headings, such as `Status`, so an ordinary record under those paths is detected.
     - { kind: path, glob: '**/{adr,adrs,decisions,decision-records}/**', weight: 5 }
-    # The MADR headings are one signal below the threshold: they widen the lead on a record
-    # path, and no file elsewhere becomes a record, whatever its file name or headings.
-    - { kind: heading, pattern: '^\W*(?:context and problem statement|decision outcome|decision drivers|considered options|pros and cons of the options|positive consequences|negative consequences)\W*$', weight: 1.5 }
+    # A file or directory named `adr-...` or `adr_...` is a record wherever it sits. The `-`
+    # or `_` keeps words such as `adrenaline` out.
+    - { kind: path, glob: '**/adr[-_]*', weight: 5 }
+    - { kind: path, glob: '**/adr[-_]*/**', weight: 5 }
+    # A numbered or dated file name is half the threshold: with the MADR title heading below it
+    # detects a record outside the record directories, and with any other heading it does not.
+    - { kind: path, glob: '**/[0-9][0-9][0-9][0-9]*[-_]*', weight: 1.5 }
+    # `Context and Problem Statement` is the title heading of a MADR or log4brains record, and
+    # no change note, RFC or design doc carries it. Half the threshold on its own.
+    - { kind: heading, pattern: '^\W*context and problem statement\W*$', weight: 1.5 }
+    # The other MADR headings widen the lead on a record path. They stay under half the
+    # threshold so that a numbered file name with one of them never decides a record.
+    - { kind: heading, pattern: '^\W*(?:decision outcome|decision drivers|considered options|pros and cons of the options|positive consequences|negative consequences)\W*$', weight: 1 }
 rules:
   docs-discipline.history-internal-reference: suggestion
   docs-discipline.history-narration: suggestion

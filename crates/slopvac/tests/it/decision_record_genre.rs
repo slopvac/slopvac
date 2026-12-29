@@ -160,14 +160,10 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
                 [vec![], vec!["warning"], vec![], vec![]],
             ),
         ),
-        // Known miss: a numbered MADR record outside the record paths is not detected.
+        // A numbered MADR record outside the record paths is detected by its title heading.
         (
             "0007-use-postgres.md",
-            (
-                "consumer",
-                "default",
-                [vec!["error"], vec!["warning"], vec!["error"], vec!["error"]],
-            ),
+            ("decision-record", "detected", lowered()),
         ),
         (
             "pr/604.md",
@@ -222,10 +218,10 @@ fn front_matter_and_a_genres_block_beat_the_adr_path() {
     }
 }
 
-/// A record outside the record paths, which detection misses, takes the genre from the
-/// `slopvac:` front matter mapping, and the genre then turns `internal-refs` off.
+/// A record outside the record directories is detected by an `adr-` file name, and the
+/// `slopvac:` front matter mapping still picks the genre of one it would not detect.
 #[test]
-fn front_matter_picks_the_genre_for_a_record_outside_the_record_paths() {
+fn front_matter_and_the_adr_file_name_pick_the_genre_outside_the_record_paths() {
     const PATH: &str = "docs/ADR-0003.MD";
     let front = format!("---\nslopvac:\n  v: 3\n  genre: decision-record\n---\n{STATUS_ADR}");
     let docs = lint_tree(
@@ -242,14 +238,14 @@ fn front_matter_picks_the_genre_for_a_record_outside_the_record_paths() {
         "{}",
         docs[PATH]
     );
-    let missed = &docs["docs/ADR-0004.MD"];
+    let detected = &docs["docs/ADR-0004.MD"];
     assert_eq!(
-        outcome(missed),
+        outcome(detected),
         (
-            "internal",
+            "decision-record",
             "detected",
-            [vec![], vec![], vec!["error"], vec![]]
+            [vec![], vec![], vec![], vec![]]
         ),
-        "{missed}"
+        "{detected}"
     );
 }
