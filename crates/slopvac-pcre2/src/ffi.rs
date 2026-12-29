@@ -59,7 +59,10 @@ struct CalloutBlock {
 }
 
 /// The block that `pcre2_callout_enumerate` hands its callback, `pcre2_callout_enumerate_block`
-/// in `pcre2.h`, which `pcre2-sys` does not bind. Version 0 of the block.
+/// in `pcre2.h`, which `pcre2-sys` does not bind. Version 0 of the block. Tests only: the
+/// enumeration of PCRE2 10.46 reads past some compiled patterns (PCRE2 10.47 change log,
+/// item 16), so no release build calls it.
+#[cfg(test)]
 #[repr(C)]
 struct CalloutEnumerateBlock {
     version: u32,
@@ -74,16 +77,18 @@ struct CalloutEnumerateBlock {
 /// A match callout, as `pcre2_set_callout` takes it.
 type CalloutFn = unsafe extern "C" fn(*mut CalloutBlock, *mut c_void) -> c_int;
 /// A callout-enumeration callback, as `pcre2_callout_enumerate` takes it.
+#[cfg(test)]
 type EnumerateFn = unsafe extern "C" fn(*mut CalloutEnumerateBlock, *mut c_void) -> c_int;
 
-// The two callout functions of the 8-bit library, which the vendored build of `pcre2-sys`
-// compiles (`pcre2_context.c`, `pcre2_pattern_info.c`) but does not bind.
+// The callout functions of the 8-bit library, which the vendored build of `pcre2-sys` compiles
+// (`pcre2_context.c`, `pcre2_pattern_info.c`) but does not bind.
 unsafe extern "C" {
     fn pcre2_set_callout_8(
         context: *mut pcre2_match_context_8,
         callout: Option<CalloutFn>,
         data: *mut c_void,
     ) -> c_int;
+    #[cfg(test)]
     fn pcre2_callout_enumerate_8(
         code: *const pcre2_code_8,
         callback: Option<EnumerateFn>,
@@ -106,6 +111,7 @@ unsafe extern "C" fn meter_callout(block: *mut CalloutBlock, data: *mut c_void) 
         block.start_match,
         block.current_position,
         block.pattern_position,
+        block.next_item_length,
         block.subject_length,
     ) {
         0
@@ -116,6 +122,7 @@ unsafe extern "C" fn meter_callout(block: *mut CalloutBlock, data: *mut c_void) 
 
 /// The enumeration callback of [`Code::callout_items`]: it records the pattern position and
 /// the length of the item after each callout in the `Vec` that `data` points to.
+#[cfg(test)]
 unsafe extern "C" fn record_callout(block: *mut CalloutEnumerateBlock, data: *mut c_void) -> c_int {
     // SAFETY: PCRE2 passes a block valid for reads during the callback.
     let block = unsafe { &*block };
@@ -288,7 +295,10 @@ impl Code {
     }
 
     /// The pattern position and item length of each callout of the compiled pattern, in
-    /// pattern order, as `pcre2_callout_enumerate` reports them, or `None` if it fails.
+    /// pattern order, as `pcre2_callout_enumerate` reports them, or `None` if it fails. Tests
+    /// only, on patterns whose classes list no character above U+00FF: PCRE2 10.46 reads past
+    /// the compiled pattern of such a class.
+    #[cfg(test)]
     pub(crate) fn callout_items(&self) -> Option<Vec<(usize, usize)>> {
         let mut items: Vec<(usize, usize)> = Vec::new();
         // SAFETY: `self.ptr` is a live compiled pattern. `record_callout` reads only the block

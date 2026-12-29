@@ -1,11 +1,15 @@
 //! What the callout meter of a [`MeteredRegex`](crate::MeteredRegex) charges for the item after
-//! each callout, the slow shapes of a pattern, and whether it calls a group, all read from the
-//! items that `pcre2_callout_enumerate` lists and the facts that `pcre2_pattern_info` reports.
+//! each callout, the slow shapes of a pattern, and whether it calls a group or holds a script
+//! run, read from the pattern text and the facts that `pcre2_pattern_info` reports.
 //!
 //! PCRE2 puts an automatic callout before every item of the parsed pattern and at the end of
 //! every branch, so an item is the text from one callout's `pattern_position` for
 //! `next_item_length` bytes: one literal, class, escape, group parenthesis or `|`, with its
-//! quantifier and any whitespace, comment or `\Q`/`\E` up to the next item. Most items do
+//! quantifier and any whitespace, comment or `\Q`/`\E` up to the next item. [`ItemCharges`]
+//! reads an item the first time a callout names it, from the position and length in the
+//! callout block, and keeps its charge for that position for every later search. Nothing asks
+//! PCRE2 for the whole list: `pcre2_callout_enumerate` of PCRE2 10.46 reads past the compiled
+//! pattern of a class that stores character lists (PCRE2 10.47 change log, item 16). Most items do
 //! their work by moving the subject position, which the meter charges at the next callout.
 //! Four kinds can do work and fail before the next callout without moving it, so the meter
 //! charges them in advance:
@@ -31,10 +35,19 @@
 //! The reading of the item text is a scan, not a parse, but it follows PCRE2's grammar where a
 //! charge depends on it: the counts of a quantifier (`read_repeat_counts`, `pcre2_compile.c`)
 //! and the back reference or octal reading of `\` and digits (`PRIV(check_escape)`). Where it
-//! cannot tell, it charges more (a `{m` inside `\Q…\E`, say), never less. The groups of a
-//! lookbehind are read from the opening and closing items; a pattern whose text could hide a
-//! literal parenthesis from that reading (`\Q`, a `#` comment or a callout string) charges
-//! every lookbehind for every branch of the pattern.
+//! cannot tell, it charges more (a `{m` inside `\Q…\E`, say), never less.
+//!
+//! What needs the whole pattern comes from the text at compile time. [`split_items`] cuts it
+//! into items as PCRE2 does, and [`analyse`] reads from them the groups of each lookbehind,
+//! from its opening item to its closing item, and the nested repeats. A pattern whose text
+//! could hide a literal parenthesis from that reading (`\Q`, a `#` comment, a callout string
+//! or an extended class), or whose items do not balance, charges every lookbehind spelling of
+//! its text for every `|` of it. A group call and a script run are looked for in the raw text:
+//! any spelling that no backslash escapes counts, inside a class, a comment or `\Q…\E` too, so
+//! a host may refuse a pattern for text that PCRE2 reads as a literal, never accept one that
+//! holds the construct.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What PCRE2 reports about a compiled pattern that the charges depend on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,62 +59,180 @@ pub(crate) struct PatternFacts {
     pub(crate) max_lookbehind: u32,
 }
 
-/// What the meter charges at a callout for the item that follows it. The parts add up.
+/// What the item after a callout costs ahead of the next callout, read from the item's text
+/// alone ([`classify_item`]). The parts add up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NextItem {
     /// The rest of the subject after the current position: a backreference or `\X`.
     pub(crate) rest_of_subject: bool,
     /// A fixed number of units: the minimum `m` of a counted repeat `{m…}`.
     pub(crate) fixed: u64,
-    /// The branches of a lookbehind, each of which may walk back up to
-    /// [`Self::lookbehind_length`] characters, but not past the subject start.
-    pub(crate) lookbehind_branches: u64,
-    /// The most characters the lookbehind inspects behind its position.
-    pub(crate) lookbehind_length: u64,
     /// The Unicode properties that a class of the item lists, when two or more, else zero.
     /// The class reads up to [`Self::fixed`] characters and one more before the next callout.
     pub(crate) class_properties: u64,
 }
 
-/// The charge of the item at one pattern position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ItemCharge {
-    /// The byte offset of the item in the compiled pattern text.
-    pub(crate) position: usize,
-    /// What the item costs ahead of the next callout.
-    pub(crate) next: NextItem,
+impl NextItem {
+    /// The units of the charge at `current` in a subject of `subject_length` bytes.
+    pub(crate) fn units(self, current: usize, subject_length: usize) -> u64 {
+        let mut units = self.fixed;
+        if self.rest_of_subject {
+            units = units.saturating_add(subject_length.saturating_sub(current) as u64);
+        }
+        let read = self.fixed.saturating_add(1);
+        units.saturating_add(self.class_properties.saturating_mul(read))
+    }
 }
 
-impl ItemCharge {
-    /// The walks of a lookbehind entered at `current` that no callout charges. The first
+/// The walks back of one lookbehind, charged at the callout of the item that holds its
+/// opening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lookbehind {
+    /// The byte offset of the opening, such as `(?<=`, in the pattern text.
+    pub(crate) position: usize,
+    /// The branches of the lookbehind, each of which may walk back up to [`Self::length`]
+    /// characters, but not past the subject start.
+    pub(crate) branches: u64,
+    /// The most characters the lookbehind inspects behind its position.
+    pub(crate) length: u64,
+}
+
+impl Lookbehind {
+    /// The walks of the lookbehind entered at `current` that no callout charges. The first
     /// branch's walk is charged by the callout of its first item, as the bytes the position
     /// moved, unless it fails at the subject start, which it can only do within four bytes a
     /// character of it. The walk of each later branch starts from the entry again, which the
     /// last callout of the branch before need not be near.
-    fn lookbehind_walks(self, current: u64) -> u64 {
-        let Some(later) = self.next.lookbehind_branches.checked_sub(1) else {
+    pub(crate) fn walks(self, current: u64) -> u64 {
+        let Some(later) = self.branches.checked_sub(1) else {
             return 0;
         };
-        let length = self.next.lookbehind_length;
-        let behind = length.min(current);
-        let first = if current < length.saturating_mul(4) {
+        let behind = self.length.min(current);
+        let first = if current < self.length.saturating_mul(4) {
             behind
         } else {
             0
         };
         later.saturating_mul(behind).saturating_add(first)
     }
+}
 
-    /// The units of the charge at `current` in a subject of `subject_length` bytes.
-    pub(crate) fn units(self, current: usize, subject_length: usize) -> u64 {
-        let mut units = self.next.fixed;
-        if self.next.rest_of_subject {
-            units = units.saturating_add(subject_length.saturating_sub(current) as u64);
-        }
-        units = units.saturating_add(self.lookbehind_walks(current as u64));
-        let read = self.next.fixed.saturating_add(1);
-        units.saturating_add(self.next.class_properties.saturating_mul(read))
+/// The charges of the items of one compiled pattern. A callout names an item by its position
+/// and length; the first callout at a position reads the item and keeps its [`NextItem`] there
+/// for every later search, of every clone of the pattern and on every thread.
+#[derive(Debug)]
+pub(crate) struct ItemCharges {
+    pattern: Box<[u8]>,
+    facts: PatternFacts,
+    /// One slot for each byte offset of the pattern and one for its end: zero until a callout
+    /// names the item there, then its [`NextItem`] packed with [`pack`].
+    slots: Box<[AtomicU64]>,
+    /// Sorted by position.
+    lookbehinds: Box<[Lookbehind]>,
+}
+
+/// The bit of a slot that says it holds a charge.
+const SLOT_KNOWN: u64 = 1 << 63;
+/// The bit of a slot for [`NextItem::rest_of_subject`].
+const SLOT_REST: u64 = 1 << 62;
+/// The width of [`NextItem::fixed`] and [`NextItem::class_properties`] in a slot, each
+/// saturated to it. A real count is at most 65535, PCRE2's largest repeat, and a class lists at
+/// most one property for two bytes of the pattern, so neither is ever cut.
+const SLOT_FIELD_BITS: u32 = 31;
+/// The largest value of one field of a slot.
+const SLOT_FIELD_MAX: u64 = (1 << SLOT_FIELD_BITS) - 1;
+
+/// Pack `next` into a slot of [`ItemCharges`].
+fn pack(next: NextItem) -> u64 {
+    let rest = if next.rest_of_subject { SLOT_REST } else { 0 };
+    SLOT_KNOWN
+        | rest
+        | next.fixed.min(SLOT_FIELD_MAX)
+        | (next.class_properties.min(SLOT_FIELD_MAX) << SLOT_FIELD_BITS)
+}
+
+/// The [`NextItem`] of a slot that [`pack`] filled.
+const fn unpack(slot: u64) -> NextItem {
+    NextItem {
+        rest_of_subject: slot & SLOT_REST != 0,
+        fixed: slot & SLOT_FIELD_MAX,
+        class_properties: (slot >> SLOT_FIELD_BITS) & SLOT_FIELD_MAX,
     }
+}
+
+impl ItemCharges {
+    /// The charges of `pattern`, whose lookbehinds [`analyse`] read, none of its items read yet.
+    pub(crate) fn new(pattern: &[u8], facts: PatternFacts, lookbehinds: Vec<Lookbehind>) -> Self {
+        let mut lookbehinds = lookbehinds;
+        lookbehinds.sort_unstable_by_key(|l| l.position);
+        Self {
+            pattern: pattern.into(),
+            facts,
+            slots: (0..=pattern.len()).map(|_| AtomicU64::new(0)).collect(),
+            lookbehinds: lookbehinds.into(),
+        }
+    }
+
+    /// The units that the item at `position`, `length` bytes long, costs ahead of the next
+    /// callout, at `current` in a subject of `subject_length` bytes: its own charge, plus the
+    /// walks of every lookbehind that opens inside it. It must not panic: PCRE2 calls it
+    /// through C.
+    pub(crate) fn units(
+        &self,
+        position: usize,
+        length: usize,
+        current: usize,
+        subject_length: usize,
+    ) -> u64 {
+        let own = self.item(position, length).units(current, subject_length);
+        let end = position.saturating_add(length.max(1));
+        let first = self.lookbehinds.partition_point(|l| l.position < position);
+        self.lookbehinds
+            .get(first..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|l| l.position < end)
+            .fold(own, |units, l| {
+                units.saturating_add(l.walks(current as u64))
+            })
+    }
+
+    /// The charge of the item at `position`, `length` bytes long, read once per position.
+    fn item(&self, position: usize, length: usize) -> NextItem {
+        let read = || classify_item(item_text(&self.pattern, position, length), self.facts);
+        let Some(slot) = self.slots.get(position) else {
+            return read();
+        };
+        // Every thread that reads the item computes the same charge, so a race only repeats
+        // the reading; the value needs no ordering with other memory.
+        let packed = slot.load(Ordering::Relaxed);
+        if packed & SLOT_KNOWN != 0 {
+            return unpack(packed);
+        }
+        let next = read();
+        slot.store(pack(next), Ordering::Relaxed);
+        next
+    }
+}
+
+/// The charge of one item from its text: a backreference or `\X` pays the rest of the subject,
+/// a counted repeat of one item its minimum, and a class of two or more Unicode properties
+/// each property for every character it can read. A group parenthesis or `|` pays only for a
+/// backreference spelled in it, such as `(?P=name)`.
+pub(crate) fn classify_item(item: &[u8], facts: PatternFacts) -> NextItem {
+    let scan = scan_item(item, facts);
+    let mut next = NextItem {
+        rest_of_subject: scan.backreference || scan.grapheme,
+        ..NextItem::default()
+    };
+    let structural = item.starts_with(b")") || opens(item).is_some() || item.starts_with(b"|");
+    if !structural {
+        next.fixed = scan.min_count;
+        if scan.properties >= 2 {
+            next.class_properties = scan.properties;
+        }
+    }
+    next
 }
 
 /// A pattern shape whose search work can grow fast with the subject, so that a document may
@@ -119,15 +250,15 @@ pub enum SlowShape {
 /// What [`analyse`] reads from the items of a pattern.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Analysis {
-    /// The charge of each item that has one, sorted by position.
-    pub(crate) charges: Vec<ItemCharge>,
+    /// The walks of each lookbehind, sorted by position.
+    pub(crate) lookbehinds: Vec<Lookbehind>,
     /// The first slow shape, in pattern order.
     pub(crate) slow: Option<SlowShape>,
-    /// Whether an item calls a group: a recursion such as `(?R)` or a subroutine call such as
-    /// `(?1)`, `(?&name)` or `\g<name>`.
+    /// Whether the text may call a group: a recursion such as `(?R)` or a subroutine call such
+    /// as `(?1)`, `(?&name)` or `\g<name>` ([`calls_group_anywhere`]).
     pub(crate) calls_group: bool,
-    /// Whether an item opens a script run: `(*sr:`, `(*script_run:`, `(*asr:` or
-    /// `(*atomic_script_run:`.
+    /// Whether the text may open a script run: `(*sr:`, `(*script_run:`, `(*asr:` or
+    /// `(*atomic_script_run:` ([`holds_script_run_anywhere`]).
     pub(crate) holds_script_run: bool,
 }
 
@@ -136,8 +267,8 @@ pub(crate) struct Analysis {
 /// own (`PCRE2_INFO_MAXLOOKBEHIND`); `None` when that text does not compile alone.
 pub(crate) type LookbehindLength<'a> = &'a dyn Fn(&[u8]) -> Option<u32>;
 
-/// Read the charges, the slow shape and the group calls of `pattern`. `items` are the
-/// `(pattern_position, next_item_length)` pairs that `pcre2_callout_enumerate` lists. A
+/// Read the lookbehinds, the slow shape, the group calls and the script runs of `pattern`.
+/// `items` are `(position, length)` pairs that cut it into items, as [`split_items`] does. A
 /// lookbehind walks back at most `measure` of its text, and at most the pattern's largest
 /// lookbehind when it cannot be measured.
 pub(crate) fn analyse(
@@ -158,23 +289,27 @@ pub(crate) fn analyse(
         reader.read(position, item);
     }
     let structure_holds = reader.balanced() && !hides_parentheses(pattern);
-    let mut charges = reader.charges;
-    if !structure_holds {
-        conservative_group_charges(&texts, &mut charges, facts);
-    }
-    let mut charges: Vec<ItemCharge> = charges
-        .into_iter()
-        .filter(|(_, next)| *next != NextItem::default())
-        .map(|(position, next)| ItemCharge { position, next })
-        .collect();
-    charges.sort_unstable_by_key(|c| c.position);
-    Analysis {
-        charges,
-        slow: reader.slow,
-        calls_group: texts.iter().any(|&(_, item)| calls_group(item)),
-        holds_script_run: texts
+    let mut lookbehinds = if structure_holds {
+        reader.lookbehinds
+    } else {
+        Vec::new()
+    };
+    // A lookbehind spelling that the items did not read as one, inside a class say, still pays
+    // for every branch of the pattern.
+    for conservative in conservative_lookbehinds(pattern, facts) {
+        if !lookbehinds
             .iter()
-            .any(|&(_, item)| SCRIPT_RUN_OPENERS.iter().any(|p| item.starts_with(p))),
+            .any(|l| l.position == conservative.position)
+        {
+            lookbehinds.push(conservative);
+        }
+    }
+    lookbehinds.sort_unstable_by_key(|l| l.position);
+    Analysis {
+        lookbehinds,
+        slow: reader.slow,
+        calls_group: calls_group_anywhere(pattern),
+        holds_script_run: holds_script_run_anywhere(pattern),
     }
 }
 
@@ -185,26 +320,57 @@ fn hides_parentheses(pattern: &[u8]) -> bool {
     find(pattern, 0, b"\\Q").is_some()
         || pattern.contains(&b'#')
         || find(pattern, 0, b"(?C").is_some()
+        || find(pattern, 0, b"(?[").is_some()
 }
 
-/// The group charges when the groups cannot be read: every lookbehind pays for every branch of
-/// the pattern, each the pattern's largest lookbehind.
-fn conservative_group_charges(
-    texts: &[(usize, &[u8])],
-    charges: &mut [(usize, NextItem)],
-    facts: PatternFacts,
-) {
-    let branches = 1 + texts.iter().filter(|(_, t)| t.starts_with(b"|")).count() as u64;
-    // The reader pushed one charge for each item, in the order of `texts`.
-    for (&(_, item), (_, next)) in texts.iter().zip(charges.iter_mut()) {
-        let lookbehind = opens(item) == Some(Opener::Lookbehind);
-        next.lookbehind_branches = if lookbehind { branches } else { 0 };
-        next.lookbehind_length = if lookbehind {
-            u64::from(facts.max_lookbehind)
-        } else {
-            0
-        };
-    }
+/// The lookbehinds when the groups cannot be read: every lookbehind spelling of the text, with
+/// or without a backslash before it, pays for one branch more than the `|` of the text, each
+/// the pattern's largest lookbehind.
+fn conservative_lookbehinds(pattern: &[u8], facts: PatternFacts) -> Vec<Lookbehind> {
+    // One more piece than `|` bytes.
+    let branches = pattern.split(|&b| b == b'|').count() as u64;
+    (0..pattern.len())
+        .filter(|&at| {
+            LOOKBEHIND_OPENERS
+                .iter()
+                .any(|opener| pattern[at..].starts_with(opener))
+        })
+        .map(|position| Lookbehind {
+            position,
+            branches,
+            length: u64::from(facts.max_lookbehind),
+        })
+        .collect()
+}
+
+/// Whether the byte at `at` is preceded by an odd run of backslashes, which makes it a literal.
+fn escaped(pattern: &[u8], at: usize) -> bool {
+    let run = pattern[..at]
+        .iter()
+        .rev()
+        .take_while(|&&b| b == b'\\')
+        .count();
+    run % 2 == 1
+}
+
+/// Whether any `(` or `\` of the text that no backslash escapes starts a group call
+/// ([`calls_group`]), wherever it stands.
+pub(crate) fn calls_group_anywhere(pattern: &[u8]) -> bool {
+    (0..pattern.len()).any(|at| {
+        matches!(pattern[at], b'(' | b'\\') && !escaped(pattern, at) && calls_group(&pattern[at..])
+    })
+}
+
+/// Whether any `(` of the text that no backslash escapes opens a script run, wherever it
+/// stands.
+pub(crate) fn holds_script_run_anywhere(pattern: &[u8]) -> bool {
+    (0..pattern.len()).any(|at| {
+        pattern[at] == b'('
+            && !escaped(pattern, at)
+            && SCRIPT_RUN_OPENERS
+                .iter()
+                .any(|opener| pattern[at..].starts_with(opener))
+    })
 }
 
 /// The opening items of a lookbehind.
@@ -293,13 +459,13 @@ struct Frame {
     bars: u64,
 }
 
-/// The reading of the items in pattern order: the charges so far, the open groups, innermost
-/// last, and the first slow shape. The first frame is the top level, which is never closed.
+/// The reading of the items in pattern order: the lookbehinds so far, the open groups,
+/// innermost last, and the first slow shape. The first frame is the top level, which is never closed.
 struct Reader<'a> {
     pattern: &'a [u8],
     facts: PatternFacts,
     measure: LookbehindLength<'a>,
-    charges: Vec<(usize, NextItem)>,
+    lookbehinds: Vec<Lookbehind>,
     frames: Vec<Frame>,
     /// A closing item found no open group.
     underflow: bool,
@@ -312,7 +478,7 @@ impl<'a> Reader<'a> {
             pattern,
             facts,
             measure,
-            charges: Vec::new(),
+            lookbehinds: Vec::new(),
             frames: vec![Frame {
                 repeat: false,
                 kind: Opener::Other,
@@ -331,12 +497,7 @@ impl<'a> Reader<'a> {
 
     /// Read the item `item` at `position`.
     fn read(&mut self, position: usize, item: &[u8]) {
-        let scan = scan_item(item, self.facts);
-        let mut next = NextItem {
-            rest_of_subject: scan.backreference || scan.grapheme,
-            ..NextItem::default()
-        };
-        if scan.backreference {
+        if scan_item(item, self.facts).backreference {
             self.note(SlowShape::Backreference);
         }
         if let Some(rest) = item.strip_prefix(b")") {
@@ -347,16 +508,9 @@ impl<'a> Reader<'a> {
             if let Some(top) = self.frames.last_mut() {
                 top.bars += 1;
             }
-        } else {
-            next.fixed = scan.min_count;
-            if scan.properties >= 2 {
-                next.class_properties = scan.properties;
-            }
-            if !item.starts_with(b"(") && quantifier_repeats(&item[atom_end(item)..]) {
-                self.mark(true);
-            }
+        } else if !item.starts_with(b"(") && quantifier_repeats(&item[atom_end(item)..]) {
+            self.mark(true);
         }
-        self.charges.push((position, next));
     }
 
     /// Note a slow shape, unless an earlier one is noted.
@@ -375,7 +529,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Close the innermost group at the closing item at `position`, which `repeated` repeats:
-    /// a nested repeat when it holds a repeat too. Charges the walks of a lookbehind to its
+    /// a nested repeat when it holds a repeat too. Records the walks of a lookbehind at its
     /// opening item.
     fn close(&mut self, position: usize, repeated: bool) {
         if self.frames.len() < 2 {
@@ -396,10 +550,11 @@ impl<'a> Reader<'a> {
                 .get(frame.opener..=position)
                 .and_then(|text| (self.measure)(text))
                 .map_or(largest, |length| length.min(largest));
-            if let Some((_, next)) = self.charges.iter_mut().find(|(at, _)| *at == frame.opener) {
-                next.lookbehind_branches = frame.bars + 1;
-                next.lookbehind_length = u64::from(length);
-            }
+            self.lookbehinds.push(Lookbehind {
+                position: frame.opener,
+                branches: frame.bars + 1,
+                length: u64::from(length),
+            });
         }
     }
 
@@ -415,6 +570,91 @@ impl<'a> Reader<'a> {
 fn item_text(pattern: &[u8], position: usize, length: usize) -> &[u8] {
     let end = position.saturating_add(length).min(pattern.len());
     pattern.get(position..end).unwrap_or_default()
+}
+
+/// Cut `pattern` into items as PCRE2's automatic callouts do, for [`analyse`]: each literal,
+/// escape or class with its quantifier, each `|`, each closing `)` with its quantifier, and
+/// each opening of a group up to its first item, such as `(`, `(?:`, `(?<name>`, `(?<=` or
+/// `(*pla:`. An option setting, a verb, a comment, a callout, a group call or `(?P=name)` is
+/// one item up to its `)`. A conditional opens with `(?`, and its condition reads as a group.
+/// `\Q…\E` is one item here, though PCRE2 makes one of each character in it; a pattern that
+/// holds it is read conservatively anyway ([`hides_parentheses`]).
+pub(crate) fn split_items(pattern: &[u8]) -> Vec<(usize, usize)> {
+    let mut items = Vec::new();
+    let mut at = 0;
+    while at < pattern.len() {
+        let end = match pattern[at] {
+            b'(' => group_item_end(pattern, at),
+            b')' => quantifier_end(pattern, at + 1),
+            b'|' => at + 1,
+            b'\\' => find_quote_end(pattern, at)
+                .unwrap_or_else(|| quantifier_end(pattern, escape_end(pattern, at))),
+            b'[' => quantifier_end(pattern, class_end(pattern, at)),
+            lead => quantifier_end(pattern, at + utf8_len(lead)),
+        };
+        let end = end.clamp(at + 1, pattern.len());
+        items.push((at, end - at));
+        at = end;
+    }
+    items
+}
+
+/// The end of the item that the `(` at `at` starts ([`split_items`]).
+fn group_item_end(pattern: &[u8], at: usize) -> usize {
+    // The end of a construct that runs to its first `)`, with any quantifier after it.
+    let to_close = |from: usize| {
+        quantifier_end(
+            pattern,
+            find(pattern, from, b")").map_or(pattern.len(), |c| c + 1),
+        )
+    };
+    let past = |needle: &[u8], from: usize| {
+        find(pattern, from, needle).map_or(pattern.len(), |c| c + needle.len())
+    };
+    match pattern.get(at + 1) {
+        // An alpha group such as `(*pla:` or `(*sr:` is lower case; a verb or a leading option
+        // such as `(*MARK:a)` or `(*UTF)` is not, and its name runs to the first `)`.
+        Some(b'*') if pattern.get(at + 2).is_some_and(u8::is_ascii_lowercase) => past(b":", at + 2),
+        Some(b'*') => to_close(at + 2),
+        Some(b'?') => match pattern.get(at + 2) {
+            Some(b'(') => at + 2,
+            Some(b':' | b'|' | b'>' | b'=' | b'!' | b'*' | b'[') => at + 3,
+            Some(b'<') if matches!(pattern.get(at + 3), Some(b'=' | b'!' | b'*')) => at + 4,
+            Some(b'<') => past(b">", at + 3),
+            Some(b'\'') => past(b"'", at + 3),
+            Some(b'P') if pattern.get(at + 3) == Some(&b'<') => past(b">", at + 4),
+            Some(b'#' | b'C' | b'P') => to_close(at + 2),
+            // An option setting such as `(?i)` or `(?i:`, a recursion or a subroutine call
+            // such as `(?R)`, `(?-1)` or `(?&name)`: to its `:` or `)`.
+            _ => {
+                let colon = find(pattern, at + 2, b":");
+                let close = find(pattern, at + 2, b")");
+                match (colon, close) {
+                    (Some(colon), Some(close)) if colon < close => colon + 1,
+                    _ => to_close(at + 2),
+                }
+            }
+        },
+        _ => at + 1,
+    }
+}
+
+/// The end of the quantifier at `at`, with its lazy or possessive suffix, or `at` when none
+/// starts there.
+fn quantifier_end(pattern: &[u8], at: usize) -> usize {
+    let end = match pattern.get(at) {
+        Some(b'*' | b'+' | b'?') => at + 1,
+        Some(b'{') => match counts(pattern, at) {
+            Some((_, _, end)) => end,
+            None => return at,
+        },
+        _ => return at,
+    };
+    if matches!(pattern.get(end), Some(b'+' | b'?')) {
+        end + 1
+    } else {
+        end
+    }
 }
 
 /// What [`scan_item`] found in the text of one item.
@@ -548,7 +788,8 @@ fn atom_end(item: &[u8]) -> usize {
 }
 
 /// The end of the escape at `i`, a backslash: past its braces for `\x{…}`, `\o{…}`, `\p{…}`,
-/// `\P{…}`, `\N{…}`, `\g{…}` and `\k{…}`, else past the escaped character.
+/// `\P{…}`, `\N{…}`, `\g{…}` and `\k{…}`, past the letter of `\pL` and the character of
+/// `\cX`, else past the escaped character.
 fn escape_end(item: &[u8], i: usize) -> usize {
     let Some(&escape) = item.get(i + 1) else {
         return item.len();
@@ -557,6 +798,9 @@ fn escape_end(item: &[u8], i: usize) -> usize {
         && item.get(i + 2) == Some(&b'{')
     {
         return find(item, i + 3, b"}").map_or(item.len(), |at| at + 1);
+    }
+    if let (b'p' | b'P' | b'c', Some(&next)) = (escape, item.get(i + 2)) {
+        return (i + 2 + utf8_len(next)).min(item.len());
     }
     (i + 1 + utf8_len(escape)).min(item.len())
 }
@@ -668,18 +912,19 @@ mod tests {
             .collect()
     }
 
-    /// The charges of `pattern` split into `items`, as `(position, what)`.
+    /// The charges of the items of `pattern` split into `items`, as `(position, what)`, for
+    /// each item that has one.
     fn charged(pattern: &str, items: &[&str], facts: PatternFacts) -> Vec<(usize, NextItem)> {
-        analyse(
-            pattern.as_bytes(),
-            &split(pattern, items),
-            facts,
-            &unmeasured,
-        )
-        .charges
-        .into_iter()
-        .map(|c| (c.position, c.next))
-        .collect()
+        split(pattern, items)
+            .into_iter()
+            .map(|(at, length)| {
+                (
+                    at,
+                    classify_item(&pattern.as_bytes()[at..at + length], facts),
+                )
+            })
+            .filter(|(_, next)| *next != NextItem::default())
+            .collect()
     }
 
     /// The charges of the one item `item`.
@@ -687,11 +932,20 @@ mod tests {
         charged(item, &[item], facts)
     }
 
+    /// The lookbehinds of `pattern` split into `items`.
+    fn lookbehinds(pattern: &str, items: &[&str]) -> Vec<Lookbehind> {
+        analyse(
+            pattern.as_bytes(),
+            &split(pattern, items),
+            FACTS,
+            &unmeasured,
+        )
+        .lookbehinds
+    }
+
     const REST: NextItem = NextItem {
         rest_of_subject: true,
         fixed: 0,
-        lookbehind_branches: 0,
-        lookbehind_length: 0,
         class_properties: 0,
     };
 
@@ -779,27 +1033,28 @@ mod tests {
     fn a_lookbehind_charges_a_walk_for_each_branch_at_its_opening() {
         let pattern = "(?<=ab|cde)x";
         let items = ["(?<=", "a", "b", "|", "c", "d", "e", ")", "x"];
-        let lookbehind = NextItem {
-            lookbehind_branches: 2,
-            lookbehind_length: 4,
-            ..NextItem::default()
+        let lookbehind = Lookbehind {
+            position: 0,
+            branches: 2,
+            length: 4,
         };
-        assert_eq!(charged(pattern, &items, FACTS), [(0, lookbehind)]);
+        assert_eq!(lookbehinds(pattern, &items), [lookbehind]);
+        assert_eq!(charged(pattern, &items, FACTS), [], "no item pays ahead");
         let pattern = "(*nlb:a)(?<!b|c|d)x";
         let items = [
             "(*nlb:", "a", ")", "(?<!", "b", "|", "c", "|", "d", ")", "x",
         ];
-        let one = NextItem {
-            lookbehind_branches: 1,
-            lookbehind_length: 4,
-            ..NextItem::default()
+        let one = Lookbehind {
+            position: 0,
+            branches: 1,
+            length: 4,
         };
-        let three = NextItem {
-            lookbehind_branches: 3,
-            lookbehind_length: 4,
-            ..NextItem::default()
+        let three = Lookbehind {
+            position: 8,
+            branches: 3,
+            length: 4,
         };
-        assert_eq!(charged(pattern, &items, FACTS), [(0, one), (8, three)]);
+        assert_eq!(lookbehinds(pattern, &items), [one, three]);
     }
 
     /// A lookbehind walks back what PCRE2 measures of its own text, never more than the
@@ -813,7 +1068,7 @@ mod tests {
             Some(3)
         };
         let analysis = analyse(pattern.as_bytes(), &split(pattern, &items), FACTS, &measure);
-        assert_eq!(analysis.charges[0].next.lookbehind_length, 3);
+        assert_eq!(analysis.lookbehinds[0].length, 3);
         let too_long = |_: &[u8]| Some(99);
         let analysis = analyse(
             pattern.as_bytes(),
@@ -821,10 +1076,7 @@ mod tests {
             FACTS,
             &too_long,
         );
-        assert_eq!(
-            analysis.charges[0].next.lookbehind_length, 4,
-            "capped at the pattern's"
-        );
+        assert_eq!(analysis.lookbehinds[0].length, 4, "capped at the pattern's");
     }
 
     /// A script run is reported, not charged: no item of it pays ahead.
@@ -844,7 +1096,7 @@ mod tests {
                 &unmeasured,
             );
             assert!(analysis.holds_script_run, "{pattern}");
-            assert_eq!(analysis.charges, [], "{pattern}");
+            assert_eq!(charged(pattern, &items, FACTS), [], "{pattern}");
         }
         let pattern = "(*pla:a)";
         let items = split(pattern, &["(*pla:", "a", ")"]);
@@ -861,31 +1113,19 @@ mod tests {
             (r"[\w\s-]*", 2),
             ("[[:alpha:][:^digit:]]", 2),
         ] {
-            let analysis = analyse(item.as_bytes(), &[(0, item.len())], FACTS, &unmeasured);
             let class = NextItem {
                 class_properties: properties,
                 ..NextItem::default()
             };
-            assert_eq!(
-                analysis.charges,
-                [ItemCharge {
-                    position: 0,
-                    next: class
-                }],
-                "{item}"
-            );
+            assert_eq!(charged_alone(item, FACTS), [(0, class)], "{item}");
         }
         for item in [r"[\p{Latin}]+", r"\p{Lu}", r"[a-zé\w]", r"\w+"] {
-            let analysis = analyse(item.as_bytes(), &[(0, item.len())], FACTS, &unmeasured);
-            assert_eq!(analysis.charges, [], "{item}");
+            assert_eq!(charged_alone(item, FACTS), [], "{item}");
         }
-        let counted = ItemCharge {
-            position: 0,
-            next: NextItem {
-                fixed: 4,
-                class_properties: 2,
-                ..NextItem::default()
-            },
+        let counted = NextItem {
+            fixed: 4,
+            class_properties: 2,
+            ..NextItem::default()
         };
         assert_eq!(
             counted.units(0, 100),
@@ -907,28 +1147,24 @@ mod tests {
             &unmeasured,
         );
         let walks: Vec<(usize, u64)> = analysis
-            .charges
+            .lookbehinds
             .iter()
-            .filter(|c| c.next.lookbehind_branches > 0)
-            .map(|c| (c.position, c.next.lookbehind_branches))
+            .map(|l| (l.position, l.branches))
             .collect();
         assert_eq!(walks, [(13, 2)], "every branch of the pattern");
     }
 
     #[test]
     fn a_lookbehind_walk_is_bounded_by_the_subject_start() {
-        let walk = ItemCharge {
+        let walk = Lookbehind {
             position: 0,
-            next: NextItem {
-                lookbehind_branches: 3,
-                lookbehind_length: 255,
-                ..NextItem::default()
-            },
+            branches: 3,
+            length: 255,
         };
-        assert_eq!(walk.units(10, 100), 30, "no walk past the subject start");
-        assert_eq!(walk.units(1_000, 2_000), 765);
+        assert_eq!(walk.walks(10), 30, "no walk past the subject start");
+        assert_eq!(walk.walks(1_000), 765);
         assert_eq!(
-            walk.units(5_000, 6_000),
+            walk.walks(5_000),
             510,
             "the first walk moves to its first callout, which charges it"
         );
@@ -1006,6 +1242,319 @@ mod tests {
             "(?-i)", "(?i)", r"\g{1}", r"\g1", r"\g-1", "(?(R)", "(?(1)", "(?P=n)", r"\k<n>", "(",
         ] {
             assert!(!calls_group(item.as_bytes()), "{item}");
+        }
+    }
+
+    /// The items of `pattern` as [`split_items`] cuts it, as text.
+    fn cut(pattern: &str) -> Vec<&str> {
+        split_items(pattern.as_bytes())
+            .into_iter()
+            .map(|(at, length)| &pattern[at..at + length])
+            .collect()
+    }
+
+    /// The text cuts into the items that PCRE2's automatic callouts name.
+    #[test]
+    fn the_text_is_cut_into_the_items_of_the_callouts() {
+        for (pattern, items) in [
+            (
+                "(?<=ab|cde)x",
+                vec!["(?<=", "a", "b", "|", "c", "d", "e", ")", "x"],
+            ),
+            (r"(a+)+$", vec!["(", "a+", ")+", "$"]),
+            (
+                r"(?i)\bACME-\d+\b",
+                vec!["(?i)", r"\b", "A", "C", "M", "E", "-", r"\d+", r"\b"],
+            ),
+            (
+                r"(?<n>[a-z]{2,}?)\k<n>",
+                vec!["(?<n>", "[a-z]{2,}?", ")", r"\k", "<", "n", ">"],
+            ),
+            ("(*nlb:a)(?i:b)", vec!["(*nlb:", "a", ")", "(?i:", "b", ")"]),
+            ("(*MARK:a(b)c", vec!["(*MARK:a(b)", "c"]),
+            (r"\c(\pL+\p{Lu}", vec![r"\c(", r"\pL+", r"\p{Lu}"]),
+            ("(?(1)a|b)", vec!["(?", "(", "1", ")", "a", "|", "b", ")"]),
+            ("(?1)*a{,2}+", vec!["(?1)*", "a{,2}+"]),
+            ("a{x}", vec!["a", "{", "x", "}"]),
+        ] {
+            assert_eq!(cut(pattern), items, "{pattern}");
+        }
+    }
+
+    /// A group call or a script run counts wherever its spelling stands, unless a backslash
+    /// escapes it: inside a class or `\Q…\E` it still refuses the pattern.
+    #[test]
+    fn a_group_call_or_a_script_run_counts_anywhere_in_the_text() {
+        for pattern in [
+            "a(?R)",
+            r"[(?1)]",
+            r"\Q(?&n)\E",
+            "(?#(?R))",
+            r"\\(?R)",
+            r"x\g<1>",
+        ] {
+            assert!(calls_group_anywhere(pattern.as_bytes()), "{pattern}");
+        }
+        for pattern in [r"\(?1", r"\\g<1>", "(?(R)a)", "(?-i)a", r"\g{1}"] {
+            assert!(!calls_group_anywhere(pattern.as_bytes()), "{pattern}");
+        }
+        for pattern in ["(*sr:a)", r"[(*asr:]", r"\Q(*script_run:\E"] {
+            assert!(holds_script_run_anywhere(pattern.as_bytes()), "{pattern}");
+        }
+        for pattern in [r"\(*sr:", "(*pla:a)", "(*SR:a)"] {
+            assert!(!holds_script_run_anywhere(pattern.as_bytes()), "{pattern}");
+        }
+    }
+
+    /// A lookbehind spelling that the items do not read as one, such as one in a class, pays
+    /// for every branch of the pattern.
+    #[test]
+    fn a_lookbehind_spelling_outside_the_groups_still_pays() {
+        let pattern = "[(?<=]|a";
+        let analysis = analyse(
+            pattern.as_bytes(),
+            &split_items(pattern.as_bytes()),
+            FACTS,
+            &unmeasured,
+        );
+        let conservative = Lookbehind {
+            position: 1,
+            branches: 2,
+            length: 4,
+        };
+        assert_eq!(analysis.lookbehinds, [conservative]);
+    }
+
+    /// The first callout at a position reads the item and keeps its charge; a lookbehind pays
+    /// at the item that holds its opening.
+    #[test]
+    fn the_item_charges_are_read_once_and_kept() {
+        let pattern = r"a{3}(?<=bc|d)\1";
+        let lookbehind = Lookbehind {
+            position: 4,
+            branches: 2,
+            length: 4,
+        };
+        let charges = ItemCharges::new(pattern.as_bytes(), FACTS, vec![lookbehind]);
+        assert_eq!(charges.units(0, 4, 0, 100), 3, "the minimum of a{{3}}");
+        assert_eq!(unpack(charges.slots[0].load(Ordering::Relaxed)).fixed, 3);
+        assert_eq!(charges.units(0, 4, 50, 100), 3, "kept");
+        assert_eq!(charges.units(4, 4, 50, 100), lookbehind.walks(50));
+        assert_eq!(charges.units(13, 2, 40, 100), 60, "the rest of the subject");
+        assert_eq!(
+            charges.units(pattern.len(), 0, 0, 100),
+            0,
+            "the end of the pattern"
+        );
+        assert_eq!(charges.units(usize::MAX, 9, 0, 100), 0, "past the pattern");
+    }
+
+    #[test]
+    fn a_slot_keeps_every_charge_it_packs() {
+        for next in [
+            NextItem::default(),
+            REST,
+            NextItem {
+                rest_of_subject: true,
+                fixed: 65_535,
+                class_properties: 32_768,
+            },
+        ] {
+            assert_eq!(unpack(pack(next)), next);
+        }
+        let huge = NextItem {
+            fixed: u64::MAX,
+            ..NextItem::default()
+        };
+        assert_eq!(unpack(pack(huge)).fixed, SLOT_FIELD_MAX);
+    }
+
+    /// One pattern read from its text and from PCRE2's callout list.
+    struct Readings {
+        /// [`analyse`] of the items that [`split_items`] cuts.
+        ours: Analysis,
+        /// [`analyse`] of the items that `pcre2_callout_enumerate` lists.
+        theirs: Analysis,
+        /// Those listed items.
+        listed: Vec<(usize, usize)>,
+    }
+
+    /// What the meter reads from `pattern` cut by [`split_items`] and by PCRE2's own callout
+    /// list, or `None` when the pattern does not compile. Only for ASCII patterns:
+    /// `pcre2_callout_enumerate` of PCRE2 10.46 reads past a class that lists characters above
+    /// U+00FF.
+    fn both_readings(pattern: &str) -> Option<Readings> {
+        use crate::ffi::{Code, CompileBounds};
+        assert!(pattern.is_ascii());
+        let bounds = CompileBounds {
+            max_pattern_bytes: crate::MAX_PATTERN_BYTES,
+            parens_nest_limit: crate::PARENS_NEST_LIMIT,
+            max_var_lookbehind: crate::MAX_VAR_LOOKBEHIND,
+        };
+        let options = crate::Options::new().ucp(true).bits();
+        let bits = options | pcre2_sys::PCRE2_AUTO_CALLOUT | pcre2_sys::PCRE2_NO_START_OPTIMIZE;
+        let code = Code::compile(pattern, bits, bounds, false).ok()?;
+        let listed = code.callout_items()?;
+        let facts = PatternFacts {
+            backref_max: code.info_u32(pcre2_sys::PCRE2_INFO_BACKREFMAX)?,
+            max_lookbehind: code.info_u32(pcre2_sys::PCRE2_INFO_MAXLOOKBEHIND)?,
+        };
+        let measure = |text: &[u8]| {
+            let text = std::str::from_utf8(text).ok()?;
+            let code = Code::compile(text, options, bounds, false).ok()?;
+            code.info_u32(pcre2_sys::PCRE2_INFO_MAXLOOKBEHIND)
+        };
+        let bytes = pattern.as_bytes();
+        let ours = analyse(bytes, &split_items(bytes), facts, &measure);
+        let theirs = analyse(bytes, &listed, facts, &measure);
+        Some(Readings {
+            ours,
+            theirs,
+            listed,
+        })
+    }
+
+    /// The reading of the text is at least as strict as the one of PCRE2's callout list.
+    fn assert_as_strict(pattern: &str) {
+        let Some(Readings {
+            ours,
+            theirs,
+            listed,
+        }) = both_readings(pattern)
+        else {
+            return;
+        };
+        let bytes = pattern.as_bytes();
+        let items: Vec<&[u8]> = listed
+            .iter()
+            .map(|&(at, length)| item_text(bytes, at, length))
+            .collect();
+        if items.iter().any(|item| calls_group(item)) {
+            assert!(ours.calls_group, "{pattern}: a group call");
+        }
+        if items
+            .iter()
+            .any(|item| SCRIPT_RUN_OPENERS.iter().any(|p| item.starts_with(p)))
+        {
+            assert!(ours.holds_script_run, "{pattern}: a script run");
+        }
+        // The slow shape is only a warning, and neither reading of the groups holds where the
+        // text can hide a parenthesis.
+        if theirs.slow.is_some() && !hides_parentheses(bytes) {
+            assert!(ours.slow.is_some(), "{pattern}: {:?}", theirs.slow);
+        }
+        for listed in &theirs.lookbehinds {
+            assert!(
+                ours.lookbehinds
+                    .iter()
+                    .any(|l| l.position == listed.position
+                        && l.branches >= listed.branches
+                        && l.length >= listed.length),
+                "{pattern}: {listed:?} against {:?}",
+                ours.lookbehinds
+            );
+        }
+        // The meter keeps one charge for each position, so a position names one item.
+        for &(at, length) in &listed {
+            assert!(
+                listed.iter().all(|&(other, l)| other != at || l == length),
+                "{pattern}: two items at {at}"
+            );
+        }
+    }
+
+    /// The constructs that could hide or fake a group from the text: comments, `(?#…)`,
+    /// `\Q…\E`, classes, escapes, callout strings, verb names and conditionals.
+    #[rstest::rstest]
+    #[case(r"(?<=a|bc)x(?<!d)")]
+    #[case(r"(?x)(?<=a # ) | ( \n|b)c")]
+    #[case(r"(?#(?<=)(?<=a|b)c")]
+    #[case(r"\Q(?<=\E(?<=a|b)c")]
+    #[case(r"[(?<=](?<=a|b)c")]
+    #[case(r"\((?<=a|b)\)")]
+    #[case(r#"(?C"(?<=")(?<=a|b)c"#)]
+    #[case(r"(*MARK:(?<=)(?<=a|b)c")]
+    #[case(r"(?(?<=a)b|c)")]
+    #[case(r"(?(1)(?<=a|b)|c)(d)")]
+    #[case(r"(*plb:a|b(?<=c|d))e")]
+    #[case(r"(?<=a(?:b|c))d")]
+    #[case(r"(?<n>a)(?<=\k<n>|b)c")]
+    #[case(r"(a)(?R)?|(?1)")]
+    #[case(r"(?&n)(?<n>a)")]
+    #[case(r"(*sr:\d+)")]
+    #[case(r"(?:a+)+b")]
+    #[case(r"(a)\1+")]
+    #[case(r"(?|(a)|(b))\1")]
+    #[case(r"\c(a(?<=a)")]
+    fn the_text_reading_is_as_strict_as_the_callout_list(#[case] pattern: &str) {
+        assert_as_strict(pattern);
+    }
+
+    /// ASCII patterns built from atoms and balanced groups, so that most compile: lookbehinds,
+    /// lookaheads, atomic groups, script runs and conditionals, with and without `|`, holding
+    /// the constructs that can hide a parenthesis or fake a group.
+    fn ascii_pattern() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        let atom = prop_oneof![
+            Just("a"),
+            Just("b"),
+            Just(r"\d"),
+            Just(r"\pL"),
+            Just("[a-z]"),
+            Just("[(]"),
+            Just("[)|]"),
+            Just(r"\("),
+            Just(r"\)"),
+            Just("(?R)"),
+            Just("(?1)"),
+            Just(r"\g<1>"),
+            Just(r"\1"),
+            Just("(?i)"),
+            Just("(?#c)"),
+            Just(r"\Qx)\E"),
+            Just("(?C1)"),
+            Just("(*:n)"),
+            Just(r"\c("),
+            Just(" "),
+            Just("a{2}"),
+            Just("b?"),
+            Just("a+"),
+        ]
+        .prop_map(str::to_owned);
+        let pattern = atom.prop_recursive(4, 32, 4, |inner| {
+            let opener = prop_oneof![
+                Just("("),
+                Just("(?:"),
+                Just("(?<="),
+                Just("(?<!"),
+                Just("(*plb:"),
+                Just("(*nlb:"),
+                Just("(?="),
+                Just("(?>"),
+                Just("(*sr:"),
+                Just("(?(1)"),
+            ];
+            let quantifier = prop_oneof![Just(""), Just("+"), Just("*"), Just("?"), Just("{2,}")];
+            (
+                opener,
+                proptest::collection::vec(inner, 1..4),
+                any::<bool>(),
+                quantifier,
+            )
+                .prop_map(|(opener, parts, alternate, quantifier)| {
+                    let separator = if alternate { "|" } else { "" };
+                    format!("{opener}{}){quantifier}", parts.join(separator))
+                })
+        });
+        proptest::collection::vec(pattern, 1..4).prop_map(|parts| parts.concat())
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn every_compiled_pattern_is_read_as_strictly_as_its_callout_list(
+            pattern in ascii_pattern()
+        ) {
+            assert_as_strict(&pattern);
         }
     }
 }

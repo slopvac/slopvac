@@ -223,10 +223,6 @@ pub enum CompileError {
     /// PCRE2 could not allocate memory to compile the pattern.
     #[error("PCRE2 ran out of memory compiling the pattern")]
     OutOfMemory,
-    /// PCRE2 did not list the callouts of a compiled [`MeteredRegex`], so the meter could not
-    /// learn what its items cost.
-    #[error("PCRE2 did not list the callouts of the pattern")]
-    CalloutTable,
     /// The linked PCRE2 is older than the policy minimum.
     #[error(transparent)]
     Version(#[from] VersionError),
@@ -602,7 +598,7 @@ impl WorkMeter {
 /// [`Self::on_callout`].
 pub(crate) struct CallMeter<'a> {
     meter: &'a mut WorkMeter,
-    charges: &'a [items::ItemCharge],
+    items: &'a items::ItemCharges,
     per_callout: u64,
     /// The start of the current match attempt, `None` before the first callout of a call.
     attempt: Option<usize>,
@@ -618,13 +614,14 @@ impl CallMeter<'_> {
     }
 
     /// Charge one callout at `position` of the attempt that starts at `start`, before the item
-    /// at `item` in the pattern. False once the meter is spent, which abandons the match. It
-    /// must not panic: PCRE2 calls it through C.
+    /// at `item` in the pattern, `item_length` bytes long. False once the meter is spent, which
+    /// abandons the match. It must not panic: PCRE2 calls it through C.
     pub(crate) fn on_callout(
         &mut self,
         start: usize,
         position: usize,
         item: usize,
+        item_length: usize,
         subject_length: usize,
     ) -> bool {
         if self.attempt != Some(start) {
@@ -634,11 +631,8 @@ impl CallMeter<'_> {
         let moved = position.abs_diff(self.last) as u64;
         self.last = position;
         let ahead = self
-            .charges
-            .binary_search_by_key(&item, |c| c.position)
-            .ok()
-            .and_then(|at| self.charges.get(at))
-            .map_or(0, |c| c.units(position, subject_length));
+            .items
+            .units(item, item_length, position, subject_length);
         self.meter
             .charge(self.per_callout.saturating_add(moved).saturating_add(ahead))
     }
@@ -658,7 +652,7 @@ impl CallMeter<'_> {
 #[derive(Clone, Debug)]
 pub struct MeteredRegex {
     regex: Regex,
-    charges: Arc<[items::ItemCharge]>,
+    items: Arc<items::ItemCharges>,
     per_callout: u64,
     slow: Option<SlowShape>,
     calls_group: bool,
@@ -669,15 +663,10 @@ impl MeteredRegex {
     /// Compile `pattern` with `options`, the JIT on, and a callout before every item.
     ///
     /// # Errors
-    /// As [`Regex::new`], or [`CompileError::CalloutTable`] when PCRE2 does not list the
-    /// callouts of the compiled pattern.
+    /// As [`Regex::new`].
     pub fn new(pattern: &str, options: Options) -> Result<Self, CompileError> {
         let bits = options.bits() | PCRE2_AUTO_CALLOUT | PCRE2_NO_START_OPTIMIZE;
         let regex = Regex::compile(pattern, bits, true, Limits::POLICY)?;
-        let listed = regex
-            .code
-            .callout_items()
-            .ok_or(CompileError::CalloutTable)?;
         // Without an answer, every `\` and number counts as a backreference and every
         // lookbehind may walk back to the subject start: more charge, never less.
         let facts = items::PatternFacts {
@@ -701,11 +690,12 @@ impl MeteredRegex {
             let code = Code::compile(text, options.bits(), bounds, false).ok()?;
             code.info_u32(PCRE2_INFO_MAXLOOKBEHIND)
         };
-        let analysis = items::analyse(pattern.as_bytes(), &listed, facts, &measure);
+        let text = pattern.as_bytes();
+        let analysis = items::analyse(text, &items::split_items(text), facts, &measure);
         let per_callout = 1 + u64::from(regex.code.capture_count() / 8);
         Ok(Self {
             regex,
-            charges: analysis.charges.into(),
+            items: Arc::new(items::ItemCharges::new(text, facts, analysis.lookbehinds)),
             per_callout,
             slow: analysis.slow,
             calls_group: analysis.calls_group,
@@ -785,7 +775,7 @@ impl MeteredRegex {
         while position <= subject.len() {
             let mut call = CallMeter {
                 meter: &mut *meter,
-                charges: &self.charges,
+                items: &self.items,
                 per_callout: self.per_callout,
                 attempt: None,
                 last: 0,

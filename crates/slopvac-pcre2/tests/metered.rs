@@ -206,7 +206,8 @@ fn every_start_position_runs_its_callouts() {
 }
 
 /// A recursion or a subroutine call compiles and runs metered; the pattern says it calls a
-/// group, for the host that refuses such authored patterns.
+/// group, for the host that refuses such authored patterns. The meter reads the text, not
+/// PCRE2's items, so a quoted spelling counts too; one that a backslash escapes does not.
 #[rstest]
 #[case::define(r"(?(DEFINE)(?<A>a(?&B)(?&A)?)(?<B>b?))(?&A)", true)]
 #[case::recursion(r"\((?:[^()]|(?R))*\)", true)]
@@ -215,7 +216,9 @@ fn every_start_position_runs_its_callouts() {
 #[case::oniguruma(r"(?<w>a)\g<w>", true)]
 #[case::backreference(r"(a)\g{1}", false)]
 #[case::option(r"(?-i)a", false)]
-#[case::quoted(r"\Q(?1)\E", false)]
+#[case::quoted(r"\Q(?1)\E", true)]
+#[case::escaped(r"\(?1", false)]
+#[case::escaped_literal(r"\(\?R\)", false)]
 fn a_metered_pattern_says_whether_it_calls_a_group(#[case] pattern: &str, #[case] calls: bool) {
     let re = metered(pattern);
     assert_eq!(re.calls_group(), calls, "{pattern}");
@@ -224,7 +227,8 @@ fn a_metered_pattern_says_whether_it_calls_a_group(#[case] pattern: &str, #[case
 }
 
 /// A script run compiles and runs metered; the pattern says it holds one, for the host that
-/// refuses such authored patterns. A quoted or a class `(*sr:` is no script run.
+/// refuses such authored patterns. A quoted or a class `(*sr:` counts too, as the meter reads
+/// the text, not PCRE2's items; one that a backslash escapes does not.
 #[rstest]
 #[case::short(r"\A(*sr:\w+)", true)]
 #[case::long(r"(*script_run:\d+)", true)]
@@ -232,8 +236,9 @@ fn a_metered_pattern_says_whether_it_calls_a_group(#[case] pattern: &str, #[case
 #[case::atomic_long(r"x(*atomic_script_run:\d+)", true)]
 #[case::lookahead(r"(*pla:a)a", false)]
 #[case::atomic_group(r"(*atomic:a+)", false)]
-#[case::quoted(r"\Q(*sr:a)\E", false)]
-#[case::class(r"[(*sr:)]", false)]
+#[case::quoted(r"\Q(*sr:a)\E", true)]
+#[case::class(r"[(*sr:)]", true)]
+#[case::escaped(r"\(*sr:", false)]
 fn a_metered_pattern_says_whether_it_holds_a_script_run(
     #[case] pattern: &str,
     #[case] holds: bool,
@@ -289,5 +294,19 @@ fn an_unvisited_class_of_many_properties_charges_nothing() {
     assert_eq!(
         matches(&re, &text, &mut meter).unwrap(),
         vec![0..text.len()]
+    );
+}
+
+/// A class of six characters from U+4E00 up stores its character lists ahead of the compiled
+/// code. PCRE2 10.46's `pcre2_callout_enumerate` read them as code (the `term_pattern_work`
+/// fuzz crash, PCRE2 10.47 change log, item 16); the meter no longer calls it, and the pattern
+/// compiles and runs metered.
+#[test]
+fn a_class_of_wide_characters_compiles_and_runs_metered() {
+    let re = metered("[一与乐乒乔乶]");
+    let mut meter = WorkMeter::new(u64::MAX);
+    assert_eq!(
+        matches(&re, "x乐y一", &mut meter).unwrap(),
+        vec![1..4, 5..8]
     );
 }

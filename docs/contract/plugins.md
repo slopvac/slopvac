@@ -139,6 +139,8 @@ The reader refuses a blank pattern, a pattern that the file already lists, and a
 - It calls a group by recursion or as a subroutine: `(?R)` or `(?0)`, `(?1)`, `(?+1)` or `(?-1)`, `(?&name)`, `(?P>name)`, or `\g<…>` or `\g'…'` with a name or a number. The work budget does not bound the walk that PCRE2 makes of the open calls at each call inside another call. A backreference such as `\1`, `\g{1}` or `\k<name>` is not a call.
 - It holds a script run: `(*sr:…)`, `(*script_run:…)`, `(*asr:…)` or `(*atomic_script_run:…)`. PCRE2 checks the whole run again each time the match leaves the group, and the work budget does not bound that check.
 
+The last two checks read the pattern text. A spelling counts inside a class, a comment or `\Q…\E` too, unless a backslash escapes its first character. To match such text literally, escape that character, as in `\(\?R\)`.
+
 A refused pattern makes `lint` exit 2, as any terms file that does not load does. `slopvac validate` reports it as a problem of the file's content and exits 1. The refusal names the file and the entry by its place in `patterns`, never the pattern text.
 
 A pattern with a nested repeat, such as `(a+)+`, or a backreference, such as `(\w)\1`, is slow: its search work can grow fast with the document. Such a pattern loads, and the work budget below bounds it. Each command that reads it warns once per run with the `warning` notice `term-pattern-slow` and leaves the exit code alone. The notice names the pattern by its place and its terms file:
