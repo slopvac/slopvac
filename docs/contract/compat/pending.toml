@@ -6,10 +6,6 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "behavior:inspection-filters"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
 id = "behavior:locale-overrides"
 owner = "slopvac-8l4.3.12"
 

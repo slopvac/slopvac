@@ -504,9 +504,13 @@
       "summary": "rules/explain filters.",
       "detail": {},
       "disposition": "preserve",
-      "note": "rules filters by category, kind, genre and profile.",
+      "note": "rules filters by category, kind and genre.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_and_kind_filters_combine",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::category_lists_the_rules_of_each_named_category",
+        "crates/slopvac/tests/it/inspect.rs::compat::preserve::genre_lists_the_rules_of_the_categories_it_recommends"
+      ]
     },
     {
       "id": "behavior:inspection-formats",

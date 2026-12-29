@@ -1142,7 +1142,7 @@ mod compat {
                 .collect()
         }
 
-        /// Compat: opt:rules:--category
+        /// Compat: opt:rules:--category, behavior:inspection-filters
         #[test]
         fn category_lists_the_rules_of_each_named_category() {
             let orwell = listed(&["--category", "orwell"]);
@@ -1158,7 +1158,7 @@ mod compat {
         }
 
         /// `reference` recommends the ste categories and not `ai-residue`.
-        /// Compat: opt:rules:--genre
+        /// Compat: opt:rules:--genre, behavior:inspection-filters
         #[test]
         fn genre_lists_the_rules_of_the_categories_it_recommends() {
             let all = listed(&[]);
@@ -1233,7 +1233,7 @@ mod compat {
             assert_eq!(&row[..4], [CHAT_LEAKAGE, "pattern", "error", "prose"]);
         }
 
-        /// Compat: opt:rules:--kind
+        /// Compat: opt:rules:--kind, behavior:inspection-filters
         #[test]
         fn category_and_kind_filters_combine() {
             let text = stdout(&["rules", "--category", "orwell", "--kind", "judgement"]);

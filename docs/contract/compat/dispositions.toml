@@ -131,7 +131,7 @@
 "behavior:setup-list-remove-check" = { summary = "setup actions.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --list, --remove and --check; for built-in harnesses, remove deletes a file or block only when it carries Slopvac's ownership marker, edits to a marked file included, and keeps unmarked files. Plugin recipe targets are removed by journal ownership." }
 "behavior:setup-root" = { summary = "setup --root.", disposition = "preserve", owner = "slopvac-8l4.11.2", note = "setup --root targets another directory." }
 "behavior:prime-topics" = { summary = "prime topics.", disposition = "preserve", owner = "slopvac-8l4.11.1", note = "prime write, review and report keep their text contract; new topics join." }
-"behavior:inspection-filters" = { summary = "rules/explain filters.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules filters by category, kind, genre and profile." }
+"behavior:inspection-filters" = { summary = "rules/explain filters.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules filters by category, kind and genre." }
 "behavior:inspection-formats" = { summary = "rules/explain formats.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules and explain emit text, json and md." }
 "behavior:category-disable-filters" = { summary = "--category and --disable.", disposition = "preserve", owner = "slopvac-8l4.12.1", note = "--category and --disable select rules for a run." }
 "behavior:locale-overrides" = { summary = "locale overrides.", disposition = "preserve", owner = "slopvac-8l4.3.12", note = "Locale from the flag, config and front matter." }
