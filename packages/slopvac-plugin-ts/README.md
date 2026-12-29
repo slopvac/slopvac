@@ -6,7 +6,7 @@ the hood it is a Node-API addon over `slopvac-plugin`, the Rust driver that the 
 also uses. That driver reads requests, answers the lifecycle, checks each result against the
 contract and owns standard output.
 
-Status: 0.1.0, not yet published. Each npm publish needs the owner's approval.
+Status: 0.1.0, not yet published. Each npm publish needs the owner's approval. The npm registry has no `@slopvac/plugin` package yet, so `npm install @slopvac/plugin` fails with a 404. Until the first publish, work from a checkout, as the last section of this file shows.
 
 ## A plugin
 
