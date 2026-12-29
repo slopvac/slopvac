@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.workflow_expr import render
+from tests.workflow_files import load
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_gate.py"
 SPEC = importlib.util.spec_from_file_location("release_gate", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -1839,6 +1842,13 @@ def test_a_newer_green_daily_run_does_not_clear_a_red_full_suite_run(tmp_path):
     assert nightly(fake_nightly("", ["heavy / Rust (macos)"], runs=runs), waivers).status == (
         "pass"
     )
+
+
+def test_the_full_suite_title_is_the_one_nightly_yml_gives_its_weekly_run():
+    nightly_yml = load("nightly.yml")
+    crons = [entry["cron"] for entry in nightly_yml["on"]["schedule"]]
+    (weekly,) = [cron for cron in crons if cron.split()[4].isdigit()]
+    assert render(nightly_yml["run-name"], {"github.event.schedule": weekly}) == FULL
 
 
 def test_a_green_full_suite_run_and_a_newer_green_daily_run_pass(tmp_path):
