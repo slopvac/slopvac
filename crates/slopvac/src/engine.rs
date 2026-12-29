@@ -424,6 +424,35 @@ impl Run {
         }
     }
 
+    /// Record the notice of a named directory whose files `exclude` all covers: the one
+    /// pattern that covers them all, or each pattern that covers one of them.
+    fn excluded_directory(&mut self, shown: &str, mut patterns: Vec<String>) {
+        if patterns.len() == 1
+            && let Some(pattern) = patterns.pop()
+        {
+            return self.named_excluded(shown, false, pattern);
+        }
+        let code = EngineMessage::InputExcluded {
+            shown: String::new(),
+            pattern: String::new(),
+        }
+        .code();
+        let text = EngineMessage::InputExcludedPatterns {
+            shown: shown.to_owned(),
+            patterns: patterns
+                .iter()
+                .map(|p| format!("`{p}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let message = NoticeMessage::new(
+            KebabName::new(code).expect("notice codes are kebab-case"),
+            NonEmptyString::new(slopvac_messages::render(&text)).expect("messages are not empty"),
+        );
+        self.notices
+            .push(Notice::from_catalog(NoticeLevel::Info, message).with_path(shown));
+    }
+
     /// Record an input that no reader handles.
     fn skip_unsupported(&mut self, shown: &str, reason: &str) {
         let unsupported = EngineMessage::InputUnsupported {
@@ -1437,6 +1466,9 @@ struct TargetFiles {
     /// Explicit files that no selected kind covers, each with its one resolution: the config
     /// of the file it resolves to takes part in the run, as it would decide its lint.
     skipped: Vec<(Skipped, Resolved)>,
+    /// The directory that discovery walked for the target, with its one
+    /// resolution. `None` for a file or a glob.
+    directory: Option<(PathBuf, Resolved)>,
 }
 
 /// For each target of `request`, in order: one discovery, and one resolution of each file.
@@ -1467,6 +1499,11 @@ fn discover_targets(
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
             let found = discover(&[target.to_string_lossy().into_owned()], options)?;
+            // The path that discovery walked: `absent/../drafts` walks `drafts`.
+            let directory = found.directories.into_iter().next().map(|walked| {
+                let resolved = resolve(&walked);
+                (walked, resolved)
+            });
             // Each file resolves once, before the selection: the config of the file it
             // resolves to decides a mapped suffix, as it decides the rest of the lint.
             let files = found
@@ -1492,7 +1529,11 @@ fn discover_targets(
                     return Err(refused.error);
                 }
             };
-            Ok(TargetFiles { files, skipped })
+            Ok(TargetFiles {
+                files,
+                skipped,
+                directory,
+            })
         })
         .collect();
     (targets, reached)
@@ -1729,6 +1770,7 @@ fn validate_configs(
 ) -> Result<Vec<Notice>, CliError> {
     let mut seen = HashSet::new();
     let mut pairs = HashSet::new();
+    let mut renamed = lint_settings::ReportedRenames::default();
     let mut notices = Vec::new();
     for (dir, &named) in dirs {
         let found = match configs.of(dir) {
@@ -1749,7 +1791,7 @@ fn validate_configs(
         // one; its keys qualified with `core:` are checked against the core catalogue.
         let Some(catalog) = sets.for_validation(&config) else {
             notices.extend(lint_settings::notices_or_record(
-                lint_settings::validate_core_keys(&config, sets.first()),
+                lint_settings::validate_core_keys(&config, sets.first(), &mut renamed),
                 run.hooks == Hooks::Declare,
                 |err| run.catalogue_failed(err, Some(&config), &request.root),
             )?);
@@ -1758,7 +1800,7 @@ fn validate_configs(
         match catalog {
             Ok((_, rules)) => {
                 notices.extend(lint_settings::notices_or_record(
-                    validate_one(&config, rules),
+                    validate_one(&config, rules, &mut renamed),
                     run.hooks == Hooks::Declare,
                     |err| run.catalogue_failed(err, Some(&config), &request.root),
                 )?);
@@ -1812,9 +1854,14 @@ fn config_dirs(
 }
 
 /// The notices of `config` against the catalogue, without its style conflicts, which
-/// [`style_conflicts_once`] reports.
-fn validate_one(config: &LoadedConfig, rules: &Catalog) -> Result<Vec<Notice>, CliError> {
-    Ok(lint_settings::validate(config, rules)?
+/// [`style_conflicts_once`] reports, and without a renamed key that `renamed` holds: configs
+/// that extend one fragment each read its keys, and the run reports each key once.
+fn validate_one(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    renamed: &mut lint_settings::ReportedRenames,
+) -> Result<Vec<Notice>, CliError> {
+    Ok(lint_settings::validate_in_run(config, rules, renamed)?
         .into_iter()
         .filter(|notice| notice.code.as_str() != "style-conflict")
         .collect())
@@ -2217,8 +2264,53 @@ fn collect_targets(
         shower: redact::PathShower::new(&request.root),
     };
     let mut merged = merge_listings(targets);
+    let mut excluded_by = HashMap::new();
+    let mut noticed = HashSet::new();
+    let mut listing = Listing {
+        merged: &mut merged,
+        excluded_by: &mut excluded_by,
+        noticed: &mut noticed,
+    };
     for (target, found) in request.targets.iter().zip(targets) {
-        collector.collect_target(target, found, &mut merged, run, items);
+        collector.collect_target(target, found, &mut listing, run, items);
+    }
+}
+
+/// The files of every target that collection has not read yet, the `exclude` pattern of
+/// each file it read (`None` for a file that no pattern covers), and each directory, by its
+/// resolution, that has its notice.
+struct Listing<'a> {
+    merged: &'a mut HashMap<PathBuf, DiscoveredFile>,
+    excluded_by: &'a mut HashMap<PathBuf, Option<String>>,
+    noticed: &'a mut HashSet<PathBuf>,
+}
+
+/// What `exclude` did to the files of a named directory: the distinct patterns that decided
+/// some, each the last match for a file, and whether any file was not excluded.
+#[derive(Default)]
+struct DirectoryExcludes {
+    patterns: Vec<String>,
+    files: usize,
+    kept: bool,
+}
+
+impl DirectoryExcludes {
+    /// Count a file of the directory, excluded by `pattern` or, with `None`, not excluded.
+    fn note(&mut self, pattern: Option<&String>) {
+        self.files += 1;
+        match pattern {
+            Some(pattern) if !self.patterns.contains(pattern) => {
+                self.patterns.push(pattern.clone());
+            }
+            Some(_) => {}
+            None => self.kept = true,
+        }
+    }
+
+    /// The patterns that decide every file of the directory between them, or `None` when the
+    /// directory has no file or a file that no pattern covers.
+    fn covering(self) -> Option<Vec<String>> {
+        (self.files > 0 && !self.kept).then_some(self.patterns)
     }
 }
 
@@ -2246,7 +2338,7 @@ impl Collector<'_> {
         &self,
         target: &Path,
         found: &Result<TargetFiles, DiscoverError>,
-        merged: &mut HashMap<PathBuf, DiscoveredFile>,
+        listing: &mut Listing<'_>,
         run: &mut Run,
         items: &mut Vec<Item>,
     ) {
@@ -2265,23 +2357,42 @@ impl Collector<'_> {
             let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
+        let mut directory = DirectoryExcludes::default();
         for (_, resolved) in &found.files {
-            // The first listing of a file reads the merged one; a later listing finds it taken.
-            let Some(file) = merged.remove(&resolved.path) else {
-                continue;
-            };
-            if let Some(item) = self.item_of_file(&file, resolved, run) {
-                items.push(item);
+            // The first listing of a file reads the merged one; a later listing finds it taken,
+            // with the pattern that excluded it.
+            if let Some(file) = listing.merged.remove(&resolved.path) {
+                let mut pattern = None;
+                if let Some(item) = self.item_of_file(&file, resolved, &mut pattern, run) {
+                    items.push(item);
+                }
+                listing.excluded_by.insert(resolved.path.clone(), pattern);
             }
+            directory.note(
+                listing
+                    .excluded_by
+                    .get(&resolved.path)
+                    .and_then(Option::as_ref),
+            );
+        }
+        // A named directory whose files `exclude` all covers says why it checked none, once
+        // however many operands name it.
+        if let Some((walked, resolved)) = &found.directory
+            && let Some(patterns) = directory.covering()
+            && listing.noticed.insert(resolved.path.clone())
+        {
+            run.excluded_directory(&redact::shown_path(walked, root), patterns);
         }
     }
 
     /// The item of `file`, or `None` when its config fails, a config excludes it, the diff
-    /// scope leaves it out, or it cannot be read.
+    /// scope leaves it out, or it cannot be read. `excluded_by` gets the `exclude` pattern
+    /// that covers the file.
     fn item_of_file(
         &self,
         file: &DiscoveredFile,
         resolved: &Resolved,
+        excluded_by: &mut Option<String>,
         run: &mut Run,
     ) -> Option<Item> {
         let canonical = resolved.path.clone();
@@ -2290,14 +2401,15 @@ impl Collector<'_> {
             config_or_skip(self.configs, self.request, &canonical, file, &shown, run).ok()?;
         // Exclusions apply first, whether the config was found or named with `--config`,
         // so an excluded file is never read, parsed or reported.
-        if excluded(
+        *excluded_by = excluded(
             config.as_ref(),
             &self.request.root,
             &canonical,
             file,
             &shown,
             run,
-        ) {
+        );
+        if excluded_by.is_some() {
             return None;
         }
         if !crate::diff_scope::in_scope(self.request, &canonical) {
@@ -2324,8 +2436,8 @@ impl Collector<'_> {
     }
 }
 
-/// Whether the config of `file` excludes it. A named file that `exclude` covers is recorded
-/// by [`Run::named_excluded`]. A walked one is dropped silently.
+/// The `exclude` pattern of the config of `file` that excludes it, if any. A named file that
+/// `exclude` covers is recorded by [`Run::named_excluded`]. A walked one is dropped silently.
 fn excluded(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
     root: &Path,
@@ -2333,14 +2445,12 @@ fn excluded(
     file: &DiscoveredFile,
     shown: &str,
     run: &mut Run,
-) -> bool {
-    let Some(pattern) = excluded_pattern(config, root, canonical) else {
-        return false;
-    };
+) -> Option<String> {
+    let pattern = excluded_pattern(config, root, canonical)?;
     if file.named {
-        run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
+        run.named_excluded(shown, file.kind == FileKind::Extracted, pattern.clone());
     }
-    true
+    Some(pattern)
 }
 
 /// The `exclude` pattern that covers a file, from its config or, with none, from the built-in

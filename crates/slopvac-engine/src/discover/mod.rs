@@ -259,6 +259,8 @@ pub struct Discovery {
     pub files: Vec<DiscoveredFile>,
     /// Explicit files that no selected kind covers.
     pub skipped: Vec<Skipped>,
+    /// Each target that was walked as a directory, by the path walked, in target order.
+    pub directories: Vec<PathBuf>,
     /// Informational notes; they do not change the exit status.
     pub notes: Vec<String>,
 }
@@ -320,6 +322,7 @@ pub fn discover<S: AsRef<str>>(
         let path = cleaned.as_path();
         if path.is_dir() {
             walk_dir(path, &options, &mut out)?;
+            out.directories.push(cleaned);
         } else if path.is_file() {
             explicit(path, &options, &mut out)?;
         } else {

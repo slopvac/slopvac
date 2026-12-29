@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
@@ -499,13 +499,15 @@ pub fn validate(config: &LoadedConfig, rules: &Catalog) -> Result<Vec<Notice>, C
 /// As [`validate`], for a config whose plugins the run does not load, against `core`, the
 /// core catalogue: only the `rules` and `categories` keys qualified with `core:` are checked,
 /// since a bare key or a key of another plugin may name what an unloaded plugin defines.
-/// Styles, plugin layers and the blocklist notice are not checked.
+/// Styles, plugin layers and the blocklist notice are not checked. A renamed key that
+/// `reported` holds gets no notice, as for [`validate_in_run`].
 ///
 /// # Errors
 /// `config-unknown-category` for a `core:` category that the core does not define.
 pub(crate) fn validate_core_keys(
     config: &LoadedConfig,
     core: &Catalog,
+    reported: &mut ReportedRenames,
 ) -> Result<Vec<Notice>, CliError> {
     let is_core = |setting: &&Setting| {
         matches!(setting.path.as_slice(), [head, key, ..]
@@ -520,6 +522,7 @@ pub(crate) fn validate_core_keys(
                 .map_err(|located| located.error)?;
         }
     }
+    reported.keep_new(config, &mut notes.renamed);
     rule_notices(notes)
 }
 
@@ -547,6 +550,84 @@ pub(crate) fn notices_or_record(
 pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
+) -> Result<Vec<Notice>, Box<Located>> {
+    validate_reported(config, rules, &mut ReportedRenames::default())
+}
+
+/// As [`validate`], for one config of a run that checks several: a renamed key that
+/// `reported` holds, which an earlier config of the run read from the same file, gets no
+/// second notice.
+///
+/// # Errors
+/// As [`validate`].
+pub(crate) fn validate_in_run(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    reported: &mut ReportedRenames,
+) -> Result<Vec<Notice>, CliError> {
+    validate_reported(config, rules, reported).map_err(|located| located.error)
+}
+
+/// The renamed keys that a run has reported, by the file that holds each key and not by the
+/// label the report gives that file: two configs label one fragment from their own roots, and
+/// two fragments can share a label.
+#[derive(Default)]
+pub(crate) struct ReportedRenames(HashSet<RenamedSite>);
+
+/// The identity of a config file, as [`LoadedConfig::file_labels`] tells files apart.
+#[derive(PartialEq, Eq, Hash)]
+enum FileIdentity {
+    /// The resolved path of a file on disk, kept as a path: two names that are not UTF-8 can
+    /// read alike as text.
+    Disk(PathBuf),
+    /// The pack file that a source names, for a file that is not on disk.
+    Pack(String),
+}
+
+/// Where a renamed key sits: the identity of its file ([`file_identity`]), its line and column,
+/// and the old id. The layer is left out, as one file is the project config of one config and
+/// an `extends` target of another.
+type RenamedSite = (
+    FileIdentity,
+    Option<NonZeroUsize>,
+    Option<NonZeroUsize>,
+    String,
+);
+
+impl ReportedRenames {
+    /// Keep the keys of `renamed`, which `config` read, that the run has not reported yet. A
+    /// key of no file is always kept.
+    fn keep_new(&mut self, config: &LoadedConfig, renamed: &mut Vec<RenamedRule>) {
+        renamed.retain(|key| {
+            let source = key.source();
+            let Some(file) = file_identity(config, source) else {
+                return true;
+            };
+            self.0
+                .insert((file, source.line, source.column, key.rule().to_owned()))
+        });
+    }
+}
+
+/// The identity of the file of `source`, one of the files of `config`.
+fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<FileIdentity> {
+    let display = source.file.as_deref()?;
+    let resolved = config
+        .files
+        .iter()
+        .find(|file| file.display == display)
+        .and_then(|file| file.resolved.as_ref());
+    Some(resolved.map_or_else(
+        || FileIdentity::Pack(display.to_owned()),
+        |path| FileIdentity::Disk(path.clone()),
+    ))
+}
+
+/// The notices of [`validate_located`]; a renamed key that `reported` holds gets none.
+fn validate_reported(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    reported: &mut ReportedRenames,
 ) -> Result<Vec<Notice>, Box<Located>> {
     // The `styles` setting that won is the one with the bad name.
     let styles = config
@@ -583,6 +664,7 @@ pub fn validate_located(
     if let Some(fixers) = config.project_setting(&["hooks", "fixers"]) {
         notes.renamed.extend(renamed_fixer_rules(fixers));
     }
+    reported.keep_new(config, &mut notes.renamed);
     let conflicts = style_conflicts(config, rules);
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.

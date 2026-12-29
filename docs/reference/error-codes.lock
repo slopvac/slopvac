@@ -951,6 +951,7 @@ index-rollback notice
 index-signature-invalid notice
 index-unknown error
 input-excluded text
+input-excluded-patterns text
 input-not-utf8 error
 input-unreadable error
 input-unsupported error
