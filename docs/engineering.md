@@ -1806,7 +1806,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - in `slopvac-config`: the TOML parse (`toml_edit`, in `tree::parse_toml`), which `slopvac.toml` and the files it extends go through.
 - Standard: "Keep panics out of library code" ([Errors](#errors))
 - Reason:
-  - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs (`to_mdast.rs:193` and `to_mdast.rs:1277`), `toml_edit` panics on small front-matter and `slopvac.toml` inputs when it is built with `toml_parser` 1.1.7 (the shipped lock holds 1.1.5, which returns an error), and upstream has no fixed release.
+  - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs (`to_mdast.rs:193` and `to_mdast.rs:1277`, fixed in the vendored copy, with other `unreachable!` sites still reachable, such as `to_mdast.rs:1252`), `toml_edit` panics on small front-matter and `slopvac.toml` inputs when it is built with `toml_parser` 1.1.7 (the shipped lock holds 1.1.5, which returns an error), and upstream has no fixed release.
   - Under `abort`, one such file stops the whole run with signal 6 (exit 134) and no report, and in the language server it stops the process.
   - A contained panic turns the file into a `lint-failed` notice, and the run exits 2.
   - `slopvac-parse` maps it to `ParseError::Parser` (`parse-parser-failed`, "the parser failed on this input") for MDX, Markdown and HTML, and `frontmatter-spans` and `slopvac-config` map it to their `ParseError` with the same fixed message and no span, which `slopvac-config` reports as `config-parse` with exit 2.
@@ -1856,7 +1856,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true (the front-matter fuzz crate does not link `slopvac-config` and checks the first two).
   - Every other panic calls the previous hook, which aborts.
   - Alternatives considered: remove the seeds and accept the early stop (rejected, it blinds the target to every other bug), and `catch_unwind` in the harness (rejected, libFuzzer's hook has already aborted).
-  - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817).
+  - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817). The vendored copy fixes those five, and others stay reachable (line 1252, an MDX JSX tag left open in ATX heading text, and line 160 after a link in setext heading text).
   - The file holds about 40 `unreachable!` and `debug_assert!` sites, and each one is contained and reported as `lint-failed` with exit 2.
   - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
   - A new `toml_edit` panic at the same line of the same version is masked.

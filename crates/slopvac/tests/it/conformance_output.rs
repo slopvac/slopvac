@@ -122,8 +122,9 @@ fn split(output: &std::process::Output) -> Split {
     }
 }
 
-/// The first REPRODUCER of `lint_parser_panic.rs`: the MDX parser panics on it.
-const PARSER_PANIC: &[u8] = b"=\n=\n=\na\n=\n";
+/// `ATX_UNCLOSED_TAG` of `lint_parser_panic.rs`: the vendored MDX parser panics on it
+/// (`to_mdast.rs:1252`).
+const PARSER_PANIC: &[u8] = b"# <a> #\n";
 
 /// Remove every ANSI escape sequence: `ESC [ ... final byte`, and `ESC ] ... BEL` or `ESC \`.
 fn strip_escapes(text: &str) -> String {

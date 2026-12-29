@@ -1271,10 +1271,10 @@ fn on_exit_heading_setext_underline_sequence(context: &mut CompileContext) {
     let head = context.bytes[position.start.index];
     let depth = if head == b'-' { 2 } else { 1 };
 
+    // An MDX JSX tag opened in the heading text and not closed there is still on the stack.
+    // Exiting the heading then reports the unclosed tag.
     if let Node::Heading(node) = context.tail_mut() {
         node.depth = depth;
-    } else {
-        unreachable!("expected heading on stack");
     }
 }
 

@@ -27,6 +27,19 @@ Each change is its own commit in slopvac, applied to the files of the crate arch
    `e26c525bd713a2f90a17c7c15c5fef4c0033352e`), the `src/` part only. A character reference
    with no `;` at the end of an MDX JSX attribute value, such as `<a b="&a">`, read one byte
    past the value and panicked at line 196. The value now keeps the reference as written.
+2. `src/construct/heading_setext.rs`: markdown-rs#287 by Hakan Serce
+   (https://github.com/wooorm/markdown-rs/pull/287, head
+   `132758fbc70030592054b2e57d19ed05765d6b49`), the `src/` part only. A setext underline
+   that follows no paragraph moves into the paragraph after it. When that paragraph had an
+   underline of its own, the heading started at an event the move had removed, so the
+   events did not nest. `to_mdast` then panicked at lines 193 ("Cannot push to
+   non-parent"), 1817 and 1819 (`mismatched (non-jsx)`) and at the `debug_assert_eq!` of
+   line 160.
+3. `src/to_mdast.rs`, slopvac's own: an MDX JSX tag left open in setext heading text, such as
+   `<>\t -\n --`, is still the tail when the underline sequence exits, and
+   `on_exit_heading_setext_underline_sequence` hit `unreachable!("expected heading on
+   stack")` at line 1277. It now sets the depth only when the tail is the heading. The exit
+   of the heading then reports the unclosed tag as an MDX error. Not yet filed upstream.
 
 ## Update
 

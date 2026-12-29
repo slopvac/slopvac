@@ -7,7 +7,7 @@ use markdown::mdast::{AttributeContent, AttributeValue, Node};
 use markdown::{ParseOptions, to_mdast};
 use rstest::rstest;
 use slopvac_model::Span;
-use slopvac_parse::{ParseError, mdx_syntax_spans, parse_mdx};
+use slopvac_parse::{ParseError, mdx_syntax_spans, parse_html, parse_markdown, parse_mdx};
 
 fn whole(source: &str) -> Span {
     Span::new(0, source.len()).unwrap()
@@ -53,6 +53,73 @@ fn a_reference_with_no_semicolon_ends_an_attribute_value(
 #[test]
 fn an_unclosed_element_with_the_reference_is_a_syntax_error() {
     let source = "<a b=\"&a\">";
+    let result = parse_mdx(source, whole(source));
+    assert!(matches!(result, Err(ParseError::Mdx(_))), "{result:?}");
+}
+
+/// What `parse_document` runs for a fuzz input: the first byte picks the entry point and the
+/// start of the body, the rest is the document.
+fn replay(seed: &[u8]) -> Vec<Result<(), ParseError>> {
+    let (&selector, rest) = seed.split_first().unwrap();
+    let source = std::str::from_utf8(rest).unwrap();
+    let start = if selector & 0b1000 == 0 {
+        0
+    } else {
+        usize::from(selector >> 4) % (source.len() + 1)
+    };
+    let body = Span::new(start, source.len()).unwrap();
+    let picked = match selector & 0b11 {
+        0 => parse_markdown(source, body).map(drop),
+        1 => parse_mdx(source, body).map(drop),
+        2 => mdx_syntax_spans(source, body).map(drop),
+        _ => parse_html(source, body).map(drop),
+    };
+    let all = whole(source);
+    vec![
+        picked,
+        parse_mdx(source, all).map(drop),
+        mdx_syntax_spans(source, all).map(drop),
+    ]
+}
+
+/// The `fuzz/seeds/parse_document/rv-panic-*` inputs, copied here so a change to them
+/// rebuilds this crate. `markdown` 1.0.0 panicked on each one in `to_mdast`, at lines 193,
+/// 1277, 1817 and 1819, at the `debug_assert_eq!` of line 160, or in
+/// `util/character_reference.rs`. Each now parses or is an MDX syntax error.
+#[rstest]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-0b30e1e0c8209a35fd44464f7255cb018a6a712e"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-24d1e8bf7264c09fe8b3c6a8168c4d7e4d639904"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-27156a606bf1c53fa005e9620dd591f5c407b070"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-344aa588808f60139d8a067bc94945fe84745d11"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-608b550a4d3afa2d00da5f800a6d41b86660b0fd"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-66ba5b9bc8d8a9ed7fa54b9e19858c96329bd08b"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-b582624864ba01ac257772f77b732bea5260641e"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-ba3dad8f104bcc858791f2b3dde3de07b43baff3"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-bfeeb953be18785f333ed3464bb6379876743c2a"))]
+#[case(include_bytes!("../fixtures/parse-document/rv-panic-dae2ca88002a2086509ac93de8f1982d1e9953d4"))]
+fn a_fuzz_seed_is_never_a_parser_failure(#[case] seed: &[u8]) {
+    for result in replay(seed) {
+        assert!(!matches!(result, Err(ParseError::Parser)), "{result:?}");
+    }
+}
+
+/// Setext underlines after an underline that follows no paragraph (markdown-rs#287, the
+/// input of markdown-rs#208): `to_mdast.rs:193`, "Cannot push to non-parent".
+#[test]
+fn stacked_setext_underlines_parse() {
+    let source = "=\n=\n=\na\n=\n";
+    assert!(parse_mdx(source, whole(source)).is_ok());
+    assert!(mdx_syntax_spans(source, whole(source)).is_ok());
+}
+
+/// An MDX JSX tag left open in setext heading text: `to_mdast.rs:1277`, "expected heading on
+/// stack". It is the error for the unclosed tag.
+#[test]
+fn an_unclosed_tag_in_setext_heading_text_is_a_syntax_error() {
+    let source = "<>\t -\n --";
     let result = parse_mdx(source, whole(source));
     assert!(matches!(result, Err(ParseError::Mdx(_))), "{result:?}");
 }

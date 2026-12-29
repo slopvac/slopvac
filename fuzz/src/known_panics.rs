@@ -44,7 +44,8 @@ enum Line {
 /// starting at the crate directory, and the lines of it.
 const ALLOWED: [(&str, Line); 3] = [
     // The file holds about 40 `unreachable!` and `debug_assert!` sites, each one contained
-    // and reported as a parse error; fuzzing found five of them in three dispatches.
+    // and reported as a parse error. The vendored copy fixes the five that fuzzing found
+    // (lines 193, 1277, 1817, 1819 and 160), and others stay reachable, such as line 1252.
     ("vendor/markdown/src/to_mdast.rs", Line::Any),
     (
         "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
@@ -201,19 +202,11 @@ mod tests {
         }
     }
 
-    /// The seed of `parse_document` that makes `markdown` 1.0.0 panic at `to_mdast.rs:1277`
-    /// (checked by `markdown_panics_on_the_seed`), without the selector byte.
-    const MDX_SEED: &str = "<>\t -\n --";
-    /// The `parse_document` crash `crash-27156a606bf1c53fa005e9620dd591f5c407b070`, without
-    /// the selector byte: `markdown` 1.0.0 panics at `to_mdast.rs:1819` through `mdx_syntax_spans`.
-    const MDX_SPANS_1819: &str = "\n\x06\x03R\n=\r\n=\n\t\0=\n=\n)\0\x15";
-    /// The `parse_document` crash `crash-24d1e8bf7264c09fe8b3c6a8168c4d7e4d639904`, without
-    /// the selector byte: the `debug_assert_eq!` at `to_mdast.rs:160`.
-    const MDX_SPANS_160: &str = "2\x03\n\n\x06\n=\r\n=\n`~`\r\x06\r\n=\n=";
-    /// The `parse_document` crash `crash-b582624864ba01ac257772f77b732bea5260641e` of dispatch
-    /// 49399107815, without the selector byte (`0x06`): `markdown` 1.0.0 panics at
-    /// `to_mdast.rs:1817`, `unreachable!("mismatched (non-jsx): GfmStrikethrough / HeadingSetext")`.
-    const MDX_SPANS_1817: &str = "\x03\n\x06}\0M<\n=\r\n=\n~-~\r~\x06 \n=";
+    /// An MDX JSX tag left open in ATX heading text: the vendored `markdown` panics at
+    /// `to_mdast.rs:1252`, "expected heading on stack" (checked by
+    /// `markdown_panics_on_the_seed`). The `parse_document` seeds of lines 193, 1277, 1817,
+    /// 1819 and 160 no longer panic with the vendored copy.
+    const MDX_SEED: &str = "# <a> #\n";
     const SCENARIO: &str = "SLOPVAC_KNOWN_PANICS_SCENARIO";
     const CHILD: &str = "known_panics::tests::child";
 
@@ -256,17 +249,6 @@ mod tests {
                 let parsed = slopvac_parse::parse_mdx(MDX_SEED, body);
                 assert!(matches!(parsed, Err(slopvac_parse::ParseError::Parser)));
             }
-            // The real panics at lines 1819, 160 and 1817, through `mdx_syntax_spans` as `parse_document` calls it.
-            "mdx-spans-1819" | "mdx-spans-160" | "mdx-spans-1817" => {
-                let source = match scenario.as_str() {
-                    "mdx-spans-1819" => MDX_SPANS_1819,
-                    "mdx-spans-160" => MDX_SPANS_160,
-                    _ => MDX_SPANS_1817,
-                };
-                let body = Span::new(0, source.len()).expect("a span");
-                let spans = slopvac_parse::mdx_syntax_spans(source, body);
-                assert!(matches!(spans, Err(slopvac_parse::ParseError::Parser)));
-            }
             // The real known panic, with no containing call around it.
             "listed-uncontained" => {
                 let _ = catch_unwind(|| markdown::to_mdast(MDX_SEED, &mdx_options()));
@@ -299,13 +281,5 @@ mod tests {
     fn a_listed_panic_inside_a_containing_call_does_not_abort() {
         let status = run_child("listed-contained");
         assert_eq!(status.code(), Some(0), "{status:?}");
-    }
-
-    #[test]
-    fn the_contained_to_mdast_panics_at_1819_160_and_1817_do_not_abort() {
-        for scenario in ["mdx-spans-1819", "mdx-spans-160", "mdx-spans-1817"] {
-            let status = run_child(scenario);
-            assert_eq!(status.code(), Some(0), "{scenario}: {status:?}");
-        }
     }
 }
