@@ -56,6 +56,9 @@ def test_every_caller_names_its_job_heavy_and_passes_only_its_inputs(workflow):
         assert body["with"] == {"gate": "false"}
     elif workflow == "publish-pypi.yml":
         assert body["with"] == {"scope": "full"}
+    elif workflow == "nightly.yml":
+        # The weekly run passes `full`; tests/test_nightly_weekly_full.py runs the expression.
+        assert set(body["with"]) == {"scope"}
     else:
         assert "with" not in body
     assert "!cancelled()" in body["if"]

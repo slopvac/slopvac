@@ -144,6 +144,28 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",),
     ),
+    # The core category JSON that the plugin loader embeds. `--prune` deletes a category file
+    # the converter no longer writes, so an obsolete one shows up as a deletion. The check run
+    # passes `--check`: the converter writes into a temporary directory and compares, so the
+    # check never truncates or deletes a file in the checkout.
+    Entry(
+        "core-categories",
+        (
+            *UV_DEV,
+            "scripts/contract/convert_rules_v2_to_v3.py",
+            "crates/slopvac-plugin-loader/core/categories",
+            "--prune",
+        ),
+        inputs=(
+            "scripts/contract/convert_rules_v2_to_v3.py",
+            "scripts/contract/v3_rule_overrides.json",
+            "scripts/contract/v3_added_rules.json",
+            "docs/contract/compat/removed-rules.toml",
+            "tests/fixtures/rules-2x",
+        ),
+        outputs=("crates/slopvac-plugin-loader/core/categories",),
+        check_flag="--check",
+    ),
     Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),

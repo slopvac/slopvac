@@ -405,6 +405,11 @@ generated:
   - 'scripts/contract/rust_markers.py'
   - 'scripts/release_gate.py'
   - 'docs/contract/compat/**'
+  # The core category JSON (under crates/) and what the converter reads to write it.
+  - 'scripts/contract/convert_rules_v2_to_v3.py'
+  - 'scripts/contract/v3_rule_overrides.json'
+  - 'scripts/contract/v3_added_rules.json'
+  - 'tests/fixtures/rules-2x/**'
   - 'action.yml'
   - '.pre-commit-hooks.yaml'
   - 'tests/**/*.py'

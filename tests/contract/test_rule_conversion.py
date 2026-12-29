@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -463,6 +466,95 @@ def test_no_shipped_category_describes_a_removed_check() -> None:
     ]
     text = _shipped_text()
     assert [p for p in described if p in text] == []
+
+
+def _generated_module():
+    """scripts/generated.py, loaded as a module."""
+    spec = importlib.util.spec_from_file_location("generated", ROOT / "scripts" / "generated.py")
+    assert spec is not None and spec.loader is not None
+    generated = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = generated  # a dataclass looks its module up
+    spec.loader.exec_module(generated)
+    return generated
+
+
+def _core_categories_entry():
+    """The core-categories entry of scripts/generated.py."""
+    (entry,) = [e for e in _generated_module().ENTRIES if e.name == "core-categories"]
+    return entry
+
+
+def test_the_generated_entry_names_every_file_the_converter_reads() -> None:
+    # `--changed` and the PR path class follow the inputs; a missing one skips the check.
+    read = [
+        convert.DEFAULT_RULES_DIR,
+        convert.RULE_OVERRIDES_FILE,
+        convert.ADDED_RULES_FILE,
+        convert.REMOVED_RULES_FILE,
+        ROOT / "scripts" / "contract" / "convert_rules_v2_to_v3.py",
+    ]
+    inputs = set(_core_categories_entry().inputs)
+    assert [p for p in read if p.relative_to(ROOT).as_posix() not in inputs] == []
+
+
+def test_the_generated_entry_deletes_a_category_file_the_converter_no_longer_writes(
+    tmp_path: Path,
+) -> None:
+    # scripts/generated.py runs this command and then compares the directory with git, so
+    # a stale file left in place would pass its drift check.
+    entry = _core_categories_entry()
+    (output,) = entry.outputs
+    script = entry.command.index("scripts/contract/convert_rules_v2_to_v3.py")
+    argv = [str(tmp_path) if arg == output else arg for arg in entry.command[script + 1 :]]
+    (tmp_path / "obsolete-category.json").write_text("{}\n", encoding="utf-8")
+    assert convert.main(argv) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        p.name for p in SHIPPED_CATEGORIES.glob("*.json")
+    )
+
+
+def test_the_generated_check_reports_an_obsolete_category_without_touching_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The check run must not write the checkout: a concurrent save would be overwritten,
+    # and an interrupted write would leave invalid JSON behind.
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    generated = _generated_module()
+    entry = _core_categories_entry()
+    (output,) = entry.outputs
+    repo = tmp_path / "repo"
+    shutil.copytree(SHIPPED_CATEGORIES, repo / output)
+    (repo / output / "obsolete-category.json").write_text("{}\n", encoding="utf-8")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
+    before = {p: p.read_bytes() for p in (repo / output).iterdir()}
+    # The converter of this checkout, run by this interpreter, on the fixture's category dir.
+    script = entry.command.index("scripts/contract/convert_rules_v2_to_v3.py")
+    command = (sys.executable, str(ROOT / entry.command[script]), *entry.command[script + 1 :])
+    monkeypatch.setattr(generated, "ROOT", repo)
+    monkeypatch.setattr(generated, "ENTRIES", (dataclasses.replace(entry, command=command),))
+
+    assert generated.main(["--only", "core-categories"]) == 1
+    assert {p: p.read_bytes() for p in (repo / output).iterdir()} == before
+    assert "obsolete-category.json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", ["none", "edited", "missing"])
+def test_the_converter_check_compares_names_and_bytes_and_writes_nothing(
+    tmp_path: Path, change: str
+) -> None:
+    shutil.copytree(SHIPPED_CATEGORIES, tmp_path, dirs_exist_ok=True)
+    first = sorted(tmp_path.glob("*.json"))[0]
+    if change == "edited":
+        first.write_bytes(first.read_bytes() + b" ")
+    elif change == "missing":
+        first.unlink()
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    assert convert.main([str(tmp_path), "--prune", "--check"]) == (change != "none")
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
 
 
 def test_shipped_core_categories_are_exactly_the_converter_output() -> None:

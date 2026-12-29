@@ -1,5 +1,10 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 name: Nightly
+# The title marks a full-suite run, the weekly one or a dispatch with `scope: full`, so the
+# release gate (scripts/release_gate.py) and the tracking issue (scripts/ci/nightly_issue.py)
+# judge it apart from the daily runs. The run list carries no dispatch inputs; the gate
+# reads the scope from this title.
+run-name: ${{ (github.event.schedule == '41 3 * * 1' || inputs.scope == 'full') && 'Nightly (full suite)' || 'Nightly' }}
 
 # The heavy test tier (heavy.yml), the full security scans of main, the SARIF uploads
 # that code scanning compares pull requests against, and CodeQL. The heavy tier runs on
@@ -17,8 +22,25 @@ name: Nightly
 # on main and skip pushes. The cache keys match test.yml's (tests/test_nightly_cache_writers.py).
 on:
   schedule:
-    - cron: "41 3 * * *"
+    # Every day but Monday.
+    - cron: "41 3 * * 0,2-6"
+    # Monday replaces that day's run: the heavy tier runs the whole suite on every leg, as a
+    # release candidate does (slopvac-8l4.23.177.106), and the other jobs run once as on any
+    # day. A failure that only the whole suite shows on one platform, macOS above all, then
+    # appears before a cut, not at publish. A daily pass does not clear it: the release gate
+    # and the tracking issue follow the latest full run on its own.
+    - cron: "41 3 * * 1"
   workflow_dispatch:
+    inputs:
+      # `full` runs the whole suite on every heavy leg, as the Monday run does. The release
+      # gate counts such a run on main as full-suite evidence.
+      scope:
+        description: Heavy-tier scope
+        type: choice
+        options:
+          - surface
+          - full
+        default: surface
 
 permissions:
   contents: read
@@ -45,10 +67,13 @@ jobs:
     needs: since
     if: >-
       ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      github.event.schedule == '41 3 * * 1' ||
       needs.since.outputs.changed != 'false') }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+    with:
+      scope: ${{ (github.event.schedule == '41 3 * * 1' || inputs.scope == 'full') && 'full' || 'surface' }}
 
   # Every first-party plugin, validated, tested and double-built with the binary from this
   # checkout and with the latest signed v3 release. A pull request or queue run checks only
@@ -271,10 +296,11 @@ jobs:
         run: uv run --frozen --extra dev pytest -m live_upstream tests/test_integration_descriptors.py
 
   # One tracking issue for a failed nightly: opened or commented with the failing jobs and the
-  # run link, and closed by the next nightly that passes. The lead's pass turns each failure
+  # run link, and closed by the next nightly that passes. The weekly full-suite run keeps its
+  # own issue, which only a passing full run closes. The lead's pass turns each failure
   # into a bead. Only this job holds `issues: write`; it checks out nothing but the script.
-  # Only a scheduled run counts, as the release gate judges only those: a dispatch stays
-  # quiet, and a rerun of an older scheduled run changes nothing once a newer one completed.
+  # Only a scheduled run counts: a dispatch stays quiet, even a full one the release gate
+  # accepts, and a rerun of an older scheduled run changes nothing once a newer one completed.
   nightly-issue:
     name: Nightly tracking issue
     needs:
@@ -309,5 +335,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
+          NIGHTLY_SCOPE: ${{ (github.event.schedule == '41 3 * * 1' || inputs.scope == 'full') && 'full' || 'surface' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/ci/nightly_issue.py

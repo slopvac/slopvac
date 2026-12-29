@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.workflow_expr import render
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "nightly_issue.py"
 SPEC = importlib.util.spec_from_file_location("nightly_issue", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -65,7 +67,8 @@ class FakeGitHub:
     def __init__(self):
         self.labels: set[str] = set()
         self.issues: list[dict[str, Any]] = []
-        self.completed: list[int] = []
+        # (run_number, display_title) of each completed scheduled run.
+        self.completed: list[tuple[int, str]] = []
         self.routes = {
             "POST labels": self.create_label,
             "GET issues": self.list_issues,
@@ -106,9 +109,10 @@ class FakeGitHub:
         return {"name": fields["name"]}, 0, ""
 
     def list_issues(self, _parts, _fields, query):
-        assert f"labels={issue.LABEL}" in query and "state=open" in query, query
+        params = dict(urllib.parse.parse_qsl(query))
+        assert params.get("state") == "open", query
         found = [
-            i for i in self.issues if i["state"] == "open" and issue.LABEL in i["labels"]
+            i for i in self.issues if i["state"] == "open" and params["labels"] in i["labels"]
         ]
         return found[:1], 0, ""
 
@@ -117,6 +121,7 @@ class FakeGitHub:
             "number": len(self.issues) + 1,
             "state": "open",
             "labels": [fields["labels[]"]],
+            "title": fields["title"],
             "comments": [],
         }
         self.issues.append(new)
@@ -135,22 +140,24 @@ class FakeGitHub:
         filters = {k: params.get(k) for k in ("event", "branch", "status")}
         assert filters == {"event": "schedule", "branch": "main", "status": "completed"}
         newest = sorted(self.completed, reverse=True)[: int(params.get("per_page", "30"))]
-        return {"workflow_runs": [{"run_number": n} for n in newest]}, 0, ""
+        runs = [{"run_number": n, "display_title": title} for n, title in newest]
+        return {"workflow_runs": runs}, 0, ""
 
     @staticmethod
     def reply(argv, body, code=0, stderr=""):
         return subprocess.CompletedProcess(argv, code, json.dumps(body), stderr)
 
 
-def run_nightly(monkeypatch, github, result: str, run: int) -> int:
+def run_nightly(monkeypatch, github, result: str, run: int, scope: str = "surface") -> int:
     monkeypatch.setattr(issue.subprocess, "run", github)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setenv("RUN_URL", f"https://example/run/{run}")
     monkeypatch.setenv("GITHUB_SHA", "abc")
     monkeypatch.setenv("GITHUB_RUN_NUMBER", str(run))
     monkeypatch.setenv("NEEDS", json.dumps({"heavy": {"result": result}}))
+    monkeypatch.setenv("NIGHTLY_SCOPE", scope)
     code = issue.main()
-    github.completed.append(run)
+    github.completed.append((run, issue.SCOPES[scope][2]))
     return code
 
 
@@ -168,12 +175,32 @@ def test_a_passing_rerun_of_an_older_nightly_leaves_the_newer_failure_open(monke
     github = FakeGitHub()
     _ = run_nightly(monkeypatch, github, "success", 1)
     _ = run_nightly(monkeypatch, github, "failure", 2)
-    github.completed.remove(1)  # a rerun puts run 1 back in progress
+    github.completed.remove((1, "Nightly"))  # a rerun puts run 1 back in progress
     _ = run_nightly(monkeypatch, github, "success", 1)
     assert [(i["state"], len(i["comments"])) for i in github.issues] == [("open", 0)]
-    github.completed.remove(2)  # a rerun of the newest run still closes the issue
+    github.completed.remove((2, "Nightly"))  # a rerun of the newest run still closes the issue
     _ = run_nightly(monkeypatch, github, "success", 2)
     assert [(i["state"], len(i["comments"])) for i in github.issues] == [("closed", 1)]
+
+
+def test_a_daily_pass_leaves_the_weekly_full_suite_failure_open(monkeypatch):
+    github = FakeGitHub()
+    _ = run_nightly(monkeypatch, github, "failure", 1, scope="full")
+    _ = run_nightly(monkeypatch, github, "success", 2)
+    _ = run_nightly(monkeypatch, github, "failure", 3)
+    states = [(i["title"], i["state"]) for i in github.issues]
+    assert states == [(issue.SCOPES["full"][1], "open"), (issue.SCOPES["surface"][1], "open")]
+    _ = run_nightly(monkeypatch, github, "success", 4, scope="full")
+    assert [i["state"] for i in github.issues] == ["closed", "open"]
+
+
+def test_the_run_titles_are_the_ones_nightly_yml_names_its_runs():
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
+    run_name = yaml.safe_load(workflow.read_text(encoding="utf-8"))["run-name"]
+    assert {
+        scope: render(run_name, {"github.event.schedule": cron})
+        for scope, cron in [("full", "41 3 * * 1"), ("surface", "41 3 * * 0,2-6")]
+    } == {scope: titles[2] for scope, titles in issue.SCOPES.items()}
 
 
 def test_a_label_error_other_than_already_exists_stops_the_script(monkeypatch):

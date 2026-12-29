@@ -668,6 +668,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
     workflows = pull_request_workflows()
     assert set(workflows) == {
         "release-gate.yml",
+        "release-guards.yml",
         "release.yml",
         "test.yml",
         "ts-sdk.yml",
@@ -686,6 +687,9 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         ]
         if name == "test.yml":
             expected = ["opened", "edited", *expected[1:], "labeled", "unlabeled"]
+        # release-guards.yml reads the body, so an edit runs it again.
+        if name == "release-guards.yml":
+            expected = ["opened", "edited", *expected[1:]]
         assert workflow["on"]["pull_request"]["types"] == expected, name
 
 
@@ -760,6 +764,7 @@ ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
     ("release-gate.yml", "ts-sdk-referee"),
+    ("release-guards.yml", "release-guards"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("ts-sdk.yml", "changes"),

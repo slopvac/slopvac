@@ -209,7 +209,10 @@ def published_targets() -> set[str]:
 def test_a_release_candidate_runs_the_whole_suite_on_every_published_target():
     heavy = workflow("publish-pypi.yml")["jobs"]["heavy"]
     assert heavy["with"]["scope"] == "full"
-    assert "with" not in workflow("nightly.yml")["jobs"]["heavy"]
+    # The daily run keeps the surface; the Monday run and a `scope: full` dispatch run it all.
+    assert workflow("nightly.yml")["jobs"]["heavy"]["with"] == {
+        "scope": "${{ (github.event.schedule == '41 3 * * 1' || inputs.scope == 'full') && 'full' || 'surface' }}"
+    }
     published = published_targets()
     assert published, "no publication matrix found"
     assert published - heavy_targets() == set()
