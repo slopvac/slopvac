@@ -2119,8 +2119,9 @@ mod tests {
 
     /// A failed read of an extended file that no watch covers yet, repaired before the stamp
     /// of that file is taken, still differs at the check after the client takes the watch:
-    /// the stamps of a failed read predate a read that failed too, so the server reloads and
-    /// the document is linted again (slopvac-kjzt.38).
+    /// the stamps of a failed read predate a read that failed too, so the client's answer to
+    /// the watch, with no file event, reloads, and the open document is published again with
+    /// its finding in place of `lsp-lint-incomplete` (slopvac-kjzt.38).
     #[test]
     fn an_extended_file_repaired_after_a_failed_read_is_reloaded_at_the_watch_check() {
         let (_dir, root, server) = nested_project();
@@ -2131,24 +2132,160 @@ mod tests {
             "schema_version = 3\nextends = [\"../base.toml\"]\n",
         )
         .unwrap();
-        let linter = server.linter;
-        let project = Arc::clone(&linter.project);
-        let document = root.join("sub/a.md");
+        let project = Arc::clone(&server.linter.project);
+        let session = Session::start(server);
         let (reached, proceed) = pause_at(&project, Stage::ConfigRead);
-        std::thread::scope(|scope| {
-            let lint = scope.spawn(|| linter.lint(&document.display().to_string(), SLOPPY));
-            // The lookup failed on the extended file and has not stamped what it read.
-            reached.recv_timeout(WAIT).unwrap();
-            std::fs::write(&base, "schema_version = 3\n").unwrap();
-            *project.pause.lock().unwrap() = None;
-            proceed.send(()).unwrap();
-            assert!(
-                lint.join().unwrap().is_err(),
-                "the lint read the broken file"
+        let document = root.join("sub/a.md");
+        session.open(&document);
+        // The lookup failed on the extended file and has not stamped what it read.
+        reached.recv_timeout(WAIT).unwrap();
+        std::fs::write(&base, "schema_version = 3\n").unwrap();
+        *project.pause.lock().unwrap() = None;
+        proceed.send(()).unwrap();
+        let watches_base = |m: &serde_json::Value| {
+            m["method"] == "client/registerCapability"
+                && m["params"]["registrations"][0]["registerOptions"]["watchers"]
+                    .as_array()
+                    .is_some_and(|w| {
+                        w.iter()
+                            .any(|w| w["globPattern"] == base.display().to_string())
+                    })
+        };
+        let frames = session.until(&watches_base);
+        let doc = uri_of(&document);
+        assert_eq!(codes_on(&frames, &doc), [["lsp-lint-incomplete"]]);
+
+        // The answer is the only news of the repair: no file event follows it. It is handled
+        // before the next document opens, and the one lint worker takes its jobs in order, so
+        // the reload's lint of the open document is published before the new document's.
+        session.respond(frames.last().unwrap());
+        let barrier = root.join("b.md");
+        session.open(&barrier);
+        let barrier = uri_of(&barrier);
+        let frames = session.until(&|m| published_on(m, &barrier));
+        let relinted = codes_on(&frames, &doc);
+        assert!(
+            relinted
+                .iter()
+                .any(|codes| codes.iter().any(|c| c == LEXICON)),
+            "{relinted:?}"
+        );
+        assert!(
+            !relinted
+                .iter()
+                .flatten()
+                .any(|c| c == "lsp-lint-incomplete"),
+            "{relinted:?}"
+        );
+        session.finish();
+    }
+
+    /// A client of the language server over an in-memory connection, which offers a watch.
+    struct Session {
+        client: lsp_server::Connection,
+        serving: std::thread::JoinHandle<Result<slopvac_lsp::Exit, slopvac_lsp::ServerError>>,
+    }
+
+    impl Session {
+        /// Serve `server` and finish the handshake, taking the first watch registration.
+        fn start(server: ProjectServer) -> Self {
+            let (server_side, client) = lsp_server::Connection::memory();
+            let serving = std::thread::spawn(move || server.into_server().serve(&server_side));
+            let session = Self { client, serving };
+            session.send(lsp_server::Message::Request(lsp_server::Request::new(
+                lsp_server::RequestId::from(1),
+                "initialize".to_owned(),
+                serde_json::json!({"processId": null, "rootUri": null, "capabilities": {
+                    "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}}),
+            )));
+            session.notify("initialized", serde_json::json!({}));
+            let first = session.until(&|m| m["method"] == "client/registerCapability");
+            session.respond(first.last().unwrap());
+            session
+        }
+
+        fn send(&self, message: lsp_server::Message) {
+            self.client.sender.send(message).unwrap();
+        }
+
+        fn notify(&self, method: &str, params: serde_json::Value) {
+            self.send(lsp_server::Message::Notification(
+                lsp_server::Notification::new(method.to_owned(), params),
+            ));
+        }
+
+        /// Accept the server's request `request`.
+        fn respond(&self, request: &serde_json::Value) {
+            let id: lsp_server::RequestId = serde_json::from_value(request["id"].clone()).unwrap();
+            self.send(lsp_server::Message::Response(lsp_server::Response::new_ok(
+                id,
+                serde_json::Value::Null,
+            )));
+        }
+
+        /// Open the document at `path` with the text [`SLOPPY`].
+        fn open(&self, path: &Path) {
+            self.notify(
+                "textDocument/didOpen",
+                serde_json::json!({"textDocument": {"uri": uri_of(path),
+                    "languageId": "markdown", "version": 1, "text": SLOPPY}}),
             );
-        });
-        let changed = linter.reconcile(&linter.watched());
-        assert!(changed.contains(&base), "{changed:?}");
+        }
+
+        /// Every message from the server up to and including the first that `stop` takes.
+        fn until(&self, stop: &dyn Fn(&serde_json::Value) -> bool) -> Vec<serde_json::Value> {
+            let mut frames = Vec::new();
+            loop {
+                let message = self.client.receiver.recv_timeout(WAIT).unwrap();
+                let frame = serde_json::to_value(&message).unwrap();
+                let done = stop(&frame);
+                frames.push(frame);
+                if done {
+                    return frames;
+                }
+            }
+        }
+
+        /// Shut the server down and wait for it to end.
+        fn finish(self) {
+            self.send(lsp_server::Message::Request(lsp_server::Request::new(
+                lsp_server::RequestId::from(2),
+                "shutdown".to_owned(),
+                serde_json::Value::Null,
+            )));
+            self.until(&|m| m["id"] == 2);
+            self.notify("exit", serde_json::Value::Null);
+            self.serving.join().unwrap().unwrap();
+        }
+    }
+
+    /// The diagnostic codes of each publication for the document at `uri` in `frames`.
+    fn codes_on(frames: &[serde_json::Value], uri: &str) -> Vec<Vec<String>> {
+        frames
+            .iter()
+            .filter(|m| published_on(m, uri))
+            .map(diagnostic_codes)
+            .collect()
+    }
+
+    /// The `file` URI of the absolute path `path`.
+    fn uri_of(path: &Path) -> String {
+        format!("file://{}", path.display())
+    }
+
+    /// Whether `message` publishes the diagnostics of the document at `uri`.
+    fn published_on(message: &serde_json::Value, uri: &str) -> bool {
+        message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri
+    }
+
+    /// The codes of the diagnostics that `message` publishes.
+    fn diagnostic_codes(message: &serde_json::Value) -> Vec<String> {
+        message["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap_or_default().to_owned())
+            .collect()
     }
     /// plugin lock that the catalogue of the root config read, created before that build
     /// joined the cache, is named, though no cached build read it.

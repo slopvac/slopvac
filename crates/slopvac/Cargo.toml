@@ -92,6 +92,8 @@ divan.workspace = true
 flate2.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
+# The LSP recovery test in lsp_project.rs runs the server over an in-memory connection.
+lsp-server.workspace = true
 minisign.workspace = true
 predicates.workspace = true
 proptest.workspace = true

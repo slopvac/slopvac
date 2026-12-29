@@ -3098,6 +3098,7 @@ dependencies = [
  "frontmatter-spans",
  "insta",
  "jsonschema",
+ "lsp-server",
  "minisign",
  "predicates",
  "proptest",

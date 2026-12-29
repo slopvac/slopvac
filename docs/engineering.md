@@ -548,6 +548,10 @@ The `slopvac` crate depends on `thiserror` for its loader refusal type. The crat
 
 The `slopvac` crate takes `zip` and `crc32fast` as dev-dependencies, for the fixtures of the binary-routing tests. `zip` writes the Office Open XML, `OpenDocument` and EPUB packages, and `crc32fast` computes the checksum of each PNG chunk, so the tests hold no checksum code of their own. `zip` is a workspace dependency that `slopvac-engine` and `slopvac-office` already use. `crc32fast` was already in `Cargo.lock` through `flate2` and `zip`, and the workspace entry marks it test-only. Neither reaches a release build, and both edges point to external crates, so they add no cycle. Source: [`lint_binary_routing.rs`](../crates/slopvac/tests/it/lint_binary_routing.rs), [`Cargo.toml`](../crates/slopvac/Cargo.toml).
 
+#### slopvac test dependency for the in-process language server
+
+The `slopvac` crate takes `lsp-server` as a dev-dependency, for a test in [`lsp_project.rs`](../crates/slopvac/src/lsp_project.rs) that runs the language server over an in-memory connection with the project linter. The test pauses a config read at a named stage, which a test of the binary cannot reach. `lsp-server` is a workspace dependency that `slopvac-lsp` already uses, so the lock file gains no package. The edge is external and test-only, and the binary's normal dependency graph stays as it was.
+
 #### slopvac-plugins test dependencies
 
 The `slopvac-plugins` crate takes `slopvac-engine` and `zip` as dev-dependencies, for the conformance test that runs the first-party extractors through the wire adapter. `slopvac-engine` supplies them through `builtin_binary_extractor`, and `zip` writes the Office Open XML and `OpenDocument` fixtures. `slopvac-engine` has no path to `slopvac-plugins`, so the edge adds no cycle, and neither reaches a release build. Source: [`binary_extract.rs`](../crates/slopvac-plugins/tests/it/binary_extract.rs), [`Cargo.toml`](../crates/slopvac-plugins/Cargo.toml).
