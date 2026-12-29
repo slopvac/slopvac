@@ -98,9 +98,10 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 
 ## The tag of a run
 
-`--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Two items read the tag:
+`--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Three items read the tag:
 
 - `compat-pending` reads `docs/contract/compat/pending.toml`.
+- `docs-released` is enforced on a stable tag (see [Install docs on a stable release](#install-docs-on-a-stable-release)).
 - `compat-preserve-python` runs the Python preserve tests. A failing test fails on every tag. On a stable tag the run also needs a readable JUnit report, so a pytest run that succeeds without one fails. Only a run that selects no test, and a run in which no test passed, otherwise depend on the tag.
 
 | Tag | `compat-pending` | `compat-preserve-python` selects no test, or no test passed |
@@ -182,7 +183,7 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
    gh workflow run release-candidate-smoke.yml --ref main -f tag=rc/v3.0.0-rc.N
    ```
 
-   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence and the tag and its commit as `candidate_tag` and `candidate`. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record, and so does a run dispatched on any ref but `main`: its first step fails.
+   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. The archive's binary must already be executable; the job does not repair its mode. The lint report must be valid against `schemas/v3/lint-report.schema.json`. Its summary must count the findings of its one document. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence and the tag and its commit as `candidate_tag` and `candidate`. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record, and so does a run dispatched on any ref but `main`: its first step fails.
 3. Check that the run is that workflow, dispatched on `main`, and that it succeeded. The command must print `Release candidate smoke test`, `main`, `workflow_dispatch` and `success`:
 
    ```sh
@@ -208,7 +209,13 @@ The stable tree is the final candidate's tree with only the version changed, so 
 - `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and every file under `docs/guides/`
 - `plugins/*/README.md` and `packages/*/README.md`
 
-It looks for a prerelease version, in PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) or SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma, and for the words "release candidate", in any case. Each match is listed as `path:line`.
+It looks for these matches, in any case:
+
+- An `X.Y.Z` prerelease version anywhere in the text. This covers the PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) and the SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma.
+- A Slopvac install pin whose version is a prerelease in that installer's grammar. The pip, pipx and uv specifiers (`slopvac==3.1rc1`, `slopvac[lsp]>=3.1b2`) use PEP 440. `cargo install slopvac --version 3.1.0-nightly.1` uses SemVer. A `slopvac@VERSION` pin counts under either grammar.
+- The words "release candidate".
+
+Each match is listed as `path:line`.
 
 - On a stable `vX.Y.Z` tag, in both modes, a match fails the item.
 - In full mode with `--candidate`, the promotion check, a match fails the item as well.
@@ -218,6 +225,7 @@ When the item is enforced, it reads the files tracked in the commit of the selec
 
 - The selected tag does not resolve.
 - A file cannot be read as UTF-8.
+- A file is a symlink or lies under one. The item does not follow the link, in any run.
 - A pattern of the list above matches no tracked file.
 
 A run that is not enforced reads the working tree. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
