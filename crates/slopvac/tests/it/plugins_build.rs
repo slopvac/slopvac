@@ -395,6 +395,14 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
     );
     assert_eq!(manifest["annotations"]["dev.slopvac.id"], "acme");
     assert_eq!(manifest["annotations"]["dev.slopvac.version"], "0.1.0");
+    assert_eq!(
+        manifest["annotations"]["org.opencontainers.image.description"],
+        "A slopvac plugin. Install with: slopvac plugins add acme"
+    );
+    assert_eq!(
+        manifest["annotations"]["org.opencontainers.image.source"],
+        "https://github.com/slopvac/slopvac"
+    );
 
     let statement_bytes = fs::read(layout.join("statement.json")).unwrap();
     let statement: Value = serde_json::from_slice(&statement_bytes).unwrap();

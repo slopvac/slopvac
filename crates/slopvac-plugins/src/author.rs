@@ -221,6 +221,13 @@ pub struct Unsigned {
     pub statement: Vec<u8>,
 }
 
+/// The standard annotation a registry page shows as the package description.
+const ANNOTATION_DESCRIPTION: &str = "org.opencontainers.image.description";
+/// The standard annotation that links a registry package page to its repository.
+const ANNOTATION_SOURCE: &str = "org.opencontainers.image.source";
+/// The repository that a plugin package page links.
+const SOURCE_URL: &str = "https://github.com/slopvac/slopvac";
+
 /// The unsigned artifact of `subject` with the pack layer `layer`.
 #[must_use]
 pub fn unsigned(subject: &Subject<'_>, layer: Vec<u8>) -> Unsigned {
@@ -236,6 +243,11 @@ pub fn unsigned(subject: &Subject<'_>, layer: Vec<u8>) -> Unsigned {
         annotations: BTreeMap::from([
             (ANNOTATION_ID.to_owned(), subject.id.to_owned()),
             (ANNOTATION_VERSION.to_owned(), subject.version.to_owned()),
+            (
+                ANNOTATION_DESCRIPTION.to_owned(),
+                messages::package_description(subject.id),
+            ),
+            (ANNOTATION_SOURCE.to_owned(), SOURCE_URL.to_owned()),
         ]),
     };
     let statement = Statement::for_manifest(

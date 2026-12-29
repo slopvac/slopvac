@@ -859,12 +859,16 @@ jobs:
       - name: Push the index under its version
         if: ${{ steps.current.outputs.tagged == 'false' }}
         working-directory: ${{ runner.temp }}/index/layout
+        env:
+          DESCRIPTION: "The slopvac plugin index. Install a plugin with: slopvac plugins add <name>"
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- push "$INDEX:$VERSION" \
             --artifact-type "$ARTIFACT_TYPE" \
             --annotation "dev.slopvac.id=plugin-index" \
             --annotation "dev.slopvac.version=$VERSION" \
+            --annotation "org.opencontainers.image.description=$DESCRIPTION" \
+            --annotation "org.opencontainers.image.source=https://github.com/slopvac/slopvac" \
             "plugin-index.json:${MEDIA_INDEX}" \
             "statement.json:${MEDIA_STATEMENT}" \
             "statement.json.minisig:${MEDIA_SIGNATURE}"

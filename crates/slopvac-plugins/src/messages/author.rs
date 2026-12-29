@@ -25,6 +25,18 @@ pub(crate) enum AuthorText {
     #[code("plugins-author-version-untaggable")]
     #[text("version {version} is longer than the 128 characters of an OCI tag")]
     Untaggable { version: String },
+    /// The description that a registry page shows for a published plugin.
+    #[code("plugins-author-package-description")]
+    #[text("A slopvac plugin. Install with: slopvac plugins add {name}")]
+    PackageDescription { name: String },
+}
+
+/// The sentence of [`AuthorText::PackageDescription`].
+pub(crate) fn package_description(name: &str) -> String {
+    AuthorText::PackageDescription {
+        name: name.to_owned(),
+    }
+    .to_string()
 }
 
 /// The sentence of [`AuthorText::Occupied`].
