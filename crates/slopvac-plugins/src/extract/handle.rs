@@ -24,18 +24,20 @@ use super::{
     open_dir_at, open_regular_at, refused,
 };
 use crate::messages::transport::{TransportPhrase, TransportText};
-use crate::run_copy::{RemoveFailure, open_unsealed_dir, remove_sealed_tree, set_mode};
+use crate::run_copy::{
+    RemoveFailure, grant_owner_through, open_unsealed_dir, remove_sealed_tree, set_mode,
+};
 
 /// Create the directory `name` in `parent` with mode 0700, whatever the umask, and open it
 /// without following a link.
 ///
 /// The directory is made with mode 0700, which the umask can cut. When the handle then shows
-/// another mode, the mode is set by name in `parent` and checked again through the handle, so a
-/// change that reached another file is refused.
+/// another mode, the mode is set through a descriptor on that same directory, never by name, as
+/// [`make_private`] says.
 ///
 /// # Errors
 /// The error of the create or the open, `AlreadyExists` when `name` exists, and
-/// `PermissionDenied` when the mode cannot be set.
+/// `PermissionDenied` when the mode cannot be set or `name` no longer leads to the directory.
 pub(crate) fn create_private_dir_at(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Dir> {
     use cap_std::fs::DirBuilderExt as _;
     let name = name.as_ref();
@@ -43,26 +45,56 @@ pub(crate) fn create_private_dir_at(parent: &Dir, name: impl AsRef<Path>) -> io:
     builder.mode(0o700);
     parent.create_dir_with(name, &builder)?;
     let dir = parent.open_dir_nofollow(name)?;
+    #[cfg(test)]
+    tests::AFTER_OPEN.with(|hook| hook.take().map(|f| f()));
     if dir.dir_metadata()?.mode() & 0o7777 != 0o700 {
-        rustix::fs::chmodat(
-            parent,
-            name,
-            rustix::fs::Mode::from_raw_mode(0o700),
-            rustix::fs::AtFlags::empty(),
-        )?;
-        if dir.dir_metadata()?.mode() & 0o7777 != 0o700 {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
+        make_private(parent, name, &dir)?;
     }
     Ok(dir)
 }
 
-/// Create the new file `name` in `dir` for writing, without following a link. An executable
-/// file gets mode 0755 through its handle, whatever the umask, since the execute bit is part of
-/// the hash of a git or directory tree.
+/// Give `dir`, which `name` in `parent` led to when it was opened, mode 0700 through a
+/// descriptor bound to its device and inode. A full descriptor is opened by `name` without
+/// following a link and used only while it is `dir`. When the directory is closed to reading,
+/// that open fails, and the mode is changed through the procfs entry of `dir` itself
+/// ([`grant_owner_through`]), which only Linux has. Each failed check refuses.
 ///
 /// # Errors
-/// The error of the open, `AlreadyExists` when `name` exists.
+/// `PermissionDenied` when the open led to another directory, the mode cannot be changed
+/// through `dir`, `dir` does not show mode 0700 after the change, or `name` no longer leads to
+/// `dir`, and the open's own error otherwise, `InvalidInput` for a link.
+fn make_private(parent: &Dir, name: &Path, dir: &Dir) -> io::Result<()> {
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let id = identity_of(dir)?;
+    match open_readable_dir_at(parent, name) {
+        Ok(full) => {
+            if identity_of(&full)? != id {
+                return Err(denied());
+            }
+            rustix::fs::fchmod(&full, rustix::fs::Mode::from_raw_mode(0o700))?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            grant_owner_through(dir).map_err(|_| denied())?;
+        }
+        Err(e) => return Err(e),
+    }
+    let named = parent.symlink_metadata(name)?;
+    if dir.dir_metadata()?.mode() & 0o7777 != 0o700
+        || !named.is_dir()
+        || (named.dev(), named.ino()) != id
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+/// Create the new file `name` in `dir` for writing, without following a link, and give it mode
+/// 0755 when it is executable and 0644 otherwise through its handle, whatever the umask: the
+/// execute bit is part of the hash of a git or directory tree, and the file is read back before
+/// it is sealed.
+///
+/// # Errors
+/// The error of the open or of the mode change, `AlreadyExists` when `name` exists.
 pub(crate) fn create_file_at(
     dir: &Dir,
     name: impl AsRef<Path>,
@@ -76,9 +108,7 @@ pub(crate) fn create_file_at(
         .mode(mode)
         .follow(FollowSymlinks::No);
     let file = dir.open_with(name, &opts)?.into_std();
-    if executable {
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-    }
+    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
     Ok(file)
 }
 
@@ -136,11 +166,11 @@ pub(crate) fn ensure_private_child_at(
 /// # Errors
 /// An [`io::ErrorKind::InvalidInput`] error when `name` is a link or not a directory, and the
 /// open's own error otherwise.
-fn open_readable_dir_at(parent: &Dir, name: &str) -> io::Result<Dir> {
+fn open_readable_dir_at(parent: &Dir, name: impl AsRef<Path>) -> io::Result<Dir> {
     use rustix::fs::{Mode, OFlags};
     rustix::fs::openat(
         parent,
-        name,
+        name.as_ref(),
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
@@ -303,11 +333,13 @@ impl StagingRun {
         self.remove()
     }
 
+    /// Remove the run through [`evict_run_at`], only while its name still leads to the
+    /// directory this run made.
     fn remove(&self) -> Result<(), ExtractError> {
-        evict_at(
+        evict_run_at(
             &self.staging,
             OsStr::new(&self.name),
-            &[super::STAGED_TREE_DIR, super::SNAPSHOT_DIR],
+            Some(self.id),
             &self.path,
         )
         .map(drop)
@@ -476,6 +508,15 @@ struct Level {
 }
 
 impl Level {
+    fn new(dir: Dir, depth: usize, budget: usize) -> Self {
+        Self {
+            entries: dir.entries().ok(),
+            dir,
+            depth,
+            budget,
+        }
+    }
+
     /// The name of the next entry in the listing, `None` at its end. An entry that cannot be
     /// read ends the listing, as the removal then reports it.
     fn next_name(&mut self) -> Option<OsString> {
@@ -494,40 +535,203 @@ impl Level {
 /// `.quarantine-<name>-<unique>`. Otherwise the tree is removed through the handles of each
 /// directory, within a budget of twice the bound, and a tree that grew past it during the
 /// removal is quarantined as it stands. A link at `name` is removed itself, never followed.
-/// Each child of the root named in `own_budget` is counted under a node budget of its own, and
-/// its depth counts from its own root. `path` names the tree in errors.
+/// `path` names the tree in errors.
 ///
 /// # Errors
 /// [`ExtractError::Io`] when the removal or the quarantine fails.
-pub(crate) fn evict_at(
+pub(crate) fn evict_at(parent: &Dir, name: &OsStr, path: &Path) -> Result<EvictedAt, ExtractError> {
+    evict_within(parent, name, path, MAX_TREE_NODES)
+}
+
+/// [`evict_at`] with a node bound of `limit`.
+fn evict_within(
     parent: &Dir,
     name: &OsStr,
-    own_budget: &[&str],
     path: &Path,
+    limit: usize,
 ) -> Result<EvictedAt, ExtractError> {
-    let removing = |e: io::Error| {
-        io_err(
-            TransportText::ExtractRemoving {
-                path: path.display().to_string(),
-            }
-            .to_string(),
-        )(e)
-    };
-    if remove_unless_dir(parent, name).map_err(removing)? {
+    let removing = removing(path);
+    if remove_unless_dir(parent, name).map_err(&removing)? {
         return Ok(EvictedAt::Removed);
     }
-    let counted =
-        count_within_bounds(parent, name, own_budget, MAX_TREE_NODES).map_err(removing)?;
-    if !counted {
+    let root = open_unsealed_dir(parent, name).map_err(&removing)?;
+    if count_within_bounds(root, &[], limit).is_none() {
         return quarantine_at(parent, name, path);
     }
-    let mut budget = MAX_TREE_NODES.saturating_mul(2);
+    let mut budget = limit.saturating_mul(2);
     match remove_sealed_tree(parent, name, &mut budget) {
         Ok(()) => Ok(EvictedAt::Removed),
         Err(RemoveFailure::OverBound) => quarantine_at(parent, name, path),
         Err(RemoveFailure::Io(kind)) => Err(removing(io::Error::from(kind))),
         Err(RemoveFailure::Moved) => Err(removing(io::Error::from(io::ErrorKind::Other))),
     }
+}
+
+/// The error of a failed removal of `path`.
+fn removing(path: &Path) -> impl Fn(io::Error) -> ExtractError + '_ {
+    move |e| {
+        io_err(
+            TransportText::ExtractRemoving {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        )(e)
+    }
+}
+
+/// Remove the staging run `name` in `staging` and everything in it, through a handle on the run.
+///
+/// With `expected`, the run's own directory, `name` must still lead to that directory: absence
+/// removes nothing and succeeds, and a link, a non-directory or another directory is refused
+/// before anything changes. Without it, as for a run a killed process left, a link or a file at
+/// `name` is removed itself, and the run is opened with owner access restored.
+///
+/// The run is counted through its handle as [`evict_at`] counts a tree, with a node budget of
+/// its own for its staged tree and for its snapshot, and its entries are then removed through
+/// that handle within twice what the count accepted under each budget. The run itself is
+/// removed last, only while `name` still leads to it; a run past a bound, or one that grew past
+/// its removal budget, is renamed aside in `staging` to `.quarantine-<name>-<unique>` instead,
+/// also only while `name` still leads to it. `path` names the run in errors.
+///
+/// # Errors
+/// [`ExtractError::Refused`] when `name` no longer leads to `expected`, and [`ExtractError::Io`]
+/// when the removal or the quarantine fails.
+pub(crate) fn evict_run_at(
+    staging: &Dir,
+    name: &OsStr,
+    expected: Option<Identity>,
+    path: &Path,
+) -> Result<EvictedAt, ExtractError> {
+    evict_run_within(staging, name, expected, path, MAX_TREE_NODES)
+}
+
+/// [`evict_run_at`] with a node bound of `limit`.
+fn evict_run_within(
+    staging: &Dir,
+    name: &OsStr,
+    expected: Option<Identity>,
+    path: &Path,
+    limit: usize,
+) -> Result<EvictedAt, ExtractError> {
+    let removing = removing(path);
+    let Some(run) = open_run(staging, name, expected, path)? else {
+        return Ok(EvictedAt::Removed);
+    };
+    let id = identity_of(&run).map_err(&removing)?;
+    let counted = run
+        .try_clone()
+        .map(|root| {
+            count_within_bounds(root, &[super::STAGED_TREE_DIR, super::SNAPSHOT_DIR], limit)
+        })
+        .map_err(&removing)?;
+    let Some(budgets) = counted else {
+        return quarantine_run(staging, name, id, path);
+    };
+    // Twice what the count accepted under each of its budgets, as for one tree.
+    let mut budget = limit.saturating_mul(2).saturating_mul(budgets);
+    if !empty_run(&run, &mut budget, path)? {
+        return quarantine_run(staging, name, id, path);
+    }
+    if !still_names(staging, name, id).map_err(&removing)? {
+        return Err(changed(path));
+    }
+    match staging.remove_dir(name) {
+        Ok(()) => Ok(EvictedAt::Removed),
+        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
+            quarantine_run(staging, name, id, path)
+        }
+        Err(e) => Err(removing(e)),
+    }
+}
+
+/// The refusal of a run or tree at `path` that another one took the place of.
+fn changed(path: &Path) -> ExtractError {
+    refused(
+        TransportText::ExtractChanged {
+            path: path.display().to_string(),
+        }
+        .to_string(),
+    )
+}
+
+/// The handle on the run `name` in `staging` for [`evict_run_at`], `None` when it is gone.
+///
+/// # Errors
+/// As [`evict_run_at`].
+fn open_run(
+    staging: &Dir,
+    name: &OsStr,
+    expected: Option<Identity>,
+    path: &Path,
+) -> Result<Option<Dir>, ExtractError> {
+    let removing = removing(path);
+    let Some(id) = expected else {
+        if remove_unless_dir(staging, name).map_err(&removing)? {
+            return Ok(None);
+        }
+        return open_unsealed_dir(staging, name).map(Some).map_err(removing);
+    };
+    let run = match open_dir_at(staging, name) {
+        Ok(run) => run,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Err(changed(path)),
+        Err(e) => return Err(removing(e)),
+    };
+    if identity_of(&run).map_err(&removing)? != id {
+        return Err(changed(path));
+    }
+    Ok(Some(run))
+}
+
+/// Remove each entry of the run `run` through its handle, charging each to `budget`: `false`
+/// when the budget ran out, which leaves the rest in place.
+///
+/// # Errors
+/// [`ExtractError::Io`] when a removal fails.
+fn empty_run(run: &Dir, budget: &mut usize, path: &Path) -> Result<bool, ExtractError> {
+    let removing = removing(path);
+    let mut entries = Vec::new();
+    for entry in run.entries().map_err(&removing)? {
+        let Some(left) = budget.checked_sub(1) else {
+            return Ok(false);
+        };
+        *budget = left;
+        entries.push(entry.map_err(&removing)?.file_name());
+    }
+    for entry in entries {
+        if remove_unless_dir(run, &entry).map_err(&removing)? {
+            continue;
+        }
+        match remove_sealed_tree(run, &entry, budget) {
+            Ok(()) => {}
+            Err(RemoveFailure::OverBound) => return Ok(false),
+            Err(RemoveFailure::Io(kind)) => return Err(removing(io::Error::from(kind))),
+            Err(RemoveFailure::Moved) => {
+                return Err(removing(io::Error::from(io::ErrorKind::Other)));
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `name` in `parent` is the directory `id`.
+fn still_names(parent: &Dir, name: &OsStr, id: Identity) -> io::Result<bool> {
+    let meta = parent.symlink_metadata(name)?;
+    Ok(meta.is_dir() && (meta.dev(), meta.ino()) == id)
+}
+
+/// [`quarantine_at`] for the run `name` in `staging`, only while `name` still leads to the run
+/// `id`.
+fn quarantine_run(
+    staging: &Dir,
+    name: &OsStr,
+    id: Identity,
+    path: &Path,
+) -> Result<EvictedAt, ExtractError> {
+    if !still_names(staging, name, id).map_err(removing(path))? {
+        return Err(changed(path));
+    }
+    quarantine_at(staging, name, path)
 }
 
 /// Remove `name` in `parent` when it is not a directory, a link included, which is never
@@ -544,71 +748,40 @@ fn remove_unless_dir(parent: &Dir, name: &OsStr) -> io::Result<bool> {
     }
 }
 
-/// Whether the tree `name` in `parent` is within the node and depth bounds, counted as
-/// [`evict_at`] says. Each directory is unsealed as the walk opens it. A directory that cannot be
-/// opened or listed is skipped, as the removal then reports it.
-fn count_within_bounds(
-    parent: &Dir,
-    name: &OsStr,
-    own_budget: &[&str],
-    limit: usize,
-) -> io::Result<bool> {
-    let root = open_unsealed_dir(parent, name)?;
+/// Whether the tree whose root is `root` is within the node and depth bounds, counted as
+/// [`evict_at`] says, with `limit` nodes for each budget: the number of budgets it was charged
+/// to, `None` past a bound. Each child of the root named in `own_budget` is counted under a
+/// budget of its own, and its depth counts from its own root, as it did when it was verified on
+/// its own. Each directory is unsealed as the walk opens it. A directory that cannot be opened
+/// or listed is skipped, as the removal then reports it.
+fn count_within_bounds(root: Dir, own_budget: &[&str], limit: usize) -> Option<usize> {
     let mut budgets = vec![NodeBudget::new(limit)];
-    let mut stack = vec![Level {
-        entries: root.entries().ok(),
-        dir: root,
-        depth: 0,
-        budget: 0,
-    }];
+    let mut stack = vec![Level::new(root, 0, 0)];
     while let Some(level) = stack.last_mut() {
         let Some(entry) = level.next_name() else {
             stack.pop();
             continue;
         };
         let (depth, budget) = (level.depth, level.budget);
-        if budgets[budget].charge(1).is_err() {
-            return Ok(false);
-        }
+        budgets[budget].charge(1).ok()?;
         let is_dir = level.dir.symlink_metadata(&entry).is_ok_and(|m| m.is_dir());
         if !is_dir {
             continue;
         }
         if depth >= MAX_TREE_DEPTH {
-            return Ok(false);
+            return None;
         }
         let Ok(sub) = open_unsealed_dir(&level.dir, &entry) else {
             continue;
         };
-        // A tree with a budget of its own is also a root for the depth bound, as it was when it
-        // was verified on its own.
-        let own = depth == 0 && own_budget.iter().any(|n| entry.to_str() == Some(*n));
-        stack.push(Level::below(sub, own, depth, budget, &mut budgets, limit));
-    }
-    Ok(true)
-}
-
-impl Level {
-    /// The level of `sub`, a directory found at `depth` under the budget `budget`. With `own`,
-    /// it starts a budget of `limit` nodes of its own and counts its depth from itself.
-    fn below(
-        sub: Dir,
-        own: bool,
-        depth: usize,
-        budget: usize,
-        budgets: &mut Vec<NodeBudget>,
-        limit: usize,
-    ) -> Self {
-        if own {
+        if depth == 0 && own_budget.iter().any(|n| entry.to_str() == Some(*n)) {
             budgets.push(NodeBudget::new(limit));
-        }
-        Self {
-            entries: sub.entries().ok(),
-            dir: sub,
-            depth: if own { 0 } else { depth + 1 },
-            budget: if own { budgets.len() - 1 } else { budget },
+            stack.push(Level::new(sub, 0, budgets.len() - 1));
+        } else {
+            stack.push(Level::new(sub, depth + 1, budget));
         }
     }
+    Some(budgets.len())
 }
 
 /// Rename the tree `name` in `parent` to a unique sibling without reading it.
@@ -634,14 +807,67 @@ fn quarantine_at(parent: &Dir, name: &OsStr, path: &Path) -> Result<EvictedAt, E
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
 
     thread_local! {
         /// The directory entries that the walks of this module read, in this thread.
         pub(super) static LISTED: Cell<usize> = const { Cell::new(0) };
+        /// Run once by [`create_private_dir_at`] in this thread, right after it opens the new
+        /// directory and before it changes its mode.
+        pub(super) static AFTER_OPEN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    }
+
+    fn mode_of(path: &Path) -> u32 {
+        fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    /// A new directory whose name is swapped right after it is opened, while a umask has cut its
+    /// mode, is never repaired by name: the directory that took the name keeps its mode, a
+    /// directory behind a link too, and the create is refused (slopvac-8l4.9.185).
+    #[test]
+    fn a_private_directory_swapped_before_its_mode_change_changes_no_other_directory() {
+        // 0o600 leaves the owner read bit, 0o300 removes it.
+        for (cut, link) in [(0o600, false), (0o600, true), (0o300, false), (0o300, true)] {
+            let scratch = tempfile::tempdir().unwrap();
+            let other = scratch.path().join("other");
+            fs::create_dir(&other).unwrap();
+            fs::set_permissions(&other, fs::Permissions::from_mode(0o750)).unwrap();
+            let parent =
+                Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority()).unwrap();
+            let made = scratch.path().join("d");
+            let (aside, swapped_other) = (scratch.path().join("aside"), other.clone());
+            AFTER_OPEN.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move || {
+                    fs::set_permissions(&made, fs::Permissions::from_mode(cut)).unwrap();
+                    fs::rename(&made, &aside).unwrap();
+                    if link {
+                        std::os::unix::fs::symlink(&swapped_other, &made).unwrap();
+                    } else {
+                        fs::rename(&swapped_other, &made).unwrap();
+                    }
+                }));
+            });
+
+            let created = create_private_dir_at(&parent, "d");
+
+            let case = format!("cut {cut:o}, link {link}");
+            assert!(created.is_err(), "{case}: {created:?}");
+            let replacement = if link {
+                other
+            } else {
+                scratch.path().join("d")
+            };
+            assert_eq!(mode_of(&replacement), 0o750, "{case}");
+            fs::set_permissions(
+                scratch.path().join("aside"),
+                fs::Permissions::from_mode(0o700),
+            )
+            .unwrap();
+        }
     }
 
     /// The eviction count stops reading a listing once the bound is charged: a directory far
@@ -657,9 +883,83 @@ mod tests {
         let parent = Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority()).unwrap();
         LISTED.with(|n| n.set(0));
 
-        let counted = count_within_bounds(&parent, OsStr::new("wide"), &[], 8).unwrap();
+        let root = open_unsealed_dir(&parent, OsStr::new("wide")).unwrap();
 
-        assert!(!counted);
+        let counted = count_within_bounds(root, &[], 8);
+
+        assert_eq!(counted, None);
         assert_eq!(LISTED.with(Cell::get), 9);
+    }
+
+    /// A staging run whose name leads to another directory once it was parked leaves that
+    /// directory and its files alone, on close and on drop, and the close is refused
+    /// (slopvac-8l4.9.185).
+    #[test]
+    fn a_staging_run_replaced_while_parked_removes_nothing_of_the_replacement() {
+        for close in [true, false] {
+            let scratch = tempfile::tempdir().unwrap();
+            let staging = Arc::new(
+                Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority()).unwrap(),
+            );
+            let mut run = StagingRun::create(staging, scratch.path()).unwrap();
+            run.park();
+            let named = run.path().to_owned();
+            fs::rename(&named, scratch.path().join("aside")).unwrap();
+            fs::create_dir(&named).unwrap();
+            fs::write(named.join("kept"), b"x").unwrap();
+
+            if close {
+                let closed = run.close();
+                assert!(
+                    matches!(closed, Err(ExtractError::Refused(_))),
+                    "{closed:?}"
+                );
+            } else {
+                drop(run);
+            }
+
+            assert!(named.join("kept").is_file(), "close {close}");
+        }
+    }
+
+    /// A staging run whose staged tree and snapshot each hold as many entries as the node bound
+    /// is removed whole: each is charged to a removal budget of its own, so their wrapper entries
+    /// do not exhaust a shared one and leave a partly removed quarantine (slopvac-8l4.9.185).
+    #[test]
+    fn a_staging_run_with_two_trees_at_the_node_bound_is_removed() {
+        const LIMIT: usize = 8;
+        let scratch = tempfile::tempdir().unwrap();
+        let run = scratch.path().join("x-run");
+        for child in [super::super::STAGED_TREE_DIR, super::super::SNAPSHOT_DIR] {
+            fs::create_dir_all(run.join(child)).unwrap();
+            for i in 0..LIMIT {
+                fs::write(run.join(child).join(format!("f{i}")), b"").unwrap();
+            }
+        }
+        let staging = Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority()).unwrap();
+
+        let evicted = evict_run_within(&staging, OsStr::new("x-run"), None, &run, LIMIT).unwrap();
+
+        assert_eq!(evicted, EvictedAt::Removed);
+        assert_eq!(names_in(&staging).unwrap(), Vec::<OsString>::new());
+    }
+
+    /// One entry past the node bound in a staged tree quarantines the run instead of walking it.
+    #[test]
+    fn a_staging_run_one_entry_past_the_node_bound_is_quarantined() {
+        const LIMIT: usize = 8;
+        let scratch = tempfile::tempdir().unwrap();
+        let run = scratch.path().join("x-run");
+        let tree = run.join(super::super::STAGED_TREE_DIR);
+        fs::create_dir_all(&tree).unwrap();
+        for i in 0..=LIMIT {
+            fs::write(tree.join(format!("f{i}")), b"").unwrap();
+        }
+        let staging = Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority()).unwrap();
+
+        let evicted = evict_run_within(&staging, OsStr::new("x-run"), None, &run, LIMIT).unwrap();
+
+        assert!(matches!(evicted, EvictedAt::Quarantined(_)), "{evicted:?}");
+        assert!(!run.exists());
     }
 }

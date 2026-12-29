@@ -31,7 +31,8 @@ mod handle;
 pub(crate) use handle::TreeWriter;
 use handle::{
     EvictedAt, Identity, StagingRun, create_file_at, create_private_dir_at,
-    ensure_private_child_at, evict_at, identity_of, reopen_at, seal_at, set_executable_at,
+    ensure_private_child_at, evict_at, evict_run_at, identity_of, reopen_at, seal_at,
+    set_executable_at,
 };
 
 /// Limits from the threat model, section 5.5.
@@ -1534,7 +1535,7 @@ fn confirm_published(
     match checked {
         Ok(_) => Ok(()),
         Err(ExtractError::Tampered { .. }) => {
-            evict_at(store.dir, OsStr::new(name), &[], final_dir)?;
+            evict_at(store.dir, OsStr::new(name), final_dir)?;
             Err(ExtractError::Tampered {
                 path: PathBuf::from(slopvac_fs::display_under_root(final_dir, Path::new(".")))
                     .into(),
@@ -1612,7 +1613,7 @@ fn publish_snapshot(
                 (dir, false)
             } else {
                 if let EvictedAt::Quarantined(aside) =
-                    evict_at(store.dir, OsStr::new(&name), &[], &final_dir)?
+                    evict_at(store.dir, OsStr::new(&name), &final_dir)?
                 {
                     quarantined = Some(store.path.join(aside));
                 }
@@ -3358,7 +3359,7 @@ pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Evicted::Removed),
         Err(e) => return Err(removing(e)),
     };
-    Ok(match evict_at(&parent, name, &[], &dir)? {
+    Ok(match evict_at(&parent, name, &dir)? {
         EvictedAt::Removed => Evicted::Removed,
         EvictedAt::Quarantined(aside) => Evicted::Quarantined(parent_path.join(aside)),
     })
@@ -3366,7 +3367,7 @@ pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
 
 /// Remove the tree `tree-<hex>` named `name` in the store `trees`, whose path is `trees_path`,
 /// through the handle, as [`evict`] removes a tree. Returns where it was moved when it was too
-/// large to delete.
+/// large to delete. With `fault`, a test's OS error code, the removal fails with it instead.
 ///
 /// # Errors
 /// As [`evict`].
@@ -3374,8 +3375,17 @@ pub(crate) fn evict_in(
     trees: &cap_std::fs::Dir,
     trees_path: &Path,
     name: &std::ffi::OsStr,
+    fault: Option<i32>,
 ) -> Result<Option<PathBuf>, ExtractError> {
-    Ok(match evict_at(trees, name, &[], &trees_path.join(name))? {
+    if let Some(code) = fault {
+        return Err(io_err(
+            TransportText::ExtractRemoving {
+                path: trees_path.join(name).display().to_string(),
+            }
+            .to_string(),
+        )(io::Error::from_raw_os_error(code)));
+    }
+    Ok(match evict_at(trees, name, &trees_path.join(name))? {
         EvictedAt::Removed => None,
         EvictedAt::Quarantined(aside) => Some(trees_path.join(aside)),
     })
@@ -3442,12 +3452,7 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
         if !old {
             continue;
         }
-        match evict_at(
-            &staging,
-            &name,
-            &[STAGED_TREE_DIR, SNAPSHOT_DIR],
-            &parent.join(&name),
-        ) {
+        match evict_run_at(&staging, &name, None, &parent.join(&name)) {
             Ok(EvictedAt::Removed) => report.removed += 1,
             Ok(EvictedAt::Quarantined(aside)) => report.quarantined.push(parent.join(aside)),
             Err(_) => {}
@@ -4713,7 +4718,7 @@ mod publish_tests {
         assert!(installed.contains(&name), "{installed:?}");
         verify_tree_as(&moved.join(&name), &hash, ExecSource::Modes).unwrap();
         assert_eq!(replacement(), 0, "the replacement received the install");
-        assert_eq!(evict_in(&verified, &store, &name).unwrap(), None);
+        assert_eq!(evict_in(&verified, &store, &name, None).unwrap(), None);
         assert!(!moved.join(&name).exists(), "the tree was not evicted");
         assert_eq!(replacement(), 0, "the replacement was touched");
     }

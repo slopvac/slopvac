@@ -749,6 +749,42 @@ fn offline_with_a_warm_cache_installs_nothing_new_and_needs_no_git() {
     assert_eq!(offline.packs[0].tree, first.packs[0].tree);
 }
 
+/// A stored tree that cannot be opened for a reason other than its absence, such as descriptor
+/// exhaustion, fails the sync with that error instead of passing for a cold cache
+/// (slopvac-8l4.9.185).
+#[test]
+fn a_stored_git_tree_that_cannot_be_opened_fails_with_the_open_error() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    env.sync(Network::Online(&c), &remote, &lock).unwrap();
+    let store = env.store().with_tree_open_fault(24);
+    let revocations = Revocations::new(
+        env.data.path().join("state"),
+        vec![env.root.public()],
+        env.list.source(),
+        NOW,
+    )
+    .unwrap();
+    let policy = KeyPolicy::default();
+
+    let err = Syncer::new(
+        &store,
+        Network::Offline,
+        &policy,
+        env.project.path(),
+        &revocations,
+    )
+    .with_launcher(Launcher::Program(launcher().into()))
+    .with_git_rewrite_for_tests(LOCKED_HOST, &remote.served_from())
+    .sync(&lock)
+    .unwrap_err();
+
+    assert!(matches!(err, SyncError::Extract { .. }), "{err:?}");
+    assert!(err.to_string().contains("os error 24"), "{err}");
+}
+
 #[cfg(unix)]
 fn edit_stored_file(tree: &Path) {
     let file = tree.join("rules/a.yml");

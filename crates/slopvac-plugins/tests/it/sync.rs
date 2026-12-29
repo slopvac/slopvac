@@ -2441,9 +2441,8 @@ mod io_boundary {
     #[test]
     fn a_tree_that_cannot_be_removed_names_its_hostile_path_escaped_once() {
         let i = installed();
-        // A regular file where the tree directory belongs: verification calls it tampered. The
-        // `trees` directory is made read-only once the store is prepared, so removing the file
-        // fails with EACCES.
+        // A regular file where the tree directory belongs: verification calls it tampered, and
+        // its removal fails with the injected ENOTDIR, whatever the privileges of the user.
         let trees = i.tree.parent().unwrap().to_owned();
         // The tree is installed sealed (read-only); some systems refuse to move a
         // read-only directory, so unseal it and its parent first.
@@ -2452,13 +2451,9 @@ mod io_boundary {
         }
         fs::rename(&i.tree, trees.join("moved")).unwrap();
         fs::write(&i.tree, b"x").unwrap();
-        let store = i.store.clone().with_lock_hook({
-            let trees = trees.clone();
-            std::sync::Arc::new(move || {
-                fs::set_permissions(&trees, fs::Permissions::from_mode(0o500)).unwrap();
-            })
-        });
+        let store = i.store.clone().with_tree_evict_fault(20);
         let revs = i.env.revocations(NOW);
+
         let result = Syncer::new(
             &store,
             Network::Offline,
@@ -2467,12 +2462,10 @@ mod io_boundary {
             &revs,
         )
         .sync(&i.lock);
-        fs::set_permissions(&trees, fs::Permissions::from_mode(0o700)).unwrap();
-        // A user that overrides modes (root) removes the file, and the sync then fails as
-        // tampered instead.
+
         let msg = result.unwrap_err().to_string();
         let name = i.tree.file_name().unwrap().to_string_lossy().into_owned();
-        let tail = format!("/{ROOT_SHOWN}/trees/{name}: Permission denied (os error 13)");
+        let tail = format!("/{ROOT_SHOWN}/trees/{name}: Not a directory (os error 20)");
         assert!(msg.starts_with("data directory: removing "), "{msg}");
         assert!(msg.ends_with(&tail), "{msg}");
     }
@@ -4079,6 +4072,19 @@ mod cache_reads {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert!(replacement.is_empty(), "{replacement:?}");
+        // The install went through the handle into the locked `trees`, now at `moved`.
+        let installed: Vec<_> = fs::read_dir(&moved)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("tree-")
+            })
+            .collect();
+        assert_eq!(installed.len(), 1, "{installed:?}");
+        assert_eq!(fs::read(installed[0].join("a.txt")).unwrap(), b"honest");
     }
 
     /// Every file or directory in the staging area of the store.

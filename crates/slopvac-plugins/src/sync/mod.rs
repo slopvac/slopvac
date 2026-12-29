@@ -1359,7 +1359,8 @@ impl<'a> Syncer<'a> {
                 ExecSource::Modes,
             )),
             Err(e @ ExtractError::Refused(_)) => Some(Err(e)),
-            Ok(None) | Err(_) => None,
+            Ok(None) => None,
+            Err(source) => return Err(extract(source)),
         };
         if let Some(verified) = stored {
             #[cfg(feature = "test-support")]

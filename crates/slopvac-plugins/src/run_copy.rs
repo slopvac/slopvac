@@ -878,40 +878,72 @@ pub(crate) fn open_unsealed_dir(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
 
 /// Give the directory `name` in `dir` owner access without following a link. On Linux rustix
 /// exposes no `fchmodat` flag for that, so the directory is opened as a path-only handle that
-/// refuses a link, and its mode is changed through that handle's entry in this process's
-/// descriptor directory of procfs. The change goes ahead only when that directory is procfs and
-/// its entry leads to the inode of the handle, and it counts only when the handle then shows the
-/// new mode.
+/// refuses a link, and its mode is changed through that handle, as [`grant_owner_to`] says.
 ///
 /// # Errors
-/// `PermissionDenied` when the descriptor directory cannot be opened or fails a check, or when
-/// the handle does not show the new mode, and any failure of the open or of the mode change.
+/// As [`grant_owner_to`], and any failure of the open.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn grant_owner(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> io::Result<()> {
-    use rustix::fs::{AtFlags, fstat, statat};
-    use std::os::fd::AsRawFd as _;
-    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
     let handle = rustix::fs::openat(
         dir,
         name,
         OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
+    grant_owner_to(&handle, unseal)
+}
+
+/// Give the directory `handle` mode 0700 through the handle, which may be a path-only one that
+/// cannot change modes itself, so the mode is changed through the handle's entry in this
+/// process's descriptor directory of procfs. The change goes ahead only when that directory is
+/// procfs and its entry leads to the inode of the handle, and it counts only when the handle
+/// then shows the new mode. No name in the file system is looked up.
+///
+/// # Errors
+/// `PermissionDenied` when the descriptor directory cannot be opened or fails a check, or when
+/// the handle does not show the new mode, and any failure of the mode change.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn grant_owner_to(handle: &impl rustix::fd::AsFd, unseal: Unseal<'_>) -> io::Result<()> {
+    use rustix::fs::{AtFlags, fstat, statat};
+    use std::os::fd::AsRawFd as _;
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let handle = handle.as_fd();
     let fds = (unseal.open_fds)().map_err(|_| denied())?;
     if !is_procfs(&fds) {
         return Err(denied());
     }
     let entry = handle.as_raw_fd().to_string();
-    let want = fstat(&handle)?;
+    let want = fstat(handle)?;
     let got = statat(&fds, &entry, AtFlags::empty()).map_err(|_| denied())?;
     if (got.st_dev, got.st_ino) != (want.st_dev, want.st_ino) {
         return Err(denied());
     }
     rustix::fs::chmodat(&fds, &entry, Mode::from_raw_mode(0o700), AtFlags::empty())?;
-    if fstat(&handle)?.st_mode & 0o7777 != 0o700 {
+    if fstat(handle)?.st_mode & 0o7777 != 0o700 {
         return Err(denied());
     }
     Ok(())
+}
+
+/// Give the open directory `dir` mode 0700 through its handle, for a directory that no full
+/// descriptor can be opened on because it is closed to reading. On Linux the mode changes
+/// through the checked procfs entry of the handle ([`grant_owner_to`]).
+///
+/// # Errors
+/// As [`grant_owner_to`].
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn grant_owner_through(dir: &Dir) -> io::Result<()> {
+    grant_owner_to(dir, Unseal::SYSTEM)
+}
+
+/// Elsewhere no mode change through a handle reaches a directory closed to reading, so this
+/// refuses.
+///
+/// # Errors
+/// Always `PermissionDenied`.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+pub(crate) fn grant_owner_through(_: &Dir) -> io::Result<()> {
+    Err(io::ErrorKind::PermissionDenied.into())
 }
 
 /// The flags of each open of a procfs directory: a directory, never a link.

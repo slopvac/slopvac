@@ -1363,6 +1363,9 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - It refuses the commit when it does not.
   - Tree extraction creates its staging directory, directories and files from the `trees` handle, one directory at a time and without following a link.
   - The seal changes modes through handles, and the install moves the tree into `trees` with a rename relative to both handles.
+  - Each new file and directory gets its mode through a descriptor on it, never by name, so the umask does not change the tree.
+  - A directory that the umask closed to reading gets its mode through the checked procfs entry of its handle on Linux, and is refused elsewhere.
+  - A staging run is removed through its handle, and only while its name still leads to the directory that the run made.
   - The second hash, the check of a stored tree and an eviction open the tree from the `trees` handle.
   - No tree operation under the lock resolves a store path again, so a `trees` directory swapped after the lock receives no tree.
   - After each install and before it reports, sync checks that the store path still names the locked `blobs`, `refs` and `trees`.

@@ -177,6 +177,9 @@ pub struct StoreLock {
     /// The staging area `trees/.staging`, opened from `trees_dir` when the first tree is staged
     /// and shared by every staged tree of the holder.
     tree_staging: std::sync::OnceLock<Arc<Dir>>,
+    /// An OS error code that each open of a stored tree fails with.
+    #[cfg(feature = "test-support")]
+    tree_open_fault: Option<i32>,
 }
 
 impl StoreLock {
@@ -310,6 +313,12 @@ pub struct Store {
     /// Whether making the repair copy of a checked archive fails.
     #[cfg(feature = "test-support")]
     pub(super) repair_copy_fault: bool,
+    /// An OS error code that each open of a stored tree through the store lock fails with.
+    #[cfg(feature = "test-support")]
+    tree_open_fault: Option<i32>,
+    /// An OS error code that each removal of a tree through the store lock fails with.
+    #[cfg(feature = "test-support")]
+    tree_evict_fault: Option<i32>,
     /// Plugins whose cached files sync removed and fetched again in this run.
     repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PackId>>>,
 }
@@ -360,6 +369,10 @@ impl Store {
             staging_seek_fault: None,
             #[cfg(feature = "test-support")]
             repair_copy_fault: false,
+            #[cfg(feature = "test-support")]
+            tree_open_fault: None,
+            #[cfg(feature = "test-support")]
+            tree_evict_fault: None,
             repaired: std::sync::Arc::default(),
         }
     }
@@ -448,6 +461,24 @@ impl Store {
     #[cfg(feature = "test-support")]
     pub fn with_staging_seek_fault(mut self, code: i32) -> Self {
         self.staging_seek_fault = Some(code);
+        self
+    }
+
+    /// Make each open of a stored tree through the store lock fail with the OS error `code`.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_tree_open_fault(mut self, code: i32) -> Self {
+        self.tree_open_fault = Some(code);
+        self
+    }
+
+    /// Make each removal of a tree through the store lock fail with the OS error `code`.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_tree_evict_fault(mut self, code: i32) -> Self {
+        self.tree_evict_fault = Some(code);
         self
     }
 
@@ -699,6 +730,8 @@ impl Store {
             refs,
             trees_dir,
             tree_staging: std::sync::OnceLock::new(),
+            #[cfg(feature = "test-support")]
+            tree_open_fault: self.tree_open_fault,
         })
     }
 
@@ -1175,6 +1208,13 @@ impl StoreLock {
     /// as a tree that changed, and [`ExtractError::Io`] when it cannot be opened.
     pub(super) fn open_tree(&self, hash: &TreeHash) -> Result<Option<Dir>, ExtractError> {
         let name = format!("tree-{}", hash.hex());
+        #[cfg(feature = "test-support")]
+        if let Some(code) = self.tree_open_fault {
+            return Err(inspecting(
+                Path::new(&name),
+                io::Error::from_raw_os_error(code),
+            ));
+        }
         match open_dir_at(&self.trees_dir, &name) {
             Ok(dir) => Ok(Some(dir)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -1198,7 +1238,12 @@ pub(super) fn evict_tree(
     let Some(name) = dir.file_name() else {
         return Ok(None);
     };
-    evict_in(lock.trees_dir(), &store.trees(), name).map_err(|e| SyncError::Store(e.unescaped()))
+    #[cfg(feature = "test-support")]
+    let fault = store.tree_evict_fault;
+    #[cfg(not(feature = "test-support"))]
+    let fault = None;
+    evict_in(lock.trees_dir(), &store.trees(), name, fault)
+        .map_err(|e| SyncError::Store(e.unescaped()))
 }
 
 /// `sha256` of everything `f` yields, streamed.
