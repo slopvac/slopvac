@@ -279,6 +279,7 @@ fn build_with(
             &key_id,
             NOT_BEFORE,
         ),
+        "r.example",
         layer,
     );
     edit(&mut unsigned);

@@ -393,15 +393,13 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
         manifest["artifactType"],
         "application/vnd.slopvac.plugin.data.v1"
     );
-    assert_eq!(manifest["annotations"]["dev.slopvac.id"], "acme");
-    assert_eq!(manifest["annotations"]["dev.slopvac.version"], "0.1.0");
     assert_eq!(
-        manifest["annotations"]["org.opencontainers.image.description"],
-        "A slopvac plugin. Install with: slopvac plugins add acme"
-    );
-    assert_eq!(
-        manifest["annotations"]["org.opencontainers.image.source"],
-        "https://github.com/slopvac/slopvac"
+        manifest["annotations"],
+        serde_json::json!({
+            "dev.slopvac.id": "acme",
+            "dev.slopvac.version": "0.1.0",
+        }),
+        "a third-party destination gets no package-page annotations"
     );
 
     let statement_bytes = fs::read(layout.join("statement.json")).unwrap();
@@ -434,6 +432,42 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
     assert_eq!(
         blob(&layout, manifest["config"]["digest"].as_str().unwrap()),
         b"{}"
+    );
+}
+
+#[test]
+fn build_for_a_first_party_destination_adds_the_package_page_annotations() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox
+        .plugins(
+            Some(EPOCH),
+            &[
+                "build",
+                "acme",
+                "--to",
+                "oci://ghcr.io/slopvac/plugins/acme",
+                "--key-id",
+                KEY_ID,
+            ],
+        )
+        .code(0);
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(
+        manifest["annotations"],
+        serde_json::json!({
+            "dev.slopvac.id": "acme",
+            "dev.slopvac.version": "0.1.0",
+            "org.opencontainers.image.description":
+                "A slopvac plugin. Install with: slopvac plugins add acme",
+            "org.opencontainers.image.source": "https://github.com/slopvac/slopvac",
+        })
     );
 }
 

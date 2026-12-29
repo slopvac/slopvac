@@ -225,14 +225,32 @@ pub struct Unsigned {
 const ANNOTATION_DESCRIPTION: &str = "org.opencontainers.image.description";
 /// The standard annotation that links a registry package page to its repository.
 const ANNOTATION_SOURCE: &str = "org.opencontainers.image.source";
-/// The repository that a plugin package page links.
+/// The repository that a first-party plugin package page links.
 const SOURCE_URL: &str = "https://github.com/slopvac/slopvac";
+/// The registry host of first-party plugins.
+const FIRST_PARTY_REGISTRY: &str = "ghcr.io";
+/// The namespace of first-party plugins.
+const FIRST_PARTY_NAMESPACE: &str = "slopvac";
 
-/// The unsigned artifact of `subject` with the pack layer `layer`.
+/// The unsigned artifact of `subject` with the pack layer `layer`, for a repository on the
+/// registry host `registry`. Only a first-party destination, a repository under
+/// `ghcr.io/slopvac/`, gets the description and source annotations: they link this project
+/// and name `plugins add`, which would be wrong on another publisher's package page.
 #[must_use]
-pub fn unsigned(subject: &Subject<'_>, layer: Vec<u8>) -> Unsigned {
+pub fn unsigned(subject: &Subject<'_>, registry: &str, layer: Vec<u8>) -> Unsigned {
     let config = Descriptor::for_bytes(MEDIA_EMPTY, EMPTY_CONFIG);
     let layer_descriptor = Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer);
+    let mut annotations = BTreeMap::from([
+        (ANNOTATION_ID.to_owned(), subject.id.to_owned()),
+        (ANNOTATION_VERSION.to_owned(), subject.version.to_owned()),
+    ]);
+    if registry == FIRST_PARTY_REGISTRY && subject.namespace == FIRST_PARTY_NAMESPACE {
+        annotations.insert(
+            ANNOTATION_DESCRIPTION.to_owned(),
+            messages::package_description(subject.id),
+        );
+        annotations.insert(ANNOTATION_SOURCE.to_owned(), SOURCE_URL.to_owned());
+    }
     let manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.to_owned()),
@@ -240,15 +258,7 @@ pub fn unsigned(subject: &Subject<'_>, layer: Vec<u8>) -> Unsigned {
         config: config.clone(),
         layers: vec![layer_descriptor.clone()],
         subject: None,
-        annotations: BTreeMap::from([
-            (ANNOTATION_ID.to_owned(), subject.id.to_owned()),
-            (ANNOTATION_VERSION.to_owned(), subject.version.to_owned()),
-            (
-                ANNOTATION_DESCRIPTION.to_owned(),
-                messages::package_description(subject.id),
-            ),
-            (ANNOTATION_SOURCE.to_owned(), SOURCE_URL.to_owned()),
-        ]),
+        annotations,
     };
     let statement = Statement::for_manifest(
         subject.namespace,
@@ -795,7 +805,11 @@ mod tests {
     }
 
     fn built() -> Unsigned {
-        unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap())
+        unsigned(
+            &subject(),
+            "r.example",
+            pack_layer(&files(&[("a.json", "{}")])).unwrap(),
+        )
     }
 
     /// A blob name that no layout of [`built`] holds: the digest of other bytes.

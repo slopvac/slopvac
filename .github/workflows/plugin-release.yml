@@ -855,7 +855,9 @@ jobs:
             --layout "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
 
       # The document comes first, then the statement and the signature: the reader accepts
-      # these three layers only. latest does not move yet.
+      # these three layers only. latest does not move yet. The description is inline text, not
+      # a message-registry entry: this job runs no slopvac binary, and the text is the GHCR
+      # package page of the first-party index, which no slopvac command prints.
       - name: Push the index under its version
         if: ${{ steps.current.outputs.tagged == 'false' }}
         working-directory: ${{ runner.temp }}/index/layout
