@@ -4679,6 +4679,112 @@ mod publish_tests {
         assert_eq!(published, Vec::<std::ffi::OsString>::new());
     }
 
+    /// An archive read that runs `at_end` once, the first time the stream reports its end. The
+    /// scan drains the stream past the tar end marker, so this falls after every entry is
+    /// written and before the execute bits are set.
+    struct SwapAtEnd<F: FnMut()> {
+        bytes: io::Cursor<Vec<u8>>,
+        at_end: Option<F>,
+    }
+
+    impl<F: FnMut()> Read for SwapAtEnd<F> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.bytes.read(buf)?;
+            if n == 0
+                && !buf.is_empty()
+                && let Some(mut at_end) = self.at_end.take()
+            {
+                at_end();
+            }
+            Ok(n)
+        }
+    }
+
+    /// The stage gives the executable that its manifest names mode 0755 through the handle of
+    /// the tree. An executable, or its directory, that a same-user process replaces with a link
+    /// after it was written makes the stage fail: the file that the link names keeps its mode,
+    /// nothing is published and the stage is removed (slopvac-8l4.9.185).
+    #[test]
+    fn an_executable_replaced_by_a_link_before_its_mode_is_set_changes_no_other_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        const NATIVE: &str = "kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\n";
+        // Past the read buffer of the decoder, so the stream ends after `bin/run` is written.
+        let mut padding = vec![0_u8; 256 * 1024];
+        let mut state = 0x2545_f491_u32;
+        for byte in &mut padding {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            *byte = state.to_le_bytes()[0];
+        }
+        for link_the_directory in [false, true] {
+            let scratch = Scratch::new();
+            let store = scratch.path().join("trees");
+            let outside = scratch.path().join("outside");
+            fs::create_dir(&outside).unwrap();
+            let sentinel = outside.join("run");
+            fs::write(&sentinel, b"outside the stage").unwrap();
+            fs::set_permissions(&sentinel, fs::Permissions::from_mode(0o644)).unwrap();
+            let archive = super::scan_tests::targz(&[
+                ("bin/run", b"#!/bin/sh\n"),
+                (MANIFEST_FILE, NATIVE.as_bytes()),
+                ("padding", &padding),
+            ]);
+            let trees = open_store(&store).unwrap();
+            let staging = open_tree_staging(&trees, &store).unwrap();
+            let (staging_path, aside) = (store.join(STAGING_DIR), scratch.path().join("aside"));
+            let (outside_dir, sentinel_file) = (outside.clone(), sentinel.clone());
+            let mut swapped = false;
+            let reader = SwapAtEnd {
+                bytes: io::Cursor::new(archive),
+                at_end: Some(|| {
+                    let runs: Vec<PathBuf> = fs::read_dir(&staging_path)
+                        .unwrap()
+                        .map(|e| e.unwrap().path())
+                        .collect();
+                    let [run] = runs.as_slice() else {
+                        panic!("one staging run: {runs:?}");
+                    };
+                    let bin = run.join(STAGED_TREE_DIR).join("bin");
+                    assert!(
+                        fs::symlink_metadata(bin.join("run")).unwrap().is_file(),
+                        "bin/run is not written yet"
+                    );
+                    if link_the_directory {
+                        fs::rename(&bin, &aside).unwrap();
+                        std::os::unix::fs::symlink(&outside_dir, &bin).unwrap();
+                    } else {
+                        fs::rename(bin.join("run"), &aside).unwrap();
+                        std::os::unix::fs::symlink(&sentinel_file, bin.join("run")).unwrap();
+                    }
+                    swapped = true;
+                }),
+            };
+
+            let result = stage_targz(reader, &trees, &store, staging, Limits::default());
+
+            let case = format!("link the directory: {link_the_directory}");
+            assert!(swapped, "{case}: the stream end was never read");
+            let mode = fs::metadata(&sentinel).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o644, "{case}: the stage changed the link target");
+            assert!(
+                matches!(result, Err(ExtractError::Io { .. })),
+                "{case}: {result:?}"
+            );
+            let left: Vec<_> = fs::read_dir(store.join(STAGING_DIR))
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(left, Vec::<std::ffi::OsString>::new(), "{case}");
+            let published: Vec<_> = fs::read_dir(&store)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .filter(|n| n.to_string_lossy().starts_with("tree-"))
+                .collect();
+            assert_eq!(published, Vec::<std::ffi::OsString>::new(), "{case}");
+        }
+    }
+
     /// `count` empty files in a new directory `dir`.
     fn wide(dir: &Path, count: usize) {
         fs::create_dir(dir).unwrap();
