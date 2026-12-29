@@ -2063,6 +2063,8 @@ mod compat {
         /// write, review and report still print their guide, each a Markdown document under
         /// its own title with a body section of its own; the new topics join them, and an
         /// unknown topic is a usage error.
+        /// PR-justified: six `prime` runs: the three 2.x topics, two new ones and an unknown one.
+        /// Each topic is a separate guide, so each needs its own run.
         /// Compat: opt:prime:topic, behavior:prime-topics
         #[test]
         fn the_2x_topics_print_their_guide_and_new_topics_join() {
@@ -2095,6 +2097,8 @@ mod compat {
 
         /// The `[guidance]` table of the `--config` file sets the level that `--level` would,
         /// `--level` overrides it, and `write = "off"` turns the write topic off.
+        /// PR-justified: six `prime` runs, one per config and level setting. The row compares the
+        /// `--config` table with the `--level` flags, so each setting needs its run.
         /// Compat: opt:prime:--config
         #[test]
         fn config_names_the_file_whose_guidance_table_applies() {

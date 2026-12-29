@@ -1983,29 +1983,47 @@ mod compat {
         #[test]
         fn thresholds_come_from_the_profile_the_config_and_the_flags() {
             let profile = |name: &str| format!("schema_version = 3\nprofile = \"{name}\"\n");
+            // A config threshold replaces the profile's error limit and keeps its score.
+            let configured = format!("{}[thresholds]\nmax_errors = 5\n", profile("strict"));
+            let gates: [(String, &[&str]); 4] = [
+                (profile("relaxed"), &[]),
+                (profile("strict"), &[]),
+                (configured, &[]),
+                (profile("relaxed"), &["--min-score", "100"]),
+            ];
+            // The five runs are independent: run them side by side.
+            let (gates, invalid) = std::thread::scope(|scope| {
+                let gates = gates
+                    .each_ref()
+                    .map(|(config, flags)| scope.spawn(move || gate_in(config, flags)));
+                // An invalid config makes the run incomplete.
+                let invalid = scope.spawn(|| {
+                    let (dir, path) = project("e.md", CLEAN, Some(&profile("nope")));
+                    let out = slopvac()
+                        .current_dir(dir.path())
+                        .arg("lint")
+                        .arg(&path)
+                        .output();
+                    out.expect("run").status.code()
+                });
+                (
+                    gates.map(|run| run.join().expect("gate run")),
+                    invalid.join().expect("invalid run"),
+                )
+            });
+            let [relaxed, (code, strict), configured, (flagged_code, flagged)] = gates;
             // relaxed sets no error limit and no minimum score; strict sets both.
-            assert_eq!(gate_in(&profile("relaxed"), &[]), (Some(0), Vec::new()));
-            let (code, strict) = gate_in(&profile("strict"), &[]);
+            assert_eq!(relaxed, (Some(0), Vec::new()));
             assert_eq!(code, Some(1));
             assert_eq!(strict.len(), 2, "{strict:?}");
             assert!(strict[0].ends_with("limit 0"), "{strict:?}");
             assert!(strict[1].ends_with("minimum 85.0"), "{strict:?}");
-            // A config threshold replaces the profile's error limit and keeps its score.
-            let config = format!("{}[thresholds]\nmax_errors = 5\n", profile("strict"));
-            assert_eq!(gate_in(&config, &[]), (Some(1), vec![strict[1].clone()]));
+            assert_eq!(configured, (Some(1), vec![strict[1].clone()]));
             // A flag sets a threshold that neither the profile nor the config has.
-            let (code, flagged) = gate_in(&profile("relaxed"), &["--min-score", "100"]);
-            assert_eq!(code, Some(1));
+            assert_eq!(flagged_code, Some(1));
             assert_eq!(flagged.len(), 1, "{flagged:?}");
             assert!(flagged[0].ends_with("minimum 100.0"), "{flagged:?}");
-            // An invalid config makes the run incomplete.
-            let (dir, path) = project("e.md", CLEAN, Some(&profile("nope")));
-            let out = slopvac()
-                .current_dir(dir.path())
-                .arg("lint")
-                .arg(&path)
-                .output();
-            assert_eq!(out.expect("run").status.code(), Some(2));
+            assert_eq!(invalid, Some(2));
         }
 
         /// Compat: opt:lint:--min-score

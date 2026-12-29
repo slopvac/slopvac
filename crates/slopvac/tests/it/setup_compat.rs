@@ -177,6 +177,9 @@ mod compat {
 
         /// `--check` exits 1 while a managed file is missing or stale and 0 once it is current,
         /// and never writes.
+        /// PR-justified: four `setup` runs: `--check` before the install, the install, and
+        /// `--check` on a current and on an edited skill. Each state of the files needs its own
+        /// run.
         /// Compat: opt:setup:--check, behavior:setup-list-remove-check
         #[test]
         fn check_reports_missing_stale_and_current_without_writing() {
@@ -201,6 +204,8 @@ mod compat {
         /// `--remove` deletes the managed skill, edited or not, and the managed block, and keeps
         /// the user's text around the block. A skill file without the ownership marker is kept
         /// byte for byte, and the run exits 2.
+        /// PR-justified: four `setup` runs: the install, `--remove`, `--check` and a refused
+        /// `--remove`. The row covers a remove of owned files and the refusal of an unowned one.
         /// Compat: opt:setup:--remove, behavior:setup-list-remove-check
         #[test]
         fn remove_deletes_only_what_carries_the_ownership_marker() {
@@ -230,6 +235,8 @@ mod compat {
 
         /// `--root` installs, checks and removes in another directory and leaves the working
         /// directory alone.
+        /// PR-justified: four `setup` runs: the install, `--check` with and without `--root`, and
+        /// `--remove`. Each command of the row runs once against the other directory.
         /// Compat: opt:setup:--root, behavior:setup-root
         #[test]
         fn root_targets_another_directory() {

@@ -1142,6 +1142,8 @@ mod compat {
                 .collect()
         }
 
+        /// PR-justified: three `rules` runs, one per category selection. The union of two
+        /// categories is the 2.x `--category` behavior, and only the listing command applies it.
         /// Compat: opt:rules:--category, behavior:inspection-filters
         #[test]
         fn category_lists_the_rules_of_each_named_category() {
@@ -1178,6 +1180,8 @@ mod compat {
 
         /// The text rows, the JSON list and the Markdown headings name the same rules, in the
         /// same order; `--json` and `--md` are the same as `--format json` and `--format md`.
+        /// PR-justified: six `rules` runs: the baseline list, the three formats and the two short
+        /// flags. The test compares the renders of one listing, so each render needs its run.
         /// Compat: opt:rules:--format, behavior:inspection-formats
         #[test]
         fn rules_lists_the_same_rules_in_text_json_and_md() {
@@ -1207,6 +1211,8 @@ mod compat {
             );
         }
 
+        /// PR-justified: three `explain` runs, one per 2.x format. Each format is a separate render
+        /// path of the command, so one run cannot stand in for another.
         /// Compat: opt:explain:--format, behavior:inspection-formats
         #[test]
         fn explain_shows_one_rule_in_text_json_and_md() {

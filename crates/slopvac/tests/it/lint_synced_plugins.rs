@@ -4897,6 +4897,8 @@ mod compat {
 
         /// A rule whose `applies_to.genres` leaves out the requested genre is dropped from
         /// `rules --genre`, and `--include-excluded` lists it again.
+        /// PR-justified: a plugin sync and trust, then two `rules` runs. Only a plugin rule can
+        /// carry `applies_to.genres`, so the test must install one.
         /// Compat: opt:rules:--include-excluded
         #[test]
         fn include_excluded_keeps_a_rule_that_its_applies_to_leaves_out() {

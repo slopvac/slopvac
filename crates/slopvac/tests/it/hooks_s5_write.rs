@@ -718,6 +718,9 @@ mod compat {
 
         /// A plugin recipe's `--remove` deletes what its journal records as written and unmerges
         /// the block it merged, and keeps the user's own text and files.
+        /// PR-justified: four binary runs: the plugin's sync and trust, then `setup --apply` and
+        /// `setup --remove`. Only a real remove after a real apply reads the journal that this row
+        /// depends on.
         /// Compat: behavior:setup-list-remove-check
         #[test]
         fn a_recipe_remove_takes_back_only_what_its_journal_owns() {
