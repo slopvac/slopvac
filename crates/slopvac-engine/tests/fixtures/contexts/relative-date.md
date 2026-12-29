@@ -6,10 +6,16 @@ Each wheel's own metadata names slopvac and this version.
 <!-- fires: tp, this version as a relative time -->
 This version fixes the crash.
 
-<!-- fires: known fp, a status table has no date to give, but a rule cannot exclude a table for today alone (lead ruling in PR #1750 round 1: write "on main") -->
-| Item | State today |
+<!-- fires: dropped shape (slopvac-8l4.24.138), a status cell with today is a relative date: the cell is right on the day it is written only, and no pattern tells it from "Due today" without hiding that true positive; write "on main" -->
+<!-- matches: today -->
+| Item | State |
 |---|---|
 | `conformance-contract` | Runs today. |
+
+<!-- fires: tp, near miss for the dropped shape: a deadline cell with today -->
+| Task | When |
+|---|---|
+| Renewal | Due today |
 
 <!-- fires: tp, today in prose -->
 The gate runs today.
@@ -44,8 +50,11 @@ Read the notes and this version will make sense.
 <!-- silent: fp, this release or this version as a named object -->
 Install the CLI and this version of the plugin.
 
-<!-- silent: known gap, "and this release of" reads as a named object, so a subject with an of-phrase is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+<!-- silent: known gap, dropped shape (slopvac-8l4.24.146): "and this release of" reads as a named object, so a subject with an of-phrase is missed. Only a variable-length lookbehind could tell it from the case below, and that takes the rule off the JIT (lead ruling in PR #1750 round 3: precision over recall) -->
 The trial expires and this release of the SDK removes the fallback.
+
+<!-- silent: fp, the of-phrase object of an embedded clause, before the outer verb (slopvac-8l4.24.146) -->
+The script that names the nightly build and this release of the SDK removes the fallback.
 
 <!-- fires: tp, a subject with an aside after the comma -->
 The trial expires and this release, unlike the last, removes the fallback.

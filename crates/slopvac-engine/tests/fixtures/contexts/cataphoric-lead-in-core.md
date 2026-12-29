@@ -87,7 +87,7 @@ The tables hold five reasons each.
 <!-- silent: fp, a count after a preposition or holds with no forecast after it -->
 Pair it with two steps of setup, then run it.
 
-<!-- fires: known fp, a colon later in the same clause that opens no list -->
+<!-- silent: fp, the count joins a longer object with and, and the colon opens no comma list (slopvac-8l4.24.140) -->
 Start with two steps and a config block for the CI job: done.
 
 <!-- fires: tp, a colon later in the same clause forecasts the list -->
@@ -116,3 +116,16 @@ The policy upholds three principles.
 
 <!-- silent: fp, a count the page holds -->
 The policy holds three principles.
+
+<!-- silent: fp, the count joins a longer object with or, and the colon opens no comma list (slopvac-8l4.24.140) -->
+Start with two steps or a config block for the CI job: done.
+
+<!-- fires: tp, the count joins a longer object with and, and the colon opens a comma list (slopvac-8l4.24.140) -->
+<!-- matches: two steps -->
+The guide opens with two steps and a warning: build the app, test it, and do not publish the result.
+
+<!-- fires: tp, near miss: the colon follows the counted noun phrase and opens a list -->
+Start with two steps for the CI job: install and run.
+
+<!-- fires: tp, near miss: a count, then a phrase without a conjunction, then the list -->
+The guide opens with three steps in the CI job: install, configure, verify.
