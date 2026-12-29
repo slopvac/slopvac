@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
@@ -33,7 +33,7 @@ use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
 use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
-use slopvac_plugins::sync::Network;
+use slopvac_plugins::sync::{Network, Store};
 use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run, run_json};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -56,9 +56,12 @@ struct Fixture {
     git_from: Option<String>,
     /// The launcher that git runs through, when not the package's own.
     git_launcher: Option<PathBuf>,
-    /// Called each time `add` asks for the store lock.
-    add_lock_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Applied to the store of `add`.
+    add_store: Option<AddStore>,
 }
+
+/// What a test applies to the store of `add`.
+type AddStore = Arc<dyn Fn(Store) -> Store + Send + Sync>;
 
 /// What `run` printed and returned.
 struct Ran {
@@ -109,7 +112,7 @@ impl Fixture {
             json: false,
             git_from: None,
             git_launcher: None,
-            add_lock_hook: None,
+            add_store: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -284,8 +287,8 @@ impl Fixture {
                 .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_slopvac-plugin-launcher")));
             runner = runner.with_git_for_tests(launcher, GIT_HOST, served_from);
         }
-        if let Some(hook) = &self.add_lock_hook {
-            runner = runner.with_add_lock_hook_for_tests(Arc::clone(hook));
+        if let Some(hook) = &self.add_store {
+            runner = runner.with_add_store_for_tests(Arc::clone(hook));
         }
         runner = match config {
             Config::Missing => runner,
@@ -333,6 +336,30 @@ impl Fixture {
         });
         names.sort();
         names
+    }
+
+    /// The path of the cached archive whose bytes are `archive`.
+    fn blob_path(&self, archive: &[u8]) -> PathBuf {
+        self.base
+            .path()
+            .join("cache/blobs")
+            .join(Digest::of(archive).hex())
+    }
+
+    /// Assert that the store holds one tree, and that it holds `files`.
+    fn assert_installed(&self, files: &[(&str, Vec<u8>)]) {
+        let installed: Vec<String> = self
+            .trees()
+            .into_iter()
+            .filter(|n| n.starts_with("tree-"))
+            .collect();
+        let [tree] = installed.as_slice() else {
+            panic!("one installed tree: {installed:?}");
+        };
+        let tree = self.base.path().join("cache/trees").join(tree);
+        for (name, data) in files {
+            assert_eq!(&fs::read(tree.join(name)).unwrap(), data, "{name}");
+        }
     }
 
     /// The names of the archives in the store, sorted.
@@ -1032,9 +1059,10 @@ fn an_https_archive_is_locked_by_its_digest_and_synced_unchanged() {
     add_then_sync(&f, &source, &remote, &digest);
 }
 
-/// The install extracts what the check verified. The cache copy of the archive is overwritten
-/// between the check and the install, as a same-user writer could: the install uses the tree
-/// that the check staged, so it makes no second download and no second extraction.
+/// The install extracts what the check verified, and repairs the cached archive from the copy that
+/// the check kept. The cached archive is overwritten between the check and the install, as a
+/// same-user writer could: the install makes no second download and no second extraction, the
+/// cache holds the archive again, and an offline sync afterwards succeeds.
 #[test]
 fn an_add_installs_the_archive_tree_that_its_check_staged() {
     let files = acme_files();
@@ -1049,14 +1077,19 @@ fn an_add_installs_the_archive_tree_that_its_check_staged() {
         })
     };
     let mut f = Fixture::new();
-    let cache = f.base.path().join("cache").join("blobs");
-    let original = archive.clone();
-    // The check asks for the store lock twice (it reads the archive, then keeps it); the install
-    // asks next, and finds the cache changed.
-    let asked = AtomicUsize::new(0);
-    f.add_lock_hook = Some(Arc::new(move || {
-        if asked.fetch_add(1, Ordering::SeqCst) >= 2 {
-            overwrite_copies(&cache, &original);
+    let blob = f.blob_path(&archive);
+    let damaged = Arc::new(AtomicBool::new(false));
+    let extractions = Arc::new(AtomicUsize::new(0));
+    f.add_store = Some(between_check_and_install(Arc::clone(&extractions), {
+        let (blob, damaged, original) = (blob.clone(), Arc::clone(&damaged), archive.clone());
+        move || {
+            assert_eq!(
+                fs::read(&blob).unwrap(),
+                original,
+                "the check kept no archive"
+            );
+            fs::write(&blob, vec![0_u8; original.len()]).unwrap();
+            damaged.store(true, Ordering::SeqCst);
         }
     }));
     let client = client();
@@ -1068,34 +1101,84 @@ fn an_add_installs_the_archive_tree_that_its_check_staged() {
     let source = format!("https://{}/acme-1.2.0.tar.gz", server.registry());
     let ran = f.add_with(&["acme", "--source", &source], &[], &Config::Own, &remote);
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(
+        damaged.load(Ordering::SeqCst),
+        "the cached archive was not damaged"
+    );
     assert_eq!(downloads.load(Ordering::SeqCst), 1, "a second download");
-    let trees = f.base.path().join("cache").join("trees");
-    let installed: Vec<_> = fs::read_dir(&trees)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
-        })
-        .collect();
-    let [tree] = installed.as_slice() else {
-        panic!("one installed tree: {installed:?}");
-    };
-    for (name, data) in &files {
-        assert_eq!(&fs::read(tree.join(name)).unwrap(), data, "{name}");
-    }
+    assert_eq!(extractions.load(Ordering::SeqCst), 1, "a second extraction");
+    f.assert_installed(&files);
+    assert_eq!(
+        fs::read(&blob).unwrap(),
+        archive,
+        "the cached archive was not repaired"
+    );
+
+    let synced = f.run_words(&["plugins", "sync"], &[], &Config::Own, &Remote::offline());
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
 }
 
-/// Overwrite every file under `dir`, once it exists, whose bytes are `bytes` with zeros of the same length.
-fn overwrite_copies(dir: &Path, bytes: &[u8]) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            overwrite_copies(&path, bytes);
-        } else if fs::read(&path).is_ok_and(|b| b == bytes) {
-            let _ = fs::write(&path, vec![0_u8; bytes.len()]);
+/// A project archive whose cached copy is gone by the time of the install is installed from the
+/// tree that the check staged: the install copies the project archive into the cache again and
+/// extracts nothing again.
+#[test]
+fn an_add_of_a_local_archive_installs_the_staged_tree_after_a_cache_miss() {
+    let files = acme_files();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+    let archive = signed_fixture::targz(&named);
+    let mut f = Fixture::new();
+    write_files(
+        &f.project().join("dist"),
+        &[("acme.tar.gz", archive.clone())],
+    );
+    let blob = f.blob_path(&archive);
+    let removed = Arc::new(AtomicBool::new(false));
+    let extractions = Arc::new(AtomicUsize::new(0));
+    f.add_store = Some(between_check_and_install(Arc::clone(&extractions), {
+        let (blob, removed) = (blob.clone(), Arc::clone(&removed));
+        move || {
+            fs::remove_file(&blob).unwrap();
+            removed.store(true, Ordering::SeqCst);
         }
-    }
+    }));
+    f.write_config("schema_version = 3\n");
+    let ran = f.add(&["acme", "--source", "dist/acme.tar.gz"], &[], &Config::Own);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(
+        removed.load(Ordering::SeqCst),
+        "the cached archive was not removed"
+    );
+    assert_eq!(extractions.load(Ordering::SeqCst), 1, "a second extraction");
+    f.assert_installed(&files);
+    assert_eq!(
+        fs::read(&blob).unwrap(),
+        archive,
+        "the cached archive was not restored"
+    );
+
+    let synced = f.run_words(&["plugins", "sync"], &[], &Config::Own, &Remote::offline());
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+}
+
+/// A store hook for `add` that counts its extractions in `extractions` and calls `between` when
+/// the install asks for the store lock. The check asks for it twice first: it reads the archive,
+/// then keeps it.
+fn between_check_and_install(
+    extractions: Arc<AtomicUsize>,
+    between: impl Fn() + Send + Sync + 'static,
+) -> AddStore {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let between = Arc::new(between);
+    Arc::new(move |store: Store| {
+        let (asked, between) = (Arc::clone(&asked), Arc::clone(&between));
+        store
+            .with_extraction_counter(Arc::clone(&extractions))
+            .with_lock_hook(Arc::new(move || {
+                if asked.fetch_add(1, Ordering::SeqCst) == 2 {
+                    between();
+                }
+            }))
+    })
 }
 
 #[test]

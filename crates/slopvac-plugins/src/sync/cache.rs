@@ -274,6 +274,9 @@ pub struct Store {
     observer: Option<ReadObserver>,
     #[cfg(feature = "test-support")]
     archive_bytes: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Counts each archive that sync extracts into staging.
+    #[cfg(feature = "test-support")]
+    extractions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// Called each time the store lock is asked for, once the store is prepared and the lock
     /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
@@ -327,6 +330,8 @@ impl Store {
             #[cfg(feature = "test-support")]
             archive_bytes: None,
             #[cfg(feature = "test-support")]
+            extractions: None,
+            #[cfg(feature = "test-support")]
             lock_hook: None,
             #[cfg(feature = "test-support")]
             resolve_hook: None,
@@ -361,6 +366,19 @@ impl Store {
         counter: std::sync::Arc<std::sync::atomic::AtomicU64>,
     ) -> Self {
         self.archive_bytes = Some(counter);
+        self
+    }
+
+    /// Add one to `counter` each time sync extracts an archive into staging, the check of
+    /// `plugins add` included.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_extraction_counter(
+        mut self,
+        counter: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        self.extractions = Some(counter);
         self
     }
 
@@ -425,6 +443,14 @@ impl Store {
     pub(super) fn count_archive_bytes(&self, n: u64) {
         if let Some(counter) = &self.archive_bytes {
             counter.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Count one extraction of an archive, if a test set a counter.
+    #[cfg(feature = "test-support")]
+    pub(super) fn count_extraction(&self) {
+        if let Some(counter) = &self.extractions {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
 

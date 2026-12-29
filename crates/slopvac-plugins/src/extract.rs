@@ -788,7 +788,19 @@ pub(crate) fn stage_targz(
         .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
     let root = staging.path().join("tree");
     create_private_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
-    match scan_archive(archive, Some(&root), limits).and_then(Scanned::finish) {
+    let scanned = scan_archive(archive, Some(&root), limits)
+        .and_then(Scanned::finish)
+        .and_then(|done| {
+            // The install seals only the snapshot that it copies, and never changes the staged
+            // tree, which a caller can hold across lock acquisitions. The execute bits that the
+            // walk of that copy checks are set here, on the files this pass wrote.
+            for path in &done.exec_paths {
+                set_mode(&root.join(path), 0o755)
+                    .map_err(io_err(TransportPhrase::ExtractSealFile.as_static()))?;
+            }
+            Ok(done)
+        });
+    match scanned {
         Ok(done) => Ok(StagedExtraction {
             staging,
             root,
@@ -803,7 +815,8 @@ pub(crate) fn stage_targz(
     }
 }
 
-/// Remove a staged tree, which can hold sealed directories that `TempDir` cannot delete.
+/// Remove a staged tree through [`evict`], which never follows a link in it, and then its
+/// staging directory.
 fn clean_staged(root: &Path, staging: tempfile::TempDir) -> Result<(), ExtractError> {
     let leftover = if root.exists() {
         evict(root).map(drop)
@@ -837,9 +850,9 @@ impl StagedExtraction {
         cleaned
     }
 
-    /// Seal the staged tree and move it into `store` under its hash. The tree is copied and
-    /// hashed again on the way, and one that no longer has the hash of the pass is refused with
-    /// [`ExtractError::Tampered`].
+    /// Copy the staged tree into a snapshot, seal the snapshot and move it into `store` under its
+    /// hash. The tree is hashed again as it is copied, and one that no longer has the hash of the
+    /// pass is refused with [`ExtractError::Tampered`]. The install never changes the staged tree.
     ///
     /// # Errors
     /// As [`extract_targz`].
@@ -855,8 +868,7 @@ impl StagedExtraction {
         } = self;
         let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
         let result = install(&root, store, &done.hash, &exec_set, ExecSource::Listed);
-        // Discarded copies (a duplicate of a stored tree, or a failed install) can be
-        // sealed, which TempDir cannot delete. Unseal and remove them here.
+        // The staged tree is removed here, whether or not its snapshot was published.
         let cleaned = clean_staged(&root, staging);
         // After the install's own work, so a sweep never delays it.
         sweep_store_quarantines(store, store_dir, QUARANTINE_RETENTION);
@@ -1406,7 +1418,7 @@ fn read_meta(entry: &mut impl Read) -> Result<Vec<u8>, ExtractError> {
     Ok(buf)
 }
 
-/// Seal the staged tree and move it to its content-addressed place. Returns the
+/// Publish a sealed snapshot of the staged tree at its content-addressed place. Returns the
 /// final directory and, if a corrupt cached tree had to be set aside, where.
 fn install(
     root: &Path,
@@ -1436,10 +1448,13 @@ enum Stage {
 /// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
 /// tree at the moments a same-user writer could.
 ///
-/// The staged tree is sealed so its modes match the executable set, then copied into a new
-/// private snapshot directory beside it while it is hashed. Only a snapshot whose hash is `hash`
-/// is sealed and moved into the store, so a write through a handle that was open on a staged
-/// file reaches no published file. Once published, the tree is hashed again, and a tree that no
+/// The staged tree must already have the modes of the executable set. It is copied into a new
+/// private snapshot directory beside it while it is hashed, and nothing in it is sealed or changed:
+/// a staged tree held across lock acquisitions (`plugins add`) can hold a link that another
+/// process put there, and a mode change by path would follow it. Only a snapshot whose hash is
+/// `hash` is sealed and moved into the
+/// store, so a write through a handle that was open on a staged file reaches no published file.
+/// Once published, the tree is hashed again, and a tree that no
 /// longer has `hash` is removed and refused. A same-user writer that opens the snapshot by path
 /// inside the private staging directory is the accepted residual risk (threat model R6).
 fn install_observed(
@@ -1480,7 +1495,6 @@ fn publish_snapshot(
     let tampered = || ExtractError::Tampered {
         path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))).into(),
     };
-    seal(root, root, exec)?;
     create_private_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
     match snapshot_copy(root, snapshot, source) {
         Ok(copied) if copied == *hash => {}
@@ -4207,7 +4221,7 @@ mod scan_tests {
     const NATIVE: &str = "kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\n";
     const PYTHON: &str = "kind = \"code\"\n[plugin]\nruntime = \"python\"\ncommand = \"bin/run\"\n";
 
-    fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut builder = tar::Builder::new(Vec::new());
         for (name, data) in files {
             let mut header = tar::Header::new_gnu();
@@ -4439,6 +4453,42 @@ mod publish_tests {
             "a tree that could not be read was removed"
         );
         verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
+    }
+
+    /// `plugins add` holds the tree that its check staged until the install, so a same-user
+    /// process can put a link in it meanwhile. The install refuses that tree, publishes nothing,
+    /// removes the stage, and leaves the mode of the file that the link names as it was.
+    #[test]
+    fn a_link_put_in_a_held_staged_tree_is_refused_and_its_target_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = Scratch::new();
+        let store = scratch.path().join("trees");
+        let sentinel = scratch.path().join("sentinel");
+        fs::write(&sentinel, b"outside the stage").unwrap();
+        fs::set_permissions(&sentinel, fs::Permissions::from_mode(0o644)).unwrap();
+        let archive = super::scan_tests::targz(&[("a.txt", b"honest")]);
+        let staged = stage_targz(archive.as_slice(), &store, None, Limits::default()).unwrap();
+        let run = staged.staging.path().to_owned();
+        std::os::unix::fs::symlink(&sentinel, staged.root.join("link")).unwrap();
+
+        let result = staged.install(&store, None);
+
+        assert!(
+            matches!(result, Err(ExtractError::Tampered { .. })),
+            "{result:?}"
+        );
+        let mode = fs::metadata(&sentinel).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode, 0o644,
+            "the install changed the mode of the link target"
+        );
+        assert!(!run.exists(), "the stage is left in staging");
+        let published: Vec<_> = fs::read_dir(&store)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().starts_with("tree-"))
+            .collect();
+        assert_eq!(published, Vec::<std::ffi::OsString>::new());
     }
 
     /// `count` empty files in a new directory `dir`.

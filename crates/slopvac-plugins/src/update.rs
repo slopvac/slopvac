@@ -957,7 +957,8 @@ impl<E> From<UpdateError> for UpdateFailure<E> {
 pub(crate) struct Added {
     /// The new lock entry.
     pub(crate) entry: LockedPack,
-    /// The git tree that add fetched to lock the entry, for the install to use.
+    /// The git tree that add fetched, or the archive tree that it staged, to lock the entry, for
+    /// the install to use.
     pub(crate) fetched: Option<Fetched>,
 }
 
