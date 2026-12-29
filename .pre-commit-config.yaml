@@ -159,6 +159,15 @@ repos:
               test_gitleaks_cache|
               test_merge_group_ci|test_release_stable_version|workflow_files)\.py
           )$
+      # The tier lists name Rust tests, so a Rust-only rename runs the offline function check.
+      - id: nextest-tier-functions
+        name: nextest tier functions
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_nextest_tiers.py::test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source
+        language: system
+        pass_filenames: false
+        files: ^crates/.*\.rs$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
       - id: codspeed-routing
