@@ -26,6 +26,12 @@ git tag rc/v3.0.0-rc.5 <commit>
 git push origin rc/v3.0.0-rc.5
 ```
 
+Stable `vX.Y.Z` tags have a limit that candidate tags do not reveal. The `validate` version check (step 1 below) runs from the workflow file of the tagged commit, not from `main`. A tree older than the check is therefore not covered: a `v*` tag on such a commit runs the old workflow, which has no check. These controls keep such a tree from getting a stable tag:
+
+- The ruleset `tags: v* created by the release app only` (id 27468006) lets only the release App create `v*` tags. No person has a bypass, repository admins included.
+- Release-please creates the stable tags.
+- Before any manual step that would lead to a stable tag or publish one, `python3 scripts/release/stable_version.py vX.Y.Z Cargo.toml` must exit 0 on the tree in question. A tree that lacks the script predates the check, so do not tag or publish it.
+
 The `Publish to PyPI` workflow (`.github/workflows/publish-pypi.yml`) then runs these jobs. The same workflow publishes stable releases, as [Promote to stable](#promote-to-stable) describes.
 
 1. `validate` parses the tag and derives the versions: Cargo `X.Y.Z-rc.N` and PyPI `X.Y.ZrcN`. The tag reaches every script through an environment variable. For a publishing run it also requires the commit to be on `main` or a `release-please--` branch, and requires `keys/slopvac-release.pub`. For a publishing stable run, `scripts/release/stable_version.py` also requires the tagged `Cargo.toml` to carry the workspace version `X.Y.Z`. This workflow sets the version of its builds from the tag. cargo-dist in `release.yml` releases the version of the tree instead. A stable tag on a tree that still says `X.Y.Z-rc.N` would reach PyPI with no GitHub release.

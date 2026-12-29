@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import evaluate, render, run_jobs
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "release" / "stable_version.py"
 SPEC = importlib.util.spec_from_file_location("stable_version", SCRIPT)
@@ -47,9 +49,10 @@ def test_a_stable_tag_on_a_tree_with_another_version_is_refused(version):
     [
         b"",
         b"workspace = 3\n",
-        b"[workspace]\npackage = 3\n",        b'[package]\nversion = "3.0.0"\n',
+        b"[workspace]\npackage = 3\n",
+        b'[package]\nversion = "3.0.0"\n',
         b"[workspace.package]\nedition = '2024'\n",
-        b'[workspace.package]\nversion = 3\n',
+        b"[workspace.package]\nversion = 3\n",
         b"[workspace.package\n",
         b'[workspace.package]\nversion = "3.0.0"\r',
         b'[workspace.package]\nversion = "3.0.0\xff"\n',
@@ -85,14 +88,74 @@ def test_the_validate_step_runs_the_check_on_the_tagged_tree(tmp_path, version, 
     assert result.returncode == code, result.stderr
 
 
-def test_the_check_runs_on_every_publishing_stable_run_before_any_build():
-    found = next(s for s in JOBS["validate"]["steps"] if s.get("name") == STEP)
-    assert found["if"] == (
-        "${{ steps.mode.outputs.publish == 'true' && "
-        "steps.parse.outputs.active == 'true' && "
-        "steps.parse.outputs.stable == 'true' }}"
+def validate_step(name: str) -> dict:
+    return next(s for s in JOBS["validate"]["steps"] if s.get("name") == name)
+
+
+def run_for_outputs(name: str, event: dict[str, object], output: Path) -> dict:
+    """Run a ``validate`` step with its ``env`` rendered for ``event``."""
+    found = validate_step(name)
+    output.write_text("", encoding="utf-8")
+    env = {key: render(str(value), event) for key, value in found["env"].items()}
+    subprocess.run(
+        ["bash", "-c", found["run"]],
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output), **env},
+        check=True,
     )
-    assert found["env"]["TAG"] == "${{ inputs.tag || github.ref_name }}"
-    # Every other job needs `validate`, the PyPI upload included, so a refused tree
-    # stops the upload.
-    assert "validate" in JOBS["publish"]["needs"]
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def push(tag: str) -> dict[str, object]:
+    return {
+        "github.event_name": "push",
+        "github.ref_type": "tag",
+        "github.ref_name": tag,
+    }
+
+
+def dispatch(tag: str, *, dry_run: bool) -> dict[str, object]:
+    return {
+        "github.event_name": "workflow_dispatch",
+        "github.ref_type": "tag",
+        "github.ref_name": tag,
+        "inputs.tag": tag,
+        "inputs.dry-run": dry_run,
+    }
+
+
+@pytest.mark.parametrize(
+    ("event", "tag", "checked", "uploads"),
+    [
+        (push("v3.0.0"), "v3.0.0", True, True),
+        (dispatch("v3.0.0", dry_run=False), "v3.0.0", True, True),
+        (dispatch("v3.0.0", dry_run=True), "v3.0.0", False, False),
+        (push("rc/v3.0.0-rc.2"), "rc/v3.0.0-rc.2", False, True),
+    ],
+    ids=["stable-push", "stable-dispatch", "stable-dry-run", "candidate-push"],
+)
+def test_the_check_runs_on_every_publishing_stable_run_before_any_build(
+    tmp_path, event, tag, checked, uploads
+):
+    parsed = run_for_outputs("Parse the tag", event, tmp_path / "parse")
+    mode = run_for_outputs(
+        "Decide whether this run may publish", event, tmp_path / "mode"
+    )
+    context = dict(event)
+    context |= {f"steps.parse.outputs.{key}": v for key, v in parsed.items()}
+    context |= {f"steps.mode.outputs.{key}": v for key, v in mode.items()}
+
+    check = validate_step(STEP)
+    assert evaluate(check["if"], context) is checked
+    assert render(check["env"]["TAG"], context) == tag
+
+    outputs = {
+        "validate": {
+            key: render(value, context)
+            for key, value in JOBS["validate"]["outputs"].items()
+        }
+    }
+    assert ("publish" in run_jobs(JOBS, event, outputs)) is uploads
+    # A refused tree fails `validate`: no build and no PyPI upload may follow.
+    failed = run_jobs(JOBS, event, outputs, fail=frozenset({"validate"}))
+    assert failed == {"validate"}
