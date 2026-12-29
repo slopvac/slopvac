@@ -368,6 +368,12 @@ fn a_terms_command_warns_of_a_slow_pattern(#[case] args: &[&str]) {
 
 /// Run `slopvac` with `args` in `dir` and return its exit code and stderr.
 fn run_slopvac(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let (code, _, stderr) = run_slopvac_out(dir, args);
+    (code, stderr)
+}
+
+/// Run `slopvac` with `args` in `dir` and return its exit code, stdout and stderr.
+fn run_slopvac_out(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -378,8 +384,70 @@ fn run_slopvac(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
     let output = assert.get_output();
     (
         output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
+}
+
+/// The `terms` commands that only read compile each pattern of the terms files they read as
+/// `lint` does, and refuse a pattern that `lint` refuses: the command exits 2 with the
+/// `terms-entry` code of the `terms` command and prints nothing on stdout. `check` reads the
+/// files of each document's own settings group, here the file of an override.
+#[rstest]
+#[case::list(&["terms", "list"])]
+#[case::search(&["terms", "search", "acme"])]
+#[case::check(&["terms", "check", "doc.md"])]
+#[case::suggest(&["terms", "suggest", "doc.md"])]
+#[case::check_override(&["terms", "check", "b.md"])]
+fn a_read_only_terms_command_refuses_a_pattern_lint_refuses(#[case] args: &[&str]) {
+    let override_only = args.last() == Some(&"b.md");
+    let dir = project(&owned(if override_only { &[] } else { &["ACME-("] }));
+    if override_only {
+        fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nfiles = [\"bad.toml\"]\n",
+        )
+        .expect("config");
+        fs::write(
+            dir.path().join("bad.toml"),
+            "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '(?:ACME-\\d+)?'\n",
+        )
+        .expect("terms");
+        fs::write(dir.path().join("b.md"), DOC).expect("doc");
+    }
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), args);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stdout, "", "{stderr}");
+    assert!(stderr.starts_with("error[terms-entry]: "), "{stderr}");
+}
+
+/// `terms list --patterns` lists each pattern of the terms files it reads, one row each: the
+/// pattern, its description or `-`, and its terms file. A control character of a pattern is
+/// escaped, so each row stays on one line.
+#[test]
+fn terms_list_patterns_lists_each_pattern_with_its_file() {
+    let dir = project(&owned(&[r"\bACME-\d+\b"]));
+    fs::write(
+        dir.path().join("more.toml"),
+        "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = \"\\\\bPLAT\\t\\\\d+\"\ndescription = \"platform keys\"\n",
+    )
+    .expect("terms");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\".slopvac/terms.toml\", \"more.toml\"]\n",
+    )
+    .expect("config");
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), &["terms", "list", "--patterns"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(
+        rows,
+        [
+            vec![r"\bACME-\d+\b", "-", ".slopvac/terms.toml"],
+            vec![r"\bPLAT\t\d+", "platform keys", "more.toml"],
+        ],
+        "{stdout}"
+    );
 }
 
 /// `terms add` warns of a slow pattern of the file it changed, from the text it wrote under

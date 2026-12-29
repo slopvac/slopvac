@@ -236,6 +236,7 @@ List terms
 | --- | --- |
 | `--kind` |  |
 | `--builtin` | Include the built-in list |
+| `--patterns` | List the patterns of the terms files instead of the terms: the pattern, its description or -, and its file |
 | `--files` | Terms file (default: the files of the config that lint reads outside every override) |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |

@@ -343,11 +343,17 @@ fn run_walked(
     let result = {
         let expand = |path: &str| walk.expand(path);
         let dictionary = |path: &Path| walk.dictionary_of(path);
+        // Each terms file that the command reads has its patterns compiled as `lint` compiles
+        // them, so a pattern that `lint` refuses fails the command too.
+        let patterns = |shown: &str, file: &slopvac_terms::TermsFile| {
+            crate::lint_terms::check_patterns(shown, file).map(|_| ())
+        };
         let source = slopvac_terms::cli::SuggestSource::new(
             &expand,
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
         )
-        .with_dictionary(&dictionary);
+        .with_dictionary(&dictionary)
+        .with_pattern_check(&patterns);
         slopvac_terms::cli::run_in_project(m, root, &target.project, &saver, out, &source)
     };
     warn_slow_written(&saver, root, err_out);

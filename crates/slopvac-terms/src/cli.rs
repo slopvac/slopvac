@@ -51,6 +51,13 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help(TermsPhrase::BuiltinHelp.as_static()),
                 )
+                .arg(
+                    Arg::new("patterns")
+                        .long("patterns")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["kind", "builtin"])
+                        .help(TermsPhrase::PatternsHelp.as_static()),
+                )
                 .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
         )
         .subcommand(
@@ -259,18 +266,36 @@ fn read_input(cwd: &Path, given: &str, cap: u64) -> Result<String, TermsError> {
 }
 
 /// The entries of the terms files `paths`. With `must_exist`, a missing file fails as `lint`
-/// fails it; without, it is skipped.
+/// fails it; without, it is skipped. Each file's patterns pass the check of `source`.
 fn load_project(
     (paths, must_exist): (&[PathBuf], bool),
     cwd: &Path,
+    source: &SuggestSource<'_>,
 ) -> Result<Vec<TermEntry>, TermsError> {
+    Ok(load_files((paths, must_exist), cwd, source)?
+        .into_iter()
+        .flat_map(|(_, file)| file.terms)
+        .collect())
+}
+
+/// The terms files `paths` that exist, each with its label, as [`load_project`] reads them.
+fn load_files(
+    (paths, must_exist): (&[PathBuf], bool),
+    cwd: &Path,
+    source: &SuggestSource<'_>,
+) -> Result<Vec<(String, TermsFile)>, TermsError> {
     let mut out = Vec::new();
     for p in paths {
         // Only a missing default file is skipped: a directory on the way that denies access
         // fails the read, as it fails `lint`.
         let missing = std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
         if must_exist || !missing {
-            out.extend(TermsFile::load_labeled(p, &label(cwd, p))?.terms);
+            let shown = label(cwd, p);
+            let file = TermsFile::load_labeled(p, &shown)?;
+            if let Some(check) = source.patterns {
+                check(&shown, &file)?;
+            }
+            out.push((shown, file));
         }
     }
     Ok(out)
@@ -347,10 +372,29 @@ fn cmd_list(
     cwd: &Path,
     (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
+    source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
+    if m.get_flag("patterns") {
+        for (shown, file) in load_files((paths, must_exist), cwd, source)? {
+            for p in &file.patterns {
+                let description = p
+                    .description
+                    .as_deref()
+                    .map_or_else(|| "-".into(), one_line);
+                writeln!(
+                    out,
+                    "{}\t{description}\t{}",
+                    one_line(&p.pattern),
+                    one_line(&shown)
+                )
+                .map_err(|e| io_err(&e))?;
+            }
+        }
+        return Ok(0);
+    }
     let kind = m.get_one::<String>("kind");
     for (t, src) in rows(
-        &load_project((paths, must_exist), cwd)?,
+        &load_project((paths, must_exist), cwd, source)?,
         m.get_flag("builtin"),
     ) {
         if kind.is_none_or(|k| t.kind.as_deref() == Some(k.as_str())) {
@@ -358,6 +402,20 @@ fn cmd_list(
         }
     }
     Ok(0)
+}
+
+/// `text` on one line of a tab-separated row: a tab, a line break or another control character
+/// is escaped, as `\t`, `\n`, `\r` or `\u{..}`.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' => "\\t".to_owned(),
+            '\n' => "\\n".to_owned(),
+            '\r' => "\\r".to_owned(),
+            c if c.is_control() => c.escape_unicode().to_string(),
+            c => c.to_string(),
+        })
+        .collect()
 }
 
 /// A required string argument; clap rejects the command line before this runs
@@ -384,10 +442,11 @@ fn cmd_search(
     cwd: &Path,
     (paths, must_exist): (&[PathBuf], bool),
     out: &mut dyn Write,
+    source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let q = required(m, "query").to_lowercase();
     let mut hits = 0;
-    for (t, src) in rows(&load_project((paths, must_exist), cwd)?, true) {
+    for (t, src) in rows(&load_project((paths, must_exist), cwd, source)?, true) {
         let hit = std::iter::once(&t.term)
             .chain(&t.variants)
             .any(|s| s.to_lowercase().contains(&q));
@@ -484,7 +543,7 @@ fn cmd_check(
         let dictionary = dictionary_of(m, source, &path, read)?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
             let mut entries = TermsFile::builtin().terms;
-            let project = load_project((files, *must_exist), cwd)?;
+            let project = load_project((files, *must_exist), cwd, source)?;
             entries.retain(|b| !project.iter().any(|p| p.term == b.term));
             entries.extend(project);
             Ok(TermSet::new(entries))
@@ -604,7 +663,7 @@ fn cmd_suggest(
     // A named dictionary is read whatever the documents are: with none, the loop below never
     // loads it, and a malformed file would pass.
     if texts.is_empty() && m.get_many::<String>("files").is_some() {
-        load_project((paths, must_exist), cwd)?;
+        load_project((paths, must_exist), cwd, source)?;
     }
     // The spellings each file's own dictionary already knows, one set per dictionary.
     let mut sets: Vec<(Dictionary, std::collections::BTreeSet<String>)> = Vec::new();
@@ -612,7 +671,7 @@ fn cmd_suggest(
     for (path, _, _) in &texts {
         let dictionary = dictionary_of(m, source, path, (paths, must_exist))?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
-            let project = load_project((files, *must_exist), cwd)?;
+            let project = load_project((files, *must_exist), cwd, source)?;
             Ok(TermsFile::builtin()
                 .terms
                 .iter()
@@ -752,6 +811,7 @@ pub struct SuggestSource<'a> {
     expand: Expand<'a>,
     budget: u64,
     dictionary: Option<DictionaryOf<'a>>,
+    patterns: Option<CheckPatterns<'a>>,
 }
 
 impl<'a> SuggestSource<'a> {
@@ -764,7 +824,16 @@ impl<'a> SuggestSource<'a> {
             expand,
             budget,
             dictionary: None,
+            patterns: None,
         }
+    }
+
+    /// The same source, with `check` checking the patterns of each terms file that a command
+    /// reads, as `lint` compiles them, once the file loads.
+    #[must_use]
+    pub fn with_pattern_check(mut self, check: CheckPatterns<'a>) -> Self {
+        self.patterns = Some(check);
+        self
     }
 
     /// The same source, with `dictionary` naming the terms files of each document that
@@ -836,6 +905,10 @@ pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<SuggestFile>, TermsError>;
 /// absolute, reads, and whether each must exist, as `lint` reads them for that document.
 pub type DictionaryOf<'a> = &'a dyn Fn(&Path) -> Result<(Vec<PathBuf>, bool), TermsError>;
 
+/// How a command checks the patterns of a terms file it read, shown as the first argument: the
+/// CLI compiles them as `lint` does, and refuses the first pattern that `lint` refuses.
+pub type CheckPatterns<'a> = &'a dyn Fn(&str, &TermsFile) -> Result<(), TermsError>;
+
 /// Like [`run`], with `source` choosing the files of each `terms suggest` operand and the
 /// input budget.
 ///
@@ -871,8 +944,8 @@ pub fn run_in_project(
     let (paths, required) = term_files(name, m, cwd, project);
     let read = (paths.as_slice(), required);
     match name {
-        "list" => cmd_list(m, cwd, read, out),
-        "search" => cmd_search(m, cwd, read, out),
+        "list" => cmd_list(m, cwd, read, out, source),
+        "search" => cmd_search(m, cwd, read, out, source),
         "add" => cmd_add(m, cwd, &paths, saver, out),
         "remove" => cmd_remove(m, cwd, &paths, saver, out),
         "check" => cmd_check(m, cwd, read, out, source),

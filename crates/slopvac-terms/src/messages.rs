@@ -459,6 +459,12 @@ pub(crate) enum TermsPhrase {
     #[code("terms-builtin-help")]
     #[text("Include the built-in list")]
     BuiltinHelp,
+    /// Help for the `--patterns` flag of `terms list`.
+    #[code("terms-patterns-help")]
+    #[text(
+        "List the patterns of the terms files instead of the terms: the pattern, its description or -, and its file"
+    )]
+    PatternsHelp,
     /// Help for the `--case-sensitive` flag.
     #[code("terms-case-sensitive-help")]
     #[text("Match only the exact spelling; other casings are different words")]
