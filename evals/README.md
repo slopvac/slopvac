@@ -398,7 +398,16 @@ Report mode is the default and prints the table. `task -x eval-ratchet MODE=enfo
 
 ### Rust ratchet
 
-The release gate runs a second ratchet in Rust, with no Python, uv or Vale: `crates/slopvac-engine/tests/it/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
+The release gate runs a second ratchet in Rust, with no uv or Vale: `crates/slopvac-engine/tests/it/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
+
+It reads the corpus's `.rst` entries through docutils, as `lint` does, so it needs a Python interpreter with the docutils that `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip` pins. Name that interpreter in `SLOPVAC_RST_CONVERTER`, by an absolute path outside the checkout. The harness does not search `PATH` for one. Without it, both the check and `task accuracy-baseline` fail with `rst-converter-missing` and name the document. CI installs it with `.github/actions/pinned-docutils`. To set it up locally:
+
+```sh
+python3 -m venv "$HOME/.cache/slopvac-rst"
+"$HOME/.cache/slopvac-rst/bin/python" -m pip install --require-hashes \
+  -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+export SLOPVAC_RST_CONVERTER="$HOME/.cache/slopvac-rst/bin/python"
+```
 
 It applies the rules above with these differences:
 
@@ -409,7 +418,7 @@ It applies the rules above with these differences:
 - A rule the baseline lacks, or holds without a false-positive rate, is held to zero false positives on its clean controls, as `gate.py` does. That fallback does not count toward the check that at least one stored rate with 10 or more cases was gated.
 - It reads only files that git tracks in `corpus`, `labels/rule-accuracy` and the core rule directory, so a stray file cannot change a count.
 - Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
-- A corpus document runs as `lint` runs a file under the core defaults. Its upstream `source.path` is its path for genre detection, its own `slopvac:` front matter or inline directive declares its genre, and the levels of the genre apply. Three limits remain. Every document is parsed as Markdown, so the 22 `.rst` entries and the 45 source-comment excerpts read differently under `lint`; pathless entries and files with no `lint` kind are Markdown too. Front-matter names are not checked against the catalogue. Project `[[genres]]` assignments and rule overrides do not apply.
+- A corpus document runs as `lint` runs a file under the core defaults. Its upstream `source.path` is its path for genre detection, its own `slopvac:` front matter or inline directive declares its genre, and the levels of the genre apply. The file kind of that path picks the parser, as `lint` picks it: `.rst` through docutils, source files as comments, `.mdx` as MDX and `.html` as HTML. Three limits remain. Pathless entries and files with no `lint` kind are parsed as Markdown. Front-matter names are not checked against the catalogue. Project `[[genres]]` assignments and rule overrides do not apply.
 - A defect-bank snippet runs at one fixed genre, `reference`: it has no genre of its own, and a detected genre would silence the rule it tests. Those fixed settings do not give every rule a gated recall sample.
 
 ```sh

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "df20987e275b710dd5a1c20eb77ef4e307cffe1c",
+  "commit": "356e30d8d15a3c200521e67a0c4a383fb89a5eca",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -16,7 +16,7 @@
       "human_findings": 2
     },
     "core:ai-tells-content-shape.adjective-per-noun-spray": {
-      "human_findings": 12
+      "human_findings": 11
     },
     "core:ai-tells-content-shape.durable-vocabulary-habits": {
       "recall": {
@@ -88,7 +88,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 0
+      "human_findings": 6
     },
     "core:ai-tells-figurative.figurative-lends": {
       "recall": {
@@ -208,7 +208,7 @@
       "human_findings": 14
     },
     "core:ai-tells-formatting.title-case-heading": {
-      "human_findings": 452
+      "human_findings": 467
     },
     "core:ai-tells-register.anthropomorphised-justification-core": {
       "recall": {
@@ -358,7 +358,7 @@
         "hits": 0,
         "n": 5
       },
-      "human_findings": 1
+      "human_findings": 2
     },
     "core:ai-tells-structure.definitional-negation-pair": {
       "human_findings": 1
@@ -393,7 +393,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 1
+      "human_findings": 2
     },
     "core:ai-tells-structure.negative-inventory-core": {
       "recall": {
@@ -450,7 +450,7 @@
     },
     "core:docs-discipline.history-narration": {
       "recall": {
-        "hits": 5,
+        "hits": 4,
         "n": 5
       },
       "control_fpr": {
@@ -458,8 +458,8 @@
         "n": 1
       },
       "precision": {
-        "hits": 4,
-        "n": 15
+        "hits": 3,
+        "n": 14
       },
       "human_findings": 22
     },
@@ -472,7 +472,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 15
+      "human_findings": 7
     },
     "core:docs-discipline.no-longer-change": {
       "human_findings": 16
@@ -486,7 +486,7 @@
         "hits": 0,
         "n": 3
       },
-      "human_findings": 127
+      "human_findings": 153
     },
     "core:orwell.compound-preposition": {
       "recall": {
@@ -497,7 +497,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 91
+      "human_findings": 96
     },
     "core:orwell.not-un": {
       "recall": {
@@ -581,7 +581,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 21
+      "human_findings": 22
     },
     "core:prose-craft.ambiguity": {
       "recall": {
@@ -592,7 +592,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 26
+      "human_findings": 28
     },
     "core:prose-craft.articles": {
       "human_findings": 3
@@ -612,13 +612,13 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 138
+      "human_findings": 142
     },
     "core:prose-craft.directional-ref": {
-      "human_findings": 122
+      "human_findings": 123
     },
     "core:prose-craft.first-person-plural": {
-      "human_findings": 1015
+      "human_findings": 1118
     },
     "core:prose-craft.future-tense": {
       "recall": {
@@ -629,10 +629,10 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 1148
+      "human_findings": 1239
     },
     "core:prose-craft.gerund-heading": {
-      "human_findings": 65
+      "human_findings": 76
     },
     "core:prose-craft.hyphens": {
       "human_findings": 19
@@ -646,7 +646,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 384
+      "human_findings": 387
     },
     "core:prose-craft.link-text": {
       "human_findings": 50
@@ -666,7 +666,7 @@
       "human_findings": 11
     },
     "core:prose-craft.optional-plural": {
-      "human_findings": 23
+      "human_findings": 18
     },
     "core:prose-craft.ordinals": {
       "recall": {
@@ -691,7 +691,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 151
+      "human_findings": 160
     },
     "core:prose-craft.redundancy": {
       "human_findings": 5
@@ -705,7 +705,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 65
+      "human_findings": 66
     },
     "core:prose-craft.self-reference": {
       "recall": {
@@ -719,7 +719,7 @@
       "human_findings": 21
     },
     "core:prose-craft.sentence-length": {
-      "human_findings": 420
+      "human_findings": 335
     },
     "core:prose-craft.spacing": {
       "recall": {
@@ -730,19 +730,19 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 490
+      "human_findings": 238
     },
     "core:prose-craft.unclear-antecedent": {
-      "human_findings": 224
+      "human_findings": 238
     },
     "core:prose-craft.versions": {
       "human_findings": 12
     },
     "core:prose-craft.wordiness": {
-      "human_findings": 266
+      "human_findings": 276
     },
     "core:prose-discipline.bidirectional-hedge": {
-      "human_findings": 13
+      "human_findings": 14
     },
     "core:prose-discipline.frozen-verb": {
       "recall": {
@@ -764,7 +764,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 50
+      "human_findings": 53
     },
     "core:prose-discipline.marketing-lexicon": {
       "recall": {
@@ -790,13 +790,13 @@
         "hits": 0,
         "n": 3
       },
-      "human_findings": 14
+      "human_findings": 16
     },
     "core:prose-discipline.run-on": {
-      "human_findings": 49
+      "human_findings": 2
     },
     "core:prose-format.emoji-heading": {
-      "human_findings": 8
+      "human_findings": 10
     },
     "core:prose-format.no-unicode-dash": {
       "human_findings": 56
@@ -827,7 +827,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 22
+      "human_findings": 21
     },
     "core:prose-inflation.additive-hedge": {
       "recall": {
@@ -860,7 +860,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 126
+      "human_findings": 129
     },
     "core:prose-inflation.business-jargon": {
       "recall": {
@@ -886,7 +886,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 22
+      "human_findings": 23
     },
     "core:prose-inflation.hedge-stack": {
       "recall": {
@@ -897,10 +897,10 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 17
+      "human_findings": 18
     },
     "core:prose-inflation.intensifier": {
-      "human_findings": 91
+      "human_findings": 89
     },
     "core:prose-inflation.nominalized-verb": {
       "recall": {
@@ -911,7 +911,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 130
+      "human_findings": 114
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
@@ -926,7 +926,7 @@
         "hits": 11,
         "n": 11
       },
-      "human_findings": 67
+      "human_findings": 66
     },
     "core:prose-inflation.uncomparables": {
       "human_findings": 4
@@ -943,7 +943,7 @@
       "human_findings": 0
     },
     "core:prose-inflation.vague-quantifier": {
-      "human_findings": 240
+      "human_findings": 248
     },
     "core:prose-promotion.promotional-adjective-noun": {
       "recall": {
@@ -980,7 +980,7 @@
         "hits": 1,
         "n": 1
       },
-      "human_findings": 2
+      "human_findings": 1
     },
     "core:prose-promotion.strategy-buzzwords": {
       "recall": {
@@ -1016,16 +1016,16 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 39
+      "human_findings": 40
     },
     "core:ste-descriptive.paragraph-too-many-sentences": {
-      "human_findings": 18
+      "human_findings": 17
     },
     "core:ste-descriptive.sentence-too-long-descriptive": {
-      "human_findings": 1386
+      "human_findings": 1248
     },
     "core:ste-nouns.multiword-noun-too-long": {
-      "human_findings": 670
+      "human_findings": 650
     },
     "core:ste-practices.false-friend-term": {
       "recall": {
@@ -1036,7 +1036,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 115
+      "human_findings": 114
     },
     "core:ste-practices.gendered-or-exclusionary-language": {
       "recall": {
@@ -1047,7 +1047,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 14
+      "human_findings": 8
     },
     "core:ste-practices.latin-abbreviation": {
       "recall": {
@@ -1058,7 +1058,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 229
+      "human_findings": 232
     },
     "core:ste-practices.omitted-conjunction-that": {
       "recall": {
@@ -1069,7 +1069,7 @@
         "hits": 0,
         "n": 5
       },
-      "human_findings": 105
+      "human_findings": 112
     },
     "core:ste-practices.phrasal-verb": {
       "recall": {
@@ -1080,7 +1080,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 152
+      "human_findings": 155
     },
     "core:ste-practices.possessive-form-unclear": {
       "recall": {
@@ -1094,10 +1094,10 @@
       "human_findings": 26
     },
     "core:ste-practices.unclear-demonstrative-this": {
-      "human_findings": 294
+      "human_findings": 313
     },
     "core:ste-practices.unclear-pronoun": {
-      "human_findings": 150
+      "human_findings": 151
     },
     "core:ste-procedural.condition-after-command": {
       "recall": {
@@ -1108,19 +1108,19 @@
         "hits": 21,
         "n": 50
       },
-      "human_findings": 64
+      "human_findings": 72
     },
     "core:ste-procedural.instruction-not-imperative": {
-      "human_findings": 492
+      "human_findings": 497
     },
     "core:ste-procedural.multiple-instructions-per-sentence": {
-      "human_findings": 70
+      "human_findings": 63
     },
     "core:ste-procedural.sentence-too-long-procedural": {
-      "human_findings": 157
+      "human_findings": 151
     },
     "core:ste-punctuation.colon-terminates-sentence-for-count": {
-      "human_findings": 218
+      "human_findings": 161
     },
     "core:ste-punctuation.hyphen-group-too-long": {
       "recall": {
@@ -1131,7 +1131,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 113
+      "human_findings": 114
     },
     "core:ste-punctuation.hyphen-missing-in-compound-modifier": {
       "recall": {
@@ -1142,7 +1142,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 100
+      "human_findings": 104
     },
     "core:ste-punctuation.semicolon-used": {
       "recall": {
@@ -1153,13 +1153,13 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 778
+      "human_findings": 319
     },
     "core:ste-safety.safety-block-does-not-start-with-command": {
       "human_findings": 2
     },
     "core:ste-sentences.complex-text-not-in-vertical-list": {
-      "human_findings": 439
+      "human_findings": 426
     },
     "core:ste-sentences.missing-article-or-determiner": {
       "human_findings": 35
@@ -1168,13 +1168,13 @@
       "human_findings": 10
     },
     "core:ste-verbs.auxiliary-stacking": {
-      "human_findings": 10
+      "human_findings": 11
     },
     "core:ste-verbs.complex-tense": {
-      "human_findings": 776
+      "human_findings": 827
     },
     "core:ste-verbs.passive-voice": {
-      "human_findings": 3201
+      "human_findings": 3370
     },
     "core:ste-verbs.verb-form-not-listed": {
       "recall": {
@@ -1196,7 +1196,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 389
+      "human_findings": 388
     },
     "core:ste-words.noun-used-as-verb": {
       "human_findings": 2
@@ -1210,7 +1210,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 438
+      "human_findings": 455
     },
     "core:ste-words.slang-or-jargon-term": {
       "recall": {

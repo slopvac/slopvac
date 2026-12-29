@@ -55,6 +55,10 @@ jobs:
         with:
           tool: nextest@0.9.154
 
+      # The ratchet reads the corpus's .rst entries through docutils and fails without it.
+      - name: Install the pinned docutils for the RST corpus entries
+        uses: ./.github/actions/pinned-docutils
+
       - name: Accuracy gate
         run: >-
           cargo nextest run -p slopvac-engine --locked --no-tests=fail

@@ -200,11 +200,13 @@ The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule m
 - The 65% precision floor.
 - Precision for rules beyond the two hand-labelled sets. It needs the labels from `slopvac-8l4.15.27` and the maintainer review in `slopvac-8l4.15.32`.
 
-The test file is `crates/slopvac-engine/tests/it/accuracy.rs`. It lints committed files in process with the core rules and needs no Python, uv or Vale:
+The test file is `crates/slopvac-engine/tests/it/accuracy.rs`. It lints committed files in process with the core rules and needs no uv or Vale:
 
 - `evals/corpus` documents give findings on human text, as a rate over their word count.
 - `evals/defect-bank.json` gives recall on its `bad` texts and false positives on its `good` texts.
 - `evals/labels/rule-accuracy` measures precision for those labelled rules, and folds their true positives into recall.
+
+Each corpus document is parsed by the file kind of its upstream `source.path`, as `lint` parses it: `.rst` through docutils, source files as comments, `.mdx` as MDX and `.html` as HTML. Other documents are Markdown. The item therefore needs a Python interpreter with the docutils that `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip` pins, named by an absolute path outside the checkout in `SLOPVAC_RST_CONVERTER`. The harness does not search `PATH` for one. Without it the item fails with `rst-converter-missing`, so a baseline never rests on Markdown parses of RST text. The release gate workflow installs it with `.github/actions/pinned-docutils`; `evals/README.md` shows the local setup.
 
 The comparison follows `evals/gate.py` with one difference: the noise bound is the Wilson interval alone, with no bootstrap. A rate on fewer than 10 cases is listed as uncertain and never fails. Precision is gated only for a rule with at least 20 adjudicated true positives. A rule or metric that the baseline measured and the run does not is a regression. A baseline from another `evals/manifest.json` is an error. So is a baseline with no rules or no human-text words, and a run in which no stored rate had enough cases to be gated. Only stored rates count toward the check that something was gated. A rule that the baseline lacks is held to zero false positives on its clean controls, as in `gate.py`. The test reads only git-tracked input files and rule files. A failure names each rule, metric, baseline value and current value. The run uses one split, because the defect bank has no documents to split.
 
@@ -214,7 +216,7 @@ After an intended change to a rule, the corpus or the labels, record the baselin
 task accuracy-baseline
 ```
 
-The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the commit it ran at and the manifest hash. Say in the pull request why the baseline moved.
+The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the commit it ran at and the manifest hash. It needs `SLOPVAC_RST_CONVERTER` as the check does. Say in the pull request why the baseline moved.
 
 ## Test name convention
 

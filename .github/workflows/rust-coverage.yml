@@ -43,6 +43,11 @@ jobs:
         with:
           tool: nextest@0.9.154,cargo-llvm-cov@0.9.4
 
+      # The `nightly` tier holds the accuracy ratchet, which reads the corpus's .rst entries
+      # through docutils and fails without it.
+      - name: Install the pinned docutils for the RST corpus entries
+        uses: ./.github/actions/pinned-docutils
+
       # Both tiers, as the old `ci` profile ran them: the `ci` profile, then the `nightly` profile
       # without the run copy's stress test, which no coverage run measured. The report merges both.
       - name: Run the tests with coverage
