@@ -40,7 +40,7 @@ use crate::in_flight::{InFlightBudget, Reservation};
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
 use crate::messages::trust::StrictPhrase;
-use crate::process::{Group, Leader, TableSource, Teardown};
+use crate::process::{Group, Leader, LeaderWait, TableSource, Teardown};
 use crate::protocol::{
     CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
     HostLimits, InitializeParams, InitializeResult, InitializedParams, MIN_PROTOCOL_VERSION,
@@ -2239,7 +2239,9 @@ impl Plugin {
         // and kills what is left of its group, which the wait for the reap below covers.
         let exited = shared.group.wait_exited(self.timeouts.exit);
         let left = exited && !shared.group.forced();
-        shared.group.kill();
+        // After an exit the waiter owns the teardown, so only a leader that is still running
+        // is killed here.
+        shared.group.kill_unless_exited();
         // The waiter reaps a killed leader; its status belongs in the report. The cleanup after
         // the reap, such as the removal of the run copy, ends within the same wait or the
         // shutdown is not clean.
@@ -2333,11 +2335,18 @@ impl Shutdown {
     /// running that they found, and the host's cleanup ended within its wait.
     #[must_use]
     pub fn clean(&self) -> bool {
+        self.clean_but_for_cleanup() && !self.cleanup_incomplete
+    }
+
+    /// [`Self::clean`] whatever the host's cleanup after the reap did: the plugin answered
+    /// `shutdown`, left on its own with status 0, and the teardowns left nothing running that
+    /// they found.
+    #[must_use]
+    pub fn clean_but_for_cleanup(&self) -> bool {
         self.violation.is_none()
             && !self.accounting_incomplete
             && self.acknowledged
             && self.left
-            && !self.cleanup_incomplete
             && self.status.is_some_and(|s| s.success())
             && self.teardown.is_complete()
     }
@@ -2704,7 +2713,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);
     let (Some(stdin), Some(stdout), Some(stderr)) = leader.take_pipes() else {
-        group.finish(leader, || {});
+        group.finish(leader, LeaderWait::NotSeen, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(
                 &spec.name,
@@ -2717,7 +2726,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     // return at once rather than wait for the plugin to read.
     #[cfg(unix)]
     if let Err(e) = set_nonblocking(&stdin) {
-        group.finish(leader, || {});
+        group.finish(leader, LeaderWait::NotSeen, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
             teardown: group.teardown(),
@@ -2772,9 +2781,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         let cleanup_hook = cfg.cleanup_hook.clone();
         thread::spawn(move || {
             // Kill the group while the exited leader still holds its ids, then reap.
-            leader.wait_exit();
-            shared.group.mark_exited();
-            shared.group.finish(leader, move || {
+            let wait = leader.wait_exit();
+            shared.group.finish(leader, wait, move || {
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(hook) = cleanup_hook {
                     (hook.0)(Box::new(move || drop(copy)));

@@ -181,6 +181,10 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     HostCode::new("plugin-timeout", "A timer in section 6.3 expired."),
     HostCode::new("plugin-exited", "The process ended with requests pending."),
     HostCode::new(
+        "plugin-cleanup-incomplete",
+        "The plugin shut down cleanly (section 3), but the host's own cleanup after the exit, such as the removal of the plugin's run copy, did not end within the host's wait for it. A run copy that is left behind stays for a later sweep.",
+    ),
+    HostCode::new(
         "plugin-protocol-violation",
         "A framing error, a limit breach or a duplicate key.",
     ),

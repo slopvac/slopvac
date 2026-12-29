@@ -41,6 +41,10 @@
       "slopvac_code": "plugin-exited"
     },
     {
+      "cause": "The plugin shut down cleanly (section 3), but the host's own cleanup after the exit, such as the removal of the plugin's run copy, did not end within the host's wait for it. A run copy that is left behind stays for a later sweep.",
+      "slopvac_code": "plugin-cleanup-incomplete"
+    },
+    {
       "cause": "A framing error, a limit breach or a duplicate key.",
       "slopvac_code": "plugin-protocol-violation"
     },

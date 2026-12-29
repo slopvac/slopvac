@@ -1162,6 +1162,14 @@
       "retired": true
     },
     {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-cleanup-incomplete",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin shut down cleanly, but the host's cleanup after its exit outlasted its wait."
+    },
+    {
       "catalog": "rule catalog notices",
       "code": "plugin-content-not-applied",
       "kind": "notice",

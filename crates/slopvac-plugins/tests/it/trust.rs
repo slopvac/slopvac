@@ -3216,8 +3216,8 @@ mod unix_only {
     /// The exit timer covers the plugin's own exit, and the cleanup after the reap has its own
     /// wait. The waiter is held just before it removes the run copy, and the wait for the
     /// cleanup is spent before it starts: the plugin still acknowledged `shutdown` and left on
-    /// its own with status 0, but the shutdown is not clean while the copy stays. Once released,
-    /// the waiter removes the copy.
+    /// its own with status 0, and nothing but the cleanup kept the shutdown from being clean.
+    /// Once released, the waiter removes the copy.
     #[test]
     fn a_shutdown_whose_copy_outlasts_the_cleanup_wait_left_on_its_own_but_is_not_clean() {
         let s = Scratch::new("u-copy-held");
@@ -3239,6 +3239,8 @@ mod unix_only {
         assert!(down.status.is_some_and(|st| st.success()), "{down:?}");
         assert!(down.cleanup_incomplete, "{down:?}");
         assert!(!down.clean(), "clean while the copy stays: {down:?}");
+        // Nothing but the cleanup failed, so `slopvac review` reports `plugin-cleanup-incomplete`.
+        assert!(down.clean_but_for_cleanup(), "{down:?}");
         assert_eq!(
             copies(&s).len(),
             1,

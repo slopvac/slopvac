@@ -1273,6 +1273,7 @@ plugin-artifact-schema text
 plugin-artifact-schema-at text
 plugin-build-epoch-required error
 plugin-category-id-collision error
+plugin-cleanup-incomplete error
 plugin-content-not-applied notice
 plugin-declaration-mismatch error
 plugin-destination-invalid error

@@ -478,6 +478,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `plugin-not-code` | A command that would start a plugin process named a data plugin, which runs no code. |
 | `plugin-timeout` | A timer in section 6.3 expired. |
 | `plugin-exited` | The process ended with requests pending. |
+| `plugin-cleanup-incomplete` | The plugin shut down cleanly (section 3), but the host's own cleanup after the exit, such as the removal of the plugin's run copy, did not end within the host's wait for it. A run copy that is left behind stays for a later sweep. |
 | `plugin-protocol-violation` | A framing error, a limit breach or a duplicate key. |
 | `plugin-output-invalid` | A result does not match its schema, or breaks a rule such as span bounds. |
 | `plugin-spawn-failed` | The program did not start. |

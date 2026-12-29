@@ -266,6 +266,20 @@ impl Group {
         }
     }
 
+    /// Kill the group and the leader after the exit timer of shutdown, unless the leader
+    /// exited, is reaped, or a kill already ran.
+    ///
+    /// Once the leader has exited, the teardown belongs to the waiter's [`Self::finish`]. On
+    /// Windows a kill here would run `taskkill` against the exited leader, which exits 128 and
+    /// leaves a graceful exit with an incomplete teardown.
+    pub(crate) fn kill_unless_exited(&self) {
+        let mut st = lock(&self.state);
+        if st.reaped.is_none() && !st.exited {
+            st.forced = true;
+            self.kill_once(&mut st);
+        }
+    }
+
     /// Run the kill teardown unless it already ran. The caller holds the
     /// lock and keeps the leader unreaped.
     fn kill_once(&self, st: &mut State) {
@@ -321,14 +335,17 @@ impl Group {
         lock(&self.state).acknowledged = true;
     }
 
-    /// End the group after its leader exited: kill everything still in it
+    /// End the group after the waiter's wait for its leader ended: kill everything still in it
     /// while the leader holds its ids, reap the leader, run `after_reap`, then
     /// unregister. A [`Self::wait_done`] that returns `true` has seen `after_reap` finish.
     ///
-    /// Called by the waiter only. A leader that has not exited yet is
-    /// killed and then reaped. On Windows a graceful exit, an answered
-    /// `shutdown` and then status 0 without a kill, skips the tree kill.
-    pub(crate) fn finish(&self, leader: Leader, after_reap: impl FnOnce()) {
+    /// Called by the waiter only. Only a wait that saw the exit records it: after a failed
+    /// wait the leader may still run, and it is killed and then reaped. On Windows a graceful
+    /// exit, an answered `shutdown` and then status 0 without a kill, skips the tree kill.
+    pub(crate) fn finish(&self, leader: Leader, wait: LeaderWait, after_reap: impl FnOnce()) {
+        if wait == LeaderWait::Exited {
+            self.mark_exited();
+        }
         {
             let mut st = lock(&self.state);
             #[cfg(unix)]
@@ -350,9 +367,8 @@ impl Group {
         self.done.notify_all();
     }
 
-    /// Record that the leader exited. Called by the waiter once the leader's exit is seen,
-    /// before the teardown and the reap that follow it.
-    pub(crate) fn mark_exited(&self) {
+    /// Record that the leader exited, before the teardown and the reap of [`Self::finish`].
+    fn mark_exited(&self) {
         lock(&self.state).exited = true;
         self.done.notify_all();
     }
@@ -395,6 +411,16 @@ impl Group {
     }
 }
 
+/// How the waiter's wait for the leader's exit ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeaderWait {
+    /// The leader exited.
+    Exited,
+    /// No exit was seen: the wait failed, or the start failed before a wait. The leader may
+    /// still run.
+    NotSeen,
+}
+
 /// The plugin's top process, owned by the waiter: the launcher on Linux, the
 /// plugin itself elsewhere.
 pub(crate) struct Leader {
@@ -427,29 +453,36 @@ impl Leader {
 
     /// Block until the leader exits, but leave it unreaped so its ids stay reserved.
     #[cfg(unix)]
-    pub(crate) fn wait_exit(&mut self) {
+    pub(crate) fn wait_exit(&mut self) -> LeaderWait {
         use rustix::io::Errno;
         use rustix::process::{WaitId, WaitIdOptions, waitid};
         let Some(pid) = unix::pid(self.child.id()) else {
-            return;
+            return LeaderWait::NotSeen;
         };
         let opts = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
         loop {
             match waitid(WaitId::Pid(pid), opts) {
-                Ok(Some(s)) if s.exited() || s.killed() || s.dumped() => return,
+                Ok(Some(s)) if s.exited() || s.killed() || s.dumped() => return LeaderWait::Exited,
                 Err(Errno::INTR) => {}
                 // macOS also reports a stop under WEXITED (golang/go#19314).
                 Ok(_) => std::thread::sleep(Duration::from_millis(20)),
                 // Not waitable: `finish` then kills the still unreaped leader.
-                Err(_) => return,
+                Err(_) => return LeaderWait::NotSeen,
             }
         }
     }
 
     /// Block until the leader exits. The open process handle keeps its id reserved.
     #[cfg(not(unix))]
-    pub(crate) fn wait_exit(&mut self) {
-        self.exited = Some(self.child.wait());
+    pub(crate) fn wait_exit(&mut self) -> LeaderWait {
+        let status = self.child.wait();
+        let wait = if status.is_ok() {
+            LeaderWait::Exited
+        } else {
+            LeaderWait::NotSeen
+        };
+        self.exited = Some(status);
+        wait
     }
 
     /// Whether the leader has exited with status 0.
@@ -1502,6 +1535,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A leader that exits with status 0 at once, as a plugin does after `shutdown` and `exit`.
+    fn exiting_leader() -> std::process::Child {
+        use slopvac_fs::fork_fence::FencedCommand as _;
+        #[cfg(unix)]
+        let mut cmd = std::process::Command::new("/bin/sh");
+        #[cfg(unix)]
+        cmd.args(["-c", "exit 0"]);
+        #[cfg(not(unix))]
+        let mut cmd = std::process::Command::new("cmd");
+        #[cfg(not(unix))]
+        cmd.args(["/C", "exit 0"]);
+        cmd.spawn_fenced().unwrap()
+    }
+
+    /// Once the waiter has published the exit, shutdown's kill after the exit timer leaves the
+    /// teardown to the waiter. A kill there would run `taskkill` on Windows against the exited
+    /// leader, which exits 128, and spoil the graceful exit.
+    #[test]
+    fn a_shutdown_kill_after_the_waiter_saw_the_exit_leaves_the_teardown_to_the_waiter() {
+        let mut leader = Leader::new(exiting_leader());
+        let group = Group::register(leader.child.id(), None);
+        group.acknowledge();
+        let wait = leader.wait_exit();
+        // The waiter published the exit and has not yet entered `finish`.
+        group.mark_exited();
+        group.kill_unless_exited();
+        assert!(
+            !lock(&group.state).killed,
+            "shutdown tore down a group whose leader had exited"
+        );
+        group.finish(leader, wait, || ());
+        assert!(!group.forced());
+        assert!(group.exit_status().is_some_and(|s| s.success()));
+        assert!(group.teardown().is_complete(), "{:?}", group.teardown());
+    }
+
+    /// A wait that saw no exit records none: the leader may still run, and `finish` kills it.
+    /// Shutdown then finds no exit, so the plugin did not leave on its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_wait_records_no_exit_and_the_leader_is_killed() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let child = std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn_fenced()
+            .unwrap();
+        let group = Group::register(child.id(), None);
+        group.finish(Leader::new(child), LeaderWait::NotSeen, || ());
+        assert!(
+            !group.wait_exited(Duration::ZERO),
+            "a failed wait counted as an exit"
+        );
+        let status = group.exit_status();
+        assert_eq!(status.and_then(|s| s.signal()), Some(9), "{status:?}");
     }
 
     #[cfg(unix)]
