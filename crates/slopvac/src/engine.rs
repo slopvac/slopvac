@@ -1466,6 +1466,9 @@ struct TargetFiles {
     /// Explicit files that no selected kind covers, each with its one resolution: the config
     /// of the file it resolves to takes part in the run, as it would decide its lint.
     skipped: Vec<(Skipped, Resolved)>,
+    /// The directory that the target names, as discovery cleans and walks it, with its one
+    /// resolution. `None` for a file or a glob.
+    directory: Option<(PathBuf, Resolved)>,
 }
 
 /// For each target of `request`, in order: one discovery, and one resolution of each file.
@@ -1496,6 +1499,14 @@ fn discover_targets(
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
             let found = discover(&[target.to_string_lossy().into_owned()], options)?;
+            // Discovery walks the target as `resolve_target` cleans it, so `absent/../drafts`
+            // walks `drafts`.
+            let cleaned = resolve_target(target);
+            let directory = request
+                .root
+                .join(&cleaned)
+                .is_dir()
+                .then(|| (cleaned.clone(), resolve(&request.root.join(&cleaned))));
             // Each file resolves once, before the selection: the config of the file it
             // resolves to decides a mapped suffix, as it decides the rest of the lint.
             let files = found
@@ -1521,7 +1532,11 @@ fn discover_targets(
                     return Err(refused.error);
                 }
             };
-            Ok(TargetFiles { files, skipped })
+            Ok(TargetFiles {
+                files,
+                skipped,
+                directory,
+            })
         })
         .collect();
     (targets, reached)
@@ -2253,24 +2268,28 @@ fn collect_targets(
     };
     let mut merged = merge_listings(targets);
     let mut excluded_by = HashMap::new();
+    let mut noticed = HashSet::new();
     let mut listing = Listing {
         merged: &mut merged,
         excluded_by: &mut excluded_by,
+        noticed: &mut noticed,
     };
     for (target, found) in request.targets.iter().zip(targets) {
         collector.collect_target(target, found, &mut listing, run, items);
     }
 }
 
-/// The files of every target that collection has not read yet, and the `exclude` pattern of
-/// each file it read: `None` for a file that no pattern covers.
+/// The files of every target that collection has not read yet, the `exclude` pattern of
+/// each file it read (`None` for a file that no pattern covers), and each directory, by its
+/// resolution, that has its notice.
 struct Listing<'a> {
     merged: &'a mut HashMap<PathBuf, DiscoveredFile>,
     excluded_by: &'a mut HashMap<PathBuf, Option<String>>,
+    noticed: &'a mut HashSet<PathBuf>,
 }
 
-/// What `exclude` did to the files of a named directory: the distinct patterns that covered
-/// some, and whether any file was not excluded.
+/// What `exclude` did to the files of a named directory: the distinct patterns that decided
+/// some, each the last match for a file, and whether any file was not excluded.
 #[derive(Default)]
 struct DirectoryExcludes {
     patterns: Vec<String>,
@@ -2291,7 +2310,7 @@ impl DirectoryExcludes {
         }
     }
 
-    /// The patterns that cover every file of the directory between them, or `None` when the
+    /// The patterns that decide every file of the directory between them, or `None` when the
     /// directory has no file or a file that no pattern covers.
     fn covering(self) -> Option<Vec<String>> {
         (self.files > 0 && !self.kept).then_some(self.patterns)
@@ -2359,11 +2378,13 @@ impl Collector<'_> {
                     .and_then(Option::as_ref),
             );
         }
-        // A named directory whose files `exclude` all covers says why it checked none.
-        if root.join(target).is_dir()
+        // A named directory whose files `exclude` all covers says why it checked none, once
+        // however many operands name it.
+        if let Some((cleaned, resolved)) = &found.directory
             && let Some(patterns) = directory.covering()
+            && listing.noticed.insert(resolved.path.clone())
         {
-            run.excluded_directory(&redact::shown_path(target, root), patterns);
+            run.excluded_directory(&redact::shown_path(cleaned, root), patterns);
         }
     }
 

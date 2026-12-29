@@ -29,9 +29,16 @@ fn project(patterns: &[&str], files: &[&str]) -> tempfile::TempDir {
     guard
 }
 
-/// The `input-excluded` notices of `slopvac lint <targets>` in `dir`, as (path, message).
+/// What `slopvac lint <targets>` in `dir` reports: the paths of its documents, and its
+/// top-level `input-excluded` notices as (path, message).
+#[derive(Debug)]
+struct Run {
+    documents: Vec<String>,
+    notices: Vec<(String, String)>,
+}
+
 #[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn excluded(dir: &Path, targets: &[&str]) -> Vec<(String, String)> {
+fn lint(dir: &Path, targets: &[&str]) -> Run {
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -43,7 +50,13 @@ fn excluded(dir: &Path, targets: &[&str]) -> Vec<(String, String)> {
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    report["notices"]
+    let documents = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap().to_owned())
+        .collect();
+    let notices = report["notices"]
         .as_array()
         .unwrap()
         .iter()
@@ -54,28 +67,44 @@ fn excluded(dir: &Path, targets: &[&str]) -> Vec<(String, String)> {
                 n["message"].as_str().unwrap().to_owned(),
             )
         })
-        .collect()
+        .collect();
+    Run { documents, notices }
 }
 
-/// The paths that the notices name.
-fn paths(notices: &[(String, String)]) -> Vec<&str> {
-    notices.iter().map(|(path, _)| path.as_str()).collect()
+/// The paths that the notices of `run` name.
+fn paths(run: &Run) -> Vec<&str> {
+    run.notices.iter().map(|(path, _)| path.as_str()).collect()
 }
 
 /// One pattern that covers every file of the named directory is the one the notice names.
 #[test]
 fn a_named_directory_whose_files_one_pattern_covers_gets_the_notice() {
     let dir = project(&["drafts/a.md"], &["drafts/a.md"]);
-    let notices = excluded(dir.path(), &["drafts"]);
-    assert_eq!(paths(&notices), ["drafts"], "{notices:?}");
-    assert!(notices[0].1.contains("`drafts/a.md`"), "{notices:?}");
+    let run = lint(dir.path(), &["drafts"]);
+    assert_eq!(paths(&run), ["drafts"], "{run:?}");
+    assert!(run.notices[0].1.contains("`drafts/a.md`"), "{run:?}");
+    assert!(run.documents.is_empty(), "{run:?}");
+}
+
+/// The notice names the directory that discovery walked, so an operand that climbs out of a
+/// missing directory names `drafts`, and a directory named twice gets one notice.
+#[rstest]
+#[case(&["absent/../drafts"])]
+#[case(&["drafts", "./drafts"])]
+fn a_directory_operand_gets_the_notice_of_the_directory_it_walks(#[case] targets: &[&str]) {
+    let dir = project(&["drafts/a.md"], &["drafts/a.md"]);
+    let run = lint(dir.path(), targets);
+    assert_eq!(paths(&run), ["drafts"], "{run:?}");
+    assert!(run.documents.is_empty(), "{run:?}");
 }
 
 /// A pattern that matches no file on disk excludes nothing, so the directory gets no notice.
 #[test]
 fn a_named_directory_with_a_kept_file_gets_no_notice() {
     let dir = project(&["drafts/probe.md"], &["drafts/keep.md"]);
-    assert_eq!(excluded(dir.path(), &["drafts"]), []);
+    let run = lint(dir.path(), &["drafts"]);
+    assert_eq!(run.notices, [], "{run:?}");
+    assert_eq!(run.documents, ["drafts/keep.md"], "{run:?}");
 }
 
 /// A file that an earlier operand already linted still counts as kept for the directory, in
@@ -85,29 +114,31 @@ fn a_named_directory_with_a_kept_file_gets_no_notice() {
 #[case(&["drafts", "drafts/kept"])]
 fn a_directory_with_a_file_another_operand_lints_gets_no_notice(#[case] targets: &[&str]) {
     let dir = project(&["drafts/a.md"], &["drafts/a.md", "drafts/kept/b.md"]);
-    assert_eq!(excluded(dir.path(), targets), []);
+    let run = lint(dir.path(), targets);
+    assert_eq!(run.notices, [], "{run:?}");
+    assert_eq!(run.documents, ["drafts/kept/b.md"], "{run:?}");
 }
 
 /// A file named before its directory keeps its own notice, and the directory gets one too.
 #[test]
 fn an_excluded_file_named_before_its_directory_leaves_the_directory_notice() {
     let dir = project(&["drafts/a.md"], &["drafts/a.md"]);
-    let notices = excluded(dir.path(), &["drafts/a.md", "drafts"]);
-    assert_eq!(paths(&notices), ["drafts/a.md", "drafts"], "{notices:?}");
+    let run = lint(dir.path(), &["drafts/a.md", "drafts"]);
+    assert_eq!(paths(&run), ["drafts/a.md", "drafts"], "{run:?}");
 }
 
-/// Two patterns that each cover one file are both named: neither covers the directory alone.
-#[test]
-fn a_directory_that_two_patterns_cover_names_both() {
-    let dir = project(
-        &["drafts/a.md", "drafts/b.md"],
-        &["drafts/a.md", "drafts/b.md"],
-    );
-    let notices = excluded(dir.path(), &["drafts"]);
-    assert_eq!(paths(&notices), ["drafts"], "{notices:?}");
-    let message = &notices[0].1;
-    assert!(
-        message.contains("`drafts/a.md`") && message.contains("`drafts/b.md`"),
-        "{notices:?}"
-    );
+/// With no one pattern deciding every file, the notice names the pattern that decides each
+/// file, the last that matches it. `drafts/*` also matches `drafts/b.md`, but `drafts/b.md`
+/// decides it, so both are named.
+#[rstest]
+#[case(&["drafts/a.md", "drafts/b.md"])]
+#[case(&["drafts/*", "drafts/b.md"])]
+fn a_directory_whose_files_two_patterns_decide_names_both(#[case] patterns: &[&str]) {
+    let dir = project(patterns, &["drafts/a.md", "drafts/b.md"]);
+    let run = lint(dir.path(), &["drafts"]);
+    assert_eq!(paths(&run), ["drafts"], "{run:?}");
+    let message = &run.notices[0].1;
+    for pattern in patterns {
+        assert!(message.contains(&format!("`{pattern}`")), "{run:?}");
+    }
 }

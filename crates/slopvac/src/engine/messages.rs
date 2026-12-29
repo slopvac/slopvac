@@ -40,8 +40,9 @@ pub(crate) enum EngineMessage {
         /// The pattern of `exclude`, as the config states it.
         pattern: String,
     },
-    /// A named directory whose files the `exclude` patterns cover between them, no one pattern
-    /// all of them. The notice keeps the code `input-excluded`.
+    /// A named directory whose files the `exclude` patterns cover between them, when no one
+    /// pattern decides every file: each is the last match for one of them. The notice keeps the
+    /// code `input-excluded`.
     #[code("input-excluded-patterns")]
     #[text("{shown}: not checked, the `exclude` patterns {patterns} cover each file in it")]
     InputExcludedPatterns {
