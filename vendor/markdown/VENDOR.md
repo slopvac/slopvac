@@ -20,7 +20,13 @@ The workspace sets `publish = false`; the only crate published to crates.io,
 
 ## Changes from the crate
 
-None yet: the files are those of the crate archive, plus this note.
+Each change is its own commit in slopvac, applied to the files of the crate archive.
+
+1. `src/util/character_reference.rs`: markdown-rs#265 by Christian Murphy
+   (https://github.com/wooorm/markdown-rs/pull/265, head
+   `e26c525bd713a2f90a17c7c15c5fef4c0033352e`), the `src/` part only. A character reference
+   with no `;` at the end of an MDX JSX attribute value, such as `<a b="&a">`, read one byte
+   past the value and panicked at line 196. The value now keeps the reference as written.
 
 ## Update
 

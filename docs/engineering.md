@@ -1846,13 +1846,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 
 ### Silent panic hook in the fuzz crates
 
-- Departure: A panic hook in the fuzz crates that stays silent for known third-party panic locations while the panic is contained. The locations are any line of `vendor/markdown/src/to_mdast.rs`, `vendor/markdown/src/util/character_reference.rs` at line 196 and `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` at lines 198 and 201
+- Departure: A panic hook in the fuzz crates that stays silent for known third-party panic locations while the panic is contained. The locations are any line of `vendor/markdown/src/to_mdast.rs` and `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` at lines 198 and 201
 - Standard: "Keep panics out of library code" ([Errors](#errors)), and the no-hook rule of the parser-containment row above: the fuzz harness is meant to see every panic
 - Reason:
-  - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it (dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`; dispatch 49997175041 failed on `character_reference.rs:196`, a reference with no `;` in an MDX JSX attribute value such as `<a b="&a">`, fixed upstream in markdown-rs#265, unreleased).
+  - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it (dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`; dispatch 49997175041 failed on `character_reference.rs:196`, a reference with no `;` in an MDX JSX attribute value such as `<a b="&a">`, which the vendored copy fixes with markdown-rs#265, so that entry is gone).
   - `known_panics::install` chains over the hook that libFuzzer installed.
   - It returns silently only when both conditions hold.
-  - First, the panic `Location` ends, by whole path components, in the crate directory (with its version for `toml_edit`, `vendor/markdown` for the vendored `markdown`) plus the source path of the list (and, for `character_reference.rs` and `toml_edit`, the line).
+  - First, the panic `Location` ends, by whole path components, in the crate directory (with its version for `toml_edit`, `vendor/markdown` for the vendored `markdown`) plus the source path of the list (and, for `toml_edit`, the line).
   - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true (the front-matter fuzz crate does not link `slopvac-config` and checks the first two).
   - Every other panic calls the previous hook, which aborts.
   - Alternatives considered: remove the seeds and accept the early stop (rejected, it blinds the target to every other bug), and `catch_unwind` in the harness (rejected, libFuzzer's hook has already aborted).
@@ -1861,12 +1861,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
   - A new `toml_edit` panic at the same line of the same version is masked.
   - In both cases this holds only while the panic is contained, where the library reports a parse error instead.
-  - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs` and `construct/*.rs`) or at other lines of `character_reference.rs` and in other versions still abort.
+  - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs`, `construct/*.rs` and `util/character_reference.rs`) and in other versions still abort.
   - Line 160 is a `debug_assert_eq!`, active only with debug assertions, as in fuzz builds and tests.
   - The matcher sees only the `toml_edit` crate, file and line, not the `toml_parser` version, so a bump of the parser alone can leave the exception active.
   - After the lock sync (#1234), no reachable input triggers the `toml_edit` entries in the committed fuzz locks; they stay for a bump of `toml_edit` together with `toml_parser` 1.1.7.
   - A bump of `toml_edit` changes the directory name, and a build of `markdown` from crates.io instead of `vendor/markdown` does too, so its entry stops matching and the panic aborts again.
-  - Revisit the entries on a bump of `toml_edit` or `toml_parser`, when `markdown` leaves 1.0.0 (the `character_reference.rs` entry goes with markdown-rs#265), and when `slopvac-8l4.23.75` (upstream fixes) lands; remove the entries on each bump.
+  - Revisit the entries on a bump of `toml_edit` or `toml_parser`, when `markdown` leaves the vendored copy, and when `slopvac-8l4.23.75` (upstream fixes) lands; remove the entries on each bump.
   - Scope: the fuzz crates only, `fuzz/src/known_panics.rs` and its copy in `crates/frontmatter-spans/fuzz`; no library crate installs a hook.
 - Source: [`known_panics.rs`](../fuzz/src/known_panics.rs), [`known_panics.rs` of the front-matter fuzz crate](../crates/frontmatter-spans/fuzz/src/known_panics.rs)
 

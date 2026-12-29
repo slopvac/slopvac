@@ -292,3 +292,31 @@ fn an_mdx_syntax_error_notice_quotes_no_document_text() -> TestResult {
     }
     Ok(())
 }
+
+/// A character reference with no `;` at the end of a JSX attribute value made `markdown`
+/// 1.0.0 index past the value (markdown-rs#265), so the file was a `lint-failed` notice with
+/// exit 2. It now lints: exit 0 or 1, and no `lint-failed` notice in the JSON report.
+#[rstest]
+#[case::abbreviation("<abbr title=\"AT&T\">AT&T</abbr> is a company.\n")]
+#[case::minimal("<a b=\"&a\">x</a>\n")]
+fn an_attribute_reference_with_no_semicolon_lints(#[case] text: &str) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join("a.mdx"), text)?;
+    let out = slopvac(
+        dir.path(),
+        home.path(),
+        &["lint", "a.mdx", "--format", "json"],
+    )?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(matches!(out.status.code(), Some(0 | 1)), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let notices = report["notices"]
+        .as_array()
+        .expect("the report has notices");
+    assert!(
+        notices.iter().all(|n| n["code"] != "lint-failed"),
+        "{notices:?}"
+    );
+    Ok(())
+}
