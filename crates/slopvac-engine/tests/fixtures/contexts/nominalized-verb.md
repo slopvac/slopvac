@@ -108,3 +108,7 @@ Provide the attachment with the report.
 
 <!-- fires: an action noun with the ment ending stays flagged -->
 We make an improvement to the loader.
+
+<!-- fires: tp, pay is the action behind payment -->
+<!-- matches: make a payment -->
+Please make a payment before the deadline.
