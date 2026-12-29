@@ -20,7 +20,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 
 ## Command items in the release jobs
 
-`--commands-only` runs the twelve pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-sdk`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the twelve pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-sdk`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and three rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)), and the `docs-released` row reads the install docs (see [Install docs on a stable release](#install-docs-on-a-stable-release)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -64,6 +64,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Installed binary budgets | `perf-installed-binary` |
 | Landing page from the core plugin and a real landing-scenario run | `landing-real` |
 | Every mandatory suite is configured | `release-gate.toml` lists all twelve commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| User install docs pin no prerelease | `docs-released`, see [Install docs on a stable release](#install-docs-on-a-stable-release). |
 | Recorded approvals | One passing record for each approval in the evidence file (see [Recorded approvals](#recorded-approvals)). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -97,9 +98,10 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 
 ## The tag of a run
 
-`--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Two items read the tag:
+`--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Three items read the tag:
 
 - `compat-pending` reads `docs/contract/compat/pending.toml`.
+- `docs-released` is enforced on a stable tag (see [Install docs on a stable release](#install-docs-on-a-stable-release)).
 - `compat-preserve-python` runs the Python preserve tests. A failing test fails on every tag. On a stable tag the run also needs a readable JUnit report, so a pytest run that succeeds without one fails. Only a run that selects no test, and a run in which no test passed, otherwise depend on the tag.
 
 | Tag | `compat-pending` | `compat-preserve-python` selects no test, or no test passed |
@@ -156,7 +158,7 @@ The `perf-budgets` item runs the tests in `mod perf_budget` of `crates/slopvac/t
 
 ## Recorded approvals
 
-A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file, and it is not committed with the script. A missing file fails every item below.
+A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file from the template `scripts/release-evidence.toml.example`, and the filled file is never committed: `.gitignore` lists it. A missing file fails every item below.
 
 | Item id | Approval | Bead |
 | --- | --- | --- |
@@ -169,6 +171,64 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
 Migration end-to-end results come from the `migration-e2e` suite, not from the evidence file.
+
+## Fill the evidence file
+
+Fill the file for the final candidate of 3.0.0, before the full gate run of step 7 in [Promote to stable](candidates.md#promote-to-stable):
+
+1. Copy `scripts/release-evidence.toml.example` to `scripts/release-evidence.toml`. Each item in the template is `pending` and names its source, so an item that nobody fills in fails the gate.
+2. Dispatch the candidate smoke test on the final candidate tag, on `main`:
+
+   ```sh
+   gh workflow run release-candidate-smoke.yml --ref main -f tag=rc/v3.0.0-rc.N
+   ```
+
+   `.github/workflows/release-candidate-smoke.yml` downloads every archive, sha256 file and wheel of the GitHub prerelease and verifies its minisign signature against `keys/slopvac-release.pub`, with the trusted comment that names the file and the version. On each of the four targets it then unpacks the archive and installs the wheel (the musl wheel in Alpine), and runs `slopvac --version` and one `slopvac lint --format json`. The archive's binary must already be executable; the job does not repair its mode. The lint report must be valid against `schemas/v3/lint-report.schema.json`. Its summary must count the findings of its one document. Once all four targets pass, its last job writes the four `signed-artifacts-<triple>` records, with the run and the release as evidence and the tag and its commit as `candidate_tag` and `candidate`. It shows them in the run summary and uploads them as the `signed-artifacts-evidence` artifact. A run in which any target fails writes no record, and so does a run dispatched on any ref but `main`: its first step fails.
+3. Check that the run is that workflow, dispatched on `main`, and that it succeeded. The command must print `Release candidate smoke test`, `main`, `workflow_dispatch` and `success`:
+
+   ```sh
+   gh run view RUN_ID --json workflowName,headBranch,event,conclusion --jq '.workflowName, .headBranch, .event, .conclusion'
+   ```
+
+4. Replace the four `signed-artifacts-<triple>` items of the file with the records of that run:
+
+   ```sh
+   gh run download RUN_ID -n signed-artifacts-evidence -D "$(mktemp -d)"
+   ```
+
+5. Leave every other item to the owner, who signs it off: `security-review`, `action-contract`, `hook-contract`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
+6. Run the full gate with `--candidate`, as step 7 shows.
+
+The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`. The full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).
+
+## Install docs on a stable release
+
+The stable tree is the final candidate's tree with only the version changed, so the docs a user installs from must describe the stable release before the final candidate is cut. The `docs-released` item reads these files:
+
+- `README.md`, `crates/slopvac/PYPI.md` and `action.yml`
+- `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and every file under `docs/guides/`
+- `plugins/*/README.md` and `packages/*/README.md`
+
+It looks for these matches, in any case:
+
+- An `X.Y.Z` prerelease version anywhere in the text. This covers the PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) and the SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma.
+- A Slopvac install pin whose version is a prerelease in that installer's grammar. The pip, pipx and uv specifiers (`slopvac==3.1rc1`, `slopvac[lsp]>=3.1b2`) use PEP 440. `cargo install slopvac --version 3.1.0-nightly.1` uses SemVer. A `slopvac@VERSION` pin counts under either grammar.
+- The words "release candidate".
+
+Each match is listed as `path:line`.
+
+- On a stable `vX.Y.Z` tag, in both modes, a match fails the item.
+- In full mode with `--candidate`, the promotion check, a match fails the item as well.
+- Any other run, such as an `rc/vX.Y.Z-rc.N` tag or a pull request run, lists the matches and passes.
+
+When the item is enforced, it reads the files tracked in the commit of the selected tag: `--candidate` in full mode, else the stable `--tag`. It does not read the working tree, so a local edit or a deleted file changes nothing. Unless a match already failed it, the item is incomplete in these cases:
+
+- The selected tag does not resolve.
+- A file cannot be read as UTF-8.
+- A file is a symlink or lies under one. The item does not follow the link, in any run.
+- A pattern of the list above matches no tracked file.
+
+A run that is not enforced reads the working tree. The file list is `DOCS_SURFACES` in `scripts/release_gate.py`.
 
 Record each approval as one table:
 
@@ -185,13 +245,13 @@ An item passes only when `status` is `pass`, `evidence` holds at least one link 
 
 The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails every approval.
 
-Only `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. Every other item rejects it as an unknown key. The item passes only when all of these hold:
+`release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. The four `signed-artifacts-<triple>` records take `candidate` and `candidate_tag`, the `rc/vX.Y.Z-rc.N` tag that the smoke run tested. Every other item rejects both as unknown keys. Each of these five items passes only when all of these hold:
 
-- The record passes the checks above, and `candidate` is a 40-hex SHA.
-- `--candidate rc/vX.Y.Z-rc.N` names the candidate tag of the promotion, and `candidate` equals the commit of that tag (an annotated tag is peeled to its commit).
+- The record passes the checks above, and `candidate` is a 40-hex SHA. A `signed-artifacts-<triple>` record also has an `rc/vX.Y.Z-rc.N` tag as `candidate_tag`.
+- `--candidate rc/vX.Y.Z-rc.N` names the candidate tag of the promotion, a `candidate_tag` is that tag, and `candidate` equals the commit of that tag (an annotated tag is peeled to its commit).
 - The checkout's `HEAD` is that commit.
 
-A `candidate` that is not the tag's commit, or a `HEAD` on another commit, fails the item. Without `--candidate`, with a value that is not an `rc/vX.Y.Z-rc.N` tag, or with a tag that does not resolve, the item is incomplete and the run exits 2 unless another item failed. `--commands-only` skips the item, so the release jobs never pass `--candidate`.
+Another `candidate_tag`, a `candidate` that is not the tag's commit, or a `HEAD` on another commit fails the item. Without `--candidate`, with a value that is not an `rc/vX.Y.Z-rc.N` tag, or with a tag that does not resolve, the item is incomplete and the run exits 2 unless another item failed. `--commands-only` skips these items, so the release jobs never pass `--candidate`.
 
 ## The accuracy ratchet
 

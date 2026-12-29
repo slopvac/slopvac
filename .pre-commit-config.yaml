@@ -203,13 +203,13 @@ repos:
         pass_filenames: false
         files: ^(mise\.toml|tests/test_mise_platforms\.py)$
       - id: homebrew-smoke
-        name: homebrew smoke workflow
+        name: release smoke workflows
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_release_smoke.py
+          tests/test_release_smoke.py tests/test_release_candidate_smoke_workflow.py
         language: system
         pass_filenames: false
-        files: ^(\.github/workflows/release(-smoke(-homebrew)?)?\.yml|docs/release/[^/]+\.md|scripts/release_smoke\.py|tests/(test_release_smoke|workflow_expr)\.py)$
+        files: ^(\.github/workflows/release(-smoke(-homebrew)?|-candidate-smoke)?\.yml|docs/release/[^/]+\.md|scripts/release_smoke\.py|scripts/release/candidate_smoke\.py|tests/(test_release_smoke|test_release_candidate_smoke_workflow|workflow_expr)\.py)$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check

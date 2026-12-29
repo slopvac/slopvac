@@ -978,9 +978,9 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     by_id = {row["id"]: row for row in rows}
     assert len(by_id) == len(rows), "a row is reported twice"
     assert "suites-configured" in by_id
-    # The configured-suites row, the compatibility row and one row per command, none
+    # The configured-suites row, the compatibility row, the install docs row and one row per command, none
     # skipped or incomplete.
-    assert set(by_id) == {"suites-configured", "compat-pending"} | {
+    assert set(by_id) == {"suites-configured", "compat-pending", "docs-released"} | {
         entry["id"] for entry in configured
     }
     assert not [r for r in rows if r["status"] != "pass"], rows

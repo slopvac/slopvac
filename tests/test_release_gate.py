@@ -137,6 +137,17 @@ def tools_installed(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def docs_released_passes(monkeypatch):
+    """An enforced docs-released item reads the tree of a real git tag, so here it
+    passes; tests/test_release_gate_docs.py covers it against tagged repositories."""
+
+    def passes(root, tag, *, candidate, full):
+        return gate.Result("docs-released", "User install docs pin no prerelease", "pass", "")
+
+    monkeypatch.setattr(gate, "check_docs_released", passes)
+
+
 def item_toml(item_id: str, **overrides) -> str:
     fields = {
         "id": item_id,
@@ -160,10 +171,12 @@ def write_evidence(
     *,
     skip: str = "",
     validation: dict | None = None,
+    smoke: dict | None = None,
     **overrides_for_first,
 ) -> Path:
-    """Write a full evidence file; `overrides_for_first` apply to security-review and
-    `validation` to release-validation, which records the candidate SHA.
+    """Write a full evidence file; `overrides_for_first` apply to security-review,
+    `validation` to release-validation, which records the candidate SHA, and `smoke` to
+    the four signed-artifacts records, which record the candidate tag and SHA.
     """
     body = ""
     for item_id in EVIDENCE_IDS:
@@ -172,6 +185,12 @@ def write_evidence(
         extra = overrides_for_first if item_id == "security-review" else {}
         if item_id == "release-validation":
             extra = {"candidate": CANDIDATE_SHA, **(validation or {})}
+        if item_id.startswith("signed-artifacts-"):
+            extra = {
+                "candidate_tag": CANDIDATE_TAG,
+                "candidate": CANDIDATE_SHA,
+                **(smoke or {}),
+            }
         body += item_toml(item_id, **extra)
     path.write_text(body, encoding="utf-8")
     return path
@@ -610,7 +629,7 @@ def test_a_non_string_evidence_id_is_an_evidence_file_failure(tmp_path, bad_id):
 # 3 tracker items + suites-configured + compat-pending + 12 commands + 10 approvals.
 EXPECTED_IDS = sorted([
     "release-beads", "no-stubs", "soft-blocked", "suites-configured", "compat-pending",
-    *COMMANDS, *(f"evidence:{i}" for i in EVIDENCE_IDS),
+    "docs-released", *COMMANDS, *(f"evidence:{i}" for i in EVIDENCE_IDS),
 ])
 
 
@@ -632,7 +651,7 @@ def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     assert code == 0
     assert sorted(r["id"] for r in rows) == EXPECTED_IDS
-    assert len(rows) == 27
+    assert len(rows) == 28
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -681,7 +700,7 @@ def test_main_prints_a_table_by_default(cli, monkeypatch, capsys, evidence):
     # One table row per JSON row: the same items in the same order, none dropped.
     assert [row[0] for row in table] == [r["title"] for r in rows]
     assert [row[1].lower() for row in table] == [r["status"] for r in rows]
-    assert len(table) == 27
+    assert len(table) == 28
 
 
 # --- command-only mode -------------------------------------------------------
@@ -727,7 +746,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
 def test_commands_only_runs_the_twelve_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
-    assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]
+    assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", "docs-released", *COMMANDS]
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -1479,6 +1498,68 @@ def test_the_candidate_key_is_rejected_on_every_other_item(tmp_path):
     results = by_id(gate.check_evidence(path))
     assert results["evidence-file"].status == "fail"
     assert "item 'security-review': unknown keys candidate" in (
+        results["evidence-file"].evidence
+    )
+
+
+# --- signed-artifacts records, tied to the candidate they tested ---------------
+
+SMOKE_ROWS = [f"evidence:signed-artifacts-{t}" for t in TRIPLES]
+OTHER_TAG = "rc/v3.0.0-rc.2"
+
+
+def test_smoke_records_of_another_candidate_do_not_pass(tmp_path):
+    # The records of another tag, such as one recut since on the same commit, next to a
+    # valid release-validation record and a checkout of the promoted candidate.
+    path = write_evidence(
+        tmp_path / "e.toml", smoke={"candidate_tag": OTHER_TAG, "candidate": CANDIDATE_SHA}
+    )
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), path, candidate=CANDIDATE_TAG))
+    assert results[RV].status == "pass"
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
+    assert gate.exit_code(list(results.values())) == 1
+
+
+def test_smoke_records_naming_the_tag_but_another_commit_fail(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", smoke={"candidate": OTHER_SHA})
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), path, candidate=CANDIDATE_TAG))
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
+
+
+def test_smoke_records_of_the_promoted_candidate_pass(evidence):
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), evidence, candidate=CANDIDATE_TAG))
+    for row in SMOKE_ROWS:
+        assert results[row].status == "pass"
+        assert CANDIDATE_TAG in results[row].evidence
+
+
+def test_smoke_records_without_candidate_are_incomplete(evidence):
+    results = by_id(gate.run_gate(CONFIG, fake_runner({}), evidence, candidate=None))
+    assert {results[row].status for row in SMOKE_ROWS} == {"incomplete"}
+
+
+@pytest.mark.parametrize(
+    "smoke",
+    [
+        {"candidate_tag": None},
+        {"candidate": None},
+        {"candidate_tag": "v3.0.0"},
+        {"candidate_tag": 7},
+        {"candidate": CANDIDATE_SHA[:7]},
+    ],
+)
+def test_a_smoke_record_needs_its_candidate_tag_and_full_sha(tmp_path, smoke):
+    path = write_evidence(tmp_path / "e.toml", smoke=smoke)
+    results = by_id(gate.check_evidence(path))
+    assert {results[row].status for row in SMOKE_ROWS} == {"fail"}
+
+
+def test_only_smoke_records_take_the_candidate_tag_key(tmp_path):
+    path = write_evidence(
+        tmp_path / "e.toml", validation={"candidate_tag": CANDIDATE_TAG}
+    )
+    results = by_id(gate.check_evidence(path))
+    assert "item 'release-validation': unknown keys candidate_tag" in (
         results["evidence-file"].evidence
     )
 

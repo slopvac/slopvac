@@ -1,0 +1,228 @@
+name: Release candidate smoke test
+
+# Checks the signed artifacts of a published release candidate on each distribution
+# target, before the candidate is promoted to stable. For one `rc/vX.Y.Z-rc.N` tag it:
+#   * verifies every archive, sha256 file and wheel of the GitHub prerelease against
+#     keys/slopvac-release.pub, with the trusted comment that names the file and the
+#     version (scripts/release/candidate_smoke.py verify). minisign installs on Linux
+#     runners only, so this happens once and each install job requires its downloads to
+#     match the sha256 of the verified bytes;
+#   * on each target's runner, unpacks the archive and installs the wheel, then runs
+#     `slopvac --version` and one `slopvac lint`, whose JSON report must be valid against
+#     schemas/v3/lint-report.schema.json. The archive's binary must already be executable.
+#     The musl wheel installs in Alpine;
+#   * after every target passed, writes the `signed-artifacts-<triple>` records that the
+#     release gate reads from scripts/release-evidence.toml, each naming the tag and the
+#     commit it peels to, to the job summary and as the `signed-artifacts-evidence` artifact
+#     (docs/release/readiness-gate.md).
+#
+# Dispatch only, on main (`gh workflow run ... --ref main`): the scripts and the public key
+# come from the dispatched ref, so the verify job fails on any other ref and no install or
+# evidence job runs. The artifacts come from the prerelease. The tag is untrusted input. It
+# reaches shell steps only through the environment, and candidate_smoke.py validates it first.
+# The token reads releases only; the workflow uses no secret and no environment.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Candidate tag to test, for example rc/v3.0.0-rc.14.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate-smoke-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the candidate signatures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      manifest: ${{ steps.verify.outputs.manifest }}
+      release-url: ${{ steps.release.outputs.url }}
+      commit: ${{ steps.commit.outputs.commit }}
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require a dispatch on main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::dispatch this workflow on main (--ref main), not on $GITHUB_REF"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the tag
+        run: python3 scripts/release/candidate_smoke.py plan "$TAG"
+
+      # The evidence records name the commit the tag peels to, which the release gate
+      # compares with its --candidate tag.
+      - name: Resolve the tag's commit
+        id: commit
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          echo "commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"
+
+      - name: Require a published prerelease
+        id: release
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          python3 scripts/release/candidate_smoke.py check-release "$RUNNER_TEMP/release.json" \
+            --tag "$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download the candidate's assets
+        run: gh release download "$TAG" --repo "$REPO" --dir assets --pattern 'slopvac-*'
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Verify every signature against the committed key
+        id: verify
+        run: python3 scripts/release/candidate_smoke.py verify assets --tag "$TAG" >> "$GITHUB_OUTPUT"
+
+  install:
+    name: Install on ${{ matrix.target }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            wheel: runner
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            wheel: runner
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            wheel: runner
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            wheel: alpine
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+      TARGET: ${{ matrix.target }}
+      GH_TOKEN: ${{ github.token }}
+      MANIFEST: ${{ needs.verify.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # check-binary validates the lint report with jsonschema, which
+      # `uv run --locked --script` installs from scripts/release/candidate_smoke.py.lock, by hash.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Name this target's assets
+        id: names
+        run: python3 scripts/release/candidate_smoke.py names "$TARGET" --tag "$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download the archive and the wheel
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          WHEEL: ${{ steps.names.outputs.wheel }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" --dir assets --pattern "$ARCHIVE" --pattern "$WHEEL"
+          python3 scripts/release/candidate_smoke.py check-sums "$MANIFEST" "assets/$ARCHIVE" "assets/$WHEEL"
+
+      - name: Unpack the archive and run it
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          set -euo pipefail
+          mkdir unpacked
+          tar -xzf "assets/$ARCHIVE" -C unpacked
+          bin="$(find unpacked -name slopvac -type f | head -n 1)"
+          test -n "$bin"
+          # The archive must ship the binary executable; the job does not repair its mode.
+          test -x "$bin"
+          uv run --locked --script scripts/release/candidate_smoke.py check-binary "$bin" --tag "$TAG"
+
+      - name: Install the wheel and run it
+        if: ${{ matrix.wheel == 'runner' }}
+        env:
+          WHEEL: ${{ steps.names.outputs.wheel }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --no-index --no-deps "assets/$WHEEL"
+          uv run --locked --script scripts/release/candidate_smoke.py check-binary \
+            "$RUNNER_TEMP/venv/bin/slopvac" --tag "$TAG"
+
+      - name: Install the wheel in Alpine and run it
+        if: ${{ matrix.wheel == 'alpine' }}
+        env:
+          WHEEL: ${{ steps.names.outputs.wheel }}
+          # python:3.13-alpine with uv 0.14.0, the uv that setup-uv installs on the runners.
+          # yamllint disable-line rule:line-length
+          IMAGE: ghcr.io/astral-sh/uv:0.14.0-python3.13-alpine@sha256:e7bf1edaf7135c675040863f5c6a42bf7322992c0169623455eef570d6a40a10
+        run: |
+          set -euo pipefail
+          # The single quotes are deliberate: the container's shell expands WHEEL and TAG.
+          # shellcheck disable=SC2016
+          docker run --rm -e WHEEL -e TAG -v "$PWD:/work:ro" -w /work "$IMAGE" sh -ec '
+            python3 -m venv /tmp/venv
+            /tmp/venv/bin/python -m pip install --quiet --no-index --no-deps "assets/$WHEEL"
+            uv run --locked --script scripts/release/candidate_smoke.py check-binary \
+              /tmp/venv/bin/slopvac --tag "$TAG"
+          '
+
+  evidence:
+    name: Record the signed-artifact evidence
+    needs: [verify, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TAG: ${{ inputs.tag }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_URL: ${{ needs.verify.outputs.release-url }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the evidence records
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 scripts/release/candidate_smoke.py evidence --tag "$TAG" --commit "$COMMIT" \
+            --run-url "$RUN_URL" --release-url "$RELEASE_URL" --date "$(date -u +%F)" \
+            > evidence/signed-artifacts.toml
+          {
+            echo '## Signed-artifact evidence'
+            echo
+            echo '```toml'
+            cat evidence/signed-artifacts.toml
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the evidence records
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-artifacts-evidence
+          path: evidence/signed-artifacts.toml
+          if-no-files-found: error

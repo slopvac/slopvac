@@ -43,3 +43,6 @@ packages/slopvac-plugin/src/slopvac_plugin/_core*.pyd
 
 # The runtime guard of the plugins lock (crates/slopvac-plugins/src/update.rs).
 .slopvac/plugins.lock.guard
+
+# The filled evidence file of a stable release; scripts/release-evidence.toml.example is the template.
+scripts/release-evidence.toml

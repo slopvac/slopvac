@@ -26,12 +26,20 @@ release (scripts/release/latest_release.py). An unreadable reply is incomplete (
 
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
 `release-validation` approval passes only when its recorded `candidate` SHA is that
-tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
+tag's commit and the checkout's `HEAD`. Without it the item is incomplete. The four
+`signed-artifacts-<triple>` records also name the `candidate_tag` they tested, and pass
+only under the same checks with that tag equal to `--candidate`.
+
+The `docs-released` item reads the user install surfaces (`DOCS_SURFACES`). On a stable
+tag, and in full mode with `--candidate`, it fails when one pins a prerelease version or
+says "release candidate". Those runs read the files tracked in the selected tag's commit,
+not the working tree. Other runs only list what they found.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -156,6 +164,11 @@ _EVIDENCE_KEYS = {"id", "status", "evidence", "approver", "date"}
 # The one approval that records the commit it covers, and the key that holds it.
 _CANDIDATE_ITEM = "release-validation"
 _CANDIDATE_KEY = "candidate"
+# The records that release-candidate-smoke.yml writes also name the candidate tag they
+# tested, so a record of an earlier candidate cannot stand for the promoted one.
+_SMOKE_ITEMS = frozenset(f"signed-artifacts-{triple}" for triple in TARGET_TRIPLES)
+_CANDIDATE_TAG_KEY = "candidate_tag"
+_TIED_ITEMS = _SMOKE_ITEMS | {_CANDIDATE_ITEM}
 _FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _ISSUE_KEYS = {"id": str, "status": str, "labels": list}
 
@@ -373,6 +386,255 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
     )
 
 
+# The user install surfaces: the files a user copies an install command or a version pin
+# from. On a stable release none of them may pin a prerelease or speak of a release
+# candidate, because the stable tree is the final candidate's tree with the version swapped.
+DOCS_SURFACES = (
+    "README.md",
+    "crates/slopvac/PYPI.md",
+    "action.yml",
+    "docs/ci/*.md",
+    "docs/hooks.md",
+    "docs/migrate-2-to-3.md",
+    "docs/guides/**/*",
+    "plugins/*/README.md",
+    "packages/*/README.md",
+)
+# A PEP 440 or SemVer prerelease of an X.Y.Z version, or the words "release candidate".
+# PEP 440 spells a prerelease `a`, `b`, `rc` or an alias (`alpha`, `beta`, `c`, `pre`,
+# `preview`), or `dev`, with an optional `-`, `_` or `.` before it and before its number,
+# which may be left out: `3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.0.0rc`, `3.1.0.dev3`.
+# SemVer forms such as `3.0.0-rc.14`, `3.0.0-rc.1.2` and `3.1.0-beta.1` are among them. A
+# version ends at a character that is neither a word character nor `.` and a digit, so a
+# sentence's full stop ends it.
+_PRERELEASE = re.compile(
+    r"(?<![\d.])\d+\.\d+\.\d+"
+    r"[-_.]?(?:rc|c|preview|pre|alpha|beta|a|b|dev)(?:[-_.]?\d+(?:\.\d+)*)?"
+    r"(?!\w|\.\d)"
+    r"|release candidate",
+    re.IGNORECASE,
+)
+# The version grammars of a Slopvac install pin, as their specs give them: PEP 440,
+# Appendix B, and the SemVer 2.0.0 regex of semver.org.
+_PEP440_VERSION = re.compile(
+    r"v?(?:(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*"
+    r"(?P<pre>[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?[0-9]*)?"
+    r"(?:-[0-9]+|[-_.]?(?:post|rev|r)[-_.]?[0-9]*)?"
+    r"(?P<dev>[-_.]?dev[-_.]?[0-9]*)?)"
+    r"(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?",
+    re.IGNORECASE,
+)
+_SEMVER = re.compile(
+    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-(?P<pre>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+    r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
+_SLOPVAC = r"(?<![\w.-])slopvac(?![\w-])"
+_PIN_VALUE = r"[^\s;'\"`)]+"
+# `slopvac` with PEP 440 specifiers (pip, pipx, uv), or `slopvac@VERSION` (cargo, Trunk,
+# a GitHub Action ref), whose version may follow either grammar.
+_SLOPVAC_PIN = re.compile(
+    _SLOPVAC + r"(?:\[[^\]]*\])?\s*(?:(?P<specifiers>(?:===|==|~=|!=|<=|>=|<|>)"
+    + _PIN_VALUE + r")|@v?(?P<ref>" + _PIN_VALUE + "))"
+)
+# `cargo install ... slopvac ... --version REQUIREMENT`, within one shell command.
+_CARGO_INSTALL = re.compile(r"\bcargo\s+install\b[^;&|]*")
+_CARGO_VERSION = re.compile(r"--version(?:=|\s+)[=^~]?(" + _PIN_VALUE + ")")
+_DOCS_ID = "docs-released"
+_DOCS_TITLE = "User install docs pin no prerelease"
+# The hits a row lists before it counts the rest.
+_DOCS_SHOWN = 20
+
+
+def _pep440_prerelease(version: str) -> bool:
+    match = _PEP440_VERSION.fullmatch(version)
+    return match is not None and bool(match["pre"] or match["dev"])
+
+
+def _semver_prerelease(version: str) -> bool:
+    match = _SEMVER.fullmatch(version)
+    return match is not None and match["pre"] is not None
+
+
+def _prerelease_pins(line: str) -> list[re.Match[str]]:
+    """The Slopvac install pins in `line` whose version is a prerelease."""
+    pins = []
+    for match in _SLOPVAC_PIN.finditer(line):
+        if match["ref"] is not None:
+            hit = _pep440_prerelease(match["ref"]) or _semver_prerelease(match["ref"])
+        else:
+            versions = (s.lstrip("=~!<> ") for s in match["specifiers"].split(","))
+            hit = any(_pep440_prerelease(v) for v in versions)
+        if hit:
+            pins.append(match)
+    for command in _CARGO_INSTALL.finditer(line):
+        version = _CARGO_VERSION.search(line, command.start(), command.end())
+        if (
+            version is not None
+            and re.search(_SLOPVAC, command[0]) is not None
+            and _semver_prerelease(version[1])
+        ):
+            pins.append(version)
+    return pins
+
+
+def _line_hits(line: str) -> list[str]:
+    """The prerelease mentions and prerelease pins in `line`, each span once."""
+    found = list(_PRERELEASE.finditer(line))
+    for pin in _prerelease_pins(line):
+        if not any(pin.start() < m.end() and m.start() < pin.end() for m in found):
+            found.append(pin)
+    return [m[0] for m in sorted(found, key=lambda m: m.start())]
+
+
+def _surface_regex(pattern: str) -> re.Pattern[str]:
+    """`pattern` of DOCS_SURFACES as a regex for a tracked path, with Path.glob's
+    meaning: `*` stays inside one directory and `**` spans any number of them."""
+    parts = [
+        "(?:[^/]+/)*" if segment == "**" else re.escape(segment).replace(r"\*", "[^/]*") + "/"
+        for segment in pattern.split("/")
+    ]
+    return re.compile("".join(parts).removesuffix("/"))
+
+
+_SURFACE_REGEXES = {pattern: _surface_regex(pattern) for pattern in DOCS_SURFACES}
+# A reader of one surface file's bytes; it raises OSError or RuntimeError.
+DocsFiles = dict[str, Callable[[], bytes]]
+
+
+class SymlinkedSurfaceError(OSError):
+    """A surface file that is a symlink or lies under one. The gate does not follow it, so
+    a link cannot stand in for the document, or reach outside the checkout."""
+
+
+def _refuse_symlink() -> bytes:
+    raise SymlinkedSurfaceError
+
+
+def _under_a_symlink(root: Path, path: Path) -> bool:
+    parts = path.relative_to(root).parts
+    return any(root.joinpath(*parts[:end]).is_symlink() for end in range(1, len(parts) + 1))
+
+
+def _working_tree_docs(root: Path) -> DocsFiles:
+    found = {
+        p for pattern in DOCS_SURFACES for p in root.glob(pattern)
+        if p.is_file() or p.is_symlink()
+    }
+    return {
+        p.relative_to(root).as_posix(): _refuse_symlink if _under_a_symlink(root, p) else p.read_bytes
+        for p in sorted(found)
+    }
+
+
+def _git_bytes(root: Path, *args: str) -> bytes:
+    """The stdout of `git -C root ARGS`; RuntimeError when git fails."""
+    done = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True, check=False, stdin=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        error = done.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git {args[0]} failed: {error or done.returncode}")
+    return done.stdout
+
+
+def _committed_docs(root: Path, commit: str) -> DocsFiles:
+    """The surface files tracked in `commit`, read from the commit, not the working tree.
+    A tracked symlink (mode 120000) is refused, not read as its link text."""
+    listing = _git_bytes(root, "ls-tree", "-r", "-z", commit)
+    entries = (e.split("\t", 1) for e in listing.decode("utf-8", "surrogateescape").split("\0") if e)
+    modes = {name: meta.split(" ", 1)[0] for meta, name in entries}
+    return {
+        name: _refuse_symlink
+        if modes[name] == "120000"
+        else functools.partial(_git_bytes, root, "cat-file", "blob", f"{commit}:{name}")
+        for name in sorted(modes)
+        if any(regex.fullmatch(name) for regex in _SURFACE_REGEXES.values())
+    }
+
+
+def docs_hits(files: DocsFiles) -> tuple[list[str], list[str]]:
+    """The `path:line: match` hits in the install surface `files`, and the files that
+    could not be read as UTF-8."""
+    hits: list[str] = []
+    unreadable: list[str] = []
+    for name, read in files.items():
+        try:
+            text = read().decode("utf-8")
+        except SymlinkedSurfaceError:
+            unreadable.append(f"{name} (a symlink)")
+            continue
+        except (OSError, RuntimeError, UnicodeDecodeError) as err:
+            unreadable.append(f"{name} ({err.__class__.__name__})")
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            hits += [f"{name}:{number}: {match}" for match in _line_hits(line)]
+    return hits, unreadable
+
+
+def _missing_surfaces(files: DocsFiles) -> list[str]:
+    return [
+        pattern
+        for pattern, regex in _SURFACE_REGEXES.items()
+        if not any(regex.fullmatch(name) for name in files)
+    ]
+
+
+def _docs_findings(hits: list[str], unreadable: list[str], missing: list[str]) -> str:
+    listing = "; ".join(hits[:_DOCS_SHOWN])
+    if len(hits) > _DOCS_SHOWN:
+        listing += f"; and {len(hits) - _DOCS_SHOWN} more"
+    found = f"{len(hits)} prerelease mentions: {listing}" if hits else "no prerelease mention"
+    if unreadable:
+        found += f"; unreadable: {', '.join(unreadable)}"
+    if missing:
+        found += f"; no file for: {', '.join(missing)}"
+    return found
+
+
+def check_docs_released(
+    root: Path, tag: str | None, *, candidate: str | None, full: bool
+) -> Result:
+    """Fail when a user install surface pins a prerelease or says "release candidate".
+
+    The item is enforced on a stable tag, and in full mode with `--candidate`, the
+    promotion check. An enforced run reads the files tracked in the commit of the tag it
+    selects (`--candidate` in full mode, else the stable `--tag`), so a local edit hides
+    nothing. It is incomplete when that tag does not resolve, a surface file cannot be
+    read, or a DOCS_SURFACES pattern matches no tracked file. Any other run reads the
+    working tree, only lists the hits and passes, so a candidate whose docs still name it
+    is not held up.
+    """
+    selected = candidate if full and candidate is not None else None
+    if selected is None and _run_kind(tag) == "stable":
+        selected = tag
+    source = "the working tree"
+    if selected is None:
+        files = _working_tree_docs(root)
+    else:
+        try:
+            commit = _git_bytes(
+                root, "rev-parse", "--verify", "--quiet", f"refs/tags/{selected}^{{commit}}"
+            ).decode("ascii").strip()
+            files = _committed_docs(root, commit)
+        except (OSError, RuntimeError, UnicodeDecodeError) as err:
+            reason = f"cannot read the install docs of tag {selected}: {err}"
+            return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, reason)
+        source = f"{selected} ({commit})"
+    hits, unreadable = docs_hits(files)
+    missing = _missing_surfaces(files)
+    found = f"{source}: {_docs_findings(hits, unreadable, missing)}"
+    if selected is None:
+        return Result(_DOCS_ID, _DOCS_TITLE, PASS, f"reported only, not a promotion; {found}")
+    if hits:
+        return Result(_DOCS_ID, _DOCS_TITLE, FAIL, found)
+    if unreadable or missing:
+        return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, found)
+    return Result(_DOCS_ID, _DOCS_TITLE, PASS, found)
+
+
 def _junit_counts(report: Path) -> tuple[int, int]:
     """The (passed, skipped) test counts of a pytest JUnit report.
 
@@ -535,6 +797,13 @@ def _candidate_sha_problem(item: dict) -> str | None:
     return None
 
 
+def _candidate_tag_problem(item: dict) -> str | None:
+    tag = item.get(_CANDIDATE_TAG_KEY)
+    if not isinstance(tag, str) or tag_kind(tag) != "rc":
+        return f"`{_CANDIDATE_TAG_KEY}` must be the rc/vX.Y.Z-rc.N tag the run tested"
+    return None
+
+
 def _git_commit(runner: Runner, rev: str) -> str | None:
     """The full commit SHA of `rev`, or None when git cannot resolve it."""
     try:
@@ -547,16 +816,21 @@ def _git_commit(runner: Runner, rev: str) -> str | None:
     return out
 
 
-def check_candidate(runner: Runner, tag: str | None, sha: str) -> tuple[str, str]:
+def check_candidate(
+    runner: Runner, tag: str | None, sha: str, recorded_tag: str | None = None
+) -> tuple[str, str]:
     """Whether the recorded `sha` is the commit of candidate `tag` and of `HEAD`.
 
-    Returns a (status, reason) pair. A missing, malformed or unresolvable tag, or a
-    `HEAD` git cannot read, is incomplete. Another commit is a failure.
+    `recorded_tag`, when a record names one, must be `tag` itself. Returns a (status,
+    reason) pair. A missing, malformed or unresolvable tag, or a `HEAD` git cannot read,
+    is incomplete. Another tag or another commit is a failure.
     """
     if tag is None:
         return INCOMPLETE, "no --candidate given, so the approval is tied to no commit"
     if tag_kind(tag) != "rc":
         return INCOMPLETE, f"--candidate {tag!r} is not an rc/vX.Y.Z-rc.N tag"
+    if recorded_tag is not None and recorded_tag != tag:
+        return FAIL, f"the record is for {recorded_tag}, not --candidate {tag}"
     tagged = _git_commit(runner, f"refs/tags/{tag}^{{commit}}")
     if tagged is None:
         return INCOMPLETE, f"tag {tag} does not resolve to a commit"
@@ -570,15 +844,36 @@ def check_candidate(runner: Runner, tag: str | None, sha: str) -> tuple[str, str
     return PASS, f"candidate {tagged} is {tag} and HEAD"
 
 
+def _allowed_keys(name: str) -> set[str]:
+    if name in _SMOKE_ITEMS:
+        return _EVIDENCE_KEYS | {_CANDIDATE_KEY, _CANDIDATE_TAG_KEY}
+    if name == _CANDIDATE_ITEM:
+        return _EVIDENCE_KEYS | {_CANDIDATE_KEY}
+    return set(_EVIDENCE_KEYS)
+
+
+def _record_problem(key: str, item: dict) -> str | None:
+    """Why the record of mandatory item `key` does not count as approved, or None."""
+    bad = _evidence_problem(item)
+    if bad is None and key in _TIED_ITEMS:
+        bad = _candidate_sha_problem(item)
+    if bad is None and key in _SMOKE_ITEMS:
+        bad = _candidate_tag_problem(item)
+    return bad
+
+
 def check_evidence(
-    path: Path, candidate_check: Callable[[str], tuple[str, str]] | None = None
+    path: Path,
+    candidate_check: Callable[[str, str | None], tuple[str, str]] | None = None,
 ) -> list[Result]:
     """One result per mandatory approval, read from the evidence file.
 
     A missing or malformed file fails every item. Unknown keys, unknown or
     duplicate items add an `evidence-file` failure. The `release-validation` record
-    must carry a full `candidate` SHA; once its record passes, `candidate_check` (when
-    given) decides whether that SHA is the selected candidate.
+    must carry a full `candidate` SHA, and each `signed-artifacts-<triple>` record also
+    the `candidate_tag` it tested. Once such a record passes, `candidate_check` (when
+    given) decides from the SHA and the recorded tag whether it covers the selected
+    candidate.
     """
     try:
         data = load_toml(path)
@@ -602,10 +897,7 @@ def check_evidence(
         if not isinstance(name, str):
             problems.append(f"item id must be a string, got {name!r}")
             continue
-        allowed = set(_EVIDENCE_KEYS)
-        if name == _CANDIDATE_ITEM:
-            allowed.add(_CANDIDATE_KEY)
-        unknown = sorted(set(item) - allowed)
+        unknown = sorted(set(item) - _allowed_keys(name))
         if unknown:
             problems.append(f"item {name!r}: unknown keys {', '.join(unknown)}")
         if name in records:
@@ -620,16 +912,16 @@ def check_evidence(
             results.append(Result(f"evidence:{key}", title, FAIL, "no record"))
             continue
         item = records[key]
-        bad = _evidence_problem(item)
-        if bad is None and key == _CANDIDATE_ITEM:
-            bad = _candidate_sha_problem(item)
+        bad = _record_problem(key, item)
         if bad:
             results.append(Result(f"evidence:{key}", title, FAIL, bad))
             continue
         detail = f"{item['approver']} {item['date']}: {', '.join(item['evidence'])}"
         status = PASS
-        if key == _CANDIDATE_ITEM and candidate_check is not None:
-            status, reason = candidate_check(item[_CANDIDATE_KEY])
+        if key in _TIED_ITEMS and candidate_check is not None:
+            status, reason = candidate_check(
+                item[_CANDIDATE_KEY], item.get(_CANDIDATE_TAG_KEY)
+            )
             detail = f"{detail}; {reason}"
         results.append(Result(f"evidence:{key}", title, status, detail))
     if problems:
@@ -932,16 +1224,22 @@ def run_gate(
     nightly_repo: str | None = None,
     waivers: Path = _WAIVERS,
     release_repo: str | None = None,
+    docs_root: Path = REPO_ROOT,
 ) -> list[Result]:
     """Run every item, or with `commands_only` just the pinned commands.
 
     Command-only mode skips the tracker queries and the evidence file. It still
-    checks that every mandatory suite is configured with its pinned argv, and the
-    pending compatibility rows for `tag`. Full mode also ties the `release-validation`
-    approval to the `candidate` tag.
+    checks that every mandatory suite is configured with its pinned argv, the
+    pending compatibility rows for `tag` and the install docs under `docs_root`. Full
+    mode also ties the `release-validation` approval to the `candidate` tag, and holds
+    the install docs to the stable rules.
     """
     kind = _run_kind(tag)
-    checked = [check_suites_configured(config), check_compat_pending(pending, tag)]
+    checked = [
+        check_suites_configured(config),
+        check_compat_pending(pending, tag),
+        check_docs_released(docs_root, tag, candidate=candidate, full=not commands_only),
+    ]
     if nightly_repo:
         repo = nightly_repo
         checked.append(
@@ -976,8 +1274,13 @@ def run_gate(
         *checked,
     ]
     results += _command_results(config, runner, kind)
+    # Five records are tied to the candidate; git resolves its tag and HEAD once.
+    resolve_once = functools.cache(lambda *argv: runner(list(argv)))
     return results + check_evidence(
-        evidence, lambda sha: check_candidate(runner, candidate, sha)
+        evidence,
+        lambda sha, recorded_tag: check_candidate(
+            lambda argv: resolve_once(*argv), candidate, sha, recorded_tag
+        ),
     )
 
 
