@@ -543,9 +543,11 @@
       "summary": "locale overrides.",
       "detail": {},
       "disposition": "preserve",
-      "note": "Locale from the flag, config and front matter.",
+      "note": "The --locale flag, the locale key and the locale front-matter field accept en-US, en-GB and und. The setting is deprecated and changes no finding.",
       "owner": "slopvac-8l4.3.12",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing"
+      ]
     },
     {
       "id": "behavior:onboard-output",
@@ -1479,9 +1481,11 @@
         "kind": "option"
       },
       "disposition": "preserve",
-      "note": "Locale comes from spellbook and SCOWL/VarCon; the flag stays.",
+      "note": "The flag stays and accepts en-US, en-GB and und. It is deprecated and changes no finding.",
       "owner": "slopvac-8l4.3.12",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/it/lint_compat.rs::compat::preserve::each_locale_value_loads_from_every_source_and_changes_nothing"
+      ]
     },
     {
       "id": "opt:lint:--max-per-100-words",

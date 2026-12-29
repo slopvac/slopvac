@@ -6,17 +6,9 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "behavior:locale-overrides"
-owner = "slopvac-8l4.3.12"
-
-[[row]]
 id = "behavior:rst-linting"
 owner = "slopvac-8l4.3.21"
 
 [[row]]
 id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
-
-[[row]]
-id = "opt:lint:--locale"
-owner = "slopvac-8l4.3.12"

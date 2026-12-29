@@ -25,7 +25,7 @@
 "opt:lint:--open" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Opens the HTML report." }
 "opt:lint:--min-score" = { disposition = "preserve", owner = "slopvac-8l4.3.8", note = "Score threshold stays." }
 "opt:lint:--max-per-100-words" = { disposition = "preserve", owner = "slopvac-8l4.3.8", note = "Density threshold stays." }
-"opt:lint:--locale" = { disposition = "preserve", owner = "slopvac-8l4.3.12", note = "Locale comes from spellbook and SCOWL/VarCon; the flag stays." }
+"opt:lint:--locale" = { disposition = "preserve", owner = "slopvac-8l4.3.12", note = "The flag stays and accepts en-US, en-GB and und. It is deprecated and changes no finding." }
 "opt:lint:--no-vale" = { disposition = "remove", owner = "slopvac-8l4.16.2", note = "Vale is removed; the flag errors at 3.0." }
 "opt:lint:--diff-base" = { disposition = "preserve", owner = "slopvac-8l4.3.15", note = "Changed-lines scope." }
 "opt:lint:--diff-working-tree" = { disposition = "preserve", owner = "slopvac-8l4.3.19", note = "Staged, unstaged and untracked scope." }
@@ -134,7 +134,7 @@
 "behavior:inspection-filters" = { summary = "rules/explain filters.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules filters by category, kind and genre." }
 "behavior:inspection-formats" = { summary = "rules/explain formats.", disposition = "preserve", owner = "slopvac-8l4.12.11", note = "rules and explain emit text, json and md." }
 "behavior:category-disable-filters" = { summary = "--category and --disable.", disposition = "preserve", owner = "slopvac-8l4.12.1", note = "--category and --disable select rules for a run." }
-"behavior:locale-overrides" = { summary = "locale overrides.", disposition = "preserve", owner = "slopvac-8l4.3.12", note = "Locale from the flag, config and front matter." }
+"behavior:locale-overrides" = { summary = "locale overrides.", disposition = "preserve", owner = "slopvac-8l4.3.12", note = "The --locale flag, the locale key and the locale front-matter field accept en-US, en-GB and und. The setting is deprecated and changes no finding." }
 "behavior:report-out-open" = { summary = "--out and --open.", disposition = "preserve", owner = "slopvac-8l4.12.2", note = "--out writes the report; --open shows it." }
 "behavior:colour-verbosity" = { summary = "colour and verbosity.", disposition = "preserve", owner = "slopvac-8l4.12.1", note = "NO_COLOR, --no-color and --verbose behaviour." }
 "behavior:thresholds-exit-codes" = { summary = "thresholds and exit codes.", disposition = "preserve", owner = "slopvac-8l4.3.8", note = "Exit 0 pass, 1 threshold fail, 2 incomplete; thresholds from flags, config and profile." }

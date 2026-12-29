@@ -359,5 +359,65 @@ mod compat {
                 assert_eq!(rows(&verbose, category), 1, "{category}: {verbose}");
             }
         }
+
+        /// Each 2.x locale value still loads from the flag, the config and the front matter.
+        /// The setting is deprecated and has no effect: the run keeps its exit code, its
+        /// findings and its notices.
+        /// Compat: behavior:locale-overrides, opt:lint:--locale
+        #[test]
+        fn each_locale_value_loads_from_every_source_and_changes_nothing() {
+            // Each locale line is padded to the byte length of the `title` line that stands in
+            // for it, so every document keeps its findings' lines and spans.
+            let outcome = |config: String, field: String, flags: Vec<&str>| {
+                let text =
+                    format!("---\nslopvac:\n  v: 3\n{field}---\n\n{SLOPPY}The colour is grey.\n");
+                let dir = project(&config, &[("d.md", &text)]);
+                let (code, doc) = report(dir.path(), &[&["lint"], &flags[..], &["d.md"]].concat());
+                (
+                    code,
+                    doc["documents"][0]["findings"].clone(),
+                    doc["notices"].clone(),
+                )
+            };
+            let title = || "title: TTTTTTTT\n".to_owned();
+            let mut cases = vec![("no locale", String::new(), title(), vec![])];
+            for value in ["en-US", "en-GB", "und"] {
+                cases.extend([
+                    ("the flag", String::new(), title(), vec!["--locale", value]),
+                    (
+                        "the config",
+                        format!("locale = \"{value}\"\n"),
+                        title(),
+                        vec![],
+                    ),
+                    (
+                        "the front matter",
+                        String::new(),
+                        format!("  locale: {value:<5}\n"),
+                        vec![],
+                    ),
+                ]);
+            }
+            // The runs are independent: run them side by side.
+            let runs: Vec<_> = std::thread::scope(|scope| {
+                let handles: Vec<_> = cases
+                    .into_iter()
+                    .map(|(source, config, field, flags)| {
+                        let label = format!("{source} {flags:?} {config}{field}");
+                        (label, scope.spawn(move || outcome(config, field, flags)))
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|(label, run)| (label, run.join().unwrap()))
+                    .collect()
+            });
+            let base = &runs[0].1;
+            assert_eq!(base.0, Some(1));
+            assert!(base.1.as_array().is_some_and(|f| !f.is_empty()), "{base:?}");
+            for (label, run) in &runs[1..] {
+                assert_eq!(run, base, "{label}");
+            }
+        }
     }
 }
