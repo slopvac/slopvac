@@ -12,6 +12,7 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -219,17 +220,35 @@ def test_check_sums_requires_the_verified_bytes(tmp_path):
 
 # --- check-binary, with a stand-in binary -------------------------------------------
 
+# A schema-valid v3 report; lint_report keeps its first document, docs/guide.md with three
+# findings, as the report of note.md.
+CONFORMANCE_REPORT = ROOT / "schemas/v3/conformance/lint-report/valid/multi-document.json"
+
 
 def lint_report(version: str = VERSION, code: int = 1, **summary) -> dict:
-    """The parts of a v3 lint report of note.md that check-binary reads, as slopvac writes
-    them for a lint that exited `code`."""
-    return {
-        "schema_version": 3,
-        "slopvac_version": version,
-        "summary": {"documents": 1, "findings": 2, "passed": code == 0, **summary},
-        "documents": [{"path": "note.md", "findings": [{"rule": "a"}, {"rule": "b"}]}],
-        "notices": [],
-    }
+    """A v3 lint report of note.md alone, as slopvac writes it for a lint that exited
+    `code`."""
+    report = json.loads(CONFORMANCE_REPORT.read_text(encoding="utf-8"))
+    document = {**report["documents"][0], "path": "note.md"}
+    report.update(slopvac_version=version, documents=[document])
+    report["summary"].update(
+        {"documents": 1, "findings": len(document["findings"]), "passed": code == 0, **summary}
+    )
+    return report
+
+
+def test_the_report_fixture_is_a_valid_v3_lint_report():
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
+
+    schemas = ROOT / "schemas" / "v3"
+    docs = [json.loads(p.read_text()) for p in sorted(schemas.glob("*.schema.json"))]
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs]
+    )
+    schema = json.loads((schemas / "lint-report.schema.json").read_text())
+    Draft202012Validator(schema, registry=registry).validate(lint_report())
 
 
 def fake_binary(tmp_path: Path, *, version: str = VERSION, report: object = None, code: int = 1):
@@ -269,37 +288,69 @@ def _document(**fields) -> dict:
     return report
 
 
+def _whole_numbers_with_a_fraction() -> dict[str, Any]:
+    # docs/contract/lint-report.md: a reader takes `3.0` as `3`.
+    report = lint_report()
+    report["schema_version"] = 3.0
+    report["summary"].update(documents=1.0, findings=float(report["summary"]["findings"]))
+    return report
+
+
+@pytest.mark.parametrize(
+    ("report", "code"),
+    [(lint_report(code=0), 0), (lint_report(code=1), 1), (_whole_numbers_with_a_fraction(), 1)],
+    ids=["exit-0", "exit-1", "whole-numbers-with-a-fraction"],
+)
+def test_a_valid_report_passes(report, code):
+    smoke.check_report(report, VERSION, code)
+
+
+@pytest.mark.parametrize(
+    ("report", "code"),
+    [
+        (["a list"], 1),
+        (lint_report("3.0.0-rc.13"), 1),
+        (lint_report(findings=0), 1),
+        (lint_report(documents=0), 1),
+        (_without("summary"), 1),
+        (lint_report(documents=True), 1),
+        (lint_report(findings=True), 1),
+        ({**lint_report(), "schema_version": True}, 1),
+        ({**lint_report(), "schema_version": 2}, 1),
+        (_without("documents"), 1),
+        (_without("notices"), 1),
+        ({**lint_report(), "documents": []}, 1),
+        (_document(findings=[]), 1),
+        (_document(path="other.md"), 1),
+        (_document(findings=[None]), 1),
+        (lint_report(findings=1), 1),
+        (_document(findings=[{"rule": "a"}, {"rule": "b"}, {"rule": "c"}]), 1),
+        (lint_report(passed=True), 1),
+        (lint_report(code=1), 0),
+        (lint_report(passed=None), 1),
+    ],
+    ids=[
+        "not-an-object", "report-version", "no-finding", "no-document", "no-summary",
+        "bool-documents", "bool-findings", "bool-schema-version", "schema-version-2",
+        "no-documents", "no-notices", "empty-documents", "no-document-finding",
+        "another-document", "null-finding", "summary-count-differs", "finding-shape",
+        "passed-on-exit-1", "failed-on-exit-0", "passed-missing",
+    ],
+)
+def test_a_broken_report_fails(report, code):
+    with pytest.raises(smoke.SmokeError):
+        smoke.check_report(report, VERSION, code)
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
         {"version": "3.0.0-rc.13"},
         {"code": 2},
         {"report": "not json"},
-        {"report": ["a list"]},
-        {"report": lint_report("3.0.0-rc.13")},
         {"report": lint_report(findings=0)},
-        {"report": lint_report(documents=0)},
-        {"report": _without("summary")},
-        {"report": lint_report(documents=True)},
-        {"report": lint_report(findings=True)},
-        {"report": {**lint_report(), "schema_version": True}},
-        {"report": {**lint_report(), "schema_version": 2}},
-        {"report": _without("documents")},
-        {"report": _without("notices")},
-        {"report": {**lint_report(), "documents": []}},
-        {"report": _document(findings=[])},
-        {"report": _document(path="other.md")},
-        {"report": lint_report(passed=True)},
-        {"report": lint_report(code=1), "code": 0},
-        {"report": lint_report(passed=None)},
     ],
-    ids=[
-        "wrong-version", "lint-exit-2", "not-json", "not-an-object", "report-version",
-        "no-finding", "no-document", "no-summary", "bool-documents", "bool-findings",
-        "bool-schema-version", "schema-version-2", "no-documents", "no-notices",
-        "empty-documents", "no-document-finding", "another-document",
-        "passed-on-exit-1", "failed-on-exit-0", "passed-missing",
-    ],
+    ids=["wrong-version", "lint-exit-2", "not-json", "broken-report"],
 )
 def test_a_broken_binary_fails(tmp_path, kwargs):
     assert smoke.main(["check-binary", str(fake_binary(tmp_path, **kwargs)), "--tag", TAG]) == 1
@@ -338,7 +389,8 @@ def test_the_evidence_passes_every_signed_artifact_item_of_the_gate(tmp_path):
 
 
 def test_the_evidence_of_one_candidate_fails_the_promotion_of_another(tmp_path):
-    check = _promoting("rc/v3.0.0-rc.15", "fedcba9876543210fedcba9876543210fedcba98")
+    # The same commit under another tag: only the tag identity differs.
+    check = _promoting("rc/v3.0.0-rc.15")
     results = {r.id: r for r in gate.check_evidence(_records(tmp_path), check)}
     for target in gate.TARGET_TRIPLES:
         assert results[f"evidence:signed-artifacts-{target}"].status == gate.FAIL

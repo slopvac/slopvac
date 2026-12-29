@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["jsonschema==4.26.0"]
+#
+# [tool.uv]
+# exclude-newer = "2026-12-21T00:00:00Z"
+# ///
 """Check a published release candidate's signed artifacts on each distribution target.
 
 .github/workflows/release-candidate-smoke.yml runs these steps for one ``rc/vX.Y.Z-rc.N``
@@ -22,7 +29,9 @@ jobs require their downloads to match that object (``check-sums``) instead of ch
 the signature again.
 
 ``check-binary`` runs ``slopvac --version`` and one ``lint --format json`` of a small
-document in a fresh directory, and checks the JSON report.
+document in a fresh directory, and checks the JSON report against
+``schemas/v3/lint-report.schema.json``. It needs ``jsonschema``: run it as
+``uv run --locked --script``, which installs it from ``candidate_smoke.py.lock``.
 
 ``evidence`` prints one ``[[item]]`` table per target for ``scripts/release-evidence.toml``.
 Each names the candidate as ``candidate_tag`` and its peeled commit as ``candidate``; the
@@ -41,6 +50,7 @@ import tempfile
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -62,6 +72,7 @@ TARGETS = tuple(WHEEL_PLATFORMS)
 _LINT_FIXTURE = "# Note\n\nThis tool is a game-changer that will revolutionize your workflow.\n"
 _LINT_EXITS = (0, 1)
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
+SCHEMAS = Path(__file__).resolve().parents[2] / "schemas" / "v3"
 
 
 class SmokeError(Exception):
@@ -143,45 +154,44 @@ def _run(argv: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _is_count(value: object) -> bool:
-    # bool subclasses int, and `True == 1`, so a boolean is never a count.
-    return isinstance(value, int) and not isinstance(value, bool)
+def lint_report_error(report: Any) -> str | None:
+    """Where `report` breaks schemas/v3/lint-report.schema.json, or None."""
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import best_match
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
+
+    docs = [json.loads(p.read_text()) for p in sorted(SCHEMAS.glob("*.schema.json"))]
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs]
+    )
+    schema = json.loads((SCHEMAS / "lint-report.schema.json").read_text())
+    first = best_match(Draft202012Validator(schema, registry=registry).iter_errors(report))
+    if first is None:
+        return None
+    return f"/{'/'.join(str(p) for p in first.absolute_path)} fails `{first.validator}`"
 
 
-def _has_a_finding_on_the_note(document: object) -> bool:
-    if not isinstance(document, dict) or document.get("path") != "note.md":
-        return False
-    findings = document.get("findings")
-    return isinstance(findings, list) and bool(findings)
-
-
-def check_report(report: object, version: str, exit_code: int) -> None:
-    """Require the fields of schemas/v3/lint-report.schema.json that the smoke test relies
-    on: a v3 report from `version` with one document, `note.md`, that has a finding, and a
+def check_report(report: Any, version: str, exit_code: int) -> None:
+    """Require a valid v3 lint report (schemas/v3/lint-report.schema.json) from `version`
+    with one document, `note.md`, whose findings the summary counts, at least one, and a
     `summary.passed` that is true exactly when lint exited 0 (docs/contract/lint-report.md).
     """
-    if not isinstance(report, dict) or report.get("slopvac_version") != version:
+    error = lint_report_error(report)
+    if error is not None:
+        raise SmokeError(f"the lint report is not a valid v3 lint report: {error}")
+    if report["slopvac_version"] != version:
         raise SmokeError(f"the lint report is not from slopvac {version}")
-    summary, documents = report.get("summary"), report.get("documents")
-    if (
-        report.get("schema_version") != 3
-        or not _is_count(report.get("schema_version"))
-        or not isinstance(summary, dict)
-        or not isinstance(documents, list)
-        or not isinstance(report.get("notices"), list)
-    ):
-        raise SmokeError("the lint report is not a v3 lint report")
-    findings = summary.get("findings")
-    if summary.get("documents") != 1 or not _is_count(summary.get("documents")):
-        raise SmokeError(f"the lint report does not count one document: {summary}")
-    if not isinstance(findings, int) or isinstance(findings, bool) or findings < 1:
-        raise SmokeError(f"the lint report counts no finding: {summary}")
-    document = documents[0] if len(documents) == 1 else None
-    if not _has_a_finding_on_the_note(document):
-        raise SmokeError("the lint report has no finding on note.md")
-    passed = summary.get("passed")
-    if not isinstance(passed, bool) or passed != (exit_code == 0):
-        raise SmokeError(f"summary.passed is {passed!r}, but lint exited {exit_code}")
+    summary, documents = report["summary"], report["documents"]
+    if summary["documents"] != 1 or [d["path"] for d in documents] != ["note.md"]:
+        raise SmokeError("the lint report is not of note.md alone")
+    findings = len(documents[0]["findings"])
+    if findings < 1 or summary["findings"] != findings:
+        raise SmokeError(
+            f"note.md has {findings} findings and the summary counts {summary['findings']}"
+        )
+    if summary["passed"] != (exit_code == 0):
+        raise SmokeError(f"summary.passed is {summary['passed']}, but lint exited {exit_code}")
 
 
 def check_binary(binary: Path, tag: str) -> None:

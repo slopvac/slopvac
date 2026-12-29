@@ -8,7 +8,9 @@ name: Release candidate smoke test
 #     runners only, so this happens once and each install job requires its downloads to
 #     match the sha256 of the verified bytes;
 #   * on each target's runner, unpacks the archive and installs the wheel, then runs
-#     `slopvac --version` and one `slopvac lint`. The musl wheel installs in Alpine;
+#     `slopvac --version` and one `slopvac lint`, whose JSON report must be valid against
+#     schemas/v3/lint-report.schema.json.
+#     The musl wheel installs in Alpine;
 #   * after every target passed, writes the `signed-artifacts-<triple>` records that the
 #     release gate reads from scripts/release-evidence.toml, each naming the tag and the
 #     commit it peels to, to the job summary and as the `signed-artifacts-evidence` artifact
@@ -125,6 +127,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # check-binary validates the lint report with jsonschema, which
+      # `uv run --locked --script` installs from scripts/release/candidate_smoke.py.lock, by hash.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
       - name: Name this target's assets
         id: names
         run: python3 scripts/release/candidate_smoke.py names "$TARGET" --tag "$TAG" >> "$GITHUB_OUTPUT"
@@ -148,7 +158,7 @@ jobs:
           bin="$(find unpacked -name slopvac -type f | head -n 1)"
           test -n "$bin"
           chmod +x "$bin"
-          python3 scripts/release/candidate_smoke.py check-binary "$bin" --tag "$TAG"
+          uv run --locked --script scripts/release/candidate_smoke.py check-binary "$bin" --tag "$TAG"
 
       - name: Install the wheel and run it
         if: ${{ matrix.wheel == 'runner' }}
@@ -158,20 +168,25 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --no-index --no-deps "assets/$WHEEL"
-          python3 scripts/release/candidate_smoke.py check-binary "$RUNNER_TEMP/venv/bin/slopvac" --tag "$TAG"
+          uv run --locked --script scripts/release/candidate_smoke.py check-binary \
+            "$RUNNER_TEMP/venv/bin/slopvac" --tag "$TAG"
 
       - name: Install the wheel in Alpine and run it
         if: ${{ matrix.wheel == 'alpine' }}
         env:
           WHEEL: ${{ steps.names.outputs.wheel }}
+          # python:3.13-alpine with uv 0.14.0, the uv that setup-uv installs on the runners.
+          # yamllint disable-line rule:line-length
+          IMAGE: ghcr.io/astral-sh/uv:0.14.0-python3.13-alpine@sha256:e7bf1edaf7135c675040863f5c6a42bf7322992c0169623455eef570d6a40a10
         run: |
           set -euo pipefail
           # The single quotes are deliberate: the container's shell expands WHEEL and TAG.
           # shellcheck disable=SC2016
-          docker run --rm -e WHEEL -e TAG -v "$PWD:/work:ro" -w /work python:3.13-alpine sh -ec '
+          docker run --rm -e WHEEL -e TAG -v "$PWD:/work:ro" -w /work "$IMAGE" sh -ec '
             python3 -m venv /tmp/venv
             /tmp/venv/bin/python -m pip install --quiet --no-index --no-deps "assets/$WHEEL"
-            python3 scripts/release/candidate_smoke.py check-binary /tmp/venv/bin/slopvac --tag "$TAG"
+            uv run --locked --script scripts/release/candidate_smoke.py check-binary \
+              /tmp/venv/bin/slopvac --tag "$TAG"
           '
 
   evidence:

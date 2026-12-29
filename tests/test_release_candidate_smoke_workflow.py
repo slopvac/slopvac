@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -80,10 +81,35 @@ def test_the_verify_job_first_requires_a_dispatch_on_main(workflow, ref, code):
     assert "verify" in jobs["evidence"]["needs"]
 
 
+def _install_step(workflow, name: str) -> dict[str, Any]:
+    return next(s for s in workflow["jobs"]["install"]["steps"] if s.get("name") == name)
+
+
+def test_every_binary_check_reads_the_report_schema_through_the_locked_script(workflow):
+    runs = [
+        step["run"]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "check-binary" in step.get("run", "")
+    ]
+    assert len(runs) == 3
+    locked = "uv run --locked --script scripts/release/candidate_smoke.py check-binary"
+    for run in runs:
+        assert run.count("check-binary") == run.count(locked), run
+    assert (ROOT / "scripts" / "release" / "candidate_smoke.py.lock").is_file()
+
+
+def test_the_alpine_image_is_pinned_by_digest(workflow):
+    step = _install_step(workflow, "Install the wheel in Alpine and run it")
+    assert re.fullmatch(r"\S+:\S+@sha256:[0-9a-f]{64}", step["env"]["IMAGE"])
+    assert '"$IMAGE" sh -ec' in step["run"]
+
+
 # --- the pre-commit hook ------------------------------------------------------------
 
 
-def _release_smoke_hook() -> dict:
+@pytest.fixture(scope="module")
+def release_smoke_hook() -> dict[str, Any]:
     config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     hooks = [h for repo in config["repos"] for h in repo.get("hooks", [])]
     return next(h for h in hooks if h["id"] == "homebrew-smoke")
@@ -97,7 +123,8 @@ def _release_smoke_hook() -> dict:
         "tests/test_release_candidate_smoke_workflow.py",
     ],
 )
-def test_the_release_smoke_hook_runs_this_module_when_the_workflow_changes(path):
-    hook = _release_smoke_hook()
-    assert re.search(hook["files"], path)
-    assert "tests/test_release_candidate_smoke_workflow.py" in hook["entry"].split()
+def test_the_release_smoke_hook_runs_this_module_when_the_workflow_changes(
+    release_smoke_hook, path
+):
+    assert re.search(release_smoke_hook["files"], path)
+    assert "tests/test_release_candidate_smoke_workflow.py" in release_smoke_hook["entry"].split()
