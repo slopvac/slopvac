@@ -1,7 +1,7 @@
 ---
 id: J05
 title: Configure a project
-version: 5
+version: 6
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -63,7 +63,7 @@ for c in "--config root/sub/slopvac.toml" ""; do rc=0; "$SLOPVAC" lint other/c.m
 sv_run "missing" rc.out "$SLOPVAC" lint other/c.md --config root/missing.toml; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the explanation gives `root=root/sub`, a `C other/c.md project slopvac.toml` line and the value `"off"` for `core:prose-inflation.slop-lexicon`. Both lints print `exit=1 report=0`. The lint with `--config` ends with `slop-lexicon=0`, and the lint without it ends with a count above 0. A count is valid only after `report=0`: the helper exits 1 on a missing or malformed report, so an empty report prints `report=1`, never a bare zero. A missing config file prints `missing exit=2` and the code `config-not-found`.
+- **Expect:** the explanation gives `root=root/sub`, a `C other/c.md project slopvac.toml` line and the value `"off"` for `core:prose-inflation.slop-lexicon`. The lint with `--config` prints `exit=0 report=0 slop-lexicon=0`: that config turns off the only rule with an error. The lint without it prints `exit=1 report=0` and a count above 0. A count is valid only after `report=0`: the helper exits 1 on a missing or malformed report, so an empty report prints `report=1`, never a bare zero. A missing config file prints `missing exit=2` and the code `config-not-found`.
 - **Expect (negative):** the run with `--config` does not read `root/slopvac.toml`, so its explanation has no `profile.name "relaxed"` line.
 - **Trace:** `docs/contract/config.md` section 2, rule 6.
 
@@ -158,13 +158,13 @@ profile = "strict"
 [overrides.rules]
 "core:prose-inflation.slop-lexicon" = "off"
 EOF
-printf 'We leverage a robust parser.\n' > docs/plain.md; cp docs/plain.md docs/strict.md; cp docs/plain.md top.md
+printf 'We leverage a robust parser.\n' > docs/plain.md; printf 'We leverage a robust parser. It is effortless.\n' > docs/strict.md; cp docs/plain.md top.md
 "$SLOPVAC" lint docs/plain.md docs/strict.md top.md --explain-config --format json > e.json
 "$VENV/bin/python" "$JREP" explain e.json | grep -E '^I |profile\.name.*override|slop-lexicon'
 for f in docs/strict.md docs/plain.md; do rc=0; "$SLOPVAC" lint $f --json > l.json || rc=$?; echo "$f: exit=$rc $("$VENV/bin/python" "$JREP" lint l.json | grep -c 'slop-lexicon' || true)"; done
 ```
 
-- **Expect:** `docs/plain.md` has `profile=relaxed` and a `profile.name "relaxed" override slopvac.toml:5:1` line. `docs/strict.md` has `profile=strict`, a `profile.name "strict" override slopvac.toml:9:1` line from the later block, and the value `"off"` for `core:prose-inflation.slop-lexicon` from `override slopvac.toml:12:1`. `top.md` has `profile=normal` and no `override` line. The lint lines are `docs/strict.md: exit=1 0` and `docs/plain.md: exit=0` with a count above 0, because `relaxed` has no minimum score and no error limit that the file breaks.
+- **Expect:** `docs/plain.md` has `profile=relaxed` and a `profile.name "relaxed" override slopvac.toml:5:1` line. `docs/strict.md` has `profile=strict`, a `profile.name "strict" override slopvac.toml:9:1` line from the later block, and the value `"off"` for `core:prose-inflation.slop-lexicon` from `override slopvac.toml:12:1`. `top.md` has `profile=normal` and no `override` line. The lint lines are `docs/strict.md: exit=1 0`, because `strict` fails the two warnings that remain with `slop-lexicon` off. Then `docs/plain.md: exit=0` with a count above 0, because `relaxed` has no minimum score and no error limit that the file breaks.
 - **Expect (negative):** the rule that the second block turns off still reports in `docs/plain.md`.
 - **Trace:** `docs/contract/config.md` sections 1.2 ("Scopes that apply to one file combine in file order") and 1.4.
 
@@ -303,7 +303,7 @@ rc=0; "$SLOPVAC" lint a.md --json > p.json 2>/dev/null || rc=$?; echo "markdown 
 rc=0; "$SLOPVAC" lint a.md --mode prose --json > f.json 2>/dev/null || rc=$?; echo "flag exit=$rc"; pairs f.json
 ```
 
-- **Expect:** `key exit=1` and `[('m.py', 4)] []`: the key `mode` of the root config switches its files to code comments, as `--mode code-comments` does. `nested exit=1` and `[('sub/a.md', 4)] []`: the `mode = "prose"` of the nested config applies to the files under it. `walk exit=1` and `[('m.py', 4), ('slopvac.toml', 0), ('sub/a.md', 4)] []`: one run reads the comments of the root files, the root `slopvac.toml` included, and the prose of the nested files. The explanation gives `[('m.py', [('code-comments', 'project', '.')]), ('slopvac.toml', [('code-comments', 'project', '.')]), ('sub/a.md', [('prose', 'project', 'sub')])]`: each input shows the mode of its own config. `markdown exit=2` and `[] ['input-unreadable']`: a code-comments config reads no named Markdown file. `flag exit=1` and `[('a.md', 4)] []`: `--mode` wins over the key.
+- **Expect:** `key exit=1` and `[('m.py', 3)] []`: the key `mode` of the root config switches its files to code comments, as `--mode code-comments` does. `nested exit=1` and `[('sub/a.md', 3)] []`: the `mode = "prose"` of the nested config applies to the files under it. `walk exit=1` and `[('m.py', 3), ('slopvac.toml', 0), ('sub/a.md', 3)] []`: one run reads the comments of the root files, the root `slopvac.toml` included, and the prose of the nested files. The explanation gives `[('m.py', [('code-comments', 'project', '.')]), ('slopvac.toml', [('code-comments', 'project', '.')]), ('sub/a.md', [('prose', 'project', 'sub')])]`: each input shows the mode of its own config. `markdown exit=2` and `[] ['input-unreadable']`: a code-comments config reads no named Markdown file. `flag exit=1` and `[('a.md', 3)] []`: `--mode` wins over the key.
 - **Expect (negative):** the run does not apply the root config's mode to the files of a nested config, and the key does not change the mode of a run that names `--mode`.
 - **Trace:** `docs/contract/config.md` section 1.3 (each input takes `mode` from its own effective config; `--mode` wins; `--explain-config` shows the mode of each input), PR #1700 and the per-file mode change.
 
@@ -469,6 +469,9 @@ PY
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ6** 2026-12-29 · S2, S6, S12 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`. With that rule off, the S2 file passes; the S6 strict file gains a second warning so the `strict` profile still fails it, and S12 counts 3 findings, not 4.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 
 - **Δ5** 2026-12-25 · +S17, +S18 · behavior-change
   The `exclude` of a root config reaches the files under a nested config, and an explanation shows a config file of the repository as a path relative to the config root.

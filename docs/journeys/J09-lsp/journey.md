@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 5
+version: 6
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -76,7 +76,7 @@ EOF2
 [ "$client_rc" = 0 ] && echo "client ok"
 ```
 
-- **Expect:** `client exit=0` and the one line `diagnostics a.md count=4`. `lint exit=1`, because two of its findings are errors. `same diagnostics` prints. The language server and `lint` give the same four findings, and each LSP start position is the CLI `line` and `column` less 1 (LSP counts from 0, the CLI from 1). An `error` is severity 1 and a `warning` severity 2. The severity line is `[('core:orwell.unsupported-evaluative', 1), ('core:prose-craft.first-person-plural', 2), ('core:prose-craft.wordiness', 2), ('core:prose-inflation.slop-lexicon', 1)]`. The last line is `client ok`.
+- **Expect:** `client exit=0` and the one line `diagnostics a.md count=3`. `lint exit=1`, because one of its findings is an error. `same diagnostics` prints. The language server and `lint` give the same three findings, and each LSP start position is the CLI `line` and `column` less 1 (LSP counts from 0, the CLI from 1). An `error` is severity 1 and a `warning` severity 2. The severity line is `[('core:prose-craft.first-person-plural', 2), ('core:prose-craft.wordiness', 2), ('core:prose-inflation.slop-lexicon', 1)]`. The last line is `client ok`.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
@@ -91,7 +91,7 @@ sv_run client o.out LSP init initialized open=a.md wait=2 change=a.md:b.md wait=
 grep -E '^(diagnostics|server-exit)' o.out
 ```
 
-- **Expect:** `client exit=0`. The first three diagnostics lines read `count=4` for the open, `count=0` for the plain text and `count=4` for the restored text. The save may publish the same `count=4` again. The last diagnostics line, for the close, reads `count=0`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`. The first three diagnostics lines read `count=3` for the open, `count=0` for the plain text and `count=3` for the restored text. The save may publish the same `count=3` again. The last diagnostics line, for the close, reads `count=0`. The last line is `server-exit=0`.
 - **Expect (negative):** after the close, the editor shows no finding for `a.md`.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/positions.md` (the server re-derives positions from its own copy after each change notification).
 
@@ -149,7 +149,7 @@ grep -E '^(diagnostics|server-exit)' o.out
 cmp slopvac.toml good.toml && echo "config restored"
 ```
 
-- **Expect:** `client exit=0`. The lines read, in order: `diagnostics a.md count=4`, then `diagnostics slopvac.toml count=1 codes=config-unknown-key` and `diagnostics a.md count=1 codes=lsp-lint-incomplete` for the broken config, then `diagnostics slopvac.toml count=0` and `diagnostics a.md count=4` after the restore. The server keeps running. The last lines are `server-exit=0` and `config restored`.
+- **Expect:** `client exit=0`. The lines read, in order: `diagnostics a.md count=3`, then `diagnostics slopvac.toml count=1 codes=config-unknown-key` and `diagnostics a.md count=1 codes=lsp-lint-incomplete` for the broken config, then `diagnostics slopvac.toml count=0` and `diagnostics a.md count=3` after the restore. The server keeps running. The last lines are `server-exit=0` and `config restored`.
 - **Expect (negative):** while the config does not load, the document shows the one incomplete diagnostic and no finding, so a document is never shown as clean on a config that did not load.
 - **Trace:** `docs/contract/config.md` section 2. `lsp` keeps running while the config does not load, and shows the failure as an error diagnostic with the code that `lint` reports. It shows one `lsp-lint-incomplete` diagnostic per open document and clears it when the fixed file loads. It reads the config again when file watching reports a change.
 
@@ -226,7 +226,7 @@ cd "$JROOT/work/j09/p"
 sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV/bin/python" "$JDIR/lsp_client.py" . init initialized open=a.md wait=3 hover=a.md:0:3 shutdown exit; cat d.out | cut -c1-60
 ```
 
-- **Expect:** the run prints `exit=0`. The client prints `initialize ok server=slopvac`, a line `diagnostics a.md count=4`, a line that starts with `hover **core:`, `shutdown result=null`, `server-exit=0` and `stderr (empty)`.
+- **Expect:** the run prints `exit=0`. The client prints `initialize ok server=slopvac`, a line `diagnostics a.md count=3`, a line that starts with `hover **core:`, `shutdown result=null`, `server-exit=0` and `stderr (empty)`.
 - **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Trace:** `docs/contract/policies.md` (`slopvac lsp` opens no connection), `docs/reference/cli.md` (`slopvac lsp`).
 
@@ -342,7 +342,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 
 ### S17 -- Show an unsupported diagram as an information diagnostic {#S17}
 
-- **Do:** open a document with a Mermaid `gitGraph` fence and a PlantUML mind map, with the default config and with the diagram category on.
+- **Do:** open a document with a Mermaid `gitGraph` fence and a PlantUML mind map, with the default config, where the diagram rules are on, and with the diagram category off.
 
 ```sh
 . "$JLIB"
@@ -351,13 +351,13 @@ printf '# Unsupported\n\n```mermaid\ngitGraph\n  commit\n```\n\n```plantuml\n@st
 printf 'schema_version = 3\n' > slopvac.toml
 sv_run "default" o.out LSP init initialized open=u.md wait=3 shutdown exit
 grep -E '^(diagnostics|  )' o.out | cut -c1-100
-printf 'schema_version = 3\n\n[categories]\ndiagram = "warning"\n' > slopvac.toml
-sv_run "on" o.out LSP init initialized open=u.md wait=3 shutdown exit
+printf 'schema_version = 3\n\n[categories]\ndiagram = "off"\n' > slopvac.toml
+sv_run "off" o.out LSP init initialized open=u.md wait=3 shutdown exit
 grep -E '^(diagnostics|  )' o.out | cut -c1-100
 ```
 
-- **Expect:** `default exit=0` and `diagnostics u.md count=2 codes=diagram-unchecked`, each of the two lines with `severity=2` (a warning: no rule read the fence). `on exit=0` and `diagnostics u.md count=2 codes=extract-unsupported`, each of the two lines with `severity=3` (information) at `0:0-0:0`. A diagram type that no extractor reads is a root notice at the start of the document, and the document stays complete.
-- **Expect (negative):** with the category on, no `diagram-unchecked` diagnostic remains, and the unsupported notice is not an error or a warning.
+- **Expect:** `default exit=0` and `diagnostics u.md count=2 codes=extract-unsupported`, each of the two lines with `severity=3` (information) at `0:0-0:0`. A diagram type that no extractor reads is a root notice at the start of the document, and the document stays complete. `off exit=0` and `diagnostics u.md count=2 codes=diagram-unchecked`, each of the two lines with `severity=2` (a warning: no rule read the fence).
+- **Expect (negative):** with the default config, no `diagram-unchecked` diagnostic appears, and the unsupported notice is not an error or a warning.
 - **Trace:** `docs/contract/policies.md` line 528 (`extract-unsupported` is an `info` notice), `crates/slopvac-lsp/src/analysis.rs:136-150`.
 
 ### S18 -- Reload the plugins when the lock changes {#S18}
@@ -418,16 +418,16 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
 
 ## Success criteria
 
-- SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 4 of 4, and 0 extra.
-- SC2: In S3 the diagnostics of `a.md` read 4, 0 and 4 for the open and the two changes, 0 for the close, and the server exits 0.
-- SC3: In S6 a broken config gives 1 error diagnostic on `slopvac.toml` and 0 findings on `a.md`, and the fixed config brings 4 findings back.
+- SC1: In S2 the rule ids of the language server equal the rule ids of `lint` for the same file: 3 of 3, and 0 extra.
+- SC2: In S3 the diagnostics of `a.md` read 3, 0 and 3 for the open and the two changes, 0 for the close, and the server exits 0.
+- SC3: In S6 a broken config gives 1 error diagnostic on `slopvac.toml` and 0 findings on `a.md`, and the fixed config brings 3 findings back.
 - SC4: In S9 4 of 4 broken sessions exit 2 with their documented code, and no session hangs: the client never reaches its 30 second limit.
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
 - SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule. In S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
-- SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
+- SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3 by default, and 2 `diagram-unchecked` diagnostics of severity 2 with the diagram category off. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
 - SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it. Standard input stays open and no body is read. A frame of a 64 MiB plus one byte document, between the old and the new ceiling, gets `document-too-large` and `server-exit=0`.
-- SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, and the session goes on. The next full text under the cap gets 4 findings again, and the server exits 0.
+- SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, and the session goes on. The next full text under the cap gets its 2 findings again, and the server exits 0.
 
 ## Known gaps
 
@@ -443,6 +443,9 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ6** 2026-12-29 · S2, S3, S6, S11, S17 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`, so the fixture gives 3 diagnostics, not 4. The diagram rules are on by default: S17 reads `extract-unsupported` by default and keeps `diagram-unchecked` covered with the category off.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 - **Δ2** 2026-12-22 · +S12, +S13 · behavior-change
   The language server loads a listed data plugin only when it is trusted, and shows `plugin-untrusted` on the config and `lsp-lint-incomplete` on each open document otherwise. It runs no code hook, drops `[hooks]` routes and says so once for each config that names them with `hooks-not-in-lsp`.
   Evidence: PR #1608, `docs/contract/policies.md` (`hooks-not-in-lsp`), `docs/contract/plugins.md` section 8 · by: coder agent (intent-gated)

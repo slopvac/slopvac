@@ -1,7 +1,7 @@
 ---
 id: J13
 title: Lint Word, PowerPoint, Excel and OpenDocument files
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -268,7 +268,7 @@ cmp "$SN/2.txt" "$SN/3.txt"
 echo "fix pptx changed no file"
 ```
 
-- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`. Every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end. None carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
+- **Expect:** `origin exit=1` prints, then `7 findings with an origin and no fix`. Every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end. None carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
 - **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
 - **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
@@ -426,7 +426,7 @@ sv_run "untrusted" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" box.docx
 grep -c 'plugin-untrusted' "$C/r.json"
 ```
 
-- **Expect:** `default exit=2` prints `findings 0 hook 0 unchecked 1`, then `U binary-format-ambiguous - -`, and the config-key error naming `formats.docx`: no hook wins, and the file is not linted. `core:office exit=1` prints `findings 13 hook 0 unchecked 0`: the built-in reader read the file. `ext:office exit=1` prints `findings 2 hook 2 unchecked 0`: both findings carry the locator `ext:1` of the plugin. `untrusted exit=2` prints a count above 0 for `plugin-untrusted`.
+- **Expect:** `default exit=2` prints `findings 0 hook 0 unchecked 1`, then `U binary-format-ambiguous - -`, and the config-key error naming `formats.docx`: no hook wins, and the file is not linted. `core:office exit=1` prints `findings 8 hook 0 unchecked 0`: the built-in reader read the file. `ext:office exit=1` prints `findings 2 hook 2 unchecked 0`: both findings carry the locator `ext:1` of the plugin. `untrusted exit=2` prints a count above 0 for `plugin-untrusted`.
 - **Expect (negative):** the ambiguous run reports no finding from either reader. The untrusted run does not fall back to the built-in reader.
 - **Trace:** `docs/contract/config.md` (1.3.3 Binary formats), `docs/contract/plugin-protocol.md` (5.5.1: with two hooks and no mapping the host reports `binary-format-ambiguous`).
 
@@ -504,7 +504,7 @@ grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
 - SC2: S1, S4 and S5 report 3 skipped parts as `extract-unsupported` notices, and S2 shows that such a notice leaves the exit code at 0.
 - SC3: S6 reports the source of the 4 PNG kinds with the right locator form, and S7 reports 4 PNG outcomes with their codes and exit codes (0, 2, 2, 2).
 - SC4: S9 refuses 8 files with exit 2, each with the code that the contract gives.
-- SC5: S11 shows 11 findings with an origin, and no path or hash differs after `--fix`.
+- SC5: S11 shows 7 findings with an origin, and no path or hash differs after `--fix`.
 - SC6: S12 lints 1 document under the `core:office` entry, and routes it to the trusted `ext:office` hook so that every finding carries the hook's locator. It refuses the document with `plugin-untrusted` before the trust, and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
 - SC7: S13 reads 14 variant suffixes with the findings of their plain form and no refusal. S14 refuses 3 packages with `binary-input-declined`, `binary-encrypted` and `extract-budget`. S15 reads 5 more fixtures that hold the omitted parts. S16 gives 4 outcomes for one two-reader fixture (ambiguous, built-in, plugin, untrusted). S17 renders 12 report formats that each name the part and the rule.
 
@@ -523,6 +523,9 @@ grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ5** 2026-12-29 · S11, S16 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`, so the office fixtures give fewer findings: 7 with an origin in S11, 8 for `core:office` in S16.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
 - **Δ2** 2026-12-22 · S8, +S12 · behavior-change
   The CLI now routes a binary format to the reader that `[formats]` names, and refuses an entry that names no reader of the format with `config-format-unclaimed`. S8 reads the linted paths from the JSON report.
   Evidence: #1139 (route a format mapped in `[formats]` to its binary extractor, `crates/slopvac/src/rule_catalog/formats.rs`), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)

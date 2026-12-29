@@ -221,6 +221,29 @@ fn a_front_matter_rules_entry_with_the_old_id_applies_and_reports_the_rename() {
     assert_eq!(found[0]["data"]["renamed_to"], NEW);
 }
 
+/// A `[[hooks.fixers]]` list that a later layer replaces routes nothing, so its old id reports
+/// no rename: the notice comes from the list that won.
+#[test]
+fn a_replaced_fixers_list_with_the_old_id_reports_no_rename() {
+    let dir = project(
+        "schema_version = 3\nextends = [\"fixers.toml\"]\n\n[hooks]\nfixers = []\n",
+        BODY,
+    );
+    fs::write(
+        dir.path().join("fixers.toml"),
+        format!(
+            "schema_version = 3\n\n[[hooks.fixers]]\nhook = \"acme:fix\"\nrules = [\"{OLD}\"]\n"
+        ),
+    )
+    .expect("write fragment");
+    let report = lint(dir.path(), &["--fix"]);
+    assert_eq!(
+        notices(&report, "config-renamed-rule"),
+        Vec::<&Value>::new(),
+        "{report}"
+    );
+}
+
 #[test]
 fn an_allow_directive_with_the_old_id_suppresses_the_finding_and_reports_the_rename() {
     let doc = format!(

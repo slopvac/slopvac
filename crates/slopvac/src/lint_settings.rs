@@ -26,8 +26,8 @@ use slopvac_config::{
     ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
 use slopvac_config::{
-    Inputs, PackFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_rules,
-    unknown_rules,
+    Inputs, PackFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_fixer_rules,
+    renamed_rules, unknown_rules,
 };
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
@@ -579,6 +579,10 @@ pub fn validate_located(
         }
     }
     check_plugin_layers(config, rules, &mut notes)?;
+    // Only the `hooks.fixers` list that won routes findings, so only its renamed ids report.
+    if let Some(fixers) = config.project_setting(&["hooks", "fixers"]) {
+        notes.renamed.extend(renamed_fixer_rules(fixers));
+    }
     let conflicts = style_conflicts(config, rules);
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.

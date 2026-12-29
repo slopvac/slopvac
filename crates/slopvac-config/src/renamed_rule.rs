@@ -110,6 +110,31 @@ pub fn renamed_rules(settings: &[Setting]) -> Vec<RenamedRule> {
         .collect()
 }
 
+/// The renamed ids in the `rules` lists of `fixers`, each at the place of the setting. Pass the
+/// `hooks.fixers` setting that won ([`crate::LoadedConfig::project_setting`]): the fixer routes
+/// only that list, with the new id ([`hook_rule`]), so a list that a later layer replaced
+/// reports nothing.
+#[must_use]
+pub fn renamed_fixer_rules(fixers: &Setting) -> Vec<RenamedRule> {
+    let entries = fixers.value.as_array().into_iter().flatten();
+    let rules = entries.filter_map(|entry| entry.get("rules")?.as_array());
+    rules
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter_map(|old| {
+            let new = slopvac_model::renamed_rule(old)?;
+            Some(RenamedRule::new(old, new, None, fixers.source.clone()))
+        })
+        .collect()
+}
+
+/// The rule pattern that a hook `rules` entry routes: the new id for an id that 3.0 renamed,
+/// read through the same table as a `[rules]` key, and `pattern` itself otherwise.
+#[must_use]
+pub fn hook_rule(pattern: &str) -> &str {
+    slopvac_model::renamed_rule(pattern).unwrap_or(pattern)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +178,21 @@ mod tests {
                 "project slopvac.toml:2:1: rule \"core:ste-verbs.nominalized-action\" was renamed to {NEW}; the new id is used"
             )
         );
+    }
+
+    #[test]
+    fn a_fixer_rules_entry_with_a_renamed_id_is_reported_and_routes_the_new_id() {
+        let settings = read(
+            "[[hooks.fixers]]\nhook = \"acme:fix\"\nrules = [\"core:ste-verbs.nominalized-action\", \"acme:*\"]\n",
+            ConfigLayer::Project,
+        );
+        let found = renamed_fixer_rules(&settings[0]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule(), "core:ste-verbs.nominalized-action");
+        assert_eq!(found[0].renamed_to(), NEW);
+        assert_eq!(found[0].code(), "config-renamed-rule");
+        assert_eq!(hook_rule("ste-verbs.nominalized-action"), NEW);
+        assert_eq!(hook_rule("acme:*"), "acme:*");
     }
 
     #[test]

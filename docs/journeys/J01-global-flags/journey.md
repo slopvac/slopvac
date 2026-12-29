@@ -1,7 +1,7 @@
 ---
 id: J01
 title: Global flags and exit codes
-version: 1
+version: 2
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -217,7 +217,7 @@ rc=0; "$SLOPVAC" lint slop.md --json > l.json 2> l.err || rc=$?; echo "exit=$rc"
 "$VENV/bin/python" "$JREP" codes l.err | wc -l | tr -d ' '
 ```
 
-- **Expect:** the status line reads `exit=1`. The report holds `F` lines for `core:prose-inflation.slop-lexicon` and `core:orwell.unsupported-evaluative` on line 3, the document line is `D slop.md passed=false ...`, and the summary starts with `S passed=false`. The code count is `0`.
+- **Expect:** the status line reads `exit=1`. The report holds `F` lines for `core:prose-craft.first-person-plural` once and `core:prose-inflation.slop-lexicon` twice on line 3, the document line is `D slop.md passed=false ...`, and the summary starts with `S passed=false`. The code count is `0`.
 - **Expect (negative):** the run prints no `error[` code, because a failed gate is not an incomplete run.
 - **Trace:** `slopvac --help` ("1 a gate failed"), `docs/contract/lint-report.md`.
 
@@ -360,7 +360,7 @@ sed "s/$ESC\[[0-9;]*m//g" p.always | grep -o 'core:[a-z.-]*' > ids.always; grep 
 cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
 ```
 
-- **Expect:** `always exit=2`, `never exit=2` and `no-color exit=2`, then `stderr identical` and the count `0`: the refusal text carries no color on standard error, whatever the flag says. `pretty always exit=1` and `pretty never exit=1`. The counts are `p.always:` a number above `0` and `p.never:0`, and the rule ids of the two outputs are the same list of `4` ids, then `same findings`. The color changes the layout of the `pretty` form and not the findings it reports.
+- **Expect:** `always exit=2`, `never exit=2` and `no-color exit=2`, then `stderr identical` and the count `0`: the refusal text carries no color on standard error, whatever the flag says. `pretty always exit=1` and `pretty never exit=1`. The counts are `p.always:` a number above `0` and `p.never:0`, and the rule ids of the two outputs are the same list of `3` ids, then `same findings`. The color changes the layout of the `pretty` form and not the findings it reports.
 - **Expect (negative):** `--color never` and `--no-color` put no escape byte in standard output or standard error.
 - **Trace:** `docs/reference/cli.md` (`--color`, `--no-color`), `docs/contract/policies.md` sections 2.1 and 2.2. The documents name standard output and the terminal; that standard error carries no color for a refusal is an observation of the candidate that the step records (G8).
 
@@ -372,7 +372,7 @@ cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
 - SC4: Steps S11 to S14 end with exit code 0 once for lint, 1 once and 2 for the five incomplete or invalid runs, and `summary.passed` is `true` only for the exit 0 run.
 - SC5: Step S15 exits 2 with `offline-network-needed` for both sources of offline mode, and step S16 reports offline mode as off, both with egress denied.
 - SC6: Step S17 reports `offline.sources` as `["flag"]` for `--offline` in each position and `[]` for the control. It gives 0 escape bytes for `--color never` and `--no-color` in each position against a control above 0, and exit 0 for all 36 command runs.
-- SC7: Step S18 lists each offline source that is set and none that is not, for 5 of 5 combinations, and both `plugins search` runs exit 2. Step S19 gives 3 of 3 identical standard error outputs and a `pretty` output that reports the same 4 rule ids with and without color.
+- SC7: Step S18 lists each offline source that is set and none that is not, for 5 of 5 combinations, and both `plugins search` runs exit 2. Step S19 gives 3 of 3 identical standard error outputs and a `pretty` output that reports the same 3 rule ids with and without color.
 
 ## Known gaps
 
@@ -392,3 +392,6 @@ cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ2** 2026-12-29 · S12, S19 · behavior-change
+  `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`, so the shared fixture gives 3 findings, not 4.
+  Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)
