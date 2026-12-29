@@ -94,3 +94,27 @@ The v1 docs are superseded.
 <!-- fires: a v-prefixed version in the sentence is not a change note -->
 <!-- matches: The v2 docs -->
 The v2 docs are superseded by the v3.1 release.
+
+<!-- silent: dropped shape (#1726, lead-approved precision drop), an old README described a different flag -->
+The old README described a different flag.
+
+<!-- silent: dropped shape, the previous docs covered one platform -->
+The previous docs covered Linux only.
+
+<!-- silent: dropped shape, an outdated manual -->
+The outdated manual listed a different port.
+
+<!-- silent: dropped shape, an old v2 docs sentence -->
+The old v2 docs listed the same flags.
+
+<!-- silent: dropped shape, an earlier version of this page -->
+An earlier version of this page listed the flags.
+
+<!-- silent: dropped shape, a lead-in before the versioned docs -->
+Note that the v2 docs are superseded.
+
+<!-- silent: near-miss, a UI instruction whose sentence has "old manual" and "listed" -->
+Open the old manual listed online.
+
+<!-- silent: near-miss, a condition and an instruction that follows -->
+If the v2 docs are superseded, select the current version in the Docs menu.
