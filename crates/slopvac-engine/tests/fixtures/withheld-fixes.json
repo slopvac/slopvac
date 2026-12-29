@@ -465,13 +465,6 @@
   },
   {
    "rule": "core:prose-discipline.phrasal-verb",
-   "text": "Windows won't reach out of memory the same way.",
-   "matched": "reach out",
-   "old_fix": "Windows won't ask of memory the same way.",
-   "why": "\"reach out of memory\" becomes \"ask of memory\""
-  },
-  {
-   "rule": "core:prose-discipline.phrasal-verb",
    "text": "She reached out to the vendor.",
    "matched": "reached out",
    "old_fix": "She asked to the vendor.",
@@ -560,13 +553,6 @@
    "matched": "bubbles up",
    "old_fix": "The error propagate to the caller.",
    "why": "\"bubbles up\" becomes \"propagate\""
-  },
-  {
-   "rule": "core:prose-discipline.phrasal-verb",
-   "text": "Fix the redirect loop in Node.js.",
-   "matched": "loop in",
-   "old_fix": "Fix the redirect include Node.js.",
-   "why": "the noun \"loop in\" becomes \"include\""
   },
   {
    "rule": "core:prose-discipline.phrasal-verb",

@@ -112,3 +112,36 @@ The file sits at that level up.
 <!-- fires: tp, level up after the bare determiner all, which here follows a pronoun subject -->
 <!-- matches: level up -->
 We all level up our skills by pairing.
+
+<!-- fires: tp, loop in as a verb with a person as its object (slopvac-sc49.66) -->
+<!-- matches: loop in -->
+Please loop in the security team.
+
+<!-- fires: tp, a third-person verb after a pronoun subject -->
+<!-- matches: loops in -->
+She loops in the owner on every change.
+
+<!-- silent: fp, a redirect loop in a runtime is a noun (slopvac-sc49.66) -->
+A redirect loop in Node.js stalls the request.
+
+<!-- silent: fp, the loop in a parser is a noun -->
+The loop in the parser runs twice.
+
+<!-- silent: fp, a for loop in a script is a noun -->
+Each for loop in the script reads one file.
+
+<!-- silent: fp, reach out of memory is a state, not an outreach (slopvac-sc49.66) -->
+The process can reach out of memory under load.
+
+<!-- fires: tp, reach out to a person -->
+<!-- matches: reach out -->
+Please reach out to the maintainers.
+
+<!-- silent: fp, Python tuple unpacking is a language feature (slopvac-sc49.66) -->
+Tuple unpacking assigns each field to a name.
+
+<!-- silent: fp, argument unpacking in a call -->
+Use argument unpacking in the call.
+
+<!-- silent: fp, the unpacking operator -->
+The star unpacking operator spreads the list.
