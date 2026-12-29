@@ -669,7 +669,7 @@ fn a_nearest_config_above_the_root_that_nests_too_deep_stops_the_plan() {
     };
     let found: Vec<_> = dropped
         .iter()
-        .map(|d| (d.file.as_path(), d.key.as_str(), d.line))
+        .map(|d| (&*d.file, d.key.as_str(), d.line))
         .collect();
     assert_eq!(found, [(Path::new("<external>/slopvac.toml"), "tables", 2)]);
 }

@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(
             dropped,
             [Dropped::new(
-                "terms/block.toml",
+                Path::new("terms/block.toml"),
                 "entries",
                 1,
                 MigratePhrase::ParserFailed.as_static().to_owned(),

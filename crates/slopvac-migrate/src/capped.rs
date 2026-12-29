@@ -1,6 +1,7 @@
 //! Bounded collection of the warnings, notes and blocking records a run reports.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::Dropped;
 use crate::messages::MigrateText;
@@ -94,6 +95,15 @@ pub(crate) struct Blockers {
     suppressed: usize,
 }
 
+/// The file of the last kept record, reused when the next record names the same file, so a
+/// long caller-supplied label is held once rather than once per record.
+fn shared_file(items: &[Dropped], file: &Path) -> Arc<Path> {
+    match items.last() {
+        Some(last) if *last.file == *file => Arc::clone(&last.file),
+        _ => Arc::from(file),
+    }
+}
+
 impl Blockers {
     /// How many settings block, kept or not.
     pub(crate) fn total(&self) -> usize {
@@ -112,7 +122,8 @@ impl Blockers {
             self.suppressed = self.suppressed.saturating_add(1);
             return;
         }
-        let mut record = Dropped::new(file, clip(key), line, clip(reason));
+        let shared = shared_file(&self.items, file);
+        let mut record = Dropped::new(shared, clip(key), line, clip(reason));
         record.cut_file_in_text = true;
         self.items.push(record);
     }

@@ -962,7 +962,7 @@ fn plan_document(
     for r in &found.removed {
         plan.notes.push(
             Dropped::new(
-                &label,
+                label.as_path(),
                 MigrateText::DirectiveKey { id: r.id.clone() }.to_string(),
                 r.line,
                 MigratePhrase::ReasonRuleGone.as_static(),
@@ -981,7 +981,7 @@ fn plan_document(
     }
     dropped.extend(found.unknown.into_iter().map(|u| {
         Dropped::new(
-            &label,
+            label.as_path(),
             MigrateText::DirectiveKey { id: u.id.clone() }.to_string(),
             u.line,
             MigratePhrase::ReasonUnknownDirectiveId.as_static(),
