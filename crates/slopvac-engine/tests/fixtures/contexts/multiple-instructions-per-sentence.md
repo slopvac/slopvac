@@ -58,8 +58,19 @@ Run the job then verify it.
 <!-- silent: tn, a colon before "then" closes a condition, not a second command -->
 If the status is red: then retry the job.
 
-<!-- silent: fn, recall item: an unlisted third verb after a ", then" pair (slopvac-sc49.37) -->
+<!-- fires: tp, a third command after a ", then" pair (slopvac-sc49.37) -->
+<!-- matches: Open the console, then check the file and archive -->
 Open the console, then check the file and archive the logs.
+
+<!-- fires: tp, another third command after a ", then" pair -->
+<!-- matches: Open the console, then copy the file and upload -->
+Open the console, then copy the file and upload the copy.
+
+<!-- silent: tn, a noun phrase after "and" is no third command -->
+Open the console, then check the file and the upload logs.
+
+<!-- silent: tn, a noun after "and" that shares a stem with a listed verb -->
+Open the console, then check the archive and the validation rules.
 
 <!-- fires: tp, two commands joined by "and then" -->
 <!-- matches: Delete the stale branch and then -->
