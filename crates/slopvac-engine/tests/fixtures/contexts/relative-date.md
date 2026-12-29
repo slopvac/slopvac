@@ -108,6 +108,13 @@ The tag names this release (v3.0.0-rc.12+build.5).
 <!-- matches: this release -->
 The trial expires and this release (v3.0.0-rc.12+build.5) removes the fallback.
 
+<!-- silent: fp, a hyphen inside a SemVer prerelease identifier (slopvac-sc49.57) -->
+The tag names this release (v3.0.0-rc-candidate.12+build.5).
+
+<!-- fires: tp, a hyphenated prerelease id before a subject that goes on (slopvac-sc49.57) -->
+<!-- matches: this release -->
+The trial expires and this release (v3.0.0-rc-candidate.12+build.5) removes the fallback.
+
 <!-- fires: tp, a version id in parentheses after a subject that goes on (slopvac-sc49.57) -->
 <!-- matches: this release -->
 The trial expires and this release (rc.12) removes the fallback.
