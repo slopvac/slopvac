@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use semver::Version;
 use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
@@ -396,6 +396,72 @@ impl LoadedPack {
         Self::load_compiled(&crate::core_source(), Source::Core, budget, &options)
     }
 
+    /// The embedded core under `options`, compiled once per process for each purpose: the
+    /// interpreter (`CompileOptions::default`) and the JIT (only `jit` set). Every later call for
+    /// that purpose gets a copy that shares the compiled rule set, so the presets, the catalogue
+    /// and each synced-plugin load of a run compile the core no more than once per purpose. Other
+    /// options compile the core afresh.
+    pub(crate) fn embedded_core(options: &CompileOptions) -> Result<Self, PackError> {
+        static INTERPRETED: OnceLock<LoadedPack> = OnceLock::new();
+        static JIT: OnceLock<LoadedPack> = OnceLock::new();
+        let jit = CompileOptions {
+            jit: true,
+            ..CompileOptions::default()
+        };
+        let cell = if *options == CompileOptions::default() {
+            &INTERPRETED
+        } else if *options == jit {
+            &JIT
+        } else {
+            return Self::load_embedded_core(&mut Budget::default(), options);
+        };
+        if let Some(core) = cell.get() {
+            return Ok(core.share());
+        }
+        let core = Self::load_embedded_core(&mut Budget::default(), options)?;
+        Ok(cell.get_or_init(|| core).share())
+    }
+
+    /// A copy of this pack that shares its compiled rule set and taggers. Only the embedded core
+    /// cache shares a pack, so no caller outside the crate holds two packs over one rule set.
+    fn share(&self) -> Self {
+        Self {
+            manifest: self.manifest.clone(),
+            origin: self.origin,
+            rules: Arc::clone(&self.rules),
+            genres: self.genres.clone(),
+            compiled_genres: self.compiled_genres.clone(),
+            taggers: self.taggers.clone(),
+            compiled: self.compiled.clone(),
+            styles: self.styles.clone(),
+            configs: self.configs.clone(),
+            prime: self.prime.clone(),
+            terms: self.terms.clone(),
+            blocklists: self.blocklists.clone(),
+            bytes: self.bytes,
+            pattern_bytes: self.pattern_bytes,
+        }
+    }
+
+    /// The interpreted embedded core, charged to `budget` with the bytes, rules and pattern bytes
+    /// that a fresh load of it charges. The compiled core is shared ([`Self::embedded_core`])
+    /// when `budget`'s per-plugin caps are no tighter than the defaults it was compiled under
+    /// and the charge fits the run's limits. Otherwise the core loads afresh under `budget`, so
+    /// a refusal names the same budget and limit as before.
+    pub(crate) fn embedded_core_within(budget: &mut Budget) -> Result<Self, PackError> {
+        let defaults = Limits::default();
+        let limits = budget.limits();
+        if limits.pack_files >= defaults.pack_files && limits.pack_bytes >= defaults.pack_bytes {
+            let core = Self::embedded_core(&CompileOptions::default())?;
+            let mut charged = budget.clone();
+            if charged.charge_pack(&core).is_ok() {
+                *budget = charged;
+                return Ok(core);
+            }
+        }
+        Self::load_embedded_core(budget, &CompileOptions::default())
+    }
+
     /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
     /// before the load charges `budget` and before it reads any other file. A manifest that
     /// `check` refuses leaves the budget as it was. With [`LoadFor::Prime`] the load also expands,
@@ -601,8 +667,22 @@ impl LoadedPack {
     /// under the run's own limits (slopvac-8l4.14.95).
     fn fit_jit(&mut self, budget: &mut Budget) -> Result<(), PackError> {
         let Some(rules) = Arc::get_mut(&mut self.rules) else {
-            // A pack's rules are shared only once its run has registered it, so this does not
-            // happen; a shared set would keep JIT code that this budget did not count.
+            // The shared embedded core ([`Self::embedded_core`]) keeps its JIT code when
+            // `budget` admits every pattern's, in the order `RuleSet::fit_jit` offers them, and
+            // then nothing compiles again. Otherwise a pack's rules are shared only once its run
+            // has registered it, so this does not happen; a shared set would keep JIT code that
+            // this budget did not count.
+            let mut admitted = budget.clone();
+            let fits = self
+                .rules
+                .rules()
+                .filter_map(slopvac_rules::LoadedRule::matcher)
+                .filter(|m| m.is_jit())
+                .all(|m| admitted.admit_jit(m.jit_size()));
+            if fits {
+                *budget = admitted;
+                return Ok(());
+            }
             return Err(PackError::Rules {
                 problems: Vec::new(),
             });
@@ -1001,7 +1081,7 @@ impl Packs {
         built_in: &[&RuleSet],
     ) -> Result<Self, crate::SyncedError> {
         let mut budget = Budget::new(limits);
-        let core = LoadedPack::load_embedded_core(&mut budget, &CompileOptions::default())?;
+        let core = LoadedPack::embedded_core_within(&mut budget)?;
         let plugin = LoadedPack::load_checked(
             source,
             Source::Pack,
@@ -1031,12 +1111,14 @@ impl Packs {
     /// A caller that matches documents asks for the JIT (`CompileOptions::jit`), which runs the
     /// core patterns several times faster. A caller that only lists or describes rules keeps
     /// the default, because JIT code adds to peak memory. A plugin load takes the JIT from its
-    /// [`crate::Limits::run_jit_bytes`] instead.
+    /// [`crate::Limits::run_jit_bytes`] instead. The interpreter and the JIT core each compile
+    /// once per process: every later load with the same options, and every synced-plugin load,
+    /// shares that compiled rule set.
     ///
     /// # Errors
     /// [`PackError`] when the embedded pack does not load.
     pub fn core_with(options: &CompileOptions) -> Result<Self, PackError> {
-        let core = LoadedPack::load_embedded_core(&mut Budget::default(), options)?;
+        let core = LoadedPack::embedded_core(options)?;
         // The core cannot collide with itself, so it reserves nothing.
         Self::new(vec![core], &[])
     }

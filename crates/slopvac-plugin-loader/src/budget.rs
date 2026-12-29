@@ -200,6 +200,35 @@ mod tests {
     use crate::{Source, core_source};
 
     #[test]
+    fn the_shared_core_charges_a_run_budget_as_a_fresh_core_load_does() {
+        let interpreted = slopvac_rules::CompileOptions::default();
+        let mut fresh = Budget::default();
+        LoadedPack::load_embedded_core(&mut fresh, &interpreted).unwrap();
+        // The first call compiles the shared core, so the second takes the cached copy.
+        LoadedPack::embedded_core_within(&mut Budget::default()).unwrap();
+        let mut shared = Budget::default();
+
+        let core = LoadedPack::embedded_core_within(&mut shared).unwrap();
+
+        assert_eq!(format!("{shared:?}"), format!("{fresh:?}"));
+        let exact = Limits {
+            run_rules: core.rule_count(),
+            ..Limits::default()
+        };
+        assert!(LoadedPack::embedded_core_within(&mut Budget::new(exact)).is_ok());
+        let tight = Limits {
+            run_rules: core.rule_count() - 1,
+            ..Limits::default()
+        };
+        let fresh = LoadedPack::load_embedded_core(&mut Budget::new(tight), &interpreted);
+        let shared = LoadedPack::embedded_core_within(&mut Budget::new(tight));
+        assert_eq!(
+            shared.unwrap_err().to_string(),
+            fresh.unwrap_err().to_string()
+        );
+    }
+
+    #[test]
     fn the_core_pack_stays_far_below_the_pattern_budget() {
         let mut budget = Budget::default();
 

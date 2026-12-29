@@ -2017,6 +2017,34 @@ fn the_core_pack_counts_toward_the_run_budget() {
     );
 }
 
+#[test]
+fn a_synced_load_takes_the_core_that_the_presets_already_compiled() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let presets = Packs::core().unwrap();
+
+    let run = Packs::with_synced_within(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &no_floors(),
+        Limits::default(),
+        &[],
+        &[],
+    )
+    .unwrap();
+
+    assert!(std::sync::Arc::ptr_eq(
+        &presets.shared_rule_sets()[0],
+        &run.shared_rule_sets()[0]
+    ));
+    assert_eq!(run.packs().len(), 2);
+}
+
 #[rstest]
 #[case::bytes(|l: &mut Limits| l.run_bytes = 10, PackBudget::RunBytes)]
 #[case::rules(|l: &mut Limits| l.run_rules = 1, PackBudget::RunRules)]

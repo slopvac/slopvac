@@ -70,25 +70,25 @@ impl Purpose {
     }
 }
 
-/// Load the core rules for `purpose`, from the core pack that the plugin loader embeds.
+/// The core rules for `purpose`, from the core pack that the plugin loader embeds. The loader
+/// compiles the core once per purpose, so every caller for one purpose shares this set.
 ///
 /// # Errors
 /// `rules-unavailable` when the embedded core pack fails to load.
-pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
+pub fn core(purpose: Purpose) -> Result<Arc<RuleSet>, CliError> {
     let loaded = Packs::core_with(&purpose.options()).map_err(|err| {
         CliError::from(RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
         })
     })?;
-    let set = loaded.shared_rule_sets().into_iter().next();
-    // Dropping the load leaves `set` the only handle on the core rules, so it unwraps.
-    drop(loaded);
     #[expect(
         clippy::expect_used,
-        reason = "the core load holds exactly one rule set, and no other handle on it remains"
+        reason = "the core load holds exactly one rule set"
     )]
-    let set = set
-        .and_then(Arc::into_inner)
+    let set = loaded
+        .shared_rule_sets()
+        .into_iter()
+        .next()
         .expect("the core load yields its own rule set");
     Ok(set)
 }
@@ -275,7 +275,7 @@ impl Catalog {
         let core = core(purpose)?;
         let diagrams = diagrams(core.pack())?;
         let sets = vec![
-            Arc::new(core),
+            core,
             Arc::new(crate::lint_terms::casing_rule_set()?),
             Arc::new(diagrams),
         ];

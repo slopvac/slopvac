@@ -310,3 +310,29 @@ fn core_with_allowed_words_that_break_a_core_example_fails_the_load() {
         "{detail}"
     );
 }
+
+/// The first rule set of `packs`: the core's.
+fn core_set(packs: &Packs) -> std::sync::Arc<slopvac_rules::RuleSet> {
+    packs.shared_rule_sets().into_iter().next().unwrap()
+}
+
+#[test]
+fn each_purpose_compiles_the_core_once_and_every_load_for_it_shares_that_set() {
+    let jit = CompileOptions {
+        jit: true,
+        ..CompileOptions::default()
+    };
+
+    let interpreted = core_set(&Packs::core().unwrap());
+    let jitted = core_set(&Packs::core_with(&jit).unwrap());
+
+    assert!(std::sync::Arc::ptr_eq(
+        &interpreted,
+        &core_set(&Packs::core_with(&CompileOptions::default()).unwrap())
+    ));
+    assert!(std::sync::Arc::ptr_eq(
+        &jitted,
+        &core_set(&Packs::core_with(&jit).unwrap())
+    ));
+    assert!(!std::sync::Arc::ptr_eq(&interpreted, &jitted));
+}
