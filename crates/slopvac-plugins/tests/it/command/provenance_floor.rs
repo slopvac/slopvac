@@ -771,3 +771,98 @@ fn a_sync_whose_floor_record_fails_publishes_no_tree() {
         "a tree was published without its floor: {installed:?}"
     );
 }
+
+/// A hook that, the first time the provenance check of a run passes, rotates the pin of `acme` on
+/// `registry` from the primary to the secondary test key, as a `plugins rotate` that returns
+/// while the run is between its policy snapshot and its signature check.
+fn rotation_after_the_check(
+    state: PathBuf,
+    registry: String,
+) -> slopvac_plugins::provenance::ProvenanceHooks {
+    use slopvac_plugins::revoke::RevocationList;
+    use slopvac_plugins::sign::RotationProof;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let done = AtomicBool::new(false);
+    slopvac_plugins::provenance::ProvenanceHooks {
+        checked: Some(Arc::new(move || {
+            if done.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let (old, new) = (
+                signed_fixture::Key::primary(),
+                signed_fixture::Key::secondary(),
+            );
+            let (old_pk, new_pk) = (old.public(), new.public());
+            let statement = format!(
+                "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+                new_pk.to_base64(),
+                new_pk.key_id(),
+                old_pk.key_id()
+            );
+            TrustStore::open(&state)
+                .rotate_key(
+                    &PinScope::new(&registry, "acme"),
+                    &RotationProof {
+                        statement: statement.as_bytes(),
+                        old_signature: &old.sign(statement.as_bytes()),
+                        new_signature: &new.sign(statement.as_bytes()),
+                        new_key: &new_pk,
+                    },
+                    &RevocationList::default(),
+                    "2026-11-14T00:00:00Z",
+                )
+                .unwrap();
+        })),
+        ..slopvac_plugins::provenance::ProvenanceHooks::default()
+    }
+}
+
+/// A rotation that returns while `sync` runs takes effect at once: the sync verified the entry
+/// against the pin it read at its start, but it checks the pins again before it publishes, so
+/// the entry that the old key signed installs nothing (threat model section 5.3, plugins K16).
+#[test]
+fn a_rotation_that_returns_during_a_sync_stops_it_before_it_publishes() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let hooks = rotation_after_the_check(f.state(), acme.registry());
+    let policy = acme.policy.clone();
+
+    let ran = f.run(&["sync"], true, |s| {
+        s.policy(policy).live_pins().provenance_hooks(hooks)
+    });
+
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    let installed: Vec<_> = fs::read_dir(f.cache().join("trees"))
+        .map_or_default(|d| d.map(|e| e.unwrap().file_name()).collect());
+    assert!(
+        installed.iter().all(|n| n.to_str() == Some(".staging")),
+        "a tree the old key signed was published: {installed:?}"
+    );
+    assert_eq!(floors(&f), Vec::<Floor>::new());
+}
+
+/// A rotation that returns while `update` runs takes effect at once: the update verified the
+/// new release against the pin it read at its start, but it checks the pins again before it
+/// writes the lock, so the lock does not move to a release that the old key signed.
+#[test]
+fn a_rotation_that_returns_during_an_update_leaves_the_lock_as_it_was() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let lock = lock_bytes(&f);
+    let hooks = rotation_after_the_check(f.state(), acme.registry());
+    let policy = acme.policy.clone();
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2")
+            .policy(policy)
+            .live_pins()
+            .provenance_hooks(hooks)
+    });
+
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    assert_eq!(lock_bytes(&f), lock);
+}

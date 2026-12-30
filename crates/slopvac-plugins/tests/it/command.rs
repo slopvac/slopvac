@@ -263,6 +263,9 @@ impl Fixture {
             runner = runner.with_index_cache_unavailable(detail);
         }
         runner = runner.with_locked(setup.locked);
+        if setup.live_pins {
+            runner = runner.with_live_pins();
+        }
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
         }
@@ -298,6 +301,7 @@ struct Setup<'a> {
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
     index_cache_unavailable: Option<&'static str>,
     status_observer: Option<StatusObserver>,
+    live_pins: bool,
 }
 
 /// What `status` calls with each tree right after it inspected it.
@@ -361,6 +365,12 @@ impl<'a> Setup<'a> {
 
     fn policy(mut self, policy: KeyPolicy) -> Self {
         self.policy = Some(policy);
+        self
+    }
+
+    /// Check the trust store's pins again before a publication, as the binary does.
+    fn live_pins(mut self) -> Self {
+        self.live_pins = true;
         self
     }
 

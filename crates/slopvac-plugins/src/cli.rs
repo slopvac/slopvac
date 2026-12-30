@@ -348,6 +348,9 @@ pub struct Runner<'a> {
     python: Option<PythonBuild<'a>>,
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
+    /// Whether `sync` and `update` check the pins again, under the trust store's lock, before
+    /// they publish what the snapshot in `policy` verified.
+    live_pins: bool,
     indexes: Vec<IndexSpec>,
     /// The index cache, or why the binary could not resolve its directory.
     index_cache: Option<Result<IndexCache, String>>,
@@ -411,6 +414,7 @@ impl<'a> Runner<'a> {
             python: None,
             envs: None,
             locked: false,
+            live_pins: false,
             indexes: vec![IndexSpec::default_index()],
             index_cache: None,
             project_config: None,
@@ -556,6 +560,18 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Check the pins of the trust store again before `sync` publishes a tree and before
+    /// `update` writes the lock, under the store's lock, and refuse an entry whose signing key
+    /// is no longer pinned for its pair. `policy` is a snapshot taken when the run started, so
+    /// a rotation that returned while the run verified against it then takes effect at once.
+    /// The binary sets it; a test that hands the runner a policy with no trust store behind it
+    /// leaves it off.
+    #[must_use]
+    pub fn with_live_pins(mut self) -> Self {
+        self.live_pins = true;
+        self
+    }
+
     /// The project config that `add` edits: the nearest `slopvac.toml`.
     #[must_use]
     pub fn with_project_config(mut self, config: ProjectConfig) -> Self {
@@ -656,6 +672,55 @@ impl<'a> Runner<'a> {
 
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
+    }
+
+    /// With [`Self::with_live_pins`], take the trust store's lock and check that the key that
+    /// verified each signed OCI entry of `plugins` against the snapshot in `policy` is still the
+    /// key pinned for its pair. The guard keeps a `pin` or `rotate` waiting until the caller has
+    /// published, so a rotation that returned before this check takes effect at once. `None`
+    /// without live pins.
+    ///
+    /// # Errors
+    /// `signature-invalid` for an entry whose key is no longer pinned for its pair, and
+    /// `plugins-store-failed` when the store cannot be locked or read.
+    fn hold_live_pins<'p>(
+        &self,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
+    ) -> Result<Option<crate::trust::HeldPins>, RunError> {
+        if !self.live_pins {
+            return Ok(None);
+        }
+        let root = &self.dirs.project_root;
+        let held = self
+            .trust_store()
+            .hold_pins()
+            .map_err(|e| store_failed(root, &e))?;
+        let live = KeyPolicy {
+            pinned: held.pinned().clone(),
+            ..self.policy.clone()
+        };
+        for plugin in plugins {
+            let refused = |e: &SyncError| RunError::Failed {
+                source: cause::sync(root, e),
+            };
+            let Some(then) =
+                crate::sync::pinned_signer(plugin, self.policy).map_err(|e| refused(&e))?
+            else {
+                continue;
+            };
+            let now = crate::sync::pinned_signer(plugin, &live).map_err(|e| refused(&e))?;
+            // A key id is a claim that any key can make, so the key itself must be the same.
+            if now.map(crate::sign::PublicKey::fingerprint) != Some(then.fingerprint()) {
+                return Err(refused(&SyncError::Sign {
+                    id: plugin.id.clone(),
+                    source: crate::sign::SignError::KeyReplaced {
+                        key_id: then.key_id(),
+                        namespace: namespace_of(plugin),
+                    },
+                }));
+            }
+        }
+        Ok(Some(held))
     }
 
     fn provenance_store(&self) -> ProvenanceStore {
@@ -3094,6 +3159,11 @@ fn run_sync(
     let prepared = syncer
         .prepare(&lock, &mut raised, None)
         .map_err(|e| failed(sink, &raised, &e))?;
+    // A rotation that returned after the policy snapshot takes effect before anything is
+    // recorded or published, and none can return until the trees are (threat model 5.3).
+    let pins = runner.hold_live_pins(lock.plugins()).inspect_err(|_| {
+        sink.revocation_notices_of_a_failure(&raised);
+    })?;
     // The preparation verified the signature of every OCI entry, so each one sets its floor.
     // The floors are recorded before any tree is published, so no install is visible without
     // the floor that its verified entry sets (threat model K15).
@@ -3102,6 +3172,7 @@ fn run_sync(
         return Err(sync_provenance_failed(&e));
     }
     let report = prepared.publish().map_err(|e| failed(sink, &raised, &e))?;
+    drop(pins);
     drop(held);
     let result = say_sync(sink, &report)?;
     say_ignored_path_digests(&report, &lock, sink)?;
@@ -3190,16 +3261,21 @@ fn run_update(
     let mut result = UpdateResult::default();
     // The revocation notices, once the update has collected them, for a failure after that.
     let mut collected = Vec::new();
+    // The trust store's lock, held from the pin check before the lock write until the update
+    // returns, so no rotation lands in between.
+    let mut pins = None;
     let ran = updater(runner, &store, &provenance, allow_downgrade).update_then(
         &runner.dirs.project_root,
         &ranges,
         &ids,
         |report| {
             collected.clone_from(&report.notices);
+            pins = runner.hold_live_pins(&report.moved)?;
             result.declaration_changes = say_declaration_changes(runner, report, sink)?;
             Ok(())
         },
     );
+    drop(pins);
     let report = match ran {
         Ok(report) => report,
         Err(e) => {
@@ -3646,6 +3722,24 @@ fn verify_data_signature(runner: &Runner<'_>, plugin: &LockedPlugin) -> Result<(
             source: cause::sync(&runner.dirs.project_root, &e),
         }),
     }
+}
+
+/// The namespace of the OCI source of `plugin`, or an empty one for a source that is not OCI or
+/// does not parse.
+fn namespace_of(plugin: &LockedPlugin) -> String {
+    let SourceKind::Oci(text) = plugin.source.kind() else {
+        return String::new();
+    };
+    crate::oci::Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_or_else(
+        |_| String::new(),
+        |r| {
+            r.repository
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        },
+    )
 }
 
 /// Check that the installed tree of the data plugin `plugin` is the one the lock pins, as a load

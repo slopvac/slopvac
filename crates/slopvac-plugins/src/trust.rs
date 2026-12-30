@@ -1098,6 +1098,23 @@ pub fn parse_store(raw: &[u8], path: &Path) -> Result<TrustSnapshot, TrustError>
     })
 }
 
+/// The pins of the trust store, read under its lock, which is held until this drops
+/// ([`TrustStore::hold_pins`]).
+#[derive(Debug)]
+pub struct HeldPins {
+    _lock: File,
+    pinned: BTreeMap<PinScope, Vec<PublicKey>>,
+}
+
+impl HeldPins {
+    /// Every pinned key by pair of registry host and namespace, as
+    /// [`TrustStore::pinned_map`] gives them.
+    #[must_use]
+    pub fn pinned(&self) -> &BTreeMap<PinScope, Vec<PublicKey>> {
+        &self.pinned
+    }
+}
+
 /// The per-user trust store.
 #[derive(Debug, Clone)]
 pub struct TrustStore {
@@ -1500,6 +1517,21 @@ impl TrustStore {
             };
             let old = std::mem::replace(slot, new.clone());
             Ok((old, new))
+        })
+    }
+
+    /// Take the store's lock and read every pin under it, for a command that publishes what an
+    /// earlier snapshot of the pins verified. A `pin` or `rotate` waits until the guard drops,
+    /// so the pins it holds stay the store's pins until then.
+    ///
+    /// # Errors
+    /// As [`Self::pinned_map`], and [`TrustError::Io`] when the lock cannot be taken.
+    pub fn hold_pins(&self) -> Result<HeldPins, TrustError> {
+        let lock = self.lock()?;
+        let pinned = self.pinned_map()?;
+        Ok(HeldPins {
+            _lock: lock,
+            pinned,
         })
     }
 
