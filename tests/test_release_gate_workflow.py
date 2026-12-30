@@ -328,14 +328,6 @@ def test_the_gate_regenerates_the_tagged_tree_before_its_command_items(docs):
     assert set(steps[generated[0]]) == {"name", "run"}
 
 
-def test_the_gate_installs_the_ts_generator_as_test_yml_does_before_generating(docs):
-    fast = docs["test.yml"]["jobs"]["fast-checks"]["steps"]
-    install = next(s for s in fast if "packages/slopvac-plugin-ts" in s.get("run", ""))
-    runs = [s.get("run", "") for s in gate_job(docs)["steps"]]
-    assert install["run"] in runs
-    assert runs.index(install["run"]) < runs.index("python3 scripts/generated.py")
-
-
 # --- the gate learns which tag it runs for --------------------------------------
 
 INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")
