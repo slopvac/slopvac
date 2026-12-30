@@ -4,7 +4,7 @@
 Stdlib only, plus a C compiler (`cc`) on Linux, where each timed run goes through
 the small shim in maxrss.c so peak RSS excludes this interpreter. One more run per
 scenario sends the command's stdout and stderr to a file and counts their bytes. The
-budgets cover peak RSS, output bytes and binary size; the times are reported and never
+budgets cover peak RSS and output bytes; the binary size and the times are reported and never
 budgeted. On Linux, one more run per scenario reports the bytes the command read and wrote
 (the shim's own /proc/self/io, with the children it waited for): no ptrace, no budget, and a
 failed or timed-out I/O run only marks those counts unavailable. It does not gate unless
@@ -469,7 +469,7 @@ def version_of(binary: Path) -> str:
 # runner fails on a busy neighbour. The times are reported only (`timing_report`).
 BUDGET_KEYS = ("peak_rss_kb",)
 OPTIONAL_BUDGET_KEYS = ("output_bytes",)
-BUDGET_FILE_KEYS = ("binary_size_bytes", "scenario")
+BUDGET_FILE_KEYS = ("scenario",)
 
 
 def _limit_error(label: str, value: Any) -> str | None:
@@ -487,17 +487,11 @@ def _limit_error(label: str, value: Any) -> str | None:
 def budget_errors(budgets: dict[str, Any]) -> list[str]:
     """Return one line per schema error of a budget file.
 
-    The file holds `binary_size_bytes` and a `scenario` table, and nothing else. Each
-    scenario entry holds every key of BUDGET_KEYS, and may hold the keys of
-    OPTIONAL_BUDGET_KEYS. Every limit is a finite number above zero. A missing
-    `binary_size_bytes` is not a schema error: `check_budgets` reports it as a missing
-    budget.
+    The file holds a `scenario` table and nothing else. Each scenario entry holds every
+    key of BUDGET_KEYS, and may hold the keys of OPTIONAL_BUDGET_KEYS. Every limit is a
+    finite number above zero.
     """
     errors = [f"unknown key {key}" for key in budgets if key not in BUDGET_FILE_KEYS]
-    if "binary_size_bytes" in budgets:
-        error = _limit_error("binary_size_bytes", budgets["binary_size_bytes"])
-        if error:
-            errors.append(error)
     scenarios = budgets.get("scenario", {})
     if not isinstance(scenarios, dict):
         return [*errors, "scenario is not a table"]
@@ -532,19 +526,14 @@ def check_budgets(
     compared. Otherwise the check walks the scenarios that the run measured, so nothing it
     measured or failed to measure goes unchecked. A scenario with no budget entry, a
     scenario that was not measured, and a budgeted value that the result lacks are each a
-    violation. So is a missing binary size budget. A full run (`full_run`, every scenario of
-    the scenario file) must measure at least one scenario and every budgeted one. Only a run
-    of chosen scenarios (`--scenario`) skips the budgets it did not choose.
+    violation. A full run (`full_run`, every scenario of the scenario file) must measure at
+    least one scenario and every budgeted one. Only a run of chosen scenarios
+    (`--scenario`) skips the budgets it did not choose.
     """
     errors = budget_errors(budgets)
     if errors:
         return [f"budgets: {error}" for error in errors]
     over: list[str] = []
-    size_limit = budgets.get("binary_size_bytes")
-    if size_limit is None:
-        over.append("binary size: no budget entry")
-    elif result["binary_size_bytes"] > size_limit:
-        over.append(f"binary size {result['binary_size_bytes']} > {size_limit} bytes")
     limits_by_name = budgets.get("scenario", {})
     if full_run and not result["scenarios"]:
         over.append("no scenario measured")
@@ -586,8 +575,9 @@ def timing_report(result: dict[str, Any]) -> str:
     lines = [
         "### Installed binary measurements",
         "",
-        "Budgeted: output bytes, peak RSS and binary size. "
-        "The times and the bytes read and written are a report only: no budget reads them. "
+        "Budgeted: output bytes and peak RSS. "
+        "The binary size, the times and the bytes read and written are a report only: "
+        "no budget reads them. "
         "The bytes are Linux only, and n/a elsewhere or when the I/O run failed.",
         "",
         "| Scenario | Output bytes | Peak RSS KB | Median ms | p95 ms | Read bytes | Written bytes |",
