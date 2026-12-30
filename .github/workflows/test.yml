@@ -2317,7 +2317,7 @@ jobs:
       !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.release-preflight == 'true'
     # yamllint disable-line rule:line-length
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-preflight.yml@48f8135bf65306d73c5760c40f1e4e5877c1189a # feat/release-preflight
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-preflight.yml@41e52b2075bfeda0dd1661642df416549a279d7d # feat/release-preflight
     permissions:
       actions: write
     with:
