@@ -210,6 +210,45 @@ impl ContentChecks for RunLoaders {
         out
     }
 
+    /// The checks that `lint` runs on `config` against its catalogue before it lints a
+    /// document: the core catalogue for a config that lists no plugin, which is the catalogue
+    /// `lint` uses for it. The run does not load the plugins of any other config for this, so
+    /// only its keys qualified with `core:` are checked, as `lint` checks a config that no
+    /// input reaches. A catalogue that does not load is refused by the document checks.
+    fn settings(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding> {
+        let Ok(sets) = self
+            .sets
+            .get_or_init(|| PluginSets::for_genres(self.upgrade()).map(RefCell::new))
+        else {
+            return Vec::new();
+        };
+        let sets = sets.borrow();
+        let checked = match sets.for_validation(config) {
+            Some(Ok((_, catalog))) => crate::lint_settings::validate_located(config, catalog)
+                .map_err(|located| located.error)
+                .and_then(|_| crate::lint_settings::check_genre_blocks(config, catalog)),
+            Some(Err(_)) => Ok(()),
+            None => crate::lint_settings::validate_core_keys(
+                config,
+                sets.first(),
+                &mut crate::lint_settings::ReportedRenames::default(),
+            )
+            .map(drop),
+        };
+        let Err(error) = checked else {
+            return Vec::new();
+        };
+        let shown = config
+            .files
+            .first()
+            .and_then(|file| file.resolved.as_deref())
+            .map_or_else(
+                || crate::redact::shown_path(&config.root, cwd),
+                |path| crate::redact::shown_path(path, cwd),
+            );
+        vec![finding(shown, &error, false)]
+    }
+
     /// Whether `file` has front matter in the format `lint` gives it: the engine's file kind of
     /// its name, as written. A standalone HTML document has none.
     fn upgrade(&self) -> UpgradeHelp {

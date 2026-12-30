@@ -1131,6 +1131,12 @@ pub(crate) fn check_genre(
     if let Some(key) = genres.key(name) {
         return Ok(Some(key.to_owned()));
     }
+    Err(genre_unregistered(place))
+}
+
+/// The `config-invalid-value` refusal of a `genre` key at `place` that names no registered
+/// genre. It names the place, never the value.
+fn genre_unregistered(place: Option<(&str, NonZeroUsize, NonZeroUsize)>) -> CliError {
     let text = match place {
         Some((file, line, column)) => {
             slopvac_messages::render(&LintSettingsText::GenreUnregistered {
@@ -1139,10 +1145,39 @@ pub(crate) fn check_genre(
         }
         None => slopvac_messages::render(&LintSettingsText::GenreUnregisteredUnplaced),
     };
-    Err(CliError::escaping(
-        slopvac_config::Code::InvalidValue.as_str(),
-        &text,
-    ))
+    CliError::escaping(slopvac_config::Code::InvalidValue.as_str(), &text)
+}
+
+/// Check the genre of each `[[genres]]` block of `config` against `catalog`, as
+/// [`check_genre`] checks it for a document that the block matches, so `slopvac validate`
+/// refuses a block whether or not a document under it is checked.
+///
+/// # Errors
+/// As [`check_genre`], for the first block whose genre is ambiguous or not registered.
+pub(crate) fn check_genre_blocks(config: &LoadedConfig, catalog: &Catalog) -> Result<(), CliError> {
+    let context = catalog.context();
+    let genres: &slopvac_context::GenreRegistry = match context {
+        Some(context) => context.genres(),
+        None => genre_registry(),
+    };
+    let blocks = config.files.iter().flat_map(|file| file.blocks.iter());
+    for setting in blocks
+        .filter(|block| block.genre().is_some())
+        .flat_map(|block| block.settings.iter())
+        .filter(|setting| setting.path == ["genre"])
+    {
+        let Some(name) = setting.value.as_str() else {
+            continue;
+        };
+        let place = place_of(&setting.source);
+        if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names) {
+            check_unambiguous(names, name, place)?;
+        }
+        if genres.key(name).is_none() {
+            return Err(genre_unregistered(place));
+        }
+    }
+    Ok(())
 }
 
 /// The file, line and column that `source` points at, when it names all three.

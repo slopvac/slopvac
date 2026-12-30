@@ -411,3 +411,46 @@ fn the_same_plugin_id_failing_from_two_sources_is_refused_twice() {
         "{out}"
     );
 }
+
+/// `validate` with no document checks the config as `lint` checks it against the catalogue:
+/// a `[[genres]]` block that names no registered genre and a style that does not ship are each
+/// a problem of the config (bead slopvac-8l4.23.177.124).
+#[test]
+fn validate_refuses_the_catalogue_checks_that_lint_refuses() {
+    let cases = [
+        (
+            "schema_version = 3\n\n[[genres]]\ngenre = \"adr\"\nfiles = [\"rec/**\"]\n",
+            "error[config-invalid-value]",
+        ),
+        (
+            "schema_version = 3\nstyles = [\"nope\"]\n",
+            "error[unknown-style]",
+        ),
+    ];
+    for (config, id) in cases {
+        let project = Project::new(config);
+        project.write("rec/a.md", "# Title\n");
+
+        let (code, out) = project.validate(&[]);
+        let lint = project.lint("rec/a.md");
+
+        assert_eq!((code, lint), (1, 2), "{config}: {out}");
+        assert!(out.starts_with(id), "{config}: {out}");
+        assert!(out.ends_with("1 problem(s)\n"), "{config}: {out}");
+    }
+}
+
+/// A `[[genres]]` block that names a built-in genre passes.
+#[test]
+fn a_genres_block_with_a_registered_genre_passes() {
+    let project = Project::new(
+        "schema_version = 3\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"rec/**\"]\n",
+    );
+
+    let (code, out) = project.validate(&[]);
+
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 1 file(s): 0 problem(s)\n")
+    );
+}
