@@ -81,7 +81,8 @@ slopvac lint README.md --fix
 keep the edits.
 
 `lint --format` takes `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`,
-`codeclimate`, `junit`, `checkstyle`, `markdown`, or `html`. The [CLI reference](docs/reference/cli.md)
+`codeclimate`, `junit`, `checkstyle`, `markdown`, or `html`. A reporter plugin adds
+`plugin:<plugin>:<hook>`, once `[hooks] reporters` lists the hook and you trust the plugin. The [CLI reference](docs/reference/cli.md)
 describes each one.
 
 The language server reports the core and data-plugin findings to editors. It runs no code-plugin
@@ -250,6 +251,10 @@ does not call a model. Set `[guidance] level` in `slopvac.toml` to change the de
 ## CI integration
 
 ### pre-commit
+
+The hook runs the `slopvac` on your `PATH`, so install it first, for example with
+`uv tool install slopvac==3.0.0`. The `rev` pins the hook definition and not the tool. See
+[Git hooks](docs/hooks.md).
 
 ```yaml
 repos:

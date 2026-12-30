@@ -30,7 +30,7 @@ With `--skip-agents`, `init` writes the config and nothing else. Without the fla
 
 After the run, the directory holds your note and the new `slopvac.toml`. Commit the config with your project, so that every contributor and CI job lints with the same settings.
 
-Running `init` a second time is safe. When `slopvac.toml` already exists, `init` keeps it. The recorded run writes a short config first. It then runs `init` and checks that the file is byte for byte the same:
+Running `init` a second time is safe. When `slopvac.toml` already exists, `init` keeps it. It still brings the steering files up to date, so add `--skip-agents` to leave them alone. The recorded run writes a short config first. It then runs `init` and checks that the file is byte for byte the same:
 
 <!-- embed: scenario/quick-start/keep-an-existing-config -->
 
