@@ -109,6 +109,7 @@ FILE_EMBEDS = {
     "file/workflow-fork-comment": ("examples/github-workflow-fork-comment.yml", "yaml"),
     "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
     "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
+    "file/try-plugin": ("examples/try-plugin.sh", "sh"),
 }
 def release_ref(version: str) -> str:
     """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""
