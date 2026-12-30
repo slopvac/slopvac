@@ -1,5 +1,6 @@
 //! Completions, man pages and the Markdown CLI reference, all from the tree.
 
+use crate::cli_messages::CliPhrase;
 use clap::{Arg, Command};
 use std::fmt::Write as _;
 use std::io;
@@ -125,7 +126,11 @@ fn choices(arg: &Arg) -> String {
     if values.is_empty() {
         String::new()
     } else {
-        format!("Values: {}.", values.join(", "))
+        format!(
+            "{} {}.",
+            CliPhrase::ReferenceValues.as_static(),
+            values.join(", ")
+        )
     }
 }
 
@@ -138,13 +143,17 @@ fn default_value(arg: &Arg) -> String {
     if !takes_value(arg) || values.is_empty() {
         String::new()
     } else {
-        format!("Default: {}.", values.join(", "))
+        format!(
+            "{} {}.",
+            CliPhrase::ReferenceDefault.as_static(),
+            values.join(", ")
+        )
     }
 }
 
 fn required(arg: &Arg) -> String {
     if arg.is_required_set() {
-        "Required.".to_owned()
+        CliPhrase::ReferenceRequired.as_static().to_owned()
     } else {
         String::new()
     }

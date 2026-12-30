@@ -79,6 +79,19 @@ def _scan(unit: str, base: int, destinations: tuple[re.Pattern[str], ...]) -> li
     return links
 
 
+def _opens(line: str) -> tuple[str, int] | None:
+    """The fence that ``line`` opens, as its character and length, or None."""
+    opening = _FENCE_OPEN.match(line)
+    if not opening or (opening[1][0] == "`" and "`" in opening[2]):
+        return None
+    return opening[1][0], len(opening[1])
+
+
+def _closes(fence: tuple[str, int], line: str) -> bool:
+    char, length = fence
+    return bool(re.fullmatch(rf" {{0,3}}{re.escape(char)}{{{length},}}[ \t]*", line))
+
+
 def find_fragments(text: str) -> list[Link]:
     """Every link to a heading of its own page, in order. Code is skipped as by ``find_links``."""
     return _find(text, (_FRAGMENT_DESTINATION,))
@@ -109,14 +122,10 @@ def _find(text: str, destination: tuple[re.Pattern[str], ...]) -> list[Link]:
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
         if fence:
-            char, length = fence
-            if re.fullmatch(rf" {{0,3}}{re.escape(char)}{{{length},}}[ \t]*", bare):
-                fence = None
-        elif (opening := _FENCE_OPEN.match(bare)) and not (
-            opening[1][0] == "`" and "`" in opening[2]
-        ):
+            fence = None if _closes(fence, bare) else fence
+        elif opening := _opens(bare):
             flush()
-            fence = (opening[1][0], len(opening[1]))
+            fence = opening
         elif not bare.strip():
             flush()
         elif bare.lstrip().startswith("|"):

@@ -538,6 +538,18 @@ pub(crate) fn entries() -> &'static [Entry] {
 /// for removed 2.x options. Each reads as a `&'static str`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
 pub(crate) enum CliPhrase {
+    /// Introduces the accepted values of an argument in the command reference.
+    #[code("cli-reference-values")]
+    #[text("Values:")]
+    ReferenceValues,
+    /// Introduces the default of an argument in the command reference.
+    #[code("cli-reference-default")]
+    #[text("Default:")]
+    ReferenceDefault,
+    /// Marks a required argument in the command reference.
+    #[code("cli-reference-required")]
+    #[text("Required.")]
+    ReferenceRequired,
     /// Command help for `cli-reference`.
     #[code("cli-help-cli-reference-about")]
     #[text("Print the Markdown CLI reference.")]

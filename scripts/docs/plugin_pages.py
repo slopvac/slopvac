@@ -17,7 +17,7 @@ import json
 import posixpath
 import re
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -317,14 +317,19 @@ def _check_codes(path: Path, data: object, schemas: SchemaSet) -> None:
         )
 
 
+def _protocol_intro(description: str, contract_url: str | None) -> list[str]:
+    lines = ["# Plugin protocol v1", "", description, ""]
+    if contract_url:
+        lines += [f"This page lists the wire messages. The [protocol contract]({contract_url}) states what they mean.", ""]
+    return lines
+
+
 def generate_protocol(schemas: SchemaSet, reference_dir: Path, contract_url: str | None = None) -> Pages:
     root = schemas.doc(PROTOCOL_SCHEMA)
     defs = schemas.defs(PROTOCOL_SCHEMA)
     renderer = Renderer(schemas, link_defs_of=PROTOCOL_SCHEMA)
     methods = _call_methods(schemas)
-    lines = ["# Plugin protocol v1", "", text(root["description"]), ""]
-    if contract_url:
-        lines += [f"This page lists the wire messages. The [protocol contract]({contract_url}) states what they mean.", ""]
+    lines = _protocol_intro(text(root["description"]), contract_url)
 
     lifecycle = [m for m in methods if "/" not in m.name or m.name.startswith("$/")]
     hooks = [m for m in methods if m not in lifecycle]
@@ -728,6 +733,16 @@ def _index_row(manifest: dict, contents: PackContents, install: str) -> str:
 AVAILABILITY = ("Built in", "In the plugin index", "Source only")
 
 
+def _availability_tables(rows: Mapping[str, list[str]]) -> list[str]:
+    """One table of plugins for each availability that has any."""
+    lines: list[str] = []
+    for heading, found in rows.items():
+        if found:
+            lines += ["", f"## {heading}", "", "| Plugin | Version | Kind | Description | Provides | Install |",
+                      "| --- | --- | --- | --- | --- | --- |", *found]
+    return lines
+
+
 def _install_cell(
     pack_id: str, is_core: bool, manifest: Path, indexed_dir: Path | None, source_url: str | None
 ) -> tuple[str, str]:
@@ -954,9 +969,6 @@ def generate_packs(
         )
         heading, install = _install_cell(pack_id, is_core, path, indexed_dir, source_url)
         rows[heading].append(_index_row(data, contents, install))
-    for heading, lines in rows.items():
-        if lines:
-            index += ["", f"## {heading}", "", "| Plugin | Version | Kind | Description | Provides | Install |",
-                      "| --- | --- | --- | --- | --- | --- |", *lines]
+    index += _availability_tables(rows)
     pages["plugins/bundled/index.md"] = "\n".join(index) + "\n"
     return pages

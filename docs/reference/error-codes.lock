@@ -265,7 +265,10 @@ cli-plugins-version-raced text
 cli-plugins-version-tagged text
 cli-reference-check-needs-write text
 cli-reference-current text
+cli-reference-default text
 cli-reference-read-failed text
+cli-reference-required text
+cli-reference-values text
 cli-reference-write-failed text
 cli-reference-write-needs-file-name text
 cli-reference-wrote text
