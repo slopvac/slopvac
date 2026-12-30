@@ -1350,6 +1350,21 @@ def check_draft(
         )
 
 
+def _run_check_dist(args: argparse.Namespace) -> None:
+    check_dist(
+        args.directory,
+        args.version,
+        project=args.project,
+        sdist=args.sdist,
+        wheels=args.wheels,
+        targets=(
+            wheel_targets(args.wheel_targets_from)
+            if args.wheel_targets_from
+            else None
+        ),
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -1420,18 +1435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "verify-tag":
             verify_tag(args.tag, args.sha)
         elif args.command == "check-dist":
-            check_dist(
-                args.directory,
-                args.version,
-                project=args.project,
-                sdist=args.sdist,
-                wheels=args.wheels,
-                targets=(
-                    wheel_targets(args.wheel_targets_from)
-                    if args.wheel_targets_from
-                    else None
-                ),
-            )
+            _run_check_dist(args)
         elif args.command == "check-peer-gate":
             check_peer_gate(
                 args.tag,
