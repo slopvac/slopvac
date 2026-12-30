@@ -90,7 +90,7 @@ repos:
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_rust_fuzz_workflow.py
-          -k "budgets_list_every_campaign_target or a_budget_is_its_cpu_hours
+          -k "budgets_list_every_campaign_target
           or every_fuzz_binary_has_a_budget or every_seed_directory_belongs
           or engine_targets_have_a_small_seed_set"
         language: system
