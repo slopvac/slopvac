@@ -837,6 +837,60 @@ struct GitSettings {
     rewrite: Option<(String, String)>,
 }
 
+/// A sync that [`Syncer::prepare`] verified and that publishes nothing until [`Self::publish`].
+/// It holds the store lock, so no other sync changes the store in between.
+pub(crate) struct Prepared<'s, 'a, 'l> {
+    syncer: &'s Syncer<'a>,
+    store_lock: StoreLock,
+    acquired: Vec<(&'l LockedPlugin, Acquired)>,
+    states: Vec<(TreeState, Option<PathBuf>)>,
+    notices: Vec<RevocationNotice>,
+}
+
+impl Prepared<'_, '_, '_> {
+    /// The second part of [`Syncer::sync_noting`]: install each acquired entry, build its
+    /// Python environment, and report what changed.
+    ///
+    /// # Errors
+    /// The first [`SyncError`] of an install or an environment build.
+    pub(crate) fn publish(self) -> Result<SyncReport, SyncError> {
+        let Self {
+            syncer,
+            store_lock,
+            acquired,
+            states,
+            notices,
+        } = self;
+        let mut report = SyncReport {
+            notices,
+            ..SyncReport::default()
+        };
+        for ((plugin, how), (before, aside)) in acquired.into_iter().zip(states) {
+            // The execute-bit source follows the acquisition that sync accepted: a path source is
+            // read in place only when sync accepted it in place, so a swap after that cannot
+            // change what the environment build verifies.
+            let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
+            let (mut outcome, accepted) = syncer.install(&store_lock, plugin, how, &before)?;
+            // The install went through the handles of the locked root: a store path that no
+            // longer names it does not hold the tree, so the sync fails instead of reporting it.
+            syncer.store.check_unmoved(&store_lock)?;
+            outcome.python_env = match syncer.python_env(plugin, &outcome.tree, &accepted, exec) {
+                Ok(key) => key,
+                Err(e) => {
+                    syncer.withdraw(&store_lock, &outcome)?;
+                    return Err(e);
+                }
+            };
+            outcome.repaired = syncer.store.take_repaired(&plugin.id);
+            // A modified tree too large to delete was moved aside; keep reporting it.
+            outcome.quarantined = outcome.quarantined.or(aside);
+            report.plugins.push(outcome);
+        }
+        syncer.store.check_unmoved(&store_lock)?;
+        Ok(report)
+    }
+}
+
 impl<'a> Syncer<'a> {
     /// `project_root` anchors `path` sources. `policy` carries the keys: the
     /// compiled first-party keys and the keys the user pinned. `revocations`
@@ -941,8 +995,21 @@ impl<'a> Syncer<'a> {
         &self,
         lock: &Lockfile,
         raised: &mut Vec<RevocationNotice>,
-        mut fetched: Option<Fetched>,
+        fetched: Option<Fetched>,
     ) -> Result<SyncReport, SyncError> {
+        self.prepare(lock, raised, fetched)?.publish()
+    }
+
+    /// The first part of [`Syncer::sync_noting`]: under the store lock, acquire every entry of
+    /// `lock`, which verifies each signature, and inspect each tree. It publishes no tree, so
+    /// a caller can record what the verification established, such as the provenance floors,
+    /// before [`Prepared::publish`] exposes any install.
+    pub(crate) fn prepare<'s, 'l>(
+        &'s self,
+        lock: &'l Lockfile,
+        raised: &mut Vec<RevocationNotice>,
+        mut fetched: Option<Fetched>,
+    ) -> Result<Prepared<'s, 'a, 'l>, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
             Network::Online(client) => self.revocations.refresh(client)?,
@@ -994,34 +1061,13 @@ impl<'a> Syncer<'a> {
                 states.push((TreeState::Absent, None));
             }
         }
-
-        let mut report = SyncReport {
+        Ok(Prepared {
+            syncer: self,
+            store_lock,
+            acquired,
+            states,
             notices: current.notices,
-            ..SyncReport::default()
-        };
-        for ((plugin, how), (before, aside)) in acquired.into_iter().zip(states) {
-            // The execute-bit source follows the acquisition that sync accepted: a path source is
-            // read in place only when sync accepted it in place, so a swap after that cannot
-            // change what the environment build verifies.
-            let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
-            let (mut outcome, accepted) = self.install(&store_lock, plugin, how, &before)?;
-            // The install went through the handles of the locked root: a store path that no
-            // longer names it does not hold the tree, so the sync fails instead of reporting it.
-            self.store.check_unmoved(&store_lock)?;
-            outcome.python_env = match self.python_env(plugin, &outcome.tree, &accepted, exec) {
-                Ok(key) => key,
-                Err(e) => {
-                    self.withdraw(&store_lock, &outcome)?;
-                    return Err(e);
-                }
-            };
-            outcome.repaired = self.store.take_repaired(&plugin.id);
-            // A modified tree too large to delete was moved aside; keep reporting it.
-            outcome.quarantined = outcome.quarantined.or(aside);
-            report.plugins.push(outcome);
-        }
-        self.store.check_unmoved(&store_lock)?;
-        Ok(report)
+        })
     }
 
     /// The kind, `slopvac_api` and the `requires` ids that the accepted manifest declares must be

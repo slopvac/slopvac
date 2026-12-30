@@ -736,3 +736,38 @@ fn a_sync_json_whose_record_fails_keeps_the_revocation_notice_it_raised() {
         ran.out
     );
 }
+
+/// Sync records the floor of each verified entry before it publishes the entry's tree, so a
+/// floor that cannot be recorded leaves no installed tree without it (threat model K15).
+#[test]
+fn a_sync_whose_floor_record_fails_publishes_no_tree() {
+    use slopvac_plugins::provenance::ProvenanceHooks;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+
+    let f = Fixture::uncached();
+    let signed = cached_signed_style(&f);
+    f.write_lock(std::slice::from_ref(&signed));
+    // The check passes, then the state directory turns read-only, so only the record fails.
+    let state = f.state();
+    let hooks = ProvenanceHooks {
+        checked: Some(Arc::new(move || {
+            fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+        })),
+        ..ProvenanceHooks::default()
+    };
+
+    let ran = f.run(&["sync"], false, |st| {
+        st.policy(first_party()).provenance_hooks(hooks)
+    });
+    fs::set_permissions(f.state(), fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(ran.result.unwrap_err().code(), "plugins-store-failed");
+    assert_eq!(floors(&f), Vec::<Floor>::new());
+    let installed: Vec<_> = fs::read_dir(f.cache().join("trees"))
+        .map_or_default(|d| d.map(|e| e.unwrap().file_name()).collect());
+    assert!(
+        installed.iter().all(|n| n.to_str() == Some(".staging")),
+        "a tree was published without its floor: {installed:?}"
+    );
+}

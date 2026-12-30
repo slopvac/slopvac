@@ -3084,19 +3084,24 @@ fn run_sync(
     let store = Store::new(&runner.dirs.data_dir);
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
-    let report = syncer(runner, &store)
-        .sync_noting(&lock, &mut raised, None)
-        .map_err(|e| {
-            sink.revocation_notices_of_a_failure(&raised);
-            RunError::Failed {
-                source: cause::sync(&runner.dirs.project_root, &e),
-            }
-        })?;
-    // Sync verified the signature of every OCI entry, so each one sets its floor.
+    let syncer = syncer(runner, &store);
+    let failed = |sink: &mut Sink<'_>, raised: &[RevocationNotice], e: &SyncError| {
+        sink.revocation_notices_of_a_failure(raised);
+        RunError::Failed {
+            source: cause::sync(&runner.dirs.project_root, e),
+        }
+    };
+    let prepared = syncer
+        .prepare(&lock, &mut raised, None)
+        .map_err(|e| failed(sink, &raised, &e))?;
+    // The preparation verified the signature of every OCI entry, so each one sets its floor.
+    // The floors are recorded before any tree is published, so no install is visible without
+    // the floor that its verified entry sets (threat model K15).
     if let Err(e) = held.record(root, lock.plugins(), allow_downgrade, false) {
-        sink.revocation_notices_of_a_failure(&report.notices);
+        sink.revocation_notices_of_a_failure(&raised);
         return Err(sync_provenance_failed(&e));
     }
+    let report = prepared.publish().map_err(|e| failed(sink, &raised, &e))?;
     drop(held);
     let result = say_sync(sink, &report)?;
     say_ignored_path_digests(&report, &lock, sink)?;
