@@ -150,3 +150,8 @@ def test_site_toml_gate_rejects_an_unknown_language_or_a_non_boolean(tmp_path: P
     )
     with pytest.raises(SystemExit, match=r"\[sdk\]"):
         build_site.load_site(path)
+
+
+def test_the_index_links_the_api_reference() -> None:
+    index = sdk_pages.generate_sdk({"python"})["sdk/index.md"]
+    assert "](../../api/index.html)" in index

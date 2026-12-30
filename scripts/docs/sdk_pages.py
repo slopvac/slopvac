@@ -94,5 +94,7 @@ def generate_sdk(published: Collection[str], root: Path = ROOT) -> Pages:
     pages = {f"sdk/{lang}.md": _BUILDERS[lang](root).rstrip("\n") + "\n" for lang in chosen}
     index = ["# SDKs", "", "Write a slopvac plugin with a published SDK.", ""]
     index += [f"- [{TITLES[lang]}]({lang}.md)" for lang in chosen]
+    # `sdk/index.md` is at route `v3/sdk/`, two levels below the site root.
+    index += ["", "The [API reference](../../api/index.html) lists the crates and the Python SDK."]
     pages["sdk/index.md"] = "\n".join(index) + "\n"
     return pages
