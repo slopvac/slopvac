@@ -61,6 +61,16 @@ def report(directory: Path, cases: list[str]) -> Path:
     return path
 
 
+def reports(root: Path, cases: list[str], skip: tuple[str, str] | None = None) -> None:
+    """The four reports the heavy-suites job downloads, one per partition and profile, as
+    ``<partition>/<profile>/junit.xml`` under ``root``, each holding ``cases``. ``skip`` leaves
+    out that (partition, profile) report."""
+    for partition in suites.PARTITIONS:
+        for profile in suites.PROFILES:
+            if (partition, profile) != skip:
+                _ = report(root / partition / profile, cases)
+
+
 def all_cases(drop: str | None = None, child: str = "") -> list[str]:
     """One passing test per suite and an unrelated one. The tests of ``drop`` are left out,
     or, with ``child``, carry that element."""
@@ -78,26 +88,26 @@ def test_the_sample_names_one_test_of_every_suite():
 
 
 def test_reports_with_a_passed_test_of_each_suite_pass(tmp_path):
-    report(tmp_path / "ci", all_cases())
+    reports(tmp_path, all_cases())
     assert suites.main([str(tmp_path)]) == 0
 
 
 @pytest.mark.parametrize("suite", sorted(suites.SUITES))
 def test_a_suite_with_no_test_left_fails_while_the_rest_stays_green(tmp_path, capsys, suite):
     # The review's case: both HTML snapshot tests deleted, every other test still green.
-    report(tmp_path / "ci", all_cases(drop=suite))
+    reports(tmp_path, all_cases(drop=suite))
     assert suites.main([str(tmp_path)]) == 1
     assert f"no test of the {suite} suite passed" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("child", ["failure", "error", "skipped"])
 def test_a_test_that_did_not_pass_does_not_count(tmp_path, child):
-    report(tmp_path / "ci", all_cases(drop="migration-e2e", child=child))
+    reports(tmp_path, all_cases(drop="migration-e2e", child=child))
     assert suites.main([str(tmp_path)]) == 1
 
 
 def test_a_flaky_test_that_passed_on_a_retry_counts(tmp_path):
-    report(tmp_path / "ci", all_cases(drop="golden", child="flakyFailure"))
+    reports(tmp_path, all_cases(drop="golden", child="flakyFailure"))
     assert suites.main([str(tmp_path)]) == 0
 
 
@@ -113,11 +123,24 @@ def test_a_name_that_only_contains_the_suite_path_does_not_count():
     assert suites.missing_suites(tests) == ["golden"]
 
 
-def test_the_partitions_reports_are_read_together(tmp_path):
+def test_the_four_reports_are_read_together(tmp_path):
     cases = all_cases()
-    report(tmp_path / "junit-linux-x64-1of2" / "ci", cases[: len(cases) // 2])
-    report(tmp_path / "junit-linux-x64-2of2" / "nightly", cases[len(cases) // 2 :])
+    paths = [(p, q) for p in suites.PARTITIONS for q in suites.PROFILES]
+    for n, (partition, profile) in enumerate(paths):
+        report(tmp_path / partition / profile, cases[n :: len(paths)])
     assert suites.main([str(tmp_path)]) == 0
+
+
+@pytest.mark.parametrize("partition", suites.PARTITIONS)
+@pytest.mark.parametrize("profile", suites.PROFILES)
+def test_a_missing_report_fails_though_the_others_pass_every_suite(
+    tmp_path, capsys, partition, profile
+):
+    # Each partition uploads both profiles' reports in one artifact, so a downloaded artifact
+    # can still lack one. The other three hold a passed test of every suite.
+    reports(tmp_path, all_cases(), skip=(partition, profile))
+    assert suites.main([str(tmp_path)]) == 2
+    assert f"{partition}/{profile}/junit.xml" in capsys.readouterr().err
 
 
 def test_no_report_is_incomplete_not_a_pass(tmp_path):
@@ -125,5 +148,7 @@ def test_no_report_is_incomplete_not_a_pass(tmp_path):
 
 
 def test_an_unreadable_report_is_incomplete(tmp_path):
-    (tmp_path / "junit.xml").write_text("<testsuites>", encoding="utf-8")
+    reports(tmp_path, all_cases())
+    path = tmp_path / suites.PARTITIONS[-1] / suites.PROFILES[-1] / "junit.xml"
+    path.write_text("<testsuites>", encoding="utf-8")
     assert suites.main([str(tmp_path)]) == 2

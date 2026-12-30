@@ -203,7 +203,8 @@ jobs:
   # selected no test, now run inside `heavy`'s broad `ci` and `nightly` profiles. This job reads
   # the JUnit reports of heavy's linux-x64 partitions, the legs that run the whole suite in
   # every scope, and fails unless each suite passed at least one test there
-  # (scripts/ci/heavy_suites.py). It reruns nothing. A missing report fails the download.
+  # (scripts/ci/heavy_suites.py). It reruns nothing. A missing artifact fails the download, and
+  # the script fails unless both profiles' reports are in each partition's artifact.
   heavy-suites:
     name: Heavy tier suites
     needs: [validate, heavy]

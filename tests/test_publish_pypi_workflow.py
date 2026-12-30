@@ -24,6 +24,14 @@ provenance = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = provenance
 SPEC.loader.exec_module(provenance)
 
+_SUITES_SPEC = importlib.util.spec_from_file_location(
+    "heavy_suites", ROOT / "scripts" / "ci" / "heavy_suites.py"
+)
+assert _SUITES_SPEC is not None and _SUITES_SPEC.loader is not None
+heavy_suites = importlib.util.module_from_spec(_SUITES_SPEC)
+sys.modules[_SUITES_SPEC.name] = heavy_suites
+_SUITES_SPEC.loader.exec_module(heavy_suites)
+
 # BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
 DOC = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
 JOBS = DOC["jobs"]
@@ -121,6 +129,16 @@ def test_the_suite_check_reads_the_heavy_tier_s_linux_x64_reports():
         "junit-linux-x64-2of2",
     ]
     assert {s["with"]["path"] for s in downloads} == {f"junit/{name}" for name in linux}
+    # The script requires a report of each profile from each downloaded partition.
+    assert list(heavy_suites.PARTITIONS) == linux
+    (upload,) = [
+        s
+        for s in heavy["jobs"]["rust"]["steps"]
+        if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert upload["with"]["path"].split() == [
+        f"target/nextest/{profile}/junit.xml" for profile in heavy_suites.PROFILES
+    ]
     (check,) = [s for s in job["steps"] if "heavy_suites.py" in s.get("run", "")]
     assert check["run"] == "python3 scripts/ci/heavy_suites.py junit"
     assert "if" not in check

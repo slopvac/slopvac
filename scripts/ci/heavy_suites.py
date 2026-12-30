@@ -12,8 +12,9 @@ that ran and passed.
 
     python3 scripts/ci/heavy_suites.py DIR
 
-reads every `junit.xml` under DIR. Exit 0 when every suite passed a test, 1 when one did not,
-2 when there is no report or one cannot be read.
+reads the report of each profile in PROFILES from each partition in PARTITIONS under DIR.
+Exit 0 when every suite passed a test, 1 when one did not, 2 when a report is missing or
+cannot be read.
 """
 
 from __future__ import annotations
@@ -46,6 +47,13 @@ SUITES: dict[str, tuple[str | None, re.Pattern[str]]] = {
 # `rerunFailure` beside a final pass, so those still count as passed.
 _NOT_PASSED = ("failure", "error", "skipped")
 
+# The artifacts publish-pypi.yml's heavy-suites job downloads into DIR, one per linux-x64
+# partition of heavy.yml, and the nextest profiles whose report each one holds: heavy.yml's
+# upload step keeps `target/nextest/<profile>/junit.xml`, so a report lands at
+# `DIR/<partition>/<profile>/junit.xml`. Every suite runs under one of the two profiles.
+PARTITIONS = ("junit-linux-x64-1of2", "junit-linux-x64-2of2")
+PROFILES = ("ci", "nightly")
+
 
 def passed_tests(report: Path) -> set[tuple[str, str]]:
     """The (binary id, test name) pairs that passed in one nextest JUnit report."""
@@ -75,9 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1:
         print("usage: heavy_suites.py DIR", file=sys.stderr)
         return 2
-    reports = sorted(Path(args[0]).rglob("junit.xml"))
-    if not reports:
-        print(f"error: no junit.xml under {args[0]}", file=sys.stderr)
+    root = Path(args[0])
+    reports = [root / p / profile / "junit.xml" for p in PARTITIONS for profile in PROFILES]
+    absent = [report for report in reports if not report.is_file()]
+    for report in absent:
+        print(f"error: no report at {report}", file=sys.stderr)
+    if absent:
         return 2
     tests: set[tuple[str, str]] = set()
     for report in reports:
