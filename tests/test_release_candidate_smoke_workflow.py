@@ -53,6 +53,15 @@ def test_it_installs_on_every_target(workflow):
     assert sorted(leg["target"] for leg in legs) == sorted(smoke.TARGETS)
 
 
+def test_only_the_macos_install_waits_long_for_a_hosted_runner(workflow):
+    job = workflow["jobs"]["install"]
+    assert job["timeout-minutes"] == "${{ matrix.timeout }}"
+    got = {leg["target"]: leg["timeout"] for leg in job["strategy"]["matrix"]["include"]}
+    assert got == {
+        target: 120 if target == "aarch64-apple-darwin" else 15 for target in smoke.TARGETS
+    }
+
+
 def test_the_evidence_waits_for_every_install(workflow):
     job = workflow["jobs"]["evidence"]
     assert set(job["needs"]) == {"verify", "install"}
