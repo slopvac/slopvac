@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.0-rc.16](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.15...rc/v3.0.0-rc.16) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ci:** grant the release gate caller actions: read so a tag's publish run starts ([#1878](https://github.com/slopvac/slopvac/issues/1878)) ([8bdeece](https://github.com/slopvac/slopvac/commit/8bdeece7a508e56d819b6df9a7a64f3f3854bb25))
+
 ## [3.0.0-rc.15](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.14...rc/v3.0.0-rc.15) (2026-12-30)
 
 

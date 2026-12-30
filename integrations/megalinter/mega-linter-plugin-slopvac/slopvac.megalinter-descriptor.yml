@@ -55,7 +55,7 @@ linters:
         # x-release-please-start-version
         - >-
           RUN python3 -m venv /venvs/slopvac
-          && /venvs/slopvac/bin/pip install --no-cache-dir --only-binary=:all: "slopvac==3.0.0-rc.15"
+          && /venvs/slopvac/bin/pip install --no-cache-dir --only-binary=:all: "slopvac==3.0.0-rc.16"
           && ln -s /venvs/slopvac/bin/slopvac /usr/local/bin/slopvac
           && slopvac --version
         # x-release-please-end
