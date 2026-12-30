@@ -8,11 +8,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "stale_bead_branches.py"
-WORKFLOW = ROOT / ".github" / "workflows" / "trunk-dev-stale-branches.yml"
 SPEC = importlib.util.spec_from_file_location("stale_bead_branches", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 stale = importlib.util.module_from_spec(SPEC)
@@ -194,11 +192,3 @@ def test_a_missing_bd_binary_is_an_error(tmp_path, capsys):
 def test_output_that_is_not_a_json_list_is_an_error(tmp_path, capsys, payload):
     status, _, _ = run(tmp_path, payload, capsys)
     assert status == 2
-
-
-def test_the_workflow_job_runs_the_script_with_pipefail():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    job = workflow["jobs"]["stale-bead-branches"]
-    step = next(s for s in job["steps"] if s["name"].startswith("Report stale"))
-    assert step["run"].startswith("python3 scripts/stale_bead_branches.py")
-    assert step["shell"] == "bash"

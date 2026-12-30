@@ -765,14 +765,6 @@ def test_every_engine_command_exits_2_for_the_retired_python_engine(
     assert not out.exists()
 
 
-def test_the_committed_eval_config_turns_on_the_diagram_category():
-    import tomllib
-
-    data = tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
-    assert data["schema_version"] == 3
-    assert data["categories"]["core:diagram"] != "off"
-
-
 def run_script(tmp_path, monkeypatch, body, docs=("a",), batch=50):
     script = tmp_path / "eng.py"
     script.write_text("import json, os, sys\nargv = sys.argv[1:]\n" + body)

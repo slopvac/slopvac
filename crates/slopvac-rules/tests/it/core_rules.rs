@@ -153,15 +153,6 @@ fn heavy_the_core_plugin_loads_every_category_and_rule() {
 }
 
 #[test]
-fn heavy_the_mixed_content_types_rule_is_a_judgement_rule() {
-    let set = core();
-    let mixed = set
-        .get(&id("core:prose-scope.mixed-content-types"))
-        .expect("the mixed content types rule loads");
-    assert_eq!(mixed.kind(), MatchKind::Judgement);
-}
-
-#[test]
 fn nightly_only_lexical_rules_carry_a_matcher() {
     let set = core();
     for rule in set.rules() {

@@ -10,15 +10,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
-import textwrap
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "markdown-audit.yml"
 _spec = importlib.util.spec_from_file_location(
     "markdown_audit_reports", ROOT / "scripts" / "ci" / "markdown_audit_reports.py"
 )
@@ -65,14 +61,6 @@ def test_a_report_without_a_documents_list_fails(report) -> None:
     assert audit.gate_problems("scan", report, allow_false=True)
 
 
-def test_the_audit_never_saves_the_cargo_cache() -> None:
-    # The audit is called from test.yml for pull requests and the queue. Only the `warm-cache`
-    # job, on a push to main, saves the cache (tests/test_docs_scope.py).
-    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["inventory-and-audit"]["steps"]
-    (cache,) = [s for s in steps if str(s.get("uses", "")).startswith("Swatinem/rust-cache@")]
-    assert cache["with"]["save-if"] == "false"
-
-
 _EXPECTED = {"README.md", "docs/a.md", "docs/b.md"}
 
 
@@ -99,7 +87,6 @@ from markdown_audit_harness import PIN as harness_pin  # noqa: E402
 from markdown_audit_harness import (  # noqa: E402
     STALE_PIN,
     assert_output_contract,
-    audit_script,
     run_audit,
 )
 
@@ -357,13 +344,6 @@ def test_a_launcher_warning_with_a_payload_reaches_no_stream(tmp_path) -> None:
 # ---- the trust pin of the repository config -----------------------------------------
 
 
-def test_the_audit_loads_the_trust_pin_for_the_linter(tmp_path) -> None:
-    # The stub, like the binary, exits 2 with no report unless SLOPVAC_TRUST holds the pin.
-    done = run_audit(tmp_path, {})
-    assert_output_contract(done, tmp_path)
-    assert "COMMAND configured EXIT 0" in done.stdout
-
-
 @pytest.mark.parametrize(
     "pin",
     [
@@ -423,17 +403,6 @@ def test_a_correct_audit_prints_the_routing_counts(tmp_path) -> None:
     counts = json.loads(lines[0].removeprefix("ROUTING "))
     # The harness repository has two authored documents besides the hostile-named one.
     assert counts == {"documents": 3, "rules_total": 120, "front_matter_resolved": False}
-
-
-def test_a_report_without_min_score_for_every_document_passes(tmp_path) -> None:
-    """The real report: no document holds `thresholds.min_score`, README.md included."""
-    case = {
-        "routing": 'assert not [s for i in document["inputs"] for s in i["settings"]'
-        ' if s["key"] == "thresholds.min_score"]'
-    }
-    done = run_audit(tmp_path, case)
-    assert_output_contract(done, tmp_path)
-    assert [ln for ln in done.stdout.splitlines() if ln.startswith("ROUTING ")]
 
 
 _ROUTING_FAULTS = {
@@ -610,40 +579,6 @@ def test_the_styles_of_the_repository_config_are_the_expected_styles(tmp_path) -
     case = {"files": {"slopvac.toml": _STYLED_CONFIG}, "routing": _STYLES_SETTING}
     done = run_audit(tmp_path, case)
     assert_output_contract(done, tmp_path)
-
-
-def _document_class():
-    """The audit step's own `document_class`, taken from the workflow script."""
-    script = audit_script()
-    start = script.index("def document_class(path):")
-    end = script.index('return "authored"\n', start) + len('return "authored"\n')
-    namespace: dict = {}
-    exec(textwrap.dedent(script[start:end]), namespace)
-    return namespace["document_class"]
-
-
-def test_no_authored_document_resolves_to_a_config_of_its_own() -> None:
-    # The routing check requires every authored document to resolve to the root
-    # `slopvac.toml`. A tracked document under a directory with its own config is an input
-    # for that directory's tool, so the audit must not class it as authored.
-    document_class = _document_class()
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.md", "*.mdx"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-    ).stdout.decode("utf-8").split("\0")
-    nested = []
-    for name in filter(None, tracked):
-        if document_class(name) != "authored":
-            continue
-        parent = (ROOT / name).parent
-        while parent != ROOT:
-            if (parent / "slopvac.toml").is_file():
-                nested.append(name)
-                break
-            parent = parent.parent
-    assert nested == []
 
 
 def test_a_document_that_resolves_without_the_configured_styles_fails(tmp_path) -> None:

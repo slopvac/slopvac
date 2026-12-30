@@ -81,11 +81,7 @@ To promote `X.Y.Z`:
    - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
    - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
    - Add `README.md` back to `extra-files`, so the stable release PR moves the pre-commit example to `vX.Y.Z`.
-   - In the same pull request, change the candidate-mode tests in `tests/test_release_please_config.py` to stable-mode checks. Otherwise CI fails on this pull request and on the stable release PR:
-     - `test_the_root_package_cuts_rc_prereleases`: check that `prerelease` is `false`, and keep the checks of `versioning: prerelease` and `prerelease-type: rc`.
-     - `test_the_candidate_tag_keeps_the_rc_prefix`: check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`.
-     - `test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n`: accept `X.Y.Z-rc.N` or `X.Y.Z`. The stable release PR writes `X.Y.Z` to the manifest.
-     - `test_a_prerelease_bump_cannot_rewrite_the_readme_hook_ref` and `test_no_candidate_bump_writes_a_v_prefixed_tag_ref`: check that `README.md` is in `extra-files` and that a bump to `X.Y.Z` writes `rev: vX.Y.Z`.
+   - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
    - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
 2. Close the open candidate release PR on `release-please--branches--main--components--rc`.
 3. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`. From now until the `vX.Y.Z` tag exists, merge nothing else to `main` and do not edit the release PR. Either change gives the merge a tree that no candidate tested.
@@ -200,7 +196,7 @@ Each workflow also checks the conditions above with its own provenance job. In `
 
 Stable runs build no archives and make no minisign signatures, because the cargo-dist workflow owns those. The PyPI upload still attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default. The upload does not skip an existing version, so a repeated run fails. The cargo-dist workflow does not start on candidate tags, so a candidate cannot publish through it. `publish-pypi.yml` ignores a stable tag below major 3.
 
-`tests/test_publish_pypi_workflow.py` checks that the workflow file, its trigger and its tag filter match what the gate looks up.
+`tests/test_publish_pypi_workflow.py` checks that the gate accepts a passed push run of this workflow file.
 
 ## Planning slices
 

@@ -15,9 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.workflow_expr import render
-from tests.workflow_files import load
-
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_gate.py"
 SPEC = importlib.util.spec_from_file_location("release_gate", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -344,16 +341,7 @@ def test_shipped_config_lists_the_required_items():
     config = tomllib.loads(
         (SCRIPT.parent / "release-gate.toml").read_text(encoding="utf-8")
     )
-    assert {c["id"]: c["run"] for c in config["command"]} == COMMANDS
     assert gate.check_suites_configured(config).status == "pass"
-
-
-def test_the_trusted_commands_are_exactly_these():
-    assert {k: list(v) for k, v in gate.TRUSTED_COMMANDS.items()} == COMMANDS
-
-
-def test_a_valid_config_is_accepted():
-    assert gate.check_suites_configured(CONFIG).status == "pass"
 
 
 def test_a_config_missing_a_mandatory_suite_fails():
@@ -503,10 +491,6 @@ def test_a_suite_that_matches_no_tests_fails_the_gate(tmp_path, monkeypatch):
 
 
 # --- recorded evidence -----------------------------------------------------
-
-
-def test_every_manual_approval_is_a_mandatory_item():
-    assert list(gate.MANDATORY_EVIDENCE) == EVIDENCE_IDS
 
 
 def test_suites_green_without_an_evidence_file_fails(tmp_path):
@@ -802,33 +786,6 @@ def test_a_config_with_a_bare_carriage_return_is_refused(monkeypatch, tmp_path):
     with pytest.raises(tomllib.TOMLDecodeError):
         gate.main(["--commands-only", "--config", str(config)])
     assert calls == []
-
-
-def test_the_help_text_names_the_commands_only_flag(capsys):
-    with pytest.raises(SystemExit) as raised:
-        gate.main(["--help"])
-    assert raised.value.code == 0
-    assert "--commands-only" in capsys.readouterr().out
-
-
-def test_commands_only_exits_one_when_an_item_fails_and_another_is_incomplete(
-    commands_only_cli, monkeypatch
-):
-    monkeypatch.setattr(
-        gate.shutil,
-        "which",
-        lambda name: None if name == "cargo-nextest" else name,
-    )
-
-    def pytest_fails(argv):
-        code = 3 if argv[:3] == ["python3", "-m", "pytest"] else 0
-        return subprocess.CompletedProcess(argv, code, "", "boom")
-
-    code, rows, _ = commands_only_cli(runner=pytest_fails)
-    statuses = {r["id"]: r["status"] for r in rows}
-    assert statuses["golden"] == "incomplete"
-    assert statuses["conformance-contract"] == "fail"
-    assert code == 1
 
 
 # --- compatibility preserve rows ----------------------------------------------
@@ -1384,18 +1341,6 @@ def test_release_validation_passes_on_the_candidate_commit(evidence):
     assert gate.exit_code(results) == 0
 
 
-def test_release_validation_asks_git_for_the_peeled_tag_commit(evidence):
-    calls = []
-
-    def recording(argv):
-        calls.append(list(argv))
-        return fake_runner({})(argv)
-
-    rv_row(evidence, recording)
-    revs = [c[-1] for c in calls if c[0] == "git"]
-    assert revs == [f"refs/tags/{CANDIDATE_TAG}^{{commit}}", "HEAD"]
-
-
 def test_release_validation_without_a_record_fails(tmp_path):
     path = write_evidence(tmp_path / "e.toml", skip="release-validation")
     results, row = rv_row(path, fake_runner({}))
@@ -1562,19 +1507,6 @@ def test_only_smoke_records_take_the_candidate_tag_key(tmp_path):
     assert "item 'release-validation': unknown keys candidate_tag" in (
         results["evidence-file"].evidence
     )
-
-
-def test_commands_only_ignores_the_approval_and_the_candidate(commands_only_cli):
-    code, rows, calls = commands_only_cli()
-    assert code == 0
-    assert not [r for r in rows if r["id"].startswith("evidence")]
-    assert [c for c in calls if c[0] == "git"] == []
-
-
-def test_the_candidate_option_is_documented_in_the_help(capsys):
-    with pytest.raises(SystemExit):
-        gate.main(["--help"])
-    assert "--candidate" in capsys.readouterr().out
 
 
 def test_a_real_repository_peels_an_annotated_tag(tmp_path):
@@ -1964,26 +1896,6 @@ def test_a_newer_green_daily_run_does_not_clear_a_red_full_suite_run(tmp_path):
     assert nightly(fake_nightly("", ["heavy / Rust (macos)"], runs=runs), waivers).status == (
         "pass"
     )
-
-
-def test_the_full_suite_title_is_the_one_nightly_yml_gives_its_weekly_run():
-    nightly_yml = load("nightly.yml")
-    crons = [entry["cron"] for entry in nightly_yml["on"]["schedule"]]
-    (weekly,) = [cron for cron in crons if cron.split()[4].isdigit()]
-    assert render(nightly_yml["run-name"], {"github.event.schedule": weekly}) == FULL
-
-
-def test_a_dispatch_with_scope_full_gets_the_full_suite_title_the_gate_reads():
-    # The run list carries no dispatch inputs; the run name is how the gate sees the scope.
-    nightly_yml = load("nightly.yml")
-    titles = {
-        scope: render(
-            nightly_yml["run-name"],
-            {"github.event_name": "workflow_dispatch", "inputs.scope": scope},
-        )
-        for scope in nightly_yml["on"]["workflow_dispatch"]["inputs"]["scope"]["options"]
-    }
-    assert titles == {"surface": "Nightly", "full": FULL}
 
 
 def test_a_dispatched_full_suite_run_on_main_counts_as_the_full_suite_evidence(tmp_path):

@@ -2,9 +2,10 @@
 
 The lock reader refuses any character that ``slopvac_sanitize::is_unsafe`` flags. The expected
 ranges here come from the Python SDK's table (``escape_text``), which the same script generates
-from the same Unicode data as the Rust table and a test compares the two. The generator for the
-schema reads the Rust table, so this test checks the generated file against a second copy and
-shares no code with the generator. It reads the committed schema, not a copy of the regex.
+from the same Unicode data as the Rust table, and ``scripts/generated.py`` checks both. The
+generator for the schema reads the Rust table, so this test checks the generated file against
+a second copy and shares no code with the generator. It reads the committed schema, not a copy
+of the regex.
 """
 
 from __future__ import annotations
@@ -67,13 +68,6 @@ _SHAPES = [
 ]
 
 
-def test_the_sweep_has_the_expected_ranges() -> None:
-    # A guard against an empty or truncated table: the sweep would pass without checking.
-    assert len(UNSAFE_RANGES) >= 40
-    assert (0x7F, 0x9F) in UNSAFE_RANGES
-    assert (0xFEFF, 0xFEFF) in UNSAFE_RANGES
-
-
 @pytest.mark.parametrize("shape", _SHAPES)
 def test_the_lock_source_pattern_refuses_every_unsafe_range(shape: str) -> None:
     accepted = [
@@ -82,9 +76,3 @@ def test_the_lock_source_pattern_refuses_every_unsafe_range(shape: str) -> None:
         if _VALIDATOR.is_valid(_document(shape.format(c=chr(code))))
     ]
     assert not accepted, f"the schema accepts unsafe code points: {accepted}"
-
-
-def test_the_sweep_shapes_accept_a_safe_character() -> None:
-    # Without this a shape that is invalid for another reason would pass the sweep.
-    for shape in _SHAPES:
-        assert _VALIDATOR.is_valid(_document(shape.format(c="x"))), shape

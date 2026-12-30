@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -11,8 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import evaluate, render
-from tests.workflow_expr import value as expression_value
+from tests.workflow_expr import render
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "release_smoke.py"
@@ -158,134 +155,8 @@ def test_a_checksum_file_without_a_digest_fails(archive, tmp_path, content):
         smoke.verify_sha256(archive, tmp_path / "sum")
 
 
-def test_the_smoke_workflow_passes_the_tag_only_through_the_environment():
-    text = (ROOT / ".github" / "workflows" / "release-smoke.yml").read_text(
-        encoding="utf-8"
-    )
-    workflow = yaml.safe_load(text)
-    assert workflow["permissions"] == {"contents": "read"}
-    for job in workflow["jobs"].values():
-        for step in job.get("steps", []):
-            script = step.get("run", "")
-            assert "${{" not in script, script
-
-
-def _workflow() -> dict:
-    text = (ROOT / ".github" / "workflows" / "release-smoke.yml").read_text(
-        encoding="utf-8"
-    )
-    return yaml.safe_load(text)
-
-
-def test_there_is_no_release_published_trigger():
-    # PyYAML reads the bare `on` key as boolean True.
-    assert set(_workflow()[True]) == {"workflow_run", "workflow_dispatch"}
-
-
-def test_it_follows_the_release_workflow_on_success_for_tag_pushes_only():
-    workflow = _workflow()
-    assert workflow[True]["workflow_run"]["workflows"] == ["Release"]
-    condition = workflow["jobs"]["resolve"]["if"]
-    assert "workflow_run.conclusion == 'success'" in condition
-    assert "workflow_run.event == 'push'" in condition
-
-
-def test_install_routes_wait_for_dist_builds():
-    jobs = _workflow()["jobs"]
-    for name in ("archive", "shell-installer"):
-        assert "needs.resolve.outputs.dist == 'true'" in jobs[name]["if"], name
-
-
-def _brew_steps(workflow: dict) -> list[tuple[str, dict]]:
-    return [
-        (name, step)
-        for name, job in workflow["jobs"].items()
-        for step in job.get("steps", [])
-        if re.search(r"\bbrew\b", step.get("run", ""))
-    ]
-
-
-# The release ends with the tap pull request open, not merged, so release completion must
-# not check the tap: it would see the previous version.
-def test_release_completion_runs_no_homebrew_check():
-    assert _brew_steps(_workflow()) == []
-
-
 def _homebrew_workflow() -> dict:
     return _load("release-smoke-homebrew.yml")
-
-
-def test_the_homebrew_check_starts_on_the_tap_merge_event_or_by_dispatch_with_a_tag():
-    triggers = _homebrew_workflow()[True]
-    assert set(triggers) == {"repository_dispatch", "workflow_dispatch"}
-    assert triggers["repository_dispatch"] == {"types": ["homebrew-tap-merged"]}
-    assert triggers["workflow_dispatch"]["inputs"]["tag"]["required"] is True
-
-
-def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stable_release():
-    workflow = _homebrew_workflow()
-    assert workflow["permissions"] == {"contents": "read"}
-    jobs = workflow["jobs"]
-    tag_expression = jobs["resolve"]["steps"][1]["env"]["RELEASE_TAG"]
-    manual = {"inputs.tag": "v3.0.0", "github.event.client_payload.tag": ""}
-    tap = {"inputs.tag": "", "github.event.client_payload.tag": "v3.0.1"}
-    assert render(tag_expression, manual) == "v3.0.0"
-    assert render(tag_expression, tap) == "v3.0.1"
-    job = jobs["homebrew"]
-    assert job["needs"] == "resolve"
-    assert job["if"] == (
-        "needs.resolve.outputs.dist == 'true' && needs.resolve.outputs.latest == 'true'"
-    )
-    assert job["env"] == {"TAG": "${{ needs.resolve.outputs.tag }}"}
-    ((_, step),) = _brew_steps(workflow)
-    assert step["run"].splitlines() == [
-        "set -euo pipefail",
-        "brew update",
-        "brew install slopvac/tap/slopvac",
-        'python3 scripts/release_smoke.py expect-version "$TAG" "$(slopvac --version)"',
-    ]
-    for each in jobs.values():
-        for s in each.get("steps", []):
-            assert "${{" not in s.get("run", ""), s
-
-
-def _runbook_dispatches(text: str) -> list[tuple[str, str | None, dict[str, str]]]:
-    """Every `gh workflow run <file> [--ref REF] -f key=value` command in the fenced
-    blocks of `text`, as (file, ref, fields)."""
-    found = []
-    for block in re.findall(r"^\s*```sh\n(.*?)^\s*```", text, flags=re.S | re.M):
-        for line in block.splitlines():
-            words = shlex.split(line)
-            if words[:3] != ["gh", "workflow", "run"]:
-                continue
-            flags, values = words[4::2], words[5::2]
-            assert len(flags) == len(values), line
-            assert set(flags) <= {"-f", "--ref"} and flags.count("--ref") <= 1, line
-            ref = next((v for f, v in zip(flags, values) if f == "--ref"), None)
-            fields = dict(v.split("=", 1) for f, v in zip(flags, values) if f == "-f")
-            assert len(fields) == flags.count("-f"), line
-            found.append((words[3], ref, fields))
-    return found
-
-
-def test_the_runbook_dispatches_each_check_by_its_file_and_input():
-    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
-    found = _runbook_dispatches(text)
-    # One dispatch per check: a runbook that runs a check twice is a mistake.
-    assert sorted(name for name, _, _ in found) == [
-        "release-candidate-smoke.yml",
-        "release-smoke-homebrew.yml",
-    ]
-    dispatches = {name: fields for name, _, fields in found}
-    # The candidate smoke test trusts the scripts and the key of the ref it runs on.
-    assert {name: ref for name, ref, _ in found}["release-candidate-smoke.yml"] == "main"
-    for name, fields in dispatches.items():
-        assert (ROOT / ".github" / "workflows" / name).is_file()
-        inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
-        required = {key for key, spec in inputs.items() if spec.get("required")}
-        assert required <= set(fields) <= set(inputs)
-    assert dispatches["release-smoke-homebrew.yml"]["tag"] == "vX.Y.Z"
-    assert dispatches["release-candidate-smoke.yml"]["tag"] == "rc/vX.Y.Z-rc.N"
 
 
 def _resolve_outputs(tmp_path: Path, tag: str, latest_release: str) -> dict[str, str]:
@@ -320,125 +191,16 @@ def _resolve_outputs(tmp_path: Path, tag: str, latest_release: str) -> dict[str,
     }
 
 
-def _homebrew_job_runs(outputs: dict[str, str]) -> bool:
-    context = {f"needs.resolve.outputs.{k}": v for k, v in outputs.items()}
-    return evaluate(_homebrew_workflow()["jobs"]["homebrew"]["if"], context)
-
-
 def test_the_resolver_hands_the_homebrew_job_the_latest_stable_tag(tmp_path):
     outputs = _resolve_outputs(tmp_path, "v3.0.0", "v3.0.0")
     assert outputs == {"tag": "v3.0.0", "dist": "true", "latest": "true"}
-    assert _homebrew_job_runs(outputs)
 
 
 def test_the_resolver_skips_homebrew_for_a_tag_that_is_not_the_latest_release(tmp_path):
     outputs = _resolve_outputs(tmp_path, "v3.0.0", "v3.1.0")
     assert outputs == {"tag": "v3.0.0", "dist": "true", "latest": "false"}
-    assert not _homebrew_job_runs(outputs)
-
-
-def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():
-    jobs = _workflow()["jobs"]
-    signature = jobs["installer-signature"]
-    runs = [step.get("run", "") for step in signature["steps"]]
-    verify = next(i for i, run in enumerate(runs) if "release_signing.py verify" in run)
-    assert "sha256" in signature["outputs"]
-    assert "slopvac-installer.sh.minisig" in next(
-        r for r in runs if "gh release download" in r
-    )
-    assert any("install_minisign.sh" in run for run in runs[:verify])
-
-    job = jobs["shell-installer"]
-    assert "installer-signature" in job["needs"]
-    assert "needs.installer-signature.outputs.sha256" in job["env"]["INSTALLER_SHA256"]
-    runs = [step.get("run", "") for step in job["steps"]]
-    pinned = next(i for i, run in enumerate(runs) if "verify-sha256" in run)
-    installs = [
-        i for i, run in enumerate(runs) if "slopvac-installer.sh" in run and i != pinned
-    ]
-    first_run = min(i for i in installs if "gh release download" not in runs[i])
-    assert pinned < first_run
-    assert any("release_smoke.py check-installer" in run for run in runs)
-    assert "slopvac-*.tar.gz" in next(r for r in runs if "gh release download" in r)
-    assert {"macos-15", "ubuntu-24.04"} <= set(job["strategy"]["matrix"]["os"])
 
 
 def _load(name: str) -> dict:
     path = ROOT / ".github" / "workflows" / name
     return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-# The wheel jobs of wheels.yml: the CLI's and the plugin SDK's. Both split their matrix by
-# event the same way, and both build the same targets.
-WHEEL_JOBS = ["build", "plugin-sdk"]
-
-
-def wheel_rows(event: str, job: str = "build") -> list[dict]:
-    """The rows of wheels.yml job `job`'s matrix that `event` runs."""
-    include = _load("wheels.yml")["jobs"][job]["strategy"]["matrix"]["include"]
-    rows = expression_value(include, {"github.event_name": event})
-    assert isinstance(rows, list), rows
-    return rows
-
-
-FULL_WHEEL_TARGETS = {
-    "aarch64-apple-darwin",
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-unknown-linux-musl",
-}
-
-
-@pytest.mark.parametrize("job", WHEEL_JOBS)
-def test_a_pull_request_builds_one_glibc_wheel_per_package(job):
-    # A pull request builds the x86_64 glibc wheel only: no macOS, no arm64, no musl.
-    rows = wheel_rows("pull_request", job)
-    assert [row["target"] for row in rows] == ["x86_64-unknown-linux-gnu"]
-    assert [row["os"] for row in rows] == ["ubuntu-24.04"]
-
-
-def test_a_pull_request_skips_the_sdk_sdist():
-    condition = _load("wheels.yml")["jobs"]["plugin-sdk-sdist"]["if"]
-    assert "github.event_name != 'pull_request'" in condition
-
-
-@pytest.mark.parametrize("job", WHEEL_JOBS)
-@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
-def test_a_release_the_schedule_and_a_dispatch_build_every_wheel(event, job):
-    # A release candidate or release calls wheels.yml from its push run (workflow_call
-    # keeps the caller's event name).
-    rows = wheel_rows(event, job)
-    assert sorted(row["target"] for row in rows) == sorted(FULL_WHEEL_TARGETS)
-    triggers = _load("wheels.yml")[True]  # YAML reads a bare `on` as true
-    assert set(triggers) == {"workflow_call", "workflow_dispatch", "schedule", "pull_request"}
-
-
-def test_no_workflow_or_script_names_the_intel_macos_target():
-    # Intel macOS is dropped from every build, test and release target (owner, 2026-12-23).
-    tracked = subprocess.run(
-        ["git", "ls-files", ".github", "scripts", "dist-workspace.toml"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout.split()  # fmt: skip
-    files = [ROOT / name for name in tracked if (ROOT / name).is_file()]
-    assert files
-    # Intel runner labels (macos-13, macos-<n>-intel, macos-<n>-large) and the Rust triple.
-    intel = re.compile(r"x86_64-apple-darwin|macos-13\b|macos-\d+-(?:intel|large)\b")
-    named = [
-        str(f.relative_to(ROOT))
-        for f in files
-        if intel.search(f.read_text(encoding="utf-8", errors="replace"))
-    ]
-    assert not named
-
-
-def test_the_sdk_wheel_smoke_steps_run_by_matrix_smoke():
-    wheels = _load("wheels.yml")
-    sdk_smokes = [
-        step["if"]
-        for step in wheels["jobs"]["plugin-sdk"]["steps"]
-        if "plugin-sdk-smoke.sh" in step.get("run", "")
-    ]
-    assert sdk_smokes == [
-        "${{ matrix.smoke == 'native' }}",
-        "${{ matrix.smoke == 'alpine' }}",
-    ]

@@ -47,7 +47,7 @@ The arguments after `--` reach nextest as test-name filters, so a nextest filter
 
 The issue samples run on pull requests. The rule examples, format samples and corpus documents are `heavy_` tests: the merge queue runs them and the `ci-pr` nextest profile (`.config/nextest.toml`) leaves them out. The stacklok pages and the all-Markdown run are `nightly_` tests, and the `nightly` profile runs them.
 
-The RST sample needs a docutils that the adapter accepts (the 0.21 series or later). Without one, the test skips the sample and its run, unless `SLOPVAC_RST_LIVE` is set. Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. `tests/test_docutils_pin.py` keeps the three pins in step.
+The RST sample needs a docutils that the adapter accepts (the 0.21 series or later). Without one, the test skips the sample and its run, unless `SLOPVAC_RST_LIVE` is set. Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`.
 
 ## Change a snapshot
 

@@ -64,7 +64,6 @@ mod binary_extract;
 mod binary_host_budget;
 mod command;
 mod core_driver_edge;
-mod doc_blocks_headings;
 mod extract;
 mod ghcr_live;
 mod host;

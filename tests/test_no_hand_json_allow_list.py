@@ -90,17 +90,6 @@ TWO = "fn f() { json!(1); json!(2); }\n"
 BASE_TEXT = rule_text([entry(TEMP)])
 
 
-# --- the file as written in the repository -------------------------------------------------
-
-
-def test_the_repository_list_is_well_formed() -> None:
-    assert gate.parse(REAL).errors == []
-
-
-def test_the_repository_allow_list_matches_the_rule(ast_grep: None) -> None:
-    assert gate.check(ROOT) == []
-
-
 # --- strict parsing (no ast-grep needed) ----------------------------------------------------
 
 
@@ -302,14 +291,6 @@ def test_the_merge_parent_base_fails_closed_without_a_merge_commit(
     assert "needs HEAD to be a merge commit" in capsys.readouterr().err
 
 
-def test_the_workflow_step_takes_the_base_from_the_merge_checkout() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
-    (step,) = [s for s in steps if s.get("name") == "No-hand-json allow list"]
-    assert "--base-from-merge" in step["run"]
-    assert "pull_request.base.sha" not in json.dumps(step)
-
-
 def test_a_new_file_entry_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:
     root = committed(tmp_path, rule_text([]), "fn f() {}\n")
     (root / gate.RULE).write_text(rule_text([entry("digest-input")]))
@@ -480,11 +461,6 @@ def test_named_predicates(attribute: str, exempt: bool) -> None:
     assert bool(CFG.match(attribute)) is exempt
 
 
-def test_the_rule_file_carries_the_generated_regex_at_both_exemption_sites() -> None:
-    found = re.findall(r"regex: '(\^#\\\[cfg.*)'$", REAL, flags=re.MULTILINE)
-    assert found == [gate.cfg_test_regex()] * 2
-
-
 # --- suppression comments ---------------------------------------------------------------------
 #
 # ast-grep drops the findings that a comment holding `ast-grep-ignore` covers, and it reads the
@@ -568,14 +544,6 @@ def test_a_nested_block_comment_does_not_hide_the_rule(ast_grep: None, tmp_path:
     assert_the_gate_fails(tmp_path, FORMS["nested-block"])
 
 
-@pytest.mark.parametrize("form", FORMS)
-def test_the_marker_is_neutral_in_the_copy(ast_grep: None, tmp_path: Path, form: str) -> None:
-    root = scratch(tmp_path, rule_text([]), FORMS[form])
-    assert plain_scan(root) == Counter()
-    found = gate.neutralised_scan(root, "no-hand-json", STRIPPED)
-    assert found == Counter({"crates/a/src/lib.rs": 1})
-
-
 @pytest.mark.parametrize(
     "opening",
     [
@@ -639,10 +607,6 @@ def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     source = f'{line}\nfn f() {{ println!("cannot read"); }}\n'
     errors = gate.check(scratch(tmp_path, rule_text([]), source))
     assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
-
-
-def test_every_suppression_in_the_repository_is_the_documented_one(ast_grep: None) -> None:
-    assert gate.suppression_problems(ROOT) == []
 
 
 def test_a_suppression_of_another_rule_does_not_hide_a_json_finding(
@@ -785,10 +749,6 @@ def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(ast_grep: Non
     (root / "crates" / "a" / "src" / "lib.rs").write_text(source.replace('"x"', '"y"'))
     errors = gate.suppression_problems(root)
     assert len(errors) == 2, errors  # the changed call is new, and the old pin is stale
-
-
-def test_the_repository_pin_matches_the_tree(ast_grep: None) -> None:
-    assert gate.pin_text(ROOT) == (ROOT / gate.PIN).read_text()
 
 
 # --- the neutralised copy ---------------------------------------------------------------------

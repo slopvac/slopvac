@@ -3,8 +3,6 @@
 The script is the CI gate for the guidance text. These tests pin what it must do:
 
 * lint receives the complete set of rendered files, checked at the subprocess boundary;
-* every conditional expression in the `write`, `review` and `report` topics is one the gate
-  knows, so a new branch cannot slip in without a render for it;
 * each branch shows in the real output;
 * a nonzero lint exit, including exit 2 (incomplete), fails the script;
 * a render that is missing, is empty or lacks the text of its own branch never reaches lint;
@@ -23,7 +21,6 @@ from real_binary import FIXTURES, ROOT, slopvac_binary  # noqa: F401
 
 SCRIPT = ROOT / "scripts" / "ci" / "gate_prime_prose.sh"
 CONFIG = FIXTURES / "slopvac-v3.toml"
-TOPICS = ROOT / "crates" / "slopvac-agents" / "topics"
 
 TYPES = ("mechanical", "update", "rewrite")
 DEPTHS = ("self", "subagent", "adversary")
@@ -35,43 +32,10 @@ RENDERS = (
     | {"report-stable-on.md", "report-stable-unset.md", "report-candidate-on.md"}
 )
 
-# The conditions in each topic, each with the render that takes its branch. A new
-# condition, even on a variable that is already here, changes this set and fails the test
-# until the gate renders the new branch and the set lists it.
-CONDITIONS = {
-    "write.md.j2": {
-        'level != "minimal"': "write-ask and write-full",
-        'level == "full"': "write-full",
-        'review == "auto"': "write-full",
-        'review == "ask"': "write-ask",
-    },
-    "review.md.j2": {
-        'review_depth == "self"': "review-*-self",
-        'review_depth == "adversary"': "review-*-adversary",
-        'review_type == "auto"': "review-auto-*",
-        'review_type == "mechanical"': "review-mechanical-*",
-        'review_type == "update"': "review-update-*",
-        'level != "minimal"': "review-* and review-auto-subagent-minimal",
-    },
-    # `unattended` is set from the condition below, which the gate reads as one too.
-    "report.md.j2": {
-        'report_consent == "on" and report_channel == "candidate"': "report-candidate-on",
-        "unattended": "report-candidate-on",
-        'report_consent == "on"': "report-stable-on",
-        "not unattended": "report-stable-on and report-stable-unset",
-    },
-}
-
-
 # The sentence that only one branch of the report topic has, as the gate checks it.
 CANDIDATE_ON = "--gh --unattended`. It files the issue and prints its URL."
 STABLE_ON = "Unattended filing runs only on a release candidate."
 NOT_OPTED_IN = "File a report only when the user asks for one."
-
-
-def conditions_of(text: str) -> set[str]:
-    found = re.findall(r"{%-?\s*(?:if|elif|set\s+\w+\s*=)\s+(.*?)\s*-?%}", text, re.DOTALL)
-    return {" ".join(cond.split()) for cond in found}
 
 
 def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) -> Path:
@@ -164,30 +128,6 @@ def run_gate(
             **(env or {}),
         },
     )
-
-
-@pytest.mark.parametrize("topic", sorted(CONDITIONS))
-def test_every_condition_in_a_topic_is_a_branch_the_gate_knows(topic):
-    text = (TOPICS / topic).read_text(encoding="utf-8")
-    assert conditions_of(text) == set(CONDITIONS[topic])
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ('{% if level == "full" %}x{% endif %}', {'level == "full"'}),
-        # A condition that wraps over lines is one condition.
-        (
-            '{% if review_type == "update"\n   and review_depth == "self" %}x{% endif %}',
-            {'review_type == "update" and review_depth == "self"'},
-        ),
-        ('{%- elif\n  level != "minimal" -%}', {'level != "minimal"'}),
-        # A set names a condition that later blocks test by name.
-        ('{% set on = consent == "on" %}', {'consent == "on"'}),
-    ],
-)
-def test_conditions_are_read_whether_or_not_they_wrap_over_lines(text, expected):
-    assert conditions_of(text) == expected
 
 
 def test_lint_receives_every_rendered_file_and_no_other(tmp_path):

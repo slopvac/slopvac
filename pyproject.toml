@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  # scripts/gen_sdk_models.py pins the same version; the SDK models test checks that.
+  # scripts/gen_sdk_models.py pins the same version and refuses to run with another one.
   # tests/test_typecheck.py in the SDK runs it: pyright as a wheel that bundles its own Node.
   "basedpyright==1.40.3",
   "datamodel-code-generator==0.106.0",

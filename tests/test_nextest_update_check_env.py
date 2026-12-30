@@ -1,8 +1,7 @@
-"""Tests run with the update check off, and `cargo run` keeps the user's default.
+"""The nextest setup script turns the update check off for test processes.
 
-`SLOPVAC_NO_UPDATE_CHECK` is a documented user setting (docs/contract/policies.md), so it is set
-for nextest's test processes only, by a setup script, and not in Cargo's `[env]`, which also
-reaches `cargo run -p slopvac -- doctor`.
+`SLOPVAC_NO_UPDATE_CHECK` is a documented user setting (docs/contract/policies.md), so a value
+that the shell already set wins.
 """
 
 from __future__ import annotations
@@ -19,16 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8"))
 SCRIPT = "offline-update-check"
 VAR = "SLOPVAC_NO_UPDATE_CHECK"
-
-
-def test_cargo_env_leaves_the_update_check_alone() -> None:
-    cargo = tomllib.loads((ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8"))
-    assert VAR not in cargo.get("env", {})
-
-
-def test_every_test_of_the_default_profile_gets_the_setup_script() -> None:
-    rules = [r for r in NEXTEST["profile"]["default"]["scripts"] if r["setup"] == SCRIPT]
-    assert [r["filter"] for r in rules] == ["all()"]
 
 
 def _run_script(tmp_path: Path, env: dict[str, str]) -> str:

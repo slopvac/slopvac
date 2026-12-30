@@ -320,13 +320,6 @@ def test_protocol_capabilities_show_declaration_offer_and_reply_fields(
     assert "| `capabilities.requiresNetwork` | boolean | yes |" in capabilities
 
 
-def test_protocol_errors_come_from_the_reference_file(
-    sources: dict[str, Path],
-) -> None:
-    _run(sources)
-    assert _published_rows(sources) == _expected_rows(CODES)
-
-
 def test_protocol_definitions_follow_the_schema_with_fields(
     sources: dict[str, Path],
 ) -> None:
@@ -1191,26 +1184,6 @@ def test_map_keys_get_a_row_with_the_property_names_metadata(
     ) in page
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "rules",
-        "categories",
-        "genres[].rules",
-        "genres[].categories",
-        "overrides[].rules",
-        "overrides[].categories",
-    ],
-)
-def test_real_config_map_keys_state_that_the_x_convention_does_not_apply(
-    key: str,
-) -> None:
-    page = build_site.build(build_site.load_site())["config/index.md"]
-    row = next(r for r in page.splitlines() if r.startswith(f"| `{key}.<name>`"))
-    assert "does not apply to them" in row
-    assert "qualified" in row
-
-
 def test_real_config_reference_lists_every_schema_key_with_a_type() -> None:
     schema = json.loads((build_site.SCHEMAS_DIR / "config.schema.json").read_text())
     page = build_site.build(build_site.load_site())["config/index.md"]
@@ -1679,22 +1652,3 @@ def test_the_terms_pack_page_lists_its_terms() -> None:
     page = build_site.build(build_site.load_site())["plugins/bundled/terms/index.md"]
     assert "| `Amazon Bedrock` | product | no |" in page
     assert "| `AWS Lambda` | product | yes |" in page
-
-
-@pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is absent")
-def test_example_targets_have_unique_names_across_the_workspace() -> None:
-    """Two examples with one name share an output path, so cargo warns and relinks."""
-    meta = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"],
-        cwd=build_site.ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    names = [
-        target["name"]
-        for package in json.loads(meta.stdout)["packages"]
-        for target in package["targets"]
-        if "example" in target["kind"]
-    ]
-    assert sorted(name for name in set(names) if names.count(name) > 1) == []

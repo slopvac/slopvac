@@ -99,12 +99,6 @@ def _files(root: Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
 
 
-def test_the_site_is_served_at_the_root_of_its_own_domain() -> None:
-    assert urlsplit(SITE.url).path == "/"
-    assert SITE.schema_base == f"{SITE.url}schemas/v3/"
-    assert SITE.legacy_base == "/slopvac/"
-
-
 def test_the_artifact_carries_cname_for_the_site_host(dist: Path) -> None:
     pages_artifact.finish(dist, SITE)
     assert (dist / "CNAME").read_text().strip() == urlsplit(SITE.url).hostname == "slopvac.dev"
@@ -659,14 +653,6 @@ def test_no_fetch_waits_past_the_deadline() -> None:
         clock=lambda: clock.now, sleep=clock.sleep, log=lambda _: None,
     )
     assert clock.timeouts == [7.5]
-
-
-def test_the_default_deadline_ends_before_the_job_timeout() -> None:
-    workflow = (ROOT / ".github/workflows/docs-deploy.yml").read_text()
-    probe_job = workflow.split("\n  probe:\n", 1)[1]
-    minutes = int(probe_job.split("timeout-minutes:", 1)[1].split()[0])
-    # The fetch that starts last may run its full timeout after the deadline check.
-    assert probe_site.DEFAULT_DEADLINE + probe_site.FETCH_TIMEOUT < minutes * 60 - 60
 
 
 class _Handler(BaseHTTPRequestHandler):

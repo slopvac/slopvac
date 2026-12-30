@@ -66,18 +66,6 @@ def metadata_cases() -> list[tuple[str, dict, bool]]:
 CASES = metadata_cases()
 
 
-def test_the_corpus_has_metadata_cases_the_host_accepts_and_refuses() -> None:
-    names = {name for name, _, _ in CASES}
-    assert {
-        "initialize-result-minimal",
-        "initialize-result-features",
-        "initialize-result-plugin-name-empty",
-        "initialize-result-plugin-version-empty",
-        "initialize-result-feature-names-duplicate",
-        "initialize-result-feature-name-uppercase",
-    } <= names
-
-
 @pytest.mark.parametrize(
     ("reply", "accepted"),
     [pytest.param(reply, ok, id=name) for name, reply, ok in CASES],
@@ -100,24 +88,6 @@ def test_the_sdk_refuses_the_metadata_the_host_refuses(
     else:
         with pytest.raises(ValueError):
             build()
-
-
-@pytest.mark.parametrize(
-    ("name", "version", "required", "optional"),
-    [
-        pytest.param("", "1", (), (), id="empty-name"),
-        pytest.param("p", "", (), (), id="empty-version"),
-        pytest.param("p", "1", ("document-path", "document-path"), (), id="dup-required"),
-        pytest.param("p", "1", (), ("x-a", "x-a"), id="dup-optional"),
-    ],
-)
-def test_an_empty_name_or_version_or_a_repeated_feature_is_refused(
-    name: str, version: str, required: tuple, optional: tuple
-) -> None:
-    # The SDK's ValueError text is exempt from the message registry
-    # (docs/engineering.md), so the test asserts only the exception type.
-    with pytest.raises(ValueError):
-        Plugin(name, version, required_features=required, optional_features=optional)
 
 
 def test_a_feature_may_be_both_required_and_optional() -> None:

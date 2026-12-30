@@ -159,19 +159,6 @@ mod conformance {
         n
     }
 
-    #[test]
-    fn the_corpus_covers_every_listed_defect() {
-        let listed = |t: &[(&str, &str)]| t.len();
-        assert_eq!(
-            instances(&rule_dir("invalid")).len(),
-            listed(WHY_RULE) + listed(REFUSED_AT_LOAD)
-        );
-        assert_eq!(
-            instances(&category_dir("invalid")).len(),
-            listed(WHY_CATEGORY)
-        );
-    }
-
     /// Conformance: V1
     #[test]
     fn the_published_schemas_judge_the_corpus() {

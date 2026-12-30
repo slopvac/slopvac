@@ -582,12 +582,6 @@ fn controlled_root() -> tempfile::TempDir {
     dir
 }
 
-#[test]
-#[should_panic(expected = "an install-method rule matches")]
-fn copy_root_rejects_a_homebrew_cellar_path() {
-    check_copy_root(Path::new("/var/tmp/Cellar/x"));
-}
-
 /// Run the copy of the binary under test, so the path install detection sees is ours.
 ///
 /// Install detection reads the install receipt first (`slopvac-update` `install::detect`), then

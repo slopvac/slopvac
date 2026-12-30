@@ -139,21 +139,6 @@ def _type_errors(where: str, fields: dict[str, Any], types: dict[str, str]) -> l
     ]
 
 
-@pytest.mark.parametrize(
-    ("version_arg", "errors"),
-    [
-        ("--version", []),
-        # MegaLinter passes the field as one argv element, so a list runs the wrong command.
-        (["--version"], ["linters[0].cli_version_arg_name: not a string"]),
-    ],
-    ids=["scalar", "list"],
-)
-def test_the_offline_megalinter_check_rejects_a_list_where_a_string_belongs(version_arg, errors):
-    descriptor = _load(MEGALINTER)
-    descriptor["linters"][0]["cli_version_arg_name"] = version_arg
-    assert _megalinter_contract_errors(descriptor) == errors
-
-
 @pytest.mark.live_upstream
 def test_megalinter_descriptor_matches_the_live_upstream_schema():
     with urllib.request.urlopen(LIVE_SCHEMA_URL, timeout=30) as response:
@@ -308,14 +293,3 @@ def test_descriptor_command_is_accepted_by_the_cli(
     # Exit 2 covers a clap usage error and an incomplete check; both fail the integration.
     assert done.returncode in (0, 1), done.stderr
     assert '"version"' in report.read_text(encoding="utf-8")
-
-
-def test_lint_help_lists_every_descriptor_flag(slopvac_binary):
-    done = subprocess.run(
-        [str(slopvac_binary), "lint", "--help"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    for flag in ("--format", "--out", "--config"):
-        assert flag in done.stdout

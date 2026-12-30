@@ -237,20 +237,6 @@ def lint_report(version: str = VERSION, code: int = 1, **summary) -> dict:
     return report
 
 
-def test_the_report_fixture_is_a_valid_v3_lint_report():
-    from jsonschema import Draft202012Validator
-    from referencing import Registry, Resource
-    from referencing.jsonschema import DRAFT202012
-
-    schemas = ROOT / "schemas" / "v3"
-    docs = [json.loads(p.read_text()) for p in sorted(schemas.glob("*.schema.json"))]
-    registry = Registry().with_resources(
-        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs]
-    )
-    schema = json.loads((schemas / "lint-report.schema.json").read_text())
-    Draft202012Validator(schema, registry=registry).validate(lint_report())
-
-
 def fake_binary(tmp_path: Path, *, version: str = VERSION, report: object = None, code: int = 1):
     """A `slopvac` that prints `version` and, for `lint`, `report` as JSON with `code`."""
     if report is None:

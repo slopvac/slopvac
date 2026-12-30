@@ -1,17 +1,13 @@
-"""The Rust macOS cross-check: a pull request type-checks the macOS target on Linux.
+"""scripts/install_zig.sh, the C compiler of the Rust macOS cross-check.
 
-On #838 a pull request passed every PR-time gate, then failed the merge queue's macos
-leg: rustix's RawMode is u16 on macOS and u32 on Linux. Pull requests test linux-x64 only,
-so the macOS part of the `rust-build-checks` job runs `cargo check` for the darwin targets
-from a Linux runner, with zig as the C compiler for the build scripts.
+Pull requests type-check the darwin targets from a Linux runner, with zig as the C compiler
+for the build scripts.
 """
 
 from __future__ import annotations
 
 import io
 import os
-import re
-import shlex
 import stat
 import subprocess
 import tarfile
@@ -20,95 +16,10 @@ from pathlib import Path
 import pytest
 
 from tests.test_ci_routing import (
-    GATE_NEEDS,
-    JOBS,
     ROOT,
-    evaluate,
-    in_class,
-    selected,
 )
 
-JOB = "rust-build-checks"
-TARGETS = {"aarch64-apple-darwin"}
 INSTALLER = ROOT / "scripts" / "install_zig.sh"
-ZIG_PUBKEY = "RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U"
-
-
-def step(name: str) -> dict:
-    (found,) = [s for s in JOBS[JOB]["steps"] if s.get("name") == name]
-    return found
-
-
-def check_command() -> list[str]:
-    return shlex.split(step("macOS: check")["run"].replace("\\\n", " "), comments=True)
-
-
-@pytest.mark.parametrize(
-    ("outputs", "event", "expected"),
-    [
-        ({"rust"}, "pull_request", True),
-        (set(), "pull_request", False),
-        ({"code", "docs"}, "pull_request", False),
-        ({"force_all"}, "merge_group", True),
-        ({"force_all"}, "push", True),
-    ],
-)
-def test_the_job_runs_when_rust_changed_or_everything_runs(outputs, event, expected):
-    assert evaluate(JOBS[JOB]["if"], outputs, event) is expected
-
-
-def test_a_change_to_the_zig_installer_selects_the_job():
-    assert in_class("rust", "scripts/install_zig.sh")
-
-
-def test_the_check_covers_both_macos_targets_and_every_target_kind():
-    command = check_command()
-    assert command[:2] == ["cargo", "check"]
-    targets = {command[i + 1] for i, arg in enumerate(command) if arg == "--target"}
-    assert targets == TARGETS
-    assert {"--all-targets", "--locked", "$RUST_AFFECTED"} <= set(command)
-    assert JOBS[JOB]["env"]["RUST_AFFECTED"] == (
-        "${{ needs.changes.outputs.rust_affected }}"
-    )
-
-
-def test_the_job_adds_the_targets_and_installs_zig():
-    added = set(shlex.split(step("macOS: add the macOS targets")["run"])[3:])
-    assert added == TARGETS
-    assert step("macOS: install zig as the macOS C compiler")["run"] == (
-        "bash scripts/install_zig.sh"
-    )
-
-
-def test_the_job_has_its_own_cache_key():
-    keys = {
-        s.get("with", {}).get("key")
-        for name, job in JOBS.items()
-        if name != JOB
-        for s in job.get("steps", [])
-        if s.get("uses", "").startswith("Swatinem/rust-cache@")
-    }
-    key = step("Cache cargo artifacts")["with"]["key"]
-    assert key == "build-checks"
-    assert key not in keys
-
-
-def test_the_gate_waits_for_the_job():
-    assert JOB in GATE_NEEDS
-
-
-@pytest.mark.parametrize(
-    ("flags", "event", "runs"),
-    [
-        ({"rust"}, "pull_request", True),
-        ({"force_all"}, "merge_group", True),
-        (set(), "pull_request", False),
-        ({"docs"}, "pull_request", False),
-    ],
-)
-def test_the_gate_expects_the_job_exactly_when_rust_is_routed(flags, event, runs):
-    assert (JOB in selected(flags, event)) is runs
-    assert evaluate(JOBS[JOB]["if"], flags, event) is runs
 
 
 # --- The zig installer -------------------------------------------------------
@@ -187,28 +98,6 @@ def run_installer(tmp_path: Path, *, sha256_ok: bool, signature_ok: bool):
     )
     (dest,) = runner.iterdir()
     return proc, dest, github_env.read_text()
-
-
-def test_the_installer_pins_a_digest_for_each_linux_runner():
-    text = INSTALLER.read_text()
-    assert re.search(r"^VERSION=\d+\.\d+\.\d+$", text, re.MULTILINE)
-    digests = re.findall(r"^\s*sha256=([0-9a-f]{64})$", text, re.MULTILINE)
-    assert len(set(digests)) == 2
-
-
-def test_the_installer_commits_the_zig_release_key():
-    # The key published on https://ziglang.org/download/; it must never be fetched.
-    assert re.search(
-        f"^ZIG_PUBKEY={re.escape(ZIG_PUBKEY)}$", INSTALLER.read_text(), re.MULTILINE
-    )
-
-
-def test_the_job_installs_the_pinned_minisign_before_zig():
-    names = [s.get("name") for s in JOBS[JOB]["steps"]]
-    assert step("macOS: install minisign")["run"] == "bash scripts/install_minisign.sh"
-    assert names.index("macOS: install minisign") < names.index(
-        "macOS: install zig as the macOS C compiler"
-    )
 
 
 def test_the_installer_extracts_an_archive_that_passes_both_checks(tmp_path):

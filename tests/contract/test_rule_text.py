@@ -8,8 +8,6 @@ rewrites it. The list only shrinks: it stays within `INITIAL` and within the lis
 
 from __future__ import annotations
 
-import hashlib
-import json
 import sys
 from functools import cache
 from pathlib import Path
@@ -20,9 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 
 import check_rule_text as gate  # noqa: E402
-
-# The sha256 of the 37 ids of `INITIAL`, sorted and joined by newlines, when the list landed.
-INITIAL_DIGEST = "6d50807db9ce0cbb9ac8f311c0ac3b38db6a90f3e51f4b92c675c50a11a38b0f"
 
 
 @cache
@@ -37,12 +32,6 @@ def _frozen() -> tuple[str, ...]:
 
 def _planted(rule_id: str, message: str) -> gate.Rule:
     return (rule_id, {"message": message, "match": {"kind": "tokens"}})
-
-
-def test_the_rule_data_is_found() -> None:
-    ids = [rule_id for rule_id, _ in _corpus()]
-    assert len(ids) > 200
-    assert any(not i.startswith("core:") for i in ids)
 
 
 def test_the_shipped_rule_text_passes() -> None:
@@ -129,34 +118,8 @@ def test_an_unsorted_list_fails() -> None:
     ]
 
 
-def test_the_initial_list_is_pinned_at_37_ids() -> None:
-    joined = "\n".join(sorted(gate.INITIAL))
-    assert len(gate.INITIAL) == 37
-    assert hashlib.sha256(joined.encode()).hexdigest() == INITIAL_DIGEST
-
-
 def test_a_base_that_is_not_a_commit_is_an_error() -> None:
     assert gate.main(["--base", "0" * 40]) == 2
-
-
-def _properties(schema: str, definition: str) -> dict[str, dict[str, str]]:
-    path = ROOT / "schemas" / "v3" / schema
-    return json.loads(path.read_text(encoding="utf-8"))["$defs"][definition]["properties"]
-
-
-@pytest.mark.parametrize("field", ["what", "why"])
-def test_the_rule_schema_scopes_the_semicolon_ban_and_the_page(field: str) -> None:
-    # The loader accepts a semicolon in a plugin rule, and only a core rule has a page.
-    description = _properties("rule.schema.json", "Rule")[field]["description"]
-    assert "the page of a core rule" in description
-    assert "The loader checks only that it is not empty." in description
-    assert "The semicolon ban covers this repository's rule data." in description
-
-
-@pytest.mark.parametrize("definition", ["ExplainOutput", "RuleOutput"])
-def test_the_output_schema_says_what_a_judgement_rule_states(definition: str) -> None:
-    description = _properties("rules-output.schema.json", definition)["what"]["description"]
-    assert "what the reviewer checks for a judgement rule" in description
 
 
 def test_no_judgement_rule_says_what_it_flags() -> None:

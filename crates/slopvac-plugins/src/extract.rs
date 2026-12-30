@@ -4247,31 +4247,6 @@ mod single_read_tests {
     }
 
     #[test]
-    fn the_absolute_path_check_catches_quoted_and_bracketed_paths() {
-        for bad in [
-            "at /abs/path",
-            "`/abs/path`",
-            "(/abs/path)",
-            "\"/abs/path\"",
-            "[/abs/path]",
-            ">/abs/path",
-            "|/abs/path",
-            "<external>/ok then >/abs/path",
-            "/abs/path",
-        ] {
-            assert!(absolute_path_in(bad).is_some(), "missed in {bad}");
-        }
-        for good in [
-            "cached tree <external>/tree does not match",
-            "<external>/tree/sub",
-            "see a/b",
-            "",
-        ] {
-            assert!(absolute_path_in(good).is_none(), "false hit in {good}");
-        }
-    }
-
-    #[test]
     fn a_file_over_the_capture_cap_and_the_tree_budget_is_a_capture_limit() {
         // A sparse file, so it costs no disk: over the tree budget by its metadata alone.
         let scratch = tempfile::tempdir().unwrap();

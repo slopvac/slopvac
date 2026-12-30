@@ -11,8 +11,7 @@ of the `pytest` job in test.yml; `tools` runs as the separate `test-tools` job, 
   CONTRACT_FILES). Needs the binary, nextest and Node.
 
 `full` is the union of the three: the roots that the queue, the nightly run and the release
-gate cover. tests/test_ci_pytest_lanes.py checks that the lanes together cover every test
-file exactly once.
+gate cover.
 
 `tools` and `sdk` run with SLOPVAC_REQUIRE_BIN=1 and no binary, so a test that needs the
 binary and sits in the wrong lane fails there instead of skipping.

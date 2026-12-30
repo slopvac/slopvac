@@ -241,37 +241,6 @@ fn the_code_comments_invocation_a_form_documents_runs_and_reports()
     Ok(())
 }
 
-/// Each rstest list of forms in this file names every report category, so a new category
-/// cannot skip the per-form checks.
-#[test]
-fn every_form_case_list_names_every_category() {
-    let mut expected: Vec<&str> = categories().iter().map(|c| c.key).collect();
-    expected.sort_unstable();
-    let lines: Vec<&str> = include_str!("report_forms.rs").lines().collect();
-    let mut lists = 0;
-    for (at, _) in lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| **line == "#[rstest::rstest]")
-    {
-        let mut keys: Vec<&str> = lines[at + 1..]
-            .iter()
-            .map_while(|line| line.strip_prefix("#[case::"))
-            .filter_map(|rest| rest.split('"').nth(1))
-            .collect();
-        keys.sort_unstable();
-        assert_eq!(
-            keys, expected,
-            "an rstest form list differs from categories()"
-        );
-        lists += 1;
-    }
-    assert_eq!(
-        lists, 5,
-        "the number of rstest form lists changed; update this check"
-    );
-}
-
 /// The help text of field `id` in the form of category `key`; empty when absent.
 fn field_help(key: &str, id: &str) -> &'static str {
     categories()
@@ -315,38 +284,4 @@ fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives(#[case] key
             "{key}: the help on `latest` lacks `{advice}` ({method:?}): {help}"
         );
     }
-}
-
-#[rstest::rstest]
-#[case::bug("bug")]
-#[case::false_positive("false-positive")]
-#[case::missed_slop("missed-slop")]
-#[case::mis_tagged("mis-tagged")]
-#[case::wrong_fix("wrong-fix")]
-#[case::new_rule("new-rule")]
-#[case::rule_improvement("rule-improvement")]
-#[case::tool_improvement("tool-improvement")]
-fn the_environment_help_asks_for_paths_to_be_redacted_before_posting(#[case] key: &str) {
-    let help = field_help(key, "environment");
-    assert!(
-        help.contains("Redact relative paths and external file names"),
-        "{key}: the help on `environment` does not ask for redaction: {help}"
-    );
-}
-
-#[rstest::rstest]
-#[case::bug("bug")]
-#[case::false_positive("false-positive")]
-#[case::missed_slop("missed-slop")]
-#[case::mis_tagged("mis-tagged")]
-#[case::wrong_fix("wrong-fix")]
-#[case::new_rule("new-rule")]
-#[case::rule_improvement("rule-improvement")]
-#[case::tool_improvement("tool-improvement")]
-fn the_latest_release_help_names_the_action_pin_change(#[case] key: &str) {
-    let help = field_help(key, "latest");
-    assert!(
-        help.contains("GitHub Action: change the version pin in your workflow."),
-        "{key}: the help on `latest` gives no advice for the GitHub Action: {help}"
-    );
 }

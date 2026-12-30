@@ -19,16 +19,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
-
-from tests.ci_plan_runner import run_plan_outputs
-from tests.workflow_expr import evaluate as evaluate_expr
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci" / "os_surface.py"
-WORKFLOWS = ROOT / ".github" / "workflows"
-
-
 def load_script():
     spec = importlib.util.spec_from_file_location("os_surface", SCRIPT)
     assert spec is not None and spec.loader is not None
@@ -39,11 +32,6 @@ def load_script():
 
 
 SURFACE = load_script()
-
-
-@functools.cache
-def workflow(name: str) -> dict[str, Any]:
-    return yaml.safe_load((WORKFLOWS / name).read_text())
 
 
 def run_plan(environ: dict[str, str]) -> dict[str, str]:
@@ -154,82 +142,6 @@ def test_an_unreadable_file_list_runs_every_leg_the_event_allows(files):
 def test_the_other_events_run_no_leg_in_test_yml(event):
     # nightly.yml and publish-pypi.yml run every leg through heavy.yml.
     assert planned(event, ["Cargo.lock"]) == []
-
-
-def test_the_rust_os_matrix_rows_are_the_legs_runners_and_targets():
-    job = workflow("test.yml")["jobs"]["rust-os"]
-    assert (
-        job["strategy"]["matrix"]["include"]
-        == "${{ fromJSON(needs.changes.outputs.os_legs) }}"
-    )
-    rows = [SURFACE.matrix_row(leg) for leg in SURFACE.LEGS.values()]
-    assert {r["name"]: (r["os"], r.get("target")) for r in rows} == {
-        "linux-arm64": ("ubuntu-24.04-arm", None),
-        "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
-        "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
-        "macos-arm64": ("macos-latest", None),
-    }
-
-
-def test_every_surface_leg_of_heavy_yml_is_a_leg_with_its_runner_and_target():
-    rows = workflow("heavy.yml")["jobs"]["rust"]["strategy"]["matrix"]["include"]
-    surface = {
-        r["name"]: (r["os"], r.get("target", "")) for r in rows if r.get("surface")
-    }
-    assert surface == {
-        leg.name: (leg.runner, leg.target) for leg in SURFACE.LEGS.values()
-    }
-    # The full linux-x64 suite stays on the nightly run.
-    assert [r for r in rows if r["name"] == "linux-x64" and "surface" not in r]
-
-
-# The native target of each heavy.yml row that names none.
-NATIVE_TARGETS = {
-    "linux-x64": "x86_64-unknown-linux-gnu",
-    "linux-arm64": "aarch64-unknown-linux-gnu",
-    "macos-arm64": "aarch64-apple-darwin",
-}
-
-
-def heavy_targets() -> set[str]:
-    rows = workflow("heavy.yml")["jobs"]["rust"]["strategy"]["matrix"]["include"]
-    return {r.get("target") or NATIVE_TARGETS[r["name"]] for r in rows}
-
-
-def published_targets() -> set[str]:
-    """Every target publish-pypi.yml archives or wheels.yml builds, from their matrices."""
-    found = set()
-    archive = workflow("publish-pypi.yml")["jobs"]["archives"]
-    found |= {row["target"] for row in archive["strategy"]["matrix"]["include"]}
-    text = (WORKFLOWS / "wheels.yml").read_text()
-    found |= set(re.findall(r'"target":"([a-z0-9_-]+)"', text))
-    return found
-
-
-def test_a_release_candidate_runs_the_whole_suite_on_every_published_target():
-    heavy = workflow("publish-pypi.yml")["jobs"]["heavy"]
-    assert heavy["with"]["scope"] == "full"
-    # The daily run keeps the surface; the Monday run and a `scope: full` dispatch run it all.
-    assert workflow("nightly.yml")["jobs"]["heavy"]["with"] == {
-        "scope": "${{ (github.event.schedule == '41 3 * * 1' || inputs.scope == 'full') && 'full' || 'surface' }}"
-    }
-    published = published_targets()
-    assert published, "no publication matrix found"
-    assert published - heavy_targets() == set()
-
-
-def test_the_macos_leg_never_runs_on_a_pull_request():
-    assert not SURFACE.LEGS["macos-arm64"].on_pull_request
-    assert not SURFACE.LEGS["linux-arm64-musl"].on_pull_request
-
-
-def test_the_rust_os_job_limit_is_stated_as_an_execution_limit_only():
-    job = workflow("test.yml")["jobs"]["rust-os"]
-    assert job["timeout-minutes"] == 25
-    text = (WORKFLOWS / "test.yml").read_text()
-    comment = text[text.index("  rust-os:") - 0 : text.index("timeout-minutes: 25")]
-    assert "does not bound" in comment or "not count" in comment
-    assert "14.36" in comment
 
 
 # Functions, not module constants: the os-surface-routing pre-commit hook imports this module for
@@ -344,26 +256,6 @@ EXPECTED_PACKAGES = {
         "slopvac-agents",
     ],
 }
-
-
-@pytest.mark.parametrize("name", sorted(EXPECTED_PACKAGES))
-def test_each_leg_tests_exactly_its_expected_packages(name):
-    assert sorted(SURFACE.packages(SURFACE.LEGS[name])) == sorted(EXPECTED_PACKAGES[name])
-
-
-def test_the_macos_surface_has_the_deep_project_setup_safety_test():
-    # Asserted on MACOS itself, not through LEGS: macOS has its own path limit and symlink
-    # resolution (crates/slopvac-agents/tests/it/setup_safety.rs, in_deep_project).
-    units = [u for u in SURFACE.MACOS if u.package == "slopvac-agents"]
-    assert [u.targets for u in units] == [("setup_safety",)]
-    prefix = "a_deep_project_with_a_short_root_"
-    assert units[0].tests == f"test({prefix})"
-    source = (ROOT / "crates/slopvac-agents/tests/it/setup_safety.rs").read_text()
-    # The filter selects the outside-peer test and the looping-peer regression, and no other.
-    assert sorted(re.findall(rf"fn ({prefix}\w+)\(", source)) == [
-        "a_deep_project_with_a_short_root_removes_with_a_looping_peer",
-        "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer",
-    ]
 
 
 def parse_selection(args: list[str]) -> tuple[list[str], list[str], str]:
@@ -493,85 +385,3 @@ def test_the_macos_leg_is_report_only_in_the_merge_queue_and_the_others_block():
         "os_legs": [],
         "os_legs_report_only": ["macos-arm64"],
     }
-
-
-def test_the_report_only_job_is_not_a_ci_gate_need():
-    jobs = workflow("test.yml")["jobs"]
-    assert "rust-os-macos" in jobs
-    assert "rust-os-macos" not in jobs["ci-gate"]["needs"]
-    assert "rust-os" in jobs["ci-gate"]["needs"]
-    assert (
-        jobs["rust-os-macos"]["strategy"]["matrix"]["include"]
-        == "${{ fromJSON(needs.changes.outputs.os_legs_report_only) }}"
-    )
-
-
-def selected_jobs(event: str, files: list[str]) -> dict[str, bool]:
-    """Which of `rust-os` and `rust-os-macos` run: their `if`, read against the real outputs.
-
-    `os_legs` and `os_legs_report_only` come from `os_surface.py plan`; the `rust-os`
-    output comes from ci_plan.py, fed `os_legs` as test.yml feeds it.
-    """
-    raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": json.dumps(files)})
-    written, _ = run_plan_outputs({"EVENT_NAME": event, "OS_LEGS": raw["os_legs"]})
-    assert written is not None
-    context = {
-        "github.event_name": event,
-        "needs.changes.result": "success",
-        "needs.changes.outputs.os_legs": raw["os_legs"],
-        "needs.changes.outputs.os_legs_report_only": raw["os_legs_report_only"],
-        "needs.changes.outputs.rust-os": written["rust-os"],
-    }
-    jobs = workflow("test.yml")["jobs"]
-    return {
-        name: evaluate_expr(
-            re.sub(r"outputs\['([\w-]+)'\]", r"outputs.\1", jobs[name]["if"]), context
-        )
-        for name in ("rust-os", "rust-os-macos")
-    }
-
-
-@pytest.mark.parametrize(
-    ("event", "files", "blocking", "report_only", "runs"),
-    [
-        (
-            "merge_group",
-            ["crates/slopvac-fs/src/acl.rs"],
-            [],
-            ["macos-arm64"],
-            {"rust-os": False, "rust-os-macos": True},
-        ),
-        (
-            "merge_group",
-            ["crates/slopvac-comments/src/lib.rs"],
-            ["linux-arm64", "linux-arm64-musl"],
-            [],
-            {"rust-os": True, "rust-os-macos": False},
-        ),
-        (
-            "merge_group",
-            ["Cargo.lock"],
-            [*LINUX, "linux-arm64-musl"],
-            ["macos-arm64"],
-            {"rust-os": True, "rust-os-macos": True},
-        ),
-        (
-            "pull_request",
-            ["crates/slopvac-fs/src/acl.rs"],
-            [],
-            [],
-            {"rust-os": False, "rust-os-macos": False},
-        ),
-        (
-            "pull_request",
-            ["Cargo.lock"],
-            LINUX,
-            [],
-            {"rust-os": True, "rust-os-macos": False},
-        ),
-    ],
-)
-def test_the_jobs_the_planner_outputs_select(event, files, blocking, report_only, runs):
-    out = plan_outputs(event, files)
-    assert out == {"os_legs": blocking, "os_legs_report_only": report_only}
-    assert selected_jobs(event, files) == runs

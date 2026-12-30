@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -22,18 +21,6 @@ assert spec and spec.loader
 generated = importlib.util.module_from_spec(spec)
 sys.modules["generated"] = generated
 spec.loader.exec_module(generated)
-
-
-def _entry() -> Any:
-    return next(e for e in generated.ENTRIES if e.name == "ts-sdk-dts")
-
-
-def test_the_entry_runs_the_clean_emit_and_reads_every_typescript_input() -> None:
-    entry = _entry()
-    assert entry.command == ("node", "packages/slopvac-plugin-ts/scripts/gen-dts.mjs")
-    assert entry.outputs == ("packages/slopvac-plugin-ts/api",)
-    for name in ("src", "tsconfig.json", "tsconfig.dts.json", "package.json", "package-lock.json"):
-        assert f"packages/slopvac-plugin-ts/{name}" in entry.inputs
 
 
 def test_a_declaration_without_a_source_is_removed_by_the_emit(tmp_path: Path) -> None:

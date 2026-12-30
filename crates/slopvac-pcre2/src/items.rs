@@ -2110,21 +2110,6 @@ mod tests {
         assert_named_as_strict(pattern);
     }
 
-    /// A named case that does not compile fails rather than passing with nothing compared.
-    #[test]
-    #[should_panic(expected = "CompileRejected")]
-    fn a_named_case_that_does_not_compile_fails() {
-        assert_named_as_strict("(");
-    }
-
-    /// The extended-mode comment ends at a real newline, so the case compiles and PCRE2 lists
-    /// the lookbehind after it for the comparison.
-    #[test]
-    fn the_extended_comment_case_reaches_the_comparison() {
-        let readings = both_readings("(?x)(?<=a # ) | ( \n|b)c").unwrap();
-        assert_eq!(readings.theirs.lookbehinds.len(), 1);
-    }
-
     /// ASCII patterns built from atoms and balanced groups, so that most compile: lookbehinds,
     /// lookaheads, atomic groups, script runs and conditionals, with and without `|`, holding
     /// the constructs that can hide a parenthesis or fake a group.

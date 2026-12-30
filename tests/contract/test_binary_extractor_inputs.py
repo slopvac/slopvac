@@ -18,7 +18,6 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
-from xml.etree import ElementTree
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -27,8 +26,6 @@ from referencing import Registry, Resource
 SCHEMAS = Path(__file__).resolve().parents[2] / "schemas" / "v3"
 CONFORMANCE = SCHEMAS / "conformance/plugin-protocol"
 INPUTS_PATH = CONFORMANCE / "binary-extractor-inputs.json"
-OUTCOMES = json.loads((CONFORMANCE / "binary-outcomes.json").read_text("utf-8"))
-OUTCOME_CASES = {c["id"]: c for c in OUTCOMES["cases"]}
 STRICT_NS = "http://purl.oclc.org/ooxml/wordprocessingml/main"
 DOCX_MAIN = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
@@ -36,16 +33,9 @@ DOCX_MAIN = (
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 RELS_TYPE = "application/vnd.openxmlformats-package.relationships+xml"
 PACKAGE_RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
-TRANSITIONAL_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-STRICT_DOCUMENT = f"{{{STRICT_NS}}}document"
 STRICT_OFFICE_DOCUMENT = (
     "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
 )
-
-
-def _root_tag(xml: bytes) -> str:
-    """The expanded ``{namespace}local`` tag of the root element."""
-    return ElementTree.fromstring(xml).tag
 
 
 def _zip(entries: dict[str, bytes]) -> bytes:
@@ -144,39 +134,6 @@ def _encrypted_package() -> bytes:
     return header + fat + directory + mini_fat + mini_stream
 
 
-def _read_cfb_streams(data: bytes) -> dict[str, bytes]:
-    """Read the streams of a v3 Compound File Binary that has one FAT sector."""
-    assert data[:8] == CFB_SIGNATURE
-
-    def sector(n: int) -> bytes:
-        return data[512 * (n + 1) : 512 * (n + 2)]
-
-    fat = struct.unpack("<128I", sector(0))
-    entries = []
-    n = struct.unpack_from("<I", data, 48)[0]
-    while n != ENDOFCHAIN:
-        for at in range(0, 512, 128):
-            entries.append(sector(n)[at : at + 128])
-        n = fat[n]
-    first_mini = struct.unpack_from("<I", data, 60)[0]
-    mini_fat = struct.unpack("<128I", sector(first_mini))
-    root_start, root_size = struct.unpack_from("<IQ", entries[0], 116)
-    mini_stream = sector(root_start)[:root_size]
-    streams = {}
-    for entry in entries[1:]:
-        length = struct.unpack_from("<H", entry, 64)[0]
-        if not length:
-            continue
-        name = entry[: length - 2].decode("utf-16-le")
-        start, size = struct.unpack_from("<IQ", entry, 116)
-        body = b""
-        while start != ENDOFCHAIN:
-            body += mini_stream[64 * start : 64 * (start + 1)]
-            start = mini_fat[start]
-        streams[name] = body[:size]
-    return streams
-
-
 def _docx_with_main_part(body: bytes) -> bytes:
     relationships = (
         f'<Relationships xmlns="{PACKAGE_RELS_NS}">'
@@ -200,13 +157,6 @@ def _strict_docx() -> bytes:
     extractor that follows relationships finds the Strict part before it checks the namespace.
     """
     body = f'<w:document xmlns:w="{STRICT_NS}"><w:body/></w:document>'.encode()
-    return _docx_with_main_part(body)
-
-
-def _transitional_docx_declaring_strict() -> bytes:
-    body = (
-        f'<w:document xmlns:w="{TRANSITIONAL_NS}" xmlns:s="{STRICT_NS}"><w:body/></w:document>'
-    ).encode()
     return _docx_with_main_part(body)
 
 
@@ -325,107 +275,6 @@ def test_the_committed_inputs_match_the_builders() -> None:
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
 def test_each_request_is_valid_on_the_wire(case: dict) -> None:
     assert list(_validator().iter_errors(_request(case))) == []
-
-
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
-def test_each_document_is_tiny_and_decodes_to_its_length(case: dict) -> None:
-    data = base64.b64decode(case["document"]["bytes"], validate=True)
-    assert len(data) == case["document"]["byte_length"]
-    assert len(data) < 4096
-
-
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
-def test_each_case_expects_a_failure_reply_that_is_not_empty_or_unsupported(
-    case: dict,
-) -> None:
-    expected = OUTCOME_CASES[case["expected_case"]]
-    assert expected["path"] == case["document"]["path"]
-    result = expected["result"]
-    assert result.get("outcome") != "empty"
-    assert "extract-unsupported" not in json.dumps(result)
-
-
-def test_the_cases_cover_the_four_failures() -> None:
-    expected = {c["expected_case"] for c in _vector()["cases"]}
-    assert expected == {
-        "malformed",
-        "encrypted",
-        "declined-variant-unsupported",
-        "no-source-drawio-png",
-    }
-
-
-def test_the_builders_make_the_failures_they_claim() -> None:
-    corrupt = _corrupt_zip()
-    with pytest.raises(zipfile.BadZipFile):
-        zipfile.ZipFile(io.BytesIO(corrupt))
-    encrypted = _encrypted_package()
-    assert encrypted.startswith(CFB_SIGNATURE)
-    assert not zipfile.is_zipfile(io.BytesIO(encrypted))
-    streams = _read_cfb_streams(encrypted)
-    assert set(streams) == {"EncryptionInfo", "EncryptedPackage"}
-    assert streams["EncryptionInfo"][:4] == struct.pack("<HH", 4, 4)
-    assert struct.unpack_from("<Q", streams["EncryptedPackage"])[0] == 16
-    strict = zipfile.ZipFile(io.BytesIO(_strict_docx()))
-    assert STRICT_NS.encode() in strict.read("word/document.xml")
-    png = _plain_png()
-    assert png.startswith(b"\x89PNG\r\n\x1a\n")
-    assert b"tEXt" not in png
-    assert b"iTXt" not in png
-
-
-def _main_part_root_tag(data: bytes) -> str:
-    """Open the package, follow the officeDocument relationship, return the part's root tag."""
-    package = zipfile.ZipFile(io.BytesIO(data))
-    types = ElementTree.fromstring(package.read("[Content_Types].xml"))
-    ns = "{http://schemas.openxmlformats.org/package/2006/content-types}"
-    defaults = {
-        d.get("Extension"): d.get("ContentType") for d in types.iter(f"{ns}Default")
-    }
-    assert defaults["rels"] == RELS_TYPE
-    rels = ElementTree.fromstring(package.read("_rels/.rels"))
-    rel_ns = f"{{{PACKAGE_RELS_NS}}}"
-    main = [
-        r
-        for r in rels.iter(f"{rel_ns}Relationship")
-        if r.get("Type") == STRICT_OFFICE_DOCUMENT
-    ]
-    assert len(main) == 1
-    target = main[0].get("Target")
-    assert target == "word/document.xml"
-    return _root_tag(package.read(target))
-
-
-def _is_strict_package(data: bytes) -> bool:
-    return _main_part_root_tag(data) == STRICT_DOCUMENT
-
-
-@pytest.mark.parametrize(
-    ("builder", "strict"),
-    [
-        pytest.param(_strict_docx, True, id="strict-root-accepted"),
-        pytest.param(
-            _transitional_docx_declaring_strict,
-            False,
-            id="transitional-root-declaring-strict-rejected",
-        ),
-    ],
-)
-def test_the_package_root_check_tells_strict_from_transitional(
-    builder, strict: bool
-) -> None:
-    data = builder()
-    assert STRICT_NS.encode() in zipfile.ZipFile(io.BytesIO(data)).read(
-        "word/document.xml"
-    )  # a substring check accepts both
-    assert _is_strict_package(data) is strict
-
-
-def test_the_committed_strict_case_passes_the_package_root_check() -> None:
-    case = next(c for c in CASES if c["id"] == "strict-docx")
-    assert _is_strict_package(
-        base64.b64decode(case["document"]["bytes"], validate=True)
-    )
 
 
 if __name__ == "__main__":

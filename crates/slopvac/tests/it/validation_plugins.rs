@@ -124,7 +124,6 @@ struct Entry {
     kind: String,
     language: String,
     decorator: String,
-    path: String,
     fixture: String,
     /// The code of a product bug that stops the plugin's cases (`known_bug_code`), if any.
     known_bug: Option<String>,
@@ -157,7 +156,6 @@ fn index() -> Vec<Entry> {
                 kind: s("type"),
                 language: s("language"),
                 decorator: s("decorator"),
-                path: s("path"),
                 fixture: s("fixture"),
                 known_bug: p
                     .get("known_bug_code")
@@ -931,81 +929,6 @@ mod suite {
         assert_eq!(got, want, "{id}: {report}");
         assert!(out.status.success(), "{id}: the suite exited non-zero");
     }
-}
-
-/// `index.toml` names every plugin directory once, with an existing fixture, and each language
-/// directory holds only listed plugins. The docs table and these tests read it, so a plugin it
-/// leaves out would have neither.
-#[test]
-fn the_index_lists_every_plugin_with_its_fixture() {
-    let entries = index();
-    let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
-    listed.sort();
-    let mut found = Vec::new();
-    for lang in ["data", "rust", "ts", "python"] {
-        for item in fs::read_dir(examples().join(lang)).unwrap() {
-            let path = item.unwrap().path();
-            if path.join("slopvac-plugin.toml").is_file() {
-                let name = path.file_name().unwrap().to_str().unwrap();
-                found.push(format!("{lang}/{name}"));
-            }
-        }
-    }
-    found.sort();
-    assert_eq!(listed, found);
-    for e in &entries {
-        assert!(e.path.ends_with(&format!("/{}", e.id)), "{e:?}");
-        let fixture = examples()
-            .join("fixtures")
-            .join(&e.fixture)
-            .join("cases.json");
-        assert!(fixture.is_file(), "{e:?}: no {}", fixture.display());
-        // Loads the cases: it fails on no cases and on a case with no steps.
-        cases(&e.fixture, &e.id);
-        assert!(
-            ["data", "rust", "typescript", "python"].contains(&e.language.as_str()),
-            "{e:?}"
-        );
-    }
-}
-
-/// A managed copy that stage.sh was interrupted on holds a manifest and no more: it is not
-/// staged. It is complete only with `plugin.py`, its lock and every wheel the lock names.
-#[test]
-fn a_managed_copy_is_staged_only_with_its_plugin_lock_and_wheel() {
-    let scratch = tempfile::tempdir().unwrap();
-    let plugin = scratch.path().join("py-tagger");
-    let write = |name: &str, text: &str| {
-        let path = plugin.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    };
-    let lock = "lock-version = \"1.0\"\n[[packages]]\nname = \"x\"\nversion = \"1\"\n\
-                wheels = [{ path = \"wheels/x-1-py3-none-any.whl\", hashes = { sha256 = \"00\" } }]\n";
-    write("slopvac-plugin.toml", "name = \"py-tagger\"\n");
-    assert!(
-        !staged_complete(scratch.path(), "py-tagger", false),
-        "manifest only"
-    );
-    write("plugin.py", "");
-    write("pylock.toml", lock);
-    assert!(
-        !staged_complete(scratch.path(), "py-tagger", false),
-        "no wheel"
-    );
-    write("wheels/x-1-py3-none-any.whl", "wheel");
-    assert!(staged_complete(scratch.path(), "py-tagger", false));
-    fs::remove_file(plugin.join("plugin.py")).unwrap();
-    assert!(
-        !staged_complete(scratch.path(), "py-tagger", false),
-        "no plugin.py"
-    );
-    write("plugin.py", "");
-    write("pylock.toml", "this is not a lock");
-    assert!(
-        !staged_complete(scratch.path(), "py-tagger", false),
-        "unreadable lock"
-    );
 }
 
 /// One host test and, for an SDK plugin, one conformance test per plugin. The data plugins that

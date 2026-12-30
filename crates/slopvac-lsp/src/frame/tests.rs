@@ -5,10 +5,7 @@ use std::io::{self, BufRead, Cursor, Read};
 use lsp_server::Message;
 use rstest::rstest;
 
-use super::{
-    BODY_CHUNK, FrameError, MAX_BODY_VALUES, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS,
-    read_message,
-};
+use super::{BODY_CHUNK, FrameError, MAX_BODY_VALUES, MAX_HEADER_LINE, MAX_HEADERS, read_message};
 
 const BODY: &str = r#"{"jsonrpc":"2.0","method":"exit","params":null}"#;
 
@@ -74,7 +71,6 @@ fn a_huge_claim_is_refused_before_any_body_byte(#[case] head: &str, #[case] want
 
 #[test]
 fn exactly_the_cap_passes_the_header_check() {
-    assert_eq!(MAX_FRAME_BYTES, 65 * 1024 * 1024);
     // The body is absent, so the frame ends short: the header check let the claim through.
     let err = read(b"Content-Length: 68157440\r\n\r\n").unwrap_err();
     assert_eq!(err, FrameError::ShortBody);

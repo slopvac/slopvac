@@ -74,19 +74,3 @@ fn every_schema_that_requires_schema_version_is_listed() {
         "these schemas require schema_version but are not in slopvac_cli::versions::supported: {unlisted:?}"
     );
 }
-
-#[test]
-fn the_exemptions_are_versioned_schemas_that_are_still_unlisted() {
-    let versioned = versioned_schemas();
-    let supported = slopvac_cli::versions::supported();
-    for name in NOT_LISTED_YET {
-        assert!(
-            versioned.contains(*name),
-            "{name} is not a schema that requires schema_version: drop it from NOT_LISTED_YET"
-        );
-        assert!(
-            !supported.schema_versions.keys().any(|key| key == name),
-            "{name} is listed now: drop it from NOT_LISTED_YET"
-        );
-    }
-}

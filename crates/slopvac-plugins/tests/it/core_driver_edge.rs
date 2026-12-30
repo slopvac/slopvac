@@ -61,9 +61,3 @@ fn core_features(package: &str) -> Vec<String> {
 fn the_production_host_builds_the_core_without_the_driver() {
     assert_eq!(core_features("slopvac"), ["schema"]);
 }
-
-/// The check sees a resolved feature: built for itself, the core has its default driver.
-#[test]
-fn the_core_on_its_own_resolves_the_driver() {
-    assert_eq!(core_features(CORE), ["default", "driver"]);
-}

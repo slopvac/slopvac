@@ -3,9 +3,8 @@
 //! `pyo3-introspection` is an optional dependency of this crate, enabled only by the `stub-gen`
 //! feature that `scripts/generated.py` (entry `py-sdk-stub`) turns on. The wheel is built by
 //! maturin without features, so the normal dependency graph must not reach the generator.
-//! `packages/slopvac-plugin/tests/test_wheel_build.py` checks that the maturin settings ask for
-//! no feature. `cargo tree` reads the lock file and the cached registry index only
-//! (`--offline`), so the test is fast and builds nothing.
+//! `cargo tree` reads the lock file and the cached registry index only (`--offline`), so the
+//! test is fast and builds nothing.
 //!
 //! The positive side, that `--features stub-gen` brings the generator in, has no test here:
 //! the `py-sdk-stub` regeneration gate compiles it. `src/bin/stub_gen.rs` needs

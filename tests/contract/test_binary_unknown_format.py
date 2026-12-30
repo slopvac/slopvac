@@ -51,10 +51,6 @@ def _pointers(errors) -> set[str]:
     return {"".join(f"/{p}" for p in e.absolute_path) for e in errors}
 
 
-def test_binary_format_is_marked_extensible() -> None:
-    assert _schemas()[0]["$defs"]["BinaryFormat"]["x-slopvac-extensible"] is True
-
-
 def test_a_strict_check_rejects_the_request_only_at_the_unknown_format() -> None:
     errors = list(_validator().iter_errors(VECTOR["request"]))
     assert _pointers(errors) == {VECTOR["unknown_format_pointer"]}

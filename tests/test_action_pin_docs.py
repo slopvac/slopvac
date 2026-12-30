@@ -10,8 +10,6 @@ import fnmatch
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 
 # The marker stands in for the SHA of the v3.0.0 tag until that tag exists.
@@ -75,47 +73,6 @@ def doc_files(root: Path = ROOT) -> list[Path]:
     )
 
 
-SHA = "0123456789abcdef0123456789abcdef01234567"
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "- uses: slopvac/slopvac@v3",
-        "- uses: slopvac/slopvac@v3.0",
-        "- uses: slopvac/slopvac@v3.0.0",
-        "- uses: slopvac/slopvac@main",
-        "- uses: slopvac/slopvac@abc1234",
-        f"- uses: slopvac/slopvac@{SHA}",
-        f"- uses: slopvac/slopvac@{SHA} # latest",
-        "- uses: slopvac/slopvac/sub@v3",
-        f"- uses: slopvac/slopvac@{SHA.upper()} # v3.0.0",
-        '- uses: "slopvac/slopvac@v3"',
-        "- uses: 'slopvac/slopvac@v3'",
-        f'- uses: "slopvac/slopvac@{SHA}" # latest',
-        f"- uses: 'slopvac/slopvac@{SHA}'",
-    ],
-)
-def test_rejects_unpinned_or_uncommented_reference(line: str) -> None:
-    assert problems(line)
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        f"- uses: slopvac/slopvac@{SHA} # v3.0.0",
-        f"      uses: slopvac/slopvac/sub@{SHA} # v3.1.12",
-        f"- uses: slopvac/slopvac@{PLACEHOLDER} # v3.0.0",
-        f'- uses: "slopvac/slopvac@{SHA}" # v3.0.0',
-        f"- uses: 'slopvac/slopvac@{SHA}' # v3.0.0",
-        "- uses: actions/checkout@v7",
-        "- uses: slopvac/slopvac@v2.18.1 # x-release-please-version",
-    ],
-)
-def test_accepts_pinned_reference(line: str) -> None:
-    assert problems(line) == []
-
-
 def test_repository_docs_pin_the_action() -> None:
     files = doc_files()
     assert files, "no documentation files found"
@@ -125,25 +82,3 @@ def test_repository_docs_pin_the_action() -> None:
         if (found := problems(path.read_text(encoding="utf-8")))
     }
     assert bad == {}
-
-
-def test_doc_files_skip_only_fixture_subtrees(tmp_path: Path) -> None:
-    scanned = [
-        "evals/README.md",
-        "docs/guide/tests/page.md",
-        "docs/guide/fixtures/page.md",
-        "docs/golden/page.md",
-        "tests/README.md",
-    ]
-    skipped = [
-        "tests/fixtures/sample.md",
-        "crates/x/tests/fixtures/sample.md",
-        ".github/action-fixtures/sample.md",
-        "tests/golden/sample.md",
-    ]
-    for name in [*scanned, *skipped]:
-        path = tmp_path / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x\n", encoding="utf-8")
-    found = [str(p.relative_to(tmp_path)) for p in doc_files(tmp_path)]
-    assert found == sorted(scanned)

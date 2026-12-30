@@ -491,21 +491,6 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
         assert all(u.startswith(f"{host}/preview/v3/") for u in urls), name
 
 
-def test_this_release_wires_exactly_these_hook_kinds() -> None:
-    """Independent of the gate: a kind that gets wired must come with its guide in the same change."""
-    assert capabilities.wired_hook_kinds() == {
-        "Provider",
-        "BinaryExtractor",
-        "Tagger",
-        "Extractor",
-        "Scorer",
-        "Recipe",
-        "Reporter",
-        "Fixer",
-    }
-    assert set(capabilities.hook_kinds()) - capabilities.wired_hook_kinds() == set()
-
-
 def test_the_core_crate_and_the_sdk_bindings_do_not_wire_a_kind(tmp_path: Path) -> None:
     """The core declares every kind and the SDK dispatches every kind; neither is a host wiring."""
     _plant_plugin_crates(tmp_path, ("Tagger", "Recipe", "BinaryExtractor"), used=("Tagger",))

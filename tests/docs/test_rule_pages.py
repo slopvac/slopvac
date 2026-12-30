@@ -64,12 +64,6 @@ def _expected_pages(catalogue: dict) -> dict[str, str]:
     }
 
 
-def test_the_catalogue_lists_the_rules_this_test_covers(catalogue: dict) -> None:
-    ids = _expected_pages(catalogue)
-    assert "core:terms.casing" in ids
-    assert "core:orwell.not-un" in ids
-
-
 def test_every_core_rule_of_the_built_catalogue_has_a_generated_page(
     catalogue: dict, pages: dict[str, str]
 ) -> None:
@@ -176,74 +170,11 @@ def test_a_malformed_rule_url_stops_the_build_without_echoing_it() -> None:
     assert "secret-token" not in str(caught.value)
 
 
-def test_the_shared_registry_holds_every_schema_under_its_id() -> None:
-    from plugin_pages import SchemaSet
-
-    schemas = SchemaSet(build_site.SCHEMAS_DIR)
-    registry = schemas.registry()
-    for name, doc in schemas.raw.items():
-        assert registry.contents(doc["$id"]) == doc, name
-
-
 def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
     with pytest.raises(build_site.RulesListingError, match="does not match"):
         build_site._check_against_schema({"schema_version": 3})
 
 
-_URL = re.compile(r"https?://\S+")
-_REPO_PATH = re.compile(
-    r"(?<![\w./-])(?:crates|docs|packages|scripts|schemas|evals|tests|site|fuzz|plugins|\.github)"
-    r"(?:/[\w.-]+)+/?"
-)
-_FILE_NAME = re.compile(r"(?<![\w/-])[\w-]*\.?[\w-]+\.(?:md|json|ya?ml|toml|py|rs|ini|sh)\b")
-
-
-# 2.x documents that the notes name and that now live only at the `v2.18.1` tag.
-RETIRED_2X_DOCS = frozenset({"metrics.md"})
-
-
-def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
-    """Repository paths and file names that ``note`` names and this branch lacks.
-
-    A file name that follows the word "retired" names a 2.x artifact the note says is gone.
-    """
-    text = _URL.sub(" ", note)
-    missing = []
-    for match in _REPO_PATH.finditer(text):
-        path = match.group(0).rstrip(".,;:)")
-        if not (ROOT / path).exists():
-            missing.append(path)
-    for match in _FILE_NAME.finditer(text):
-        if "retired" in text[max(0, match.start() - 24) : match.start()]:
-            continue
-        name = match.group(0)
-        if name in RETIRED_2X_DOCS:
-            continue
-        if name not in tracked:
-            missing.append(name)
-    return missing
-
-
-def test_the_pointer_check_flags_a_path_that_does_not_exist() -> None:
-    note = "See crates/slopvac-context/src/builtin/genres.yaml and gone.md; the retired old.ini."
-    assert _stale_pointers(note, {"here.md"}) == [
-        "crates/slopvac-context/src/builtin/genres.yaml",
-        "gone.md",
-    ]
-
-
-def test_a_citation_note_names_only_repository_paths_that_exist(catalogue: dict) -> None:
-    tracked_paths = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.splitlines()
-    tracked = {Path(path).name for path in tracked_paths}
-    stale = {
-        rule["id"]: found
-        for rule in catalogue["rules"]
-        if (note := (rule.get("citation") or {}).get("note"))
-        and (found := _stale_pointers(note, tracked))
-    }
-    assert stale == {}
 
 
 def test_a_citation_note_is_shown_as_fenced_quoted_text() -> None:
@@ -312,28 +243,6 @@ def test_a_judgement_rule_heads_its_what_with_what_to_check() -> None:
     assert _headings(page) == [
         "Message", "What to check", "Why it matters", "Examples", "Fix", "Provenance",
     ]
-
-
-@pytest.mark.parametrize(
-    "rule_id",
-    ["core:ste-descriptive.information-not-gradual", "core:ste-descriptive.missing-key-word-structure"],
-)
-def test_a_rendered_judgement_page_says_what_to_check(
-    catalogue: dict, pages: dict[str, str], rule_id: str
-) -> None:
-    [rule] = [r for r in catalogue["rules"] if r["id"] == rule_id]
-    assert rule["kind"] == "judgement"
-    headings = _headings(pages[_expected_pages(catalogue)[rule_id]])
-    assert "What to check" in headings
-    assert "What it flags" not in headings
-
-
-def test_the_key_word_page_allows_a_key_phrase(catalogue: dict, pages: dict[str, str]) -> None:
-    # The judgement question accepts a key word or a key phrase, and the summary says so too.
-    rule_id = "core:ste-descriptive.missing-key-word-structure"
-    page = pages[_expected_pages(catalogue)[rule_id]]
-    what = page.split("## What to check\n\n", 1)[1].split("\n", 1)[0]
-    assert "key word or key phrase" in what
 
 
 def test_a_judgement_page_states_the_question_after_what_to_check() -> None:

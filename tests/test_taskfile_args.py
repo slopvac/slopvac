@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import stat
 import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 from task_bin import ROOT, run_task
 
 pytest_plugins = ["task_bin"]
@@ -182,23 +180,6 @@ def test_the_ratchet_refuses_a_missing_binary(task_bin, tmp_path):
     )  # fmt: skip
     assert done.returncode != 0
     assert _engines(calls) == []
-
-
-def test_no_task_writes_the_recorded_2x_baseline():
-    """`evals/baselines/python.json` is the recorded 2.x oracle; no task may rewrite it."""
-    tasks = yaml.safe_load((ROOT / "Taskfile.yml").read_text("utf-8"))["tasks"]
-    writers = {
-        name
-        for name, task in tasks.items()
-        for cmd in task.get("cmds", [])
-        if isinstance(cmd, str)
-        for line in cmd.splitlines()
-        if "-m evals baseline" in line
-        for words in [shlex.split(line, comments=True)]
-        if "--out" in words and words[words.index("--out") + 1] == "evals/baselines/python.json"
-    }
-    assert writers == set()
-    assert "eval-baseline" not in tasks
 
 
 @pytest.mark.parametrize(

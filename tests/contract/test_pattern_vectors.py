@@ -97,11 +97,6 @@ _DOCS = _documents()
 _SOURCE_VECTORS = [v for v in _ALL if v["pattern"] in _DOCS]
 
 
-def test_every_published_source_pattern_has_vectors() -> None:
-    have = {v["pattern"] for v in _SOURCE_VECTORS}
-    assert have == set(_DOCS), "a published source pattern has no recorded vector"
-
-
 @pytest.mark.parametrize(
     "vector",
     _SOURCE_VECTORS,

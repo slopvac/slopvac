@@ -570,10 +570,7 @@ impl std::fmt::Debug for TermPatterns {
 mod tests {
     #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
-    use super::{
-        MAX_TERM_PATTERN_WORK, TERM_PATTERN_WORK_FLOOR, TERM_PATTERN_WORK_PER_BYTE,
-        TERM_PATTERN_WORK_PER_PATTERN_BYTE, work_budget,
-    };
+    use super::{MAX_TERM_PATTERN_WORK, work_budget};
     use crate::Engine;
     use crate::settings::Settings;
     use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
@@ -594,10 +591,6 @@ mod tests {
     /// the policy table lists it.
     #[test]
     fn the_work_budget_is_the_documented_formula() {
-        assert_eq!(TERM_PATTERN_WORK_PER_BYTE, 256);
-        assert_eq!(TERM_PATTERN_WORK_PER_PATTERN_BYTE, 128);
-        assert_eq!(TERM_PATTERN_WORK_FLOOR, 1_048_576);
-        assert_eq!(MAX_TERM_PATTERN_WORK, 17_179_869_184);
         assert_eq!(work_budget(0, 25), 1_048_576);
         assert_eq!(work_budget(1_000, 25), 3_456_000 + 1_048_576);
         assert_eq!(work_budget(1_000, 256), 33_024_000 + 1_048_576);

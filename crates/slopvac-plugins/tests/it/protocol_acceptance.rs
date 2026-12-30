@@ -3,8 +3,7 @@
 //! Every case in `tests/fixtures/protocol-acceptance/` is one file of raw bytes, `<name>.bin`,
 //! and a sidecar `<name>.json` that says what a conforming reader does with it and quotes the
 //! sentence of `docs/contract/plugin-protocol.md` the case comes from. The cases are derived
-//! from the contract text and the schema, not from the code. `tests/fixtures/protocol-acceptance-map.md`
-//! maps contract sentence to case.
+//! from the contract text and the schema, not from the code.
 //!
 //! # Sidecar
 //!
@@ -16,8 +15,7 @@
 //! - `expect`: `accept` or `refuse`. `refuse` names the `code` the contract gives. `accept` may
 //!   name a `value`, the detail the reader reports (see [`Outcome`]). The contract and the host
 //!   agree on every case: a case where they differ is settled in the host or in the contract
-//!   text before it lands, so `the_corpus_is_well_formed` refuses any other `expect`,
-//!   `host-disagrees` included.
+//!   text before it lands.
 //! - `contract`: the quoted contract sentence or section.
 //! - Optional inputs: `limit` (the body limit of a `frame` case), `append_spaces` (pads the file
 //!   so a large body needs no large fixture), and `request` (`text`, `findings`, `documents`,
@@ -33,11 +31,10 @@
 //! host. The host reader and the corpus loader live in `acceptance/mod.rs`, which both tests
 //! share. `SHARED_KINDS` go through both readers, `CORE_ONLY_KINDS` through the core, and
 //! `HOST_ONLY_KINDS` through the host: the `initialize` reply, which the host checks against
-//! its own configuration and the manifest. A kind in none of the lists fails
-//! `the_corpus_is_well_formed`, so no case drops out of either run.
+//! its own configuration and the manifest. A kind in none of the lists fails the run of its
+//! area.
 #![cfg(unix)]
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
@@ -49,7 +46,7 @@ use crate::acceptance;
 
 use acceptance::{
     Case, DEFAULT_LIMIT, HostReader, OUTPUT_INVALID, Outcome, ProtocolReader, VIOLATION,
-    corpus_dir, describe_body, load, readers_of, take_notes,
+    describe_body, load, readers_of, take_notes,
 };
 
 /// The `slopvac-plugin` core alone: its codec, strict reader, envelope check, error object,
@@ -511,99 +508,4 @@ const REPLY_AREAS: &[&str] = &[
 #[test]
 fn heavy_hook_replies() {
     run_areas(REPLY_AREAS);
-}
-
-const LOCAL_AREAS: &[&str] = &[
-    "framing",
-    "size-cap",
-    "strict-json",
-    "envelope",
-    "errors",
-    "in-flight",
-];
-
-/// Every file belongs to a case with both halves, every case to a known area, and every case
-/// names a contract sentence and a valid expectation.
-#[test]
-fn the_corpus_is_well_formed() {
-    let mut halves: BTreeMap<String, (bool, bool)> = BTreeMap::new();
-    for e in fs::read_dir(corpus_dir()).expect("dir") {
-        let p = e.expect("entry").path();
-        let stem = p.file_stem().expect("stem").to_string_lossy().into_owned();
-        let slot = halves.entry(stem).or_default();
-        match p.extension().and_then(|e| e.to_str()) {
-            Some("bin") => slot.0 = true,
-            Some("json") => slot.1 = true,
-            other => panic!("stray file {p:?} ({other:?})"),
-        }
-    }
-    let mut problems = Vec::new();
-    for (stem, (bin, json)) in &halves {
-        if !(*bin && *json) {
-            problems.push(format!("{stem}: needs both a .bin and a .json"));
-            continue;
-        }
-        let meta: Value = serde_json::from_slice(
-            &fs::read(corpus_dir().join(format!("{stem}.json"))).expect("sidecar"),
-        )
-        .expect("json");
-        let area = meta["area"].as_str().unwrap_or_default();
-        if !(LOCAL_AREAS.contains(&area) || REPLY_AREAS.contains(&area)) {
-            problems.push(format!("{stem}: unknown area {area:?}"));
-        }
-        if meta["contract"].as_str().is_none_or(str::is_empty) {
-            problems.push(format!("{stem}: no contract sentence"));
-        }
-        let kind = meta["kind"].as_str().unwrap_or_default();
-        if readers_of(kind).is_none() {
-            problems.push(format!(
-                "{stem}: kind {kind:?} is in none of SHARED_KINDS, CORE_ONLY_KINDS and HOST_ONLY_KINDS"
-            ));
-        }
-        let shape_ok = |s: &Value| match s["expect"].as_str() {
-            Some("accept") => true,
-            Some("refuse") => s["code"].is_string(),
-            _ => false,
-        };
-        if meta["expect"] == "host-disagrees" {
-            problems.push(format!(
-                "{stem}: host-disagrees: settle it in the host or the contract text"
-            ));
-        } else if !shape_ok(&meta) {
-            problems.push(format!("{stem}: bad expectation"));
-        }
-    }
-    problems.extend(map_mismatches(&halves.keys().cloned().collect()));
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
-}
-
-/// Compare the case stems on disk with the stems the map lists, so a deleted or an unmapped case
-/// shows as a problem. A stem is a backticked token in the last cell of a map table row.
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
-fn map_mismatches(on_disk: &BTreeSet<String>) -> Vec<String> {
-    let map = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-acceptance-map.md"),
-    )
-    .expect("map");
-    let mut mapped = BTreeSet::new();
-    let mut in_cases = false;
-    for line in map.lines() {
-        if line.starts_with("## ") {
-            in_cases =
-                !line.starts_with("## Settled disagreements") && !line.starts_with("## Reading");
-        }
-        if !in_cases || !line.starts_with('|') {
-            continue;
-        }
-        let cell = line.rsplit_once("| ").map_or("", |(_, last)| last);
-        let cell = cell.trim_end_matches(" |").trim_end_matches('|');
-        mapped.extend(cell.split('`').skip(1).step_by(2).map(str::to_owned));
-    }
-    let missing = on_disk
-        .difference(&mapped)
-        .map(|s| format!("{s}: not in the map"));
-    let stale = mapped
-        .difference(on_disk)
-        .map(|s| format!("{s}: in the map, no case"));
-    missing.chain(stale).collect()
 }

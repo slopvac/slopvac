@@ -314,7 +314,7 @@ def wheel_targets(workflow: Path) -> list[str]:
 
     The matrix lists one JSON row per line; a pull request builds only some of them, but
     a release builds every row, so every row counts here. The CLI and the plugin SDK jobs
-    list the same targets (tests/test_release_smoke.py), so each target counts once.
+    list the same targets, so each target counts once.
     """
     found = list(dict.fromkeys(_TARGET_LINE.findall(workflow.read_text(encoding="utf-8"))))
     if not found:

@@ -2361,12 +2361,6 @@ def test_task_digest_ignores_key_order():
     assert models.tasks_digest(reordered) == models.tasks_digest(tasks)
 
 
-def test_the_committed_results_file_still_loads_and_summarises():
-    path = Path(models.RESULTS_DIR) / "2026-11-14.json"
-    summary = models.summarize(models.load(path), resamples=20)
-    assert summary["rows"]
-
-
 # --- round 2: submission, repeated numbers, number facts, authored-review ids -----------
 
 

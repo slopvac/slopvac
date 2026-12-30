@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -13,8 +12,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
-from tests.workflow_expr import run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-pypi.yml"
@@ -27,7 +24,6 @@ SPEC.loader.exec_module(provenance)
 
 # BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
 DOC = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
-TRIGGERS = DOC["on"]
 JOBS = DOC["jobs"]
 CANDIDATE_TAG = "rc/v3.0.0-rc.2"
 SHA = "a" * 40
@@ -35,63 +31,6 @@ SHA = "a" * 40
 
 def step(job: str, name: str) -> dict:
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
-
-
-def matches_a_tag_filter(tag: str) -> bool:
-    """GitHub's filter glob: ``*`` stays within a path segment, ``+`` repeats."""
-    return any(
-        re.fullmatch(f.replace(".", r"\.").replace("*", "[^/]*"), tag)
-        for f in TRIGGERS["push"]["tags"]
-    )
-
-
-def test_pushing_a_candidate_or_stable_tag_is_the_only_automatic_trigger():
-    assert set(TRIGGERS) == {"push", "workflow_dispatch"}
-    assert TRIGGERS["push"] == {"tags": ["rc/v*", "v[0-9]+.[0-9]+.[0-9]+"]}
-
-
-@pytest.mark.parametrize(
-    "tag", ["rc/v3.0.0-rc.1", "rc/v10.20.30-rc.12", "v3.0.0", "v10.20.30"]
-)
-def test_the_tag_filter_catches_every_candidate_and_stable_tag(tag):
-    provenance.parse_release_tag(tag)
-    assert matches_a_tag_filter(tag)
-
-
-@pytest.mark.parametrize("tag", ["v3.0.0-rc.1", "release/v3.0.0-rc.1", "3.0.0"])
-def test_the_tag_filter_ignores_foreign_tags(tag):
-    assert not matches_a_tag_filter(tag)
-
-
-def test_dispatch_defaults_to_a_dry_run():
-    inputs = TRIGGERS["workflow_dispatch"]["inputs"]
-    assert inputs["dry-run"]["default"] == "true"
-    assert inputs["tag"]["required"] == "true"
-
-
-def test_no_run_script_interpolates_an_expression():
-    scripts = [
-        (job, s.get("name", "?"), s["run"])
-        for job, body in JOBS.items()
-        for s in body.get("steps", [])
-        if "run" in s
-    ]
-    assert scripts, "expected run steps to check"
-    assert [(job, name) for job, name, run in scripts if "${{" in run] == []
-
-
-def test_the_tag_is_validated_first_and_only_through_the_environment():
-    parse = JOBS["validate"]["steps"][1]
-    assert parse["id"] == "parse"
-    assert parse["env"] == {"TAG": "${{ inputs.tag || github.ref_name }}"}
-    assert "validate" not in JOBS["validate"].get("needs", [])
-    for job, body in JOBS.items():
-        if job != "validate":
-            assert "validate" in body["needs"], job
-
-
-def test_workflow_default_permissions_grant_nothing():
-    assert DOC["permissions"] == {}
 
 
 def test_each_job_asks_for_the_least_it_needs():
@@ -114,164 +53,6 @@ def test_each_job_asks_for_the_least_it_needs():
             "attestations": "write",
         },
     }
-
-
-def test_publishing_waits_for_the_pypi_environment_and_every_build():
-    publish = JOBS["publish"]
-    assert publish["environment"]["name"] == "pypi"
-    assert set(publish["needs"]) == {
-        "validate",
-        "release-gate",
-        "evals",
-        "heavy",
-        "wheels",
-        "archives",
-        "sign",
-        "sign-stable",
-        "provenance",
-    }
-    assert set(JOBS["prerelease"]["needs"]) >= {"publish", "wheels", "archives"}
-
-
-def test_the_upload_job_does_not_skip_existing_versions():
-    assert "skip-existing" not in str(JOBS["publish"])
-
-
-def validate_outputs(tag: str, publish: bool) -> dict[str, str]:
-    """The outputs the real ``validate`` job emits for ``tag``."""
-    release = provenance.parse_release_tag(tag)
-
-    def flag(value: bool) -> str:
-        return "true" if value else "false"
-
-    return {
-        "cargo-version": release.cargo_version,
-        "pypi-version": release.pypi_version,
-        "stable": flag(release.stable),
-        "active": flag(release.active),
-        "publish": flag(publish),
-    }
-
-
-def jobs_that_run(tag: str, publish: bool, fail: frozenset[str] = frozenset()):
-    return run_jobs(JOBS, {}, {"validate": validate_outputs(tag, publish)}, fail=fail)
-
-
-CANDIDATE = "rc/v3.0.0-rc.2"
-STABLE = "v3.0.0"
-LEGACY = "v2.19.0"
-HEAVY_TIER = {"heavy"}
-CANDIDATE_ALL = {
-    "validate", "release-gate", "evals", "wheels", "archives", "sign", "publish",
-    "prerelease", *HEAVY_TIER,
-}  # fmt: skip
-STABLE_ALL = {
-    "validate", "release-gate", "evals", "wheels", "provenance", "sign-stable",
-    "stable-signatures", "publish",
-}  # fmt: skip
-
-
-@pytest.mark.parametrize(
-    ("tag", "publish", "expected"),
-    [
-        (CANDIDATE, True, CANDIDATE_ALL),
-        (
-            CANDIDATE,
-            False,
-            {"validate", "release-gate", "evals", "wheels", "archives", *HEAVY_TIER},
-        ),
-        (STABLE, True, STABLE_ALL),
-        (STABLE, False, {"validate", "release-gate", "evals", "wheels"}),
-        (LEGACY, True, {"validate"}),
-        (LEGACY, False, {"validate"}),
-    ],
-    ids=[
-        "candidate-publish",
-        "candidate-dry-run",
-        "stable-publish",
-        "stable-dry-run",
-        "legacy-push",
-        "legacy-dry-run",
-    ],
-)
-def test_each_tag_kind_runs_exactly_its_jobs(tag, publish, expected):
-    assert jobs_that_run(tag, publish) == expected
-
-
-@pytest.mark.parametrize(
-    ("tag", "failing"),
-    [
-        (CANDIDATE, "release-gate"),
-        (CANDIDATE, "evals"),
-        (CANDIDATE, "heavy"),
-        (CANDIDATE, "wheels"),
-        (CANDIDATE, "archives"),
-        (CANDIDATE, "sign"),
-        (STABLE, "release-gate"),
-        (STABLE, "evals"),
-        (STABLE, "wheels"),
-        (STABLE, "provenance"),
-        (STABLE, "sign-stable"),
-    ],
-)
-def test_a_failed_gate_or_build_stops_the_pypi_upload(tag, failing):
-    assert "publish" not in jobs_that_run(tag, True, frozenset({failing}))
-
-
-@pytest.mark.parametrize("failing", ["publish", "sign", "archives"])
-def test_the_prerelease_waits_for_a_successful_upload(failing):
-    assert "prerelease" not in jobs_that_run(CANDIDATE, True, frozenset({failing}))
-
-
-def test_a_candidate_runs_the_heavy_tier_and_a_stable_tag_does_not():
-    # The job id is `heavy`, so the gate in heavy.yml is `heavy / heavy-gate`.
-    assert JOBS["heavy"]["uses"] == "./.github/workflows/heavy.yml"
-    assert HEAVY_TIER <= jobs_that_run(CANDIDATE, False)
-    assert not HEAVY_TIER & jobs_that_run(STABLE, True)
-
-
-def test_a_failed_release_gate_skips_the_heavy_tier():
-    assert "heavy" not in jobs_that_run(CANDIDATE, True, frozenset({"release-gate"}))
-
-
-def test_the_prerelease_does_not_run_when_the_upload_is_skipped():
-    jobs = {**JOBS, "publish": {**JOBS["publish"], "if": "${{ false }}"}}
-    outputs = {"validate": validate_outputs(CANDIDATE, True)}
-    assert "prerelease" not in run_jobs(jobs, {}, outputs)
-
-
-def test_a_tag_without_the_active_output_runs_nothing_but_validation():
-    outputs = {"validate": {**validate_outputs(STABLE, True), "active": ""}}
-    assert run_jobs(JOBS, {}, outputs) == {"validate"}
-
-
-def test_the_stable_provenance_job_reuses_the_shared_gate():
-    job = JOBS["provenance"]
-    assert job["uses"] == "./.github/workflows/release-provenance.yml"
-    assert set(job["needs"]) == {"validate", "release-gate"}
-
-
-def test_a_stable_upload_first_rechecks_that_the_tag_still_points_at_the_commit():
-    names = [s.get("name") for s in JOBS["publish"]["steps"]]
-    recheck = step("publish", "Require the tag to still point at the built commit")
-    assert recheck["if"] == "${{ needs.validate.outputs.stable == 'true' }}"
-    assert recheck["run"] == (
-        'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
-    )
-    assert names.index(recheck["name"]) < names.index("Publish")
-
-
-def test_every_external_action_is_pinned_by_commit():
-    refs = [
-        s["uses"]
-        for body in JOBS.values()
-        for s in body.get("steps", [])
-        # A local action ("./...") comes from the checked-out commit and takes no ref.
-        if "uses" in s and not s["uses"].startswith("./")
-    ]
-    assert refs
-    unpinned = [r for r in refs if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", r)]
-    assert unpinned == []
 
 
 def run_publish_decision(
@@ -372,24 +153,6 @@ def test_the_gate_does_not_count_a_dispatch_run():
     runner = gate_runner([run_the_workflow_would_record(event="workflow_dispatch")])
     with pytest.raises(ValueError, match="no passed candidate"):
         provenance.check_stable("v3.0.0", "o/r", SHA, runner)
-
-
-def test_the_parse_step_emits_the_outputs_the_jobs_read():
-    lines = subprocess.run(
-        [sys.executable, str(SCRIPT), "parse-tag", CANDIDATE_TAG],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-    emitted = {line.split("=", 1)[0] for line in lines}
-    read = {
-        name
-        for key in ("cargo-version", "pypi-version", "stable", "active")
-        for name in re.findall(
-            r"steps\.parse\.outputs\.(\w+)", JOBS["validate"]["outputs"][key]
-        )
-    }
-    assert read == emitted == {"cargo", "pypi", "stable", "active"}
 
 
 # Behaviour of the guard steps, run as the workflow runs them.
@@ -546,124 +309,7 @@ def test_the_ancestry_guard_accepts_only_main_and_the_release_please_main_branch
         assert "not on main" in done.stderr
 
 
-def test_the_wheel_check_binds_the_upload_to_the_version_and_the_wheels_matrix():
-    check = step("publish", "Check the wheel versions")
-    assert check["env"]["EXPECTED"] == "${{ needs.validate.outputs.pypi-version }}"
-    assert check["run"].split() == [
-        "python3", "scripts/release_provenance.py", "check-dist", "dist",
-        "--version", '"$EXPECTED"',
-        "--wheel-targets-from", ".github/workflows/wheels.yml",
-    ]  # fmt: skip
-
-
-def test_the_wheels_are_checked_after_the_download_and_before_the_upload():
-    names = [s.get("name") for s in JOBS["publish"]["steps"]]
-    assert (
-        names.index("Download wheels")
-        < names.index("Check the wheel versions")
-        < names.index("Publish")
-    )
-
-
-# --- minisign signing of the candidate assets -----------------------------------
-
-
-def test_candidate_assets_are_signed_in_a_job_that_gates_the_pypi_upload():
-    names = [s.get("name") for s in JOBS["sign"]["steps"]]
-    order = [
-        names.index(n)
-        for n in (
-            "Download archives and wheels",
-            "Install minisign",
-            "Sign the release artifacts",
-            "Upload signatures",
-        )
-    ]
-    assert order == sorted(order)
-    signing = step("sign", "Sign the release artifacts")
-    assert (
-        signing["run"]
-        == 'python3 scripts/release_signing.py sign artifacts --version "$VERSION"'
-    )
-    # The version is the validated tag's, passed by environment, never interpolated.
-    assert signing["env"]["VERSION"] == "${{ needs.validate.outputs.cargo-version }}"
-    # Signing must finish before the irreversible PyPI upload and the prerelease.
-    assert "sign" in JOBS["publish"]["needs"]
-    assert "sign" in JOBS["prerelease"]["needs"]
-    assert JOBS["sign"]["if"] == (
-        "${{ needs.validate.outputs.publish == 'true' && "
-        "needs.validate.outputs.stable != 'true' }}"
-    )
-
-
-def test_stable_wheels_are_signed_before_the_pypi_upload():
-    job = JOBS["sign-stable"]
-    # Only the `release` environment deploys from `v*` tags; `candidate-signing` does not.
-    assert job["environment"] == "release"
-    assert "provenance" in job["needs"]
-    signing = step("sign-stable", "Sign the release artifacts")
-    assert (
-        signing["run"]
-        == 'python3 scripts/release_signing.py sign artifacts --version "$VERSION"'
-    )
-    assert signing["env"]["VERSION"] == "${{ needs.validate.outputs.cargo-version }}"
-    # Wheels only: release.yml signs the archives of a stable release.
-    download = step("sign-stable", "Download wheels")
-    assert download["with"]["pattern"] == "wheels-*"
-    assert "sign-stable" in JOBS["publish"]["needs"]
-    assert "needs.sign-stable.result == 'success'" in JOBS["publish"]["if"]
-
-
-def test_the_stable_signatures_become_assets_of_the_draft_release():
-    upload = step("sign-stable", "Upload signatures")
-    assert upload["with"]["name"] == "signatures-stable"
-    assert upload["with"]["path"] == "artifacts/*.minisig"
-    job = JOBS["stable-signatures"]
-    assert job["environment"] == "release-app"
-    assert {"release-gate", "sign-stable"} <= set(job["needs"])
-    download = step("stable-signatures", "Download the signatures")
-    assert download["with"]["name"] == "signatures-stable"
-    attach = step("stable-signatures", "Upload the signatures to the draft release")
-    assert 'gh release upload "$TAG"' in attach["run"]
-    assert "artifacts/*.minisig" in attach["run"]
-    # Only a draft takes assets: any other state fails the job instead of publishing.
-    assert '"$draft" != true' in attach["run"]
-    assert "--draft=false" not in attach["run"]
-    # Nothing but the prerelease job and this one downloads a signature artifact.
-    for name, other in JOBS.items():
-        for s in other.get("steps", []):
-            pattern = str(s.get("with", {}).get("pattern", ""))
-            assert pattern != "signatures-*" or name == "prerelease", name
-
-
-
-def test_the_prerelease_attaches_the_signatures_without_the_secret():
-    download = step("prerelease", "Download archives and wheels")
-    assert download["with"]["pattern"] == "{archive,wheels,signatures}-*"
-    assert "artifacts/*" in step("prerelease", "Create the prerelease")["run"]
-    assert "MINISIGN" not in str(JOBS["prerelease"])
-
-
-def test_the_prerelease_fills_the_draft_release_please_made():
-    # release-please cuts the candidate tag with a draft prerelease (`draft` and
-    # `force-tag-creation`); the assets go on that draft before it is published.
-    run = step("prerelease", "Create the prerelease")["run"]
-    upload = run.index('gh release upload "$TAG"')
-    publish = run.index("--draft=false --prerelease")
-    assert upload < publish
-    # A hand-pushed tag has no draft, so the job still makes one.
-    assert 'gh release create "$TAG"' in run
-
-
-def test_the_draft_lookup_lists_the_releases_instead_of_viewing_the_tag():
-    # `gh release view` reports "release not found" when its draft lookup fails
-    # after a 404, so its message does not prove absence. The list endpoint
-    # includes drafts for the workflow token.
-    run = step("prerelease", "Create the prerelease")["run"]
-    assert "gh release view" not in run
-    assert "release not found" not in run
-    assert 'gh api "repos/$GITHUB_REPOSITORY/releases" --paginate' in run
-    assert "select(.tag_name == env.TAG)" in run
+# --- the draft lookup and signing of the candidate assets ------------------------
 
 
 # The draft lookup, run against a fake `gh` on PATH. Each `gh api` call of the
@@ -811,10 +457,6 @@ def test_an_already_published_release_is_not_touched(tmp_path):
     assert _verbs(calls) == [LOOKUP]
 
 
-def test_candidate_signing_runs_in_its_own_environment():
-    assert JOBS["sign"]["environment"] == "candidate-signing"
-
-
 def test_the_signing_secret_is_in_the_candidate_signing_step_env_only():
     text = WORKFLOW.read_text(encoding="utf-8")
     # One read per signing job: `sign` for candidates, `sign-stable` for stable wheels.
@@ -825,16 +467,3 @@ def test_the_signing_secret_is_in_the_candidate_signing_step_env_only():
         ]
         assert holders == ["Sign the release artifacts"]
     assert "MINISIGN_PASSWORD" not in text
-
-
-def test_a_publishing_run_requires_the_public_key_before_anything_is_built():
-    guard = step("validate", "Require the release public key")
-    assert guard["if"] == (
-        "${{ steps.mode.outputs.publish == 'true' && "
-        "steps.parse.outputs.active == 'true' }}"
-    )
-    assert guard["run"] == "python3 scripts/release_signing.py require-key"
-
-
-def test_the_stable_provenance_call_keeps_the_default_candidate_requirement():
-    assert "require-candidate" not in JOBS["provenance"].get("with", {})

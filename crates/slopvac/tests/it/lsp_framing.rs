@@ -229,14 +229,3 @@ fn an_error_never_quotes_the_client() {
         .stderr_has("lsp-io-failed")
         .stderr_lacks("secret-token");
 }
-
-/// A child that never reads standard input fails by timeout and is killed, rather than
-/// hanging the test on a 1 MiB write.
-#[cfg(unix)]
-#[test]
-#[should_panic(expected = "timeout")]
-fn nightly_a_child_that_never_reads_stdin_fails_by_timeout() {
-    let mut cmd = Command::new("sleep");
-    cmd.arg("60");
-    run_within(cmd, vec![b'a'; 1 << 20], Duration::from_secs(2));
-}

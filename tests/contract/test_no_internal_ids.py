@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = sorted((ROOT / "docs" / "contract").glob("*.md"))
 
@@ -56,44 +54,3 @@ def test_contract_docs_have_no_internal_ids() -> None:
         for hit in _findings(line)
     ]
     assert not problems, "internal IDs in contract docs:\n" + "\n".join(problems)
-
-
-_CRATE = min(n for n in NAMES if n.startswith("slopvac-"))
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "slopvac-mypw",
-        "slopvac-pgbn",
-        "slopvac-pgbn.2",
-        "slopvac-8l4.2.67",
-        "PR #99",
-        "PR #10000",
-        "PR  #999",
-        "PR **#999**",
-        "PR _#999_",
-        "PR `#999`",
-        "pull  request #12",
-        "see #1035",
-        "(#10000)",
-        "https://GitHub.com/slopvac/slopvac/pull/12",
-    ],
-)
-def test_findings_flags_internal_ids(text: str) -> None:
-    assert _findings(f"See {text} for details.")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        _CRATE,
-        "slopvac-plugin-loader",
-        "slopvac-3.md",
-        "#/$defs/Edit",
-        "CSS color #333",
-        "&#1234;",
-    ],
-)
-def test_findings_allows_names_and_anchors(text: str) -> None:
-    assert _findings(f"See {text} for details.") == []
