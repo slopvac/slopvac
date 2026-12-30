@@ -3,9 +3,9 @@
 
 The release gate ran six Rust suites as nextest items, each with `--no-tests=fail`: golden,
 accuracy, the compatibility preserve rows, conformance, the HTML report snapshots and
-migration end-to-end. They now run inside `heavy` (heavy.yml, `scope: full`) on every release
-candidate, under the broad `ci` and `nightly` profiles, where a suite whose tests were all
-deleted or renamed would drop out with the rest still green. publish-pypi.yml's
+migration end-to-end. They now run inside `heavy` (heavy.yml) in the merge queue entry of every
+release PR, under the broad `ci` and `nightly` profiles, where a suite whose tests were all
+deleted or renamed would drop out with the rest still green. release-build.yml's
 `heavy-suites` job runs this script on the JUnit reports of heavy's linux-x64 partitions: the
 tests that run did, not a second run. It fails unless each suite has at least one testcase
 that ran and passed.
@@ -51,7 +51,7 @@ SUITES: dict[str, tuple[str | None, re.Pattern[str]]] = {
 # `rerunFailure` beside a final pass, so those still count as passed.
 _NOT_PASSED = ("failure", "error", "skipped")
 
-# The artifacts publish-pypi.yml's heavy-suites job downloads into DIR, one per linux-x64
+# The artifacts release-build.yml's heavy-suites job downloads into DIR, one per linux-x64
 # partition of heavy.yml, and the nextest profiles whose report each one holds: heavy.yml's
 # upload step keeps `target/nextest/<profile>/junit.xml`, so a report lands at
 # `DIR/<partition>/<profile>/junit.xml`. Apart from the perf, TypeScript referee and validation

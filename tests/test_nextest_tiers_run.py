@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from tests.workflow_expr import evaluate
 from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,19 +27,15 @@ def steps_of(workflow: str, job: str) -> dict[str, dict[str, Any]]:
 
 
 def candidate_publishes(heavy: str) -> bool:
-    publish = load("publish-pypi.yml")["jobs"]["publish"]
-    assert "heavy" in publish["needs"]
-    context = {
-        "needs.validate.outputs.publish": "true",
-        "needs.validate.outputs.active": "true",
-        "needs.validate.outputs.stable": "false",
-        "needs.heavy.result": heavy,
-        **{
-            f"needs.{job}.result": "success"
-            for job in ("release-gate", "evals", "heavy-suites", "wheels", "archives", "sign")
-        },
-    }
-    return evaluate(publish["if"], context)
+    """Whether the candidate's files reach the tag: the merge queue's release build runs the
+    heavy tier, and its failure fails `ci-gate`, so the entry does not merge and no tag
+    fetches a verified build."""
+    assert load("release-build.yml")["jobs"]["heavy"]["uses"] == "./.github/workflows/heavy.yml"
+    test = load("test.yml")["jobs"]
+    assert test["release-build"]["uses"] == "./.github/workflows/release-build.yml"
+    assert "release-build" in test["ci-gate"]["needs"]
+    assert "verified" in load("publish-pypi.yml")["jobs"]["publish"]["needs"]
+    return heavy == "success"
 
 
 def _has_nextest() -> bool:

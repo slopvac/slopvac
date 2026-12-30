@@ -1,8 +1,10 @@
 """Every 3.x release job that publishes waits for the release gate, which runs for its tag.
 
-`publish-pypi.yml` and `release.yml` each run the job `release-gate` (the reusable
-`release-gate.yml`), and any job that signs, uploads, attests, publishes, hosts or
-announces depends on it, directly or through other jobs. A job that uses a status
+`release.yml` runs the job `release-gate` (the reusable `release-gate.yml`). `publish-pypi.yml`
+runs the job `verified` instead, which fetches the build of the merge queue's run of test.yml
+for the tag's commit; that run passed only when its `release-build` job (release-build.yml) ran
+the gate. Any job that signs, uploads, attests, publishes, hosts or announces depends on that
+job, directly or through other jobs. A job that uses a status
 function in its `if:` (`always()`, `!cancelled()`) runs even when a needed job failed, so
 it must name the gate's result itself. The publishing jobs are found from what their
 steps do, not from a list of names. The gate job holds only read access, no secret and
@@ -22,6 +24,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -31,6 +34,11 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 GATE = "release-gate"
 GATE_WORKFLOW = "release-gate.yml"
 RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
+# The job each tag workflow's publishing jobs wait for: the gate itself, or the fetch of the
+# merge queue's verified build, which the queue's release build gated.
+GATE_OF = {"publish-pypi.yml": "verified", "release.yml": GATE}
+VERIFIED_RUN = "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
+RELEASE_BUILD = "release-build.yml"
 
 # The 2.x path inside release.yml. It publishes a draft that release-please made and
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
@@ -38,9 +46,6 @@ UNGATED_2X = {("release.yml", "publish-legacy-release")}
 # A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job waits
 # for that run (the `peer-gate` job of release-gate.yml).
 PEER_OF = {"release.yml": {"peer-workflow": "publish-pypi.yml", "own-workflow": "release.yml"}}
-# Test jobs that run beside the gate, not after it: they upload only their JUnit reports, and
-# the upload job needs both them and the gate.
-BESIDE_GATE = {("publish-pypi.yml", "heavy")}
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
@@ -54,7 +59,6 @@ PUBLISHING_COMMANDS = re.compile(
     r"|\brelease_signing\.py\s+sign\b|\bminisign\b"
 )
 STATUS_FUNCTION = re.compile(r"\b(always|cancelled|failure)\(\)")
-GATE_RESULT = "needs.release-gate.result == 'success'"
 
 
 def load(name: str) -> dict:
@@ -110,8 +114,8 @@ def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
     return [
         name
         for name, job in jobs.items()
-        if name != GATE
-        and (workflow, name) not in UNGATED_2X | BESIDE_GATE
+        if name != GATE_OF[workflow]
+        and (workflow, name) not in UNGATED_2X
         and (publishes(job, docs) or STATUS_FUNCTION.search(str(job.get("if", ""))))
     ]
 
@@ -120,29 +124,61 @@ def problems(docs: dict[str, dict]) -> list[str]:
     found: list[str] = []
     for workflow in RELEASE_WORKFLOWS:
         jobs = docs[workflow]["jobs"]
-        if GATE not in jobs:
-            found.append(f"{workflow}: no {GATE} job")
+        gate = GATE_OF[workflow]
+        if gate not in jobs:
+            found.append(f"{workflow}: no {gate} job")
             continue
-        for name in publishing_jobs(workflow, docs):
-            if GATE not in ancestors(jobs, name):
-                found.append(f"{workflow}:{name} does not depend on {GATE}")
-            condition = str(jobs[name].get("if", ""))
-            if STATUS_FUNCTION.search(condition):
-                if GATE not in needs_of(jobs[name]):
-                    found.append(
-                        f"{workflow}:{name} runs on a status function but does not need {GATE} directly"
-                    )
-                if GATE_RESULT not in condition:
-                    found.append(
-                        f"{workflow}:{name} runs on a status function without `{GATE_RESULT}`"
-                    )
-        if any(n in publishing_jobs(workflow, docs) for n in ancestors(jobs, GATE)):
-            found.append(f"{workflow}: {GATE} waits for a publishing job")
-        found += gate_job_problems(workflow, jobs[GATE], docs)
+        found += waiting_problems(workflow, gate, docs)
+        found += GATE_CHECKS[gate](workflow, jobs[gate], docs)
     if GATE_WORKFLOW in docs:
         found += gate_workflow_problems(docs[GATE_WORKFLOW])
     else:
         found.append(f"{GATE_WORKFLOW} is missing")
+    return found
+
+
+def waiting_problems(workflow: str, gate: str, docs: dict[str, Any]) -> list[str]:
+    """Each publishing job of the workflow waits for `gate`, and `gate` waits for none."""
+    found: list[str] = []
+    jobs = docs[workflow]["jobs"]
+    gate_result = f"needs.{gate}.result == 'success'"
+    for name in publishing_jobs(workflow, docs):
+        if gate not in ancestors(jobs, name):
+            found.append(f"{workflow}:{name} does not depend on {gate}")
+        condition = str(jobs[name].get("if", ""))
+        if STATUS_FUNCTION.search(condition):
+            if gate not in needs_of(jobs[name]):
+                found.append(
+                    f"{workflow}:{name} runs on a status function but does not need {gate} directly"
+                )
+            if gate_result not in condition:
+                found.append(
+                    f"{workflow}:{name} runs on a status function without `{gate_result}`"
+                )
+    if any(n in publishing_jobs(workflow, docs) for n in ancestors(jobs, gate)):
+        found.append(f"{workflow}: {gate} waits for a publishing job")
+    return found
+
+
+def verified_job_problems(
+    workflow: str, job: dict[str, Any], docs: dict[str, Any]
+) -> list[str]:
+    """The fetch reads only test.yml's merge_group run, whose release build ran the gate."""
+    found = []
+    if not job.get("uses", "").startswith(VERIFIED_RUN):
+        found.append(f"{workflow}:{GATE_OF[workflow]} must call {VERIFIED_RUN}")
+    if (job.get("with") or {}).get("workflow") != "test.yml":
+        found.append(f"{workflow}:{GATE_OF[workflow]} must fetch test.yml's run")
+    test_jobs = docs["test.yml"]["jobs"]
+    if Path(test_jobs.get("release-build", {}).get("uses", "")).name != RELEASE_BUILD:
+        found.append(f"test.yml:release-build must call {RELEASE_BUILD}")
+    if "release-build" not in needs_of(test_jobs.get("ci-gate", {})):
+        found.append("test.yml:ci-gate must need release-build")
+    build_jobs = docs[RELEASE_BUILD]["jobs"]
+    if GATE not in build_jobs:
+        found.append(f"{RELEASE_BUILD}: no {GATE} job")
+    else:
+        found += gate_job_problems(RELEASE_BUILD, build_jobs[GATE], docs)
     return found
 
 
@@ -161,6 +197,10 @@ def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[s
         if key in job:
             found.append(f"{workflow}:{GATE} sets `{key}`")
     return found
+
+
+# How each kind of gate job is checked: the gate call itself, or the fetch of the verified build.
+GATE_CHECKS = {GATE: gate_job_problems, "verified": verified_job_problems}
 
 
 def gate_workflow_problems(doc: dict) -> list[str]:

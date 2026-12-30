@@ -429,7 +429,8 @@ def pypi_outputs(stable: bool) -> dict[str, dict[str, str]]:
 
 def test_candidate_wheels_are_signed_before_the_pypi_upload():
     jobs = load(PYPI)["jobs"]
-    assert downloads(jobs["sign"])[0]["pattern"] == "{archive,wheels}-*"
+    # The files the merge queue built and checked for this commit (release-build.yml).
+    assert downloads(jobs["sign"])[0]["name"] == "verified-run"
     ran = run_jobs(jobs, {}, pypi_outputs(stable=False))
     assert {"sign", "publish"} <= ran
     failed = run_jobs(jobs, {}, pypi_outputs(stable=False), fail=frozenset({"sign"}))
@@ -437,13 +438,13 @@ def test_candidate_wheels_are_signed_before_the_pypi_upload():
 
 
 def test_stable_wheels_are_signed_before_the_pypi_upload():
-    """K18: a stable run skips the archive job, so signing must not depend on it."""
+    """K18: a stable run signs no archive, so signing must not depend on one."""
     jobs = load(PYPI)["jobs"]
     ran = run_jobs(jobs, {}, pypi_outputs(stable=True))
-    assert "archives" not in ran, "the proof expects the stable run to skip archives"
+    assert "archives" not in jobs, "the tag builds nothing: the merge queue built the files"
     assert {"sign-stable", "stable-signatures", "publish"} <= ran, ran
     assert "sign" not in ran, "the candidate signer must not run for a stable tag"
-    assert downloads(jobs["sign-stable"])[0]["pattern"] == "wheels-*"
+    assert downloads(jobs["sign-stable"])[0]["name"] == "verified-run"
     failed = run_jobs(
         jobs, {}, pypi_outputs(stable=True), fail=frozenset({"sign-stable"})
     )

@@ -1,0 +1,47 @@
+"""The merge queue's release build (release-build.yml) reads what heavy.yml writes."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+from tests.workflow_files import load
+
+ROOT = Path(__file__).resolve().parents[1]
+_SUITES_SPEC = importlib.util.spec_from_file_location(
+    "heavy_suites", ROOT / "scripts" / "ci" / "heavy_suites.py"
+)
+assert _SUITES_SPEC is not None and _SUITES_SPEC.loader is not None
+heavy_suites = importlib.util.module_from_spec(_SUITES_SPEC)
+sys.modules[_SUITES_SPEC.name] = heavy_suites
+_SUITES_SPEC.loader.exec_module(heavy_suites)
+
+
+def test_the_suite_check_reads_the_heavy_tier_s_linux_x64_reports():
+    # heavy.yml names each leg's JUnit artifact `junit-<leg>[-<part>of<parts>]`; the whole
+    # suite runs on linux-x64 in every scope, split in two partitions.
+    job = load("release-build.yml")["jobs"]["heavy-suites"]
+    assert job["needs"] == "heavy"
+    heavy = load("heavy.yml")
+    rows = heavy["jobs"]["rust"]["strategy"]["matrix"]["include"]
+    linux = [f"junit-linux-x64-{r['part']}of{r['parts']}" for r in rows if r["name"] == "linux-x64"]
+    downloads = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/download-artifact@")]
+    assert sorted(s["with"]["name"] for s in downloads) == sorted(linux) == [
+        "junit-linux-x64-1of2",
+        "junit-linux-x64-2of2",
+    ]
+    assert {s["with"]["path"] for s in downloads} == {f"junit/{name}" for name in linux}
+    # The script requires a report of each profile from each downloaded partition.
+    assert list(heavy_suites.PARTITIONS) == linux
+    (upload,) = [
+        s
+        for s in heavy["jobs"]["rust"]["steps"]
+        if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert upload["with"]["path"].split() == [
+        f"target/nextest/{profile}/junit.xml" for profile in heavy_suites.PROFILES
+    ]
+    (check,) = [s for s in job["steps"] if "heavy_suites.py" in s.get("run", "")]
+    assert check["run"] == "python3 scripts/ci/heavy_suites.py junit"
+    assert "if" not in check

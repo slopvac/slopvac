@@ -257,6 +257,7 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
     "ACCURACY": "accuracy",
+    "RELEASE_BUILD": "release-build",
 }
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
@@ -274,8 +275,9 @@ EVENT_ONLY = {
 # (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
 DIFF_ROUTED = {"rust-os"}
 # Gated jobs that only their own path class routes: a forced run does not select them. A dispatch
-# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there.
-CLASS_ROUTED = {"accuracy"}
+# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there. The release
+# build runs on a merge group of its class only.
+CLASS_ROUTED = {"accuracy", "release-build"}
 
 
 def every_suite(event: str) -> set[str]:
@@ -1140,6 +1142,7 @@ def test_the_plan_and_stages_are_written_side_by_side():
         "heavy",
         "rust-os",
         "release-pr",
+        "release-build",
         *LANES,
         "rust_parts",
         "rust_parts_total",
@@ -1344,3 +1347,19 @@ def test_no_job_of_the_release_pr_exception_reads_the_branch_name_itself():
         dict.fromkeys(readers, False)
     )
     assert JOBS["changes"]["outputs"]["release-pr"] == "${{ steps.plan.outputs.release-pr }}"
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("matched", [True, False])
+def test_only_a_merge_group_of_the_release_build_class_runs_the_release_build(event, matched):
+    written, printed = run_plan_outputs(
+        plan_env({"release-build"} if matched else set(), event) | {"FORCE_ALL": "true"}
+    )
+    assert written is not None, printed
+    runs = event == "merge_group" and matched
+    assert json.loads(written["plan"])["release-build"] is runs
+    assert written["release-build"] == json.dumps(runs)
+    # The release build relies on the queue's accuracy gate.
+    assert json.loads(written["plan"])["accuracy"] is runs
+    needs = {"needs.changes.result": "success", "needs.changes.outputs.release-build": written["release-build"]}
+    assert evaluate_expr(JOBS["release-build"]["if"], needs) is runs

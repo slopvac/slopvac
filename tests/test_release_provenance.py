@@ -385,14 +385,13 @@ def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_the_inherited_job_names_are_the_ones_the_candidate_run_lists():
-    # A reusable call lists its jobs as "<caller job> / <job>": publish-pypi.yml calls
-    # heavy.yml from the job `heavy`, which has no name of its own.
+def test_no_stable_tag_runs_the_candidate_check_on_the_inherited_job_names():
+    # Candidate runs of publish-pypi.yml no longer list `heavy / heavy-gate` and "Heavy tier
+    # suites": the merge queue's release build runs the heavy tier. So publish-pypi.yml calls
+    # the provenance gate with `require-candidate: false`, and check-stable never runs there.
     doc = yaml.load((WORKFLOWS / "publish-pypi.yml").read_text(), Loader=yaml.BaseLoader)
-    heavy = yaml.load((WORKFLOWS / "heavy.yml").read_text(), Loader=yaml.BaseLoader)
-    assert "name" not in doc["jobs"]["heavy"]
-    assert "name" not in heavy["jobs"]["heavy-gate"]
-    assert doc["jobs"]["heavy-suites"]["name"] == HEAVY_SUITES_JOB
+    assert "heavy" not in doc["jobs"] and "heavy-suites" not in doc["jobs"]
+    assert doc["jobs"]["provenance"]["with"] == {"require-candidate": "false"}
     assert prov.CANDIDATE_JOBS == (HEAVY_GATE_JOB, HEAVY_SUITES_JOB)
 
 
@@ -1368,6 +1367,28 @@ def test_the_stable_commands_exit_one_on_a_leading_zero(capsys, command, tag):
 )
 def test_the_parse_tag_command_exits_one_on_a_leading_zero(capsys, tag):
     assert prov.main(["parse-tag", tag]) == 1
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "tag"), [("3.0.0-rc.16", "rc/v3.0.0-rc.16"), ("3.0.0", "v3.0.0")]
+)
+def test_the_manifest_tag_is_the_tag_release_please_gives_the_root_version(
+    tmp_path, capsys, version, tag
+):
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text(json.dumps({".": version, "plugins/terms": "0.1.1"}))
+    assert prov.main(["manifest-tag", "--manifest", str(manifest)]) == 0
+    assert capsys.readouterr().out == f"tag={tag}\n"
+
+
+@pytest.mark.parametrize(
+    "manifest", [{"plugins/terms": "0.1.1"}, {".": ""}, {".": "3.0.0-beta.1"}, []]
+)
+def test_a_manifest_without_a_release_version_is_an_error(tmp_path, capsys, manifest):
+    path = tmp_path / ".release-please-manifest.json"
+    path.write_text(json.dumps(manifest))
+    assert prov.main(["manifest-tag", "--manifest", str(path)]) == 1
     assert capsys.readouterr().out == ""
 
 

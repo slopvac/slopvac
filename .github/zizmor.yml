@@ -13,12 +13,13 @@ rules:
       - nightly.yml
       - publish-plugin-sdk.yml
       - publish-pypi.yml
+      - release-build.yml
       - release-gate.yml
       - release.yml
       - test.yml
       - ts-sdk.yml
       - accuracy.yml:60
-      - heavy.yml:147
+      - heavy.yml:146
       - rust-coverage.yml:49
   # github-env flags any write to $GITHUB_ENV or $GITHUB_PATH in a composite action, whose
   # trigger it cannot see. The pinned-docutils action writes two fixed paths under RUNNER_TEMP

@@ -106,8 +106,8 @@ _SDK_CONFORMANCE = "conformance-sdk"
 # in a no-op, a looser filter or another runner. Items whose check does not
 # exist yet point at its future path and fail until it does.
 # The Rust suites the gate once ran itself (golden, accuracy, compat::preserve,
-# conformance, the HTML snapshots, migration_e2e) run in `heavy` with `scope: full` on
-# every candidate tag, which publish-pypi.yml runs beside this gate; its upload needs both.
+# conformance, the HTML snapshots, migration_e2e) run in `heavy` in the merge queue entry
+# of every release PR, which release-build.yml runs beside this gate.
 # Only tests no other release job runs stay here.
 TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
@@ -1177,8 +1177,9 @@ def check_nightly(
 def _report_only_on_a_candidate(kind: str | None, result: Result) -> Result:
     """Keep a red or unreadable nightly from blocking a release candidate.
 
-    A candidate runs the whole suite itself (`heavy` with `scope: full`), so the nightly
-    item only reports there, with its status in the evidence. A stable tag still blocks.
+    A candidate's release build runs the heavy tier on its own commit (release-build.yml),
+    so the nightly item only reports there, with its status in the evidence. A stable tag
+    still blocks.
     """
     if kind != "rc" or result.status == PASS:
         return result

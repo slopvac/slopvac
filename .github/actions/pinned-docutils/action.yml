@@ -1,5 +1,5 @@
-# The pinned docutils for the jobs that run the accuracy ratchet (accuracy.yml, publish-pypi.yml's
-# `evals`, heavy.yml, release-gate.yml and rust-coverage.yml; tests/test_docutils_pin.py lists
+# The pinned docutils for the jobs that run the accuracy ratchet (accuracy.yml, heavy.yml,
+# release-gate.yml and rust-coverage.yml; tests/test_docutils_pin.py lists
 # them). The corpus holds .rst entries, which the ratchet reads through docutils as `lint` does,
 # and it fails when the converter is missing, so its baseline never rests on Markdown parses of
 # RST text. The harness names no project roots, so the engine does not search PATH for a

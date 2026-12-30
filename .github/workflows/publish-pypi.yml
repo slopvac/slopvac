@@ -5,25 +5,29 @@ name: Publish to PyPI
 #
 # * `rc/vX.Y.Z-rc.N` publishes the candidate `X.Y.ZrcN` and cuts a GitHub
 #   prerelease with the archives, wheels and signatures.
-# * `vX.Y.Z` of major 3 or later publishes the stable `X.Y.Z`, but only after the
-#   release-provenance gate shows that a passed candidate tested the same tree.
-#   Stable tags of major 2 and earlier are not handled here.
+# * `vX.Y.Z` of major 3 or later publishes the stable `X.Y.Z`. Stable tags of
+#   major 2 and earlier are not handled here.
 #
-# Pushing the tag runs the offline accuracy gate and the migration end-to-end
-# tests, runs the heavy test tier of a candidate (heavy.yml), builds the wheels,
-# and uploads to PyPI after approval in the `pypi` environment.
-# `workflow_dispatch` is a dry run by default: it builds and tests
-# the tag you name and never publishes unless dry-run is false and the run
-# starts on that tag.
+# Build and test once, before the tag. The release PR's merge-queue entry ran the release
+# build (release-build.yml, through test.yml's `release-build` job): the release gate, the
+# heavy tier and the wheels, archives and distribution checks. The queue merged that entry's
+# commit and release-please tagged it, so this workflow builds and tests nothing. `verified`
+# (sjors-agentic/ci-workflows release-verified-run.yml) fetches the `release-dist` artifact
+# of the successful merge_group run of test.yml whose head_sha is the tag's commit, and
+# fails closed when there is none. The jobs below sign, attest and upload exactly those
+# files, after approval in the `pypi` environment.
+# `workflow_dispatch` is a dry run by default: it fetches the files of the commit it runs
+# on and checks the wheels against the tag you name, and never signs or publishes unless
+# dry-run is false and the run starts on that tag.
 #
 # The cargo-dist workflow (release.yml) also starts on `vX.Y.Z`. It owns the GitHub
 # release, the archives and the Homebrew formula and never touches PyPI; this
 # workflow owns PyPI and adds only the wheel signatures to the draft of a stable
-# tag (`stable-signatures`). Each runs the same provenance gate. The wheels
-# are built from the tagged commit, the commit the provenance job checked.
+# tag (`stable-signatures`).
 #
 # PyPI Trusted Publishing is bound to this file name and the `pypi` environment
 # (owner slopvac, repo slopvac). Nothing here changes PyPI or repository settings.
+
 
 on:
   push:
@@ -73,6 +77,17 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: python3 scripts/release_provenance.py parse-tag "$TAG" >> "$GITHUB_OUTPUT"
+
+      # A stable tag also starts release.yml, whose cargo-dist jobs still build on the tag and
+      # wait for a release gate that now runs in the merge queue (release-build.yml). Until
+      # release.yml fetches the verified build too, the stable follow-up of the verify-once
+      # change, a stable tag stops here, so PyPI never gets a stable release that GitHub lacks.
+      # Remove this step in that follow-up.
+      - name: Refuse a stable tag until release.yml fetches the verified build
+        if: ${{ steps.parse.outputs.stable == 'true' && steps.parse.outputs.active == 'true' }}
+        run: |
+          echo "::error::a stable tag waits for release.yml to fetch the merge queue's build (verify-once follow-up)"
+          exit 1
 
       - name: Decide whether this run may publish
         id: mode
@@ -130,87 +145,29 @@ jobs:
   # signed or published. It reads only the tagged tree: no secrets, no environment.
   # A dry run runs it too. Exit 1 (an item failed) and exit 2 (an item could not run)
   # both fail the job, so every job below that needs it stops.
-  release-gate:
-    name: Release gate
+  # The files the merge queue built and checked for this commit: the `release-dist` artifact
+  # of the successful merge_group run of test.yml whose head_sha is this run's commit, put
+  # into this run as `verified-run` (release-dist/wheels, and release-dist/archives for a
+  # candidate). Only this job reads the Actions API. No such run, or no such artifact, fails
+  # the job, and every job below needs it. A dry run fetches too, and stops after
+  # `dist-check`.
+  verified:
+    name: Fetch the verified build
     needs: validate
     if: ${{ needs.validate.outputs.active == 'true' }}
-    # A caller grants every permission a job of the called workflow asks for, skipped
-    # jobs included, or the run fails at startup: the peer-gate job needs actions: read.
     permissions:
-      contents: read
       actions: read
-    uses: ./.github/workflows/release-gate.yml
+    # yamllint disable-line rule:line-length
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@b8fdd80a04f7e6be504700b73a58f4532e646895 # feat/release-verified-run
     with:
-      # The tag `validate` parsed; the job runs only when it is an rc or stable tag.
-      tag: ${{ inputs.tag || github.ref_name }}
+      workflow: test.yml
+      pattern: release-dist
 
-  evals:
-    name: Offline evals
-    needs: [validate, release-gate]
-    if: ${{ needs.validate.outputs.active == 'true' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: nextest@0.9.154
-
-      - name: Set the candidate version
-        env:
-          VERSION: ${{ needs.validate.outputs.cargo-version }}
-        run: python3 scripts/set_workspace_version.py "$VERSION"
-
-      # The ratchet reads the corpus's .rst entries through docutils and fails without it.
-      - name: Install the pinned docutils for the RST corpus entries
-        uses: ./.github/actions/pinned-docutils
-
-      # --no-tests=fail: a suite that does not exist yet blocks the candidate.
-      - name: Offline accuracy gate
-        run: cargo nextest run --workspace --no-tests=fail -E 'test(/^accuracy::/)'
-
-      # The migration end-to-end tests run once, in `heavy` (scope: full) on the candidate;
-      # a stable tag ships the candidate's tree.
-
-  # The heavy test tier: the whole Rust suite on linux-x64, linux-arm64, the musl targets and
-  # macOS (`scope: full`). Pull requests and the merge queue run only the OS surface of the
-  # legs other than linux-x64 (test.yml `rust-os`). Candidates
-  # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
-  # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
-  # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
-  # It runs beside `release-gate`, not after it: the Rust suites the gate once ran (golden,
-  # accuracy, compat preserve rows, conformance, HTML snapshots, migration end-to-end) run
-  # here only, `heavy-suites` checks that each of them ran, and `publish` needs all three.
-  heavy:
-    needs: [validate]
-    if: >-
-      ${{ !cancelled() && needs.validate.result == 'success' &&
-      needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/heavy.yml
-    # Every shipped target runs the whole suite on a candidate, not only its OS surface.
-    with:
-      scope: full
-
-  # The six Rust suites the release gate once ran itself, each of which failed the gate when it
-  # selected no test, now run inside `heavy`'s broad `ci` and `nightly` profiles. This job reads
-  # the JUnit reports of heavy's linux-x64 partitions, the legs that run the whole suite in
-  # every scope, and fails unless each suite passed at least one test there
-  # (scripts/ci/heavy_suites.py). It reruns nothing. A missing artifact fails the download, and
-  # the script fails unless both profiles' reports are in each partition's artifact.
-  heavy-suites:
-    name: Heavy tier suites
-    needs: [validate, heavy]
+  # The fetched wheels name this tag's version, one per target of wheels.yml: a tag that
+  # names another version than the manifest of its commit stops here. A dry run ends here.
+  dist-check:
+    name: Check the fetched wheels
+    needs: [validate, verified]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -220,113 +177,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download the first linux-x64 partition's reports
+      - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: junit-linux-x64-1of2
-          path: junit/junit-linux-x64-1of2
+          name: verified-run
+          path: verified
 
-      - name: Download the second linux-x64 partition's reports
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: junit-linux-x64-2of2
-          path: junit/junit-linux-x64-2of2
-
-      - name: Require a passed test of each moved suite
-        run: python3 scripts/ci/heavy_suites.py junit
-
-  wheels:
-    name: Wheels
-    needs: [validate, release-gate]
-    if: ${{ needs.validate.outputs.active == 'true' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/wheels.yml
-    with:
-      version: ${{ needs.validate.outputs.cargo-version }}
-
-  # One native runner per target, so cargo-dist needs no cross-compile wrapper.
-  # The SBOM is a global artifact in cargo-dist and is left out of candidates.
-  # Candidates only: a stable release gets its archives from release.yml.
-  archives:
-    name: Archive (${{ matrix.target }})
-    needs: [validate, release-gate]
-    if: ${{ needs.validate.outputs.stable != 'true' && needs.validate.outputs.active == 'true' }}
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Add the build target
-        shell: bash
+      - name: Check the wheel versions
         env:
-          TARGET: ${{ matrix.target }}
-        run: rustup target add "$TARGET"
-
-      - name: Install musl tools
-        if: ${{ endsWith(matrix.target, '-musl') }}
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.14.0"
-          # A publishing workflow must not restore caches another run could write.
-          enable-cache: false
-
-      - name: Install dist
-        run: bash scripts/install_cargo_dist.sh
-
-      - name: Install cargo-auditable
-        run: bash scripts/install_cargo_auditable.sh
-
-      - name: Set the candidate version
-        shell: bash
-        env:
-          VERSION: ${{ needs.validate.outputs.cargo-version }}
-        run: uv run --no-project python scripts/set_workspace_version.py "$VERSION"
-
-      - name: Build the archive
-        shell: bash
-        env:
-          VERSION: ${{ needs.validate.outputs.cargo-version }}
-          TARGET: ${{ matrix.target }}
-        run: dist build --artifacts=local --target "$TARGET" --tag "v$VERSION"
-
-      - name: Upload archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: archive-${{ matrix.target }}
-          path: |
-            target/distrib/*.tar.gz
-            target/distrib/*.sha256
-          if-no-files-found: error
+          EXPECTED: ${{ needs.validate.outputs.pypi-version }}
+        run: >-
+          python3 scripts/release_provenance.py check-dist verified/release-dist/wheels
+          --version "$EXPECTED"
+          --wheel-targets-from .github/workflows/wheels.yml
 
   # Signs before the PyPI upload, which cannot be undone, so a signing failure stops
   # the candidate first. Only this job reads the secret; the prerelease job attaches
   # the signatures it uploads.
   sign:
     name: Sign the candidate assets
-    needs: [validate, release-gate, wheels, archives]
+    needs: [validate, verified, dist-check]
     if: ${{ needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -342,12 +212,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download archives and wheels
+      - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{archive,wheels}-*"
-          merge-multiple: true
-          path: artifacts
+          name: verified-run
+          path: verified
+
+      - name: Collect the archives and wheels
+        run: |
+          set -euo pipefail
+          mkdir artifacts
+          cp verified/release-dist/archives/* verified/release-dist/wheels/* artifacts/
 
       - name: Install minisign
         run: bash scripts/install_minisign.sh
@@ -369,15 +244,14 @@ jobs:
   # The stable counterpart of `sign`. A stable release signs the wheels here, before the
   # irreversible PyPI upload; release.yml signs the stable archives. `candidate-signing`
   # deploys only from `rc/v*` tags, so this job uses the `release` environment that
-  # release.yml signs from, which deploys from `v*` tags. It waits for the provenance gate,
-  # so the key signs only wheels of a tree that a passed candidate tested. PyPI takes no
-  # signature files: the `stable-signatures` job attaches them to the GitHub release.
+  # release.yml signs from, which deploys from `v*` tags. PyPI takes no signature files:
+  # the `stable-signatures` job attaches them to the GitHub release.
   sign-stable:
     name: Sign the stable wheels
-    needs: [validate, release-gate, wheels, provenance]
+    needs: [validate, verified, dist-check, provenance]
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
-      needs.wheels.result == 'success' && needs.provenance.result == 'success' &&
+      ${{ !cancelled() && needs.verified.result == 'success' &&
+      needs.dist-check.result == 'success' && needs.provenance.result == 'success' &&
       needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.stable == 'true' }}
     runs-on: ubuntu-24.04
@@ -391,12 +265,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download wheels
+      - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "wheels-*"
-          merge-multiple: true
-          path: artifacts
+          name: verified-run
+          path: verified
+
+      - name: Collect the wheels
+        run: |
+          set -euo pipefail
+          mkdir artifacts
+          cp verified/release-dist/wheels/* artifacts/
 
       - name: Install minisign
         run: bash scripts/install_minisign.sh
@@ -414,16 +293,11 @@ jobs:
           path: artifacts/*.minisig
           if-no-files-found: error
 
-  # The wheel signatures of a stable release are release assets, as the contract says.
-  # release.yml owns the stable release and publishes it; this job only adds the
-  # `.minisig` files to the draft that release-please cut, with the same app token and
-  # lookup as `prerelease`. A published release takes no new assets, so a release that is
-  # already published fails the job rather than going unnoticed.
   stable-signatures:
     name: Attach the stable wheel signatures
-    needs: [validate, release-gate, sign-stable]
+    needs: [validate, verified, sign-stable]
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      ${{ !cancelled() && needs.verified.result == 'success' &&
       needs.sign-stable.result == 'success' &&
       needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.stable == 'true' }}
@@ -487,9 +361,14 @@ jobs:
 
   # A stable release reaches the PyPI upload only through the provenance gate: a
   # passed candidate tested this tree and the tag still points at this commit.
+  # A stable tag reaches the PyPI upload only through the tag ruleset check of
+  # release-provenance.yml: version tags are immutable, so the tag cannot move to other code.
+  # `require-candidate: false` skips its passed-candidate check (check-stable): the merge
+  # queue built and tested this very commit, which `verified` checks. Set it to true to
+  # bring the candidate check back.
   provenance:
-    name: Stable release has a passed candidate
-    needs: [validate, release-gate]
+    name: Stable release tag ruleset
+    needs: [validate, verified]
     if: >-
       ${{ needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.active == 'true' &&
@@ -497,9 +376,9 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # No peer: this workflow runs the stable tag's one release gate, and release.yml's gate
-    # job waits for it.
     uses: ./.github/workflows/release-provenance.yml
+    with:
+      require-candidate: false
 
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
@@ -508,27 +387,22 @@ jobs:
     name: Publish to PyPI
     needs:
       - validate
-      - release-gate
-      - evals
-      - heavy
-      - heavy-suites
-      - wheels
-      - archives
+      - verified
+      - dist-check
       - sign
       - sign-stable
       - provenance
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      ${{ !cancelled() && needs.verified.result == 'success' &&
+      needs.dist-check.result == 'success' &&
       needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.active == 'true' &&
-      needs.evals.result == 'success' && needs.wheels.result == 'success' &&
       (needs.validate.outputs.stable == 'true' &&
       needs.provenance.result == 'success' &&
       needs.sign-stable.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
-      needs.heavy.result == 'success' && needs.heavy-suites.result == 'success' &&
-      needs.archives.result == 'success' && needs.sign.result == 'success') }}
+      needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -542,7 +416,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # A tag moved after the provenance check must not release other code.
+      # A tag moved after the ruleset check must not release other code.
       - name: Require the tag to still point at the built commit
         if: ${{ needs.validate.outputs.stable == 'true' }}
         env:
@@ -550,17 +424,22 @@ jobs:
           SHA: ${{ github.sha }}
         run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
 
-      - name: Download wheels
+      # The wheels the merge queue built and checked, from this run's `verified-run`.
+      - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheels-*
-          merge-multiple: true
-          path: dist
+          name: verified-run
+          path: verified
 
-      # The wheels came from build jobs, so the upload trusts no file name. The
-      # directory must hold exactly one wheel per build target listed in wheels.yml,
-      # judged by platform tag, and each wheel's own metadata must name slopvac and
-      # this version.
+      - name: Collect the wheels
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp verified/release-dist/wheels/* dist/
+
+      # The upload trusts no file name. The directory must hold exactly one wheel per build
+      # target listed in wheels.yml, judged by platform tag, and each wheel's own metadata
+      # must name slopvac and this version.
       - name: Check the wheel versions
         env:
           EXPECTED: ${{ needs.validate.outputs.pypi-version }}
@@ -595,14 +474,13 @@ jobs:
   prerelease:
     name: GitHub prerelease
     environment: release-app
-    needs: [validate, release-gate, publish, wheels, archives, sign]
+    needs: [validate, publish, verified, sign]
     # A candidate skips `provenance` by design, and `publish` needs it. A condition
     # without a status function adds success(), which fails on that skipped ancestor
     # even though `publish` ran. So name the results that must hold.
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
-      needs.publish.result == 'success' && needs.wheels.result == 'success' &&
-      needs.archives.result == 'success' && needs.sign.result == 'success' &&
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      needs.verified.result == 'success' && needs.sign.result == 'success' &&
       needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04
@@ -612,12 +490,20 @@ jobs:
       id-token: write # sign build provenance
       attestations: write
     steps:
-      - name: Download archives and wheels
+      - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{archive,wheels,signatures}-*"
-          merge-multiple: true
+          name: verified-run
+          path: verified
+
+      - name: Download the signatures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures-candidate
           path: artifacts
+
+      - name: Collect the archives and wheels
+        run: cp verified/release-dist/archives/* verified/release-dist/wheels/* artifacts/
 
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

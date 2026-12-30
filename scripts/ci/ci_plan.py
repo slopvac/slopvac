@@ -14,7 +14,10 @@ the changed files (OS_LEGS): it runs when that list is not empty.
 
 The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch only. Pull
 requests, the merge queue and the schedule never run it here; nightly.yml and
-publish-pypi.yml call heavy.yml themselves.
+release-build.yml call heavy.yml themselves.
+
+The `release-build` entry is the merge queue's release build (release-build.yml): a
+merge_group entry whose diff matches the `release-build` class. It also selects `accuracy`.
 
 The pytest suite is three lanes, `test-sdk`, `test-tools` and `test-contracts`
 (scripts/ci/pytest_lanes.py). Each has a path class. A change that matches `code` but no
@@ -76,6 +79,7 @@ FLAGS = (
     "accuracy",
     "docs-site",
     "plugins",
+    "release-build",
 )
 
 # The fast stage: the lint and generated-file checks (`fast-checks`), the Rust static checks and
@@ -160,6 +164,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         return force_all or any(flag(environ, n) for n in names)
 
     heavy = event == "workflow_dispatch"
+    release_build = event == "merge_group" and flag(environ, "release-build")
     lanes = lane_plan(environ)
     # The test build and the shards follow the one Rust test selection
     # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
@@ -175,8 +180,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "pytest": lanes["test-sdk"] or lanes["test-contracts"] or on("diagram-adapter"),
         "a11y": on("a11y"),
         # Its own class on every event: the queue's forced run does not select it, so a
-        # docs-only batch adds no accuracy run. A dispatch runs the ratchet in `heavy`.
-        "accuracy": flag(environ, "accuracy"),
+        # docs-only batch adds no accuracy run. A dispatch runs the ratchet in `heavy`. The
+        # release build relies on it, so that path selects it too.
+        "accuracy": flag(environ, "accuracy") or release_build,
         "rust-static": on("rust"),
         # Only a push to main warms the cache; the gate skips on a push and never waits on it.
         "rust-cache-warm": event == "push" and on("rust"),
@@ -189,6 +195,10 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
         "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
+        # The merge queue's release build (release-build.yml): a merge_group entry that changes
+        # the release manifest or a release build or publish workflow. A pull request and a
+        # dispatch never run it; the tag's workflows fetch what it built.
+        "release-build": release_build,
     }
 
 
@@ -281,6 +291,7 @@ def main() -> int:
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
             out.write(f"rust-os={'true' if result['rust-os'] else 'false'}\n")
             out.write(f"release-pr={json.dumps(release_pr(environ))}\n")
+            out.write(f"release-build={json.dumps(result['release-build'])}\n")
             for key, runs in lane_plan(environ).items():
                 out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")

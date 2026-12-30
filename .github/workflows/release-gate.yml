@@ -1,9 +1,10 @@
 # The release gate's command items, run on Linux before a release workflow signs, uploads
-# or publishes anything. publish-pypi.yml and release.yml call it as the job
-# `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
+# or publishes anything. release-build.yml calls it as the job `release-gate` in the merge
+# queue entry of a release PR, so a failure blocks the merge and the tag; publish-pypi.yml's
+# publishing jobs need the fetch of that entry's verified build. release.yml calls it as the
+# job `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
 # announces depends on that job. release.yml names publish-pypi.yml as its peer: its call
-# runs only the `peer-gate` job, which waits for that run's gate, so a stable tag runs the
-# command items once.
+# runs only the `peer-gate` job, which waits for that run's gate.
 #
 # Read-only on purpose: `contents: read`, no secrets, no environment, and no cache
 # writes (a dispatch run on a branch could otherwise save one). The tracker and
@@ -104,18 +105,18 @@ jobs:
           tool: nextest@0.9.154
 
       # No cache upload: the default `auto` saves on dispatch runs of any branch, and CI
-      # saves caches only from pushes to main. publish-pypi.yml's archives job does the same.
+      # saves caches only from pushes to main. release-build.yml's archives job does the same.
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.14.0"
           enable-cache: false
 
-      # The tagged tree must equal what the generators write. A candidate tag can point at a
-      # release-please branch whose own run has not passed yet. This is the one tag-side run of
-      # the `generated` part of test.yml's `fast-checks` job, so it installs the TypeScript SDK's
-      # generator (ts-sdk-types) with the same locked step. publish-pypi.yml runs this job once
-      # per tag, and release.yml's `peer-gate` waits for it.
+      # The released tree must equal what the generators write: the same check as the
+      # `generated` part of test.yml's `fast-checks` job, so it installs the TypeScript SDK's
+      # generator (ts-sdk-types) with the same locked step. release-build.yml runs this job in a
+      # release PR's merge queue entry, beside that part, and release.yml's `peer-gate` waits for
+      # it on a stable tag.
       - name: Install the TypeScript SDK's generator
         run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
 
