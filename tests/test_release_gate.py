@@ -59,8 +59,6 @@ TRIPLES = [
 EVIDENCE_IDS = [
     "security-review",
     *(f"signed-artifacts-{t}" for t in TRIPLES),
-    "action-contract",
-    "hook-contract",
     "policies-doc",
     "accessibility-manual-pass",
     "release-validation",
@@ -626,7 +624,7 @@ def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     assert code == 0
     assert sorted(r["id"] for r in rows) == EXPECTED_IDS
-    assert len(rows) == 22
+    assert len(rows) == 20
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -653,7 +651,7 @@ def test_main_exits_two_when_only_the_tracker_is_unavailable(cli, evidence):
 
 
 def test_main_forwards_the_evidence_path(cli, tmp_path):
-    missing = "hook-contract"
+    missing = "policies-doc"
     path = write_evidence(tmp_path / "custom.toml", skip=missing)
     code, rows = cli(path)
     failing = [r["id"] for r in rows if r["status"] == "fail"]
@@ -675,7 +673,7 @@ def test_main_prints_a_table_by_default(cli, monkeypatch, capsys, evidence):
     # One table row per JSON row: the same items in the same order, none dropped.
     assert [row[0] for row in table] == [r["title"] for r in rows]
     assert [row[1].lower() for row in table] == [r["status"] for r in rows]
-    assert len(table) == 22
+    assert len(table) == 20
 
 
 # --- command-only mode -------------------------------------------------------

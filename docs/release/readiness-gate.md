@@ -41,7 +41,7 @@ The comparison with 2.x is a comparison with recorded data. The 2.x package is g
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
-- every recorded approval in `release-evidence.toml`: the security review, the four signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
+- every recorded approval in `release-evidence.toml`: the security review, the four signed-artifact triples, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
@@ -157,11 +157,11 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | --- | --- | --- |
 | `security-review` | Security review sign-off for the plugin host, trust store, OCI client, and extraction | `slopvac-8l4.9.11` |
 | `signed-artifacts-<triple>` | Signed installed artifacts, one item for each of the four distribution targets: `aarch64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | `slopvac-8l4.13.3` |
-| `action-contract` | GitHub Action contract | `slopvac-8l4.13.6` |
-| `hook-contract` | Published pre-commit hook contract | `slopvac-8l4.13.8` |
 | `policies-doc` | `docs/contract/policies.md` approved | `slopvac-8l4.2.12` |
 | `accessibility-manual-pass` | Manual keyboard and screen-reader pass that policies section 2.3 requires | `slopvac-8l4.12.2` |
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
+
+The GitHub Action contract and the published pre-commit hook contract have no record of their own. The `action-contract` job of `test.yml` and `tests/test_pre_commit_hooks.py` check them on every change that touches them, and the `release-validation` campaign covers them on the final candidate.
 
 Migration end-to-end results come from the `migration_e2e::` tests of the candidate's `heavy` run, not from the evidence file.
 
@@ -189,7 +189,7 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
    gh run download RUN_ID -n signed-artifacts-evidence -D "$(mktemp -d)"
    ```
 
-5. Leave every other item to the owner, who signs it off: `security-review`, `action-contract`, `hook-contract`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
+5. Leave every other item to the owner, who signs it off: `security-review`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
 6. Run the full gate with `--candidate`, as step 7 shows.
 
 The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`. The full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).

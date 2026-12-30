@@ -142,15 +142,16 @@ TARGET_TRIPLES = (
     "x86_64-unknown-linux-musl",
 )
 
-# Approvals a person gives. Each needs a passing record in the evidence file.
+# Approvals a person gives. Each needs a passing record in the evidence file. The GitHub
+# Action and pre-commit hook contracts have no record of their own: the action-contract job
+# and tests/test_pre_commit_hooks.py prove them on every change, and the release-validation
+# campaign covers their release check.
 MANDATORY_EVIDENCE: dict[str, str] = {
     "security-review": "Security review sign-off (plugin host, trust store, OCI client, extraction)",
     **{
         f"signed-artifacts-{triple}": f"Signed installed artifacts on {triple}"
         for triple in TARGET_TRIPLES
     },
-    "action-contract": "GitHub Action contract",
-    "hook-contract": "Published pre-commit hook contract",
     "policies-doc": "Policies document (docs/contract/policies.md) approved",
     "accessibility-manual-pass": "Manual keyboard and screen-reader pass (policies section 2.3)",
     "release-validation": "Release validation campaign approved on the final candidate",
