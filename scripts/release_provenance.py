@@ -468,8 +468,8 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
     )
 
 
-# The jobs of the proving candidate run that must each be listed once in its latest attempt and
-# have concluded success. A stable tag runs no heavy tier of its own: it inherits the
+# The jobs of the proving candidate run that must each be listed once in the attempt the run list
+# reported and have concluded success. A stable tag runs no heavy tier of its own: it inherits the
 # candidate's. `heavy / heavy-gate` is heavy.yml's gate (scope full, every shipped target),
 # called from publish-pypi.yml's job `heavy`; "Heavy tier suites" is that workflow's check
 # that each Rust suite the release gate once ran passed a test there. A run concludes success
@@ -477,20 +477,32 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
 CANDIDATE_JOBS = ("heavy / heavy-gate", "Heavy tier suites")
 
 
-def _inherited_job_problems(run: dict[str, Any], repo: str, runner: Runner) -> list[str]:
+def _inherited_job_problems(
+    run: dict[str, Any], candidate: str, sha: str, repo: str, runner: Runner
+) -> list[str]:
     """Why ``run`` lacks a successful job of each name in CANDIDATE_JOBS; empty when not.
 
-    Raises ``ValueError`` when the run's job list cannot be read in full.
+    The jobs come from the attempt the run list reported, not from `filter=latest`, which
+    would follow a rerun that started after that list was read. The run is read again after
+    its jobs, and the jobs count only while that attempt is still its current one, completed
+    with success (``_run_proves``). Raises ``ValueError`` when the run's job list cannot be
+    read in full.
     """
-    run_id = run.get("id")
+    run_id, attempt = run.get("id"), run.get("run_attempt")
     if type(run_id) is not int:
         raise ValueError(f"cannot read a candidate run: its id is {run_id!r}")
+    if type(attempt) is not int:
+        raise ValueError(f"cannot read candidate run {run_id}: its run_attempt is {attempt!r}")
+    def read(argv: Sequence[str], timeout: float | None = None) -> str:
+        return runner(argv)
+
+    budget = _Budget(lambda: 0.0, float("inf"))
     jobs = _read_pages(
-        lambda argv, timeout=None: runner(argv),
-        f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest",
+        read,
+        f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
         "jobs",
-        f"the jobs of run {run_id}",
-        _Budget(lambda: 0.0, float("inf")),
+        f"the jobs of run {run_id} attempt {attempt}",
+        budget,
     )
     problems: list[str] = []
     for name in CANDIDATE_JOBS:
@@ -501,6 +513,17 @@ def _inherited_job_problems(run: dict[str, Any], repo: str, runner: Runner) -> l
             problems.append(
                 f"run {run_id}: {name} concluded {found[0].get('conclusion')}, not success"
             )
+    current = _get(read, f"repos/{repo}/actions/runs/{run_id}", f"run {run_id}", budget)
+    if not (
+        isinstance(current, dict)
+        and type(current.get("run_attempt")) is int
+        and current["run_attempt"] == attempt
+        and _run_proves(current, candidate, sha)
+    ):
+        problems.append(
+            f"run {run_id}: attempt {attempt} is no longer its current completed, "
+            "successful attempt"
+        )
     return problems
 
 
@@ -515,7 +538,7 @@ def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner)
     ]
     if not passed:
         return [f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"]
-    inherited = [_inherited_job_problems(run, repo, runner) for run in passed]
+    inherited = [_inherited_job_problems(run, candidate, sha, repo, runner) for run in passed]
     if any(not found for found in inherited):
         return []
     return [f"{candidate}: {found}" for found in inherited[0]]
@@ -959,7 +982,8 @@ def _read_pages(
 
     def fetch(page: int) -> list:
         nonlocal total
-        data = _get(runner, f"{url}&per_page={PER_PAGE}&page={page}", what, budget)
+        sep = "&" if "?" in url else "?"
+        data = _get(runner, f"{url}{sep}per_page={PER_PAGE}&page={page}", what, budget)
         if not isinstance(data, dict) or {"message", "error", "errors"} & data.keys():
             raise ValueError(f"cannot read {what}: the answer is an error")
         count = data.get("total_count")

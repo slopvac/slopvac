@@ -8,6 +8,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -70,6 +71,7 @@ def test_release_tags_map_to_versions_and_say_whether_pypi_publishing_applies(
 def good_run(candidate: str, **overrides):
     run = {
         "id": 1,
+        "run_attempt": 1,
         "conclusion": "success",
         "status": "completed",
         "event": "push",
@@ -101,11 +103,14 @@ def heavy_jobs(**conclusions: str | None) -> list[dict]:
 
 
 def jobs_answer(url: str, jobs: dict[int, list[dict]]) -> str:
-    """The Actions API's paged answer for ``repos/o/r/actions/runs/ID/jobs?...``."""
-    found = re.fullmatch(r"repos/o/r/actions/runs/(?P<id>\d+)/jobs\?(?P<q>.*)", url)
+    """The Actions API's paged answer for ``repos/o/r/actions/runs/ID/attempts/N/jobs?...``,
+    the jobs of the attempt the run list reported, not ``filter=latest``."""
+    found = re.fullmatch(
+        r"repos/o/r/actions/runs/(?P<id>\d+)/attempts/(?P<attempt>\d+)/jobs\?(?P<q>.*)", url
+    )
     assert found, url
     query = dict(part.split("=") for part in found["q"].split("&"))
-    assert query["filter"] == "latest", url
+    assert "filter" not in query, url
     page, per_page = int(query["page"]), int(query["per_page"])
     listed = [
         {"id": n, **job}
@@ -116,12 +121,22 @@ def jobs_answer(url: str, jobs: dict[int, list[dict]]) -> str:
     )
 
 
-def with_jobs_endpoint(runner: Callable, jobs: dict[int, list[dict]] | None) -> Callable:
-    """``runner`` with the Actions jobs endpoint answered from ``jobs`` (see jobs_answer)."""
+def with_jobs_endpoint(
+    runner: Callable[[list[str]], str],
+    jobs: dict[int, list[dict[str, Any]]] | None,
+    runs: list[dict[str, Any]],
+) -> Callable[[list[str]], str]:
+    """``runner`` with the Actions jobs endpoint answered from ``jobs`` (see jobs_answer), and
+    ``repos/o/r/actions/runs/ID`` with the run of that id in ``runs``, unchanged since the run
+    list read it."""
 
     def answer(argv):
         if argv[:2] == ["gh", "api"] and "/jobs?" in argv[2]:
             return jobs_answer(argv[2], jobs or {})
+        found = re.fullmatch(r"repos/o/r/actions/runs/(\d+)", argv[2]) if argv[0] == "gh" else None
+        if found:
+            (run,) = [r for r in runs if r.get("id") == int(found[1])]
+            return json.dumps(run)
         return runner(argv)
 
     return answer
@@ -216,7 +231,7 @@ def make_runner(
             {"workflow_runs": batch[(page - 1) * per_page : page * per_page]}
         )
 
-    return with_jobs_endpoint(runner, jobs)
+    return with_jobs_endpoint(runner, jobs, [run for batch in runs.values() for run in batch])
 
 
 STABLE_SHA = "sha-v3.0.0"
@@ -235,7 +250,7 @@ def test_stable_uses_a_later_candidate_when_the_first_failed():
     runner = make_runner(
         {"v3.0.0": "T2", RC1: "T1", RC2: "T2"},
         [RC1, RC2],
-        {f"sha-{RC2}": [good_run(RC2, conclusion="failure"), good_run(RC2)]},
+        {f"sha-{RC2}": [good_run(RC2, id=2, conclusion="failure"), good_run(RC2)]},
     )
     assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
 
@@ -333,6 +348,43 @@ def test_a_candidate_job_list_shorter_than_its_total_fails_closed():
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
+# The run list reported attempt 1, completed and successful; before the jobs are read, a rerun
+# starts attempt 2. `filter=latest` would list attempt 2's jobs: the heavy jobs done and
+# green, another job still running. The gate reads attempt 1's jobs, then reads the run again.
+RERUN_STATES = {
+    "attempt 2 in progress": {"run_attempt": 2, "status": "in_progress", "conclusion": None},
+    "attempt 2 failed": {"run_attempt": 2, "conclusion": "failure"},
+    "attempt 1 no longer successful": {"conclusion": "failure"},
+}
+
+
+@pytest.mark.parametrize("current", list(RERUN_STATES.values()), ids=list(RERUN_STATES))
+def test_a_rerun_after_the_run_list_does_not_mix_two_attempts(current):
+    runs = {f"sha-{RC1}": [good_run(RC1)]}
+    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], runs)
+    latest = [*heavy_jobs(), {"name": "Sign", "status": "in_progress", "conclusion": None}]
+
+    def runner(argv):
+        if argv[0] == "gh" and argv[2].startswith("repos/o/r/actions/runs/1/jobs?"):
+            body = {"total_count": len(latest), "jobs": [{"id": n, **j} for n, j in enumerate(latest)]}
+            return json.dumps(body)
+        if argv[0] == "gh" and argv[2] == "repos/o/r/actions/runs/1":
+            return json.dumps({**good_run(RC1), **current})
+        return inner(argv)
+
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: attempt 1 is no longer")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("attempt", [None, "1", True])
+def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
+    runner = make_runner(
+        {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1, run_attempt=attempt)]}
+    )
+    with pytest.raises(ValueError, match="run_attempt"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
 def test_the_inherited_job_names_are_the_ones_the_candidate_run_lists():
     # A reusable call lists its jobs as "<caller job> / <job>": publish-pypi.yml calls
     # heavy.yml from the job `heavy`, which has no name of its own.
@@ -381,7 +433,7 @@ def test_stable_is_blocked_when_the_tag_moved_off_the_workflow_commit():
 
 
 def test_a_passing_run_on_the_second_page_counts():
-    filler = [good_run(RC1, conclusion="failure") for _ in range(prov.PER_PAGE)]
+    filler = [good_run(RC1, id=n, conclusion="failure") for n in range(2, prov.PER_PAGE + 2)]
     runner = make_runner(
         {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [*filler, good_run(RC1)]}
     )
@@ -1139,7 +1191,7 @@ def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
         runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
         return json.dumps({"workflow_runs": runs})
 
-    return with_jobs_endpoint(runner, {})
+    return with_jobs_endpoint(runner, {}, [good_run(RC2, head_sha=candidate_sha)])
 
 
 @pytest.fixture

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -213,6 +214,7 @@ def run_the_workflow_would_record(event: str = "push") -> dict:
     """The fields of the API run that a pushed candidate tag produces."""
     return {
         "id": 7,
+        "run_attempt": 1,
         "event": event,
         "status": "completed",
         "conclusion": "success",
@@ -234,6 +236,11 @@ def gate_runner(runs: list[dict]):
             names = [JOBS["heavy-suites"]["name"], "heavy / heavy-gate"]
             jobs = [{"id": n, "name": name, "conclusion": "success"} for n, name in enumerate(names)]
             return json.dumps({"total_count": len(jobs), "jobs": jobs})
+        # The gate reads the run again after its jobs: still the attempt it listed.
+        found = re.fullmatch(r"repos/o/r/actions/runs/(\d+)", argv[2])
+        if found:
+            (run,) = [r for r in runs if r["id"] == int(found[1])]
+            return json.dumps(run)
         return json.dumps({"workflow_runs": runs})
 
     return runner
