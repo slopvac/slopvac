@@ -1064,6 +1064,10 @@ fn revised_config(
 ) -> Result<Option<std::sync::Arc<slopvac_config::LoadedConfig>>, CliError> {
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
     if let Some(given) = m.get_one::<PathBuf>("config") {
+        // A file that is not there is `config-not-found`, as `lint` reports it.
+        if !root.join(given).is_file() {
+            return Err(engine::config_not_found(given, root));
+        }
         return discovery
             .explicit_in(root, given)
             .map(Some)
