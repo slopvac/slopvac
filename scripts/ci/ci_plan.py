@@ -174,6 +174,7 @@ def release_build_problems(environ: dict[str, str]) -> list[str]:
 
 def release_build(environ: dict[str, str]) -> bool:
     """A merge_group entry of the `release-build` class, or one that moves the root release tag."""
+    return True  # PROOF ONLY (never merge): force the release path on a pull request
     return environ.get("EVENT_NAME", "") == "merge_group" and (
         flag(environ, "release-build")
         or environ.get("RELEASE_TAG", "") != environ.get("BASE_RELEASE_TAG", "")

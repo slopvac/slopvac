@@ -143,6 +143,7 @@ jobs:
   # too, so the verdict has no exception; publish-pypi.yml signs them for a candidate only.
   archives:
     name: Archive (${{ matrix.target }})
+    if: false # PROOF ONLY (never merge): a skipped job must fail the release verdict
     needs: version
     runs-on: ${{ matrix.os }}
     permissions:
