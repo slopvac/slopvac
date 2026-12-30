@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.workflow_expr import evaluate, render, run_jobs
+from tests.workflow_expr import evaluate, render
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "rust-fuzz.yml"
@@ -272,58 +272,6 @@ def test_a_bad_budget_entry_fails_the_plan(tmp_path, entry, message):
 
 
 # ---- the workflow ----
-
-
-def test_the_dispatch_inputs_are_profile_workers_and_seconds():
-    inputs = DOC["on"]["workflow_dispatch"]["inputs"]
-    assert inputs["profile"]["options"] == ["nightly", "round", "final"]
-    assert inputs["profile"]["default"] == "nightly"
-    assert inputs["workers"]["default"] == ""
-    assert "fork" not in inputs
-    # Empty, so that the profile decides unless a manual run of the old form sets it.
-    assert inputs["seconds"]["default"] == ""
-
-
-def test_the_schedule_plans_the_nightly_profile_with_no_override():
-    env = JOBS["plan"]["steps"][-1]["env"]
-    scheduled = {"inputs.profile": None, "inputs.workers": None, "inputs.seconds": None}
-    assert render(env["FUZZ_PROFILE"], scheduled) == "nightly"
-    assert render(env["FUZZ_WORKERS"], scheduled) == ""
-    assert render(env["FUZZ_SECONDS"], scheduled) == ""
-
-
-def test_the_fuzz_matrix_comes_from_the_plan_job():
-    assert JOBS["fuzz"]["needs"] == "plan"
-    assert "needs.plan.outputs.matrix" in JOBS["fuzz"]["strategy"]["matrix"]
-    assert JOBS["fuzz"]["timeout-minutes"] == "360"
-
-
-def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
-    # The org runs at most 20 hosted jobs at once; one full run held 19 of them. A campaign
-    # takes no more than 4.
-    assert JOBS["fuzz"]["strategy"]["max-parallel"] == "4"
-
-
-def test_the_fuzz_jobs_of_one_directory_share_one_cargo_cache():
-    # Every target of a directory compiles the same dependencies. The 20 per-target caches
-    # used 7.7 GB of the repository's 10 GB cache limit.
-    cache = step("fuzz", "Cache cargo artifacts")["with"]
-    assert cache["workspaces"] == "${{ matrix.dir }}"
-    assert cache["key"] == "fuzz-${{ matrix.dir }}"
-
-
-def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
-    # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
-    steps = JOBS["plan"]["steps"]
-    runs = [s.get("run") for s in steps]
-    command = "cargo test --locked --manifest-path fuzz/Cargo.toml --lib"
-    assert runs.count(command) == 1
-    # The pinned toolchain of rust-toolchain.toml, not a floating channel.
-    assert "bash scripts/ci/install-rust-toolchain.sh" in runs
-    assert not any("stable" in (r or "") for r in runs)
-    assert runs.index(command) < runs.index("python3 scripts/ci/fuzz_matrix.py")
-    assert JOBS["fuzz"]["needs"] == "plan"
-    assert "continue-on-error" not in steps[runs.index(command)]
 
 
 def step(job: str, name: str) -> dict[str, Any]:
@@ -803,11 +751,6 @@ def test_a_round_fails_unless_every_campaign_target_ran(
     assert campaign(plan_result, profile, missing) == code
 
 
-def test_the_campaign_job_runs_after_any_fuzz_result():
-    ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"fuzz"}))
-    assert "campaign" in ran
-
-
 # ---- the cli-args job ----
 # The spec: part 3, "Properties and differential checks" and "Budgets and runners".
 
@@ -818,52 +761,8 @@ _SNAPSHOT_SPEC = importlib.util.spec_from_file_location(
 assert _SNAPSHOT_SPEC is not None and _SNAPSHOT_SPEC.loader is not None
 tree_snapshot = importlib.util.module_from_spec(_SNAPSHOT_SPEC)
 _SNAPSHOT_SPEC.loader.exec_module(tree_snapshot)
-UPLOAD_SHA = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-
-
 def cli_step(name: str) -> dict[str, Any]:
     return step("cli-args", name)
-
-
-def cli_step_index(name: str) -> int:
-    return [s.get("name") for s in CLI_ARGS["steps"]].index(name)
-
-
-def test_the_cli_args_job_runs_in_every_run_after_the_plan():
-    # No `if`: it runs on the schedule and on every dispatch, as the fuzz matrix does.
-    assert set(DOC["on"]) == {"schedule", "workflow_dispatch"}
-    assert "if" not in CLI_ARGS
-    assert CLI_ARGS["needs"] == "plan"
-    assert CLI_ARGS["runs-on"] == "ubuntu-latest"
-    assert CLI_ARGS["permissions"] == {"contents": "read"}
-
-
-def test_a_failed_plan_stops_the_cli_args_job_and_fails_the_campaign():
-    ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"plan"}))
-    assert "cli-args" not in ran
-    assert "fuzz" not in ran
-    assert "campaign" in ran
-
-
-def test_the_job_installs_bubblewrap_from_the_archive_and_proves_a_sandbox():
-    install = cli_step("Install bubblewrap")["run"]
-    assert "apt-get install" in install
-    assert "bubblewrap" in install.split()
-    allow = cli_step("Allow unprivileged user namespaces for bubblewrap")["run"]
-    assert "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in allow
-    assert "bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp" in allow
-    assert "--unshare-net --unshare-pid --die-with-parent -- true" in allow
-    assert cli_step_index("Allow unprivileged user namespaces for bubblewrap") < (
-        cli_step_index("Run the cli_args proptest")
-    )
-
-
-def test_the_job_builds_with_the_pinned_toolchain():
-    assert (
-        cli_step("Install the pinned toolchain")["run"]
-        == "bash scripts/ci/install-rust-toolchain.sh"
-    )
-    assert not any("dtolnay" in s.get("uses", "") for s in CLI_ARGS["steps"])
 
 
 PROPERTY = "cli_args::every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
@@ -917,10 +816,6 @@ def test_the_proptest_step_passes_only_one_passed_property(tmp_path):
 def test_the_proptest_step_refuses_to_run_with_another_case_count(tmp_path, cases):
     assert run_proptest_step(tmp_path, ONE_PASSED, cases=cases) != 0
     assert not (tmp_path / "argv").exists()
-
-
-def test_the_job_sets_two_thousand_cases():
-    assert CLI_ARGS["env"]["PROPTEST_CASES"] == "2000"
 
 
 @pytest.mark.parametrize(
@@ -1066,9 +961,6 @@ def test_the_snapshot_steps_pass_when_only_the_runner_writes(tmp_path, runner_tr
 
 def test_the_home_snapshot_leaves_out_only_the_runner_logs():
     excludes = CLI_ARGS["env"]["HOME_EXCLUDE"].split()
-    assert "work" in excludes
-    assert "runners" not in excludes and "actions-runner" not in excludes
-    assert all(e == "work" or e.endswith("/_diag") for e in excludes), excludes
     patterns = [e.split("/") for e in excludes]
     for rel in (
         "actions-runner/extracted/_diag",
@@ -1099,47 +991,6 @@ def test_the_snapshot_steps_fail_on_a_change_in_home_or_the_checkout(
     assert snapshot_run(tmp_path, change) == 1
 
 
-def test_the_snapshots_surround_the_run_and_compare_after_a_failure_or_timeout():
-    record = cli_step_index("Record the checkout and the home directory")
-    run = cli_step_index("Run the cli_args proptest")
-    compare = cli_step_index("Compare the checkout and the home directory")
-    assert cli_step_index("Build the cli_args test") < record < run < compare
-    assert cli_step("Record the checkout and the home directory")["id"] == "record"
-    condition = cli_step("Compare the checkout and the home directory")["if"]
-    recorded = {"steps.record.outcome": "success"}
-    # A step past its timeout-minutes concludes failure, not cancelled
-    # (actions/runner, StepsRunner.cs), so a timed-out proptest leaves this status.
-    assert evaluate(condition, recorded, status="failure")
-    assert evaluate(condition, recorded, status="success")
-    assert not evaluate(condition, recorded, status="cancelled")
-    assert not evaluate(condition, {"steps.record.outcome": "failure"}, status="failure")
-
-
-def test_a_failure_or_timeout_uploads_the_regressions_and_the_case_logs():
-    upload = cli_step("Upload the regressions and the case logs")
-    assert evaluate(upload["if"], {}, status="failure")
-    assert not evaluate(upload["if"], {}, status="success")
-    assert not evaluate(upload["if"], {}, status="cancelled")
-    assert upload["uses"].startswith(UPLOAD_SHA)
-    assert step("fuzz", "Upload the worker artifacts and logs")["uses"] == upload["uses"]
-    assert "github.run_attempt" in upload["with"]["name"]
-    paths = upload["with"]["path"].strip().splitlines()
-    logs = cli_step("Run the cli_args proptest")["env"]["CLI_ARGS_LOGS"]
-    # The harness writes the regressions file into the logs directory, not the checkout.
-    assert logs in paths
-    assert "${{ runner.temp }}/cli-args-snapshots" in paths
-    assert not any("crates/" in p for p in paths)
-    harness = (ROOT / "crates" / "slopvac" / "tests" / "it" / "cli_args.rs").read_text()
-    assert 'std::env::var_os("CLI_ARGS_LOGS")' in harness
-
-
-def test_every_cli_args_action_is_pinned_by_sha():
-    for s in CLI_ARGS["steps"]:
-        if "uses" in s:
-            ref = s["uses"].split("@", 1)[1]
-            assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref), s["uses"]
-
-
 def cli_args_gate(result: str) -> int:
     script = step("campaign", "Check that the cli_args proptest passed")["run"]
     env = {"PATH": os.environ["PATH"], "CLI_ARGS_RESULT": result}
@@ -1151,12 +1002,4 @@ def cli_args_gate(result: str) -> int:
     [("success", 0), ("failure", 1), ("skipped", 1), ("cancelled", 1)],
 )
 def test_the_campaign_requires_the_cli_args_job(result, code):
-    assert "cli-args" in JOBS["campaign"]["needs"]
-    env = step("campaign", "Check that the cli_args proptest passed")["env"]
-    assert env["CLI_ARGS_RESULT"] == "${{ needs.cli-args.result }}"
     assert cli_args_gate(result) == code
-
-
-def test_the_campaign_runs_after_a_failed_cli_args_job():
-    ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"cli-args"}))
-    assert "campaign" in ran

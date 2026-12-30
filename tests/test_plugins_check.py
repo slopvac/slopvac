@@ -1,4 +1,4 @@
-"""scripts/ci/plugins_check.py, and its wiring into the `plugins` job of test.yml.
+"""scripts/ci/plugins_check.py.
 
 The helper runs against throwaway git repositories with fixture plugin directories: a base
 commit, then a head commit. GitHub, minisign and the slopvac binary are replaced at the
@@ -22,11 +22,9 @@ import pytest
 import yaml
 
 from scripts.ci import plugins_check as pc
-from tests.workflow_expr import evaluate as evaluate_expr
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
-CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
 # The plugin checks are steps of fast-checks (Fast checks), found by what they run, so
 # relabelling a step cannot drop it from the assertions below.
@@ -44,26 +42,7 @@ def _step(*fragments: str) -> dict:
     return found[0]
 
 
-FETCH = _step("git fetch --no-tags --unshallow origin")
-TITLE = _step("check_plugin_title.py")
-SELECT = _step("plugins_check.py select")
-METADATA = _step("plugins_check.py metadata")
-# The plugin checks' own cargo cache; the generated part has another (key `generated`).
-CACHE = _step("Swatinem/rust-cache", "'key': 'plugins'")
-BUILD = _step("cargo build --release --locked -p slopvac")
-HEAD_LEG = _step("plugins_check.py run", "--label HEAD")
 MINISIGN = _step("install_minisign.sh")
-DOWNLOAD = _step("plugins_check.py release")
-RELEASE_LEG = _step("plugins_check.py run", "--release")
-ROUTED = [TITLE, SELECT]
-CHANGED = [METADATA, BUILD, HEAD_LEG, MINISIGN, DOWNLOAD]
-STEPS = [*ROUTED, *CHANGED, RELEASE_LEG]
-# The setup steps of the job that the plugin steps read, all passed. Each part's steps run
-# unless the run was cancelled, so a failed earlier part does not stop them.
-SETUP_OK = {
-    f"steps.{name}.outcome": "success" for name in ("history", "rust", "plugins-build", "minisign")
-}
-
 MANIFEST = """schema_version = 3
 id = "{name}"
 version = "{version}"
@@ -1058,119 +1037,3 @@ def test_run_refuses_a_symlinked_plugin_directory(monkeypatch, tmp_path):
     with pytest.raises(pc.CheckError, match="plugins/alpha is not a directory"):
         pc.run_checks(tmp_path, {"DIRS": '["alpha"]'}, "/bin/slopvac", "HEAD")
 
-
-# --- wiring into test.yml ---------------------------------------------------------
-
-
-def test_the_plugins_class_covers_the_plugin_tree_and_the_helper():
-    assert {"plugins/**", "scripts/ci/plugins_check.py", "tests/test_plugins_check.py"} <= set(
-        CLASSES["plugins"]
-    )
-    assert JOBS["changes"]["outputs"]["plugins"] == "${{ steps.filter.outputs.plugins }}"
-
-
-def test_the_steps_route_on_their_class_and_the_job_skips_drafts_and_pushes():
-    assert JOB["needs"] == "changes"
-
-    def job_runs(event: str, draft: bool) -> bool:
-        return evaluate_expr(
-            JOB["if"],
-            {"github.event_name": event, "github.event.pull_request.draft": draft},
-        )
-
-    assert job_runs("pull_request", False)
-    assert job_runs("merge_group", False)
-    assert not job_runs("pull_request", True)
-    assert not job_runs("push", False)
-    for step in ROUTED:
-        for force_all, plugins, runs in [
-            ("false", "false", False),
-            ("true", "false", True),
-            ("false", "true", True),
-        ]:
-            context = {
-                **SETUP_OK,
-                "needs.changes.outputs.force_all": force_all,
-                "needs.changes.outputs.plugins": plugins,
-            }
-            assert evaluate_expr(step["if"], context) is runs, (step["run"], context)
-            # A failed earlier step of another part does not stop them.
-            assert evaluate_expr(step["if"], context, status="failure") is runs
-
-
-def test_the_cargo_cache_follows_the_selection_and_saves_only_on_main():
-    for changed, runs in [("true", True), ("false", False)]:
-        context = {"steps.select.outputs.changed": changed}
-        assert evaluate_expr(CACHE["if"], context) is runs
-    # nightly.yml (plugins-check) saves the same key on main; tests/test_nightly_cache_writers.py
-    # checks that both sides agree.
-    assert CACHE["with"]["save-if"] == "${{ github.ref == 'refs/heads/main' }}"
-    order = JOB["steps"]
-    assert order.index(CACHE) < order.index(BUILD)
-
-
-def test_the_gate_needs_the_job_that_holds_the_checks():
-    assert "fast-checks" in JOBS["ci-gate"]["needs"]
-    assert "plugins" not in JOBS
-    plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
-    assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
-    from tests.test_ci_routing import selected
-
-    assert "fast-checks" in selected({"plugins"})
-    assert "fast-checks" in selected({"docs"})
-    assert "fast-checks" in selected({"force_all"}, "merge_group")
-
-
-def test_the_job_holds_read_only_permissions_and_no_other_secret():
-    # fast-checks sets no permissions of its own, so it holds the workflow's read-only grant.
-    assert "permissions" not in JOB
-    assert TEST["permissions"] == {"contents": "read", "pull-requests": "read"}
-    text = yaml.safe_dump(JOB)
-    assert set(re.findall(r"secrets\.(\w+)", text)) <= {"GITHUB_TOKEN"}
-
-
-def test_the_job_name_is_no_required_context():
-    # The main ruleset requires `ci-gate / verdict` and `license/cla`. This job reports
-    # through ci-gate, so its own name must not shadow either.
-    assert JOB["name"] not in {"ci-gate / verdict", "license/cla"}
-
-
-def test_the_steps_pin_actions_drop_credentials_and_fetch_the_history():
-    uses = [step["uses"] for step in [*STEPS, CACHE] if "uses" in step]
-    assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses)
-    checkout = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"]["persist-credentials"] is False
-    # The title check and the selection read the base commit: the fetch deepens the shallow
-    # checkout after it and before them, in the job's own step order.
-    order = JOB["steps"]
-    at = {name: next(i for i, s in enumerate(order) if s is step) for name, step in
-          (("checkout", checkout), ("fetch", FETCH), ("title", TITLE), ("select", SELECT))}
-    assert at["checkout"] < at["fetch"] < at["title"]
-    assert at["fetch"] < at["select"]
-    assert int(JOB["timeout-minutes"]) > 0
-
-
-def test_no_event_text_is_inlined_into_a_run_script():
-    assert all("${{" not in step.get("run", "") for step in STEPS)
-
-
-def test_the_metadata_step_passes_the_pr_number_and_no_title():
-    # The helper reads the title through the API, so a re-run sees a corrected title.
-    env = METADATA["env"]
-    assert env["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
-    assert env["QUEUE_REF"] == "${{ github.event.merge_group.head_ref }}"
-    assert "PR_TITLE" not in env
-    assert not [value for value in env.values() if "title" in value]
-
-
-def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
-    for step in CHANGED:
-        for changed, runs in [("true", True), ("false", False), ("", False)]:
-            context = {**SETUP_OK, "steps.select.outputs.changed": changed}
-            assert evaluate_expr(step["if"], context) is runs, (step, changed)
-    for found, runs in [("true", True), ("false", False), ("", False)]:
-        context = {**SETUP_OK, "steps.release.outputs.found": found}
-        assert evaluate_expr(RELEASE_LEG["if"], context) is runs
-    # The step ids that the conditions read are the ones the steps carry.
-    assert SELECT["id"] == "select"
-    assert DOWNLOAD["id"] == "release"

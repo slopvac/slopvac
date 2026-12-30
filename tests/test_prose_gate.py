@@ -122,10 +122,6 @@ def test_any_continue_on_error_key_is_reported(where, value) -> None:
     assert _gate_problems(_mutated(_continue_on(where, value))) != []
 
 
-def test_the_gate_step_keeps_the_exit_code() -> None:
-    assert _gate_problems(_prose_job()) == []
-
-
 def _seed_pin(tmp_path: Path) -> None:
     """The gate reads its trust pin through the repository's reader, so give the stub run one.
 

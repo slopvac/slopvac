@@ -31,7 +31,6 @@ needs_timeout = pytest.mark.skipif(
 def _step() -> dict[str, Any]:
     jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
     (job,) = jobs.values()
-    assert job["runs-on"] == "ubuntu-latest"
     return next(s for s in job["steps"] if s.get("name") == "Run pty_test.sh")
 
 

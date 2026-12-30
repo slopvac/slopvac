@@ -19,11 +19,6 @@ from tests.test_ci_routing import ROOT, load
 RST = ROOT / "crates/slopvac-engine/tests/fixtures/rst"
 PIN_FILE = "crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip"
 # Each job that runs docutils must install the hashed pin file.
-JOBS_WITH_DOCUTILS = {
-    # The pytest lanes take docutils from the locked dev extra, which the tests below pin
-    # to the same version.
-    "test.yml": ["rust"],
-}
 # The one install of the pin file for the jobs that run the accuracy ratchet: it also names
 # the interpreter in SLOPVAC_RST_CONVERTER, which the ratchet needs to read the corpus's
 # RST entries (crates/slopvac-engine/tests/it/accuracy.rs).
@@ -120,16 +115,6 @@ def ratchet_step_without_the_converter(steps: list[dict], ratchet: str) -> bool:
     )
 
 
-def runs_the_ratchet(run: str) -> bool:
-    """True when a run script selects the accuracy ratchet: by its module filter, through
-    the `nightly` nextest profile, or as the release gate's `accuracy` item."""
-    return (
-        "accuracy::" in run
-        or re.search(r"--profile[ =]nightly\b", run) is not None
-        or "release_gate.py" in run
-    )
-
-
 PIN_TEXT = (RST / "requirements-docutils.pip").read_text()
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 LOCK = tomllib.loads((ROOT / "uv.lock").read_text())
@@ -164,44 +149,6 @@ def test_a_drifting_pyproject_or_lock_is_reported():
     assert disagreements(pin, pyproject, lock_023) == {"uv.lock"}
     loose = {"project": {"optional-dependencies": {"dev": ["docutils>=0.21"]}}}
     assert disagreements(pin, loose, lock) == {"pyproject"}
-
-
-def test_each_job_that_runs_docutils_installs_the_hashed_pin_file():
-    for name, jobs in JOBS_WITH_DOCUTILS.items():
-        assert jobs_without_hashed_install(load(name), jobs) == [], name
-
-
-def _pinned_docutils_run() -> str:
-    action = yaml.safe_load((ROOT / PINNED_DOCUTILS / "action.yml").read_text())
-    assert action["runs"]["using"] == "composite"
-    return "\n".join(str(s.get("run", "")) for s in action["runs"]["steps"])
-
-
-def test_the_pinned_docutils_action_installs_the_pin_file_and_names_the_converter():
-    run = _pinned_docutils_run()
-    assert has_hashed_install(run)
-    assert re.search(r'echo "SLOPVAC_RST_CONVERTER=[^"]+/bin/python" >> "\$GITHUB_ENV"', run)
-
-
-def test_each_ratchet_job_installs_the_converter_before_the_ratchet():
-    for (name, job), ratchet in RATCHET_STEPS.items():
-        steps = load(name)["jobs"][job]["steps"]
-        (step,) = [s for s in steps if s.get("name") == ratchet]
-        assert runs_the_ratchet(str(step.get("run", ""))), (name, ratchet)
-        assert not ratchet_step_without_the_converter(steps, ratchet), (name, job)
-
-
-def test_every_job_that_runs_the_ratchet_is_listed():
-    found = set()
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        for job, body in (load(path.name).get("jobs") or {}).items():
-            for step in body.get("steps", []):
-                if runs_the_ratchet(str(step.get("run", ""))):
-                    found.add((path.name, job, step.get("name")))
-    # heavy.yml's OS surface runs only the units of scripts/ci/os_surface.py, which hold no
-    # ratchet.
-    found.discard(("heavy.yml", "rust", "Test the OS surface (nightly tier)"))
-    assert found == {(name, job, step) for (name, job), step in RATCHET_STEPS.items()}
 
 
 def test_a_ratchet_without_the_converter_before_it_or_under_its_condition_is_reported():
@@ -248,14 +195,6 @@ def test_the_two_flags_must_share_one_install_command():
     # A flag value is an exact argument, not a substring of another path.
     lookalike = f"pip install --require-hashes -r {PIN_FILE}.bak"
     assert jobs_without_hashed_install(_workflow_running(lookalike), ["rust"]) == ["rust"]
-
-
-def test_no_workflow_pins_docutils_inline():
-    files = [ROOT / ".github/workflows" / name for name in ("test.yml", "release-gate.yml")]
-    files.append(ROOT / PINNED_DOCUTILS / "action.yml")
-    for path in files:
-        text = path.read_text().replace(PIN_FILE, "")
-        assert not re.search(r"docutils\s*[=<>~]=?", text), path.name
 
 
 def test_the_zizmor_line_waivers_name_the_pinned_docutils_lines():

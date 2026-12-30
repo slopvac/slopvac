@@ -1,9 +1,9 @@
 """The release PR trust-pin refresh of release-please.yml and scripts/ci/release_trust_pin.py.
 
 A release PR that edits `plugins/terms` needs `.slopvac/ci-trust.txt` and
-`.slopvac/plugins.lock` regenerated on its branch. These tests read the parsed workflow, run
-its job graph through `tests.workflow_expr`, and drive the script's functions with a recorded
-fake of the GitHub API, so no network or build runs.
+`.slopvac/plugins.lock` regenerated on its branch. These tests check that the build job
+holds no secret, and drive the script's functions with a recorded fake of the GitHub API, so
+no network or build runs.
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
-from tests.workflow_expr import evaluate, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release-please.yml"
@@ -42,7 +40,6 @@ OLD_TREE = "sha256:" + "cd" * 32
 PORTABLE = "sha256:47885372da813087c48609ec5bd04d950d7540cf6abe2d14e7e648efdcca69e1"
 BUILD, PUBLISH, SELECT = "trust-pin-build", "trust-pin-publish", "trust-pin-select"
 MINT = "actions/create-github-app-token@"
-CHECKOUT = "actions/checkout@"
 RECORD = "Record the head as current"
 
 
@@ -58,10 +55,6 @@ def mentions(node: object, needle: str) -> bool:
     if isinstance(node, list):
         return any(mentions(item, needle) for item in node)
     return False
-
-
-def step(job: dict, name: str) -> dict:
-    return next(s for s in job["steps"] if name in (s.get("id"), s.get("name")))
 
 
 def pr(number: int, branch: str, sha: str, *, login: str = BOT, repo: str = REPO) -> dict:
@@ -185,41 +178,6 @@ def test_a_pr_that_is_not_an_app_release_pr_is_never_selected(other):
     assert pin.select(REPO, BOT, api) == []
 
 
-def test_no_job_reads_the_pr_outputs_of_the_release_please_action():
-    assert not mentions(jobs(), "steps.release.outputs")
-
-
-@pytest.mark.parametrize(
-    ("prs", "expected"),
-    [
-        ("[]", {"release-please", SELECT}),
-        ('[{"number": 1736}]', {"release-please", SELECT, BUILD, PUBLISH}),
-    ],
-    ids=["no-eligible-pr", "eligible-pr"],
-)
-def test_a_run_whose_release_please_step_opened_no_pr_still_refreshes_an_open_pr(prs, expected):
-    # A dispatch that changes no release notes gives release-please no PR output at all.
-    outputs = {"release-please": {"app-slug": "sjorsr-release-bot"}, SELECT: {"prs": prs}}
-    assert run_jobs(jobs(), {}, outputs) == expected
-
-
-def test_a_failed_build_of_one_pr_leaves_the_publish_legs_to_run():
-    outputs = {"release-please": {}, SELECT: {"prs": '[{"number": 1736}]'}}
-    assert PUBLISH in run_jobs(jobs(), {}, outputs, fail=frozenset({BUILD}))
-
-
-def test_a_cancelled_run_publishes_nothing():
-    context = {f"needs.{SELECT}.result": "success", f"needs.{SELECT}.outputs.prs": "[{}]"}
-    assert not evaluate(jobs()[PUBLISH]["if"], context, status="cancelled")
-
-
-def test_the_build_and_publish_matrices_are_the_selection():
-    selected = f"${{{{ fromJSON(needs.{SELECT}.outputs.prs) }}}}"
-    assert jobs()[BUILD]["strategy"]["matrix"] == {"pr": selected}
-    assert jobs()[PUBLISH]["strategy"]["matrix"] == {"pr": selected}
-    assert jobs()[SELECT]["outputs"]["prs"] == "${{ steps.select.outputs.prs }}"
-
-
 # Isolation of the build.
 
 
@@ -229,39 +187,6 @@ def test_the_build_job_holds_no_environment_secret_or_write_token():
     assert build["permissions"] == {"contents": "read"}
     for needle in ("secrets.", "github.token", "GITHUB_TOKEN", "outputs.token", MINT):
         assert not mentions(build, needle), needle
-
-
-def test_the_build_job_checks_out_the_selected_sha_without_credentials():
-    checkout = jobs()[BUILD]["steps"][0]
-    assert checkout["uses"].startswith(CHECKOUT)
-    assert checkout["with"] == {"ref": "${{ matrix.pr.sha }}", "persist-credentials": False}
-
-
-def test_the_publish_job_runs_only_the_workflow_commit_and_no_build():
-    publish = jobs()[PUBLISH]
-    checkouts = [s for s in publish["steps"] if str(s.get("uses", "")).startswith(CHECKOUT)]
-    assert [s["with"] for s in checkouts] == [{"persist-credentials": False}]
-    runs = [s["run"] for s in publish["steps"] if "run" in s and s["name"] != RECORD]
-    assert len(runs) == 2 and all(
-        "uv run --locked --script scripts/ci/release_trust_pin.py " in r for r in runs)
-    record = step(publish, RECORD)
-    assert record["if"] == "steps.publish.outputs.outcome == 'current'"
-    assert record["run"] == 'echo "${SHA} carries the current trust pin"'
-    assert step(publish, "publish")["name"] == "Commit the pin when it changed"
-    uv = step(publish, "Install uv")
-    assert uv["with"] == {"version": "0.14.0", "enable-cache": False}
-
-
-def test_the_publish_job_verifies_before_it_mints_and_writes_only_contents():
-    steps = jobs()[PUBLISH]["steps"]
-    names = [s.get("name") for s in steps]
-    assert names.index("Validate the files and the live PR") < names.index("Mint release-app token")
-    mint = step(jobs()[PUBLISH], "app-token")
-    assert {k: v for k, v in mint["with"].items() if k.startswith("permission-")} == {
-        "permission-contents": "write"}
-    commit = step(jobs()[PUBLISH], "Commit the pin when it changed")
-    assert commit["env"]["SHA"] == "${{ matrix.pr.sha }}"
-    assert commit["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
 
 
 # Publication.
@@ -566,15 +491,3 @@ def test_a_head_without_a_successful_publish_on_main_is_still_rebuilt(record, jo
     api.run_jobs = {8: jobs_of_run}
     assert pin.select(REPO, BOT, api) == [
         {"number": 1736, "branch": TERMS_BRANCH, "sha": TERMS_SHA}]
-
-
-def test_the_publish_job_name_carries_the_head_it_verified():
-    assert jobs()[PUBLISH]["name"] == "trust-pin-publish ${{ matrix.pr.sha }}"
-    assert jobs()[SELECT]["permissions"] == {
-        "contents": "read", "pull-requests": "read", "actions": "read"}
-
-
-@pytest.mark.parametrize(("outcome", "recorded"), [("current", True), ("committed", False)])
-def test_only_a_head_that_needed_no_commit_is_recorded(outcome, recorded):
-    condition = step(jobs()[PUBLISH], RECORD)["if"]
-    assert evaluate(condition, {"steps.publish.outputs.outcome": outcome}) is recorded

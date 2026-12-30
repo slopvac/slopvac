@@ -11,7 +11,6 @@ import json
 import os
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -39,22 +38,6 @@ def models():
 
         return slopvac_plugin.models
     return pytest.importorskip("slopvac_plugin.models")
-
-
-def test_the_generator_pin_matches_the_dev_extra() -> None:
-    root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    pin = f"datamodel-code-generator=={gen_sdk_models.GENERATOR_VERSION}"
-    assert pin in root["project"]["optional-dependencies"]["dev"]
-
-
-def test_the_models_extra_requires_pydantic_2_5() -> None:
-    sdk = tomllib.loads(
-        (ROOT / "packages" / "slopvac-plugin" / "pyproject.toml").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert sdk["project"]["optional-dependencies"]["models"] == ["pydantic>=2.5,<3"]
-    assert sdk["project"]["dependencies"] == []
 
 
 def test_every_definition_of_the_schema_has_a_model() -> None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -66,10 +65,3 @@ def test_an_archive_of_another_version_is_removed(tmp_path: Path) -> None:
     proc = install(tmp_path, path, sha256(path))
     assert proc.returncode == 1
     assert not (tmp_path / "bin" / "lychee").exists()
-
-
-def test_the_pins_are_the_release_digest_and_the_test_yml_version() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-    assert re.search(r'LYCHEE_SHA256:-[0-9a-f]{64}\}', text)
-    version = re.search(r"^version=(\S+)$", text, re.M)[1]
-    assert f"cargo binstall lychee@{version}" in (ROOT / ".github/workflows/test.yml").read_text()

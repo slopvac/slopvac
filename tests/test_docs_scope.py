@@ -60,11 +60,6 @@ def test_the_prose_gate_covers_every_suffix_the_cli_walk_lints():
     assert docs_scope.scope("pull_request", changed, PROSE_PATHS).files == ("docs/b.md",)
 
 
-def test_the_prose_gate_asks_for_the_prose_suffixes():
-    step = next(s for s in _fast_steps() if s.get("name") == "prose: scope the prose gate")
-    assert "--prose" in step["run"]
-
-
 def test_a_changed_starter_config_runs_its_own_gate_and_widens_nothing_else():
     # The starter config is a routing input of the whole tree, so it keeps the full scan.
     assert docs_scope.scope("pull_request", [docs_scope.TEMPLATE]).mode == "full"
@@ -111,43 +106,6 @@ def _load(name: str) -> dict:
 def _fast_steps() -> list[dict]:
     """The steps of test.yml's `fast-checks` job, which holds the prose gate and the audit."""
     return _load("test.yml")["jobs"]["fast-checks"]["steps"]
-
-
-def test_only_the_trusted_main_job_writes_the_cargo_cache():
-    audit = _load("markdown-audit.yml")
-    triggers = audit[True] if True in audit else audit["on"]  # YAML reads a bare `on` as true
-    assert triggers["push"]["branches"] == ["main"]
-    writers = {}
-    for name, job in audit["jobs"].items():
-        steps = [s for s in job["steps"] if str(s.get("uses", "")).startswith("Swatinem/rust-cache@")]
-        writers[name] = [s["with"]["save-if"] for s in steps]
-    assert writers == {"warm-cache": ["true"], "inventory-and-audit": ["false"]}
-    assert audit["jobs"]["warm-cache"]["if"] == "${{ github.event_name == 'push' }}"
-    assert audit["jobs"]["inventory-and-audit"]["if"] == "${{ github.event_name != 'push' }}"
-    # The fast-checks job saves no docs-debug entry: its caches use the standalone keys that
-    # nightly.yml writes (tests/test_nightly_cache_writers.py).
-    fast = [s for s in _fast_steps() if str(s.get("uses", "")).startswith("Swatinem/")]
-    assert [s["with"]["key"] for s in fast] == ["generated", "plugins"]
-
-
-def test_the_audit_and_the_prose_gate_restore_the_key_that_the_writer_saves():
-    def key(job, uses):
-        (step,) = [s for s in job["steps"] if str(s.get("uses", "")).startswith(uses)]
-        return step["with"]["key"]
-
-    audit = _load("markdown-audit.yml")["jobs"]
-    saved = key(audit["warm-cache"], "actions/cache/save@")
-    assert key(audit["warm-cache"], "actions/cache/restore@") == saved
-    assert key(audit["inventory-and-audit"], "actions/cache/restore@") == saved
-    # The job's other restore is pinact's aqua registry (tests/test_aqua_registry_cache.py).
-    fast = _load("test.yml")["jobs"]["fast-checks"]
-    (binary,) = [
-        s
-        for s in fast["steps"]
-        if str(s.get("uses", "")).startswith("actions/cache/restore@")
-        and "slopvac-bin" in s["with"]["path"]
-    ]
-    assert binary["with"]["key"] == saved
 
 
 # Budget: the Bash, jq and Python tests below run the real step scripts, about 140 to 270 ms

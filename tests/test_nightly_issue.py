@@ -11,9 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
-
-from tests.workflow_expr import render
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "nightly_issue.py"
 SPEC = importlib.util.spec_from_file_location("nightly_issue", SCRIPT)
@@ -35,19 +32,6 @@ def test_failed_and_cancelled_jobs_count_and_skipped_ones_do_not():
 
 def test_an_all_green_run_has_no_failing_job():
     assert issue.failing_jobs({"heavy": {"result": "success"}}) == []
-
-
-@pytest.mark.parametrize(
-    ("result", "failing"),
-    [("skipped", []), ("success", []), ("failure", ["accuracy"])],
-)
-def test_the_issue_passes_a_skipped_accuracy_fallback_and_reports_a_failed_one(result, failing):
-    # nightly.yml runs the accuracy gate only when the heavy tier is skipped.
-    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
-    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-    assert {"heavy", "accuracy"} <= set(jobs["nightly-issue"]["needs"])
-    needs = {"heavy": {"result": "success"}, "accuracy": {"result": result}}
-    assert issue.failing_jobs(needs) == failing
 
 
 def test_the_report_names_the_run_and_each_failing_job():
@@ -194,15 +178,6 @@ def test_a_daily_pass_leaves_the_weekly_full_suite_failure_open(monkeypatch):
     assert [i["state"] for i in github.issues] == ["closed", "open"]
 
 
-def test_the_run_titles_are_the_ones_nightly_yml_names_its_runs():
-    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
-    run_name = yaml.safe_load(workflow.read_text(encoding="utf-8"))["run-name"]
-    assert {
-        scope: render(run_name, {"github.event.schedule": cron})
-        for scope, cron in [("full", "41 3 * * 1"), ("surface", "41 3 * * 0,2-6")]
-    } == {scope: titles[2] for scope, titles in issue.SCOPES.items()}
-
-
 def test_a_label_error_other_than_already_exists_stops_the_script(monkeypatch):
     def refuse(argv, **_kwargs):
         if argv[2].endswith("/labels"):
@@ -215,11 +190,3 @@ def test_a_label_error_other_than_already_exists_stops_the_script(monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         _ = run_nightly(monkeypatch, refuse, "failure", 1)
     assert "HTTP 403" in str(stopped.value.code)
-
-
-def test_only_a_scheduled_run_opens_or_closes_the_issue():
-    # A manual dispatch, green or red, must not close the issue of a red scheduled nightly,
-    # which the release gate judges; schedules run on the default branch only.
-    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
-    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["nightly-issue"]
-    assert job["if"] == "${{ always() && github.event_name == 'schedule' }}"

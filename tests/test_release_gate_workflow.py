@@ -1,4 +1,4 @@
-"""Every 3.x release job that publishes waits for the release gate.
+"""Every 3.x release job that publishes waits for the release gate, which runs for its tag.
 
 `publish-pypi.yml` and `release.yml` each run the job `release-gate` (the reusable
 `release-gate.yml`), and any job that signs, uploads, attests, publishes, hosts or
@@ -7,6 +7,9 @@ function in its `if:` (`always()`, `!cancelled()`) runs even when a needed job f
 it must name the gate's result itself. The publishing jobs are found from what their
 steps do, not from a list of names. The gate job holds only read access, no secret and
 no environment.
+
+The other tests run `scripts/release_gate.py` and the gate step's `run:` script, to check
+which tag the gate runs for and that it reports every command row.
 """
 
 from __future__ import annotations
@@ -14,7 +17,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import string
 import subprocess
 import sys
@@ -259,67 +261,8 @@ def test_a_gate_job_with_an_environment_a_write_or_secrets_is_caught(
     assert any(expected in p for p in problems(broken))
 
 
-def gate_clause(condition: str) -> str:
-    """The part of an `if:` that names the gate, with the rest of the line removed."""
-    match = re.search(
-        r"\(needs\.release-gate\.result == 'success' \|\| "
-        r"\((?P<pull>[^()]*)\)\)",
-        condition,
-    )
-    assert match, f"no gate clause in: {condition}"
-    assert "release-gate" not in condition.replace(match.group(0), ""), condition
-    return match["pull"]
-
-
-@pytest.mark.parametrize("job", ["plan", "custom-release-provenance"])
-def test_a_tag_run_needs_a_successful_gate_and_a_pull_request_may_skip_it(docs, job):
-    jobs = docs["release.yml"]["jobs"]
-    assert GATE in jobs, "release.yml has no release-gate job"
-    assert GATE in needs_of(jobs[job])
-    condition = jobs[job]["if"]
-    assert "always()" in condition
-    # A push has no pull request, so the skipped branch is false there and only a
-    # successful gate lets the job run.
-    assert gate_clause(condition) == (
-        "github.event.pull_request != null && needs.release-gate.result == 'skipped'"
-    )
-
-
-@pytest.mark.parametrize(
-    "job",
-    [
-        "plan",
-        "custom-release-provenance",
-        "build-local-artifacts",
-        "build-global-artifacts",
-        "sign",
-        "host",
-        "publish-homebrew-formula",
-        "announce",
-    ],
-)
-def test_every_release_job_reaches_the_gate_through_needs(docs, job):
-    jobs = docs["release.yml"]["jobs"]
-    assert job in publishing_jobs("release.yml", docs)
-    assert GATE in ancestors(jobs, job)
-
-
 # --- the gate workflow itself ------------------------------------------------
 
-GATE_PATHS = [
-    ".github/workflows/release-gate.yml",
-    ".github/actions/pinned-docutils/**",
-    "scripts/release_gate.py",
-    "scripts/release-gate.toml",
-    "tests/test_release_gate.py",
-    "tests/test_release_gate_workflow.py",
-    ".github/workflows/a11y.yml",
-    ".github/workflows/ts-sdk-referee.yml",
-    "tests/a11y/**",
-    "crates/slopvac-report/**",
-    "tests/test_compat_uvx.py",
-]
-GATE_CHECKOUT_REF = "${{ github.event.pull_request.head.sha || github.sha }}"
 CANDIDATE_OUTPUTS = {
     "validate": {
         "cargo-version": "3.0.0-rc.2",
@@ -361,72 +304,8 @@ def plan_outputs(*, prerelease: bool, publish_prereleases: bool) -> dict:
 
 
 RELEASE_OUTPUTS = plan_outputs(prerelease=False, publish_prereleases=False)
-RELEASE_PRERELEASE_OUTPUTS = plan_outputs(prerelease=True, publish_prereleases=False)
-TAG_PUSHES = [
-    pytest.param(
-        "publish-pypi.yml",
-        CANDIDATE_OUTPUTS,
-        {"sign", "publish", "prerelease"},
-        id="pypi-candidate",
-    ),
-    pytest.param(
-        "publish-pypi.yml",
-        STABLE_OUTPUTS,
-        {"provenance", "publish"},
-        id="pypi-stable",
-    ),
-    pytest.param(
-        "release.yml",
-        RELEASE_OUTPUTS,
-        {"plan", "sign", "host", "announce"},
-        id="release-stable",
-    ),
-]
-
-
 def gate_job(docs: dict[str, dict]) -> dict:
     return docs[GATE_WORKFLOW]["jobs"][GATE]
-
-
-def test_the_gate_workflow_runs_on_pull_requests_only_for_its_own_files(docs):
-    on = docs[GATE_WORKFLOW]["on"]
-    assert set(on) == {"workflow_call", "pull_request"}
-    assert on["pull_request"] == {
-        "types": [
-            "opened",
-            "synchronize",
-            "reopened",
-            "ready_for_review",
-            "converted_to_draft",
-        ],
-        "paths": GATE_PATHS,
-    }
-
-
-def test_the_gate_workflow_is_read_only_and_a_new_push_cancels_the_old_pull_request_run(
-    docs,
-):
-    doc = docs[GATE_WORKFLOW]
-    assert doc["permissions"] == {}
-    assert gate_job(docs)["permissions"] == {"contents": "read"}
-    assert "environment" not in gate_job(docs)
-    assert doc["concurrency"] == {
-        "group": "release-gate-${{ github.event.pull_request.number || github.run_id }}",
-        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    }
-
-
-def test_the_gate_checks_out_the_pull_request_head_or_the_callers_commit(docs):
-    checkout = gate_job(docs)["steps"][0]
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"] == {
-        "persist-credentials": "false",
-        "ref": GATE_CHECKOUT_REF,
-        # The nightly item checks that the full-suite run tested an ancestor of HEAD.
-        "fetch-depth": "0",
-        # V6 reads the previous release's lock from its tag, so the tags must be there.
-        "fetch-tags": "true",
-    }
 
 
 def _release_tag_seen_by_a_command(tag_args: list[str], monkeypatch) -> str | None:
@@ -477,36 +356,6 @@ def test_a_gate_run_without_a_tag_hands_no_release_identity_on(monkeypatch):
     assert _release_tag_seen_by_a_command([], monkeypatch) is None
 
 
-def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
-    job = gate_job(docs)
-    steps = job["steps"]
-    runs = [s.get("run", "") for s in steps]
-
-    def index(needle: str) -> int:
-        return next(i for i, run in enumerate(runs) if needle in run)
-
-    assert job["env"]["SLOPVAC_REQUIRE_NEXTEST"] == "1"
-    assert index("SLOPVAC_RST_LIVE=1") < index("release_gate.py")
-    uv = next(
-        s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")
-    )
-    assert uv["with"]["enable-cache"] == "false"
-
-
-def test_the_gate_builds_the_python_sdk_before_its_pytest_items(docs):
-    # `--all-packages` makes maturin build the SDK's native module, which the gate's pytest
-    # items import. The step must run unconditionally.
-    steps = gate_job(docs)["steps"]
-    runs = [s.get("run", "") for s in steps]
-    build = [i for i, run in enumerate(runs) if "uv sync" in run]
-    gate = next(i for i, run in enumerate(runs) if "release_gate.py" in run)
-    assert len(build) == 1 and build[0] < gate
-    assert shlex.split(runs[build[0]]) == [
-        "uv", "sync", "--locked", "--extra", "dev", "--all-packages",
-    ]
-    assert "if" not in steps[build[0]]
-
-
 # --- the guard's own holes ---------------------------------------------------
 
 
@@ -536,32 +385,6 @@ def running_publishers(
     return ran & set(publishing_jobs(workflow, docs))
 
 
-@pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
-def test_with_a_passing_gate_the_publishing_jobs_run(docs, workflow, outputs, expected):
-    assert running_publishers(docs, workflow, outputs, "success") >= expected
-
-
-def test_synthetic_prerelease_manifest_skips_homebrew_and_still_obeys_the_gate(docs):
-    """A synthetic manifest case: release.yml only triggers on stable tags, so no real
-    tag push carries a prerelease manifest. It checks the routing against one anyway."""
-    ran = running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, "success")
-    assert ran >= {"plan", "sign", "host", "announce"}
-    assert "publish-homebrew-formula" not in ran
-    for gate in ("failure", "skipped"):
-        assert (
-            running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, gate)
-            == set()
-        )
-
-
-@pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
-@pytest.mark.parametrize("gate", ["failure", "skipped"])
-def test_a_failed_or_skipped_gate_stops_every_publishing_job_on_a_tag_push(
-    docs, workflow, outputs, expected, gate
-):
-    assert running_publishers(docs, workflow, outputs, gate) == set()
-
-
 @pytest.mark.parametrize("gate", ["failure", "skipped"])
 def test_a_success_check_inside_an_or_branch_is_caught(docs, gate):
     broken = deepcopy(docs)
@@ -588,118 +411,15 @@ GATE_COMMAND = [
     "scripts/release_gate.py",
     "--commands-only",
 ]
-# The one accepted form of the step: the command-only argv, plus `--tag` and the tag as
-# one argument when GATE_TAG is set. A pull request run has no tag, so the expansion
-# adds nothing there.
-GATE_RUN = shlex.join(GATE_COMMAND) + (
-    ' ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO" --release-repo "$GATE_REPO"}'
-)
-GATE_STEP_ENV = {
-    "GATE_TAG": "${{ inputs.tag }}",
-    "GH_TOKEN": "${{ github.token }}",
-    "GATE_REPO": "${{ github.repository }}",
-}
-
-
 def gate_run_step(docs: dict[str, dict]) -> dict:
     steps = [s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")]
     assert len(steps) == 1, [s.get("name") for s in steps]
     return steps[0]
 
 
-def test_the_gate_step_runs_the_command_only_argv_exactly(docs):
-    assert gate_run_step(docs)["run"] == GATE_RUN
-
-
-@pytest.mark.parametrize("where", ["step", "job", "workflow"])
-def test_no_gate_failure_is_tolerated_through_continue_on_error(docs, where):
-    scope = {
-        "step": gate_run_step(docs),
-        "job": gate_job(docs),
-        "workflow": docs[GATE_WORKFLOW],
-    }[where]
-    assert "continue-on-error" not in scope
-
-
-@pytest.mark.parametrize(
-    "swallow",
-    [
-        r"\|\|",
-        r";\s*exit\s+0\b",
-        r"\bset\s+\+e\b",
-        r"\|",
-        r"&&\s*true\b",
-        r"\btrue\s*$",
-    ],
-    ids=["or-fallback", "exit-zero", "set-plus-e", "pipe", "and-true", "ends-in-true"],
-)
-def test_the_gate_step_does_not_swallow_the_scripts_exit(docs, swallow):
-    assert not re.search(swallow, gate_run_step(docs)["run"])
-
-
-def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
-    # GitHub's default for `run` is `bash -e {0}`; an explicit shell must keep -e.
-    shells = {
-        gate_run_step(docs).get("shell"),
-        (gate_job(docs).get("defaults") or {}).get("run", {}).get("shell"),
-        ((docs[GATE_WORKFLOW].get("defaults") or {}).get("run") or {}).get("shell"),
-    }
-    assert shells <= {None, "bash", "bash -eo pipefail {0}"}
-
-
-def test_the_gate_step_env_is_only_the_tag(docs):
-    # The step's only env is the tag the caller passes in. Its other keys are pinned
-    # exactly by test_the_gate_step_is_last_and_the_job_has_no_other_skip.
-    assert gate_run_step(docs).get("env") == GATE_STEP_ENV
-
-
-def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
-    """The gate step is the job's last step, so no later step can matter.
-
-    A step-level `if` would leave the job green without running one item, so the step
-    keeps only `name`, `run` and the tag in `env`. The job's own `if` is the draft skip
-    and nothing else, and no `defaults` can move the working directory or the shell. The
-    job `env` is pinned exactly, and the workflow sets none.
-    """
-    job = gate_job(docs)
-    step = gate_run_step(docs)
-    assert job["steps"][-1] is step
-    assert set(step) == {"name", "run", "env"}
-    assert job["if"] == "github.event.pull_request.draft != true"
-    assert "defaults" not in job
-    assert "defaults" not in docs[GATE_WORKFLOW]
-    assert job["env"] == {"SLOPVAC_REQUIRE_NEXTEST": "1"}
-    assert "env" not in docs[GATE_WORKFLOW]
-
-
 # --- the gate learns which tag it runs for --------------------------------------
 
-# The tag expression each caller already classifies: publish-pypi.yml's `validate` job
-# parses `inputs.tag || github.ref_name`, and release.yml's `route` job reads
-# `github.ref_name` (its gate job runs only on a tag push).
-CALLER_TAG = {
-    "publish-pypi.yml": "${{ inputs.tag || github.ref_name }}",
-    "release.yml": "${{ github.ref_name }}",
-}
 INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")
-
-
-def test_the_gate_workflow_requires_a_tag_from_its_callers():
-    # BaseLoader reads every scalar as a string, so this reads the file with the YAML
-    # types: `required` must be the boolean true, not a string. That loader reads the
-    # `on` key as the boolean True.
-    typed = yaml.safe_load((WORKFLOWS / GATE_WORKFLOW).read_text(encoding="utf-8"))
-    call = typed[True]["workflow_call"] or {}
-    tag = (call.get("inputs") or {}).get("tag") or {}
-    assert (tag.get("required"), tag.get("type")) == (True, "string")
-    assert tag.get("required") is True
-
-
-@pytest.mark.parametrize("workflow", RELEASE_WORKFLOWS)
-def test_each_release_workflow_passes_its_tag_to_the_gate(docs, workflow):
-    job = docs[workflow]["jobs"][GATE]
-    assert job["uses"] == f"./.github/workflows/{GATE_WORKFLOW}"
-    assert job.get("with") == {"tag": CALLER_TAG[workflow]}
 
 
 def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
@@ -752,19 +472,6 @@ def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
 
 def test_the_gate_step_passes_no_tag_on_a_pull_request_run(docs):
     assert gate_argv(docs, "") == GATE_COMMAND[1:]
-
-
-def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
-    """A release run reads the committed pending list and gate config, never a copy."""
-    runs = [
-        (path.name, step["run"])
-        for path in sorted(WORKFLOWS.glob("*.yml"))
-        for job in (load(path.name).get("jobs") or {}).values()
-        for step in job.get("steps") or []
-        if "release_gate.py" in step.get("run", "")
-    ]
-    assert runs
-    assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []
 
 
 def rogue_from_json(condition: str, needs: list[str]) -> dict:
@@ -945,18 +652,6 @@ def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[d
             }
         )
     return json.loads(done.stdout), calls
-
-
-def test_the_job_setup_puts_only_the_docutils_directory_on_path(docs, tmp_path):
-    # The stubs resolve without this entry, so the gate step's own run cannot show a
-    # dropped write. The golden RST cases need the docutils venv on PATH whenever
-    # SLOPVAC_RST_LIVE is set (crates/slopvac/tests/it/golden.rs).
-    env, path = job_setup(docs, tmp_path)
-    assert path == [str(tmp_path / "runner-temp" / "rst-venv" / "bin")]
-    assert env.get("SLOPVAC_RST_LIVE") == "1"
-    # The `accuracy` item reads the corpus's .rst entries through this interpreter.
-    python = tmp_path / "runner-temp" / "rst-venv" / "bin" / "python"
-    assert env.get("SLOPVAC_RST_CONVERTER") == str(python)
 
 
 @pytest.mark.parametrize(

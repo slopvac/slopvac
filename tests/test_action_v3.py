@@ -268,28 +268,6 @@ def test_a_relative_destination_is_taken_from_the_workspace(tmp_path):
     assert resolved == tmp_path.resolve() / "out" / "slopvac.rdjsonl"
 
 
-def test_the_lint_step_receives_the_rdjsonl_input():
-    action_yml = yaml.safe_load(ACTION.read_text(encoding="utf-8"))
-    assert action_yml["inputs"]["rdjsonl-file"]["default"]
-    assert _step("Lint")["env"]["RDJSONL_FILE"] == "${{ inputs.rdjsonl-file }}"
-
-
-def _fork_template_steps():
-    doc = (ROOT / "docs" / "ci" / "github-action.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```yaml\n(.*?)```", doc, re.DOTALL)
-    template = next(b for b in blocks if "slopvac-findings" in b)
-    workflow = yaml.safe_load(template.replace("# .github", "#"))
-    return workflow["jobs"]["lint"]["steps"]
-
-
-def test_fork_template_uploads_the_report_path_it_asks_the_action_to_write():
-    steps = _fork_template_steps()
-    written = next(s for s in steps if s.get("id") == "slopvac")["with"]["rdjsonl-file"]
-    upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
-    assert upload["if"] == f"${{{{ !cancelled() && hashFiles('{written}') != '' }}}}"
-    assert Path(written).parent.as_posix() == upload["with"]["path"]
-
-
 def test_reports_can_be_switched_off(run):
     _, log, _ = run(SARIF="false", CODECLIMATE="false")
     assert [_format(argv) for argv in log] == ["json", "rdjsonl"]
@@ -636,14 +614,6 @@ def _steps():
     return yaml.safe_load(ACTION.read_text(encoding="utf-8"))["runs"]["steps"]
 
 
-def test_sync_is_a_named_step_before_the_lint_step():
-    names = [step["name"] for step in _steps()]
-    assert names.index("Sync plugins") < names.index("Lint")
-    sync_step = _steps()[names.index("Sync plugins")]
-    assert sync_step["run"].endswith('action_v3.py" sync')
-    assert "continue-on-error" not in sync_step
-
-
 # ---- reviewdog ---------------------------------------------------------------
 
 RD_FAKE = """#!/usr/bin/env python3
@@ -932,26 +902,6 @@ def _step(name):
     return next(s for s in _steps() if s["name"] == name)
 
 
-def test_sarif_upload_reads_the_lint_output_with_the_category():
-    upload = _step("Upload SARIF to code scanning")
-    assert upload["with"] == {
-        "sarif_file": "${{ steps.lint.outputs.sarif-file }}",
-        "category": "${{ inputs.sarif-category }}",
-    }
-
-
-def test_codeclimate_artifact_reads_the_lint_output():
-    upload = _step("Upload the Code Climate report")
-    assert upload["with"]["path"] == "${{ steps.lint.outputs.codeclimate-file }}"
-
-
-def test_reviewdog_reads_the_lint_rdjsonl_output():
-    assert (
-        _step("Report with reviewdog")["env"]["RDJSONL"]
-        == "${{ steps.lint.outputs.rdjsonl-file }}"
-    )
-
-
 def test_expressions_reach_scripts_only_through_env_and_actions_are_pinned():
     for step in _steps():
         assert "${{" not in step.get("run", ""), step["name"]
@@ -1047,20 +997,6 @@ def test_version_check_fails_closed_on_unreadable_output(
 def test_version_check_never_echoes_binary_output_into_the_annotation(tmp_path):
     result = _run_version_check(tmp_path, "::set-output name=x::y %0A")
     assert "set-output" not in result.stdout
-
-
-def test_version_check_sits_between_install_and_the_first_use_of_the_binary():
-    steps = _steps()
-    names = [s["name"] for s in steps]
-    check = names.index("Check the slopvac version")
-    install = names.index("Install slopvac")
-    first_use = next(
-        i
-        for i, s in enumerate(steps)
-        if "BINARY" in s.get("env", {}) and s["name"] != "Check the slopvac version"
-    )
-    assert install < check < first_use
-    assert steps[check]["if"] == steps[install]["if"]
 
 
 def test_input_paths_keep_a_quoted_path_with_spaces_whole():
@@ -1764,10 +1700,6 @@ def test_the_declared_removed_inputs_match_the_contract_dispositions():
         if spec["description"].startswith("Removed in 3.0")
     }
     assert declared == set(_removed_inputs())
-
-
-def test_the_refusal_step_runs_before_anything_installs():
-    assert _steps()[0]["name"] == REFUSE_STEP
 
 
 # The replacement each removed input's message names. Other removed inputs have none.

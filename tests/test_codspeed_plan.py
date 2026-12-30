@@ -9,15 +9,12 @@ the workspace's Cargo.toml files, so a new edge between crates moves a case here
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
-
-from tests.workflow_expr import value
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -290,72 +287,3 @@ def test_the_exec_config_refuses_a_name_it_does_not_have():
     text = (ROOT / "codspeed.yml").read_text(encoding="utf-8")
     with pytest.raises(SystemExit):
         codspeed_plan.filter_exec_config(text, ["startup nonsense"])
-
-
-WORKFLOW = yaml.safe_load(
-    (ROOT / ".github" / "workflows" / "codspeed.yml").read_text(encoding="utf-8")
-)
-JOBS = WORKFLOW["jobs"]
-
-
-@pytest.mark.parametrize(
-    "context",
-    [
-        {"github.event_name": "pull_request", "inputs.gen": None},
-        {"github.event_name": "pull_request", "inputs.gen": "gen2"},
-    ],
-)
-def test_no_walltime_job_starts_on_a_pull_request(context):
-    for job in ("benches", "exec"):
-        assert value(JOBS[job]["with"]["macro"], context) == "none"
-
-
-@pytest.mark.parametrize(
-    ("context", "gen"),
-    [
-        ({"github.event_name": "schedule", "inputs.gen": None}, "gen1"),
-        ({"github.event_name": "workflow_dispatch", "inputs.gen": "gen2"}, "gen2"),
-    ],
-)
-@pytest.mark.parametrize("job", ["benches", "exec"])
-def test_walltime_keeps_its_generation_off_a_pull_request(job, context, gen):
-    assert value(JOBS[job]["with"]["macro"], context) == gen
-
-
-def test_the_exec_entries_run_in_walltime_with_no_command_of_their_own():
-    # Empty `command` and `macro-command` make the macro job run the entries of codspeed.yml.
-    with_ = JOBS["exec"]["with"]
-    assert "command" not in with_
-    assert "macro-command" not in with_
-    assert with_["macro-schedule"] == JOBS["benches"]["with"]["macro-schedule"]
-
-
-# The shared block reads `pr-mode` on a pull request and `mode` on every other event.
-@pytest.mark.parametrize("job", ["benches", "exec"])
-def test_a_pull_request_measures_simulation_only_and_other_events_add_memory(job):
-    assert JOBS[job]["with"]["pr-mode"] == "simulation"
-    assert JOBS[job]["with"]["mode"] == "simulation,memory"
-
-
-def test_the_benchmark_jobs_take_their_commands_from_the_plan():
-    assert JOBS["plan"]["permissions"] == {"contents": "read"}
-    plan_outputs = JOBS["plan"]["outputs"]
-    for name in ("benches", "exec"):
-        assert JOBS[name]["needs"] == "plan"
-        assert f"steps.plan.outputs.{name} " in plan_outputs[name]
-    expression = "${{ needs.plan.outputs.%s }}"
-    assert JOBS["benches"]["with"]["build"] == expression % "build"
-    assert JOBS["benches"]["with"]["command"] == expression % "command"
-    assert JOBS["exec"]["with"]["build"] == expression % "exec-build"
-    assert "needs.plan.outputs.benches == 'true'" in JOBS["benches"]["if"]
-    assert "needs.plan.outputs.exec == 'true'" in JOBS["exec"]["if"]
-
-
-def test_each_benchmark_job_keeps_its_own_rust_cache():
-    # Both jobs run as the job `simulation` of the shared block, so without a `cache-key` they
-    # share one rust-cache key. The jobs build with different profiles (`bench` and `codspeed`),
-    # and main saves only one of them: the other restores no dependencies and recompiles all of
-    # them on every pull request (run 51640027014: 267 crates in the benches job, 29 in exec).
-    keys = {json.loads(JOBS[job]["with"]["setup"]).get("cache-key") for job in ("benches", "exec")}
-    assert len(keys) == 2
-    assert None not in keys

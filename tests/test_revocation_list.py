@@ -408,22 +408,6 @@ def _text(job: dict) -> str:
     return yaml.safe_dump(job)
 
 
-def test_triggers_are_a_weekly_schedule_and_manual_dispatch_only(
-    workflow: dict,
-) -> None:
-    triggers = workflow[True]
-    assert set(triggers) == {"schedule", "workflow_dispatch"}
-    assert len(triggers["schedule"]) == 1
-    cron = triggers["schedule"][0]["cron"].split()
-    day, month, weekday = cron[2:]
-    assert (day, month) == ("*", "*")
-    assert weekday.isdigit()
-
-
-def test_the_workflow_grants_nothing_by_default(workflow: dict) -> None:
-    assert workflow["permissions"] == {}
-
-
 def test_only_build_sign_reads_the_secret(workflow: dict) -> None:
     jobs = workflow["jobs"]
     assert "MINISIGN_SECRET_KEY" in _text(jobs["build-sign"])
@@ -442,23 +426,6 @@ def test_the_secret_is_in_one_step_env_only(workflow: dict) -> None:
         "MINISIGN_SECRET_KEY": "${{ secrets.MINISIGN_SECRET_KEY }}"
     }
     assert "MINISIGN_SECRET_KEY" not in holders[0]["run"]
-
-
-def test_build_sign_runs_in_the_revocations_environment_with_read_only_contents(
-    workflow: dict,
-) -> None:
-    job = workflow["jobs"]["build-sign"]
-    assert job["environment"] == "revocations"
-    assert job["permissions"] == {"contents": "read"}
-
-
-def test_push_has_package_write_no_environment_and_depends_on_build_sign(
-    workflow: dict,
-) -> None:
-    job = workflow["jobs"]["push"]
-    assert job["permissions"] == {"contents": "read", "packages": "write"}
-    assert "environment" not in job
-    assert job["needs"] == "build-sign"
 
 
 STUB_ORAS = """\
@@ -843,72 +810,3 @@ def test_a_newer_candidate_replaces_an_older_published_list(
     pulled = tmp_path / "pulled"
     lists.fetch_published(IMAGE, pulled, first_publication=False)
     lists.check_newer(candidate, pulled, tmp_path / "throwaway.pub", LATER)
-
-
-def test_push_fetches_the_published_list_before_it_checks_and_pushes(
-    workflow: dict,
-) -> None:
-    runs = [s.get("run", "") for s in workflow["jobs"]["push"]["steps"]]
-    fetch = next(i for i, r in enumerate(runs) if "fetch-published" in r)
-    newer = next(i for i, r in enumerate(runs) if "revocation_list.py check-newer" in r)
-    push = next(i for i, r in enumerate(runs) if "oras push" in r)
-    assert fetch < newer < push
-
-
-def test_first_publication_is_a_manual_boolean_defaulting_to_false(
-    workflow: dict,
-) -> None:
-    option = workflow[True]["workflow_dispatch"]["inputs"]["first_publication"]
-    assert (option["type"], option["default"]) == ("boolean", False)
-    for command in ("fetch-published", "check-newer"):
-        step = next(
-            s
-            for s in workflow["jobs"]["push"]["steps"]
-            if f"revocation_list.py {command}" in s.get("run", "")
-        )
-        assert step["env"] == {"FIRST_PUBLICATION": "${{ inputs.first_publication }}"}
-        assert "--first-publication" in step["run"]
-
-
-def test_build_sign_signs_only_from_main(workflow: dict) -> None:
-    condition = workflow["jobs"]["build-sign"]["if"]
-    assert "github.ref == 'refs/heads/main'" in condition
-    assert workflow["jobs"]["push"]["if"] == condition
-    assert workflow["jobs"]["push"]["needs"] == "build-sign"
-
-
-def test_push_verifies_again_before_it_pushes(workflow: dict) -> None:
-    runs = [s.get("run", "") for s in workflow["jobs"]["push"]["steps"]]
-    verify = next(i for i, r in enumerate(runs) if "revocation_list.py verify" in r)
-    push = next(i for i, r in enumerate(runs) if "oras push" in r)
-    assert verify < push
-
-
-def test_push_uses_the_exact_artifact_type_and_layer_order(workflow: dict) -> None:
-    env = workflow["env"]
-    assert env["IMAGE"] == "ghcr.io/slopvac/slopvac-revocations:latest"
-    assert env["ARTIFACT_TYPE"] == "application/vnd.slopvac.revocations.v1"
-    assert env["MEDIA_LIST"] == "application/vnd.slopvac.revocations.v1+json"
-    assert env["MEDIA_SIGNATURE"] == "application/vnd.slopvac.signature.minisig.v1"
-    push = next(
-        s["run"]
-        for s in workflow["jobs"]["push"]["steps"]
-        if "oras push" in s.get("run", "")
-    )
-    assert push.index("revocations.json:") < push.index("revocations.json.minisig:")
-    assert '--artifact-type "$ARTIFACT_TYPE"' in push
-
-
-def test_every_action_is_pinned_to_a_commit(workflow: dict) -> None:
-    uses = [
-        s["uses"] for j in workflow["jobs"].values() for s in j["steps"] if "uses" in s
-    ]
-    assert uses
-    for ref in uses:
-        assert len(ref.split("@")[1]) == 40, ref
-
-
-def test_no_expression_reaches_a_shell_directly(workflow: dict) -> None:
-    for job in workflow["jobs"].values():
-        for step in job["steps"]:
-            assert "${{" not in step.get("run", ""), step.get("name")

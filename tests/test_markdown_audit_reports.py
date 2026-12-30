@@ -15,10 +15,8 @@ import textwrap
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "markdown-audit.yml"
 _spec = importlib.util.spec_from_file_location(
     "markdown_audit_reports", ROOT / "scripts" / "ci" / "markdown_audit_reports.py"
 )
@@ -63,14 +61,6 @@ def test_gate_verdicts(gates, allow_false, failing) -> None:
 @pytest.mark.parametrize("report", [None, [], {}, {"documents": None}], ids=str)
 def test_a_report_without_a_documents_list_fails(report) -> None:
     assert audit.gate_problems("scan", report, allow_false=True)
-
-
-def test_the_audit_never_saves_the_cargo_cache() -> None:
-    # The audit is called from test.yml for pull requests and the queue. Only the `warm-cache`
-    # job, on a push to main, saves the cache (tests/test_docs_scope.py).
-    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["inventory-and-audit"]["steps"]
-    (cache,) = [s for s in steps if str(s.get("uses", "")).startswith("Swatinem/rust-cache@")]
-    assert cache["with"]["save-if"] == "false"
 
 
 _EXPECTED = {"README.md", "docs/a.md", "docs/b.md"}

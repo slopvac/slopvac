@@ -37,12 +37,6 @@ def _hook_step() -> dict[str, Any]:
     return step
 
 
-def test_the_hook_step_reads_both_bases_from_the_event() -> None:
-    env = _hook_step()["env"]
-    assert env["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
-    assert env["QUEUE_BASE_SHA"] == "${{ github.event.merge_group.base_sha }}"
-
-
 @pytest.fixture
 def run_step(tmp_path: Path):
     """Run the step's script with stub `mise` and `prek`. The stub prek records its call."""

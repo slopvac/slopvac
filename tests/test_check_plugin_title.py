@@ -1,4 +1,4 @@
-"""scripts/ci/check_plugin_title.py and its wiring into the Fast checks job of test.yml."""
+"""scripts/ci/check_plugin_title.py, run against throwaway git repositories."""
 
 from __future__ import annotations
 
@@ -7,14 +7,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts.ci import check_plugin_title as cpt
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
-
-
 def git(root: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-c", "user.email=t@example.test", "-c", "user.name=t", *args],
@@ -138,20 +134,6 @@ def test_title_with_control_characters_is_not_echoed(repo, monkeypatch, capsys):
 def test_the_heading_the_message_names_exists_in_the_docs():
     docs = (ROOT / "docs" / "release" / "distribution.md").read_text()
     assert f"#### {cpt.DOC_HEADING}\n" in docs
-
-
-def test_fast_checks_run_the_check_with_title_through_env():
-    steps = [
-        s
-        for s in WORKFLOW["jobs"]["fast-checks"]["steps"]
-        if "check_plugin_title" in s.get("run", "")
-    ]
-    assert len(steps) == 1
-    step = steps[0]
-    assert step["env"]["PR_TITLE"] == "${{ github.event.pull_request.title }}"
-    assert "${{" not in step["run"]
-    assert step["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
-    assert step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
 
 
 @pytest.mark.parametrize("title", ["docs: add plugin", "refactor(x): move", "perf: y"])

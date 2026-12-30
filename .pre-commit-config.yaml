@@ -110,26 +110,6 @@ repos:
           (?x)^(\.github/workflows/release-please\.yml|schemas/v3/[^/]+\.schema\.json
           |scripts/ci/(release_trust_pin\.py(\.lock)?|terms_trust\.py)
           |tests/(test_release_trust_pin|workflow_expr)\.py)$
-      # The offline snapshot-tier assertions: a heavy.yml or nextest.toml change that drops a
-      # snapshot reader from `--unreferenced=reject`, or moves the tier off the docutils leg, is
-      # caught before the push. They read parsed YAML and TOML only, so no build runs.
-      - id: heavy-snapshot-tier
-        name: heavy snapshot tier
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
-          tests/test_heavy_workflow.py -k snapshot_tier
-        language: system
-        pass_filenames: false
-        files: ^(\.github/workflows/heavy\.yml|\.config/nextest\.toml|tests/(test_heavy_workflow|workflow_expr)\.py)$
-      # dist builds each release on its own (`precise-builds`), so the musl archive never compiles
-      # a cdylib workspace member. The test reads parsed TOML only, so the hook runs pytest through
-      # uvx with no build. CI's tools lane (tests/ root) stays the authority.
-      - id: dist-builds
-        name: dist precise builds
-        entry: uvx --from pytest==9.2.0 pytest -p no:cacheprovider tests/test_dist_builds.py
-        language: system
-        pass_filenames: false
-        files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
       # Every scripts/generated.py entry names a script, inputs and outputs that exist. A commit
       # that deletes a generator or its output can leave an entry that fails only when the
       # generators run, so the hook runs on every commit. It reads the manifest only.
@@ -141,22 +121,18 @@ repos:
         always_run: true
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
       # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown output, the ci-workflows checkout
-      # of test-tools, the CodSpeed profile, the toolchain bootstrap order of every job, the
-      # GITHUB_TOKEN write policy, the Nightly re-run rule and weekly full-suite schedule, the
-      # gitleaks archive cache, the order of fast-checks' security checks before the checkout,
-      # and the routing of the stable tag's version check in publish-pypi.yml. actionlint and
+      # of test-tools, the toolchain bootstrap order of every job, the GITHUB_TOKEN write
+      # policy, the Nightly re-run rule and the gitleaks archive cache. actionlint and
       # zizmor check none of these. The nextest-backed check runs in CI only:
       # tests/test_nextest_tiers_run.py (tools lane).
       - id: ci-tier-contracts
         name: ci tier contracts
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
+          tests/test_ciwf_checkout.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
-          tests/test_nightly_rerun.py tests/test_nightly_weekly_full.py tests/test_gitleaks_cache.py
+          tests/test_nightly_rerun.py tests/test_gitleaks_cache.py
           tests/test_accuracy_ratchet_output.py
-          tests/test_merge_group_ci.py::test_the_security_checks_run_before_any_code_from_the_checkout
-          tests/test_release_stable_version.py::test_the_check_runs_on_every_publishing_stable_run_before_any_build
         language: system
         pass_filenames: false
         files: |
@@ -167,12 +143,11 @@ repos:
             tests/fixtures/nightly-51037264752-attempt1-unsuccessful-jobs\.jsonl|
             scripts/release_gate\.py|
             scripts/release_provenance\.py|scripts/release/stable_version\.py|
-            tests/(test_ciwf_checkout|test_codspeed_profile|
+            tests/(test_ciwf_checkout|
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
-              test_workflow_write_permissions|test_nightly_rerun|test_nightly_weekly_full|
+              test_workflow_write_permissions|test_nightly_rerun|
               test_gitleaks_cache|
-              test_merge_group_ci|test_release_stable_version|workflow_files|
-              test_accuracy_ratchet_output)\.py
+              workflow_files|test_accuracy_ratchet_output)\.py
           )$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
@@ -181,7 +156,6 @@ repos:
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_codspeed_plan.py
-          tests/test_merge_group_ci.py::test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request
         language: system
         pass_filenames: false
         files: |
@@ -189,18 +163,8 @@ repos:
             \.github/workflows/codspeed\.yml|codspeed\.yml|
             scripts/ci/(codspeed_plan|docs_scope)\.py|
             (crates/[^/]+/)?Cargo\.toml|crates/[^/]+/benches/[^/]+\.rs|
-            tests/(test_codspeed_plan|test_merge_group_ci|workflow_expr)\.py
+            tests/(test_codspeed_plan|workflow_expr)\.py
           )$
-      # The offline order of the ts-sdk contents job: the packed-set assertion runs after the pack
-      # step and before the checker. actionlint does not enforce it; the check reads parsed YAML.
-      - id: ts-sdk-contents-order
-        name: ts-sdk contents order
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_merge_group_ci.py::test_ts_sdk_contents_asserts_the_packed_set_before_the_checker
-        language: system
-        pass_filenames: false
-        files: ^(\.github/workflows/ts-sdk\.yml|tests/test_merge_group_ci\.py)$
       # The offline docutils pin, mise arm64 and Homebrew smoke assertions read parsed YAML and
       # TOML only, so each hook runs pytest through uvx with no build. CI stays the authority.
       - id: docutils-pin

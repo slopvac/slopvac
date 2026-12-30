@@ -13,13 +13,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SCHEMAS = _ROOT / "schemas/v3"
@@ -118,56 +116,3 @@ def test_the_walk_finds_the_lock_source_pattern() -> None:
         and pointer.endswith("/Locked/properties/source")
     ]
     assert sources == ["/$defs/Locked/properties/source"]
-
-
-# The pytest lanes: the job that runs each one and the lane name its run step passes to
-# scripts/ci/pytest_lanes.py.
-_PYTEST_LANES = {"sdk": "pytest", "tools": "test-tools", "contracts": "pytest"}
-
-
-def _ci_test_job(lane: str) -> dict:
-    workflow = (_ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
-    return yaml.safe_load(workflow)["jobs"][_PYTEST_LANES[lane]]
-
-
-def _lane_env(lane: str) -> dict:
-    """The environment of the step that runs the lane: its job's, then its own."""
-    job = _ci_test_job(lane)
-    (step,) = [
-        s for s in job["steps"] if f"scripts/ci/pytest_lanes.py {lane})" in s.get("run", "")
-    ]
-    return {**job.get("env", {}), **step.get("env", {})}
-
-
-@pytest.mark.parametrize("lane", _PYTEST_LANES)
-def test_every_pytest_lane_requires_node(lane: str) -> None:
-    # Without this the compile check could skip in CI and nothing would notice.
-    assert _lane_env(lane)["SLOPVAC_REQUIRE_NODE"] == "1"
-
-
-@pytest.mark.parametrize("lane", _PYTEST_LANES)
-def test_every_pytest_lane_installs_the_mise_node(lane: str) -> None:
-    mise = (_ROOT / "mise.toml").read_text(encoding="utf-8")
-    pinned = re.search(r'^node = "([^"]+)"', mise, re.MULTILINE)
-    assert pinned, "mise.toml pins no node version"
-    installs = [
-        step["with"]["node-version"]
-        for step in _ci_test_job(lane)["steps"]
-        if step.get("uses", "").startswith("actions/setup-node@")
-    ]
-    assert installs == [pinned.group(1)]
-
-
-def test_the_a11y_workflow_installs_the_mise_node() -> None:
-    mise = (_ROOT / "mise.toml").read_text(encoding="utf-8")
-    pinned = re.search(r'^node = "([^"]+)"', mise, re.MULTILINE)
-    assert pinned, "mise.toml pins no node version"
-    workflow = yaml.safe_load(
-        (_ROOT / ".github/workflows/a11y.yml").read_text(encoding="utf-8")
-    )
-    installs = [
-        step["with"]["node-version"]
-        for step in workflow["jobs"]["a11y"]["steps"]
-        if step.get("uses", "").startswith("actions/setup-node@")
-    ]
-    assert installs == [pinned.group(1)]

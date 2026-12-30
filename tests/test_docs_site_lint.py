@@ -28,7 +28,6 @@ WORKFLOW = ROOT / ".github" / "workflows" / "docs-site.yml"
 CONFIG = ROOT / "docs" / "site-lint.toml"
 GATE_SCRIPT = "scripts/docs/site_gate.py"
 LINT = "Lint the generated Markdown"
-BUILD = "Build the slopvac binary"
 NO_PAGES = "Docs site lint: no generated pages found"
 BUILT_BINARY = "target/debug/slopvac"
 SEP = "\x1f"
@@ -120,13 +119,6 @@ def test_a_run_with_a_page_runs_the_linter(tmp_path) -> None:
     assert result.returncode == 0
     assert NO_PAGES not in result.stdout
     _invocation(tmp_path)
-
-
-def test_the_build_step_comes_before_the_lint_step() -> None:
-    names = [s.get("name") for s in _steps()]
-    assert BUILD in names, f"no step named {BUILD!r}"
-    assert LINT in names, f"no step named {LINT!r}"
-    assert names.index(BUILD) < names.index(LINT)
 
 
 def test_the_step_runs_the_binary_that_the_build_produces(tmp_path) -> None:

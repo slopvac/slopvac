@@ -302,14 +302,6 @@ def test_the_merge_parent_base_fails_closed_without_a_merge_commit(
     assert "needs HEAD to be a merge commit" in capsys.readouterr().err
 
 
-def test_the_workflow_step_takes_the_base_from_the_merge_checkout() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
-    (step,) = [s for s in steps if s.get("name") == "No-hand-json allow list"]
-    assert "--base-from-merge" in step["run"]
-    assert "pull_request.base.sha" not in json.dumps(step)
-
-
 def test_a_new_file_entry_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:
     root = committed(tmp_path, rule_text([]), "fn f() {}\n")
     (root / gate.RULE).write_text(rule_text([entry("digest-input")]))

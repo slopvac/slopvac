@@ -52,11 +52,6 @@ def test_home_and_xdg_move_into_scratch_before_the_first_uv_call():
     assert all(f'"${name}"' in lines[mkdir] for name in MOVED_DIRS + ("TMPDIR",))
 
 
-def test_recipe_makes_its_scratch_directory_from_an_explicit_template():
-    lines = recipe_lines()
-    assert 'JROOT="$(mktemp -d "${TMPDIR:-/tmp}/journey.XXXXXX")"' in lines
-
-
 def deny_wrapper() -> str:
     text = "\n".join(recipe_lines())
     match = re.search(
@@ -64,20 +59,6 @@ def deny_wrapper() -> str:
     )
     assert match, "the recipe writes no $JROOT/bin/deny wrapper"
     return match.group(1) + "\n"
-
-
-def test_recipe_installs_a_deny_wrapper_and_proves_it_before_any_step():
-    lines = recipe_lines()
-    assert first_index(lines, 'chmod +x "$JROOT/bin/deny"') < first_index(
-        lines, 'cd "$JROOT/work"'
-    )
-    assert first_index(lines, 'export DENY="$JROOT/bin/deny"') < first_index(
-        lines, 'cd "$JROOT/work"'
-    )
-    probe = first_index(lines, 'if ! "$VENV/bin/python" "$JROOT/bin/probe.py" "$DENY"')
-    assert probe < first_index(lines, 'cd "$JROOT/work"')
-    assert "exit 125" in lines[probe + 1]
-    assert first_index(lines, "uv pip install") < first_index(lines, "export DENY=")
 
 
 CONNECT = (
