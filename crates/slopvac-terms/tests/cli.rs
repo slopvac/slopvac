@@ -1188,3 +1188,135 @@ fn check_refuses_a_document_whose_directory_becomes_a_link_after_its_dictionary(
     assert_eq!(path, "docs/a.md");
     assert!(out.is_empty(), "{out}");
 }
+
+/// Review r3, P2: `terms check` and `terms suggest` read and check each terms file once per run.
+/// Two documents take the dictionaries `[shared.toml]` and `[shared.toml, extra.toml]`, and the
+/// pattern check, which runs once for each read of a file, sees `shared.toml` once.
+#[rstest::rstest]
+#[case::check("check")]
+#[case::suggest("suggest")]
+fn a_terms_file_that_two_dictionaries_share_is_read_and_checked_once(#[case] sub: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(dir.join("a.md"), "Zephyrix and Zephyrix.\n").unwrap();
+    std::fs::write(dir.join("b.md"), "Zephyrix and Zephyrix.\n").unwrap();
+    let (shared, extra) = (dir.join("shared.toml"), dir.join("extra.toml"));
+    std::fs::write(
+        &shared,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &extra,
+        "schema_version = 3\n\n[[terms]]\nterm = \"Quarnix\"\n",
+    )
+    .unwrap();
+    let dictionary = |path: &Path| {
+        let mut files = vec![shared.clone()];
+        if path.ends_with("b.md") {
+            files.push(extra.clone());
+        }
+        Ok((files, true))
+    };
+    let checked = std::cell::RefCell::new(Vec::new());
+    let patterns = |path: &Path, _: &str, _: &slopvac_terms::TermsFile| {
+        checked.borrow_mut().push(path.to_path_buf());
+        Ok(())
+    };
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(&dir, path)?]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_dictionary(&dictionary)
+            .with_pattern_check(&patterns);
+    let m = command()
+        .try_get_matches_from(["terms", sub, "a.md", "b.md"])
+        .unwrap();
+    let mut buf = Vec::new();
+
+    slopvac_terms::cli::run_expanding(&m, &dir, &mut buf, &source).unwrap();
+
+    assert_eq!(checked.borrow().as_slice(), [shared, extra]);
+}
+
+/// A [`slopvac_terms::Save`] that writes only while the file holds the text the edit started
+/// from, as the writer of the binary does.
+struct Compared;
+
+impl slopvac_terms::Save for Compared {
+    fn save(
+        &self,
+        path: &Path,
+        shown: &str,
+        before: Option<&str>,
+        text: &str,
+    ) -> Result<(), slopvac_terms::TermsError> {
+        if std::fs::read_to_string(path).ok().as_deref() != before {
+            return Err(slopvac_terms::TermsError::Write {
+                path: shown.to_owned(),
+                problem: slopvac_terms::WriteProblem::Conflict,
+            });
+        }
+        std::fs::write(path, text).unwrap();
+        Ok(())
+    }
+}
+
+/// Review r3, P2: `terms suggest --accept` edits the snapshot of its target that it checked. An
+/// editor changes the target after the check, as one could before the edit opened it again, and
+/// the save is refused as a conflict: the file keeps the editor's bytes.
+#[test]
+fn suggest_accept_refuses_a_target_that_changed_after_its_check() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(dir.join("a.md"), "Zephyrix and Zephyrix.\n").unwrap();
+    let vocab = dir.join("vocab.toml");
+    let checked = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    let edited = format!("{checked}\n[[patterns]]\npattern = 'unchecked'\n");
+    std::fs::write(&vocab, checked).unwrap();
+    let edits = std::cell::Cell::new(0);
+    let patterns = |path: &Path, _: &str, _: &slopvac_terms::TermsFile| {
+        if path == vocab && edits.replace(edits.get() + 1) == 0 {
+            std::fs::write(&vocab, &edited).unwrap();
+        }
+        Ok(())
+    };
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(&dir, path)?]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_pattern_check(&patterns);
+    let m = command()
+        .try_get_matches_from([
+            "terms",
+            "suggest",
+            "a.md",
+            "--accept",
+            "Zephyrix",
+            "--files",
+            "vocab.toml",
+        ])
+        .unwrap();
+    let mut buf = Vec::new();
+
+    let result = slopvac_terms::cli::run_in_project(
+        &m,
+        &dir,
+        &slopvac_terms::cli::Project::in_dir(&dir),
+        &Compared,
+        &mut buf,
+        &source,
+    );
+
+    assert!(
+        matches!(
+            result,
+            Err(slopvac_terms::TermsError::Write {
+                problem: slopvac_terms::WriteProblem::Conflict,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert_eq!(edits.get(), 1);
+    assert_eq!(std::fs::read_to_string(&vocab).unwrap(), edited);
+    assert!(buf.is_empty(), "{}", String::from_utf8_lossy(&buf));
+}

@@ -252,7 +252,6 @@ pub fn terms(
     }
     .map_err(|e| engine::config_error(&e, &root))?;
     let target = terms_project(m, &root, config.as_deref())?;
-    warn_slow_patterns(m, &root, config.as_deref(), err_out);
     // Under `--config`, every walked file takes that config, as in `lint --config`.
     let mut walk = terms_paths::Walk::new(&root, discovery, config.filter(|_| explicit.is_some()));
     // An implicit accept writes the default file, so every file it reads must read that file.
@@ -269,29 +268,34 @@ fn writes(m: &ArgMatches) -> bool {
         .is_some_and(|(name, sub)| slopvac_terms::cli::writes(name, sub))
 }
 
-/// Write the `term-pattern-slow` warning of each slow pattern of the terms files that the
-/// `terms` command `m` reads, once each, to `err_out`: the `--files` it names, else the files
-/// that `lint` reads under `config` outside every override. A file that does not load warns of
-/// nothing here; the command reports it. A command that may change a file warns from the text
-/// it wrote instead ([`warn_slow_written`]), so nothing reads its target before the lock and
-/// the containment check.
-fn warn_slow_patterns(
-    m: &ArgMatches,
-    root: &Path,
-    config: Option<&LoadedConfig>,
-    err_out: &mut dyn Write,
-) {
+/// The terms files whose slow patterns the `terms` command `m` warns of on stderr: the
+/// `--files` it names, else the files that `lint` reads under `config` outside every override.
+/// A command that may change a file warns from the text it wrote instead
+/// ([`warn_slow_written`]), so nothing reads its target before the lock and the containment
+/// check: it has none.
+fn slow_warning_files(m: &ArgMatches, root: &Path, config: Option<&LoadedConfig>) -> Vec<PathBuf> {
     if writes(m) {
-        return;
+        return Vec::new();
     }
     let named: Option<Vec<PathBuf>> = m
         .subcommand()
         .and_then(|(_, sub)| sub.try_get_many::<String>("files").ok().flatten())
         .map(|files| files.map(|f| root.join(f)).collect());
-    let files = named
+    named
         .or_else(|| config.map(crate::lint_terms::config_terms_files))
-        .unwrap_or_default();
-    for line in crate::lint_terms::slow_pattern_warnings(&files, root) {
+        .unwrap_or_default()
+}
+
+/// Write the `term-pattern-slow` warning of each slow pattern of `files`, once each, to
+/// `err_out`. A file that the command read and checked, as `checked` records it, warns from
+/// that read; another file is read here.
+fn warn_slow_read(
+    files: &[PathBuf],
+    checked: &[(PathBuf, Vec<String>)],
+    root: &Path,
+    err_out: &mut dyn Write,
+) {
+    for line in crate::lint_terms::slow_pattern_warnings(files, checked, root) {
         // A warning that cannot be written leaves the command's own output and exit code alone.
         let _ = writeln!(err_out, "{line}");
     }
@@ -340,16 +344,35 @@ fn run_walked(
         None => terms_write::WriteTarget::None,
     });
     hold_target(m, root, target, &saver).map_err(|e| terms_error(&e, upgrade))?;
+    // The warnings of each terms file that the command read and checked, by path: none for a
+    // file whose patterns it refused.
+    let checked: std::cell::RefCell<Vec<(PathBuf, Vec<String>)>> = std::cell::RefCell::default();
     let result = {
         let expand = |path: &str| walk.expand(path);
         let dictionary = |path: &Path| walk.dictionary_of(path);
+        // Each terms file that the command reads has its patterns compiled as `lint` compiles
+        // them, so a pattern that `lint` refuses fails the command too. The slow patterns of
+        // that read are the ones the command warns of.
+        let patterns = |path: &Path, shown: &str, file: &slopvac_terms::TermsFile| {
+            let set = crate::lint_terms::check_patterns(shown, file);
+            let mut checked = checked.borrow_mut();
+            if !checked.iter().any(|(read, _)| read == path) {
+                let lines = set
+                    .as_ref()
+                    .map_or_else(|_| Vec::new(), crate::lint_terms::slow_warnings);
+                checked.push((path.to_owned(), lines));
+            }
+            set.map(|_| ())
+        };
         let source = slopvac_terms::cli::SuggestSource::new(
             &expand,
             slopvac_terms::cli::SUGGEST_INPUT_BYTES,
         )
-        .with_dictionary(&dictionary);
+        .with_dictionary(&dictionary)
+        .with_pattern_check(&patterns);
         slopvac_terms::cli::run_in_project(m, root, &target.project, &saver, out, &source)
     };
+    warn_slow_read(&target.slow_from, &checked.into_inner(), root, err_out);
     warn_slow_written(&saver, root, err_out);
     // A config that stopped the walk, or a file of another dictionary, is reported in place of
     // the terms error that stopped the run.
@@ -446,6 +469,8 @@ fn terms_config_flag(m: &ArgMatches) -> Option<PathBuf> {
 struct TermsTarget {
     project: slopvac_terms::cli::Project,
     default: Option<(PathBuf, PathBuf)>,
+    /// The terms files whose slow patterns the command warns of ([`slow_warning_files`]).
+    slow_from: Vec<PathBuf>,
 }
 
 /// The terms files of `terms` without `--files` under `config`, the `--config` file or the
@@ -456,12 +481,14 @@ fn terms_project(
     root: &Path,
     config: Option<&LoadedConfig>,
 ) -> Result<TermsTarget, CliError> {
+    let slow_from = slow_warning_files(m, root, config);
     let Some(config) = config else {
         let refusal = IoMessage::usage(&IoMessage::TermsNoConfig);
         let project = slopvac_terms::cli::Project::new(m, (Vec::new(), true), Err(refusal))?;
         return Ok(TermsTarget {
             project,
             default: None,
+            slow_from,
         });
     };
     let shown = |path: &Path| redact::shown_path(path, root);
@@ -490,7 +517,11 @@ fn terms_project(
         let write = scoped().map_or_else(|| Ok(file.clone()), Err);
         let default = write.is_ok().then(|| (file.clone(), config.root.clone()));
         let project = slopvac_terms::cli::Project::new(m, (vec![file], false), write)?;
-        return Ok(TermsTarget { project, default });
+        return Ok(TermsTarget {
+            project,
+            default,
+            slow_from,
+        });
     }
     let read = crate::lint_terms::inputs(&resolved, config.project_root()).files;
     let file = config
@@ -523,7 +554,11 @@ fn terms_project(
         (None, _) => (None, Err(refusal)),
     };
     let project = slopvac_terms::cli::Project::new(m, (read, true), write)?;
-    Ok(TermsTarget { project, default })
+    Ok(TermsTarget {
+        project,
+        default,
+        slow_from,
+    })
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe

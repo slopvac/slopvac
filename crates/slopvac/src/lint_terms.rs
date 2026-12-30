@@ -82,11 +82,12 @@ pub struct TermDecls {
 }
 
 impl TermDecls {
-    /// The declarations of no file, whose patterns may take `byte_budget` compiled bytes.
-    fn within(byte_budget: usize) -> Self {
+    /// The declarations of no file, whose patterns may take what is left of `byte_budget`
+    /// compiled bytes once `spent` are taken.
+    fn within(byte_budget: usize, spent: usize) -> Self {
         Self {
             terms: Vec::new(),
-            patterns: CompiledTermPatterns::with_byte_budget(byte_budget),
+            patterns: CompiledTermPatterns::with_byte_budget(byte_budget).after_spent(spent),
         }
     }
 
@@ -199,23 +200,39 @@ pub(crate) fn config_terms_groups(config: &slopvac_config::LoadedConfig) -> Vec<
     groups
 }
 
-/// The `term-pattern-slow` warning of each slow pattern of `files`, once each, as `lint`
-/// renders a warning notice: `warning[<code>]: <message>`. A file that does not load, or
-/// whose patterns are refused, gives none; the caller reports it.
-pub(crate) fn slow_pattern_warnings(files: &[PathBuf], cwd: &Path) -> Vec<String> {
+/// The `term-pattern-slow` warning of each slow pattern of `set`, as `lint` renders a warning
+/// notice: `warning[<code>]: <message>`.
+pub(crate) fn slow_warnings(set: &CompiledTermPatterns) -> Vec<String> {
+    set.slow()
+        .iter()
+        .map(|pattern| {
+            let notice = pattern.notice();
+            format!("warning[{}]: {}", notice.code, notice.message)
+        })
+        .collect()
+}
+
+/// The `term-pattern-slow` warning of each slow pattern of `files`, once each, as
+/// [`slow_warnings`] renders it. A file in `checked`, which the command read and checked, gives
+/// the warnings of that read, and is not read again; another file is read here. A file that
+/// does not load, or whose patterns are refused, gives none; the caller reports it.
+pub(crate) fn slow_pattern_warnings(
+    files: &[PathBuf],
+    checked: &[(PathBuf, Vec<String>)],
+    cwd: &Path,
+) -> Vec<String> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for file in files {
-        let shown = shown_terms_file(file, cwd);
-        let Ok(set) = TermsFile::load(file).and_then(|read| check_patterns(&shown, &read)) else {
-            continue;
+        let lines = if let Some((_, lines)) = checked.iter().find(|(path, _)| path == file) {
+            lines.clone()
+        } else {
+            let shown = shown_terms_file(file, cwd);
+            TermsFile::load(file)
+                .and_then(|read| check_patterns(&shown, &read))
+                .map_or_else(|_| Vec::new(), |set| slow_warnings(&set))
         };
-        for pattern in set.slow() {
-            if seen.insert(pattern.place.clone()) {
-                let notice = pattern.notice();
-                out.push(format!("warning[{}]: {}", notice.code, notice.message));
-            }
-        }
+        out.extend(lines.into_iter().filter(|line| seen.insert(line.clone())));
     }
     out
 }
@@ -545,7 +562,8 @@ pub(crate) type ReadTerms<'a> = dyn Fn(&Path) -> Result<TermsFile, TermsError> +
 /// once, and the engine gets the entries that passed validation. A second read by the engine
 /// could fail with a message that holds the file's text. Each pattern compiles once, here, and
 /// the patterns of the project's and the plugins' files share one byte budget,
-/// [`MAX_TERM_PATTERN_BYTES`].
+/// [`MAX_TERM_PATTERN_BYTES`], with the groups of the run compiled before them: `spent` is
+/// what those took, and it grows by what this group compiles.
 ///
 /// # Errors
 /// `terms-io` for a terms file that cannot be read, `terms-file-too-large` for one over the cap,
@@ -555,8 +573,16 @@ pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
+    spent: &mut usize,
 ) -> Result<TermDecls, CliError> {
-    read_declared(terms, read_terms, cwd)?.compile(terms, cwd, MAX_TERM_PATTERN_BYTES)
+    let entries = read_declared(terms, read_terms, cwd)?.compile_after(
+        terms,
+        cwd,
+        MAX_TERM_PATTERN_BYTES,
+        *spent,
+    )?;
+    *spent = entries.patterns.spent();
+    Ok(entries)
 }
 
 /// Where a terms file with patterns comes from, for the message of a refused pattern.
@@ -665,7 +691,22 @@ impl DeclaredTerms {
         cwd: &Path,
         byte_budget: usize,
     ) -> Result<TermDecls, CliError> {
-        let mut entries = TermDecls::within(byte_budget);
+        self.compile_after(terms, cwd, byte_budget, 0)
+    }
+
+    /// [`DeclaredTerms::compile`] with `spent` bytes of `byte_budget` already taken by the
+    /// groups of the run compiled before this one.
+    ///
+    /// # Errors
+    /// As [`DeclaredTerms::compile`].
+    fn compile_after(
+        self,
+        terms: &TermInputs,
+        cwd: &Path,
+        byte_budget: usize,
+        spent: usize,
+    ) -> Result<TermDecls, CliError> {
+        let mut entries = TermDecls::within(byte_budget, spent);
         let what = TermsMessage::LoadTermsFile;
         for (from, patterns) in &self.files {
             match from {
@@ -856,6 +897,36 @@ mod tests {
         assert_eq!(inputs(&resolved, Some(&root)), TermInputs::default());
     }
 
+    /// A terms file that a `terms` command read and checked warns from that read and is not
+    /// read again: here it is not on disk. A file the command did not read is read here. Each
+    /// warning comes once.
+    #[test]
+    fn slow_pattern_warnings_reads_only_the_files_the_command_did_not_check() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let checked_file = dir.path().join("checked.toml");
+        let other = dir.path().join("other.toml");
+        std::fs::write(
+            &other,
+            "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\b(?:ACME-\\d+)+\\b'\n",
+        )
+        .expect("terms");
+        let recorded = "warning[term-pattern-slow]: from the command's read".to_owned();
+        let checked = [(
+            checked_file.clone(),
+            vec![recorded.clone(), recorded.clone()],
+        )];
+        let lines =
+            slow_pattern_warnings(&[checked_file, other.clone(), other], &checked, dir.path());
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0], recorded, "{lines:?}");
+        assert!(
+            lines[1].starts_with(
+                "warning[term-pattern-slow]: terms pattern 1 of other.toml has a nested repeat"
+            ),
+            "{lines:?}"
+        );
+    }
+
     #[test]
     fn a_validated_terms_file_is_not_read_again() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -889,7 +960,7 @@ mod tests {
             loaded
         };
         let engine = catalog
-            .engine_reading(settings, &inputs, dir.path(), &read_once)
+            .engine_reading(settings, &inputs, dir.path(), &read_once, &mut 0)
             .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine
             .lint(&Input::markdown(
@@ -1006,7 +1077,7 @@ mod tests {
                 patterns,
             })
         };
-        let Err(err) = read_entries(&inputs, dir.path(), &read) else {
+        let Err(err) = read_entries(&inputs, dir.path(), &read, &mut 0) else {
             panic!("the declarations must be refused");
         };
         assert_eq!(calls.get(), reads);

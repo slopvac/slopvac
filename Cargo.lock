@@ -3722,6 +3722,7 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",
+ "slopvac-sanitize",
  "tempfile",
  "thiserror",
  "toml",

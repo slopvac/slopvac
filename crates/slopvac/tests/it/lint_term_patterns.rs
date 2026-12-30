@@ -163,7 +163,7 @@ fn a_sixty_fifth_pattern_stops_the_run() {
 }
 
 /// A terms file `file` of 64 patterns that match nothing and each repeat a two-item group
-/// `repeat` times. With the callout before each item, 971 compiles to about 57 KiB and 1108 to
+/// `repeat` times. With the callout before each item, 800 compiles to about 47 KiB and 1108 to
 /// about 65,600 bytes. Four files of 1108, the 256 patterns of the cap, pass the 16 MiB budget
 /// of compiled patterns at the last pattern.
 fn heavy_terms(file: &str, repeat: usize) -> String {
@@ -176,7 +176,7 @@ fn heavy_terms(file: &str, repeat: usize) -> String {
         .collect()
 }
 
-/// The byte budget holds for the engine of each settings group, not for the run. Settings
+/// The byte budget holds for the run, and a group past it stops the run there. Settings
 /// groups run in the order of their keys: here the group of `a.md`, whose terms file is
 /// `a-terms.toml`, runs before the group of `b.md`, whose four heavy files pass the budget.
 /// `--fix` has already written `a.md` when the second group refuses its patterns, and the run
@@ -228,60 +228,48 @@ fn the_byte_budget_holds_for_each_settings_group_and_an_earlier_group_keeps_its_
     assert_eq!(read("b.md"), fixable, "the refused group writes nothing");
 }
 
-/// Each settings group has a byte budget of its own. Two groups of three heavy files each, about
-/// 11 MiB of compiled patterns, fit the budget alone and pass it together: both complete, and
-/// the light pattern of each group exempts its own key in its own document.
+/// The byte budget holds for the run, not for each settings group, and a terms file that two
+/// groups read is charged for each. Both groups read one light file and three heavy files,
+/// about 9 MiB of compiled patterns, and differ in their profile. A lint of either document
+/// completes, and the light pattern exempts its key. A lint of both documents compiles the
+/// files for each group and passes the budget at the second: it exits 2 with
+/// `engine-unavailable`.
+///
+/// PR-justified: three binary runs that compile about 9 MiB of patterns four times, about 2 s
+/// on a debug build. It is the only test that a run charges a file that two groups read for
+/// each group.
 #[test]
-fn two_settings_groups_that_pass_the_byte_budget_together_each_fit_their_own() {
+fn two_settings_groups_that_each_fit_the_byte_budget_pass_it_together() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let files = |group: &str, key: &str| {
-        let light = format!("{group}-light.toml");
-        fs::write(
-            dir.path().join(&light),
-            format!(
-                "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\b{key}-\\d+\\b'\n"
-            ),
-        )
-        .expect("terms");
-        let mut names = vec![format!("\"{light}\"")];
-        for f in 0..3 {
-            let name = format!("{group}-heavy-{f}.toml");
-            fs::write(
-                dir.path().join(&name),
-                heavy_terms(&format!("{group}{f}"), 971),
-            )
-            .expect("terms");
-            names.push(format!("\"{name}\""));
-        }
-        names.join(", ")
-    };
+    fs::write(
+        dir.path().join("light.toml"),
+        "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\bACME-\\d+\\b'\n",
+    )
+    .expect("terms");
+    let mut names = vec!["\"light.toml\"".to_owned()];
+    for f in 0..3 {
+        let name = format!("heavy-{f}.toml");
+        fs::write(dir.path().join(&name), heavy_terms(&f.to_string(), 800)).expect("terms");
+        names.push(format!("\"{name}\""));
+    }
     let config = format!(
-        "schema_version = 3\n\n[terms]\nfiles = [{}]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nfiles = [{}]\n",
-        files("a", "ACME"),
-        files("b", "PLAT")
+        "schema_version = 3\n\n[terms]\nfiles = [{}]\n\n[[overrides]]\nfiles = [\"b.md\"]\nprofile = \"strict\"\n",
+        names.join(", ")
     );
     fs::write(dir.path().join("slopvac.toml"), config).expect("config");
     for doc in ["a.md", "b.md"] {
         fs::write(dir.path().join(doc), DOC).expect("doc");
     }
-    let out = Command::new(cargo_bin!("slopvac"))
-        .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .env_remove("SLOPVAC_LOG")
-        .current_dir(dir.path())
-        .args(["lint", "--format", "json", "a.md", "b.md"])
-        .assert()
-        .code(0)
-        .get_output()
-        .stdout
-        .clone();
-    let report = report(&out);
-    assert_eq!(report.summary.documents, 2, "{report:?}");
-    assert_eq!(report.codes(), Vec::<&str>::new(), "{report:?}");
-    assert_eq!(
-        report.matches_of(RULE),
-        ["PLAT-2001", "ACME-1042"],
-        "{report:?}"
+    for doc in ["a.md", "b.md"] {
+        let alone = lint_docs(dir.path(), &[doc], 0);
+        assert_eq!(alone.codes(), Vec::<&str>::new(), "{alone:?}");
+        assert_eq!(alone.matches_of(RULE), ["PLAT-2001"], "{alone:?}");
+    }
+    let both = lint_docs(dir.path(), &["a.md", "b.md"], 2);
+    assert_eq!(both.codes(), ["engine-unavailable"], "{both:?}");
+    assert!(
+        both.notices[0].message.contains("compiled bytes"),
+        "{both:?}"
     );
 }
 
@@ -368,6 +356,12 @@ fn a_terms_command_warns_of_a_slow_pattern(#[case] args: &[&str]) {
 
 /// Run `slopvac` with `args` in `dir` and return its exit code and stderr.
 fn run_slopvac(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let (code, _, stderr) = run_slopvac_out(dir, args);
+    (code, stderr)
+}
+
+/// Run `slopvac` with `args` in `dir` and return its exit code, stdout and stderr.
+fn run_slopvac_out(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let assert = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -378,8 +372,101 @@ fn run_slopvac(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
     let output = assert.get_output();
     (
         output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
+}
+
+/// The `terms` commands that only read compile each pattern of the terms files they read as
+/// `lint` does, and refuse a pattern that `lint` refuses: the command exits 2 with the
+/// `terms-entry` code of the `terms` command and prints nothing on stdout. `check` reads the
+/// files of each document's own settings group, here the file of an override.
+#[rstest]
+#[case::list(&["terms", "list"])]
+#[case::search(&["terms", "search", "acme"])]
+#[case::check(&["terms", "check", "doc.md"])]
+#[case::suggest(&["terms", "suggest", "doc.md"])]
+#[case::check_override(&["terms", "check", "b.md"])]
+fn a_read_only_terms_command_refuses_a_pattern_lint_refuses(#[case] args: &[&str]) {
+    let override_only = args.last() == Some(&"b.md");
+    let dir = project(&owned(if override_only { &[] } else { &["ACME-("] }));
+    if override_only {
+        fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nfiles = [\"bad.toml\"]\n",
+        )
+        .expect("config");
+        fs::write(
+            dir.path().join("bad.toml"),
+            "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '(?:ACME-\\d+)?'\n",
+        )
+        .expect("terms");
+        fs::write(dir.path().join("b.md"), DOC).expect("doc");
+    }
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), args);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stdout, "", "{stderr}");
+    assert!(stderr.starts_with("error[terms-entry]: "), "{stderr}");
+}
+
+/// `terms list --patterns` lists each pattern of the terms files it reads, one row each: the
+/// pattern, its description or `-`, and its terms file. Each field is escaped as one line: a
+/// backslash is doubled and a tab, a line separator or a bidi control becomes `\u{..}`, so a
+/// real tab and a written `\t` differ and each row has three fields.
+#[test]
+fn terms_list_patterns_lists_each_pattern_with_its_file() {
+    let dir = project(&owned(&[r"\bACME-\d+\b"]));
+    fs::write(
+        dir.path().join("more.toml"),
+        "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = \"\\\\bPLAT\\t\\\\d+\"\ndescription = \"platform\\u2028keys\\u202E\"\n\n[[patterns]]\npattern = '\\bPLAT\\t\\d+'\n",
+    )
+    .expect("terms");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\".slopvac/terms.toml\", \"more.toml\"]\n",
+    )
+    .expect("config");
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), &["terms", "list", "--patterns"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(
+        rows,
+        [
+            vec![r"\\bACME-\\d+\\b", "-", ".slopvac/terms.toml"],
+            vec![
+                r"\\bPLAT\u{9}\\d+",
+                r"platform\u{2028}keys\u{202e}",
+                "more.toml"
+            ],
+            vec![r"\\bPLAT\\t\\d+", "-", "more.toml"],
+        ],
+        "{stdout}"
+    );
+}
+
+/// `terms list --patterns` stages its rows until every file passes, and refuses rows over 64 MiB
+/// in all before it prints any. One terms file under its 1 MiB cap holds a description of tabs,
+/// which each escape to five bytes, and the command reads it fourteen times.
+#[test]
+fn terms_list_patterns_refuses_rows_over_the_cap_before_any_output() {
+    let dir = project(&owned(&[]));
+    let tabs = "\t".repeat(1_000_000);
+    fs::write(
+        dir.path().join("big.toml"),
+        format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = 'x'\ndescription = \"{tabs}\"\n"),
+    )
+    .expect("terms");
+    let mut args = vec!["terms", "list", "--patterns"];
+    for _ in 0..14 {
+        args.extend(["--files", "big.toml"]);
+    }
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), &args);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stdout.is_empty(), "{} bytes on stdout", stdout.len());
+    assert!(
+        stderr.starts_with("error[terms-patterns-too-large]: big.toml "),
+        "{stderr}"
+    );
 }
 
 /// `terms add` warns of a slow pattern of the file it changed, from the text it wrote under

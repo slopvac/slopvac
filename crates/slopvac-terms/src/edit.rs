@@ -105,19 +105,26 @@ impl TermsDoc {
     pub fn open_labeled(path: &Path, shown: &str) -> Result<Self, TermsError> {
         let shown = shown.to_owned();
         match crate::read::read(path, &shown, crate::MAX_TERMS_FILE_BYTES) {
-            Ok(text) => {
-                crate::TermsFile::parse(&shown, &text)?;
-                let doc = text.parse::<DocumentMut>().map_err(|e| {
-                    TermsError::invalid_at_offset(&shown, &text, e.span().map(|span| span.start))
-                })?;
-                Ok(Self {
-                    doc,
-                    original: Some(text),
-                })
-            }
+            Ok(text) => Self::from_snapshot(&shown, text),
             Err(crate::read::ReadFailure::Missing(_)) => Ok(Self::default()),
             Err(crate::read::ReadFailure::Error(e)) => Err(e),
         }
+    }
+
+    /// The document of `text`, a read of a file named `shown` in errors. A [`Save`] of it
+    /// replaces the file only while the file still holds `text`.
+    ///
+    /// # Errors
+    /// Parse failures.
+    pub(crate) fn from_snapshot(shown: &str, text: String) -> Result<Self, TermsError> {
+        crate::TermsFile::parse(shown, &text)?;
+        let doc = text.parse::<DocumentMut>().map_err(|e| {
+            TermsError::invalid_at_offset(shown, &text, e.span().map(|span| span.start))
+        })?;
+        Ok(Self {
+            doc,
+            original: Some(text),
+        })
     }
 
     /// Write the document atomically, creating parent directories.

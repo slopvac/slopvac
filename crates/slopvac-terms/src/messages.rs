@@ -57,6 +57,15 @@ pub(crate) enum TermsMessage {
         #[count]
         cap: u64,
     },
+    /// The rows that one `terms list --patterns` run stages are larger than its cap together.
+    #[code("terms-patterns-too-large")]
+    #[message("{path} takes the rows that terms list --patterns prints over {cap} bytes in all")]
+    PatternsTooLarge {
+        #[display_path]
+        path: String,
+        #[count]
+        cap: u64,
+    },
     /// A file is larger than its size cap. The code names the cap that applies.
     #[code("terms-error-too-large")]
     #[text("[{code}] {path} is larger than {cap} bytes")]
@@ -459,6 +468,12 @@ pub(crate) enum TermsPhrase {
     #[code("terms-builtin-help")]
     #[text("Include the built-in list")]
     BuiltinHelp,
+    /// Help for the `--patterns` flag of `terms list`.
+    #[code("terms-patterns-help")]
+    #[text(
+        "List the patterns of the terms files instead of the terms: the pattern, its description or -, and its file"
+    )]
+    PatternsHelp,
     /// Help for the `--case-sensitive` flag.
     #[code("terms-case-sensitive-help")]
     #[text("Match only the exact spelling; other casings are different words")]
@@ -511,6 +526,16 @@ pub fn inputs_too_large_code() -> &'static str {
     .code()
 }
 
+/// The stable code of a `terms list --patterns` run whose rows go over its cap.
+#[must_use]
+pub(crate) fn patterns_too_large_code() -> &'static str {
+    TermsMessage::PatternsTooLarge {
+        path: String::new(),
+        cap: 0,
+    }
+    .code()
+}
+
 /// The entries of `TermsMessage`: the text of each error variant.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
@@ -536,5 +561,10 @@ mod tests {
     #[test]
     fn the_accessor_gives_the_catalog_code_of_an_oversized_file() {
         assert_eq!(file_too_large_code(), "terms-file-too-large");
+    }
+
+    #[test]
+    fn the_accessor_gives_the_catalog_code_of_oversized_pattern_rows() {
+        assert_eq!(patterns_too_large_code(), "terms-patterns-too-large");
     }
 }

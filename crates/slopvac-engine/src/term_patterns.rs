@@ -120,9 +120,10 @@ pub fn work_budget(source_len: usize, patterns: usize) -> u64 {
 }
 
 /// How many bytes the compiled patterns of every terms file of an engine may take together, by
-/// default, as PCRE2 reports each (`PCRE2_INFO_SIZE`): 16 MiB. A terms file holds at most 64
-/// patterns of at most 8,192 bytes, so the budget bounds the compile work and memory of any
-/// number of terms files (`docs/contract/policies.md`, section 1.9).
+/// default, as PCRE2 reports each (`PCRE2_INFO_SIZE`): 16 MiB. A lint run charges the engines of
+/// all its settings groups against this one budget ([`CompiledTermPatterns::after_spent`]). A
+/// terms file holds at most 64 patterns of at most 8,192 bytes, so the budget bounds the compile
+/// work and memory of any number of terms files (`docs/contract/policies.md`, section 1.9).
 pub const MAX_TERM_PATTERN_BYTES: usize = 16 * 1024 * 1024;
 
 /// Where a terms pattern comes from: its terms file, as the run shows it, and its place among
@@ -230,6 +231,22 @@ impl CompiledTermPatterns {
             used: 0,
             limit,
         }
+    }
+
+    /// The same set, with `spent` bytes of its budget already taken: the budget is that of a run,
+    /// and the sets compiled before this one in the run took them. A pattern past the budget is
+    /// refused with the run's `limit`, as in one set.
+    #[must_use]
+    pub const fn after_spent(mut self, spent: usize) -> Self {
+        self.used = spent;
+        self
+    }
+
+    /// The compiled bytes charged against the budget: the patterns of the set, and what
+    /// [`after_spent`](Self::after_spent) says the run spent before it.
+    #[must_use]
+    pub const fn spent(&self) -> usize {
+        self.used
     }
 
     /// Check and compile the patterns of one terms file, shown as `file`, after those already

@@ -272,6 +272,9 @@ struct Run {
     refusal: Option<CliError>,
     /// The network policy of the run, once its participating configs are known.
     network: Option<crate::preflight::Network>,
+    /// The compiled bytes of terms patterns that the engines of the run's settings groups took
+    /// so far, against the run's one byte budget (plugins.md, section 6).
+    term_pattern_bytes: usize,
     /// Whether the run calls the hooks that its configs route.
     hooks: Hooks,
     /// The notices and incomplete entries spliced in at collection slots so far, as
@@ -3637,7 +3640,8 @@ impl SetLint<'_> {
         };
         for ((_, catalog), (settings, terms, indexes)) in groups {
             let rules = self.sets.get(catalog);
-            let engine = pass.engine_of_group(rules, settings, terms)?;
+            let engine =
+                pass.engine_of_group(rules, settings, terms, &mut run.term_pattern_bytes)?;
             self.refused.extend(engine.refused_terms().iter().cloned());
             let slow = engine.slow_term_patterns().iter();
             self.slow
@@ -3661,15 +3665,17 @@ struct LintPass<'a> {
 
 impl LintPass<'_> {
     /// The engine of one settings group. Every group's engine shares the run's one
-    /// catalogue, with the genres and taggers of its plugins.
+    /// catalogue, with the genres and taggers of its plugins, and the run's byte budget of
+    /// compiled terms patterns, of which the groups before it took `spent`.
     fn engine_of_group(
         &self,
         rules: &Catalog,
         settings: slopvac_engine::Settings,
         terms: TermInputs,
+        spent: &mut usize,
     ) -> Result<Engine, CliError> {
         let terms = terms.with_upgrade(self.request.upgrade.clone());
-        let engine = rules.engine_for(settings, &terms, &self.request.root)?;
+        let engine = rules.engine_for(settings, &terms, &self.request.root, spent)?;
         Ok(engine.with_project_roots(self.roots.to_vec()))
     }
 

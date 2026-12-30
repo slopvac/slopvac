@@ -268,10 +268,12 @@ impl Configure for MigrateConfigure {
                 texts.insert(file.clone(), read(file)?);
             }
         }
-        let entries = lint_terms::read_entries(&terms, root, &|file| {
+        // The preview builds one engine at a time, each with the whole byte budget.
+        let read_terms = |file: &Path| {
             texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
-        })
-        .map_err(lint_error)?;
+        };
+        let entries =
+            lint_terms::read_entries(&terms, root, &read_terms, &mut 0).map_err(lint_error)?;
         let sets = catalog.shared_sets();
         lint_terms::build_reading(
             catalog.context(),

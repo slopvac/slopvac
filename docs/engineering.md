@@ -349,6 +349,10 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 
 `slopvac-terms` depends on `slopvac-parse` so `terms suggest` reads evidence from HTML the way a reader sees it. `slopvac_parse::HtmlView::editable` says which element text is visible, so a comment, an attribute, a `script` or `style` body and a `pre` or `code` body give no evidence. A second HTML reader with its own rules is not needed. `slopvac-parse` depends only on `slopvac-messages` and `slopvac-model`, and never on `slopvac-terms`, so the edge points downward and adds no cycle. The fuzz lockfile carries the edge too, since the locked fuzz build refuses a stale lock. Source: [`suggest.rs`](../crates/slopvac-terms/src/suggest.rs), [`Cargo.toml`](../crates/slopvac-terms/Cargo.toml), [`fuzz/Cargo.lock`](../fuzz/Cargo.lock).
 
+#### slopvac-terms to slopvac-sanitize
+
+`slopvac-terms` depends on `slopvac-sanitize` so `terms list --patterns` escapes each field of a row with `slopvac_sanitize::line`, as the escaping rule above requires, and has no escaper of its own. `slopvac-sanitize` has no normal dependencies, so the edge points downward and adds no cycle. The fuzz lockfile carries the edge too. Source: [`cli.rs`](../crates/slopvac-terms/src/cli.rs), [`Cargo.toml`](../crates/slopvac-terms/Cargo.toml), [`fuzz/Cargo.lock`](../fuzz/Cargo.lock).
+
 #### slopvac-rules to frontmatter-spans
 
 `slopvac-rules` depends on `frontmatter-spans` to report where a rule file goes wrong. For a file that does not parse, `parse_error.rs` turns the byte offset the parser reports into a line and column with `frontmatter_spans::LineIndex`. For an unknown or misspelled key, the loader uses the offset of that key when it can locate it. `frontmatter-spans` depends on no slopvac crate, so the edge points downward. Source: [`parse_error.rs`](../crates/slopvac-rules/src/parse_error.rs), [`Cargo.toml`](../crates/slopvac-rules/Cargo.toml).
