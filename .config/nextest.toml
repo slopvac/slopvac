@@ -233,6 +233,11 @@ binary_id(slopvac::it) & (
 # 0.8 to 1.0 s (the Python referee starts, then 24 cases spawn the example). It guards the Rust
 # SDK driver against the language-neutral suite, P1 to P24; a PR that changes the driver must
 # catch a break before merge. nightly_every_other_example_passes_the_referee (about 3 s) runs nightly.
+# PR-justified: the three cases of
+# inspect_lint_agreement::rules_shows_the_core_default_levels_that_lint_applies each take about 1 s
+# (a `lint` run and a `rules` run over the shipped rules). They guard that `rules` shows the level
+# `lint` applies with no config, with an empty one and with one that turns the core-off rules on; a
+# PR that changes severity resolution must catch a break before merge.
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''

@@ -1771,8 +1771,8 @@ const CORE_OFF_ON: &str = "schema_version = 3\n\n[rules]\n\"core:prose-craft.lat
 
 // Without a `slopvac.toml`, and with one that sets nothing, the core defaults apply to `rules`
 // as they do to `lint`: every finding has the level `rules` shows, a rule that `rules` shows
-// `off` has no finding, and the core-off rules show `off`. `explain` reads the same levels
-// (`Severities::load`), and the cases above hold it to `rules`.
+// `off` has no finding, and the core-off rules show `off`. `explain` renders its level on its own,
+// so it has a case below.
 #[rstest]
 #[case::no_config(None, "off")]
 #[case::empty_config(Some("schema_version = 3\n"), "off")]
@@ -1812,6 +1812,12 @@ fn rules_shows_the_core_default_levels_that_lint_applies(
             )
         })
         .collect();
+    // A rule that stays on, so that a `lint` run with no findings at all cannot pass.
+    assert_eq!(
+        findings.get(CATEGORY_RULE),
+        Some(&"warning"),
+        "lint level of {CATEGORY_RULE}"
+    );
     for (rule, severity) in &findings {
         assert_eq!(levels.get(rule), Some(severity), "rules level of {rule}");
     }
@@ -1829,4 +1835,10 @@ fn rules_shows_the_core_default_levels_that_lint_applies(
             "lint level of {rule}"
         );
     }
+}
+
+#[test]
+fn explain_shows_a_core_default_off_rule_as_off_without_a_config() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert_eq!(explain_level(dir.path(), RULE), "off", "explain");
 }
