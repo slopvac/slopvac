@@ -50,6 +50,7 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
         ("nightly-rerun.yml", "rerun"),
         ("release-please.yml", "stable-release"),
         ("release-after.yml", "pypi"),
+        ("release-after.yml", "smoke"),
         ("release.yml", "custom-release-after"),
     },
     # release.yml is `dist generate` output; dist grants the workflow `contents: write`, which
