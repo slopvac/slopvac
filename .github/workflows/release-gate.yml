@@ -25,7 +25,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - .github/workflows/release-gate.yml
-      - .github/actions/pinned-docutils/**
       - scripts/release_gate.py
       - scripts/release-gate.toml
       - tests/test_release_gate.py
@@ -56,8 +55,8 @@ jobs:
     permissions:
       contents: read
     env:
-      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest
-      # command. Without this it skips when nextest is missing.
+      # tests/contract/test_release_gate_selects_moved_tests.py lists the perf-budgets
+      # item's nextest selection. Without this it skips when nextest is missing.
       # The other SLOPVAC_REQUIRE_* variables of test.yml's `test` job guard tests the
       # gate's commands do not run: the Action and fork-review binary tests, cargo-delta
       # and the release signing tests.
@@ -96,33 +95,14 @@ jobs:
           version: "0.14.0"
           enable-cache: false
 
-      # The tagged tree must equal what the generators write. A candidate tag can point at a
-      # release-please branch whose own run has not passed yet. This is the one place the gate
-      # repeats the `generated` job of test.yml, so it installs the TypeScript SDK's generator
-      # (ts-sdk-types) with the same locked step.
-      - name: Install the TypeScript SDK's generator
-        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
-
-      - name: Generated files
-        run: python3 scripts/generated.py
-
-      # The `golden::` items run the RST adapter, and the `accuracy` item reads the corpus's .rst
-      # entries through it. With SLOPVAC_RST_LIVE set, the RST tests fail instead of skipping
-      # when docutils is missing.
-      - name: Install the pinned docutils for the RST tests
-        uses: ./.github/actions/pinned-docutils
-
-      - name: Require the RST tests
-        run: echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
-
       # The `perf-installed-binary` item measures this binary.
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
 
       # The release-profile binary with its default styles, from a directory with no config:
       # the one check of the release build's exit code and summary over two documents. The
-      # `golden` item snapshots the exit code and summary of the debug binary, in the legacy
-      # and the default config, but never runs the release build.
+      # `golden::` tests snapshot the exit code and summary of the debug binary, in the legacy
+      # and the default config, but never run the release build.
       - name: Lint two documents with the release binary
         run: |
           BIN="$GITHUB_WORKSPACE/target/release/slopvac"

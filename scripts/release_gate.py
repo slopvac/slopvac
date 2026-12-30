@@ -105,20 +105,15 @@ _SDK_CONFORMANCE = "conformance-sdk"
 # when its `run` equals the argv here, so editing release-gate.toml cannot swap
 # in a no-op, a looser filter or another runner. Items whose check does not
 # exist yet point at its future path and fail until it does.
+# The Rust suites the gate once ran itself (golden, accuracy, compat::preserve,
+# conformance, the HTML snapshots, migration_e2e) run in `heavy` with `scope: full` on
+# every candidate tag, which publish-pypi.yml runs beside this gate; its upload needs both.
+# Only tests no other release job runs stay here.
 TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
-    "golden": (*_NEXTEST, _module_tests("golden::")),
-    "accuracy": (*_NEXTEST, _module_tests("accuracy::")),
-    "compat-preserve": (*_NEXTEST, _module_tests("compat::preserve")),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
-    "conformance": (*_NEXTEST, _module_tests("conformance::")),
     # Scoped to the SDK's tests: a conformance test elsewhere (C5) must not stand in for V9.
     _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance", "packages/slopvac-plugin/tests"),
-    "html-snapshots": (
-        *_NEXTEST,
-        "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
-    ),
     "conformance-contract": (*_PYTEST, "tests/contract"),
-    "migration-e2e": (*_NEXTEST, _module_tests("migration_e2e::")),
     "perf-budgets": (*_NEXTEST, _module_tests("perf_budget::")),
     "perf-installed-binary": (
         "python3",

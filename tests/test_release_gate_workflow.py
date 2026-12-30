@@ -35,6 +35,9 @@ RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
 # The 2.x path inside release.yml. It publishes a draft that release-please made and
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
 UNGATED_2X = {("release.yml", "publish-legacy-release")}
+# Test jobs that run beside the gate, not after it: they upload only their JUnit reports, and
+# the upload job needs both them and the gate.
+BESIDE_GATE = {("publish-pypi.yml", "heavy")}
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
@@ -105,7 +108,7 @@ def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
         name
         for name, job in jobs.items()
         if name != GATE
-        and (workflow, name) not in UNGATED_2X
+        and (workflow, name) not in UNGATED_2X | BESIDE_GATE
         and (publishes(job, docs) or STATUS_FUNCTION.search(str(job.get("if", ""))))
     ]
 

@@ -20,7 +20,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 
 ## Command items in the release jobs
 
-`--commands-only` runs the twelve pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-sdk`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and three rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)), and the `docs-released` row reads the install docs (see [Install docs on a stable release](#install-docs-on-a-stable-release)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the six pinned commands (`compat-preserve-python`, `conformance-sdk`, `conformance-contract`, `perf-budgets`, `perf-installed-binary` and `landing-real`) and three rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)), and the `docs-released` row reads the install docs (see [Install docs on a stable release](#install-docs-on-a-stable-release)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -50,20 +50,14 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | All `release:3.0.0` beads closed | `bd list --label release:3.0.0` returns nothing, except the ids in `allowed_open` in `scripts/release-gate.toml`. |
 | Zero open `stub` beads | `bd list --label stub` returns nothing. |
 | No open `soft-blocked` bead with an open swap bead | For each open `soft-blocked` bead, no open `stub` bead links to it or names it, and it names no open `stub` bead. |
-| Golden suite | `golden` runner below |
-| Offline accuracy gate | `accuracy` |
-| Compatibility matrix preserve rows | `compat-preserve` |
 | Compatibility matrix preserve rows (Python tests) | `compat-preserve-python` |
 | No compatibility preserve row pending | `compat-pending`: on a stable tag, `docs/contract/compat/pending.toml` lists no row. See [The tag of a run](#the-tag-of-a-run). |
-| Conformance tests (Rust) | `conformance` |
 | Python SDK conformance test | `conformance-sdk` |
-| HTML report snapshots match the renderer (Rust) | `html-snapshots` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
-| Migration end-to-end | `migration-e2e` |
 | Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
 | Landing page from the core plugin and a real landing-scenario run | `landing-real` |
-| Every mandatory suite is configured | `release-gate.toml` lists all twelve commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| Every mandatory suite is configured | `release-gate.toml` lists all six commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | User install docs pin no prerelease | `docs-released`, see [Install docs on a stable release](#install-docs-on-a-stable-release). |
 | Recorded approvals | One passing record for each approval in the evidence file (see [Recorded approvals](#recorded-approvals)). |
 
@@ -71,24 +65,20 @@ The tracker queries need `bd list --json` to print a JSON array whose records ca
 
 On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 3, and the gate reports the item as incomplete. A target that cannot start (a missing or non-executable file, or one the kernel rejects, such as a script with no interpreter line) wins over a missing `cc`: the harness launches the target once, exits 2, and the gate fails the item.
 
+The Rust suites that the gate once ran itself (golden, accuracy, the compatibility preserve rows, conformance, the HTML report snapshots and migration end-to-end) run in `heavy.yml` with `scope: full` on every release candidate. `publish-pypi.yml` starts that job beside the gate, not after it, and its upload needs both. The tagged tree's generated files are checked by the pull request and merge queue run that landed the commit, so the gate no longer regenerates them.
+
 ## Pinned runners
 
 Each item runs one trusted command. The `run` array of its entry in `scripts/release-gate.toml` must equal the argv in `TRUSTED_COMMANDS` in `scripts/release_gate.py`, word for word. The script rejects another executable, a changed filter or flag, an extra command, and a non-string id. It never runs a rejected command, and it runs every accepted command from the repository root.
 
-A module filter selects the tests whose name starts with a module path. The crates `slopvac`, `slopvac-engine` and `slopvac-plugins` link their integration tests into one `it` binary, which names each test after its former file first, such as `stdin::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte`. So the filter allows one leading module before the path, `test(/^([a-z0-9_]+::)?<path>/)`, and names no binary, because nextest refuses a `binary()` that matches none. In the tests of origin/main and of this layout it selects the same tests as the old `test(/^<path>/)`, mapped through the rename. The rows that say "the module filter for" use this form with their own path. `tests/contract/test_release_gate_selects_moved_tests.py` lists each filter with nextest and checks that it selects a named test of an `it` binary and, for `conformance` and `perf-budgets`, one of a crate with binaries of its own.
+A module filter selects the tests whose name starts with a module path. The crates `slopvac`, `slopvac-engine` and `slopvac-plugins` link their integration tests into one `it` binary, which names each test after its former file first, such as `stdin::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte`. So the filter allows one leading module before the path, `test(/^([a-z0-9_]+::)?<path>/)`, and names no binary, because nextest refuses a `binary()` that matches none. In the tests of origin/main and of this layout it selects the same tests as the old `test(/^<path>/)`, mapped through the rename. The `perf-budgets` row uses this form with its own path.
 
 | Item id | Command | State on main |
 | --- | --- | --- |
-| `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^([a-z0-9_]+::)?golden::/)'` | Runs every test of `mod golden` in `crates/slopvac/tests/it/golden.rs`: the rule examples, issue samples, format samples, stacklok pages, corpus documents and the run over every Markdown input, one test per tier, configuration (`legacy` or `default`) and profile. Each runs the built binary on its inputs and compares the report with the `insta` snapshots in `crates/slopvac/tests/it/snapshots/golden/`. No test carries `#[ignore]`, so this item runs them all; pull request CI leaves out the stacklok, corpus and all-Markdown tests. |
-| `accuracy` | the same, with the module filter for `accuracy::` | Runs. It is a ratchet: it fails when a rule gets worse than `evals/baselines/rust.json`. See [The accuracy ratchet](#the-accuracy-ratchet). |
-| `compat-preserve` | the same, with the module filter for `compat::preserve` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `compat-preserve-python` | `python3 -m pytest -q -m compat` | Runs the Python tests that carry the `compat` marker, which names the preserve rows the test proves. On a stable tag the run also writes a JUnit report, and the item passes only when at least one compat test ran and passed. A skipped test does not count. Before a stable tag, a run that selects no test passes, and so does one that skips every test. |
-| `conformance` | the same, with the module filter for `conformance::` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-sdk` | `python3 -m pytest -q -m conformance packages/slopvac-plugin/tests` | Runs the SDK's Python tests that carry the `conformance` marker, which names the policies section 4 row each proves (V9: the SDK example plugin passes the conformance suite). The run names the SDK's test directory, so a marked test elsewhere, such as C5 under `tests/contract`, cannot stand in for V9. The item fails when no test carries the marker and when a marked test is skipped, on every tag. |
-| `html-snapshots` | the same, with `package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)` | Runs the two tests that compare the HTML report snapshots with the current renderer output (`html` and `binary_html`). The axe job scans those snapshots, so this item makes the scanned files the ones the tagged code renders. It has its own item because the fixture workspace of the conformance gate test has no `slopvac-report` package. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs on main. |
-| `migration-e2e` | the same nextest form, with the module filter for `migration_e2e::` | Runs the tests in `crates/slopvac/tests/it/migration_e2e.rs`. |
-| `perf-budgets` | the same nextest form, with the module filter for `perf_budget::` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/it/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
+| `perf-budgets` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^([a-z0-9_]+::)?perf_budget::/)'` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/it/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. No measured number fails it. It fails when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when the scenario file holds no scenario. A missing binary exits 2, which the gate reports as failed. A budgets file that breaks the schema exits 2 as well. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. A peak RSS over its reference gets a note. See [Installed binary budgets](#installed-binary-budgets). |
 | `landing-real` | `python3 -m pytest -q -m landing_real tests/docs/test_landing.py` | Runs the three `landing_real` tests of `tests/docs/test_landing.py`. They share one module-scoped page that is built from the checkout's rule listing, the generated facts and one real replay of the `landing` scenario. They assert that the page's sentence and its rewrite are the scenario's text with exit codes 1 and 0. They assert that the tune section opens with the catalog's rule and category counts, and that the hero lede names the facts' language count. They also assert that the install line is `uv tool install slopvac`, rendered in the page's `install` element with its copy button. A plain `pytest` run leaves these tests out (`addopts` in `pyproject.toml`). The release-gate workflow runs this item on a release call and on a pull request that changes one of the files in the workflow's `paths` list, such as `scripts/release-gate.toml`. Other pull requests skip it. The site build on any pull request generates the page and stops when the run differs from its fixture. |
 
@@ -173,7 +163,7 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `accessibility-manual-pass` | Manual keyboard and screen-reader pass that policies section 2.3 requires | `slopvac-8l4.12.2` |
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
-Migration end-to-end results come from the `migration-e2e` suite, not from the evidence file.
+Migration end-to-end results come from the `migration_e2e::` tests of the candidate's `heavy` run, not from the evidence file.
 
 ## Fill the evidence file
 
@@ -258,7 +248,7 @@ Another `candidate_tag`, a `candidate` that is not the tag's commit, or a `HEAD`
 
 ## The accuracy ratchet
 
-The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule got worse than the committed baseline beyond sampling noise. A rule worse than the baseline beyond the noise is a regression, and the item fails. A rule better than it beyond the noise passes, and the run prints a `stale` line that names the rule and the rate. Recording the baseline again with `task accuracy-baseline` is optional. Until it is recorded, the item still compares against the committed baseline, so a later drop passes unless the rule falls below the old value beyond the noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the item does not cover:
+The accuracy ratchet (the `accuracy::` tests, which the candidate's `heavy` run and `accuracy.yml` run) is not an absolute bar. It passes while no rule got worse than the committed baseline beyond sampling noise. A rule worse than the baseline beyond the noise is a regression, and the ratchet fails. A rule better than it beyond the noise passes, and the run prints a `stale` line that names the rule and the rate. Recording the baseline again with `task accuracy-baseline` is optional. Until it is recorded, the ratchet still compares against the committed baseline, so a later drop passes unless the rule falls below the old value beyond the noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the ratchet does not cover:
 
 - The 65% precision floor.
 - Precision for rules beyond the two hand-labelled sets. It needs the labels from `slopvac-8l4.15.27` and the maintainer review in `slopvac-8l4.15.32`.
@@ -269,7 +259,7 @@ The test file is `crates/slopvac-engine/tests/it/accuracy.rs`. It lints committe
 - `evals/defect-bank.json` gives recall on its `bad` texts and false positives on its `good` texts.
 - `evals/labels/rule-accuracy` measures precision for those labelled rules, and folds their true positives into recall.
 
-Each corpus document is parsed by the file kind of its upstream `source.path`, as `lint` parses it: `.rst` through docutils, source files as comments, `.mdx` as MDX and `.html` as HTML. Other documents are Markdown. The item therefore needs a Python interpreter with the docutils that `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip` pins, named by an absolute path outside the checkout in `SLOPVAC_RST_CONVERTER`. The harness does not search `PATH` for one. Without it the item fails with `rst-converter-missing`, so a baseline never rests on Markdown parses of RST text. The release gate workflow installs it with `.github/actions/pinned-docutils`; `evals/README.md` shows the local setup.
+Each corpus document is parsed by the file kind of its upstream `source.path`, as `lint` parses it: `.rst` through docutils, source files as comments, `.mdx` as MDX and `.html` as HTML. Other documents are Markdown. The ratchet therefore needs a Python interpreter with the docutils that `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip` pins, named by an absolute path outside the checkout in `SLOPVAC_RST_CONVERTER`. The harness does not search `PATH` for one. Without it the item fails with `rst-converter-missing`, so a baseline never rests on Markdown parses of RST text. The release gate workflow installs it with `.github/actions/pinned-docutils`; `evals/README.md` shows the local setup.
 
 The comparison follows `evals/gate.py` with one difference: the noise bound is the Wilson interval alone, with no bootstrap. A rate on fewer than 10 cases is listed as uncertain and never fails. Precision is gated only for a rule with at least 20 adjudicated true positives. A rule or metric that the baseline measured and the run does not is a regression. A baseline from another `evals/manifest.json` is an error. So is a baseline with no rules or no human-text words, and a run in which no stored rate had enough cases to be gated. Only stored rates count toward the check that something was gated. A rule that the baseline lacks is held to zero false positives on its clean controls, as in `gate.py`. The test reads only git-tracked input files and rule files. A failure names each rule, metric, baseline value and current value. The run uses one split, because the defect bank has no documents to split.
 
@@ -283,7 +273,7 @@ The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the 
 
 ## Test name convention
 
-The Rust suite items select tests by module path prefix. An epic that owns a suite names its tests to match:
+Release jobs and the policies checks find these suites by module path prefix. An epic that owns a suite names its tests to match:
 
 - `golden::` for golden corpus tests.
 - `accuracy::` for the precision and recall ratchet.
@@ -292,4 +282,4 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
 - `perf_budget::` for budget measurements. These tests run the installed CLI.
 
-Changing a prefix means changing the entry in `scripts/release-gate.toml` and `TRUSTED_COMMANDS` in `scripts/release_gate.py` together.
+Changing the `perf_budget::` prefix means changing its entry in `scripts/release-gate.toml` and `TRUSTED_COMMANDS` in `scripts/release_gate.py` together.

@@ -184,10 +184,13 @@ jobs:
   # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
   # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
   # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # It runs beside `release-gate`, not after it: the Rust suites the gate once ran (golden,
+  # accuracy, compat preserve rows, conformance, HTML snapshots, migration end-to-end) run
+  # here only, and `publish` needs both jobs.
   heavy:
-    needs: [validate, release-gate]
+    needs: [validate]
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      ${{ !cancelled() && needs.validate.result == 'success' &&
       needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
     permissions:
       contents: read

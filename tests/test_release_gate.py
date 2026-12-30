@@ -30,20 +30,11 @@ def module_tests(prefix: str) -> str:
     return f"test(/^([a-z0-9_]+::)?{prefix}/)"
 
 COMMANDS = {
-    "golden": [*NEXTEST, module_tests("golden::")],
-    "accuracy": [*NEXTEST, module_tests("accuracy::")],
-    "compat-preserve": [*NEXTEST, module_tests("compat::preserve")],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
-    "conformance": [*NEXTEST, module_tests("conformance::")],
     "conformance-sdk": [
         "python3", "-m", "pytest", "-q", "-m", "conformance", "packages/slopvac-plugin/tests",
     ],
-    "html-snapshots": [
-        *NEXTEST,
-        "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
-    ],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
-    "migration-e2e": [*NEXTEST, module_tests("migration_e2e::")],
     "perf-budgets": [*NEXTEST, module_tests("perf_budget::")],
     "perf-installed-binary": [
         "python3",
@@ -259,14 +250,14 @@ def test_soft_blocked_with_closed_swap_passes(evidence):
 
 def test_failing_command_fails_the_gate(evidence):
     results = gate_with(fake_runner({}, command_exit=3), evidence)
-    assert by_id(results)["golden"].status == "fail"
+    assert by_id(results)["perf-budgets"].status == "fail"
     assert gate.exit_code(results) == 1
 
 
 def test_missing_tool_is_incomplete_not_pass(evidence, monkeypatch):
     monkeypatch.setattr(gate.shutil, "which", lambda name: None)
     results = gate_with(fake_runner({}), evidence)
-    assert by_id(results)["golden"].status == "incomplete"
+    assert by_id(results)["perf-budgets"].status == "incomplete"
     assert gate.exit_code(results) == 2
 
 
@@ -279,7 +270,7 @@ def test_missing_nextest_is_incomplete_not_fail(cli, evidence, monkeypatch):
     assert code == 2
     assert {
         statuses[i]
-        for i in ("golden", "migration-e2e", "conformance", "perf-budgets")
+        for i in ("perf-budgets",)
     } == {"incomplete"}
     assert "fail" not in statuses.values()
 
@@ -345,9 +336,9 @@ def test_shipped_config_lists_the_required_items():
 
 
 def test_a_config_missing_a_mandatory_suite_fails():
-    config = {"command": [c for c in CONFIG["command"] if c["id"] != "migration-e2e"]}
+    config = {"command": [c for c in CONFIG["command"] if c["id"] != "perf-budgets"]}
     result = gate.check_suites_configured(config)
-    assert (result.status, "migration-e2e" in result.evidence) == ("fail", True)
+    assert (result.status, "perf-budgets" in result.evidence) == ("fail", True)
 
 
 @pytest.mark.parametrize(
@@ -360,17 +351,17 @@ def test_a_config_missing_a_mandatory_suite_fails():
     ],
 )
 def test_a_no_op_or_unknown_command_is_rejected(run):
-    result = gate.check_suites_configured(config_with("golden", run))
-    assert (result.status, "golden" in result.evidence) == ("fail", True)
+    result = gate.check_suites_configured(config_with("perf-budgets", run))
+    assert (result.status, "perf-budgets" in result.evidence) == ("fail", True)
 
 
 @pytest.mark.parametrize(
     "run",
     [
         # Missing --no-tests=fail.
-        ["cargo", "nextest", "run", "--workspace", "-E", "test(/^golden::/)"],
+        ["cargo", "nextest", "run", "--workspace", "-E", "test(/^perf_budget::/)"],
         # Extra flag that could change what runs.
-        [*COMMANDS["golden"], "--run-ignored", "all"],
+        [*COMMANDS["perf-budgets"], "--run-ignored", "all"],
         # Flags in another order.
         [
             "cargo",
@@ -379,7 +370,7 @@ def test_a_no_op_or_unknown_command_is_rejected(run):
             "--no-tests=fail",
             "--workspace",
             "-E",
-            "test(/^golden::/)",
+            "test(/^perf_budget::/)",
         ],
         # Different subcommand.
         [
@@ -389,21 +380,21 @@ def test_a_no_op_or_unknown_command_is_rejected(run):
             "--workspace",
             "--no-tests=fail",
             "-E",
-            "test(/^golden::/)",
+            "test(/^perf_budget::/)",
         ],
         # Filter selects another suite.
         [*NEXTEST, "test(/^accuracy::/)"],
-        # Negated prefix: the string still contains `golden::`.
-        [*NEXTEST, "not test(/^golden::/) | test(/^nothing::/)"],
+        # Negated prefix: the string still contains `perf_budget::`.
+        [*NEXTEST, "not test(/^perf_budget::/) | test(/^nothing::/)"],
         # Prefix kept, everything else also selected.
-        [*NEXTEST, "test(/^golden::/) | all()"],
+        [*NEXTEST, "test(/^perf_budget::/) | all()"],
         # Different runner.
-        ["cargo", "test", "golden::"],
+        ["cargo", "test", "perf_budget::"],
     ],
 )
 def test_an_alternative_nextest_form_is_rejected(run):
-    result = gate.check_suites_configured(config_with("golden", run))
-    assert (result.status, "golden" in result.evidence) == ("fail", True)
+    result = gate.check_suites_configured(config_with("perf-budgets", run))
+    assert (result.status, "perf-budgets" in result.evidence) == ("fail", True)
 
 
 @pytest.mark.parametrize(
@@ -433,7 +424,7 @@ def test_an_unlisted_extra_command_is_rejected():
     assert (result.status, "extra" in result.evidence) == ("fail", True)
 
 
-@pytest.mark.parametrize("bad_id", [["golden"], 7])
+@pytest.mark.parametrize("bad_id", [["perf-budgets"], 7])
 def test_a_non_string_command_id_is_reported_not_raised(evidence, bad_id):
     config = {"command": [*CONFIG["command"], {"id": bad_id, "run": ["true"]}]}
     result = gate.check_suites_configured(config)
@@ -448,7 +439,7 @@ def test_a_rejected_command_is_never_run(evidence):
         ran.append(argv[0])
         return subprocess.CompletedProcess(argv, 0, "[]", "")
 
-    gate_with(runner, evidence, config_with("golden", ["true"]))
+    gate_with(runner, evidence, config_with("perf-budgets", ["true"]))
     assert "true" not in ran
 
 
@@ -464,7 +455,7 @@ def test_commands_run_from_the_repository_root(tmp_path, monkeypatch):
     reason="cargo-nextest is not installed",
 )
 def test_a_suite_that_matches_no_tests_fails_the_gate(tmp_path, monkeypatch):
-    """The shipped nextest command, run against a crate with no `golden::` test."""
+    """The shipped nextest command, run against a crate with no `perf_budget::` test."""
     monkeypatch.undo()  # use the real shutil.which
     crate = tmp_path / "probe"
     (crate / "src").mkdir(parents=True)
@@ -479,7 +470,7 @@ def test_a_suite_that_matches_no_tests_fails_the_gate(tmp_path, monkeypatch):
     shipped = tomllib.loads(
         (SCRIPT.parent / "release-gate.toml").read_text(encoding="utf-8")
     )
-    entry = next(c for c in shipped["command"] if c["id"] == "golden")
+    entry = next(c for c in shipped["command"] if c["id"] == "perf-budgets")
 
     def in_probe(argv):
         return subprocess.run(
@@ -635,7 +626,7 @@ def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
     assert code == 0
     assert sorted(r["id"] for r in rows) == EXPECTED_IDS
-    assert len(rows) == 28
+    assert len(rows) == 22
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -644,7 +635,7 @@ def test_main_exits_one_when_the_evidence_file_is_absent(cli, tmp_path):
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 1
     assert statuses["evidence:security-review"] == "fail"
-    assert statuses["golden"] == "pass"
+    assert statuses["perf-budgets"] == "pass"
 
 
 def test_main_exits_two_when_only_the_tracker_is_unavailable(cli, evidence):
@@ -684,7 +675,7 @@ def test_main_prints_a_table_by_default(cli, monkeypatch, capsys, evidence):
     # One table row per JSON row: the same items in the same order, none dropped.
     assert [row[0] for row in table] == [r["title"] for r in rows]
     assert [row[1].lower() for row in table] == [r["status"] for r in rows]
-    assert len(table) == 28
+    assert len(table) == 22
 
 
 # --- command-only mode -------------------------------------------------------
@@ -759,20 +750,20 @@ def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monke
     code, rows, _ = commands_only_cli()
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 2
-    assert statuses["golden"] == "incomplete"
+    assert statuses["perf-budgets"] == "incomplete"
     assert statuses["conformance-contract"] == "pass"
     assert "fail" not in statuses.values()
 
 
 def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
     shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_text("utf-8")
-    tampered = shipped.replace(f'"{module_tests("golden::")}"', '"test(/^nothing::/)"')
+    tampered = shipped.replace(f'"{module_tests("perf_budget::")}"', '"test(/^nothing::/)"')
     assert tampered != shipped
     code, rows, calls = commands_only_cli(config=tampered)
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 1
     assert statuses["suites-configured"] == "fail"
-    assert "golden" not in statuses
+    assert "perf-budgets" not in statuses
     assert not any("test(/^nothing::/)" in c for c in calls)
 
 
