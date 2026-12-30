@@ -55,20 +55,18 @@ def plan_outputs(event: str, files: list[str] | str) -> dict[str, list[str]]:
 
 
 def planned(event: str, files: list[str] | str) -> list[str]:
-    """Every leg `plan` runs for `event` and `files`, blocking or not.
+    """Every leg `plan` runs for `event` and `files`: the rows of the one `rust-os` job.
 
-    Each leg must sit under the output of the job that runs it: macOS under the
-    report-only output, every other leg under the blocking one.
+    macOS is never among them: it runs nightly and on candidates only, in heavy.yml.
     """
     out = plan_outputs(event, files)
-    assert set(out) == {"os_legs", "os_legs_report_only"}
-    assert all(n != "macos-arm64" for n in out["os_legs"])
-    assert all(n == "macos-arm64" for n in out["os_legs_report_only"])
-    return [*out["os_legs"], *out["os_legs_report_only"]]
+    assert set(out) == {"os_legs"}
+    assert "macos-arm64" not in out["os_legs"]
+    return out["os_legs"]
 
 
 LINUX = ["linux-arm64", "linux-x64-musl"]
-QUEUE = [*LINUX, "linux-arm64-musl", "macos-arm64"]
+QUEUE = [*LINUX, "linux-arm64-musl"]
 MUSL_ARM = ["linux-arm64-musl"]
 
 
@@ -108,21 +106,15 @@ def test_a_pull_request_runs_the_linux_legs_whose_surface_it_touches(files, legs
     ("files", "legs"),
     [
         (["docs/testing-rust.md"], []),
-        (["crates/slopvac-fs/src/acl.rs"], ["macos-arm64"]),
-        (
-            ["crates/slopvac-plugins/src/launch.rs"],
-            ["linux-x64-musl", "linux-arm64-musl", "macos-arm64"],
-        ),
-        (["crates/slopvac-agents/src/setup.rs"], ["macos-arm64"]),
+        (["crates/slopvac-fs/src/acl.rs"], []),
+        (["crates/slopvac-plugins/src/launch.rs"], ["linux-x64-musl", "linux-arm64-musl"]),
+        (["crates/slopvac-agents/src/setup.rs"], []),
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64", "linux-arm64-musl"]),
         (["crates/slopvac-pcre2/src/lib.rs"], QUEUE),
         (["crates/slopvac-engine/src/lib.rs"], QUEUE),
         (["docs/contract/compat/removed-rules.toml"], [*LINUX, *MUSL_ARM]),
         (["tests/fixtures/rules-2x/x.yml"], [*LINUX, *MUSL_ARM]),
-        (
-            ["crates/slopvac-plugin-py/src/lib.rs"],
-            ["linux-x64-musl", "linux-arm64-musl", "macos-arm64"],
-        ),
+        (["crates/slopvac-plugin-py/src/lib.rs"], ["linux-x64-musl", "linux-arm64-musl"]),
         (["crates/new-crate/src/lib.rs"], QUEUE),
         (["Cargo.lock"], QUEUE),
         (["newtree/file.txt"], QUEUE),
@@ -353,8 +345,7 @@ def git(repo: Path, *args: str) -> str:
 def plan_in(repo: Path, monkeypatch, event: str, base: str) -> list[str]:
     monkeypatch.setattr(SURFACE, "ROOT", repo)
     raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base})
-    out = leg_names(raw)
-    return [*out["os_legs"], *out["os_legs_report_only"]]
+    return leg_names(raw)["os_legs"]
 
 
 def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
@@ -370,18 +361,7 @@ def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
     base = git(tmp_path, "rev-parse", "HEAD")
     git(tmp_path, "rm", "-q", "crates/slopvac-fs/src/acl.rs")
     git(tmp_path, "commit", "-qm", "delete")
-    assert plan_in(tmp_path, monkeypatch, "merge_group", base) == ["macos-arm64"]
+    # slopvac-fs/src/acl.rs is macOS surface only, which runs in heavy.yml, not the queue.
+    assert plan_in(tmp_path, monkeypatch, "merge_group", base) == []
     # A base git cannot read runs every leg the event allows.
     assert plan_in(tmp_path, monkeypatch, "merge_group", "0" * 40) == QUEUE
-
-
-def test_the_macos_leg_is_report_only_in_the_merge_queue_and_the_others_block():
-    # Temporary (2026-12-23): ci-gate must not wait for a macOS runner. `os_legs` feeds the
-    # gated `rust-os` job; `os_legs_report_only` feeds `rust-os-macos`, which the gate lacks.
-    out = plan_outputs("merge_group", ["Cargo.lock"])
-    assert out["os_legs"] == [*LINUX, "linux-arm64-musl"]
-    assert out["os_legs_report_only"] == ["macos-arm64"]
-    assert plan_outputs("merge_group", ["crates/slopvac-fs/src/acl.rs"]) == {
-        "os_legs": [],
-        "os_legs_report_only": ["macos-arm64"],
-    }
