@@ -1,8 +1,9 @@
 name: Release guards
 
-# Two guards on pull requests that steer the release version (scripts/ci/check_release_guards.py):
-# a release PR's root version must be the next candidate, and a PR whose body has a
-# `Release-As:` line must stay inside one package. They stop a plugin footer from retargeting
+# Three guards on pull requests that steer the release version
+# (scripts/ci/check_release_guards.py): a release PR's root version must be the next candidate,
+# any other PR's must be the last candidate, and a PR whose body has a `Release-As:` line must
+# stay inside one package. They stop a plugin footer from retargeting
 # the root release (rc.13 became 0.1.1). The body check is advisory: release-please reads the
 # commit footers on main. Every other pull request passes in seconds. The changed paths come
 # from the event's merge commit against its first parent, so they match the checkout and the
@@ -34,9 +35,13 @@ jobs:
           # The merge commit and its first parent, the base.
           fetch-depth: 2
 
+      # Only a pull request from this repository passes its branch, so a fork named
+      # `release-please--…` gets the resting-state check, not the release PR's next-version one.
       - name: Check the release version and the Release-As footer
         env:
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REF: >-
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.head.ref || '' }}
           BODY: ${{ github.event.pull_request.body }}
         run: |
           work="$(mktemp -d)"

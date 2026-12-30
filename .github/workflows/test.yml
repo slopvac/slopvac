@@ -1965,6 +1965,10 @@ jobs:
     timeout-minutes: 30
     env:
       UV_PYTHON: "3.14"
+      # tests/test_release_please_config.py checks the manifest's resting state (the last
+      # X.Y.Z-rc.N) on every pull request and queue entry but a release-please pull request from
+      # this repository, which moves the version on purpose and which release-guards.yml judges.
+      SLOPVAC_RELEASE_PR: ${{ needs.changes.outputs.release-pr }}
       # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
       SLOPVAC_REQUIRE_CARGO_DELTA: "1"
       # The release gate tests run its nextest command.

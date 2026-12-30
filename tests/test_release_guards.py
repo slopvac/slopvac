@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.workflow_expr import render
 from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +143,32 @@ def test_main_reads_files_and_sets_the_exit_code(
     tmp_path: Path, head: str, head_ref: str, body: str, files: list[str], code: int
 ) -> None:
     argv = _inputs(tmp_path, head, body, files)
+    assert guards.main([*argv, f"--head-ref={head_ref}"]) == code
+
+
+@pytest.mark.parametrize(
+    ("head_repo", "code"),
+    [("slopvac/slopvac", 0), ("someone/slopvac", 1)],
+    ids=["release-pr", "fork-named-like-a-release-pr"],
+)
+def test_the_workflow_passes_the_branch_only_for_a_pull_request_from_this_repository(
+    tmp_path: Path, head_repo: str, code: int
+) -> None:
+    # An otherwise-valid RC-to-stable manifest change from a branch named release-please--test:
+    # from this repository the next-version check passes it; from a fork the step passes no
+    # ref, so the resting-state check refuses the stable manifest.
+    (step,) = [
+        s
+        for s in load("release-guards.yml")["jobs"]["release-guards"]["steps"]
+        if "check_release_guards.py" in s.get("run", "")
+    ]
+    context = {
+        "github.repository": "slopvac/slopvac",
+        "github.event.pull_request.head.ref": "release-please--test",
+        "github.event.pull_request.head.repo.full_name": head_repo,
+    }
+    head_ref = render(step["env"]["HEAD_REF"], context)
+    argv = _inputs(tmp_path, "3.0.0", "", [".release-please-manifest.json"])
     assert guards.main([*argv, f"--head-ref={head_ref}"]) == code
 
 

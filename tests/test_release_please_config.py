@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -12,6 +13,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.ci_plan_runner import WHOLE, run_plan_outputs
+from tests.workflow_expr import render
+from tests.workflow_files import load
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "release_provenance.py"
 SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
@@ -20,7 +25,18 @@ provenance = importlib.util.module_from_spec(SPEC)
 sys.modules.setdefault(SPEC.name, provenance)
 SPEC.loader.exec_module(provenance)
 
+_GUARDS_SPEC = importlib.util.spec_from_file_location(
+    "check_release_guards", ROOT / "scripts" / "ci" / "check_release_guards.py"
+)
+assert _GUARDS_SPEC is not None and _GUARDS_SPEC.loader is not None
+guards = importlib.util.module_from_spec(_GUARDS_SPEC)
+sys.modules.setdefault(_GUARDS_SPEC.name, guards)
+_GUARDS_SPEC.loader.exec_module(guards)
+
 CONFIG = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
+MANIFEST = json.loads(
+    (ROOT / ".release-please-manifest.json").read_text(encoding="utf-8")
+)
 ROOT_PACKAGE = CONFIG["packages"]["."]
 PLUGIN_PATHS = [path for path in CONFIG["packages"] if path != "."]
 
@@ -37,6 +53,68 @@ def _tag(package: dict, version: str) -> str:
     if component and _setting(package, "include-component-in-tag", True):
         return f"{component}{_setting(package, 'tag-separator', '-')}{v}{version}"
     return f"{v}{version}"
+
+
+def resting_state_applies(environ: dict[str, str]) -> bool:
+    """Whether the run checks the manifest's resting state: every run but a release-please pull
+    request from this repository, which `SLOPVAC_RELEASE_PR` names (test.yml's `test-tools` job
+    sets it from the planner's one classification, scripts/ci/ci_plan.py `release_pr`)."""
+    return environ.get("SLOPVAC_RELEASE_PR", "") != "true"
+
+
+@pytest.mark.skipif(
+    not resting_state_applies(dict(os.environ)),
+    reason="a release-please pull request moves the version; release-guards.yml judges it",
+)
+def test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n():
+    # The prerelease strategy bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. A stable version here would
+    # restart the count at rc.1 and reuse a published PyPI version. The required tooling lane
+    # runs this on pull requests and on the merge queue.
+    assert guards.check_resting_version(MANIFEST) == []
+
+
+TEST_YML = load("test.yml")
+# One event per case: the event name, the head branch, the head repository, and whether the
+# resting-state check still refuses a stable manifest in that run.
+RESTING_EVENTS = {
+    "fork named like a release PR": ("pull_request", "release-please--test", "someone/slopvac", True),
+    "merge queue": ("merge_group", "", "", True),
+    "feature branch": ("pull_request", "feat/x", "slopvac/slopvac", True),
+    "release PR": ("pull_request", "release-please--branches--main", "slopvac/slopvac", False),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("event", "head_ref", "head_repo", "refuses"),
+    list(RESTING_EVENTS.values()),
+    ids=list(RESTING_EVENTS),
+)
+def test_the_tooling_lane_refuses_a_stable_manifest_at_rest_but_on_a_release_pr(
+    event, head_ref, head_repo, refuses
+):
+    # An otherwise-valid RC-to-stable proposal: release-guards' next-version check passes it.
+    stable = {".": "3.0.0"}
+    assert guards.check_release_version({".": "3.0.0-rc.13"}, stable) == []
+    context = {
+        "github.event_name": event,
+        "github.head_ref": head_ref,
+        "github.event.pull_request.head.repo.full_name": head_repo or None,
+        "github.repository": "slopvac/slopvac",
+    }
+    (plan_step,) = [s for s in TEST_YML["jobs"]["changes"]["steps"] if s.get("id") == "plan"]
+    env = {key: render(plan_step["env"][key], context) for key in ("HEAD_REF", "HEAD_REPO", "REPO")}
+    env |= {"EVENT_NAME": event, "FORCE_ALL": str(event != "pull_request").lower()}
+    written, printed = run_plan_outputs({**env, **WHOLE} if event != "pull_request" else env)
+    assert written is not None, printed
+    job = TEST_YML["jobs"]["test-tools"]
+    lane_env = {
+        "SLOPVAC_RELEASE_PR": render(
+            job["env"]["SLOPVAC_RELEASE_PR"],
+            {"needs.changes.outputs.release-pr": written["release-pr"]},
+        )
+    }
+    red = resting_state_applies(lane_env) and guards.check_resting_version(stable) != []
+    assert red is refuses
 
 
 def test_the_candidate_tag_keeps_the_rc_prefix():
