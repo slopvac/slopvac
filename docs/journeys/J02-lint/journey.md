@@ -325,11 +325,11 @@ cd "$JROOT/work/j02"
 cp f.md dry.md
 rc=0; "$SLOPVAC" lint dry.md --fix --dry-run > dry.out || rc=$?; echo "dry-run exit=$rc"
 cmp f.md dry.md && echo "file unchanged"
-grep -c '^-The cafe has a utilize theme in order to' dry.out || true
-grep -c '^+The cafe has a utilize theme to show' dry.out || true
+grep -cxF -- "-$(cat f.md)" dry.out || true
+grep -cxF -- "+$(sed 's/in order to/to/; s/utilize/use/' f.md)" dry.out || true
 ```
 
-- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `utilize` and `in order to`, and one `+` line that holds `use` and `to` in their place. The first count is `1`: the old line is in the diff. The second is `0`, because `utilize` is gone from the new line.
+- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `utilize` and `in order to`, and one `+` line that holds `use` and `to` in their place. Both counts are `1`: the diff removes the whole old line and adds exactly that line with `use` for `utilize` and `to` for `in order to`, and no other change.
 - **Expect (negative):** `--dry-run` writes nothing: the copy keeps every byte, and no file appears next to it.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and write nothing), `docs/contract/config.md` section 1.3.4.
 

@@ -136,7 +136,7 @@ echo "rows=$(grep -c '^core:' r.txt || true)"
 awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 ```
 
-- **Expect:** the exit code is 0. The JSON line is `N 28 28 72`: `N` rules in 28 categories, 72 of them judgement rules, where `N` is the rule count that `rules --json` lists (242 at rc.15, 170 checked rules and 72 judgement rules). The `rows=` line gives the same `N`, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
+- **Expect:** the exit code is 0. The JSON line is `N 28 28 72`: `N` rules in 28 categories, 72 of them judgement rules, where `N` is the rule count that `rules --json` lists The `rows=` line gives the same `N`, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
 - **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
 - **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. #1773 removed the `spelling` category, which leaves 28.
 
@@ -355,10 +355,10 @@ cd "$JROOT/work/j04"
 "$SLOPVAC" validate --schema config > s18c.json; "$SLOPVAC" validate --schema frontmatter > s18f.json
 "$VENV/bin/python" "$JREP" get s18c.json '$id' properties.hooks; "$VENV/bin/python" "$JREP" get s18f.json '$id'
 "$SLOPVAC" explain core:prose-inflation.slop-lexicon --json > s18e.json; "$VENV/bin/python" "$JREP" get s18e.json url
-"$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r))'
+"$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; s5=json.load(open("r.json"))["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r), len(r) > 0 and sorted(x["id"] for x in r) == sorted(x["id"] for x in s5))'
 ```
 
-- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `N N`, two equal numbers: every rule page is on `slopvac.dev`.
+- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `N N True`: the listing is not empty, it holds the same rule IDs as `r.json` of S5, and every rule page is on `slopvac.dev`.
 - **Expect (negative):** no id and no rule page names the retired `slopvac.github.io` host.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[hooks]`). PR #1624 moved the site and the schema ids to `slopvac.dev`, and PR #1644 reads the docs base from `docs/site.toml` in every build profile.
 

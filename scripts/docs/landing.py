@@ -41,9 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
-import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -461,33 +459,6 @@ def hook_words(hook_kinds: list[str]) -> str:
     return _join([w for k, w in HOOK_WORDS.items() if w and k in hook_kinds])
 
 
-def catalog_counts(binary: Path) -> tuple[int, int]:
-    """The rule and category counts that ``slopvac rules --format json`` lists.
-
-    The listing holds the engine's own diagram and terms rules and categories as well as
-    the ``core`` data plugin's category files, so the page matches what the CLI shows."""
-    with tempfile.TemporaryDirectory(prefix="landing-rules-") as base:
-        home, work = Path(base, "home"), Path(base, "work")
-        home.mkdir()
-        # A `.git` entry ends the upward config walk, so no ancestor config reaches the run.
-        (work / ".git").mkdir(parents=True)
-        try:
-            done = subprocess.run(
-                [str(binary), "--offline", "rules", "--format", "json"],
-                cwd=work, env=scenarios.scenario_env(home, binary),
-                capture_output=True, text=True, timeout=60, check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as err:
-            raise LandingError(f"slopvac rules could not run ({err})") from err
-    if done.returncode != 0:
-        raise LandingError(f"slopvac rules exited {done.returncode}: {done.stderr.strip()}")
-    try:
-        listing = json.loads(done.stdout)
-        return len(listing["rules"]), len(listing["categories"])
-    except (ValueError, KeyError, TypeError) as err:
-        raise LandingError(f"the rules listing is malformed ({err})") from err
-
-
 def licence(cargo: Path = CARGO) -> str:
     """The workspace licence, from ``Cargo.toml``."""
     return tomllib.loads(cargo.read_text(encoding="utf-8"))["workspace"]["package"]["license"]
@@ -707,23 +678,23 @@ def build(
     facts: Mapping[str, list],
     binary: Path,
     agent_setup_url: str,
+    listing: Mapping,
     source: str | None = None,
 ) -> Landing:
-    """The landing page from the neutral pages, the rule listing, the generated facts and
+    """The landing page from the neutral pages, the validated ``rules`` listing, the generated facts and
     a real run of the ``landing`` scenario."""
     scenario = scenarios.load_all()[SCENARIO]
     results = scenarios.run_scenario(scenario, binary)
     problems = scenarios.check_scenario(scenario, results)
     if problems:
         raise LandingError("the landing run differs from its fixture: " + "; ".join(problems))
-    rules, categories = catalog_counts(binary)
     harnesses, reviewers = harness_words(facts["harnesses"])
     values = {
         "languages": str(len(facts["comment_languages"])),
         "harnesses": harnesses,
         "reviewers": reviewers,
-        "rules": str(rules),
-        "categories": str(categories),
+        "rules": str(len(listing["rules"])),
+        "categories": str(len(listing["categories"])),
         "report_formats": str(len(facts["report_formats"])),
         "hook_kinds": hook_words(facts["hook_kinds"]),
         "agent_setup_url": agent_setup_url,

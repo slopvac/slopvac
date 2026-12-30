@@ -902,7 +902,7 @@ def landing_page(
     pages: Mapping[str, str],
     site: Site,
 ) -> landing.Landing:
-    """The site's landing page, from ``docs/landing.md``, the core plugin and a real run.
+    """The site's landing page, from ``docs/landing.md``, the rules listing and a real run.
 
     ``pages`` maps each neutral page path to its text, so the landing page's links can be
     checked against the pages they name. ``site`` gives the published address of the
@@ -910,7 +910,7 @@ def landing_page(
     """
     return landing.build(
         pages, landing.load_facts(), slopvac_binary(),
-        site.versioned_url("guides/agent-setup/"),
+        site.versioned_url("guides/agent-setup/"), rules_listing(),
     )
 
 

@@ -258,25 +258,24 @@ def test_missing_or_empty_facts_fail_the_build(tmp_path) -> None:
         landing.load_facts(empty)
 
 
-def _fake_binary(tmp_path, body: str, code: int = 0):
-    path = tmp_path / "slopvac"
-    path.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\nexit {code}\n")
-    path.chmod(0o755)
-    return path
-
-
-def test_the_catalog_counts_what_the_rules_listing_holds(tmp_path) -> None:
-    listing = json.dumps({"rules": [{}] * 5, "categories": [{}] * 2})
-    assert landing.catalog_counts(_fake_binary(tmp_path, listing)) == (5, 2)
-
-
-def test_the_catalog_count_fails_on_a_bad_listing(tmp_path) -> None:
-    with pytest.raises(landing.LandingError):
-        landing.catalog_counts(_fake_binary(tmp_path, "{}"))
-    with pytest.raises(landing.LandingError):
-        landing.catalog_counts(_fake_binary(tmp_path, '{"rules": [], "categories": []}', code=2))
-    with pytest.raises(landing.LandingError):
-        landing.catalog_counts(tmp_path / "missing")
+@pytest.mark.parametrize(
+    ("rules", "categories", "key"),
+    [('"abc"', "[]", "rules"), ("[]", "{}", "categories")],
+)
+def test_the_landing_page_fails_on_a_wrong_shaped_rules_listing(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, rules: str, categories: str, key: str
+) -> None:
+    fake = tmp_path / "slopvac"
+    listing = f'{{"schema_version":3,"rules":{rules},"categories":{categories}}}'
+    fake.write_text(f"#!/bin/sh\necho '{listing}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: fake)
+    build_site.rules_listing.cache_clear()
+    try:
+        with pytest.raises(build_site.RulesListingError, match=f"lacks `{key}`"):
+            build_site.landing_page({}, build_site.load_site())
+    finally:
+        build_site.rules_listing.cache_clear()
 
 
 # --- the install line --------------------------------------------------------------------

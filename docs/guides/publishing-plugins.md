@@ -62,7 +62,7 @@ Before `publish` uses the network, it checks the signature, the statement and th
 
 A consumer adds your plugin with `slopvac plugins add <id> --source oci://ghcr.io/<namespace>/<name>`. The first install exits 2 with `signature-invalid` until the consumer pins your key with `slopvac plugins pin`. Give consumers the namespace, the fingerprint and `minisign.pub` through a channel other than the registry, so that someone who controls the registry cannot also replace the key. A code plugin also needs `slopvac plugins trust <id>` before it runs.
 
-Registries and package pages show a description and a source link for a published plugin. Set them with the optional `package_description` and `package_source` keys of `slopvac-plugin.toml`. `package_description` is one line of at most 300 characters. `package_source` is an `https` URL of at most 512 characters. A destination outside `ghcr.io/slopvac/` publishes each annotation only when its key is set, and `slopvac plugins build` refuses a value that breaks a limit. The [plugins contract](../contract/plugins.md) states the full rules.
+Registries and package pages show a description and a source link for a published plugin. A publish to `ghcr.io/slopvac/` uses fixed values for both. A publish to any other destination takes them from the optional `package_description` and `package_source` keys of `slopvac-plugin.toml`, and leaves out an annotation whose key is not set. `package_description` is one line of at most 300 characters. `package_source` is an `https` URL of at most 512 characters. `slopvac plugins build` refuses a value that breaks a limit. The [plugins contract](../contract/plugins.md) states the full rules.
 
 ## Rotate or lose a key
 

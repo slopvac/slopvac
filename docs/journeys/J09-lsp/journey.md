@@ -130,10 +130,12 @@ cp a.md a.before
 sv_run client o.out LSP init initialized open=a.md wait=2 action=a.md:0:5 action=b.md:0:5 shutdown exit
 grep -E '^(actions|server-exit)' o.out
 grep '^  action' o.out | awk '{print $2, $3, ($0 ~ /core:prose-craft.wordiness/)}'
+grep -c '^  action .* new=\["use"\] ' o.out || true
+grep -c '^  action .* new=\["<!-- slopvac-allow: rule=core:prose-craft.wordiness ' o.out || true
 cmp a.md a.before && echo "document unchanged"
 ```
 
-- **Expect:** `client exit=0`. The first request gives `actions count=2`, and its two action lines are each `kind=quickfix edits=1 1`: a quick fix with one edit that names the rule `core:prose-craft.wordiness`. One applies the fix, which replaces `utilize` with `use`, and the other allows the rule in the document. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
+- **Expect:** `client exit=0`. The first request gives `actions count=2`, and its two action lines are each `kind=quickfix edits=1 1`: a quick fix with one edit that names the rule `core:prose-craft.wordiness`. The next two lines are `1` and `1`: exactly one action applies the fix, with the new text `use` in place of `utilize`, and exactly one other action inserts an allow directive for the rule. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
 - **Expect (negative):** the request applies no action. A code action request changes no file on disk. Only an edit that the client applies changes a document.
 - **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding), PR #1862 (the `utilize` fix).
 
