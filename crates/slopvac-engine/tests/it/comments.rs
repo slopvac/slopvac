@@ -690,13 +690,13 @@ fn directive_text_is_not_matched(#[case] extra: Value, #[case] source: &str, #[c
     false,
     "comment-rules-not-run",
     NoticeLevel::Info,
-    "1 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:cat.long"
+    "1 active rule(s) do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: core:cat.long"
 )]
 #[case::named_by_the_user(
     true,
     "comment-rule-named-not-run",
     NoticeLevel::Warning,
-    "1 rule(s) you enabled by name do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:cat.long"
+    "1 rule(s) you enabled by name do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: core:cat.long"
 )]
 fn a_prose_only_rule_is_info_by_default_and_a_warning_when_the_user_named_it(
     #[case] named: bool,

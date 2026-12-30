@@ -166,3 +166,16 @@ fn a_typed_document_casing_rule_finds_the_sentence_of_each_match_in_log_work() {
     );
     assert_eq!(found.len(), headings);
 }
+
+/// The term-casing rule reads code comments, as the comment-fix allowlist of the lint report
+/// contract expects, so it is not listed as a rule that cannot run there (bead
+/// slopvac-8l4.23.177.125).
+#[test]
+fn the_rule_reads_code_comments() {
+    let source = "package r\n\n// Push it to Github.\nfunc F() {}\n";
+    let input = Input::comments("r.go", source, slopvac_comments::Language::Go);
+    let doc = base().lint(&input).unwrap();
+    let codes: Vec<&str> = doc.unchecked.iter().map(|n| n.code.as_str()).collect();
+    assert_eq!(matched(&doc), ["Github"]);
+    assert_eq!(codes, Vec::<&str>::new());
+}
