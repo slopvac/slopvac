@@ -2389,6 +2389,7 @@ plugins-update-unknown-plugin text
 plugins-update-updated text
 plugins-update-write text
 plugins-why-coded text
+plugins-why-in-place-refused text
 plugins-why-no-envs text
 plugins-why-no-loader text
 plugins-why-not-installed text

@@ -504,6 +504,54 @@ mod conformance {
         assert_eq!(sources, [("style", "plugins/style")]);
     }
 
+    /// `plugins trust` of a project directory whose files a load refuses names the command that
+    /// diagnoses them, and that command reports the refusal: here `plugins validate` of the
+    /// locked path, which finds a category file that is not UTF-8. The store records no trust.
+    #[test]
+    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(plugin.join("categories")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(plugin.join("categories/words.json"), b"\xff\xfe").unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        let (exit, _, stderr) = offline(&["plugins", "trust", "style"]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
+            "{stderr}"
+        );
+        let named = stderr
+            .split('`')
+            .find(|part| part.starts_with("slopvac plugins validate "));
+        assert!(named.is_some(), "names no validate command: {stderr}");
+        let named = named.unwrap();
+        let args: Vec<&str> = named.split(' ').skip(1).collect();
+        // `plugins validate` reports its findings on standard output.
+        let (exit, stdout, stderr) = offline(&args);
+        assert_eq!(exit, Some(1), "{stdout}{stderr}");
+        assert!(
+            stdout.starts_with("error[plugin-file-not-text]: "),
+            "{stdout}"
+        );
+        assert!(!trust_file(&sandbox).exists());
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")

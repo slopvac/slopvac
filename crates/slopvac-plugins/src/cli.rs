@@ -3521,6 +3521,19 @@ fn load_refusal(id: &str, e: LoadError) -> RunError {
     }
 }
 
+/// The refusal of a project directory read in place: the withheld detail of
+/// [`load_refusal`] becomes the `plugins validate` command for the path of the lock entry,
+/// which names no path outside the project and reports what the load refused.
+fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunError {
+    match (refusal, plugin.source.kind()) {
+        (RunError::TrustInputs { .. }, SourceKind::Path(rel)) => RunError::TrustInputs {
+            id: line(id),
+            detail: render(&CliText::WhyInPlaceRefused { path: line(rel) }),
+        },
+        (refusal, _) => refusal,
+    }
+}
+
 /// `plugins trust` for the code plugin `id` of `lock`.
 fn run_trust_code(
     runner: &Runner<'_>,
@@ -3685,7 +3698,7 @@ fn run_trust_data(
         })?;
         loader
             .check_data(&plugin, &tree)
-            .map_err(|e| load_refusal(id, e))?;
+            .map_err(|e| in_place_refusal(id, &plugin, load_refusal(id, e)))?;
     }
     // The signature is checked as a load checks it, from the cached files and the pins as they
     // are now, so an entry that no pinned key verifies gets no approval (threat model E8). The
