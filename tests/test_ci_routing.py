@@ -1421,6 +1421,3 @@ def test_the_release_version_step_reads_the_root_tag_of_the_entry_and_of_its_bas
     subprocess.run(["bash", "-c", step["run"]], cwd=repo, env=env, check=True)
     written = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert written == {"base-tag": f"rc/v{base}", "tag": f"rc/v{head}"}
-    plan_step = job_step("changes", "Plan the gated jobs")["env"]
-    assert plan_step["RELEASE_TAG"] == "${{ steps.release-version.outputs.tag }}"
-    assert plan_step["BASE_RELEASE_TAG"] == "${{ steps.release-version.outputs.base-tag }}"

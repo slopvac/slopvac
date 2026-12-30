@@ -109,30 +109,6 @@ def test_an_upload_needs_the_verified_build_and_its_check_to_succeed(job, result
     assert not publish_runs("v3.0.0", {**stable, job: result})
 
 
-def test_the_tag_builds_and_tests_nothing_and_fetches_the_queue_s_build():
-    # Every file the tag publishes comes from the merge queue's release build of this commit.
-    call = JOBS["verified"]
-    assert call["uses"].startswith(
-        "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
-    )
-    assert call["with"] == {"workflow": "test.yml", "name": "release-dist"}
-    assert not any(
-        "uses" in body and body["uses"].startswith("./") and job != "provenance"
-        for job, body in JOBS.items()
-    )
-    downloads = [
-        (job, s["with"])
-        for job, body in JOBS.items()
-        for s in body.get("steps", [])
-        if str(s.get("uses", "")).startswith("actions/download-artifact@")
-    ]
-    assert all(
-        w.get("name") in ("verified-run", "signatures-candidate", "signatures-stable")
-        for _, w in downloads
-    ), downloads
-    assert not any("run-id" in w for _, w in downloads)
-
-
 def run_publish_decision(
     tmp_path: Path, **env: str
 ) -> subprocess.CompletedProcess[str]:

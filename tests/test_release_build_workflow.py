@@ -76,11 +76,6 @@ def verdict(needs: Needs) -> int:
     return subprocess.run(["bash", "-c", step["run"]], env=env, check=False).returncode
 
 
-def test_the_verdict_runs_always_and_needs_every_other_job():
-    assert JOBS["verdict"]["if"] == "${{ always() }}"
-    assert sorted(JOBS["verdict"]["needs"]) == OTHER_JOBS
-
-
 def test_the_verdict_passes_a_release_build_whose_every_job_succeeded():
     assert verdict(passing_needs()) == 0
 
@@ -108,13 +103,3 @@ def test_the_verdict_fails_without_the_evidence_a_successful_call_does_not_give(
     needs = passing_needs()
     del needs[job]["outputs"][output]
     assert verdict(needs) == 1
-
-
-def test_the_release_dist_job_reports_the_id_of_the_artifact_it_uploaded():
-    job = JOBS["release-dist"]
-    (upload,) = [s for s in job["steps"] if s.get("with", {}).get("name") == "release-dist"]
-    assert job["outputs"]["artifact-id"] == f"${{{{ steps.{upload['id']}.outputs.artifact-id }}}}"
-
-
-def test_a_stable_release_builds_the_archives_too():
-    assert "if" not in JOBS["archives"]

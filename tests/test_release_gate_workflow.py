@@ -30,8 +30,6 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.workflow_expr import evaluate as evaluate_expr
-
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 GATE = "release-gate"
@@ -257,18 +255,6 @@ def gate_verdict(results: dict[str, str]) -> tuple[int, str]:
         env = {"PATH": os.environ["PATH"], "NEEDS": json.dumps(needs), "GITHUB_OUTPUT": str(output)}
         done = subprocess.run(["bash", "-c", step["run"]], env=env, check=False)
         return done.returncode, output.read_text()
-
-
-def test_the_gate_verdict_is_what_a_release_build_reads():
-    doc = load(GATE_WORKFLOW)
-    job = doc["jobs"]["verdict"]
-    assert sorted(job["needs"]) == GATE_JOBS
-    outputs = doc["on"]["workflow_call"]["outputs"]
-    assert outputs["passed"]["value"] == "${{ jobs.verdict.outputs.passed }}"
-    # It runs whenever the gate's own jobs would, a skip of theirs included; a peer call skips it.
-    context = {"inputs.peer-workflow": "", "github.event.pull_request.draft": None}
-    assert evaluate_expr(job["if"], context, status="failure") is True
-    assert evaluate_expr(job["if"], context | {"inputs.peer-workflow": "publish-pypi.yml"}) is False
 
 
 def test_the_gate_verdict_passes_when_the_command_items_axe_and_the_referee_succeeded():

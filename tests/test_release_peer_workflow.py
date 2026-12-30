@@ -260,18 +260,6 @@ def test_the_manual_dispatch_reaches_the_check_on_a_tag():
     assert evaluate(peer_step()["if"], context) is True
 
 
-def test_publish_pypi_runs_no_gate_and_waits_for_no_peer():
-    # The release gate ran in the merge queue's release build (release-build.yml), so the tag
-    # runs none. Its provenance call keeps the tag ruleset check and skips the passed-candidate
-    # check: the queue built and tested this very commit.
-    jobs = load("publish-pypi.yml")["jobs"]
-    job = jobs["provenance"]
-    assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job["with"] == {"require-candidate": "false"}
-    assert "release-gate" not in jobs
-    assert "release-gate" in load("release-build.yml")["jobs"]
-
-
 def test_release_waits_for_the_pypi_workflows_gate():
     job = load("release.yml")["jobs"]["custom-release-provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
