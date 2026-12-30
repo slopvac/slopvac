@@ -52,6 +52,19 @@ pub(crate) fn re_i(pattern: &str) -> Regex {
     build(pattern, true)
 }
 
+/// Same as [`re`], for a pattern that scans a whole text, on the PCRE2 JIT where the target
+/// has one. The JIT is what keeps a scan of a very large text near linear time in a small
+/// constant; the matches are the interpreter's, and a call the JIT gives up runs again on the
+/// interpreter under its limits (see [`Pattern::with_jit`]).
+pub(crate) fn re_scan(pattern: &str) -> Regex {
+    build_with(pattern, false, true)
+}
+
+/// Same as [`re_scan`], case-insensitive.
+pub(crate) fn re_scan_i(pattern: &str) -> Regex {
+    build_with(pattern, true, true)
+}
+
 fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileError> {
     Regex::new(
         &compat_shared(pattern),
@@ -60,7 +73,11 @@ fn try_build(pattern: &str, caseless: bool, jit: bool) -> Result<Regex, CompileE
 }
 
 fn build(pattern: &str, caseless: bool) -> Regex {
-    try_build(pattern, caseless, false)
+    build_with(pattern, caseless, false)
+}
+
+fn build_with(pattern: &str, caseless: bool, jit: bool) -> Regex {
+    try_build(pattern, caseless, jit)
         .unwrap_or_else(|e| panic!("built-in pattern {pattern:?} must compile: {e}"))
 }
 
@@ -263,11 +280,29 @@ impl MeteredPattern {
 
 /// Byte ranges of every non-overlapping match.
 pub(crate) fn find_all(re: &Regex, text: &str) -> Result<Vec<(usize, usize)>, TextError> {
+    #[cfg(test)]
+    SCANNED.with_borrow_mut(|scanned| scanned.push(std::ptr::from_ref(re).addr()));
     Ok(re
         .find_all(text)?
         .into_iter()
         .map(|m| (m.start, m.end))
         .collect())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The address of the pattern of each [`find_all`] call on this thread.
+    static SCANNED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How many times [`find_all`] scans with `re` while `run` runs on this thread.
+#[cfg(test)]
+pub(crate) fn scans_during<T>(re: &Regex, run: impl FnOnce() -> T) -> (T, usize) {
+    SCANNED.with_borrow_mut(Vec::clear);
+    let out = run();
+    let address = std::ptr::from_ref(re).addr();
+    let scans = SCANNED.with_borrow(|scanned| scanned.iter().filter(|&&a| a == address).count());
+    (out, scans)
 }
 
 /// Whether `re` matches in `text`. Patterns passed here begin with `^`.
