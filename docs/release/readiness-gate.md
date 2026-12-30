@@ -258,7 +258,7 @@ Another `candidate_tag`, a `candidate` that is not the tag's commit, or a `HEAD`
 
 ## The accuracy ratchet
 
-The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule moved beyond sampling noise from the committed baseline, in either direction. A rule worse than the baseline beyond the noise is a regression. A rule better than it beyond the noise makes the baseline stale, and the item fails until the baseline is recorded again, because a stale baseline would hide a later regression inside the noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the item does not cover:
+The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule got worse than the committed baseline beyond sampling noise. A rule worse than the baseline beyond the noise is a regression, and the item fails. A rule better than it beyond the noise passes, and the run prints a `stale` line that names the rule and the rate. Recording the baseline again with `task accuracy-baseline` is optional. Until it is recorded, the item still compares against the committed baseline, so a later drop passes unless the rule falls below the old value beyond the noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the item does not cover:
 
 - The 65% precision floor.
 - Precision for rules beyond the two hand-labelled sets. It needs the labels from `slopvac-8l4.15.27` and the maintainer review in `slopvac-8l4.15.32`.

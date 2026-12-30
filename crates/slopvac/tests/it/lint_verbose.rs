@@ -56,14 +56,32 @@ fn rows<'a>(out: &'a str, path: &str) -> Vec<(&'a str, &'a str)> {
         .collect()
 }
 
-/// The table has every category of the document, sorted by name, zero rows included.
-fn assert_table(out: &str, path: &str, category_count: usize) {
-    let table = rows(out, path);
-    assert_eq!(table.len(), category_count, "{out}");
-    let names: Vec<&str> = table.iter().map(|r| r.0).collect();
-    let mut sorted = names.clone();
-    sorted.sort_unstable();
-    assert_eq!(names, sorted, "{out}");
+/// The names in `path`'s `categories` array of the JSON report over `bad.md` and `ok.md`,
+/// sorted by name: the rows that its category table must print, in order.
+fn json_categories(path: &str) -> Vec<String> {
+    let (_, out) = lint(&["--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&out).expect("a JSON report");
+    let document = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|d| d["path"] == path)
+        .expect("the document is in the report");
+    let mut names: Vec<String> = document["categories"]
+        .as_array()
+        .expect("categories")
+        .iter()
+        .map(|c| c["category"].as_str().expect("a category name").to_owned())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// The table has a row for every category in the document's JSON `categories` array, sorted
+/// by name, zero rows included.
+fn assert_table(out: &str, path: &str) {
+    let names: Vec<&str> = rows(out, path).iter().map(|r| r.0).collect();
+    assert_eq!(names, json_categories(path), "{out}");
 }
 
 fn line_of(out: &str, needle: &str) -> usize {
@@ -82,8 +100,8 @@ const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
 fn text_verbose_prints_each_documents_table_between_its_findings_and_its_gate_reasons() {
     let (code, out) = lint(&["--format", "text", "--verbose"]);
     assert_eq!(code, Some(1));
-    assert_table(&out, "bad.md", 28);
-    assert_table(&out, "ok.md", 28);
+    assert_table(&out, "bad.md");
+    assert_table(&out, "ok.md");
     // A category with findings in one document only: its row differs per document.
     assert!(
         out.contains("bad.md: prose-inflation: 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
@@ -134,9 +152,14 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
     let ok = out.find("PASS  ok.md: ").expect("ok header");
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
-    let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
-    assert!(count(first) > 0, "{out}");
-    assert_eq!(count(first), count(second), "{out}");
+    let names = |part: &str| -> Vec<String> {
+        part.lines()
+            .filter(|l| is_row(l))
+            .map(|l| l.split(' ').next().expect("a category name").to_owned())
+            .collect()
+    };
+    assert_eq!(names(first), json_categories("bad.md"), "{out}");
+    assert_eq!(names(second), json_categories("ok.md"), "{out}");
     assert!(
         first.contains("\nprose-inflation 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"

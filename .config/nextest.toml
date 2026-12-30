@@ -7,11 +7,13 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 
 # The accuracy ratchet lints the whole eval corpus across every core (about 4.4 s on 4 threads, on the JIT as the binary matches;
 # 20 s on the interpreter, measured on the fleet aarch64 host). It runs alone, so it does not share a small runner with the other tests.
-# It gets 600 s because slow macOS runners pushed it past 300 s.
+# It gets 600 s because slow macOS runners pushed it past 300 s. A passing run prints its
+# stderr, so the `stale` line that names an improved rule reaches the job log.
 [[profile.default.overrides]]
 filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
+success-output = "final"
 
 # Timing-sensitive budget tests (a `perf_budget::` module, at the start of the name or after
 # the former file's module in an `it` binary, as in `claims::perf_budget::`) are noisy on the
@@ -125,6 +127,7 @@ success-output = "final"
 filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
+success-output = "final"
 
 # Two test files each build an example inside the run. A setup script per example builds it
 # before the first test of its binary starts, and only when the selection includes that
