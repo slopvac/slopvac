@@ -8,9 +8,9 @@ Slopvac 3.x is a Rust program. The engine and the CLI are a Cargo workspace unde
 mise install
 ```
 
-`mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
+`mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and a 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
 
-Python remains for two parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The 2.x package is gone from the tree: it is frozen at the `v2.18.1` tag and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
+Python remains for two parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The 2.x package is gone from the tree, and [SECURITY.md](SECURITY.md#supported-versions) says which versions get fixes. Install the Python environment, including the plugin SDK and its native module, with `uv sync --locked --extra dev --all-packages` and run the Python tests from the repository root:
 
 ```sh
 mise exec -- uv run pytest tests packages/slopvac-plugin/tests
@@ -30,13 +30,13 @@ cargo nextest run --workspace --no-tests=pass
 cargo test --workspace --doc --locked
 ```
 
-Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the tests named `heavy_` or `nightly_` (`.config/nextest.toml`). Nightly and every release candidate run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
+Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the tests named `heavy_` or `nightly_` (`.config/nextest.toml`). The nightly run and the release build run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
 
 Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
 
 A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `task sync-release-please` to rewrite those entries. The `task generated` check covers that script too.
 
-`task generated` checks every committed generated file, in CI and in the pre-push hook. It regenerates each file in place and fails on any git difference. It covers these files:
+`task generated` checks every committed generated file, and CI runs it. The pre-push hook runs only the generators whose inputs changed since the last push. The check regenerates most files in place and fails on any git difference. The core category files are compared against a temporary directory instead. It covers these files:
 
 - the schemas under `schemas/v3`, the reference data files and `docs/migrate-2-to-3.md`
 - the Unicode tables of `slopvac-text` and `slopvac-sanitize`
@@ -44,7 +44,7 @@ A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-confi
 - the RST fixtures, the token cover fixture and the SDK models
 - the Python SDK's `_core.pyi` stub, which `python3 scripts/generated.py --only py-sdk-stub` regenerates from the compiled module. Do not edit it by hand.
 
-Run `task generated -- --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
+Run `task generated -- --write` to repair drift: it regenerates every file without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
 The fixtures that record what the 2.x implementation did are not in that check: the package is gone, and the data is fixed at the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` (see `tests/golden/v3/README.md`).
 
@@ -72,7 +72,7 @@ This builds the 3.x binary from your checkout and applies the root `slopvac.toml
 
 Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. The block under Rust workspace is the canonical pre-push list, and it carries the rustdoc command and flags that CI runs. A supply-chain job runs `cargo deny` for licences, bans and sources, `cargo shear` for unused dependencies, `cargo sort` for manifest order and `typos`. Advisories run nightly and report on pull requests without blocking them.
 
-`mise install` pins the tools. `prek run --all-files` runs the same checks locally, except rustdoc, clippy, nextest and doctests, which you run from the pre-push list above. It includes `actionlint` 1.7.7 and `zizmor` 1.6.0 on the workflows and `typos` on every tracked file.
+`mise install` pins the tools. `prek run --all-files` runs the same checks locally, except rustdoc, clippy, nextest and doctests, which you run from the pre-push list above. It includes `actionlint` on the workflows (the version that `mise.toml` pins), `zizmor` on the workflows and `typos` on the tracked files that `_typos.toml` does not exclude. Some hooks run only at the pre-push stage, so `prek run --all-files` is not a full replica of CI.
 
 A separate workflow, `tag-roots.yml`, runs after pushes to main and weekly, and fails when any remote tag points at a commit outside this repository's history. To catch a stray tag before it leaves your machine, run `prek install -t pre-push`. The hook then refuses any push while a local tag has a different root commit, and it lists those tags by full ref name. Remove each listed tag by hand with `git update-ref --no-deref -d <ref>`, using the full ref name as listed, which works for symbolic tags and for names that start with a hyphen.
 
@@ -90,15 +90,11 @@ mise exec -- uv run pytest tests/contract
 
 The ruleset tests check that each lexical rule has an example, that each `bad` example matches its pattern and that no `good` example matches. For substitutions, they check that each example resolves to a replacement. The contract tests convert every rule, validate the result, and fail when the committed category files drift from the conversion.
 
-## Stable releases and release candidates
+## Releases
 
-Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels once a passed candidate has tested the same tree. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
+Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels after a test of the same tree has passed. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
 
-You cut a 3.x candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
-
-2.x is frozen at the `v2.18.1` tag and has no publish workflow. A 2.x security fix, if one is ever needed, branches from that tag. `task release` refuses a version below 3.0.0.
-
-Plain installs and `slopvac@latest` stay on the latest stable release. The package README lists how to opt in to a candidate.
+Before the stable release, the same tree goes through [the pre-release check](docs/release/candidates.md). `task release` refuses a version below 3.0.0.
 
 ## Contributor license agreement
 
@@ -172,16 +168,3 @@ Prefer a synthetic sample over text from private or proprietary sources.
 Record the agent product name. Record the active model exactly as the harness reports it in its system prompt, context, or `/model` selection. Do not use model self-description or config defaults. Write N/A when the active model is unavailable.
 Get the harness version from its version command. Write N/A when unavailable.
 Do not infer these fields from environment variables.
-
-### Unattended reports from release candidates
-
-A release candidate may file a report without that approval. The user must first turn issue reporting on with `slopvac report consent on`. The agent files with `slopvac report <category> ... --gh --unattended`. That command files nothing in these cases:
-
-- The build is a stable release.
-- Reporting is off, or the project sets `guidance.report = "off"`.
-- The run is in CI.
-- An open issue has the same title.
-- Three unattended reports went out in the last 24 hours.
-- Some text still looks like a path, a name, a credential or other private data.
-
-The rules above on paths, names, samples and agent fields apply in full. Turn reporting off with `slopvac report consent off`.

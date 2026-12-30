@@ -14,14 +14,14 @@
 
 [Install](#install) · [Quick start](#quick-start) · [What it checks](#what-it-checks) ·
 [Agent setup](#agent-setup) · [CI](#ci-integration) · [Plugins](#plugins) ·
-[Upgrade from 2.x](#upgrade-from-2x) · [Reference](https://slopvac.github.io/slopvac/)
+[Upgrade from 2.x](#upgrade-from-2x) · [Reference](https://slopvac.dev/)
 
 `slopvac` lints prose and source comments. Its rules cover AI writing patterns and general prose
 quality, including documentation discipline and technical-writing constraints. Use it on
 AI-generated documentation, PR descriptions, Markdown, and comments in supported source files.
 
-Coding agents use the CLI to inspect findings and apply fixes. The same checks run in pre-commit,
-CI, and editors.
+Coding agents use the CLI to inspect findings and apply fixes. The same checks run in pre-commit
+and CI. Editors get the core checks through the language server.
 
 slopvac is one native binary. The core needs no Vale. Markdown, MDX, and HTML need no Python. RST
 may need a Python runtime for its bundled docutils adapter. A plugin can need its own runtime.
@@ -48,11 +48,10 @@ WSL: inside a WSL distribution, install the Linux build through one of these cha
 
 Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
-To update later, run `slopvac self update`. It updates an install that the slopvac installer
-made. For an install from a known channel, such as pip, uv, Homebrew or mise, it does not update anything itself. It prints
-the upgrade command of that channel instead, so you run the update with the tool that owns the
-install. For an unmanaged or unknown install, it exits with status 2 and points you to the
-releases page, where you can download the new version yourself.
+To update later, run `slopvac self update`. It updates only an install that the slopvac installer
+made. For any other install it updates nothing and exits with status 2. For a known channel, such
+as pip, uv, Homebrew or mise, the refusal prints the upgrade command of that channel. For an
+unknown install, it points you to the releases page.
 
 ## Quick start
 
@@ -62,7 +61,10 @@ a one-off run, replace `slopvac` with `uvx slopvac`.
 ```sh
 slopvac init
 slopvac lint README.md
+slopvac lint src/lib.rs --mode code-comments
 ```
+
+The last command lints the comments of a source file.
 
 `init` creates `slopvac.toml` when absent and keeps an existing file unless you pass `--force`. It also writes the steering block and skill for the `agents` harness; pass `--skip-agents` to write the config only. A
 passing run exits 0. Findings above a threshold exit 1. An incomplete check exits 2. Treat exit 2 as
@@ -80,7 +82,8 @@ keep the edits.
 `codeclimate`, `junit`, `checkstyle`, `markdown`, or `html`. The [CLI reference](docs/reference/cli.md)
 describes each one.
 
-The language server reports the same findings to editors. SARIF and rdjsonl output link each rule
+The language server reports the core and data-plugin findings to editors. It runs no code-plugin
+hooks, so use `slopvac lint` when a result depends on a hook. SARIF and rdjsonl output link each rule
 of the built-in `core` plugin to its documentation page. A rule of another plugin has no
 page and no link. The [page layout of the documentation site](docs/site.md) is listed there.
 
@@ -109,9 +112,11 @@ Pass any id from the `slopvac rules` list to `explain`.
 ## Configure a project
 
 Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nearest config to each
-file applies its settings to that file. Plugin selection is run-wide: lint loads plugins only from
-the config at the run root, so a nested `plugins` list has no effect when lint runs from a parent
-directory. The file can set:
+file applies its settings to that file, its `plugins`, `[hooks]` and `[formats]` included. A config
+that lists plugins takes them from the lockfile under its own directory, so run
+`slopvac plugins sync` there, or lint exits 2 with `plugin-not-locked`. `--config` gives every file
+one config. A run with a plugin reporter needs a single config: with several, it exits 2 with
+`reporter-config-ambiguous`. The file can set:
 
 - `styles` and `extends`, which choose the rule presets and base configs
 - `plugins`, which adds data plugins and code plugins
@@ -126,8 +131,10 @@ Run this to see where each value comes from:
 slopvac lint --explain-config README.md
 ```
 
-It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
-key in a user file is an error. Keys that start with `x-` are ignored.
+It prints the layer of each value, its source location when available, and what the value overrode.
+Add `--format json` to print the same data as one JSON document. An unknown key in a user file is
+an error. A key that starts with `x-` is an extension field, which slopvac ignores. Under `[rules]`
+and `[categories]` such a key is a name, and slopvac checks it.
 
 ### Which config applies
 
@@ -146,14 +153,14 @@ directory walk such as `slopvac lint .` still enters a nested repository, so cho
 walks do not reach it, and `--config` skips discovery. A config in a nested repository that fails
 to load gets no fallback from the outer `exclude`, so its failure is reported.
 
-Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside it. A product name then raises no jargon finding. A lowercase single word such as `seamless` hides no lexical finding.
+Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside text that spells it as declared, so the product name raises no jargon finding. Text that spells the term differently raises a casing finding and hides nothing. A lowercase single word such as `seamless` hides no lexical finding.
 
 ### Genre profiles
 
 Some genres set a profile: `reference`, `agent-instructions` and `security` use `strict`,
 `informal` uses `relaxed`, and the other built-in genres use `normal`. A `profile` in the project
 config ranks above the genre profile, so it applies to every document. To use genre profiles, leave
-`profile` out of the project config. An `[[overrides]]` entry, front matter or `--profile` still
+`profile` out of the project config. An `[[overrides]]` entry or front matter still
 ranks above the project config. `slopvac prime configure --level full` prints the same rules.
 
 ### Decision records
@@ -185,11 +192,11 @@ them by name. The core pack has no file for them, so `plugins list --format json
 
 ## Network use
 
-In core `lint`, the update check is the only network use. It runs only for `lint`, `doctor`, `prime`, and
-`self update`, and it caches its result for 24 hours. Plugin commands such as `plugins sync` connect
+In core `lint`, the background update check is the only network use. It runs for `lint`, `doctor`
+and `prime`, and it caches its result for 24 hours. Plugin commands such as `plugins sync` connect
 only when you run them.
 
-These settings stop the update check:
+These settings stop the background update check and its notice:
 
 - `--offline` or `SLOPVAC_OFFLINE=1`
 - `[network] offline = true` in `slopvac.toml`
@@ -197,18 +204,23 @@ These settings stop the update check:
 - `NO_UPDATE_NOTIFIER=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, or `DO_NOT_TRACK=1`
 - The `CI` environment variable
 
-The 24-hour cache is the file `update-check.json` in the first of these directories:
+`slopvac self update` is an explicit request. It looks up the latest release every time it runs, and
+of the settings above only offline mode stops it.
+
+The 24-hour cache is the file `update-check.json` in the first of these directories, on macOS,
+Linux and WSL:
 
 - `$SLOPVAC_CACHE_DIR`
 - `$XDG_CACHE_HOME/slopvac`
 - `$HOME/.cache/slopvac`
-- `%LOCALAPPDATA%\slopvac` on Windows
 
 When the variable that picks the directory is set but is not valid UTF-8, slopvac does not fall back to the next one. The update notice stays silent and reads no cache. An online `slopvac self update` on an installer-managed install refuses with `self-update-failed` before it sends any request. With `--offline` it still refuses with `offline-network-needed` first, and a copy that the installer does not manage still gets `self-update-unmanaged`.
 
 Offline mode is sticky. When any source turns it on, no other source turns it off.
 
-This guarantee covers core lint only. A trusted code plugin is a separate program that runs with your network access, and `--offline` does not sandbox it. See [the network policy](docs/contract/policies.md#12-inventory-of-network-features).
+This guarantee covers core lint only. When offline, slopvac does not start a plugin that declares
+network use. Any other trusted code plugin is a separate program that runs with your network access,
+and `--offline` does not sandbox it. See [the network policy](docs/contract/policies.md#12-inventory-of-network-features).
 
 ## Agent setup
 
@@ -243,29 +255,46 @@ repos:
     rev: v3.0.0 # x-release-please-version
     hooks:
       - id: slopvac
+      - id: slopvac
+        alias: slopvac-comments
+        args: [--mode, code-comments]
+        types_or: [rust, python]
 ```
 
+The first entry is a prose hook: it checks staged Markdown, reStructuredText, plain-text and HTML
+files. The second checks the comments of staged source files. Drop it, or change `types_or` to your
+languages.
+
+The hook runs the `slopvac` on your `PATH`. `rev` neither installs nor pins the CLI, so install it
+first, for example with `uv tool install slopvac==3.0.0`. See [Git hooks](docs/hooks.md).
+
 ### GitHub Actions
+
+This snippet is a template. Replace the placeholder with the commit SHA of the `v3.0.0` tag, which
+`gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
 
 ```yaml
 - uses: actions/checkout@v7
 - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
   with:
+    version: "3.0.0" # x-release-please-version
     paths: README.md docs/
 ```
 
-The action has no `profile` input in 3.0. Choose styles and thresholds in `slopvac.toml`, and point
+The action refuses the `profile` input, which 3.0 removed. Choose styles and thresholds in `slopvac.toml`, and point
 the action at the file with the `config` input. By default it reports through reviewdog (`reporter: auto`). On a pull request from the same
-repository it posts a review, and retries with annotations when the review fails. Other pull
-requests get annotations, which need no write token. Outside pull requests it reports a check run,
+repository it posts a review, and retries with annotations when the review fails. A run whose actor
+is Dependabot or Renovate gets annotations only. Other pull requests get annotations, which need no write token. Outside pull requests it reports a check run,
 which needs `checks: write`. Separately, it attempts a SARIF upload to code scanning (`sarif: true`), which
 needs `security-events: write`. See the [permissioned example](docs/ci/github-action.md) and [action.yml](action.yml) for the inputs and outputs.
 
 ## Plugins
 
 A data plugin holds rules, styles, genres, terms, and declarative taggers. It contains no code. A code
-plugin speaks JSON-RPC 2.0 over stdio and can add taggers, extractors, reporters, fixers, scorers,
-and model providers.
+plugin speaks JSON-RPC 2.0 over stdio and can add taggers, extractors, binary extractors,
+reporters, fixers, scorers, model providers and recipes. The
+[plugin examples](examples/validation-plugins/README.md) show these hooks, and
+[publishing plugins](docs/guides/publishing-plugins.md) covers releases.
 
 Plugins are OCI artifacts on GHCR or any registry. Release archives, local folders, and git commits
 also work. `.slopvac/plugins.lock` records the version, source, and digest of each plugin.
@@ -348,12 +377,17 @@ uvx slopvac migrate --write
 ```
 
 `migrate --write` rewrites the config with comments kept. `migrate --restore` undoes the last write
-from its backup. See the [migration guide](docs/migrate-2-to-3.md).
+from its backup. It refuses when a file changed after the write. `--force` overwrites those edits,
+so save them first. See the [migration guide](docs/migrate-2-to-3.md).
 
 ## Limits
 
 A passing run means the selected checks stayed within the configured thresholds. It does not
 establish factual correctness.
+
+A run that exits 2 can show no finding. Read `documents[].unchecked` and `notices` in the JSON
+report to see what was not checked and why. The
+[configuration guide](docs/guides/configuration.md) lists the run budgets.
 
 ## Inspired by Vale
 
