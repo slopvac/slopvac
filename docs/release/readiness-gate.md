@@ -65,7 +65,7 @@ The tracker queries need `bd list --json` to print a JSON array whose records ca
 
 On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 3, and the gate reports the item as incomplete. A target that cannot start (a missing or non-executable file, or one the kernel rejects, such as a script with no interpreter line) wins over a missing `cc`: the harness launches the target once, exits 2, and the gate fails the item.
 
-The Rust suites that the gate once ran itself (golden, accuracy, the compatibility preserve rows, conformance, the HTML report snapshots and migration end-to-end) run in `heavy.yml` with `scope: full` on every release candidate. `publish-pypi.yml` starts that job beside the gate, not after it, and its upload needs both. The tagged tree's generated files are checked by the pull request and merge queue run that landed the commit, so the gate no longer regenerates them.
+The Rust suites that the gate once ran itself (golden, accuracy, the compatibility preserve rows, conformance, the HTML report snapshots and migration end-to-end) run in `heavy.yml` with `scope: full` on every release candidate. `publish-pypi.yml` starts that job beside the gate, not after it, and its upload needs both. Before its command items, the gate job runs `scripts/generated.py` on the tagged tree and fails on any difference, because a candidate tag can point at a release-please branch whose own run has not passed.
 
 ## Pinned runners
 

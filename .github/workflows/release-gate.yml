@@ -111,6 +111,17 @@ jobs:
           version: "0.14.0"
           enable-cache: false
 
+      # The tagged tree must equal what the generators write. A candidate tag can point at a
+      # release-please branch whose own run has not passed yet. This is the one tag-side run of
+      # the `generated` part of test.yml's `fast-checks` job, so it installs the TypeScript SDK's
+      # generator (ts-sdk-types) with the same locked step. publish-pypi.yml runs this job once
+      # per tag, and release.yml's `peer-gate` waits for it.
+      - name: Install the TypeScript SDK's generator
+        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
+
+      - name: Generated files
+        run: python3 scripts/generated.py
+
       # The `perf-installed-binary` item measures this binary.
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac

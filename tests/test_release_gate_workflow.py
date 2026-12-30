@@ -314,6 +314,28 @@ def test_the_gate_step_cannot_be_skipped_or_tolerate_its_failure(docs):
     assert "continue-on-error" not in docs[GATE_WORKFLOW]
 
 
+def test_the_gate_regenerates_the_tagged_tree_before_its_command_items(docs):
+    # A candidate tag can point at a release-please branch whose own run has not passed, so
+    # the tag runs the one regenerate-and-diff check here: a stale generated file, such as
+    # packages/slopvac-plugin-ts/src/protocol.ts, fails the gate, and every publishing job
+    # needs the gate.
+    steps = gate_job(docs)["steps"]
+    runs = [s.get("run", "") for s in steps]
+    generated = [i for i, run in enumerate(runs) if "scripts/generated.py" in run]
+    gate = next(i for i, run in enumerate(runs) if "release_gate.py" in run)
+    assert len(generated) == 1 and generated[0] < gate
+    assert runs[generated[0]] == "python3 scripts/generated.py"
+    assert set(steps[generated[0]]) == {"name", "run"}
+
+
+def test_the_gate_installs_the_ts_generator_as_test_yml_does_before_generating(docs):
+    fast = docs["test.yml"]["jobs"]["fast-checks"]["steps"]
+    install = next(s for s in fast if "packages/slopvac-plugin-ts" in s.get("run", ""))
+    runs = [s.get("run", "") for s in gate_job(docs)["steps"]]
+    assert install["run"] in runs
+    assert runs.index(install["run"]) < runs.index("python3 scripts/generated.py")
+
+
 # --- the gate learns which tag it runs for --------------------------------------
 
 INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")
