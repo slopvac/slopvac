@@ -1,10 +1,17 @@
-"""The merge queue's release build (release-build.yml) reads what heavy.yml writes."""
+"""The merge queue's release build (release-build.yml): it reads what heavy.yml writes, and its
+terminal `verdict` passes only when every other job succeeded and the release files were kept."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from tests.workflow_files import load
 
@@ -45,3 +52,69 @@ def test_the_suite_check_reads_the_heavy_tier_s_linux_x64_reports():
     (check,) = [s for s in job["steps"] if "heavy_suites.py" in s.get("run", "")]
     assert check["run"] == "python3 scripts/ci/heavy_suites.py junit"
     assert "if" not in check
+
+
+JOBS = load("release-build.yml")["jobs"]
+OTHER_JOBS = sorted(set(JOBS) - {"verdict"})
+# The `needs` context: each job's result and outputs.
+Needs = dict[str, dict[str, Any]]
+
+
+def passing_needs() -> Needs:
+    """The `needs` context of a release build whose every job succeeded."""
+    needs: Needs = {name: {"result": "success", "outputs": {}} for name in OTHER_JOBS}
+    needs["release-gate"]["outputs"] = {"passed": "true"}
+    needs["release-dist"]["outputs"] = {"artifact-id": "5"}
+    return needs
+
+
+def verdict(needs: Needs) -> int:
+    """The exit code of the verdict's check for `needs`."""
+    (step,) = JOBS["verdict"]["steps"]
+    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}"}
+    env = {"PATH": os.environ["PATH"], "NEEDS": json.dumps(needs)}
+    return subprocess.run(["bash", "-c", step["run"]], env=env, check=False).returncode
+
+
+def test_the_verdict_runs_always_and_needs_every_other_job():
+    assert JOBS["verdict"]["if"] == "${{ always() }}"
+    assert sorted(JOBS["verdict"]["needs"]) == OTHER_JOBS
+
+
+def test_the_verdict_passes_a_release_build_whose_every_job_succeeded():
+    assert verdict(passing_needs()) == 0
+
+
+@pytest.mark.parametrize("job", OTHER_JOBS)
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+def test_the_verdict_fails_when_any_job_did_not_succeed(job, result):
+    # A candidate's skipped `archives` included: a stable version builds them too.
+    needs = passing_needs()
+    needs[job]["result"] = result
+    assert verdict(needs) == 1
+
+
+@pytest.mark.parametrize(
+    ("job", "output"),
+    [
+        # A job inside release-gate.yml (axe, the TypeScript SDK referee) skipped: its call still
+        # reports success, but the gate's own verdict did not pass.
+        ("release-gate", "passed"),
+        # release-dist succeeded without uploading the one artifact the tag reads.
+        ("release-dist", "artifact-id"),
+    ],
+)
+def test_the_verdict_fails_without_the_evidence_a_successful_call_does_not_give(job, output):
+    needs = passing_needs()
+    del needs[job]["outputs"][output]
+    assert verdict(needs) == 1
+
+
+def test_the_release_dist_job_reports_the_id_of_the_artifact_it_uploaded():
+    job = JOBS["release-dist"]
+    (upload,) = [s for s in job["steps"] if s.get("with", {}).get("name") == "release-dist"]
+    assert job["outputs"]["artifact-id"] == f"${{{{ steps.{upload['id']}.outputs.artifact-id }}}}"
+
+
+def test_a_stable_release_builds_the_archives_too():
+    assert "if" not in JOBS["archives"]

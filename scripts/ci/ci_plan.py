@@ -17,7 +17,10 @@ requests, the merge queue and the schedule never run it here; nightly.yml and
 release-build.yml call heavy.yml themselves.
 
 The `release-build` entry is the merge queue's release build (release-build.yml): a
-merge_group entry whose diff matches the `release-build` class. It also selects `accuracy`.
+merge_group entry whose diff matches the `release-build` class, or whose manifest gives the root
+package another release tag than the manifest of the commit the entry sits on (RELEASE_TAG and
+BASE_RELEASE_TAG). It also selects `accuracy`. A merge_group plan without those three inputs
+fails, so a missing classification fails the gate instead of skipping the build.
 
 The pytest suite is three lanes, `test-sdk`, `test-tools` and `test-contracts`
 (scripts/ci/pytest_lanes.py). Each has a path class. A change that matches `code` but no
@@ -152,6 +155,31 @@ def release_pr(environ: dict[str, str]) -> bool:
     )
 
 
+RELEASE_INPUTS = ("RELEASE_BUILD", "RELEASE_TAG", "BASE_RELEASE_TAG")
+
+
+def release_build_problems(environ: dict[str, str]) -> list[str]:
+    """The release classification a merge_group plan lacks: each input must be set."""
+    if environ.get("EVENT_NAME", "") != "merge_group":
+        return []
+    problems = [
+        f"{name} is empty: the release build cannot be planned"
+        for name in RELEASE_INPUTS
+        if not environ.get(name, "")
+    ]
+    if environ.get("RELEASE_BUILD", "") not in ("", "true", "false"):
+        problems.append(f"RELEASE_BUILD was {environ['RELEASE_BUILD']!r}, expected true or false")
+    return problems
+
+
+def release_build(environ: dict[str, str]) -> bool:
+    """A merge_group entry of the `release-build` class, or one that moves the root release tag."""
+    return environ.get("EVENT_NAME", "") == "merge_group" and (
+        flag(environ, "release-build")
+        or environ.get("RELEASE_TAG", "") != environ.get("BASE_RELEASE_TAG", "")
+    )
+
+
 def plan(environ: dict[str, str]) -> dict[str, bool]:
     """One boolean per gated job: true when the job must run and succeed."""
     force_all = environ.get("FORCE_ALL", "") == "true"
@@ -164,7 +192,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         return force_all or any(flag(environ, n) for n in names)
 
     heavy = event == "workflow_dispatch"
-    release_build = event == "merge_group" and flag(environ, "release-build")
+    releases = release_build(environ)
     lanes = lane_plan(environ)
     # The test build and the shards follow the one Rust test selection
     # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
@@ -182,7 +210,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         # Its own class on every event: the queue's forced run does not select it, so a
         # docs-only batch adds no accuracy run. A dispatch runs the ratchet in `heavy`. The
         # release build relies on it, so that path selects it too.
-        "accuracy": flag(environ, "accuracy") or release_build,
+        "accuracy": flag(environ, "accuracy") or releases,
         "rust-static": on("rust"),
         # Only a push to main warms the cache; the gate skips on a push and never waits on it.
         "rust-cache-warm": event == "push" and on("rust"),
@@ -196,9 +224,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
         # The merge queue's release build (release-build.yml): a merge_group entry that changes
-        # the release manifest or a release build or publish workflow. A pull request and a
+        # the root release version or a release build or publish workflow. A pull request and a
         # dispatch never run it; the tag's workflows fetch what it built.
-        "release-build": release_build,
+        "release-build": releases,
     }
 
 
@@ -272,7 +300,7 @@ def selection_problems(environ: dict[str, str], force_all: bool) -> list[str]:
 
 def main() -> int:
     environ = dict(os.environ)
-    problems = scope_problems(environ)
+    problems = [*scope_problems(environ), *release_build_problems(environ)]
     for problem in problems:
         print(f"::error::{problem}")
     if problems:

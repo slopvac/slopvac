@@ -5,6 +5,7 @@ import fnmatch
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,8 @@ from typing import Any
 
 import pytest
 import yaml
+
+from tests.workflow_expr import evaluate
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
@@ -385,14 +388,17 @@ def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_no_stable_tag_runs_the_candidate_check_on_the_inherited_job_names():
+def test_publish_pypi_refuses_a_stable_tag_so_check_stable_never_runs_there():
     # Candidate runs of publish-pypi.yml no longer list `heavy / heavy-gate` and "Heavy tier
-    # suites": the merge queue's release build runs the heavy tier. So publish-pypi.yml calls
-    # the provenance gate with `require-candidate: false`, and check-stable never runs there.
+    # suites", the jobs check-stable inherits: the merge queue's release build runs the heavy
+    # tier. So a stable tag stops in `validate`, before the provenance gate could run it.
     doc = yaml.load((WORKFLOWS / "publish-pypi.yml").read_text(), Loader=yaml.BaseLoader)
-    assert "heavy" not in doc["jobs"] and "heavy-suites" not in doc["jobs"]
+    (refusal,) = [s for s in doc["jobs"]["validate"]["steps"] if s.get("name", "").startswith("Refuse a stable tag")]
+    parsed = {"steps.parse.outputs.stable": "true", "steps.parse.outputs.active": "true"}
+    assert evaluate(refusal["if"], parsed)
+    assert not evaluate(refusal["if"], parsed | {"steps.parse.outputs.stable": "false"})
+    assert subprocess.run(["bash", "-c", refusal["run"]], capture_output=True, check=False).returncode == 1
     assert doc["jobs"]["provenance"]["with"] == {"require-candidate": "false"}
-    assert prov.CANDIDATE_JOBS == (HEAVY_GATE_JOB, HEAVY_SUITES_JOB)
 
 
 @pytest.mark.parametrize("tag", ["v03.0.0", "v3.00.0", "v3.0.00"])

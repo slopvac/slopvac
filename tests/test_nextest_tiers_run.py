@@ -26,18 +26,6 @@ def steps_of(workflow: str, job: str) -> dict[str, dict[str, Any]]:
     return {s["name"]: s for s in load(workflow)["jobs"][job]["steps"]}
 
 
-def candidate_publishes(heavy: str) -> bool:
-    """Whether the candidate's files reach the tag: the merge queue's release build runs the
-    heavy tier, and its failure fails `ci-gate`, so the entry does not merge and no tag
-    fetches a verified build."""
-    assert load("release-build.yml")["jobs"]["heavy"]["uses"] == "./.github/workflows/heavy.yml"
-    test = load("test.yml")["jobs"]
-    assert test["release-build"]["uses"] == "./.github/workflows/release-build.yml"
-    assert "release-build" in test["ci-gate"]["needs"]
-    assert "verified" in load("publish-pypi.yml")["jobs"]["publish"]["needs"]
-    return heavy == "success"
-
-
 def _has_nextest() -> bool:
     if not shutil.which("cargo"):
         return False
@@ -80,16 +68,13 @@ def gate_result(rust: str) -> str:
     return "success" if proc.returncode == 0 else "failure"
 
 
-def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes(tmp_path: Path) -> None:
+def test_an_empty_nightly_tier_fails_the_gate(tmp_path: Path) -> None:
+    # A failed heavy tier fails the release build's verdict (tests/test_release_build_workflow.py).
     target = tmp_path / "target"
     outcome = {}
     for name, nightly_filter in (("empty", "none()"), ("one", "all()")):
         crate = tmp_path / name
         one_test_crate(crate, nightly_filter)
         rust = run_nightly_step(crate, target)
-        gate = gate_result(rust)
-        outcome[name] = (rust, gate, candidate_publishes(gate))
-    assert outcome == {
-        "empty": ("failure", "failure", False),
-        "one": ("success", "success", True),
-    }
+        outcome[name] = (rust, gate_result(rust))
+    assert outcome == {"empty": ("failure", "failure"), "one": ("success", "success")}

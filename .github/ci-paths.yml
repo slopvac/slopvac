@@ -433,11 +433,11 @@ generated:
   - 'release-please-config.json'
   - '.release-please-manifest.json'
 
-# The merge queue's release build (test.yml `release-build`, merge_group only): a new release
-# version in the manifest, or a change to a workflow that builds or publishes a release, so a
-# change to the release build runs in the queue before a tag needs it.
+# The merge queue's release build (test.yml `release-build`, merge_group only): a change to a
+# workflow that builds or publishes a release, so it runs in the queue before a tag needs it. A
+# new root version in .release-please-manifest.json selects it too, through the `changes` job's
+# release-version step; a plugin's release, which moves only its own key, does not.
 release-build:
-  - '.release-please-manifest.json'
   - '.github/workflows/release-build.yml'
   - '.github/workflows/publish-pypi.yml'
   - '.github/workflows/release.yml'

@@ -36,6 +36,12 @@ on:
         required: false
         type: string
         default: ""
+    outputs:
+      # `true` only when the `verdict` job passed: a call reports success when its jobs skip,
+      # so release-build.yml's verdict requires this instead.
+      passed:
+        description: "true when the command items, axe and the TypeScript SDK referee each succeeded"
+        value: ${{ jobs.verdict.outputs.passed }}
   # A change to the gate runs it on a hosted runner before it merges. The paths are the
   # gate's own files; every other pull request skips this workflow.
   pull_request:
@@ -192,6 +198,28 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/ts-sdk-referee.yml
+
+  # The command items, axe and the referee each succeeded: a skip counts as a failure. It runs
+  # whenever they would, and its `passed` output is the workflow's.
+  verdict:
+    name: Release gate verdict
+    needs: [release-gate, a11y, ts-sdk-referee]
+    if: always() && github.event.pull_request.draft != true && !inputs.peer-workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - name: Require every gate job to succeed
+        id: check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | select(.value.result != "success") | "::error::\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
+          echo "passed=true" >> "$GITHUB_OUTPUT"
 
   # A call that names a peer runs no gate job of its own: it waits for the peer's gate, axe and
   # referee jobs on this push, so each stable tag runs the gate's items once.

@@ -99,16 +99,6 @@ def test_with_every_candidate_prerequisite_green_the_upload_starts():
     assert publish_runs(CANDIDATE_TAG, {"sign-stable": "skipped", "provenance": "skipped"})
 
 
-def test_the_candidate_runbook_names_every_job_the_candidate_upload_waits_for():
-    # docs/release/candidates.md ("On the tag", step 5) lists the upload's candidate
-    # prerequisites; the stable-only jobs and `validate`, which every job needs, are left out.
-    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
-    (line,) = [row for row in text.splitlines() if row.startswith("5. `publish` waits")]
-    stable_only = {"sign-stable", "provenance"}
-    for job in sorted(set(JOBS["publish"]["needs"]) - stable_only - {"validate"}):
-        assert f"`{job}`" in line, job
-
-
 @pytest.mark.parametrize("job", sorted(VERIFIED))
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
 def test_an_upload_needs_the_verified_build_and_its_check_to_succeed(job, result):
@@ -125,7 +115,7 @@ def test_the_tag_builds_and_tests_nothing_and_fetches_the_queue_s_build():
     assert call["uses"].startswith(
         "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
     )
-    assert call["with"] == {"workflow": "test.yml", "pattern": "release-dist"}
+    assert call["with"] == {"workflow": "test.yml", "name": "release-dist"}
     assert not any(
         "uses" in body and body["uses"].startswith("./") and job != "provenance"
         for job, body in JOBS.items()

@@ -22,12 +22,15 @@ import re
 import string
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+
+from tests.workflow_expr import evaluate as evaluate_expr
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -219,6 +222,8 @@ def gate_workflow_problems(doc: dict) -> list[str]:
         if "environment" in job:
             found.append(f"{GATE_WORKFLOW}:{name} sets an environment")
         allowed = {"contents": "read", **({"actions": "read"} if name == "peer-gate" else {})}
+        if name == "verdict":
+            allowed = {}
         if job.get("permissions") != allowed:
             found.append(
                 f"{GATE_WORKFLOW}:{name} permissions are {job.get('permissions')!r}"
@@ -236,6 +241,45 @@ def test_every_publishing_job_waits_for_the_release_gate(docs):
 
 
 # --- the gate workflow itself ------------------------------------------------
+
+# The jobs a release-gate.yml call runs when it runs the gate itself; its `verdict` needs them.
+GATE_JOBS = ["a11y", GATE, "ts-sdk-referee"]
+
+
+def gate_verdict(results: dict[str, str]) -> tuple[int, str]:
+    """The exit code and the GITHUB_OUTPUT of release-gate.yml's verdict for job `results`."""
+    (step,) = load(GATE_WORKFLOW)["jobs"]["verdict"]["steps"]
+    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}"}
+    needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    with tempfile.TemporaryDirectory() as where:
+        output = Path(where) / "output"
+        output.write_text("")
+        env = {"PATH": os.environ["PATH"], "NEEDS": json.dumps(needs), "GITHUB_OUTPUT": str(output)}
+        done = subprocess.run(["bash", "-c", step["run"]], env=env, check=False)
+        return done.returncode, output.read_text()
+
+
+def test_the_gate_verdict_is_what_a_release_build_reads():
+    doc = load(GATE_WORKFLOW)
+    job = doc["jobs"]["verdict"]
+    assert sorted(job["needs"]) == GATE_JOBS
+    outputs = doc["on"]["workflow_call"]["outputs"]
+    assert outputs["passed"]["value"] == "${{ jobs.verdict.outputs.passed }}"
+    # It runs whenever the gate's own jobs would, a skip of theirs included; a peer call skips it.
+    context = {"inputs.peer-workflow": "", "github.event.pull_request.draft": None}
+    assert evaluate_expr(job["if"], context, status="failure") is True
+    assert evaluate_expr(job["if"], context | {"inputs.peer-workflow": "publish-pypi.yml"}) is False
+
+
+def test_the_gate_verdict_passes_when_the_command_items_axe_and_the_referee_succeeded():
+    assert gate_verdict(dict.fromkeys(GATE_JOBS, "success")) == (0, "passed=true\n")
+
+
+@pytest.mark.parametrize("job", GATE_JOBS)
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+def test_the_gate_verdict_fails_when_a_gate_job_did_not_succeed(job, result):
+    assert gate_verdict(dict.fromkeys(GATE_JOBS, "success") | {job: result}) == (1, "")
+
 
 CANDIDATE_OUTPUTS = {
     "validate": {

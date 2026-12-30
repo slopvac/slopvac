@@ -145,12 +145,12 @@ jobs:
   # signed or published. It reads only the tagged tree: no secrets, no environment.
   # A dry run runs it too. Exit 1 (an item failed) and exit 2 (an item could not run)
   # both fail the job, so every job below that needs it stops.
-  # The files the merge queue built and checked for this commit: the `release-dist` artifact
-  # of the successful merge_group run of test.yml whose head_sha is this run's commit, put
-  # into this run as `verified-run` (release-dist/wheels, and release-dist/archives for a
-  # candidate). Only this job reads the Actions API. No such run, or no such artifact, fails
-  # the job, and every job below needs it. A dry run fetches too, and stops after
-  # `dist-check`.
+  # The files the merge queue built and checked for this commit: the one `release-dist`
+  # artifact, by its id, of the first attempt of the successful merge_group run of test.yml
+  # whose head_sha is this run's commit, put into this run as `verified-run`
+  # (release-dist/wheels and release-dist/archives). Only this job reads the Actions API. No
+  # such run or artifact, or a rerun of the run, fails the job, and every job below needs it.
+  # A dry run fetches too, and stops after `dist-check`.
   verified:
     name: Fetch the verified build
     needs: validate
@@ -158,10 +158,10 @@ jobs:
     permissions:
       actions: read
     # yamllint disable-line rule:line-length
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@b8fdd80a04f7e6be504700b73a58f4532e646895 # feat/release-verified-run
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@9c20795b9297a8b6233b9f67adfa1e37ea099bb7 # feat/release-verified-run
     with:
       workflow: test.yml
-      pattern: release-dist
+      name: release-dist
 
   # The fetched wheels name this tag's version, one per target of wheels.yml: a tag that
   # names another version than the manifest of its commit stops here. A dry run ends here.
