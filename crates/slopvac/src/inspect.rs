@@ -789,7 +789,12 @@ mod tests {
     fn a_category_with_no_rules_names_the_plugin_that_ships_it() {
         let catalog =
             Catalog::from_sets(vec![empty_category_of("alpha"), empty_category_of("beta")]);
-        let emitted = rules_json(&catalog, &[], &Severities::unconfigured()).unwrap();
+        let emitted = rules_json(
+            &catalog,
+            &[],
+            &Severities::unconfigured(crate::lint_settings::presets()),
+        )
+        .unwrap();
         let json: Value = serde_json::from_str(&emitted).unwrap();
         let listed: Vec<(&str, &str)> = json["categories"]
             .as_array()
@@ -808,7 +813,12 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let mut out = Vec::new();
-        rules_in(&catalog, &Severities::unconfigured(), m, &mut out)?;
+        rules_in(
+            &catalog,
+            &Severities::unconfigured(crate::lint_settings::presets()),
+            m,
+            &mut out,
+        )?;
         Ok(String::from_utf8(out).unwrap())
     }
 
@@ -872,7 +882,7 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let catalog = core_and_acme();
-        let sev = Severities::unconfigured().for_catalog(&catalog);
+        let sev = Severities::unconfigured(crate::lint_settings::presets()).for_catalog(&catalog);
         let mut out = Vec::new();
         if command == "rules" {
             rules_in(&catalog, &sev, m, &mut out)?;
@@ -1042,7 +1052,7 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let catalog = reasoned_catalog();
-        let sev = Severities::unconfigured().for_catalog(&catalog);
+        let sev = Severities::unconfigured(crate::lint_settings::presets()).for_catalog(&catalog);
         let mut out = Vec::new();
         explain_in(&catalog, &sev, m, &mut out).unwrap();
         String::from_utf8(out).unwrap()

@@ -5,7 +5,7 @@
 //! underneath (docs/contract/profiles.md, section 3).
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::ArgMatches;
@@ -94,7 +94,7 @@ impl Severities {
             Purpose::Describe,
         )?;
         let Some(config) = config else {
-            return Ok((Self::unconfigured(), catalog));
+            return Ok((Self::unconfigured(catalog.presets()), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
         lint_settings::check_style_names(&config, &catalog)?;
@@ -151,15 +151,11 @@ impl Severities {
         (!self.shared.contains(name)).then_some(name)
     }
 
-    /// Severities for a run with no config.
+    /// Severities for a run with no config: the core defaults and the styles and genres of
+    /// `presets`, resolved from the config with no files that `slopvac lint` uses then.
     #[must_use]
-    pub fn unconfigured() -> Self {
-        Self {
-            resolved: Resolved::default(),
-            shared: HashSet::new(),
-            unnamed_rules: HashSet::new(),
-            off_by_default: BTreeSet::new(),
-        }
+    pub fn unconfigured(presets: &dyn Presets) -> Self {
+        Self::from_config(&LoadedConfig::without_files(PathBuf::new()), presets)
     }
 
     /// Note which bare names of `rules` a bare config key does not name, as lint decides it:

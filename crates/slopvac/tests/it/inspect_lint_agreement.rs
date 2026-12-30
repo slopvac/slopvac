@@ -1755,3 +1755,90 @@ fn heavy_every_command_gives_a_plugin_rule_of_a_removed_core_id_one_level(
     assert_eq!(rules_level(dir.path(), REMOVED_ID_RULE), level, "rules");
     assert_eq!(explain_level(dir.path(), REMOVED_ID_RULE), level, "explain");
 }
+
+/// Core rules that the core defaults turn off (config.md, section 1.2): a rule of an STE
+/// category and a rule that ships off.
+const CORE_OFF_RULES: [&str; 2] = [RULE, "core:prose-craft.latinisms"];
+
+/// A document that triggers both [`CORE_OFF_RULES`] once a config turns them on, and core rules
+/// that ship on.
+const CORE_OFF_DOC: &str = "# Setup\n\nPick a short name, e.g. the file stem. We read one config \
+    file. Merge together the two lists. Facilitate the work.\n";
+
+/// A config that turns both [`CORE_OFF_RULES`] on at `warning`.
+const CORE_OFF_ON: &str = "schema_version = 3\n\n[rules]\n\"core:prose-craft.latinisms\" = \
+    \"warning\"\n\n[categories.ste-practices]\nseverity = \"warning\"\n";
+
+// Without a `slopvac.toml`, and with one that sets nothing, the core defaults apply to `rules`
+// as they do to `lint`: every finding has the level `rules` shows, a rule that `rules` shows
+// `off` has no finding, and the core-off rules show `off`. `explain` renders its level on its own,
+// so it has a case below.
+#[rstest]
+#[case::no_config(None, "off")]
+#[case::empty_config(Some("schema_version = 3\n"), "off")]
+#[case::turned_on(Some(CORE_OFF_ON), "warning")]
+fn rules_shows_the_core_default_levels_that_lint_applies(
+    #[case] config: Option<&str>,
+    #[case] core_off: &str,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    if let Some(config) = config {
+        fs::write(dir.path().join("slopvac.toml"), config).expect("config");
+    }
+    fs::write(dir.path().join("doc.md"), CORE_OFF_DOC).expect("doc");
+    let report = json_stdout(dir.path(), &["lint", "--format", "json", "doc.md"]);
+    let findings: std::collections::BTreeMap<&str, &str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| {
+            (
+                f["rule_id"].as_str().expect("rule_id"),
+                f["severity"].as_str().expect("severity"),
+            )
+        })
+        .collect();
+    let listed = json_stdout(dir.path(), &["rules", "--format", "json"]);
+    let levels: std::collections::BTreeMap<&str, &str> = listed["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|r| {
+            (
+                r["id"].as_str().expect("id"),
+                r["effective_severity"]
+                    .as_str()
+                    .expect("effective_severity"),
+            )
+        })
+        .collect();
+    // A rule that stays on, so that a `lint` run with no findings at all cannot pass.
+    assert_eq!(
+        findings.get(CATEGORY_RULE),
+        Some(&"warning"),
+        "lint level of {CATEGORY_RULE}"
+    );
+    for (rule, severity) in &findings {
+        assert_eq!(levels.get(rule), Some(severity), "rules level of {rule}");
+    }
+    for (rule, level) in &levels {
+        if *level == "off" {
+            assert!(!findings.contains_key(rule), "lint reports off rule {rule}");
+        }
+    }
+    for rule in CORE_OFF_RULES {
+        assert_eq!(levels[rule], core_off, "rules level of {rule}");
+        let linted = findings.get(rule).copied();
+        assert_eq!(
+            linted,
+            (core_off != "off").then_some(core_off),
+            "lint level of {rule}"
+        );
+    }
+}
+
+#[test]
+fn explain_shows_a_core_default_off_rule_as_off_without_a_config() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert_eq!(explain_level(dir.path(), RULE), "off", "explain");
+}
