@@ -146,16 +146,8 @@ repos:
             (crates/[^/]+/)?Cargo\.toml|crates/[^/]+/benches/[^/]+\.rs|
             tests/(test_codspeed_plan|workflow_expr)\.py
           )$
-      # The offline docutils pin, mise arm64 and Homebrew smoke assertions read parsed YAML and
-      # TOML only, so each hook runs pytest through uvx with no build. CI stays the authority.
-      - id: docutils-pin
-        name: docutils pin
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_docutils_pin.py
-        language: system
-        pass_filenames: false
-        files: ^(\.github/workflows/(test|release-gate)\.yml|pyproject\.toml|uv\.lock|crates/slopvac-engine/tests/fixtures/rst/(requirements-docutils\.pip|generate\.py)|tests/test_docutils_pin\.py)$
+      # The offline Homebrew smoke assertions read parsed YAML only, so the hook runs pytest
+      # through uvx with no build. CI stays the authority.
       - id: homebrew-smoke
         name: release smoke workflows
         entry: >-

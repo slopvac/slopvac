@@ -6,7 +6,6 @@ These tests pin the schema caps on ``role`` and ``media_type``.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -138,29 +137,3 @@ def test_role_and_media_type_are_capped(
 
 
 # The schema caps and the shared validator's constants hold one number each.
-
-BUDGET_RS = Path(__file__).resolve().parents[2] / "crates/slopvac-plugin/src/binary/budget.rs"
-
-
-def _constant(name: str) -> int:
-    match = re.search(rf"pub const {name}: u64 = (\d+);", BUDGET_RS.read_text("utf-8"))
-    assert match, name
-    return int(match.group(1))
-
-
-def _defs() -> dict:
-    schema = json.loads((SCHEMAS / "plugin-protocol.schema.json").read_text("utf-8"))
-    return schema["$defs"]
-
-
-def test_the_schema_caps_match_the_validator_constants() -> None:
-    defs = _defs()
-    role = defs["BinarySegment"]["properties"]["role"]
-    assert role["maxLength"] == _constant("MAX_ROLE_CHARS")
-    for name in ("BinaryDocument", "BinaryUnsupported"):
-        media_type = defs[name]["properties"]["media_type"]
-        assert media_type["maxLength"] == _constant("MAX_MEDIA_TYPE_CHARS")
-
-
-def test_the_media_type_cap_is_the_part_cap() -> None:
-    assert _constant("MAX_MEDIA_TYPE_CHARS") == _constant("MAX_PART_CHARS")

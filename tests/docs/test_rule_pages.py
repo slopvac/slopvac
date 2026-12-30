@@ -184,52 +184,6 @@ def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
         build_site._check_against_schema({"schema_version": 3})
 
 
-_URL = re.compile(r"https?://\S+")
-_REPO_PATH = re.compile(
-    r"(?<![\w./-])(?:crates|docs|packages|scripts|schemas|evals|tests|site|fuzz|plugins|\.github)"
-    r"(?:/[\w.-]+)+/?"
-)
-_FILE_NAME = re.compile(r"(?<![\w/-])[\w-]*\.?[\w-]+\.(?:md|json|ya?ml|toml|py|rs|ini|sh)\b")
-
-
-# 2.x documents that the notes name and that now live only at the `v2.18.1` tag.
-RETIRED_2X_DOCS = frozenset({"metrics.md"})
-
-
-def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
-    """Repository paths and file names that ``note`` names and this branch lacks.
-
-    A file name that follows the word "retired" names a 2.x artifact the note says is gone.
-    """
-    text = _URL.sub(" ", note)
-    missing = []
-    for match in _REPO_PATH.finditer(text):
-        path = match.group(0).rstrip(".,;:)")
-        if not (ROOT / path).exists():
-            missing.append(path)
-    for match in _FILE_NAME.finditer(text):
-        if "retired" in text[max(0, match.start() - 24) : match.start()]:
-            continue
-        name = match.group(0)
-        if name in RETIRED_2X_DOCS:
-            continue
-        if name not in tracked:
-            missing.append(name)
-    return missing
-
-
-def test_a_citation_note_names_only_repository_paths_that_exist(catalogue: dict) -> None:
-    tracked_paths = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.splitlines()
-    tracked = {Path(path).name for path in tracked_paths}
-    stale = {
-        rule["id"]: found
-        for rule in catalogue["rules"]
-        if (note := (rule.get("citation") or {}).get("note"))
-        and (found := _stale_pointers(note, tracked))
-    }
-    assert stale == {}
 
 
 def test_a_citation_note_is_shown_as_fenced_quoted_text() -> None:

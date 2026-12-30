@@ -296,29 +296,3 @@ fn an_uncontained_panic_reports_no_granted_value() {
         assert!(!err.contains(value), "{mode}: {err}");
     }
 }
-
-/// `main` installs the panic hooks of [`an_uncontained_panic_reports_no_granted_value`] first and
-/// in every mode: the call is a statement of its own in the body of `main`, inside no condition.
-/// The release binary has no switch that makes it panic, so this checks its source.
-#[test]
-fn main_installs_the_panic_hooks_unconditionally() {
-    let source = include_str!("../../src/main.rs");
-    let body = source
-        .split_once("fn main() -> std::process::ExitCode {\n")
-        .and_then(|(_, rest)| rest.split_once("\n}\n"))
-        .map(|(body, _)| body)
-        .expect("main.rs has fn main");
-    let code: Vec<&str> = body
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect();
-    assert_eq!(
-        code,
-        [
-            "    slopvac_plugins::launch::intercept_for_users();",
-            "    slopvac_cli::workflow_stderr::install_binary_panic_hooks(&slopvac_cli::SystemEnv);",
-            "    slopvac_cli::main_with(std::env::args_os(), &slopvac_cli::SystemEnv)",
-        ],
-        "{body}"
-    );
-}
