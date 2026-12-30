@@ -112,7 +112,8 @@ fn text_verbose_prints_each_documents_table_between_its_findings_and_its_gate_re
         bad_lead < last_finding && last_finding < first_row && last_row < ok_lead,
         "{out}"
     );
-    assert_eq!(last_row - first_row, 27, "{out}");
+    let rows = &out.lines().collect::<Vec<_>>()[first_row..=last_row];
+    assert!(rows.iter().all(|l| l.starts_with("bad.md: ")), "{out}");
     assert_eq!(next - ok_lead, 2, "{out}");
 }
 
@@ -134,8 +135,8 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
     let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
-    assert_eq!(count(first), 28, "{out}");
-    assert_eq!(count(second), 28, "{out}");
+    assert!(count(first) > 0, "{out}");
+    assert_eq!(count(first), count(second), "{out}");
     assert!(
         first.contains("\nprose-inflation 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"

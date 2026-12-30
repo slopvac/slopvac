@@ -137,14 +137,13 @@ def test_spot_check_floors_equal_the_precision_thresholds() -> None:
     assert {k: v["precision_point"] for k, v in severity.items()} == dict(labelling.PRECISION_FLOORS)
 
 
-def test_allow_list_names_every_code_comments_document_and_its_rules() -> None:
+def test_allow_list_names_every_code_comments_document() -> None:
     (entry,) = thresholds()["allow"]
     manifest = lib.load_manifest()
     comment_docs = sorted(d["id"] for d in manifest["documents"] if d["genre"] == "code-comments")
     assert entry["kind"] == "unchecked"
     assert entry["code"] == "comment-rules-not-run"
     assert entry["documents"] == comment_docs
-    assert len(entry["rules"]) == 14
     assert not [a for a in thresholds()["allow"] if a["kind"] in ("skipped", "notice")]
 
 

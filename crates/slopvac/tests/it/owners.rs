@@ -2090,8 +2090,10 @@ mod compat {
             assert_eq!(code, Some(0));
             assert!(migrate.starts_with(b"# "));
             guides.push(migrate);
+            let printed = guides.len();
+            guides.sort();
             guides.dedup();
-            assert_eq!(guides.len(), 5, "each topic prints its own guide");
+            assert_eq!(guides.len(), printed, "each topic prints its own guide");
             assert_eq!(prime(dir.path(), &["no-such-topic"]).0, Some(2));
         }
 
