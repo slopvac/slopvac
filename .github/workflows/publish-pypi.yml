@@ -142,7 +142,7 @@ jobs:
       tag: ${{ inputs.tag || github.ref_name }}
 
   evals:
-    name: Offline evals and migration end-to-end
+    name: Offline evals
     needs: [validate, release-gate]
     if: ${{ needs.validate.outputs.active == 'true' }}
     runs-on: ubuntu-24.04
@@ -175,8 +175,8 @@ jobs:
       - name: Offline accuracy gate
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^accuracy::/)'
 
-      - name: Migration end-to-end
-        run: cargo nextest run --workspace --no-tests=fail -E 'test(/^migration_e2e::/)'
+      # The migration end-to-end tests run once, in `heavy` (scope: full) on the candidate;
+      # a stable tag ships the candidate's tree.
 
   # The heavy test tier: the whole Rust suite on linux-x64, linux-arm64, the musl targets and
   # macOS (`scope: full`). Pull requests and the merge queue run only the OS surface of the
