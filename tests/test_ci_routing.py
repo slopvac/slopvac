@@ -2806,7 +2806,7 @@ EXAMPLE_SETUPS = [
     (
         "slopvac-plugin",
         "conformance",
-        "every_other_example_passes_the_referee",
+        "nightly_every_other_example_passes_the_referee",
         PLUGIN_OTHER_EXAMPLES,
     ),
     ("slopvac-engine", "diagram_eval_example", None, ("diagram_eval",)),
@@ -2934,7 +2934,7 @@ FIXTURE_FILES = {
     "slopvac-plugin": {
         "conformance": (
             "the_binary_extractor_example_passes_the_referee",
-            "every_other_example_passes_the_referee",
+            "nightly_every_other_example_passes_the_referee",
         ),
     },
 }

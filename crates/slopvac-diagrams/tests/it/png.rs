@@ -1058,7 +1058,7 @@ fn a_plantuml_png_structural_failure_matches_sniff_png(#[case] bytes: Vec<u8>) {
 /// retains its logical name `plantuml.sequence/message[A -> B]` (33 bytes) and, from the
 /// PNG, its text (1,000 bytes). The plain source retains 33 bytes a fragment and passes.
 #[test]
-fn the_carried_plantuml_text_counts_toward_the_retained_byte_budget() {
+fn nightly_the_carried_plantuml_text_counts_toward_the_retained_byte_budget() {
     let label = "x".repeat(1_000);
     let mut src = String::from("@startuml\n");
     for _ in 0..17_000 {

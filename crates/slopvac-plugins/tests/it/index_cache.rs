@@ -283,7 +283,7 @@ fn over_the_cap(e: &IndexError) -> Option<usize> {
 }
 
 #[test]
-fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
+fn nightly_a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     // The largest index the constructor accepts: its canonical form is under the cap, so the
     // reader takes it back. The cached bytes are the compact form, which the cache must keep as
     // given rather than re-encode.

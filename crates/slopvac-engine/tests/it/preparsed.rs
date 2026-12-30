@@ -176,7 +176,7 @@ fn choosing_a_genre_splits_no_sentence() {
 /// A document over the sentence budget gets a genre, because choosing one reads no sentence,
 /// and the lint of the same document is refused at the budget.
 #[test]
-fn a_document_over_the_sentence_budget_gets_a_genre_and_is_refused_by_lint() {
+fn nightly_a_document_over_the_sentence_budget_gets_a_genre_and_is_refused_by_lint() {
     let engine = engine()
         .with_genres(plugin_registry())
         .expect("assignments are set");

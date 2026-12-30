@@ -529,7 +529,7 @@ mod tests {
     #[case::dot_slash_pairs("./".repeat(N / 2))]
     #[case::absolute_dot_slash_pairs(format!("/{}", "./".repeat(N / 2)))]
     #[case::hyphen_run_before_url("-".repeat(N) + "http://x")]
-    fn long_punctuation_runs_finish(#[case] text: String) -> TestResult {
+    fn nightly_long_punctuation_runs_finish(#[case] text: String) -> TestResult {
         find_all(&URL_OR_PATH, &text)?;
         Ok(())
     }

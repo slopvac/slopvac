@@ -123,7 +123,7 @@ fn the_journal_records_each_created_parent_with_its_identity() {
 ///
 /// An owned file whose bytes change in place, with the same length, fails the guard.
 #[test]
-fn the_guard_compares_the_hash_of_an_owned_file() {
+fn heavy_the_guard_compares_the_hash_of_an_owned_file() {
     let world = World::new();
     world.plan(&[write("f.md", "aaaa\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -144,7 +144,7 @@ fn the_guard_compares_the_hash_of_an_owned_file() {
 ///
 /// An owned file replaced by a copy with equal bytes has another inode and fails the guard.
 #[test]
-fn the_guard_compares_the_inode_of_an_owned_file() {
+fn heavy_the_guard_compares_the_inode_of_an_owned_file() {
     let world = World::new();
     world.plan(&[write("f.md", "same\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -163,7 +163,7 @@ fn the_guard_compares_the_inode_of_an_owned_file() {
 ///
 /// An owned file that gains bytes fails the guard.
 #[test]
-fn the_guard_compares_the_length_of_an_owned_file() {
+fn heavy_the_guard_compares_the_length_of_an_owned_file() {
     let world = World::new();
     world.plan(&[write("f.md", "one\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -180,7 +180,7 @@ fn the_guard_compares_the_length_of_an_owned_file() {
 ///
 /// An owned file that a user rewrote before the run is not owned any more.
 #[test]
-fn an_owned_file_that_changed_before_the_run_is_not_replaced() {
+fn heavy_an_owned_file_that_changed_before_the_run_is_not_replaced() {
     let world = World::new();
     world.plan(&[write("f.md", "v1\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -197,7 +197,7 @@ fn an_owned_file_that_changed_before_the_run_is_not_replaced() {
 ///
 /// Boundary: an untouched owned file is replaced, and the entry stays `done`.
 #[test]
-fn an_owned_file_with_a_matching_identity_is_replaced() {
+fn heavy_an_owned_file_with_a_matching_identity_is_replaced() {
     let world = World::new();
     world.plan(&[write("f.md", "v1\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -276,7 +276,7 @@ fn a_merge_target_that_changes_before_commit_fails_the_guard() {
 ///
 /// An owned file is deleted by a plan `remove`.
 #[test]
-fn a_plan_remove_deletes_an_owned_file() {
+fn heavy_a_plan_remove_deletes_an_owned_file() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -291,7 +291,7 @@ fn a_plan_remove_deletes_an_owned_file() {
 ///
 /// An owned block is deleted and the text around it stays.
 #[test]
-fn a_plan_remove_deletes_an_owned_block_only() {
+fn heavy_a_plan_remove_deletes_an_owned_block_only() {
     let world = World::new();
     world.put("m.md", "top\n");
     world.plan(&[merge("m.md", &block("x"))]);
@@ -532,7 +532,7 @@ fn apply_asks_no_question() {
 /// > **`--check`.** Plans and compares without writing. A `write` target must match ... Drift
 /// > exits 1.
 #[test]
-fn check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1() {
+fn heavy_check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     assert_eq!(
@@ -552,7 +552,7 @@ fn check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1() {
 
 /// > ... a `merge` target must hold the block from the plan
 #[test]
-fn check_of_a_merge_target_needs_the_block() {
+fn heavy_check_of_a_merge_target_needs_the_block() {
     let world = World::new();
     world.put("m.md", "top\n");
     world.plan(&[merge("m.md", &block("x"))]);
@@ -565,7 +565,7 @@ fn check_of_a_merge_target_needs_the_block() {
 
 /// > ... and a `remove` target must be absent.
 #[test]
-fn check_of_a_remove_target_needs_it_absent() {
+fn heavy_check_of_a_remove_target_needs_it_absent() {
     let world = World::new();
     world.put("gone.md", "here\n");
     world.plan(&[remove("gone.md")]);
@@ -645,7 +645,7 @@ fn commits_run_in_plan_order() {
 /// After the foreign file is gone, the same plan completes, and the first file is written
 /// again only through its own entry.
 #[test]
-fn a_resumed_apply_completes_the_plan() {
+fn heavy_a_resumed_apply_completes_the_plan() {
     let world = World::new();
     world.plan(&[
         write("one.md", "1\n"),
@@ -670,7 +670,7 @@ fn a_resumed_apply_completes_the_plan() {
 ///
 /// A clone of an installed project: a `write` over a file the clone holds is refused.
 #[test]
-fn a_cloned_checkout_owns_nothing() {
+fn nightly_a_cloned_checkout_owns_nothing() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup(&["--apply"]).assert_ok();

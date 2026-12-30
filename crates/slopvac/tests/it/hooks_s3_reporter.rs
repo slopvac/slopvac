@@ -315,7 +315,7 @@ fn a_listed_reporter_selected_by_format_renders_the_run_with_its_options() {
 /// reporters list and starts no plugin. One name stands for the 12, since the parser's list of
 /// names is unchanged (`output.rs` tests it).
 #[test]
-fn a_built_in_format_name_still_parses_and_starts_no_plugin() {
+fn heavy_a_built_in_format_name_still_parses_and_starts_no_plugin() {
     let world = World::trusted(&listed(""));
 
     let out = world.lint_as("text", &["clean.md"]);
@@ -328,7 +328,7 @@ fn a_built_in_format_name_still_parses_and_starts_no_plugin() {
 /// "The parser accepts those and the `plugin:` form": a value that is neither a built-in name
 /// nor `plugin:<plugin>:<hook>` with two non-empty parts is a usage error, and starts nothing.
 #[test]
-fn a_malformed_plugin_format_is_refused_by_the_parser() {
+fn heavy_a_malformed_plugin_format_is_refused_by_the_parser() {
     let world = World::trusted(&listed(""));
 
     for value in [
@@ -350,7 +350,7 @@ fn a_malformed_plugin_format_is_refused_by_the_parser() {
 /// listed, a run without `--format` and a `--format json` run start no plugin, and the JSON run
 /// prints the lint report.
 #[test]
-fn a_listed_reporter_is_not_a_default_format() {
+fn nightly_a_listed_reporter_is_not_a_default_format() {
     let world = World::trusted(&listed(""));
 
     let plain = world.lint(&["clean.md"]);
@@ -366,7 +366,7 @@ fn a_listed_reporter_is_not_a_default_format() {
 /// "`[hooks.options."acme:html"]` becomes `RenderParams.options`.", absence case: without a
 /// table the request carries no option, as an absent or empty `options`.
 #[test]
-fn without_an_options_table_the_request_carries_no_option() {
+fn heavy_without_an_options_table_the_request_carries_no_option() {
     let world = World::trusted(&listed(""));
 
     let out = world.lint_as(HTML, &["clean.md"]);
@@ -416,7 +416,7 @@ fn an_unlisted_reporter_pick_stops_before_any_spawn() {
 /// PR-justified: only the built binary shows that the refusal starts no plugin and prints no
 /// report; the code is asserted in process (`engine/reporter.rs`).
 #[test]
-fn a_reporter_over_two_configs_starts_nothing_without_config() {
+fn nightly_a_reporter_over_two_configs_starts_nothing_without_config() {
     let world = World::trusted(&listed(""));
     fs::create_dir_all(world.project().join("b")).unwrap();
     fs::write(
@@ -454,7 +454,7 @@ fn a_reporter_over_two_configs_starts_nothing_without_config() {
 /// `recipes` does not list is `config-hook-options-invalid`.": an options table for `acme:html`
 /// while only `acme:other` is listed.
 #[test]
-fn an_options_table_for_an_unlisted_reporter_is_refused() {
+fn heavy_an_options_table_for_an_unlisted_reporter_is_refused() {
     let world = World::trusted(
         "[hooks]\nreporters = [\"acme:other\"]\n\n[hooks.options.\"acme:html\"]\ntitle = \"x\"\n",
     );
@@ -486,7 +486,7 @@ fn a_listed_reporter_of_an_untrusted_plugin_stops_before_any_spawn() {
 /// ... `config-hook-unclaimed`": a reporters entry that names a tagger hook, or a hook the
 /// manifest does not declare.
 #[test]
-fn a_reporter_route_the_manifest_does_not_claim_stops_before_any_spawn() {
+fn nightly_a_reporter_route_the_manifest_does_not_claim_stops_before_any_spawn() {
     let world = World::trusted("");
 
     for (case, hook) in [("tagger_kind", "sentinel"), ("undeclared", "nope")] {
@@ -503,7 +503,7 @@ fn a_reporter_route_the_manifest_does_not_claim_stops_before_any_spawn() {
 /// fails the affected documents, or the whole command for a reporter or recipe.": the
 /// `initialize` reply offers only `acme:other`.
 #[test]
-fn a_reporter_the_initialize_reply_omits_fails_the_whole_command() {
+fn nightly_a_reporter_the_initialize_reply_omits_fails_the_whole_command() {
     let world = World::trusted(&listed(""));
     world.script(&json!({"offer_hooks": [{"kind": "reporter", "id": "other"}]}));
 
@@ -519,7 +519,7 @@ fn a_reporter_the_initialize_reply_omits_fails_the_whole_command() {
 
 /// "**Input.** The same schema-3 report that `--format json` writes."
 #[test]
-fn the_reporter_receives_the_report_that_format_json_writes() {
+fn nightly_the_reporter_receives_the_report_that_format_json_writes() {
     let world = World::trusted(&listed(""));
 
     let json_run = world.lint_as("json", &["clean.md", "sloppy.md"]);
@@ -625,7 +625,7 @@ fn open_with_a_plugin_format_is_refused_before_any_fix_is_written() {
 /// "`media_type` ... changes nothing.": two media types give the same standard output and the
 /// same `--out` bytes.
 #[test]
-fn media_type_changes_neither_stdout_nor_the_out_file() {
+fn nightly_media_type_changes_neither_stdout_nor_the_out_file() {
     let world = World::trusted(&listed(""));
     let run = |media_type: &str, name: &str| {
         world.script(&json!({"output": "<p>hi</p>\n", "media_type": media_type}));
@@ -664,7 +664,7 @@ fn media_type_changes_neither_stdout_nor_the_out_file() {
 /// PR-justified: a dead plugin process is a real process failure that an in-process fake cannot
 /// produce, and no half-written report may replace a user's file.
 #[test]
-fn a_failed_render_exits_2_and_creates_and_changes_no_out_file() {
+fn heavy_a_failed_render_exits_2_and_creates_and_changes_no_out_file() {
     let world = World::trusted(&listed(""));
     world.script(&json!({ "render": "exit" }));
     let existing = world.project().join("old.out");
@@ -702,7 +702,7 @@ fn a_failed_render_exits_2_and_creates_and_changes_no_out_file() {
 /// PR-justified: the reply crosses the real wire, and a lenient dispatch would overwrite the
 /// user's file with text the reporter never produced.
 #[test]
-fn a_malformed_live_reply_exits_2_and_keeps_the_out_file() {
+fn heavy_a_malformed_live_reply_exits_2_and_keeps_the_out_file() {
     let world = World::trusted(&listed(""));
     world.script(&json!({ "render": "invalid" }));
     let existing = world.project().join("old.out");
@@ -726,7 +726,7 @@ fn a_malformed_live_reply_exits_2_and_keeps_the_out_file() {
 ///
 /// PR-justified: only the built binary shows that `--fix` writes before the render fails.
 #[test]
-fn a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_missing() {
+fn heavy_a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_missing() {
     let world = World::trusted(&listed(
         "\n[rules]\n\"ste-words.approved-word-substitution\" = \"warning\"\n",
     ));
@@ -744,7 +744,7 @@ fn a_failed_render_after_fix_leaves_the_input_fixed_and_says_only_the_report_is_
 /// exits 1, and an incomplete run (a named file that does not exist) exits 2, each rendered by
 /// the plugin with the run's `summary.passed`.
 #[test]
-fn a_rendered_run_keeps_the_lint_verdict() {
+fn nightly_a_rendered_run_keeps_the_lint_verdict() {
     let world = World::trusted(&listed(""));
 
     for (case, files, code, passed) in [
@@ -880,7 +880,7 @@ const CHILD_STYLE: &str = "schema_version = 3\nstyles = [\"zeta:quiet\"]\n";
 /// PR-justified: only the built binary shows that the reporter starts and renders under a diff
 /// scope; no in-process test covers the scoped choice with a real reporter.
 #[test]
-fn a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
+fn heavy_a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
     for operand in ["b/y.md", "b"] {
         let world = scoped_world("", CHILD_STYLE, false, true);
         world.script(&json!({ "output": "ok" }));
@@ -899,11 +899,11 @@ fn a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
 }
 
 /// Review r5, P2: the unchanged child of
-/// [`a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run`] still has its
+/// [`heavy_a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run`] still has its
 /// `core:` keys checked (config.md, section 1.3.5): `core:nope` under its `[categories]` stops
 /// the run with `config-unknown-category` before any plugin starts.
 #[test]
-fn a_reporter_over_an_unchanged_second_config_keeps_its_core_keys_checked() {
+fn nightly_a_reporter_over_an_unchanged_second_config_keeps_its_core_keys_checked() {
     for operand in ["b/y.md", "b"] {
         let world = scoped_world(
             "",
@@ -926,7 +926,7 @@ fn a_reporter_over_an_unchanged_second_config_keeps_its_core_keys_checked() {
 /// is refused with `offline-network-needed` before it starts. The update check of the same run
 /// is offline too, which the in-process tests of `engine/reporter.rs` assert.
 #[test]
-fn an_offline_fallback_config_refuses_a_network_reporter_in_a_clean_tree() {
+fn heavy_an_offline_fallback_config_refuses_a_network_reporter_in_a_clean_tree() {
     let world = scoped_world("[network]\noffline = true\n", "", true, false);
 
     let out = world.lint(&["--format", HTML, "--diff-working-tree", "clean.md"]);

@@ -49,7 +49,7 @@ fn plantuml_reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
 }
 
 #[test]
-fn plantuml_blocks_after_the_fragment_cap_are_not_detected() {
+fn nightly_plantuml_blocks_after_the_fragment_cap_are_not_detected() {
     let full = "A -> B : m\n".repeat(MAX_FRAGMENTS + 1);
     let doc = |extra: usize| {
         format!(

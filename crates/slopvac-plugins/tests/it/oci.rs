@@ -1049,7 +1049,7 @@ fn the_upload_digest_is_not_appended_after_a_location_fragment() {
 }
 
 #[test]
-fn an_upload_to_a_registry_that_stops_reading_fails_instead_of_blocking() {
+fn nightly_an_upload_to_a_registry_that_stops_reading_fails_instead_of_blocking() {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::time::Duration;
@@ -1612,13 +1612,13 @@ mod helpers {
     }
 
     #[test]
-    fn tm38_a_helper_that_hangs_times_out() {
+    fn nightly_tm38_a_helper_that_hangs_times_out() {
         let err = lookup_within("hang", "slow", Some("sleep 120"), SHORT_DEADLINE).unwrap_err();
         assert!(err.to_string().contains("timed out"), "{err}");
     }
 
     #[test]
-    fn tm38_a_helper_that_exits_but_leaves_a_descendant_holding_stdout_times_out() {
+    fn nightly_tm38_a_helper_that_exits_but_leaves_a_descendant_holding_stdout_times_out() {
         // The helper replies, starts its descendant and exits. The lookup
         // counts only once the descendant has written its pid, so a timeout
         // that fired during startup cannot satisfy the assertion.
@@ -1695,7 +1695,7 @@ mod helpers {
     const SPAWN_SLEEPER: &str = "sh -c 'echo $$ >\"$MARKER\"; exec sleep 300' &";
 
     #[test]
-    fn tm38_a_timeout_kills_the_helpers_descendants() {
+    fn nightly_tm38_a_timeout_kills_the_helpers_descendants() {
         let script = format!("cat >/dev/null\n{SPAWN_SLEEPER}\nsleep 300");
         let (result, pid) = lookup_with_descendant("tree-timeout", &script, DESCENDANT_DEADLINE);
         assert!(result.unwrap_err().to_string().contains("timed out"));
@@ -1706,7 +1706,7 @@ mod helpers {
     }
 
     #[test]
-    fn tm38_a_timeout_after_the_helper_exited_kills_the_descendant_holding_stdout() {
+    fn nightly_tm38_a_timeout_after_the_helper_exited_kills_the_descendant_holding_stdout() {
         let script = format!("cat >/dev/null\n{SPAWN_SLEEPER}");
         let (result, pid) = lookup_with_descendant("tree-orphan", &script, DESCENDANT_DEADLINE);
         assert!(result.unwrap_err().to_string().contains("timed out"));

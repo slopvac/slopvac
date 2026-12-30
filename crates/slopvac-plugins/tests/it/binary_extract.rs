@@ -332,7 +332,7 @@ fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
 /// `plugin-timeout` at the hook timeout. The first-party half, the cooperative deadline
 /// between parts, is tested in `crates/slopvac/tests/it/lint_binary_threats.rs`.
 #[test]
-fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
+fn nightly_a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, 1 << 20, &json!({"hang": true}));
     let run = start_with("binary-hang", "ok", declaration(hooks, &[]), &o, &tight());
@@ -416,7 +416,7 @@ fn an_answer_before_the_request_is_written_waits_for_the_write() {
 /// cancel grace is far longer than the wait for the call, so a host that waits it out fails
 /// the wait.
 #[test]
-fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace() {
+fn heavy_a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, 4 << 20, &json!({"stall": true}));
@@ -459,7 +459,7 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
 /// grace is far longer than the wait for the call, and the test never kills the plugin: it keeps
 /// the plugin handle, so only the host's kill can end the child before the test looks.
 #[test]
-fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
+fn nightly_an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let script = json!({"early_reply": {"outcome": "empty"}});
@@ -540,7 +540,7 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     drop(run);
 }
 
-/// [`a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace`] for an
+/// [`heavy_a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace`] for an
 /// explicit cancel: a write still blocked when `cancel_pending` wakes the call is killed at
 /// once, with no cancel frame and no cancel grace. The plugin's line on standard error says it
 /// read the head and stopped, so the request is registered and its write has started.
@@ -999,7 +999,7 @@ fn cancel_before_the_deadline_answered_after_it() -> (Race, End) {
 #[case::row5_an_answer_to_the_cancel_after_the_deadline_is_a_timeout(
     cancel_before_the_deadline_answered_after_it
 )]
-fn a_cancel_race_ends_by_the_order_the_call_recorded(#[case] race: fn() -> (Race, End)) {
+fn heavy_a_cancel_race_ends_by_the_order_the_call_recorded(#[case] race: fn() -> (Race, End)) {
     let (race, end) = race();
     race.ends(end);
 }
@@ -1009,7 +1009,7 @@ fn a_cancel_race_ends_by_the_order_the_call_recorded(#[case] race: fn() -> (Race
 /// killed and reaped, and the call ends with its exit at once, not at the hook deadline with a
 /// closed connection and the plugin still running. A reaped plugin's exit has a status.
 #[test]
-fn a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit() {
+fn nightly_a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, 4 << 20, &json!({"close_stdin": true}));
@@ -1429,12 +1429,12 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
 }
 
 /// The hook timer of the waiting request in
-/// [`a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back`].
+/// [`nightly_a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back`].
 const SHORT_HOOK: Duration = Duration::from_secs(1);
 
 /// TM-79: a request behind a full budget waits, and its hook timer starts after admission.
 #[test]
-fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back() {
+fn nightly_a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back() {
     // Room for one reservation, not for two (section 5.5.6, step 2: a request waits until its
     // reservation fits). The hook timer of section 6.3 starts once the request is admitted.
     let budget = Arc::new(InFlightBudget::new(RESERVED + RESERVED / 2));

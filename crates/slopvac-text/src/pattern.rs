@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point() {
+    fn nightly_rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point() {
         let pattern = Pattern::new(r"^(a|aa)+$", false).unwrap();
         let text = format!("{}b", "a".repeat(64));
         assert!(pattern.find_all(&text).is_err());

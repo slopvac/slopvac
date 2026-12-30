@@ -123,7 +123,7 @@ fn a_quadratic_parse_stops_at_the_default_budget() {
     }
 }
 #[test]
-fn padded_unterminated_comment_openers_hit_the_read_budget_in_c_and_go() {
+fn nightly_padded_unterminated_comment_openers_hit_the_read_budget_in_c_and_go() {
     // Each unmatched `/*` makes these lexers scan to the end of the file, so the reads
     // grow with openers x padding while the parser action count stays small.
     let source = format!("{}{}\n", "/* ".repeat(2_000), "x".repeat(400_000));

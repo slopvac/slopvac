@@ -255,7 +255,7 @@ fn waits_for_held_teardown(
 }
 
 #[test]
-fn dropping_a_plugin_waits_for_a_teardown_in_flight() {
+fn nightly_dropping_a_plugin_waits_for_a_teardown_in_flight() {
     waits_for_held_teardown("hold-drop", |p| {
         drop(p);
         None
@@ -263,7 +263,7 @@ fn dropping_a_plugin_waits_for_a_teardown_in_flight() {
 }
 
 #[test]
-fn an_interrupt_waits_for_a_teardown_in_flight() {
+fn nightly_an_interrupt_waits_for_a_teardown_in_flight() {
     waits_for_held_teardown("hold-interrupt", |p| {
         let _ = kill_all_live();
         Some(p)
@@ -271,7 +271,7 @@ fn an_interrupt_waits_for_a_teardown_in_flight() {
 }
 
 #[test]
-fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
+fn nightly_a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

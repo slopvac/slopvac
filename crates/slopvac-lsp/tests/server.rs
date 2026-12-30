@@ -1127,7 +1127,7 @@ impl Linter for HeldForever {
 
 /// A lint that never ends does not keep the server alive after `shutdown` and `exit`.
 #[test]
-fn serve_returns_after_exit_while_a_lint_never_ends() {
+fn nightly_serve_returns_after_exit_while_a_lint_never_ends() {
     // The server waits up to 5 s for the worker and then up to 5 s for the writer, so it
     // returns within 10 s. The bound is three times that, for a loaded machine.
     const BOUND: Duration = Duration::from_secs(30);
@@ -1709,7 +1709,7 @@ fn a_client_that_stops_reading_does_not_stall_document_updates() {
 }
 
 #[test]
-fn a_clean_exit_does_not_wait_for_a_client_that_stopped_reading() {
+fn nightly_a_clean_exit_does_not_wait_for_a_client_that_stopped_reading() {
     let session = Stalled::start_gated();
     session.shutdown_and_read_the_response();
     // A publication is queued only now, after the last message the client reads, so the

@@ -33,7 +33,7 @@ fn allocated(run: impl FnOnce()) -> usize {
 }
 
 #[test]
-fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
+fn nightly_the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     let set = TermSet::new([term("GUID")]);
     let with_none = "x".repeat(TEXT);
     let mut with_few = with_none.clone();

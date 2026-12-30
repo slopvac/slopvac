@@ -236,8 +236,8 @@ fn real_body(total: u64) {
 }
 
 #[test]
-fn a_body_of_the_64_mib_cap_holds_its_length() {
-    isolated("a_body_of_the_64_mib_cap_holds_its_length", || {
+fn nightly_a_body_of_the_64_mib_cap_holds_its_length() {
+    isolated("nightly_a_body_of_the_64_mib_cap_holds_its_length", || {
         real_body(MAX_FRAME_BYTES);
     });
 }
@@ -299,9 +299,9 @@ fn many_small_values(total: u64) -> Source {
 /// A body of tiny array elements must be refused before `serde_json` builds a value for
 /// each, so the read holds the body and `SLACK` and no more.
 #[test]
-fn a_64_mib_body_of_small_array_elements_is_refused_without_building_values() {
+fn nightly_a_64_mib_body_of_small_array_elements_is_refused_without_building_values() {
     isolated(
-        "a_64_mib_body_of_small_array_elements_is_refused_without_building_values",
+        "nightly_a_64_mib_body_of_small_array_elements_is_refused_without_building_values",
         || {
             let budget = usize::try_from(MAX_FRAME_BYTES).expect("cap fits in usize") + SLACK;
             let source = many_small_values(MAX_FRAME_BYTES);

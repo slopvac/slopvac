@@ -143,8 +143,9 @@ fn child(root: &Path) -> Result {
 /// The fast case above covers both migrate paths on pull requests; this one proves that the
 /// ceiling comes from the process `HOME`, which no test may set in its own process.
 #[test]
-fn an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end() -> Result {
-    let name = "migrate_home_ceiling::an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end";
+fn nightly_an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end()
+-> Result {
+    let name = "migrate_home_ceiling::nightly_an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end";
     // The child run of this test: the process has `HOME` set.
     if let Ok(root) = std::env::var(CHILD) {
         return child(Path::new(&root));

@@ -38,7 +38,7 @@ fn mixed(effortless: usize, we: usize) -> String {
 ///
 /// Boundary: exactly 1,000 edits apply.
 #[test]
-fn a_result_of_exactly_1000_edits_applies() {
+fn nightly_a_result_of_exactly_1000_edits_applies() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", &format!("# T\n\n{}", effortless_lines(1000)));
     world.script(
@@ -54,7 +54,7 @@ fn a_result_of_exactly_1000_edits_applies() {
 ///
 /// 1,001 edits: the document is left as it was.
 #[test]
-fn a_result_of_1001_edits_is_plugin_output_invalid() {
+fn nightly_a_result_of_1001_edits_is_plugin_output_invalid() {
     let world = acme(&[MARKETING], "");
     let doc = format!("# T\n\n{}", effortless_lines(1001));
     world.write("a.md", &doc);
@@ -76,7 +76,7 @@ fn a_result_of_1001_edits_is_plugin_output_invalid() {
 ///
 /// Boundary: 500 and 500 edits make exactly 1,000, and both apply.
 #[test]
-fn two_fixers_with_1000_edits_in_all_both_apply() {
+fn nightly_two_fixers_with_1000_edits_in_all_both_apply() {
     let world = two_fixers();
     world.write("a.md", &mixed(500, 500));
     world.script(
@@ -97,7 +97,7 @@ fn two_fixers_with_1000_edits_in_all_both_apply() {
 ///
 /// 500 + 501 edits: the second fixer's result is dropped whole, the first stays.
 #[test]
-fn a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole() {
+fn nightly_a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole() {
     let world = two_fixers();
     world.write("a.md", &mixed(500, 501));
     world.script(

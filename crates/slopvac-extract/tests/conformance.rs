@@ -90,7 +90,7 @@ fn binary_caps_budgets_match_the_crate() {
 }
 
 #[test]
-fn binary_caps_cases_replay_through_the_validator() {
+fn nightly_binary_caps_cases_replay_through_the_validator() {
     let file = vectors("binary-caps.json");
     for case in array_of(&file["cases"]) {
         let id = str_of(&case["id"]);

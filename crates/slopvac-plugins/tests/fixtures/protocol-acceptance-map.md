@@ -346,7 +346,7 @@ These cases test the body limit a caller hands to the frame reader. They do not 
 
 ## Requests in flight and cancellation (section 6)
 
-8 cases. Only the core reads them, because the host never reads its own requests. The host's side of the same rules has host tests: it keeps at most `maxInFlight` requests pending, and `h24_an_answer_after_its_call_was_dropped_is_logged` in `tests/host.rs` takes an early `request-cancelled` and drops the late result.
+8 cases. Only the core reads them, because the host never reads its own requests. The host's side of the same rules has host tests: it keeps at most `maxInFlight` requests pending, and `heavy_h24_an_answer_after_its_call_was_dropped_is_logged` in `tests/host.rs` takes an early `request-cancelled` and drops the late result.
 
 | Contract sentence | Cases |
 |---|---|

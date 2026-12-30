@@ -105,7 +105,7 @@ fn oversized_blocks_are_rejected_before_parsing() {
 const ONE_MIB: usize = 1 << 20;
 
 #[test]
-fn flat_single_line_input_parses_in_linear_time() {
+fn nightly_flat_single_line_input_parses_in_linear_time() {
     let n = ONE_MIB / 2;
     let json = format!("{{\"a\": [{}1]}}", "1,".repeat(n));
     let toml = format!("+++\na = [{}1]\n+++\n", "1,".repeat(n));

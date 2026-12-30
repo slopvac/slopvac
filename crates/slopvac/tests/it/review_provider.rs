@@ -448,7 +448,7 @@ mod conformance {
     /// A plugin that declares no provider hook is not a model provider, and it never starts. The
     /// same plugin with a provider hook starts.
     #[test]
-    fn a_plugin_without_a_provider_hook_never_starts() {
+    fn heavy_a_plugin_without_a_provider_hook_never_starts() {
         let world = World::with_hooks(REWRITE, &configured(), "[]");
         world.trust();
 
@@ -486,7 +486,7 @@ mod conformance {
     ///
     /// Conformance: N11
     #[test]
-    fn n11_lint_leaves_a_configured_provider_idle() {
+    fn heavy_n11_lint_leaves_a_configured_provider_idle() {
         let world = World::new(REWRITE, &configured());
         world.trust();
 
@@ -1001,7 +1001,7 @@ mod conformance {
     /// A plugin that never answers `initialize` is ended when the host's timer runs out (10
     /// seconds, no config key changes it), and the run exits 2 with `plugin-timeout`.
     #[test]
-    fn a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2() {
+    fn nightly_a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2() {
         let world = World::new(REWRITE, &configured());
         world.trust();
         world.script(&json!({"init": "hang"}));
@@ -1236,7 +1236,7 @@ mod conformance {
     /// binary, gives the same exit code and the same JSON findings either way, because `lint`
     /// never reads a review's output.
     #[test]
-    fn tm21_edit_like_provider_text_reaches_no_fixer_recipe_call_or_lint_verdict_change() {
+    fn heavy_tm21_edit_like_provider_text_reaches_no_fixer_recipe_call_or_lint_verdict_change() {
         let world = World::new(SLOPPY_REWRITE, &configured());
         world.trust();
         let before = world.lint("new.md");

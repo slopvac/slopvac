@@ -199,7 +199,7 @@ fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
 /// the operand `z` reaches `z/slopvac.toml`, and its failure is reported with that file
 /// (config.md, section 1.3, and section 2, rule 12).
 #[test]
-fn a_named_config_failure_precedes_the_config_warnings() {
+fn heavy_a_named_config_failure_precedes_the_config_warnings() {
     let tree = Tree::new();
     tree.write(
         "a/slopvac.toml",
@@ -525,7 +525,8 @@ fn error_codes(stderr: &str) -> Vec<&str> {
 /// is refused, and `lint` and `genre` read each as explicit. With `--config a/slopvac.toml`,
 /// `b/y.md` takes `a/`'s plugins, and its genre is unknown.
 #[test]
-fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_its_own_plugin() {
+fn heavy_validate_two_documents_from_outside_both_projects_checks_each_genre_against_its_own_plugin()
+ {
     let tree = Tree::new();
     for (project, id) in [("a", "alpha"), ("b", "beta")] {
         let plugin = Plugin {
@@ -750,7 +751,7 @@ fn review_reads_the_config_of_the_revised_file() {
 /// of the revised file's online config gets the one request; with the two `[network]` settings
 /// swapped, the run is offline and the provider never starts.
 #[test]
-fn review_takes_the_provider_and_offline_mode_of_the_revised_files_config() {
+fn heavy_review_takes_the_provider_and_offline_mode_of_the_revised_files_config() {
     use crate::review_plugin::{World, configured, stderr};
     let docs = (
         "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n",
@@ -951,7 +952,7 @@ fn an_unreached_plugin_config_leaves_its_bare_keys_unchecked() {
 /// lists no plugin, linted. `--category alpha:c` runs that category in `a/x.md` and no category
 /// in `b/y.md`. A name that no set defines is still a usage error.
 #[test]
-fn a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted() {
+fn nightly_a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted() {
     let tree = Tree::new();
     tree.data_project("a", "alpha", "alphaword");
     tree.write("b/slopvac.toml", "schema_version = 3\n");
@@ -1003,7 +1004,7 @@ fn assert_selection_unknown(run: &Run, name: &str) {
 /// plugin `alpha` loaded and `c/`'s set failed, so `--disable alpha:c.typo` and
 /// `--category alpha:typo` are still unknown selectors.
 #[test]
-fn a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector() {
+fn heavy_a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector() {
     let tree = Tree::new();
     tree.data_project("a", "alpha", "alphaword");
     tree.project(

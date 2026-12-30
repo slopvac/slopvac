@@ -31,7 +31,7 @@ fn migrate(dir: &std::path::Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn a_cr_only_document_is_rewritten_byte_for_byte_after_its_example() {
+fn heavy_a_cr_only_document_is_rewritten_byte_for_byte_after_its_example() {
     let dir = tempfile::tempdir().expect("temp dir");
     let doc = dir.path().join("a.md");
     let before = format!("```\r{OLD}\r```\r\rText\r{OLD}\rMore\r");
@@ -46,7 +46,7 @@ fn a_cr_only_document_is_rewritten_byte_for_byte_after_its_example() {
 }
 
 #[test]
-fn a_fence_in_a_list_item_keeps_its_example_and_the_later_directive_is_rewritten() {
+fn heavy_a_fence_in_a_list_item_keeps_its_example_and_the_later_directive_is_rewritten() {
     let dir = tempfile::tempdir().expect("temp dir");
     let doc = dir.path().join("a.md");
     let before = format!("- step\n  ```\n  {OLD}\n  ```\n\nText\n{OLD}\n");

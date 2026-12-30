@@ -41,7 +41,7 @@ struct Divergence {
 }
 
 #[test]
-fn fixed_text_matches_the_2x_reference() {
+fn nightly_fixed_text_matches_the_2x_reference() {
     let fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(manifest().join("tests/fixtures/fix-parity.json")).unwrap(),
     )

@@ -1362,7 +1362,7 @@ mod tests {
         /// Text the tree builder moves gives offsets out of source order, so the cursor must
         /// find the right line after a step back or a jump forward.
         #[test]
-        fn the_line_cursor_finds_the_line_of_offsets_in_any_order(
+        fn nightly_the_line_cursor_finds_the_line_of_offsets_in_any_order(
             lines in proptest::collection::vec("[a-z]{0,3}(\n|\r\n|\r)?", 0..20),
             picks in proptest::collection::vec(proptest::arbitrary::any::<proptest::sample::Index>(), 0..40),
         ) {
@@ -1431,7 +1431,7 @@ mod tests {
         /// Multibyte text before and around openers: the gap endpoints are byte offsets and
         /// often fall inside a code point.
         #[test]
-        fn the_opener_index_answers_as_the_scan_did_on_multibyte_text(
+        fn nightly_the_opener_index_answers_as_the_scan_did_on_multibyte_text(
             source in "(<|</|<!|a|é|日|😀| |<日|<é){0,16}",
             end in 0usize..70,
             start in 0usize..70,

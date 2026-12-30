@@ -206,7 +206,7 @@ fn a_typed_document_rule_finds_the_sentence_of_each_match_in_log_work() {
 }
 
 #[test]
-fn a_document_rule_builds_no_sentence_the_blocks_already_hold() {
+fn nightly_a_document_rule_builds_no_sentence_the_blocks_already_hold() {
     // 60,000 headings of 7 bytes: the document may hold 118,036 sentences. The blocks hold
     // one each, and the document text reads those, so a document rule builds no more.
     let headings = 60_000;

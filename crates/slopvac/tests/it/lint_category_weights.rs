@@ -102,8 +102,7 @@ fn rule_ids(doc: &Value) -> Vec<&str> {
 // document score: the first comparison would fail if the flag kept the weight.
 #[rstest]
 #[case::bare("orwell")]
-#[case::qualified("core:orwell")]
-fn disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str) {
+fn heavy_disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str) {
     let (_, flagged) = Project::new(WEIGHTED, DOC).lint(&["--disable", name]);
     let off_in_config = format!("{WEIGHTED}severity = \"off\"\n");
     let (_, config_off) = Project::new(&off_in_config, DOC).lint(&[]);
@@ -117,6 +116,13 @@ fn disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str) {
         score(&flagged),
         score(&rule_off)
     );
+}
+
+// The cases of `heavy_disabling_a_category_gives_it_no_share_of_the_score` that run in the nightly tier.
+#[rstest]
+#[case::qualified("core:orwell")]
+fn nightly_disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str) {
+    heavy_disabling_a_category_gives_it_no_share_of_the_score(name)
 }
 
 // With `--category orwell --category prose-craft`, every other category is off and has no

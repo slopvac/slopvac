@@ -106,7 +106,7 @@ fn install_backtracking_plugin(project: &Path, home: &Path) {
 }
 
 #[test]
-fn a_run_stopped_by_the_match_limit_does_not_pass() {
+fn nightly_a_run_stopped_by_the_match_limit_does_not_pass() {
     let (_sandbox, project, home) = sandbox();
     install_backtracking_plugin(&project, &home);
     fs::write(project.join("doc.md"), format!("{}b\n", "a".repeat(64))).unwrap();

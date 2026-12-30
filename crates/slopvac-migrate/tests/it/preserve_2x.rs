@@ -233,7 +233,7 @@ fn differences(
 }
 
 #[test]
-fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
+fn nightly_every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let vectors: Value = serde_json::from_str(&fs::read_to_string(
         crate_dir().join("tests/fixtures/preserve/vectors.json"),
     )?)?;

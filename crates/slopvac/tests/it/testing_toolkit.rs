@@ -107,7 +107,7 @@ proptest! {
     /// the binary in an empty directory, so the case count stays low and an
     /// argument like `/` cannot walk the host's file system.
     #[test]
-    fn arbitrary_arguments_never_crash(args in proptest::collection::vec(contained_word(), 0..4)) {
+    fn heavy_arbitrary_arguments_never_crash(args in proptest::collection::vec(contained_word(), 0..4)) {
         let dir = tempfile::tempdir().expect("temp dir");
         let verdict = clean_exit(slopvac_in(dir.path()).args(&args), CASE_TIMEOUT);
         prop_assert!(verdict.is_ok(), "{}", verdict.unwrap_err());

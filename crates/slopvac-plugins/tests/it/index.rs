@@ -414,7 +414,7 @@ fn a_repeated_x_key_is_an_error(#[case] doc: String, #[case] pointer: &str) {
 }
 
 #[test]
-fn index_new_refuses_entries_whose_canonical_document_is_over_the_cap() {
+fn heavy_index_new_refuses_entries_whose_canonical_document_is_over_the_cap() {
     // Each entry has a 2048-character source, about 3 KiB canonical, so 12000 pass 32 MiB.
     let entries: Vec<IndexEntry> = (0..12_000)
         .map(|i| {
@@ -458,7 +458,7 @@ fn canonical_len(doc: &str) -> usize {
 }
 
 #[test]
-fn parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it() {
+fn nightly_parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it() {
     let per_entry = compact_doc(2).len() - compact_doc(1).len();
     let mut n = MAX_INDEX_BYTES / per_entry;
     let mut doc = compact_doc(n);
@@ -633,7 +633,7 @@ fn with_source_len(len: usize) -> String {
 }
 
 #[test]
-fn build_refuses_output_the_reader_would_refuse() {
+fn heavy_build_refuses_output_the_reader_would_refuse() {
     // 32768 entries of 1024 characters is 32 MiB of description text alone.
     let listings = (0..32_768).map(|i| {
         listing(

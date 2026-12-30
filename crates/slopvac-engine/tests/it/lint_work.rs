@@ -28,7 +28,7 @@ const SECTION: &str = "## Setup\n\nGo on. See [the guide](https://example.test/a
 const STEPS_PER_BYTE: usize = 8;
 
 #[test]
-fn a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size() {
+fn nightly_a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size() {
     let engine = engine(&[]);
     for sections in [500, 1_000, 2_000, 4_000] {
         let source = format!("# Top\n\n{}", SECTION.repeat(sections));

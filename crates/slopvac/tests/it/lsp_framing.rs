@@ -133,7 +133,7 @@ fn exit_without_shutdown_still_exits_one() {
 }
 
 #[test]
-fn a_hostile_length_before_the_handshake_is_a_protocol_error() {
+fn heavy_a_hostile_length_before_the_handshake_is_a_protocol_error() {
     for length in [
         "68157441",
         "3000000000",
@@ -235,7 +235,7 @@ fn an_error_never_quotes_the_client() {
 #[cfg(unix)]
 #[test]
 #[should_panic(expected = "timeout")]
-fn a_child_that_never_reads_stdin_fails_by_timeout() {
+fn nightly_a_child_that_never_reads_stdin_fails_by_timeout() {
     let mut cmd = Command::new("sleep");
     cmd.arg("60");
     run_within(cmd, vec![b'a'; 1 << 20], Duration::from_secs(2));

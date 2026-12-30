@@ -37,7 +37,7 @@ fn published(server: &Server, uri: &str) -> TestResult<Value> {
 /// A document one byte over the cap gets one `document-too-large` diagnostic and no finding,
 /// the session stays up, and a later document is linted and the shutdown exits with success.
 #[test]
-fn a_document_over_the_cap_is_refused_and_the_session_stays_up() -> TestResult {
+fn nightly_a_document_over_the_cap_is_refused_and_the_session_stays_up() -> TestResult {
     let dir = tempfile::tempdir()?;
     fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n")?;
     let root = dir.path().canonicalize()?;

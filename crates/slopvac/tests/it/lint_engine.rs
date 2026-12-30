@@ -1226,7 +1226,7 @@ fn a_local_file_named_like_a_renamed_external_identity_keeps_its_own_name_in_sar
 }
 
 #[test]
-fn the_legacy_profile_style_applies_only_when_the_config_lists_it() {
+fn nightly_the_legacy_profile_style_applies_only_when_the_config_lists_it() {
     // `prose-craft.command-prompt` ships as a warning; the 2.x normal levels turn it off.
     let text = "# Title\n\nRun the setup:\n\n```sh\n$ make build\n```\n\nThen use `$ make test` to check.\n";
     let listed_config = "schema_version = 3\nstyles = [\"core:legacy-normal\"]\n";
@@ -1259,7 +1259,7 @@ fn history_severity(genre: &str, shift: i64) -> Option<String> {
 }
 
 #[test]
-fn a_genre_tolerance_survives_a_severity_shift() {
+fn nightly_a_genre_tolerance_survives_a_severity_shift() {
     // The rule ships as a warning. `change-comms` turns it off, `internal` makes it a
     // suggestion, and `reference` leaves it a warning.
     assert_eq!(history_severity("reference", 0).as_deref(), Some("warning"));

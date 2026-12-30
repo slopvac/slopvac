@@ -619,7 +619,9 @@ mod conformance {
     #[rstest]
     #[case::stalls(0)]
     #[case::trickles(1)]
-    fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick: usize) {
+    fn nightly_i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(
+        #[case] per_tick: usize,
+    ) {
         let hold = Hold::default();
         let slow = slow_host(per_tick, &hold);
         let (_server, good) = https_index(200, one().to_json().into_bytes());

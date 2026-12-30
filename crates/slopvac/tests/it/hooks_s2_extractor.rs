@@ -57,7 +57,7 @@ fn segments(world: &World, segments: &[Value]) {
 /// hook, is refused with `input-unsupported` and sent to no hook, rather than classified from
 /// text that `lint` does not lint. The refusal reuses this world and its one lint run.
 #[test]
-fn a_mapped_suffix_sends_the_whole_file_to_the_hook() {
+fn heavy_a_mapped_suffix_sends_the_whole_file_to_the_hook() {
     let world = world();
     let source = format!("= Title\n\nPara {FREE}.\n");
     world.write("guide.adoc", &source);
@@ -93,7 +93,7 @@ fn a_mapped_suffix_sends_the_whole_file_to_the_hook() {
 ///
 /// **No fix.** A finding from an extracted file carries no `fix`.
 #[test]
-fn a_finding_maps_exactly_in_a_verbatim_segment_and_to_the_whole_span_in_a_converted_one() {
+fn heavy_a_finding_maps_exactly_in_a_verbatim_segment_and_to_the_whole_span_in_a_converted_one() {
     let world = world();
     let source = format!("= T\n\nFirst {FREE} here.\n\n*Second* {FREE} there.\n");
     world.write("guide.adoc", &source);
@@ -204,7 +204,7 @@ fn a_non_utf8_mapped_file_is_input_not_utf8_and_not_sent() {
 #[case::inside_a_character(vec![(0, 1)])]
 #[case::out_of_order(vec![(10, 14), (0, 4)])]
 #[case::overlapping(vec![(0, 8), (6, 12)])]
-fn a_bad_segment_list_makes_the_file_unchecked(#[case] spans: Vec<(usize, usize)>) {
+fn heavy_a_bad_segment_list_makes_the_file_unchecked(#[case] spans: Vec<(usize, usize)>) {
     let world = world();
     // `é` is two bytes at 0..2.
     let source = format!("é {FREE} one two three four.\n");
@@ -275,7 +275,7 @@ fn a_malformed_suffix_key_is_config_invalid_value(#[case] key: &str) {
 #[rstest]
 #[case::thirty_three_bytes(33, true)]
 #[case::thirty_two_bytes(32, false)]
-fn the_key_length_limit_is_32_bytes(#[case] len: usize, #[case] refused: bool) {
+fn heavy_the_key_length_limit_is_32_bytes(#[case] len: usize, #[case] refused: bool) {
     let key = format!(".{}", "a".repeat(len - 1));
     assert_eq!(key.len(), len);
     let cfg = config(
@@ -304,7 +304,7 @@ fn the_key_length_limit_is_32_bytes(#[case] len: usize, #[case] refused: bool) {
 #[rstest]
 #[case::two_segments(".tpl.adoc")]
 #[case::digits(".a1.b2")]
-fn a_well_formed_suffix_key_is_accepted(#[case] key: &str) {
+fn heavy_a_well_formed_suffix_key_is_accepted(#[case] key: &str) {
     let cfg = config(
         "",
         &format!("[hooks.extractors]\n{key:?} = \"acme:asciidoc\"\n"),
@@ -323,7 +323,7 @@ fn a_well_formed_suffix_key_is_accepted(#[case] key: &str) {
 /// **Suffix spelling.** A file name matches a key when its ASCII-lowercased name ends with the
 /// key.
 #[test]
-fn the_file_name_is_lowercased_before_it_is_matched() {
+fn heavy_the_file_name_is_lowercased_before_it_is_matched() {
     let world = world();
     world.write("GUIDE.ADOC", "text\n");
     segments(&world, &[seg((0, 4), "prose")]);
@@ -359,7 +359,7 @@ fn a_key_that_a_built_in_reads_is_refused(#[case] key: &str) {
 
 /// **No competition with built-ins.** Among mapped keys, the longest match wins.
 #[test]
-fn the_longest_mapped_key_wins() {
+fn heavy_the_longest_mapped_key_wins() {
     let hooks = [
         extractor("plain", &[".adoc"]),
         extractor("tpl", &[".tpl.adoc"]),
@@ -395,7 +395,7 @@ fn the_longest_mapped_key_wins() {
 /// text kinds. A mapped suffix is selected by a walk. `lint` reads no ignore file for any kind,
 /// so none is tested here.
 #[test]
-fn a_walked_mapped_file_is_selected_unless_excluded() {
+fn heavy_a_walked_mapped_file_is_selected_unless_excluded() {
     let world = World::new(
         &[extractor("asciidoc", &[".adoc"])],
         &adoc_cfg("exclude = [\"skip/**\"]\n"),
@@ -488,7 +488,7 @@ fn a_named_excluded_mapped_file_gets_the_input_excluded_notice() {
 /// **Diff scope.** `--diff` keeps a finding when its mapped span touches a changed line of
 /// the file.
 #[test]
-fn diff_keeps_a_finding_whose_mapped_span_touches_a_changed_line() {
+fn heavy_diff_keeps_a_finding_whose_mapped_span_touches_a_changed_line() {
     let world = world();
     let v1 = format!("line one {FREE}\nline two {FREE}\nline three {FREE}\n");
     world.write("guide.adoc", &v1);
@@ -620,7 +620,7 @@ fn a_mapping_the_manifest_does_not_claim_is_config_hook_unclaimed(
 /// **Negotiated claims.** A reply that adds `suffixes` outside the manifest's list for that
 /// hook is `plugin-declaration-mismatch`, and the plugin is killed.
 #[test]
-fn a_reply_that_adds_a_suffix_is_a_declaration_mismatch() {
+fn heavy_a_reply_that_adds_a_suffix_is_a_declaration_mismatch() {
     let world = world();
     world.write("guide.adoc", "text\n");
     world.script(&json!({"init_hooks": [
@@ -642,7 +642,7 @@ fn a_reply_that_adds_a_suffix_is_a_declaration_mismatch() {
 /// **Failure.** An extractor process that dies leaves its file unchecked under the failure's
 /// code, and the run exits 2.
 #[test]
-fn an_extractor_process_that_dies_leaves_the_file_unchecked() {
+fn heavy_an_extractor_process_that_dies_leaves_the_file_unchecked() {
     let world = world();
     world.write("guide.adoc", "text\n");
     world.script(&json!({"die_on": "extractor/extract"}));

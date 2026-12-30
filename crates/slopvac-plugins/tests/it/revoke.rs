@@ -2238,7 +2238,7 @@ fn rotate_through_fifos(r: &Arc<Rotation>, revoked: &[&str]) -> (RotationResult,
 /// A rotation that stalls after it has read both FIFOs fails the test at the deadline
 /// instead of hanging it.
 #[test]
-fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
+fn nightly_k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
     let r = Arc::new(Rotation::new(&key(OLD_PUB)));
     let (release, stall) = std::sync::mpsc::channel::<()>();
     let (exited, exit) = std::sync::mpsc::channel::<()>();

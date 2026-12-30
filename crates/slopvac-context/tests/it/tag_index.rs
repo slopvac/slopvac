@@ -718,7 +718,7 @@ fn crossed_cell(elsewhere: usize) -> Vec<(Tag, usize)> {
 /// 51 looks each, for a gate of `c0` and 16 other kinds and for one of `c0` and 64. Both
 /// are wide, above the threshold of eight.
 #[test]
-fn repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width() {
+fn nightly_repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width() {
     let pieces = crossed_cell(64);
     for width in [16, 64] {
         let free = TagIndex::from_pieces(pieces.clone());

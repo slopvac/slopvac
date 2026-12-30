@@ -985,7 +985,7 @@ mod runaway {
     /// overflow before or after the exit, so a single run proves nothing; every run must
     /// still leave nothing behind.
     #[test]
-    fn a_fast_exit_with_oversized_output_still_stops_the_background_child() {
+    fn heavy_a_fast_exit_with_oversized_output_still_stops_the_background_child() {
         let repo = repo!();
         for _ in 0..10 {
             let shim = shim("head -c 300000 /dev/zero");

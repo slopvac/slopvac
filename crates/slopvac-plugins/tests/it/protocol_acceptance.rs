@@ -509,7 +509,7 @@ const REPLY_AREAS: &[&str] = &[
 ];
 
 #[test]
-fn hook_replies() {
+fn heavy_hook_replies() {
     run_areas(REPLY_AREAS);
 }
 

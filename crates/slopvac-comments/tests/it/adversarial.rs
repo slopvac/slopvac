@@ -52,7 +52,7 @@ fn many_elixir_and_julia_docstrings_scale_linearly() {
 /// open blocks for each string does about 10^10 checks here and does not finish in test
 /// time.
 #[test]
-fn julia_strings_inside_deeply_nested_blocks_extract() {
+fn nightly_julia_strings_inside_deeply_nested_blocks_extract() {
     let n = 100_000;
     let source = format!(
         "{}function g()\n{}",

@@ -71,7 +71,7 @@ fn run(engine: &Engine, source: &str) -> (usize, usize) {
 #[rstest]
 #[case::lexical_findings(lexical())]
 #[case::diagram_findings(diagram())]
-fn doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work(
+fn nightly_doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work(
     #[case] shape: (Engine, impl Fn(usize) -> String, usize),
 ) {
     let (engine, source, per_section) = shape;

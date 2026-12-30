@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn the_final_gate_measures_the_vector_frames_as_serialized() {
+    fn nightly_the_final_gate_measures_the_vector_frames_as_serialized() {
         let file = frames();
         let extractor = template_extractor(&file);
         for case in rows(&file, "frames") {

@@ -278,7 +278,7 @@ fn a_paragraph_without_a_usable_id_gets_its_position() {
 /// 2,000 paragraphs with distinct ids each get a locator from their own id. The unit test
 /// `paragraph_id_work_grows_linearly` bounds the work of the id checks.
 #[test]
-fn many_distinct_paragraph_ids_each_name_their_paragraph() {
+fn nightly_many_distinct_paragraph_ids_each_name_their_paragraph() {
     let mut body = String::new();
     for n in 0..2_000_u32 {
         write!(

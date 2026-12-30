@@ -2,7 +2,7 @@
 
 | Path | What it is |
 | --- | --- |
-| `pattern-parity.json` | A frozen corpus and the spans the shipped matcher (PCRE2) finds in each text for every lexical core rule. Spans are code points. It is the 3.0 regression record. Written by `record_parity.py`. The `full_corpus` test in `tests/it/core_rules.rs` snapshots the same spans in bytes over all of its texts; nextest excludes that binary from pull request runs, so it runs nightly. |
+| `pattern-parity.json` | A frozen corpus and the spans the shipped matcher (PCRE2) finds in each text for every lexical core rule. Spans are code points. It is the 3.0 regression record. Written by `record_parity.py`. The `nightly_full_corpus` test in `tests/it/core_rules.rs` snapshots the same spans in bytes over all of its texts; nextest excludes that binary from pull request runs, so it runs nightly. |
 | `record_parity.py` | Builds the corpus texts and writes `pattern-parity.json`. The spans come from the `record-parity` example of this crate (`examples/record_parity.rs`). `--check` fails when the stored spans are stale. |
 | `token-cover.json` | The texts of the pull request span snapshots in `tests/it/token_spans.rs`. Written by `derive_token_cover.py` from `pattern-parity.json` and the core category files. |
 | `derive_token_cover.py` | Selects the texts that cover every rule and matched-form pair of the corpus, adds every text with U+0130 or U+0131, and adds a probe for each declared token that no corpus text matches. |
@@ -25,10 +25,10 @@ The core category files in `crates/slopvac-plugin-loader/core/categories/` are g
    python3 scripts/generated.py --write --only parity-corpus --only token-cover
    ```
 
-4. Run the span snapshot tests of `tests/it/token_spans.rs` and `full_corpus` in `tests/it/core_rules.rs`. A changed snapshot fails its test and leaves a pending `.snap.new` file beside the accepted one. Review each change, then accept or reject it:
+4. Run the span snapshot tests of `tests/it/token_spans.rs` and `nightly_full_corpus` in `tests/it/core_rules.rs`. A changed snapshot fails its test and leaves a pending `.snap.new` file beside the accepted one. Review each change, then accept or reject it:
 
    ```sh
-   INSTA_UPDATE=new cargo nextest run -p slopvac-rules --ignore-default-filter --no-fail-fast -E 'test(/^token_spans::|^core_rules::full_corpus$/)'
+   INSTA_UPDATE=new cargo nextest run -p slopvac-rules --ignore-default-filter --no-fail-fast -E 'test(/^token_spans::|^core_rules::nightly_full_corpus$/)'
    cargo insta review
    ```
 

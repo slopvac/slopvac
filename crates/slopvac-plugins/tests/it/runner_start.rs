@@ -285,7 +285,7 @@ mod stress {
     }
 
     #[test]
-    fn plugins_started_at_once_reach_initialize_in_every_round() {
+    fn nightly_plugins_started_at_once_reach_initialize_in_every_round() {
         let mut failed = 0;
         let mut first = None;
         for _ in 0..ROUNDS {

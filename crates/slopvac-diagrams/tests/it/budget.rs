@@ -197,7 +197,7 @@ fn escaped_mermaid_attribute_labels_count_toward_the_retained_byte_budget() {
 }
 
 #[test]
-fn a_draw_io_page_after_an_exhausted_budget_is_never_read() {
+fn heavy_a_draw_io_page_after_an_exhausted_budget_is_never_read() {
     // The first page fills the fragment budget. The second page is malformed, and reading
     // it would turn the status into Malformed.
     let mut src = String::from("<mxfile><diagram name=\"One\"><mxGraphModel><root>");

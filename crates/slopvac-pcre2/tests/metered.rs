@@ -48,7 +48,7 @@ fn metered(pattern: &str) -> MeteredRegex {
 #[case::spaced_count(r"(*NO_JIT)(*NO_START_OPT)(?!a{ 4000 }).", "a".repeat(3_999))]
 #[case::lookbehind_walk(r"(*NO_JIT)(?<!.{4000})a", "a".repeat(3_999))]
 #[case::lookbehind_walk_jit(r"(?<!.{4000})a", "a".repeat(3_999))]
-fn a_catastrophic_pattern_spends_the_budget_and_is_abandoned(
+fn heavy_a_catastrophic_pattern_spends_the_budget_and_is_abandoned(
     #[case] pattern: &str,
     #[case] subject: String,
 ) {

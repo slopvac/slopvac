@@ -1030,7 +1030,7 @@ fn staged_git_trees_child() {
 /// (slopvac-8l4.9.185). The child process lowers its own limit.
 #[cfg(unix)]
 #[test]
-fn a_sync_of_more_git_plugins_than_free_descriptors_installs_them_all() {
+fn heavy_a_sync_of_more_git_plugins_than_free_descriptors_installs_them_all() {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "sync_git::staged_git_trees_child", "--nocapture"])
         .env(STAGED_GIT_CHILD, "1")
@@ -1662,7 +1662,7 @@ fn huge(last: u8) -> Vec<u8> {
 // revert-check. Linux only: macOS enforces no memory limit (residual R2).
 #[cfg(target_os = "linux")]
 #[test]
-fn a_deep_delta_chain_to_a_huge_object_is_stopped_by_the_memory_cap() {
+fn nightly_a_deep_delta_chain_to_a_huge_object_is_stopped_by_the_memory_cap() {
     let (a, b) = (huge(1), huge(2));
     let files: &[(&str, &[u8])] = &[("a.bin", &a), ("b.bin", &b)];
     let remote = Remote::with_files(files, &[]);

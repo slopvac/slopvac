@@ -469,7 +469,7 @@ fn assert_the_plugin_runs_in_its_managed_environment(world: &World) {
 /// wheel, trust verifies it, and lint loads the plugin's rules and runs its reporter with the
 /// environment's interpreter, in isolated mode.
 #[test]
-fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() {
+fn nightly_live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() {
     let Some(world) = live() else {
         return;
     };
@@ -481,7 +481,7 @@ fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() 
 /// the files beside it keeps working: here a `uv` wrapper that runs `uv-real` from its own
 /// directory, first on `PATH` in a directory only the current user can write.
 #[test]
-fn live_a_trusted_uv_wrapper_runs_from_its_own_directory() {
+fn nightly_live_a_trusted_uv_wrapper_runs_from_its_own_directory() {
     let Some(uv) = live_uv() else {
         return;
     };
@@ -505,7 +505,7 @@ fn live_a_trusted_uv_wrapper_runs_from_its_own_directory() {
 /// there, so the fixture copies it into a directory only the current user can write, and the
 /// plugin runs in its managed environment.
 #[test]
-fn live_a_uv_in_a_world_writable_directory_is_copied_to_a_trusted_one() {
+fn nightly_live_a_uv_in_a_world_writable_directory_is_copied_to_a_trusted_one() {
     let Some(uv) = live_uv() else {
         return;
     };

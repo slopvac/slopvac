@@ -411,7 +411,7 @@ fn tm44_limits_stop_bombs() {
 }
 
 #[test]
-fn a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error() {
+fn nightly_a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error() {
     // One file of 257 MiB: past the 256 MiB a stored tree may hold. Each MiB is a gzip member
     // of its own, so the archive stays small and is built once.
     const MIB: usize = 1 << 20;
@@ -1167,7 +1167,7 @@ fn tm44_pax_size_and_sparse_overrides_are_refused() {
 }
 
 #[test]
-fn a_node_limit_above_the_verification_ceiling_is_clamped_to_it() {
+fn nightly_a_node_limit_above_the_verification_ceiling_is_clamped_to_it() {
     // 20 001 one-byte files against a requested limit of usize::MAX. The
     // verification ceiling is 20 000, so extraction must stop first.
     let names: Vec<String> = (0..20_001).map(|i| format!("f{i}")).collect();
@@ -1353,7 +1353,7 @@ mod hostile_store {
     }
 
     #[test]
-    fn tm46_an_oversized_cached_tree_is_quarantined_not_walked_on_reinstall() {
+    fn nightly_tm46_an_oversized_cached_tree_is_quarantined_not_walked_on_reinstall() {
         let store = Store::new("oversized");
         let a = archive(&[file("a", b"good")]);
         let first = extract(&store, &a).unwrap();
@@ -1711,7 +1711,7 @@ fn only_a_quarantine_name_in_the_form_evict_writes_is_swept() {
 
 #[cfg(unix)]
 #[test]
-fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
+fn nightly_a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
@@ -1818,7 +1818,7 @@ fn entries_a_sweep_lists_and_skips_use_up_its_listing_bound() {
 /// each sweep removes part of an expired quarantine in `.staging` (#1408 review, round 3).
 #[cfg(unix)]
 #[test]
-fn repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store() {
+fn nightly_repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = support::scratch();
     let store = private_store(&scratch, true);
@@ -1847,7 +1847,7 @@ fn repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store() {
 
 #[cfg(unix)]
 #[test]
-fn an_empty_quarantine_uses_up_budget() {
+fn nightly_an_empty_quarantine_uses_up_budget() {
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
     // A sweep lists its bound of them, and deleting each costs one of the rest.

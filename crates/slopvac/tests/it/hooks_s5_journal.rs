@@ -186,7 +186,7 @@ fn a_journal_whose_root_identity_differs_is_not_read() {
 ///
 /// A second `--apply` runs inside the first, at its `pending` step.
 #[test]
-fn a_second_apply_while_one_runs_is_refused_with_recipe_journal_busy() {
+fn heavy_a_second_apply_while_one_runs_is_refused_with_recipe_journal_busy() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     let err = world.logs().join("inner.err");
@@ -246,7 +246,7 @@ fn a_remove_while_an_apply_runs_is_refused_with_recipe_journal_busy() {
 /// After a run the lock is free: the next run is not busy. After a crash the lock is free
 /// too, because it belongs to the dead process.
 #[test]
-fn the_lock_is_free_after_a_run_and_after_a_crash() {
+fn nightly_the_lock_is_free_after_a_run_and_after_a_crash() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(&["--apply"], &Hook::new().stop_at("pending", "f.md"));
@@ -267,7 +267,7 @@ fn the_lock_is_free_after_a_run_and_after_a_crash() {
 /// A new file gets a `create` entry, an owned replacement a `replace` entry, a merge a `merge`
 /// entry.
 #[test]
-fn an_entry_records_plugin_harness_and_action() {
+fn heavy_an_entry_records_plugin_harness_and_action() {
     let world = World::new();
     world.put("m.md", "top\n");
     world.plan(&[write("c.md", "1\n"), merge("m.md", &block("x"))]);
@@ -319,7 +319,7 @@ fn an_entry_records_plugin_harness_and_action() {
 /// again plugin records the hash of its new approval, never the lock's digest (plugin-protocol.md,
 /// section 11.3).
 #[test]
-fn a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
+fn heavy_a_rebuilt_and_trusted_again_plugin_records_another_trust_hash() {
     let world = World::new();
     let approved = |world: &World| -> Vec<String> {
         slopvac_plugins::trust::TrustStore::open(world.home().join("state/slopvac"))
@@ -429,7 +429,7 @@ fn a_pending_entry_holds_the_staged_identity() {
 /// A crash after the rename, before `done`: the next run marks it done without writing it
 /// again, and the file is owned, so `--remove` deletes it.
 #[test]
-fn a_stop_after_the_rename_is_recovered_as_committed() {
+fn heavy_a_stop_after_the_rename_is_recovered_as_committed() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(&["--apply"], &Hook::new().stop_at("renamed", "f.md"));
@@ -456,7 +456,7 @@ fn a_stop_after_the_rename_is_recovered_as_committed() {
 #[rstest]
 #[case("pending")]
 #[case("guarded")]
-fn a_stop_before_the_rename_is_recovered_as_not_committed(#[case] point: &str) {
+fn heavy_a_stop_before_the_rename_is_recovered_as_not_committed(#[case] point: &str) {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(&["--apply"], &Hook::new().stop_at(point, "f.md"));
@@ -477,7 +477,7 @@ fn a_stop_before_the_rename_is_recovered_as_not_committed(#[case] point: &str) {
 ///
 /// The same for a replacement of an owned file: the old bytes stay until the next run.
 #[test]
-fn a_stop_before_the_rename_of_a_replacement_keeps_the_old_bytes_until_resume() {
+fn nightly_a_stop_before_the_rename_of_a_replacement_keeps_the_old_bytes_until_resume() {
     let world = World::new();
     world.plan(&[write("f.md", "v1\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -495,7 +495,7 @@ fn a_stop_before_the_rename_of_a_replacement_keeps_the_old_bytes_until_resume() 
 ///
 /// A temporary file that changed since staging is kept.
 #[test]
-fn a_changed_temporary_file_is_not_deleted_by_recovery() {
+fn heavy_a_changed_temporary_file_is_not_deleted_by_recovery() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     let touch = "for t in $(ls -A | grep -v -e '^f.md$' -e '^slopvac.toml$' -e '^plugins$' -e '^.slopvac$'); do echo changed >> \"$t\"; done\nexit 99";
@@ -515,7 +515,7 @@ fn a_changed_temporary_file_is_not_deleted_by_recovery() {
 ///
 /// A pending entry versus a foreign file with the same bytes and another inode.
 #[test]
-fn a_foreign_file_with_identical_bytes_after_pending_is_abandoned_not_adopted() {
+fn heavy_a_foreign_file_with_identical_bytes_after_pending_is_abandoned_not_adopted() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(
@@ -538,7 +538,7 @@ fn a_foreign_file_with_identical_bytes_after_pending_is_abandoned_not_adopted() 
 ///
 /// `--remove` keeps the file, and the entry is gone after that run.
 #[test]
-fn remove_keeps_an_abandoned_file_and_reports_the_entry_once() {
+fn heavy_remove_keeps_an_abandoned_file_and_reports_the_entry_once() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(
@@ -558,7 +558,7 @@ fn remove_keeps_an_abandoned_file_and_reports_the_entry_once() {
 ///
 /// A later `write` to the path is refused as an existing file.
 #[test]
-fn an_abandoned_entry_owns_nothing() {
+fn nightly_an_abandoned_entry_owns_nothing() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(
@@ -577,7 +577,7 @@ fn an_abandoned_entry_owns_nothing() {
 ///
 /// A replacement whose target became a third state after `pending` is abandoned too.
 #[test]
-fn a_replacement_whose_target_became_a_third_state_is_abandoned() {
+fn nightly_a_replacement_whose_target_became_a_third_state_is_abandoned() {
     let world = World::new();
     world.plan(&[write("f.md", "v1\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -619,7 +619,7 @@ fn remove_resolves_a_pending_write_first() {
 #[case("guarded")]
 #[case("renamed")]
 #[case("done")]
-fn a_resumed_apply_after_a_stop_at_each_write_step_completes(#[case] point: &str) {
+fn heavy_a_resumed_apply_after_a_stop_at_each_write_step_completes(#[case] point: &str) {
     let world = World::new();
     world.plan(&[write("d/f.md", "x\n")]);
     world.setup_hooked(&["--apply"], &Hook::new().stop_at(point, "d/f.md"));
@@ -644,7 +644,7 @@ fn a_resumed_apply_after_a_stop_at_each_write_step_completes(#[case] point: &str
 #[case("unlinked")]
 #[case("pruned")]
 #[case("deleted")]
-fn a_resumed_remove_after_a_stop_at_each_removal_step_completes(#[case] point: &str) {
+fn heavy_a_resumed_remove_after_a_stop_at_each_removal_step_completes(#[case] point: &str) {
     let world = World::new();
     let before = world.tree();
     world.plan(&[write("d/f.md", "x\n")]);

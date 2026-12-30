@@ -119,7 +119,7 @@ fn a_layout_the_migration_cannot_keep_is_refused_with_its_own_reason_before_writ
 /// A layout that the migration keeps lints at the level 2.x measured in each file.
 #[rstest]
 #[case::a_later_category_level_over_an_earlier_off_rule("top-rule-off-then-an-override-category")]
-fn a_layout_the_migration_keeps_reports_the_2x_level_in_each_file(
+fn nightly_a_layout_the_migration_keeps_reports_the_2x_level_in_each_file(
     #[case] name: &str,
 ) -> TestResult {
     let data = vectors()?;

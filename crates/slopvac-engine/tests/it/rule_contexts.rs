@@ -226,7 +226,7 @@ fn case_failures(fixture: &Fixture, case: &Case, engine: &Engine) -> Vec<String>
 }
 
 #[test]
-fn every_context_fixture_case_holds() {
+fn nightly_every_context_fixture_case_holds() {
     let fixtures = fixtures();
     assert!(!fixtures.is_empty());
     let mut failures = Vec::new();

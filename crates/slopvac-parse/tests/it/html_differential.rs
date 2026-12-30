@@ -469,7 +469,7 @@ fn run(cases: u32, seed: u8) -> Result<(), TestError<String>> {
 }
 
 #[test]
-fn generated_documents_match_html5ever() {
+fn nightly_generated_documents_match_html5ever() {
     if let Err(error) = run(5_000, 7) {
         panic!("{error}");
     }
@@ -501,7 +501,7 @@ fn work(source: &str) -> usize {
 }
 
 #[test]
-fn the_corpus_and_generated_documents_stay_far_under_the_work_budget() {
+fn heavy_the_corpus_and_generated_documents_stay_far_under_the_work_budget() {
     // The budget exists for hostile input. Ordinary and merely odd documents must use a
     // small part of it, or it would reject real files.
     let mut sources: Vec<String> = CORPUS.iter().flat_map(|s| variants(s)).collect();

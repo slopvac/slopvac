@@ -224,7 +224,7 @@ fn a_grant_is_bounded_by_the_launcher_encoding(#[case] over: usize) {
 /// that it extends lists the plugin for the run but grants nothing. A config that a plugin
 /// ships is such an extended file, so a plugin cannot grant itself a variable.
 #[test]
-fn an_extended_config_grants_no_variable() {
+fn heavy_an_extended_config_grants_no_variable() {
     let granting = format!(
         "schema_version = 3\n\n{}",
         entry("plugins/acme", Some(&["TOKEN"]))
@@ -277,7 +277,7 @@ fn env_ignored(report: &serde_json::Value) -> Vec<serde_json::Value> {
 /// baseline alone (config.md, section 1.3.1), whatever the nested entry and the manifest name.
 /// Here the nested set is the only one the run starts.
 #[test]
-fn a_nested_config_never_widens_the_grant_of_the_root_config() {
+fn heavy_a_nested_config_never_widens_the_grant_of_the_root_config() {
     let world = world(
         "",
         &entry("plugins/acme", Some(&["TOKEN"])),
@@ -294,7 +294,7 @@ fn a_nested_config_never_widens_the_grant_of_the_root_config() {
 /// In one run, the set of the root config gets the root's grant and the set of a nested config
 /// with its own lock and trust gets the baseline: each start shows its own environment.
 #[test]
-fn the_root_set_is_granted_and_a_nested_set_is_not() {
+fn nightly_the_root_set_is_granted_and_a_nested_set_is_not() {
     let world = world(
         "",
         &entry("plugins/acme", Some(&["TOKEN"])),
@@ -315,7 +315,7 @@ fn the_root_set_is_granted_and_a_nested_set_is_not() {
 #[rstest]
 #[case::run_from_its_directory(true)]
 #[case::named_by_config(false)]
-fn a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
+fn heavy_a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
     let world = world(
         "",
         &entry("plugins/acme", Some(&["TOKEN"])),
@@ -346,7 +346,7 @@ fn a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
 /// own notice, so the count is per config and not per plugin or per run. A nested config
 /// without `env` gets none, and the notice leaves the run complete.
 #[test]
-fn a_nested_config_with_env_entries_gets_one_notice() {
+fn nightly_a_nested_config_with_env_entries_gets_one_notice() {
     let world = world(
         "",
         &entry("plugins/acme", Some(&["TOKEN"])),
@@ -377,7 +377,7 @@ fn a_nested_config_with_env_entries_gets_one_notice() {
 /// the value is in neither the JSON report, its notices, nor standard error with the debug log
 /// on. The failure itself is reported.
 #[test]
-fn a_secret_that_the_plugin_echoes_reaches_no_output() {
+fn heavy_a_secret_that_the_plugin_echoes_reaches_no_output() {
     let world = world(
         "",
         &entry("plugins/acme", Some(&["TOKEN"])),
@@ -444,7 +444,7 @@ const MODES: [(&str, Option<&str>); 2] = [("plain", None), ("actions", Some("tru
 /// in any format, with stderr plain or escaped for GitHub Actions. The JSON report shows the
 /// redaction marker, so the value did reach the host.
 #[test]
-fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
+fn nightly_every_format_redacts_a_value_that_a_granted_plugin_echoes() {
     use hooks_s2_support::{FREE, extractor};
     let name = "SLOPVAC_TEST_SECRET";
     let echo = format!("@@ENV:{name}@@");
@@ -747,7 +747,7 @@ fn lint_granting(
 /// the report of `true.md`, whose path and text hold `true`, as the run without the grant
 /// shows it.
 #[test]
-fn a_short_granted_value_leaves_the_report_unchanged() {
+fn nightly_a_short_granted_value_leaves_the_report_unchanged() {
     let doc = ("true.md", "The CI=true flag is true; we leverage it.\n");
     let [granted, plain] = [true, false].map(|g| lint_granting("CI", "true", doc, g));
     assert_eq!(plain.doc("true.md")["path"], "true.md", "{}", plain.report);
@@ -764,7 +764,7 @@ fn a_short_granted_value_leaves_the_report_unchanged() {
 /// `SHARED=leverage` shows `[redacted:SHARED]` as the text a finding matched and in its message,
 /// and the same input without the grant keeps the word.
 #[test]
-fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
+fn nightly_a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
     let doc = ("doc.md", "We leverage synergy.\n");
     let [granted, plain] = [true, false].map(|g| lint_granting("SHARED", "leverage", doc, g));
     let (shown, kept) = (matched_texts(&granted), matched_texts(&plain));

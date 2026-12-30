@@ -45,7 +45,7 @@ cargo insta test --check --test-runner nextest -p slopvac --test it -- golden::
 
 The arguments after `--` reach nextest as test-name filters, so a nextest filterset (`-E`) there fails.
 
-The rule examples, issue samples and format samples run on pull requests. The `ci-pr` nextest profile (`.config/nextest.toml`) leaves out the stacklok pages, the corpus documents and the all-Markdown run, and the `nightly` profile runs them.
+The issue samples run on pull requests. The rule examples, format samples and corpus documents are `heavy_` tests: the merge queue runs them and the `ci-pr` nextest profile (`.config/nextest.toml`) leaves them out. The stacklok pages and the all-Markdown run are `nightly_` tests, and the `nightly` profile runs them.
 
 The RST sample needs a docutils that the adapter accepts (the 0.21 series or later). Without one, the test skips the sample and its run, unless `SLOPVAC_RST_LIVE` is set. Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. `tests/test_docutils_pin.py` keeps the three pins in step.
 

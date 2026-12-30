@@ -225,7 +225,7 @@ fn two_under_cap_rule_sets_cross_the_run_rule_limit() {
 /// PCRE2 has no JIT, as a direct compile shows, has no allowance to share; on any other host
 /// `b` alone must run on the JIT.
 #[test]
-fn two_sets_past_the_run_jit_allowance_still_lint() {
+fn heavy_two_sets_past_the_run_jit_allowance_still_lint() {
     let mut tree = Tree::new();
     tree.project("a", "alpha", &["alpha(?:word|term)s?"]);
     tree.project("b", "beta", &["beta(?:word|term)s?"]);

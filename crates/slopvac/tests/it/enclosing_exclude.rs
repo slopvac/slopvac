@@ -117,7 +117,7 @@ fn a_root_exclude_reaches_past_a_malformed_config_between() {
 /// documents sit under the root config, whose `exclude` still drops them.
 #[cfg(unix)]
 #[test]
-fn a_root_exclude_reaches_a_nested_config_linked_from_outside() {
+fn heavy_a_root_exclude_reaches_a_nested_config_linked_from_outside() {
     let dir = project("schema_version = 3\n");
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();

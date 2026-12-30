@@ -367,7 +367,7 @@ fn text_at_the_cap_is_valid_and_one_byte_more_breaches_it() {
 }
 
 #[test]
-fn skipped_entries_count_against_the_segment_budget() {
+fn nightly_skipped_entries_count_against_the_segment_budget() {
     let segments: Vec<_> = (0..999_999).map(|i| seg("a", &i.to_string())).collect();
     let at_cap = read(
         ReadOutcome::Extracted,

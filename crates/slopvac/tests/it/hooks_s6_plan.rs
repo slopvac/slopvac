@@ -147,7 +147,7 @@ fn diff_prints_the_content_through_the_terminal_escape() {
 #[rstest::rstest]
 #[case::at_the_cap(1000, None)]
 #[case::past_the_cap(1001, Some("plugin-protocol-violation"))]
-fn a_cap_crossed_by_the_final_drain_refuses_the_plan(
+fn heavy_a_cap_crossed_by_the_final_drain_refuses_the_plan(
     #[case] noise: usize,
     #[case] refused: Option<&str>,
 ) {
@@ -185,7 +185,7 @@ fn a_write_to_a_file_another_harness_owns_is_refused_with_recipe_target_exists()
 /// "A `write` to an existing file is refused with `recipe-target-exists`, unless a `done`
 /// journal entry of the same plugin and harness owns it." (another plugin owns it)
 #[test]
-fn a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists() {
+fn heavy_a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists() {
     let w = World::new(
         &[
             Plugin::new("acme").recipe("kit", &["zed"]),
@@ -217,7 +217,7 @@ fn a_plan_remove_of_a_file_another_harness_owns_is_refused_with_recipe_remove_un
 /// "`slopvac setup acme:zed --remove` ... handles each `done` entry of that plugin and
 /// harness."
 #[test]
-fn remove_handles_only_the_entries_of_its_plugin_and_harness() {
+fn heavy_remove_handles_only_the_entries_of_its_plugin_and_harness() {
     let w = acme_two_harnesses();
     w.plan("acme", "kit", &[write("zed.md", "zed\n")]);
     w.plan("acme", "vim", &[write("vim.md", "vim\n")]);
@@ -239,7 +239,7 @@ fn remove_handles_only_the_entries_of_its_plugin_and_harness() {
 /// `recipe-remove-changed`. Otherwise the host deletes the created file or removes the merged
 /// block".
 #[test]
-fn the_setup_lifecycle_runs_plan_apply_check_edit_and_remove() {
+fn heavy_the_setup_lifecycle_runs_plan_apply_check_edit_and_remove() {
     let w = acme();
     w.put("NOTES.md", "user text\n");
     w.plan(

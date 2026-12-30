@@ -60,7 +60,7 @@ fn start_logged(name: &str, mode: &str, c: &HostConfig) -> (ScratchDir, Plugin) 
 }
 
 #[test]
-fn tm5_a_busy_loop_ends_at_the_cpu_time_limit_with_a_diagnostic() {
+fn nightly_tm5_a_busy_loop_ends_at_the_cpu_time_limit_with_a_diagnostic() {
     let mut c = cfg();
     c.caps.cpu_time = Duration::from_secs(1);
     let p = start_with("busy", &c);
@@ -154,7 +154,7 @@ fn a_launcher_cleanup_that_runs_out_of_time_leaves_the_teardown_incomplete() {
 /// Linux enforces the data limit on every private writable mapping.
 #[cfg(target_os = "linux")]
 #[test]
-fn tm5_an_allocation_loop_ends_at_the_memory_limit_with_a_diagnostic() {
+fn nightly_tm5_an_allocation_loop_ends_at_the_memory_limit_with_a_diagnostic() {
     let mut c = cfg();
     c.caps.memory = 256 << 20;
     let p = Plugin::start(&bare(spec("alloc")), &c, &Allow).expect("plugin starts");
@@ -199,7 +199,7 @@ fn members(pgid: i32) -> Vec<i32> {
 }
 
 #[test]
-fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
+fn nightly_tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
     let mut c = cfg();
     c.caps.wall_clock = LOOP_CAP;
     let dir = scratch("tm5-fork");
@@ -329,7 +329,7 @@ fn a_partial_frame_outside_any_request_is_a_protocol_violation_once_it_stalls() 
 /// The request's deadline, not the stall rule, covers silence inside a
 /// request.
 #[test]
-fn a_partial_reply_that_pauses_past_the_stall_limit_within_its_deadline_succeeds() {
+fn nightly_a_partial_reply_that_pauses_past_the_stall_limit_within_its_deadline_succeeds() {
     let mut c = cfg();
     c.timeouts.stalled_frame = Duration::from_millis(200);
     // The fixture pauses 1 s halfway through its reply.
@@ -342,7 +342,7 @@ fn a_partial_reply_that_pauses_past_the_stall_limit_within_its_deadline_succeeds
 /// After the `initialize` reply the reader stops until the negotiated limits
 /// are in place. A frame it already buffered then is not a stalled frame.
 #[test]
-fn a_frame_buffered_while_the_limits_are_installed_is_not_stalled() {
+fn nightly_a_frame_buffered_while_the_limits_are_installed_is_not_stalled() {
     let mut c = cfg();
     c.timeouts.stalled_frame = Duration::from_millis(100);
     c.limits_pause = Duration::from_secs(1);
@@ -354,7 +354,7 @@ fn a_frame_buffered_while_the_limits_are_installed_is_not_stalled() {
 }
 
 #[test]
-fn an_idle_plugin_without_a_partial_frame_is_not_stalled() {
+fn nightly_an_idle_plugin_without_a_partial_frame_is_not_stalled() {
     let mut c = cfg();
     c.timeouts.stalled_frame = Duration::from_millis(300);
     let p = start_with("ok", &c);

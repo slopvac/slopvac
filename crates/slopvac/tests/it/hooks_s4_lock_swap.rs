@@ -27,7 +27,7 @@ const DOC: &str = "# T\n\nIt is effortless.\n";
 /// `plugin-lock-changed`; neither version of `acme` is spawned.
 #[cfg(unix)]
 #[test]
-fn a_lock_swapped_after_the_catalogue_load_refuses_the_reporter_start_as_changed() {
+fn nightly_a_lock_swapped_after_the_catalogue_load_refuses_the_reporter_start_as_changed() {
     let config = format!(
         "[hooks]\nreporters = [\"acme:html\"]\n\n{}",
         fixer_entry("p2:fix", &[MARKETING])

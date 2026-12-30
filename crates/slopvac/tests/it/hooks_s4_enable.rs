@@ -42,7 +42,7 @@ fn lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word() {
 ///
 /// Absence case: without `--fix`, no fixer starts and nothing is written.
 #[test]
-fn lint_without_fix_never_starts_the_fixer() {
+fn heavy_lint_without_fix_never_starts_the_fixer() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -56,7 +56,7 @@ fn lint_without_fix_never_starts_the_fixer() {
 ///
 /// (Shared routing rule: a route is one hook that an allowlist names.)
 #[test]
-fn a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing() {
+fn heavy_a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing() {
     let world = World::new(&[Plugin::fixers("acme", &["fix"])], "");
     world.trust();
     world.write("a.md", DOC);
@@ -71,7 +71,7 @@ fn a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing() {
 /// > trust hash must be authorized by `plugins trust` or `SLOPVAC_TRUST`, and not revoked. A
 /// > failure exits 2 before any spawn.
 #[test]
-fn an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
+fn heavy_an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
     let world = World::new(
         &[Plugin::fixers("acme", &["fix"])],
         &fixer_entry("acme:fix", &[MARKETING]),
@@ -90,7 +90,7 @@ fn an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
 ///
 /// A `[[hooks.fixers]]` entry for a hook the manifest does not declare.
 #[test]
-fn a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed() {
+fn heavy_a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed() {
     let world = World::new(
         &[Plugin::fixers("acme", &["fix"])],
         &fixer_entry("acme:nope", &[MARKETING]),
@@ -108,7 +108,7 @@ fn a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed() {
 ///
 /// A `[[hooks.fixers]]` entry that names a hook of another kind.
 #[test]
-fn a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
+fn heavy_a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
     let plugin = Plugin {
         id: "acme",
         hooks: vec![("tagger", "fix")],
@@ -127,7 +127,7 @@ fn a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
 ///
 /// The request holds the text the host read, and each finding's span indexes that text.
 #[test]
-fn the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
+fn heavy_the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -149,7 +149,7 @@ fn the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
 /// The plugin rewrites the file while it answers. The host keeps the other writer's bytes and
 /// reports `fix-changed`.
 #[test]
-fn a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() {
+fn heavy_a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     let other = "# T\n\nIt is effortless.\n\nAnother writer was here.\n";
@@ -172,7 +172,7 @@ fn a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() 
 /// Each plugin fix goes through the same `refusal` function as a built-in fix: an edit whose
 /// text holds an unsafe character (`fix.rs`, the replacement-text rule) is skipped whole.
 #[test]
-fn a_plugin_fix_with_an_unsafe_replacement_character_is_skipped() {
+fn heavy_a_plugin_fix_with_an_unsafe_replacement_character_is_skipped() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(
@@ -190,7 +190,7 @@ fn a_plugin_fix_with_an_unsafe_replacement_character_is_skipped() {
 /// A fix whose finding index names no finding: the whole document's result is rejected
 /// (protocol 5.2), and the file stays as it was.
 #[test]
-fn an_edit_that_names_no_finding_rejects_the_document_result() {
+fn heavy_an_edit_that_names_no_finding_rejects_the_document_result() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(
@@ -206,7 +206,7 @@ fn an_edit_that_names_no_finding_rejects_the_document_result() {
 /// > Section 5.2 rejects a fixer's whole document result for a bad finding index, an edit
 /// > outside its span, or an internal overlap.
 #[test]
-fn an_edit_outside_its_finding_span_rejects_the_document_result() {
+fn heavy_an_edit_outside_its_finding_span_rejects_the_document_result() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", "# T\n\nIt is effortless.\n");
     // The finding is `effortless` at 10..16. The edit covers `It`.
@@ -222,7 +222,7 @@ fn an_edit_outside_its_finding_span_rejects_the_document_result() {
 
 /// > ... or an internal overlap.
 #[test]
-fn two_overlapping_edits_in_one_result_reject_the_document_result() {
+fn heavy_two_overlapping_edits_in_one_result_reject_the_document_result() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(

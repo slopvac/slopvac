@@ -57,7 +57,7 @@ fn markdown_and_mdx_languages_are_linted() {
 }
 
 #[test]
-fn rst_is_accepted_and_checked_when_a_converter_exists() {
+fn heavy_rst_is_accepted_and_checked_when_a_converter_exists() {
     // Without docutils the run is incomplete (exit 2) but never a usage error.
     let out = stdin_lint(&["--language", "rst"])
         .write_stdin("words\n")

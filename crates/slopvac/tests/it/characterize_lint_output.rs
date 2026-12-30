@@ -319,7 +319,7 @@ const INTERLEAVED: [&str; 13] = [
 ];
 
 #[rstest]
-fn interleaved_notices_keep_their_phase_order(
+fn heavy_interleaved_notices_keep_their_phase_order(
     #[values(
         "text",
         "pretty",
@@ -567,7 +567,7 @@ fn world_run(world: &World, args: &[&str], threads: u8) -> Vec<u8> {
 
 /// A deterministic scorer, at both thread counts.
 #[rstest]
-fn a_plugin_scorer_keeps_its_scores(#[values("text", "json")] format: &str) {
+fn heavy_a_plugin_scorer_keeps_its_scores(#[values("text", "json")] format: &str) {
     let world = scored();
     let args = [
         "lint", "--format", format, "a.md", "g2/b.md", "c.md", "g2/d.md",

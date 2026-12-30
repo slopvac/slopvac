@@ -97,7 +97,7 @@ fn too_many_nodes() -> String {
     "extract-malformed",
     "unrecognised page content"
 )]
-fn a_diagram_that_cannot_be_read_is_an_incomplete_run(
+fn heavy_a_diagram_that_cannot_be_read_is_an_incomplete_run(
     #[case] source: String,
     #[case] format: Format,
     #[case] code: &str,
@@ -164,14 +164,8 @@ fn too_many_retained_bytes() -> String {
 /// Each cap reports its name and value in the notice text.
 #[rstest]
 #[case::fragments(too_many_fragments(), Format::Mermaid, "fragments", 100_000)]
-#[case::retained_bytes(
-    too_many_retained_bytes(),
-    Format::Excalidraw,
-    "retained-bytes",
-    16_777_216
-)]
 #[case::xml_nodes(too_many_nodes(), Format::Drawio, "xml-nodes", 1_000_000)]
-fn a_budget_notice_names_the_cap_and_its_limit(
+fn heavy_a_budget_notice_names_the_cap_and_its_limit(
     #[case] source: String,
     #[case] format: Format,
     #[case] cap: &str,
@@ -188,6 +182,23 @@ fn a_budget_notice_names_the_cap_and_its_limit(
     assert!(!doc.gate.is_passed());
     let data = serde_json::Value::Object(doc.unchecked[0].data.clone());
     assert_eq!(data, serde_json::json!({"budget": cap, "limit": limit}));
+}
+
+// The cases of `heavy_a_budget_notice_names_the_cap_and_its_limit` that run in the nightly tier.
+#[rstest]
+#[case::retained_bytes(
+    too_many_retained_bytes(),
+    Format::Excalidraw,
+    "retained-bytes",
+    16_777_216
+)]
+fn nightly_a_budget_notice_names_the_cap_and_its_limit(
+    #[case] source: String,
+    #[case] format: Format,
+    #[case] cap: &str,
+    #[case] limit: u64,
+) {
+    heavy_a_budget_notice_names_the_cap_and_its_limit(source, format, cap, limit)
 }
 
 #[test]
@@ -617,7 +628,7 @@ impl DiagramChecker for Boom {
 }
 
 #[test]
-fn a_mixed_batch_keeps_input_order_notices_and_per_input_errors() {
+fn heavy_a_mixed_batch_keeps_input_order_notices_and_per_input_errors() {
     let nodes = too_many_nodes();
     let inputs = [
         Input::diagram("a.mmd", "gitGraph\n  commit\n", Format::Mermaid),
@@ -709,7 +720,7 @@ fn lint_leaves_the_run_notices_out_of_the_document() {
 #[rstest]
 #[case::malformed("{".into(), Format::Excalidraw)]
 #[case::over_budget(too_many_nodes(), Format::Drawio)]
-fn malformed_and_over_budget_diagrams_give_no_run_notice_and_stay_incomplete(
+fn heavy_malformed_and_over_budget_diagrams_give_no_run_notice_and_stay_incomplete(
     #[case] source: String,
     #[case] format: Format,
 ) {

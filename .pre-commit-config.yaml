@@ -145,14 +145,13 @@ repos:
       # GITHUB_TOKEN write policy, the Nightly re-run rule and weekly full-suite schedule, the
       # gitleaks archive cache, the order of fast-checks' security checks before the checkout,
       # and the routing of the stable tag's version check in publish-pypi.yml. actionlint and
-      # zizmor check none of these. The nextest-backed checks are the authority and run in CI only:
-      # tests/test_nextest_tiers_run.py (tools lane) and
-      # tests/contract/test_nextest_tier_membership.py (contracts lane).
+      # zizmor check none of these. The nextest-backed check runs in CI only:
+      # tests/test_nextest_tiers_run.py (tools lane).
       - id: ci-tier-contracts
         name: ci tier contracts
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_nextest_tiers.py tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
+          tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
           tests/test_nightly_rerun.py tests/test_nightly_weekly_full.py tests/test_gitleaks_cache.py
           tests/test_merge_group_ci.py::test_the_security_checks_run_before_any_code_from_the_checkout
@@ -167,21 +166,12 @@ repos:
             tests/fixtures/nightly-51037264752-attempt1-unsuccessful-jobs\.jsonl|
             scripts/release_gate\.py|
             scripts/release_provenance\.py|scripts/release/stable_version\.py|
-            tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
+            tests/(test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
               test_workflow_write_permissions|test_nightly_rerun|test_nightly_weekly_full|
               test_gitleaks_cache|
               test_merge_group_ci|test_release_stable_version|workflow_files)\.py
           )$
-      # The tier lists name Rust tests, so a Rust-only rename runs the offline function check.
-      - id: nextest-tier-functions
-        name: nextest tier functions
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_nextest_tiers.py::test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source
-        language: system
-        pass_filenames: false
-        files: ^crates/.*\.rs$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
       - id: codspeed-routing

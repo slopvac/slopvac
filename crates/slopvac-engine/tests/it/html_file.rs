@@ -303,7 +303,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
     #[test]
-    fn every_finding_span_is_inside_the_source_on_character_boundaries(
+    fn nightly_every_finding_span_is_inside_the_source_on_character_boundaries(
         before in prop::collection::vec(prop::sample::select(&PIECES[..]), 0..12),
         after in prop::collection::vec(prop::sample::select(&PIECES[..]), 0..12),
     ) {

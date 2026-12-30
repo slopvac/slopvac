@@ -846,7 +846,7 @@ mod differential_tests {
     }
 
     #[test]
-    fn linear_tokenizer_matches_the_quadratic_oracle_on_random_text() {
+    fn nightly_linear_tokenizer_matches_the_quadratic_oracle_on_random_text() {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         for _ in 0..40_000 {
             let text = random_text(&mut rng);
@@ -864,7 +864,7 @@ mod differential_tests {
     }
 
     #[test]
-    fn code_span_lookup_matches_the_oracle() {
+    fn nightly_code_span_lookup_matches_the_oracle() {
         let mut rng = Rng(7);
         for _ in 0..20_000 {
             let text = random_text(&mut rng);
@@ -924,7 +924,7 @@ mod work_tests {
     }
 
     #[test]
-    fn tokenizing_stays_within_a_linear_work_budget_on_adversarial_inputs() {
+    fn nightly_tokenizing_stays_within_a_linear_work_budget_on_adversarial_inputs() {
         for name in adversarial::NAMES {
             let n = size_for(name, 40_000);
             let text = adversarial::adversarial(name, n);
@@ -949,7 +949,7 @@ mod work_tests {
     /// replaced, on every input that made it quadratic. This is what makes
     /// the gate above meaningful: reverting an optimisation fails it.
     #[test]
-    fn the_budget_rejects_the_old_quadratic_code() {
+    fn nightly_the_budget_rejects_the_old_quadratic_code() {
         for name in [
             "bang run",
             "wrapped word",
@@ -973,7 +973,7 @@ mod work_tests {
     /// Defects put back into the contraction scan, one per loop: finding the
     /// endings again at every step, and restarting the cursor at every step.
     #[test]
-    fn the_budget_rejects_a_quadratic_contraction_scan() {
+    fn nightly_the_budget_rejects_a_quadratic_contraction_scan() {
         // The cursor restart only costs where there are many endings to skip.
         for (loop_name, split, inputs) in [
             (

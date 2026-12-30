@@ -466,7 +466,7 @@ fn over_budget() -> String {
 #[rstest]
 #[case::lint(&["lint"])]
 #[case::lint_fix(&["lint", "--fix"])]
-fn an_over_budget_document_reports_the_same_code_with_and_without_fix(
+fn nightly_an_over_budget_document_reports_the_same_code_with_and_without_fix(
     #[case] args: &[&str],
 ) -> TestResult {
     let dir = project(&over_budget())?;
@@ -505,7 +505,8 @@ fn too_many_tags() -> (String, &'static str, usize) {
 /// The data of a refused budget is exactly `budget`, `limit` and `path`, with the path shown
 /// relative to the project root, and the report validates against the published schema.
 #[test]
-fn a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path() -> TestResult {
+fn nightly_a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path() -> TestResult
+{
     let dir = empty_project()?;
     fs::create_dir(dir.path().join("docs"))?;
     // 150000 sentences of 8 bytes joined by one space, and a newline: 1_350_000 bytes. The
@@ -534,7 +535,7 @@ fn a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path() 
 #[case::tags(too_many_tags())]
 #[case::sentences(too_many_sentences())]
 #[case::table_cells(too_many_cells())]
-fn each_refused_budget_is_named_in_the_notice_data(
+fn nightly_each_refused_budget_is_named_in_the_notice_data(
     #[case] input: (String, &'static str, usize),
 ) -> TestResult {
     let (text, budget, limit) = input;

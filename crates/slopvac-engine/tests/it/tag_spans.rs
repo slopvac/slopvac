@@ -161,7 +161,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn a_sentence_tag_sits_on_the_source_range_of_its_sentence(paragraphs in paragraphs()) {
+    fn nightly_a_sentence_tag_sits_on_the_source_range_of_its_sentence(paragraphs in paragraphs()) {
         let (source, want) = document(&paragraphs);
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut registry = TagRegistry::new();
@@ -213,7 +213,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     #[test]
-    fn a_tag_on_a_wrapped_cell_is_split_into_the_pieces_of_its_own_lines(
+    fn heavy_a_tag_on_a_wrapped_cell_is_split_into_the_pieces_of_its_own_lines(
         lines in 2usize..12,
         kinds in 1usize..4,
     ) {
@@ -348,7 +348,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn the_sentence_of_a_table_cell_is_the_source_range_of_its_text(
+    fn nightly_the_sentence_of_a_table_cell_is_the_source_range_of_its_text(
         rows in prop::collection::vec(prop::collection::vec(prop::collection::vec(part(), 1..4), 1..3), 1..4),
     ) {
         // Every row has the width of the first, so the table is well formed.

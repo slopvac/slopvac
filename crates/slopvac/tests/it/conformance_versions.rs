@@ -267,7 +267,7 @@ mod conformance {
     #[case::inactive_venv(Channel::InactiveVenv)]
     #[case::venv_outside_project(Channel::VenvOutsideProject)]
     #[case::unowned(Channel::Unowned)]
-    fn an_artifact_above_the_supported_range_is_refused_with_the_upgrade_advice(
+    fn heavy_an_artifact_above_the_supported_range_is_refused_with_the_upgrade_advice(
         #[case] channel: Channel,
     ) {
         let installs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -454,7 +454,7 @@ mod conformance {
 
     /// Conformance: V8
     #[test]
-    fn each_removed_2x_option_fails_with_an_error_and_exit_2() {
+    fn nightly_each_removed_2x_option_fails_with_an_error_and_exit_2() {
         let rows = removed_options();
         assert!(
             rows.len() >= 20,
@@ -543,7 +543,7 @@ mod conformance {
     /// command line alone, even when an option value names an existing file. Any target, also
     /// one after `--`, makes the invocation a lint, as in `compat/matrix.md`.
     #[test]
-    fn a_dropped_command_name_is_refused_only_as_legacy_syntax() {
+    fn heavy_a_dropped_command_name_is_refused_only_as_legacy_syntax() {
         let dir = project("schema_version = 3\n");
         fs::create_dir(dir.path().join("compile")).expect("dir");
         fs::write(

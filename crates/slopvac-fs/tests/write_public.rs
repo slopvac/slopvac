@@ -25,7 +25,7 @@ fn chain(err: &Error) -> String {
 }
 
 #[test]
-fn a_concurrent_reader_sees_the_old_or_the_new_content_never_a_mix() {
+fn nightly_a_concurrent_reader_sees_the_old_or_the_new_content_never_a_mix() {
     const LEN: usize = 256 * 1024;
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("f"), vec![b'a'; LEN]).unwrap();

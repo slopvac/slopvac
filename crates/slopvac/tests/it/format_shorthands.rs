@@ -90,7 +90,7 @@ fn lint(p: &Project, flags: &[&str]) -> Run {
 }
 
 #[test]
-fn every_lint_shorthand_equals_its_format() {
+fn nightly_every_lint_shorthand_equals_its_format() {
     let p = project();
     let mut count = 0;
     for format in Format::ALL.into_iter().filter(|f| !f.is_human()) {
@@ -276,7 +276,7 @@ fn explain_config_takes_json_and_names_the_flag_it_refuses() {
 }
 
 #[test]
-fn rules_explain_and_doctor_shorthands_equal_their_formats() {
+fn nightly_rules_explain_and_doctor_shorthands_equal_their_formats() {
     let p = project();
     let cases: [(&[&str], &[&str]); 5] = [
         (&["rules", "--json"], &["rules", "--format", "json"]),

@@ -476,7 +476,7 @@ fn range_of<'a>(diagnostics: &'a [Value], code: &str) -> Option<&'a Value> {
 /// The language server reports a synced plugin's rule under the id and at the place where
 /// `slopvac lint` reports it.
 #[test]
-fn a_synced_plugin_rule_reaches_the_language_server_as_it_reaches_lint() {
+fn heavy_a_synced_plugin_rule_reaches_the_language_server_as_it_reaches_lint() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     let lint = sandbox.lint_findings();
@@ -510,7 +510,7 @@ fn a_synced_plugin_rule_reaches_the_language_server_as_it_reaches_lint() {
 /// The language server applies the terms file of a listed plugin as `slopvac lint` does: the
 /// plugin's term flags [`WORD`] at the same place.
 #[test]
-fn a_synced_plugin_term_reaches_the_language_server_as_it_reaches_lint() {
+fn heavy_a_synced_plugin_term_reaches_the_language_server_as_it_reaches_lint() {
     let sandbox = Sandbox::new();
     sandbox.install_acme_with(
         "terms = [\"terms/t.toml\"]",
@@ -543,7 +543,8 @@ fn a_synced_plugin_term_reaches_the_language_server_as_it_reaches_lint() {
 /// listed `acme` requires it, has no effect there either, as for `slopvac lint`: the server
 /// starts, `acme`'s rule reports, and no term of that file applies.
 #[test]
-fn a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_leaves_the_language_server_running() {
+fn heavy_a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_leaves_the_language_server_running()
+ {
     let sandbox = Sandbox::new();
     sandbox.install_acme_requiring_beta(
         b"schema_version = 3\n# \xff\xfe\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
@@ -706,7 +707,7 @@ fn a_lock_change_loads_the_plugins_again() {
 /// the document reads as not linted and the plugin's finding is gone. The server runs outside
 /// the project and only the nested document is open, so no other catalogue reads that lock.
 #[test]
-fn a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again() {
+fn heavy_a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     fs::create_dir_all(sandbox.project().join("sub")).unwrap();
@@ -837,7 +838,7 @@ fn removing_the_pin_while_the_server_runs_refuses_the_entry_on_the_next_reload()
 /// real path of the trust record reloads too: removing the pin refuses the entry, and the
 /// open document reads as not linted, with no config saved.
 #[test]
-fn a_trust_record_change_under_its_real_path_reloads() {
+fn heavy_a_trust_record_change_under_its_real_path_reloads() {
     let sandbox = Sandbox::new();
     let real = sandbox.base.join("real-state");
     fs::create_dir_all(&real).unwrap();
@@ -889,7 +890,7 @@ fn a_trust_record_change_under_its_real_path_reloads() {
 #[rstest::rstest]
 #[case::parent_link("../pins.json", None, "real/pins.json")]
 #[case::link_in_target("dirlink/../pins.json", Some("elsewhere/sub"), "elsewhere/pins.json")]
-fn a_deleted_target_of_a_linked_trust_record_reloads(
+fn nightly_a_deleted_target_of_a_linked_trust_record_reloads(
     #[case] link: &str,
     #[case] dirlink: Option<&str>,
     #[case] target: &str,
@@ -1417,7 +1418,7 @@ fn two_documents_under_two_configs_get_the_rules_of_each_config() {
 /// `slopvac lint` does for its files: the project config's `acme` reaches the document under
 /// the project config and not the one under the nested config, which lists no plugin.
 #[test]
-fn a_nested_config_takes_its_own_plugin_set_not_the_project_config_one() {
+fn heavy_a_nested_config_takes_its_own_plugin_set_not_the_project_config_one() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     fs::create_dir_all(sandbox.project().join("sub")).unwrap();

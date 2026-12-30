@@ -10,7 +10,7 @@ use slopvac_engine::EngineError;
 use slopvac_migrate::{EngineLinter, Error, Linter, Phase};
 
 #[test]
-fn a_document_the_engine_refuses_keeps_the_engine_error_as_the_source() {
+fn nightly_a_document_the_engine_refuses_keeps_the_engine_error_as_the_source() {
     let dir = tempfile::tempdir().unwrap();
     // 300000 sentences of 4 bytes are over the engine's sentence budget.
     std::fs::write(dir.path().join("big.md"), "Go. ".repeat(300_000)).unwrap();

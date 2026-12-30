@@ -85,7 +85,7 @@ fn include_and_raw_directives_read_nothing() {
 }
 
 #[test]
-fn a_comment_that_repeats_the_next_paragraph_does_not_take_its_position() {
+fn nightly_a_comment_that_repeats_the_next_paragraph_does_not_take_its_position() {
     let Some(adapter) = installed() else {
         return;
     };
@@ -96,7 +96,7 @@ fn a_comment_that_repeats_the_next_paragraph_does_not_take_its_position() {
 }
 
 #[test]
-fn a_contents_directive_leaves_no_notice_and_no_extra_prose() {
+fn nightly_a_contents_directive_leaves_no_notice_and_no_extra_prose() {
     let Some(adapter) = installed() else {
         return;
     };
@@ -107,7 +107,7 @@ fn a_contents_directive_leaves_no_notice_and_no_extra_prose() {
 }
 
 #[test]
-fn repeated_table_cells_keep_their_columns() {
+fn nightly_repeated_table_cells_keep_their_columns() {
     let Some(adapter) = installed() else {
         return;
     };

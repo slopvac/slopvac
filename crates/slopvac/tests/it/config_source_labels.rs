@@ -232,7 +232,7 @@ fn assert_base_label(app: &Path, want: &str) {
 #[rstest::rstest]
 #[case::by_path(false, "<external>/base.toml")]
 #[case::by_link(true, "<external>/link.toml")]
-fn a_base_in_a_nested_repository_is_external(#[case] linked: bool, #[case] want: &str) {
+fn heavy_a_base_in_a_nested_repository_is_external(#[case] linked: bool, #[case] want: &str) {
     let (_guard, app) = repository(true, linked);
     assert_base_label(&app, want);
 }
@@ -242,7 +242,7 @@ fn a_base_in_a_nested_repository_is_external(#[case] linked: bool, #[case] want:
 #[rstest::rstest]
 #[case::by_path(false)]
 #[case::by_link(true)]
-fn a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root(#[case] linked: bool) {
+fn heavy_a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root(#[case] linked: bool) {
     let (_guard, app) = repository(false, linked);
     assert_base_label(&app, "../vendor/private/base.toml");
 }
@@ -253,7 +253,7 @@ fn a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root(#[case] li
 #[rstest::rstest]
 #[case::by_path(false, "<external>/base.toml")]
 #[case::by_link(true, "<external>/link.toml")]
-fn a_base_in_a_nested_repository_below_the_root_is_external(
+fn heavy_a_base_in_a_nested_repository_below_the_root_is_external(
     #[case] linked: bool,
     #[case] want: &str,
 ) {

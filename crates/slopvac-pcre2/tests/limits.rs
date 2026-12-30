@@ -60,7 +60,7 @@ fn catastrophic_backtracking_stops_at_the_match_limit_under_the_policy() {
 }
 
 #[test]
-fn find_all_find_and_captures_report_the_same_limit() {
+fn heavy_find_all_find_and_captures_report_the_same_limit() {
     let re = Regex::new(CATASTROPHIC, Options::new()).unwrap();
     let subject = catastrophic_subject();
     let limit = MatchError::MatchLimit { limit: 10_000_000 };
@@ -140,7 +140,7 @@ fn limit_errors_are_limits_and_other_errors_are_not() {
 }
 
 #[test]
-fn regexes_with_different_limits_do_not_share_a_stale_context() {
+fn nightly_regexes_with_different_limits_do_not_share_a_stale_context() {
     // Alternate on one thread: the cached per-thread contexts must follow the regex.
     let tight = Limits {
         match_limit: 1_000,
@@ -291,7 +291,7 @@ const ANCHORED_QUADRATIC: &str = r"(*NO_AUTO_POSSESS)(*NO_START_OPT)^a*a*b";
 /// fail. A smaller rise goes unseen: the search still hits a limit, and the error carries the
 /// wrapper's policy value whatever limit PCRE2 applied.
 #[test]
-fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy() {
+fn nightly_a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy() {
     let verb = Limits::MATCH * 10;
     let pattern = format!("(*LIMIT_MATCH={verb}){ANCHORED_QUADRATIC}");
     let subject = "a".repeat(6_000);

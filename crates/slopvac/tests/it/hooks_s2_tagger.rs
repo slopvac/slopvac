@@ -164,7 +164,7 @@ fn an_untrusted_tagger_plugin_never_starts() {
 /// Order therefore changes no successful result while each tagger's emissions stay the same,
 /// and the S2 tagger test permutes `taggers` to assert identical reports.
 #[test]
-fn permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another() {
+fn nightly_permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another() {
     let hooks = [
         tagger("alpha", &["acme-sentinel"]),
         tagger("beta", &["acme-other"]),
@@ -316,7 +316,7 @@ fn the_edges_of_the_valid_range_are_accepted(#[case] confidence: f64, #[case] wh
 /// one 1 MiB message of the fixture holds. Four fit under the ceiling together, and the fifth
 /// reply holds more tags than the 13,536 that are left.
 #[test]
-fn the_tags_of_several_taggers_add_up_against_one_ceiling() {
+fn nightly_the_tags_of_several_taggers_add_up_against_one_ceiling() {
     const KINDS: [&str; 6] = ["acme-a", "acme-b", "acme-c", "acme-d", "acme-e", "acme-f"];
     let ids = ["t1", "t2", "t3", "t4", "t5", "t6"];
     let hooks: Vec<_> = ids
@@ -367,7 +367,7 @@ fn the_tags_of_several_taggers_add_up_against_one_ceiling() {
 /// Two files with identical text are two documents of the request, and a second run sends
 /// them again.
 #[test]
-fn every_document_is_sent_and_nothing_is_cached_across_runs() {
+fn nightly_every_document_is_sent_and_nothing_is_cached_across_runs() {
     let world = world();
     world.write("a.md", text());
     world.write("b.md", text());

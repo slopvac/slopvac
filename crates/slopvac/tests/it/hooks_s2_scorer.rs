@@ -121,7 +121,7 @@ fn without_a_scorer_route_the_field_is_absent_and_the_plugin_never_starts() {
 /// **Field.** The built-in `score` and its gates do not change, and **Summary**: the run
 /// summary gets no plugin score aggregate.
 #[test]
-fn a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape() {
+fn nightly_a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape() {
     let plain = world(&["quality"], &[]);
     let scored = world(&["quality"], &[("acme:quality", None)]);
     scored.script(&answers("quality", &json!({"score": 1.0})));
@@ -183,7 +183,7 @@ fn a_score_equal_to_min_passes(#[case] min: &str, #[case] status: &str, #[case] 
 /// **Edges.** A score of 0 is a finite number of at least 0, so it is `scored` (and
 /// `below-min` under a positive `min`).
 #[test]
-fn a_score_of_zero_is_a_valid_score() {
+fn heavy_a_score_of_zero_is_a_valid_score() {
     let world = world(&["quality"], &[("acme:quality", None)]);
     world.script(&answers("quality", &json!({"score": 0})));
 
@@ -228,7 +228,7 @@ fn a_score_that_is_not_a_finite_non_negative_number_fails_the_entry(
 /// **Edges.** A duplicate document id makes the whole result invalid, so each document of the
 /// request is `failed`.
 #[test]
-fn a_duplicate_document_id_fails_every_document_of_the_result() {
+fn heavy_a_duplicate_document_id_fails_every_document_of_the_result() {
     let world = world(&["quality"], &[("acme:quality", None)]);
     world.write("other.md", CLEAN);
     world.script(&json!({"hooks": {"quality": {"default": {"score": 1}, "duplicate": true}}}));

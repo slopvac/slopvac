@@ -302,7 +302,7 @@ fn metric_spans(report: &Value) -> Vec<(u64, u64, String)> {
 #[rstest]
 #[case::working_tree(false)]
 #[case::base(true)]
-fn a_metric_finding_is_kept_when_a_changed_line_meets_its_span(#[case] base: bool) {
+fn heavy_a_metric_finding_is_kept_when_a_changed_line_meets_its_span(#[case] base: bool) {
     let Some(repo) = Repo::new() else {
         return;
     };
@@ -467,7 +467,7 @@ fn run_text(repo: &Repo, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 #[test]
-fn an_unchanged_oversized_file_is_left_out_before_it_is_read() -> TestResult {
+fn nightly_an_unchanged_oversized_file_is_left_out_before_it_is_read() -> TestResult {
     let Some((repo, _)) = repo_with(BASE) else {
         return Ok(());
     };

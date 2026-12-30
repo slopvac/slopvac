@@ -330,17 +330,6 @@ fn a_docx_with_a_huge_central_directory_is_a_budget_failure(
 /// TM-71: an element with 1,000,000 attributes and one nested 10,000 levels deep, each in
 /// the main part of a stored docx, are refused as `extract-budget` with exit 2.
 #[rstest]
-#[case::attributes(
-    {
-        let mut wide = String::from("<w:document");
-        for i in 0..1_000_000 {
-            write!(wide, " a{i}=\"\"").expect("write to a String");
-        }
-        wide.push_str("/>");
-        wide
-    },
-    "xml-attributes"
-)]
 #[case::depth(
     format!("<w:document{NS}>{}{}</w:document>", "<w:a>".repeat(10_000), "</w:a>".repeat(10_000)),
     "xml-depth"
@@ -358,6 +347,26 @@ fn a_docx_part_with_a_hostile_shape_is_a_budget_failure(
     let (code, data) = only_unchecked(&run, "report.docx");
     assert_eq!(code, "extract-budget");
     assert_eq!(data["budget"], budget, "{data}");
+}
+
+// The cases of `a_docx_part_with_a_hostile_shape_is_a_budget_failure` that run in the nightly tier.
+#[rstest]
+#[case::attributes(
+    {
+        let mut wide = String::from("<w:document");
+        for i in 0..1_000_000 {
+            write!(wide, " a{i}=\"\"").expect("write to a String");
+        }
+        wide.push_str("/>");
+        wide
+    },
+    "xml-attributes"
+)]
+fn nightly_a_docx_part_with_a_hostile_shape_is_a_budget_failure(
+    #[case] document: String,
+    #[case] budget: &str,
+) {
+    a_docx_part_with_a_hostile_shape_is_a_budget_failure(document, budget)
 }
 
 // --- C11: prose where the extractor does not look (TM-76) ---
@@ -637,7 +646,7 @@ fn a_damaged_diagram_png_exits_2(#[case] expected: &str, #[case] png: Vec<u8>) {
 
 /// TM-73: a text chunk that inflates to 1 GiB is refused, and the run exits 2.
 #[test]
-fn a_png_text_bomb_exits_2() {
+fn nightly_a_png_text_bomb_exits_2() {
     use std::io::Write as _;
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
     let zeros = vec![0_u8; 1 << 20];
@@ -792,7 +801,7 @@ fn assert_clean_in_each_format(dir: &Path, name: &str) -> Option<i32> {
 /// never reaches the output, because the locator names a sheet by its part. Each sheet still
 /// has its own locator.
 #[test]
-fn a_hostile_sheet_name_leaves_no_raw_control_character() {
+fn nightly_a_hostile_sheet_name_leaves_no_raw_control_character() {
     let dir = tempfile::tempdir().expect("temp dir");
     fs::write(dir.path().join("book.xlsx"), hostile_xlsx(&hostile_names())).expect("write");
     assert_eq!(
@@ -815,7 +824,7 @@ fn a_hostile_sheet_name_leaves_no_raw_control_character() {
 /// contract refuses (plugin-protocol.md section 5.5.4), so the document is
 /// `extract-output-invalid` with exit 2, and no raw control character reaches the output.
 #[test]
-fn a_draw_io_page_name_with_a_control_character_refuses_the_document() {
+fn nightly_a_draw_io_page_name_with_a_control_character_refuses_the_document() {
     let dir = tempfile::tempdir().expect("temp dir");
     fs::write(
         dir.path().join("flow.drawio.png"),
@@ -838,7 +847,7 @@ fn a_draw_io_page_name_with_a_control_character_refuses_the_document() {
 /// other. The reader percent-decodes the `mxfile` chunk before the parse, so the fixture
 /// encodes each `%` as `%25` for the reader to see the names as written.
 #[test]
-fn escaped_draw_io_page_names_stay_distinct() {
+fn nightly_escaped_draw_io_page_names_stay_distinct() {
     let names = ["a%41".to_owned(), "a%2541".to_owned()];
     let dir = tempfile::tempdir().expect("temp dir");
     let source = pages(&names).replace('%', "%25");
@@ -863,7 +872,7 @@ fn escaped_draw_io_page_names_stay_distinct() {
 /// entry name, is refused as an unsafe name (`extract-malformed`, exit 2) and leaves no raw
 /// control character in the output.
 #[test]
-fn a_hostile_part_name_in_a_notice_leaves_no_raw_control_character() {
+fn nightly_a_hostile_part_name_in_a_notice_leaves_no_raw_control_character() {
     let name = "extra/\u{1b}]8;;http://x\u{7}link\u{202e}.xml";
     let bytes = Docx::new(&p("Plain words."))
         .entry(name, None, b"<x>Prose?</x>")
@@ -897,7 +906,7 @@ fn pages(names: &[String]) -> String {
 /// a little over 1 MiB, so the extraction stops at the text cap of 32 MiB with
 /// `extract-budget`, and the run exits 2.
 #[test]
-fn shared_string_references_stop_at_the_text_cap() {
+fn nightly_shared_string_references_stop_at_the_text_cap() {
     use fixture::xlsx::{Xlsx, row, shared};
     let big = "a".repeat(1 << 20);
     let cells: String = (1..=40)
@@ -918,7 +927,7 @@ fn shared_string_references_stop_at_the_text_cap() {
 /// Office container cannot reach its segment cap of 1,000,000 here, because every segment
 /// costs at least one XML node and the node cap of one container is also 1,000,000.
 #[test]
-fn many_small_labels_stop_at_the_fragment_cap() {
+fn nightly_many_small_labels_stop_at_the_fragment_cap() {
     let mut source = String::from("<mxfile><diagram name=\"P\"><mxGraphModel><root>");
     for i in 0..=100_000 {
         write!(source, "<mxCell id=\"c{i}\" value=\"w\" vertex=\"1\"/>")
@@ -938,7 +947,7 @@ fn many_small_labels_stop_at_the_fragment_cap() {
 /// across the sheets of one workbook, so the CLI rejects the workbook with `extract-budget`
 /// and the run exits 2. The test shows the outcome, not where the extraction stops.
 #[test]
-fn the_text_cap_counts_across_the_sheets_of_one_workbook() {
+fn nightly_the_text_cap_counts_across_the_sheets_of_one_workbook() {
     use fixture::xlsx::{Xlsx, row, shared, sheet_xml};
     let big = "a".repeat(1 << 20);
     let cells: String = (1..=20)
@@ -1258,7 +1267,7 @@ fn odt() -> Vec<u8> {
 /// its deadline and once before each part that detection or extraction reads, and not again
 /// after the check that failed; the lint reports that read and does not read the file again. The
 /// plugin half, a hanging `binary-extractor/extract` killed at the hook timeout, is
-/// `a_plugin_that_does_not_answer_in_time_is_a_timeout` in
+/// `nightly_a_plugin_that_does_not_answer_in_time_is_a_timeout` in
 /// `crates/slopvac-plugins/tests/it/binary_extract.rs`.
 #[rstest]
 #[case::docx_during_detection("report.docx", many_part_docx(), 1)]
@@ -1341,7 +1350,7 @@ mod granted_extractor {
     /// its typed data show the redaction marker in place of the value; the extraction result is
     /// unchanged. The ungranted control, whose script writes the same value out, names the part.
     #[test]
-    fn a_granted_extractor_part_is_redacted_from_the_unsupported_notice() {
+    fn nightly_a_granted_extractor_part_is_redacted_from_the_unsupported_notice() {
         const HOOKS: &str =
             "[{ kind = \"binary-extractor\", id = \"office\", formats = [\"docx\"] }]";
         for granted in [true, false] {

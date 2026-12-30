@@ -98,7 +98,7 @@ fn install_plugin(project: &Path, home: &Path) {
 }
 
 #[test]
-fn a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text() {
+fn nightly_a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text() {
     let sandbox = tempfile::tempdir().unwrap();
     let project = sandbox.path().join("project");
     let home = sandbox.path().join("home");

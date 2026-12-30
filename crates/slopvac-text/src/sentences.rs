@@ -1178,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn the_dotted_initialism_scan_agrees_with_the_reference_pattern() {
+    fn nightly_the_dotted_initialism_scan_agrees_with_the_reference_pattern() {
         let pattern = re(r"(?<![A-Za-z.])(?:[A-Za-z]\.){2,}\z");
         for text in all_strings(&['a', 'B', '.', ' ', 'é'], 8) {
             let bytes = text.as_bytes();

@@ -452,7 +452,7 @@ fn write_rewrites_a_2x_steering_block_to_the_block_setup_writes() {
 }
 
 #[test]
-fn a_migrated_project_loads_its_blocklist() {
+fn heavy_a_migrated_project_loads_its_blocklist() {
     let dir = project("[vocabulary]\npath = \"words.toml\"\n");
     fs::write(
         dir.path().join("words.toml"),
@@ -565,7 +565,7 @@ fn removed_names_print_their_codes_and_the_pointer_and_exit_0() {
 }
 
 #[test]
-fn a_config_with_removed_names_loads_after_migration() {
+fn heavy_a_config_with_removed_names_loads_after_migration() {
     let dir = project(REMOVED_CONFIG);
     fs::write(dir.path().join("doc.md"), "Plain text.\n").expect("write");
     let cache = tempfile::tempdir().expect("tempdir");

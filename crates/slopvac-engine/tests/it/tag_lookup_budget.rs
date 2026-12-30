@@ -117,7 +117,7 @@ fn a_kind_that_both_gate_lists_name_is_looked_up_once() {
 }
 
 #[test]
-fn a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work() {
+fn nightly_a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work() {
     // 400 kinds on the cell, and 40 rules whose gates name every kind. Asking each kind of the
     // gate in turn looked at all 400 kinds for each of the 59 breaks of each rule, about
     // 944,000 looks, and passed the budget of 8 per byte of the document plus 16,384. A gate
@@ -176,7 +176,7 @@ fn recorded(kinds: usize, rules: usize) -> (usize, Result<Vec<Vec<String>>, Engi
 }
 
 #[test]
-fn finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_not_kinds() {
+fn nightly_finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_not_kinds() {
     // 10 rules match each of the 59 breaks of a cell that 400 taggers tag: 590 findings that
     // each record all 400 kinds. Looking at every kind for each finding passed the budget
     // after about 430,000 looks, and the document was refused.

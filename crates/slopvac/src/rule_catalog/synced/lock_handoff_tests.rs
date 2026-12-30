@@ -212,7 +212,7 @@ fn write_lock(path: &Path, text: &str) {
 /// so B is a trusted plugin that the run would start, and the swap case below holds only
 /// through the handoff.
 #[test]
-fn the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded() {
+fn heavy_the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded() {
     let project = Project::new();
     project.config("plugins/acme-b");
     write_lock(&project.lock_path(), &project.lock_b);
@@ -237,7 +237,7 @@ fn the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded() {
 /// checks the entry the load read, A, so the start finds a lock entry that changed and refuses
 /// with `plugin-lock-changed` before any launch: neither B nor A would start.
 #[test]
-fn a_lock_committed_between_the_catalogue_load_and_the_preflight_refuses_the_start() {
+fn heavy_a_lock_committed_between_the_catalogue_load_and_the_preflight_refuses_the_start() {
     let project = Project::new();
     let (lock_path, lock_b) = (project.lock_path(), project.lock_b.clone());
     let fired = Rc::new(Cell::new(false));
