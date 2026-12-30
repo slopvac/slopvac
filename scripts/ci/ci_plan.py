@@ -154,6 +154,11 @@ def release_pr(environ: dict[str, str]) -> bool:
 
 def release_preflight(environ: dict[str, str]) -> bool:
     """The rc release pull request from this repository, whose merge creates an rc tag."""
+    # PROOF ONLY (never merge): the two throwaway proof branches of the release preflight.
+    proof = environ.get("HEAD_REF", "") in ("ci/preflight-proof-pass", "ci/preflight-proof-fail")
+    same_repo = environ.get("HEAD_REPO", "") != "" and environ.get("HEAD_REPO") == environ.get("REPO")
+    if proof and same_repo and environ.get("EVENT_NAME", "") == "pull_request":
+        return True
     return release_pr(environ) and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
 
 
