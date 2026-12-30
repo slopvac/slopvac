@@ -461,11 +461,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # No peer: this workflow runs the stable tag's one release gate, and release.yml's gate
+    # job waits for it.
     uses: ./.github/workflows/release-provenance.yml
-    with:
-      # A gate that fails in the cargo-dist workflow stops this upload too.
-      peer-workflow: release.yml
-      own-workflow: publish-pypi.yml
 
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an

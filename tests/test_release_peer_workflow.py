@@ -236,7 +236,7 @@ def test_the_gate_job_name_is_the_one_the_check_looks_for():
 @pytest.mark.parametrize(
     ("workflow", "provenance", "peer"),
     [
-        ("publish-pypi.yml", "provenance", "release.yml"),
+        ("release.yml", "release-gate", "publish-pypi.yml"),
         ("release.yml", "custom-release-provenance", "publish-pypi.yml"),
     ],
 )
@@ -260,13 +260,14 @@ def test_the_manual_dispatch_reaches_the_check_on_a_tag():
     assert evaluate(peer_step()["if"], context) is True
 
 
-def test_publish_pypi_waits_for_the_release_workflows_gate():
+def test_publish_pypi_runs_the_one_gate_of_a_stable_tag_and_waits_for_no_peer():
+    # A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job
+    # waits for that run instead of running them again.
     job = load("publish-pypi.yml")["jobs"]["provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job.get("with") == {
-        "peer-workflow": "release.yml",
-        "own-workflow": "publish-pypi.yml",
-    }
+    assert "with" not in job
+    gate = load("publish-pypi.yml")["jobs"]["release-gate"]
+    assert "peer-workflow" not in gate.get("with", {})
 
 
 def test_release_waits_for_the_pypi_workflows_gate():

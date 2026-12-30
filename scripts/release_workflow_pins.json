@@ -9,8 +9,8 @@
     "plan": "3ce21960ce825546f6c2f09d3a8e9e30926733e33d9e94daf692c7f461a72297",
     "publish-homebrew-formula": "0d916a51d6cc0039aee12ff5f61026c9374f41ba9aaba7c3469c83e6441b901f",
     "publish-legacy-release": "ed6222bbf59a96ae969594b73671275801fa4430fb993780ba28a64fe074d4c9",
-    "release-gate": "532e7cc904d628eb8052bbe53b280dfa5d88636e68351ffca60405b603a7fc16",
-    "route": "503bc7f7768f0ce367a5388cb4b489d3bd7341ae1e69dea2bc5f867c6d44c037",
+    "release-gate": "bbaf60d399daf9bff0b384b09ded46665e5cc7a97afc14a9729a964f835bf197",
+    "route": "79b3fc62767a6b7389336fe41e9f666a930701a6c0340d798782119ca275c4a9",
     "sign": "6bebe53bf66bbb525b20e4b20f6aa2cb340d2db293361c6d655cf8e23455e5ae"
   },
   "workflow": {

@@ -35,6 +35,9 @@ RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
 # The 2.x path inside release.yml. It publishes a draft that release-please made and
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
 UNGATED_2X = {("release.yml", "publish-legacy-release")}
+# A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job waits
+# for that run (the `peer-gate` job of release-gate.yml).
+PEER_OF = {"release.yml": {"peer-workflow": "publish-pypi.yml", "own-workflow": "release.yml"}}
 # Test jobs that run beside the gate, not after it: they upload only their JUnit reports, and
 # the upload job needs both them and the gate.
 BESIDE_GATE = {("publish-pypi.yml", "heavy")}
@@ -147,7 +150,9 @@ def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[s
     found = []
     if Path(job.get("uses", "")).name != GATE_WORKFLOW:
         found.append(f"{workflow}:{GATE} must call {GATE_WORKFLOW}")
-    if job.get("permissions") != {"contents": "read"}:
+    # A caller that waits for its peer's gate also reads the Actions runs.
+    allowed = {"contents": "read", **({"actions": "read"} if workflow in PEER_OF else {})}
+    if job.get("permissions") != allowed:
         found.append(f"{workflow}:{GATE} permissions are {job.get('permissions')!r}")
     for key in ("environment", "secrets", "steps"):
         if key in job:
@@ -170,7 +175,8 @@ def gate_workflow_problems(doc: dict) -> list[str]:
     for name, job in doc["jobs"].items():
         if "environment" in job:
             found.append(f"{GATE_WORKFLOW}:{name} sets an environment")
-        if job.get("permissions") != {"contents": "read"}:
+        allowed = {"contents": "read", **({"actions": "read"} if name == "peer-gate" else {})}
+        if job.get("permissions") != allowed:
             found.append(
                 f"{GATE_WORKFLOW}:{name} permissions are {job.get('permissions')!r}"
             )
@@ -299,10 +305,11 @@ def gate_run_step(docs: dict[str, dict]) -> dict:
 
 def test_the_gate_step_cannot_be_skipped_or_tolerate_its_failure(docs):
     # A step-level `if` or a `continue-on-error` leaves the job green without a passing
-    # gate. The job's own `if` is the draft skip and nothing else.
+    # gate. The job's own `if` is the draft skip and the peer skip (a caller that waits for
+    # its peer's gate) and nothing else.
     job = gate_job(docs)
     assert set(gate_run_step(docs)) == {"name", "run", "env"}
-    assert job["if"] == "github.event.pull_request.draft != true"
+    assert job["if"] == "github.event.pull_request.draft != true && !inputs.peer-workflow"
     assert "continue-on-error" not in job
     assert "continue-on-error" not in docs[GATE_WORKFLOW]
 

@@ -32,4 +32,4 @@ rules:
   # container, so the matrix names no image.
   unpinned-images:
     ignore:
-      - release.yml:194
+      - release.yml:197
