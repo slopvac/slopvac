@@ -90,6 +90,10 @@ Words your project spells its own way go in `[terms]`. The example sets `allow =
 
 With no `terms.files` setting, slopvac reads `.slopvac/terms.toml` from the directory of the nearest config, when the file exists. A `terms.files` list replaces that default, and `files = []` reads no terms file. The `slopvac terms` command manages the file.
 
+A terms file can also hold `[[patterns]]`, for identifiers that are too regular to list one by one. Each entry has a PCRE2 `pattern` and an optional `description`. A match exempts its text from the lexical rules, as a listed term does. For example, an entry with `pattern = '\bACME-STD-\d+\b'` exempts every `ACME-STD-` number. Anchor each pattern to the identifier it declares, because a broad one hides real findings.
+
+Run `slopvac terms list --patterns` to see the patterns that apply. The limits on pattern count and matching work are in the [config contract](../contract/config.md) and in [plugins.md, section 6](../contract/plugins.md).
+
 ## Share settings
 
 `extends` lists configs to merge below the current one, lowest first. A later entry wins, and the extending file wins over all of them. Paths are relative to the file that holds them, and an extended file must carry `schema_version = 3`.
