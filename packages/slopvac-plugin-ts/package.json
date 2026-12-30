@@ -14,7 +14,7 @@
     "dist"
   ],
   "engines": {
-    "bun": ">=1.2"
+    "bun": ">=1.2.13"
   },
   "scripts": {
     "addon": "node scripts/build-addon.mjs",
