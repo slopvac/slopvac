@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import evaluate
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-pypi.yml"
 SCRIPT = ROOT / "scripts" / "release_provenance.py"
@@ -40,6 +42,7 @@ def test_each_job_asks_for_the_least_it_needs():
         "release-gate": {"contents": "read"},
         "evals": {"contents": "read"},
         "heavy": {"contents": "read"},
+        "heavy-suites": {"contents": "read"},
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
@@ -53,6 +56,74 @@ def test_each_job_asks_for_the_least_it_needs():
             "attestations": "write",
         },
     }
+
+
+def validate_outputs(tag: str, publish: bool) -> dict[str, str]:
+    """The outputs the real ``validate`` job emits for ``tag``."""
+    release = provenance.parse_release_tag(tag)
+
+    def flag(value: bool) -> str:
+        return "true" if value else "false"
+
+    return {
+        "cargo-version": release.cargo_version,
+        "pypi-version": release.pypi_version,
+        "stable": flag(release.stable),
+        "active": flag(release.active),
+        "publish": flag(publish),
+    }
+
+
+HEAVY_TIER = {"heavy", "heavy-suites"}
+
+
+def publish_runs(tag: str, results: dict[str, str]) -> bool:
+    """Whether `publish` starts when its needs end as ``results`` (default success)."""
+    context: dict[str, object] = {
+        f"needs.{need}.result": results.get(need, "success") for need in JOBS["publish"]["needs"]
+    }
+    for key, value in validate_outputs(tag, True).items():
+        context[f"needs.validate.outputs.{key}"] = value
+    status = "cancelled" if "cancelled" in results.values() else "success"
+    return evaluate(JOBS["publish"]["if"], context, status=status)
+
+
+def test_with_every_candidate_prerequisite_green_the_upload_starts():
+    assert publish_runs(CANDIDATE_TAG, {"sign-stable": "skipped", "provenance": "skipped"})
+
+
+@pytest.mark.parametrize("job", sorted(HEAVY_TIER))
+@pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
+def test_a_candidate_upload_needs_the_heavy_tier_and_its_suite_check_to_succeed(job, result):
+    skipped = {"sign-stable": "skipped", "provenance": "skipped"}
+    assert not publish_runs(CANDIDATE_TAG, {**skipped, job: result})
+
+
+def test_the_heavy_tier_runs_beside_the_release_gate_and_the_upload_waits_for_both():
+    assert "release-gate" not in JOBS["heavy"]["needs"]
+    skipped = {"sign-stable": "skipped", "provenance": "skipped"}
+    assert not publish_runs(CANDIDATE_TAG, {**skipped, "release-gate": "failure"})
+
+
+def test_the_suite_check_reads_the_heavy_tier_s_linux_x64_reports():
+    # heavy.yml names each leg's JUnit artifact `junit-<leg>[-<part>of<parts>]`; the whole
+    # suite runs on linux-x64 in every scope, split in two partitions.
+    job = JOBS["heavy-suites"]
+    assert set(job["needs"]) == {"validate", "heavy"}
+    heavy = yaml.load(
+        (ROOT / ".github" / "workflows" / "heavy.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    rows = heavy["jobs"]["rust"]["strategy"]["matrix"]["include"]
+    linux = [f"junit-linux-x64-{r['part']}of{r['parts']}" for r in rows if r["name"] == "linux-x64"]
+    downloads = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/download-artifact@")]
+    assert sorted(s["with"]["name"] for s in downloads) == sorted(linux) == [
+        "junit-linux-x64-1of2",
+        "junit-linux-x64-2of2",
+    ]
+    assert {s["with"]["path"] for s in downloads} == {f"junit/{name}" for name in linux}
+    (check,) = [s for s in job["steps"] if "heavy_suites.py" in s.get("run", "")]
+    assert check["run"] == "python3 scripts/ci/heavy_suites.py junit"
+    assert "if" not in check
 
 
 def run_publish_decision(
