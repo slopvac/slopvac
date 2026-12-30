@@ -444,6 +444,31 @@ fn terms_list_patterns_lists_each_pattern_with_its_file() {
     );
 }
 
+/// `terms list --patterns` stages its rows until every file passes, and refuses rows over 64 MiB
+/// in all before it prints any. One terms file under its 1 MiB cap holds a description of tabs,
+/// which each escape to five bytes, and the command reads it fourteen times.
+#[test]
+fn terms_list_patterns_refuses_rows_over_the_cap_before_any_output() {
+    let dir = project(&owned(&[]));
+    let tabs = "\t".repeat(1_000_000);
+    fs::write(
+        dir.path().join("big.toml"),
+        format!("schema_version = 3\nterms = []\n\n[[patterns]]\npattern = 'x'\ndescription = \"{tabs}\"\n"),
+    )
+    .expect("terms");
+    let mut args = vec!["terms", "list", "--patterns"];
+    for _ in 0..14 {
+        args.extend(["--files", "big.toml"]);
+    }
+    let (code, stdout, stderr) = run_slopvac_out(dir.path(), &args);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stdout.is_empty(), "{} bytes on stdout", stdout.len());
+    assert!(
+        stderr.starts_with("error[terms-patterns-too-large]: big.toml "),
+        "{stderr}"
+    );
+}
+
 /// `terms add` warns of a slow pattern of the file it changed, from the text it wrote under
 /// its lock, once.
 #[test]

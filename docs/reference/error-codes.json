@@ -2727,6 +2727,14 @@
       "summary": "A terms file does not parse."
     },
     {
+      "catalog": "slopvac-terms",
+      "code": "terms-patterns-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "TermsMessage",
+      "summary": "The rows that one `terms list --patterns` run stages are larger than its cap together."
+    },
+    {
       "catalog": "owners",
       "code": "terms-schema-version",
       "kind": "error",

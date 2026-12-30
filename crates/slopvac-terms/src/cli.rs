@@ -266,40 +266,88 @@ fn read_input(cwd: &Path, given: &str, cap: u64) -> Result<String, TermsError> {
 }
 
 /// The entries of the terms files `paths`. With `must_exist`, a missing file fails as `lint`
-/// fails it; without, it is skipped. Each file's patterns pass the check of `source`.
+/// fails it; without, it is skipped. Each file's patterns pass the check of `source`, once per
+/// file of `checked`.
 fn load_project(
     read: (&[PathBuf], bool),
     cwd: &Path,
     source: &SuggestSource<'_>,
+    checked: &mut CheckedFiles,
 ) -> Result<Vec<TermEntry>, TermsError> {
     let mut out = Vec::new();
-    each_file(read, cwd, source, |_, file| out.extend(file.terms))?;
+    each_file(read, cwd, source, checked, |file| {
+        out.extend(file.file.terms.iter().cloned());
+        Ok(())
+    })?;
     Ok(out)
 }
 
-/// Read each terms file of `paths` that exists, as [`load_project`] reads it, check its
-/// patterns with `source`, and give it to `each` with its label. Each file is read and checked
-/// once, and `each` keeps what it needs of it.
+/// Give each terms file of `paths` that exists, from `checked`, to `each`, which keeps what it
+/// needs of it. With `must_exist`, a missing file fails as `lint` fails it; without, it is
+/// skipped.
 fn each_file(
     (paths, must_exist): (&[PathBuf], bool),
     cwd: &Path,
     source: &SuggestSource<'_>,
-    mut each: impl FnMut(&str, TermsFile),
+    checked: &mut CheckedFiles,
+    mut each: impl FnMut(&CheckedFile) -> Result<(), TermsError>,
 ) -> Result<(), TermsError> {
     for p in paths {
-        // Only a missing default file is skipped: a directory on the way that denies access
-        // fails the read, as it fails `lint`.
-        let missing = std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-        if must_exist || !missing {
-            let shown = label(cwd, p);
-            let file = TermsFile::load_labeled(p, &shown)?;
-            if let Some(check) = source.patterns {
-                check(p, &shown, &file)?;
-            }
-            each(&shown, file);
+        if let Some(file) = checked.get(p, must_exist, cwd, source)? {
+            each(file)?;
         }
     }
     Ok(())
+}
+
+/// A terms file that a command read, and whose patterns passed the check of its source.
+struct CheckedFile {
+    path: PathBuf,
+    /// The file as messages name it.
+    shown: String,
+    /// The text of the read: the snapshot that an edit of the file starts from.
+    text: String,
+    file: TermsFile,
+}
+
+/// The terms files that one command has read, so each is read and checked once, and every
+/// dictionary that names it, and an edit of it, take the same snapshot.
+#[derive(Default)]
+struct CheckedFiles(Vec<CheckedFile>);
+
+impl CheckedFiles {
+    /// The file at `p`, read and checked with `source` the first time it is asked for, or `None`
+    /// when it is missing and not `must_exist`.
+    fn get(
+        &mut self,
+        p: &Path,
+        must_exist: bool,
+        cwd: &Path,
+        source: &SuggestSource<'_>,
+    ) -> Result<Option<&CheckedFile>, TermsError> {
+        if let Some(at) = self.0.iter().position(|f| f.path == p) {
+            return Ok(Some(&self.0[at]));
+        }
+        // Only a missing default file is skipped: a directory on the way that denies access
+        // fails the read, as it fails `lint`.
+        let missing = std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if missing && !must_exist {
+            return Ok(None);
+        }
+        let shown = label(cwd, p);
+        let text = crate::read::read_existing(p, &shown, crate::MAX_TERMS_FILE_BYTES)?;
+        let file = TermsFile::parse(&shown, &text)?;
+        if let Some(check) = source.patterns {
+            check(p, &shown, &file)?;
+        }
+        self.0.push(CheckedFile {
+            path: p.to_owned(),
+            shown,
+            text,
+            file,
+        });
+        Ok(self.0.last())
+    }
 }
 
 fn io_err(e: &std::io::Error) -> TermsError {
@@ -377,27 +425,46 @@ fn cmd_list(
 ) -> Result<i32, TermsError> {
     if m.get_flag("patterns") {
         // Each field is escaped as one line, so a row holds three fields. The rows are written
-        // once every file has passed, so a refused file leaves stdout empty.
+        // once every file has passed, so a refused file leaves stdout empty, and they are
+        // staged up to a cap.
         let mut rows = Vec::new();
-        each_file((paths, must_exist), cwd, source, |shown, file| {
-            let shown = slopvac_sanitize::line(shown);
-            for p in file.patterns {
+        let mut staged: u64 = 0;
+        let cap = slopvac_fs::MAX_DOCUMENT_BYTES;
+        let mut checked = CheckedFiles::default();
+        each_file((paths, must_exist), cwd, source, &mut checked, |file| {
+            let shown = slopvac_sanitize::line(&file.shown);
+            for p in &file.file.patterns {
                 let description = p
                     .description
                     .as_deref()
                     .map_or_else(|| "-".into(), slopvac_sanitize::line);
                 let pattern = slopvac_sanitize::line(&p.pattern);
-                rows.push(format!("{pattern}\t{description}\t{shown}"));
+                let row = format!("{pattern}\t{description}\t{shown}\n");
+                staged = staged.saturating_add(row.len() as u64);
+                if staged > cap {
+                    return Err(TermsError::TooLarge {
+                        code: crate::messages::patterns_too_large_code(),
+                        path: file.shown.clone(),
+                        cap,
+                    });
+                }
+                rows.push(row);
             }
+            Ok(())
         })?;
         for row in rows {
-            writeln!(out, "{row}").map_err(|e| io_err(&e))?;
+            out.write_all(row.as_bytes()).map_err(|e| io_err(&e))?;
         }
         return Ok(0);
     }
     let kind = m.get_one::<String>("kind");
     for (t, src) in rows(
-        &load_project((paths, must_exist), cwd, source)?,
+        &load_project(
+            (paths, must_exist),
+            cwd,
+            source,
+            &mut CheckedFiles::default(),
+        )?,
         m.get_flag("builtin"),
     ) {
         if kind.is_none_or(|k| t.kind.as_deref() == Some(k.as_str())) {
@@ -435,7 +502,15 @@ fn cmd_search(
 ) -> Result<i32, TermsError> {
     let q = required(m, "query").to_lowercase();
     let mut hits = 0;
-    for (t, src) in rows(&load_project((paths, must_exist), cwd, source)?, true) {
+    for (t, src) in rows(
+        &load_project(
+            (paths, must_exist),
+            cwd,
+            source,
+            &mut CheckedFiles::default(),
+        )?,
+        true,
+    ) {
         let hit = std::iter::once(&t.term)
             .chain(&t.variants)
             .any(|s| s.to_lowercase().contains(&q));
@@ -523,8 +598,10 @@ fn cmd_check(
     out: &mut dyn Write,
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
-    // One set per dictionary: documents that read the same files share it.
+    // One set per dictionary: documents that read the same files share it, and dictionaries
+    // that share a file share its one read.
     let mut sets: Vec<(Dictionary, TermSet)> = Vec::new();
+    let mut checked = CheckedFiles::default();
     let mut found = 0;
     for p in required_many(m, "paths") {
         // One resolution: the dictionary and the read take the same file.
@@ -532,7 +609,7 @@ fn cmd_check(
         let dictionary = dictionary_of(m, source, &path, read)?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
             let mut entries = TermsFile::builtin().terms;
-            let project = load_project((files, *must_exist), cwd, source)?;
+            let project = load_project((files, *must_exist), cwd, source, &mut checked)?;
             entries.retain(|b| !project.iter().any(|p| p.term == b.term));
             entries.extend(project);
             Ok(TermSet::new(entries))
@@ -649,10 +726,13 @@ fn cmd_suggest(
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let texts = read_suggest_inputs(m, cwd, source)?;
+    // Each terms file is read and checked once: every dictionary that names it, and the edit
+    // of an accept, take that one read.
+    let mut checked = CheckedFiles::default();
     // A named dictionary is read whatever the documents are: with none, the loop below never
     // loads it, and a malformed file would pass.
     if texts.is_empty() && m.get_many::<String>("files").is_some() {
-        load_project((paths, must_exist), cwd, source)?;
+        load_project((paths, must_exist), cwd, source, &mut checked)?;
     }
     // The spellings each file's own dictionary already knows, one set per dictionary.
     let mut sets: Vec<(Dictionary, std::collections::BTreeSet<String>)> = Vec::new();
@@ -660,7 +740,7 @@ fn cmd_suggest(
     for (path, _, _) in &texts {
         let dictionary = dictionary_of(m, source, path, (paths, must_exist))?;
         let at = cached(&mut sets, dictionary, |(files, must_exist)| {
-            let project = load_project((files, *must_exist), cwd, source)?;
+            let project = load_project((files, *must_exist), cwd, source, &mut checked)?;
             Ok(TermsFile::builtin()
                 .terms
                 .iter()
@@ -711,7 +791,12 @@ fn cmd_suggest(
         });
     }
     let target = &paths[0];
-    let mut doc = TermsDoc::open_labeled(target, &label(cwd, target))?;
+    // The edit starts from the read that the check passed, so a change made since then fails
+    // the save as a conflict, and no pattern the check did not see is kept.
+    let mut doc = match checked.get(target, false, cwd, source)? {
+        Some(file) => TermsDoc::from_snapshot(&file.shown, file.text.clone())?,
+        None => TermsDoc::default(),
+    };
     for term in &accept {
         doc.add(&TermEntry {
             term: (*term).clone(),

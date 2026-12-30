@@ -2780,6 +2780,7 @@ terms-mode-ignore-case text
 terms-parse error
 terms-parse-invalid text
 terms-patterns-help text
+terms-patterns-too-large error
 terms-problem-bad-kind text
 terms-problem-bad-variant text
 terms-problem-conflicting-casing text
