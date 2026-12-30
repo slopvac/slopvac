@@ -67,6 +67,8 @@ plugin for each kind.
 
 ## Ship it as one executable
 
+Build with Bun 1.2.13 or later:
+
 ```sh
 bun build --compile plugin.ts --outfile my-plugin
 ```
