@@ -134,8 +134,11 @@ jobs:
     name: Release gate
     needs: validate
     if: ${{ needs.validate.outputs.active == 'true' }}
+    # A caller grants every permission a job of the called workflow asks for, skipped
+    # jobs included, or the run fails at startup: the peer-gate job needs actions: read.
     permissions:
       contents: read
+      actions: read
     uses: ./.github/workflows/release-gate.yml
     with:
       # The tag `validate` parsed; the job runs only when it is an rc or stable tag.
