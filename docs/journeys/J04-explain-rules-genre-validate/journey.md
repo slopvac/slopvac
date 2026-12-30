@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 5
+version: 6
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -132,11 +132,11 @@ cd "$JROOT/work/j04"
 rc=0; "$SLOPVAC" rules > r.txt || rc=$?; echo "exit=$rc"
 "$SLOPVAC" rules --json > r.json
 "$VENV/bin/python" -c 'import json; d=json.load(open("r.json")); r=d["rules"]; print(len(r), len({x["category"] for x in r}), len(d["categories"]), sum(x["kind"] == "judgement" for x in r))'
-grep -c '^core:' r.txt || true
+echo "rows=$(grep -c '^core:' r.txt || true)"
 awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 ```
 
-- **Expect:** the exit code is 0. The JSON line is `241 28 28 72`: 241 rules in 28 categories, 72 of them judgement rules. The text has `241` rows, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
+- **Expect:** the exit code is 0. The JSON line is `N 28 28 72`: `N` rules in 28 categories, 72 of them judgement rules, where `N` is the rule count that `rules --json` lists The `rows=` line gives the same `N`, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
 - **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
 - **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. #1773 removed the `spelling` category, which leaves 28.
 
@@ -164,11 +164,12 @@ c() { "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; p
 . "$JLIB"
 cd "$JROOT/work/j04"
 t=0
-for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r) if all(x["kind"] == sys.argv[1] for x in r) else -1000)' "$k"); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t"
+total=$("$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; print(len(json.load(sys.stdin)["rules"]))')
+for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r) if all(x["kind"] == sys.argv[1] for x in r) else -1000)' "$k"); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t total=$total"
 sv_run "nosuch" rc.out "$SLOPVAC" rules --kind nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and the sum is `241`. The judgement count is `72`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
+- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and `sum` equals `total`, the rule count that `rules --json` lists. The judgement count is `72`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
 - **Expect (negative):** no rule is counted under two kinds, which the sum shows.
 - **Trace:** `docs/reference/rules.md` (72 judgement rules), `docs/reference/cli.md` (`--kind`).
 
@@ -220,7 +221,7 @@ cmp l1.md l2.md && echo "md same bytes"
 for c in "" "--config warn/slopvac.toml"; do "$SLOPVAC" rules --category prose-inflation --json $c | "$VENV/bin/python" -c 'import json,sys; print([r["effective_severity"] for r in json.load(sys.stdin)["rules"] if r["id"] == "core:prose-inflation.slop-lexicon"])'; done
 ```
 
-- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 241 28 ['core']`. The two last lines are `['error']` and `['warning']`.
+- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 N 28 ['core']`, where `N` is the rule count of S5. The two last lines are `['error']` and `['warning']`.
 - **Expect (negative):** the list runs write no file of their own.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 
@@ -354,21 +355,21 @@ cd "$JROOT/work/j04"
 "$SLOPVAC" validate --schema config > s18c.json; "$SLOPVAC" validate --schema frontmatter > s18f.json
 "$VENV/bin/python" "$JREP" get s18c.json '$id' properties.hooks; "$VENV/bin/python" "$JREP" get s18f.json '$id'
 "$SLOPVAC" explain core:prose-inflation.slop-lexicon --json > s18e.json; "$VENV/bin/python" "$JREP" get s18e.json url
-"$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r))'
+"$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; s5=json.load(open("r.json"))["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r), len(r) > 0 and sorted(x["id"] for x in r) == sorted(x["id"] for x in s5))'
 ```
 
-- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `241 241`: every rule page is on `slopvac.dev`.
+- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `N N True`: the listing is not empty, it holds the same rule IDs as `r.json` of S5, and every rule page is on `slopvac.dev`.
 - **Expect (negative):** no id and no rule page names the retired `slopvac.github.io` host.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[hooks]`). PR #1624 moved the site and the schema ids to `slopvac.dev`, and PR #1644 reads the docs base from `docs/site.toml` in every build profile.
 
 ## Success criteria
 
 - SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
-- SC2: Steps S5 to S8 count 241 rules in 28 categories, a kind sum of 241, and category sets that match `recommended_for` for 3 genres.
+- SC2: Steps S5 to S8 count the rules that `rules --json` lists, in 28 categories, with a kind sum that equals that count, and category sets that match `recommended_for` for 3 genres.
 - SC3: Step S9 gives exit 0 for all 13 shipped genres that `plugins list` names, and a rule count of 0 for `ui-copy` only.
 - SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.
-- SC6: Step S18 gives 2 schema ids and 241 rule pages on `slopvac.dev`.
+- SC6: Step S18 gives 2 schema ids and one rule page on `slopvac.dev` for each listed rule.
 
 ## Known gaps
 
@@ -387,6 +388,9 @@ cd "$JROOT/work/j04"
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ6** 2026-12-29 · S5, S7, S10, S18 · behavior-change
+  The core ships 242 rules: 170 checked rules and 72 judgement rules, in 28 categories. The steps read the count from `rules --json` instead of a literal.
+  Evidence: `slopvac rules --format json` on the rc.15 candidate · by: rc.15 cut fixes
 - **Δ5** 2026-12-28 · S5, S6, S8, S18 · behavior-change
   The core ships 241 rules, 72 of them judgement rules, because rules 43, 31 and 125 merged into other rules.
   Evidence: PR #1763, bead slopvac-sc49.19 · by: journey author (intent-gated)

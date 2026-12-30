@@ -258,12 +258,24 @@ def test_missing_or_empty_facts_fail_the_build(tmp_path) -> None:
         landing.load_facts(empty)
 
 
-def test_the_catalog_counts_the_core_category_files(tmp_path) -> None:
-    for name, count in (("a", 2), ("b", 0), ("c", 1)):
-        (tmp_path / f"{name}.json").write_text(json.dumps({"rules": [{}] * count}))
-    assert landing.catalog_counts(tmp_path) == (3, 3)
-    with pytest.raises(landing.LandingError):
-        landing.catalog_counts(tmp_path / "missing")
+@pytest.mark.parametrize(
+    ("rules", "categories", "key"),
+    [('"abc"', "[]", "rules"), ("[]", "{}", "categories")],
+)
+def test_the_landing_page_fails_on_a_wrong_shaped_rules_listing(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, rules: str, categories: str, key: str
+) -> None:
+    fake = tmp_path / "slopvac"
+    listing = f'{{"schema_version":3,"rules":{rules},"categories":{categories}}}'
+    fake.write_text(f"#!/bin/sh\necho '{listing}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: fake)
+    build_site.rules_listing.cache_clear()
+    try:
+        with pytest.raises(build_site.RulesListingError, match=f"lacks `{key}`"):
+            build_site.landing_page({}, build_site.load_site())
+    finally:
+        build_site.rules_listing.cache_clear()
 
 
 # --- the install line --------------------------------------------------------------------
@@ -610,8 +622,15 @@ def test_the_sentence_and_its_rewrite_are_the_scenario_s(real) -> None:
 
 
 @pytest.mark.landing_real
-def test_the_counts_come_from_the_core_plugin_and_the_facts(real) -> None:
-    rules, categories = landing.catalog_counts()
+def test_the_counts_come_from_the_rules_listing_and_the_facts(real, tmp_path) -> None:
+    listing = json.loads(
+        subprocess.run(
+            [str(build_site.slopvac_binary()), "--offline", "rules", "--format", "json"],
+            cwd=tmp_path, capture_output=True, text=True, check=True,
+            env={"PATH": "/usr/bin:/bin", "SLOPVAC_OFFLINE": "1", "HOME": str(tmp_path)},
+        ).stdout
+    )
+    rules, categories = len(listing["rules"]), len(listing["categories"])
     lede = real.section("tune").blocks[0].text
     assert lede.startswith(f"{rules} rules in {categories} categories")
     facts = landing.load_facts()

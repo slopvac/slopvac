@@ -1,7 +1,7 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 9
+version: 10
 status: draft
 last_reviewed: 2026-12-25
 actors: [cli-user, plugin-author]
@@ -415,7 +415,7 @@ sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust demo-data
 W=plug/demo-data/categories/words.json
 cp "$W" words.keep; sed 's/"id": "utilize"/"id": "leverage"/' words.keep > "$W"
 lock=$(shasum -a 256 .slopvac/plugins.lock)
-sv_run "sync" o.txt "$DENY" "$SLOPVAC" plugins sync; grep -o 'plugins-sync-[a-z-]*' o.txt | sort -u
+sv_run "sync" o.txt "$DENY" "$SLOPVAC" plugins sync; if grep -q 'plugins-sync-' o.txt; then grep -o 'plugins-sync-[a-z-]*' o.txt | sort -u; else echo "no plugins-sync code"; fi
 sv_run "status" o.txt "$DENY" "$SLOPVAC" plugins status; grep -c 'demo-data.*; trusted' o.txt
 rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
 "$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted({f["rule_id"] for f in d["documents"][0]["findings"] if f["plugin"] == "demo-data"}))'
@@ -424,7 +424,7 @@ cp words.keep "$W"
 sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 ```
 
-- **Expect:** `u.md exists` first: S20 wrote the document. `trust exit=0`. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that this step recorded for the directory before the edit. `lock unchanged`. `restored exit=0`.
+- **Expect:** `u.md exists` first: S20 wrote the document. `trust exit=0`. `sync exit=0` and the line `no plugins-sync code`: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that this step recorded for the directory before the edit. `lock unchanged`. `restored exit=0`.
 - **Expect (negative):** no run refuses the changed tree, asks for trust or rewrites the lock.
 - **Trace:** `docs/contract/plugins.md` section 7 (a path source that names a project directory pins that path and nothing else; a data plugin follows the working tree) and section 8 (the trust store records such a data plugin under its id and the canonical path of the directory, and no digest of the lock enters it), `docs/contract/threat-model.md` section 5.4, `crates/slopvac-plugins/src/trust.rs` (`data_trust_hash_in_place`, `DataKey`). Replaces the refusal of a changed tree that this step checked before #1776. Retired S10 (G14).
 
@@ -943,6 +943,9 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md flat/u.md --format json > l.json 2> 
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ10** 2026-12-29 · S26 · script-fix
+  The sync check of S26 prints `no plugins-sync code` when none appears, and the codes when one does, so the step shows a failure. The old `grep | sort -u` pipeline exited 0 in both cases.
+  Evidence: run of S26 on the rc.15 candidate · by: rc.15 cut fixes
 - **Δ5** 2026-12-24 · S1 · behavior-change
   `plugins list` reports the compat styles of the core in `core.compat_styles`, not in `provides.styles`.
   Evidence: PR #1690, `docs/contract/plugins.md` (`list`) · by: journey-scribe (intent-gated)

@@ -368,8 +368,12 @@ def query(session: Session, root: Path, name: str, value: str) -> None:
             raise RpcFailed(f"textDocument/codeAction result is not null or a list: {result!r}")
         print(f"actions count={len(result)}")
         for item in result:
-            edits = sum(len(e) for e in item.get("edit", {}).get("changes", {}).values())
-            print(f"  action kind={item.get('kind')} edits={edits} title={item.get('title')}")
+            changes = item.get("edit", {}).get("changes", {}).values()
+            new = [edit["newText"] for edits in changes for edit in edits]
+            print(
+                f"  action kind={item.get('kind')} edits={len(new)} "
+                f"new={json.dumps(new)} title={item.get('title')}"
+            )
 
 
 def hover_line(result: Any) -> str:

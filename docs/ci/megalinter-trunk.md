@@ -54,7 +54,7 @@ lint:
 
 ## Update the pin
 
-Three version strings carry the release: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. release-please rewrites all three on each release, through `extra-files` entries of type `generic` in `release-please-config.json`. The Trunk fields carry an `x-release-please-version` marker. The MegaLinter pin sits between `x-release-please-start-version` and `x-release-please-end` comments, because a marker after the pin would sit inside the Dockerfile command. A candidate release writes a pin such as `3.0.0-rc.15`, which pip reads as `3.0.0rc15`. A test fails when the three disagree or when one stops being an `extra-files` entry.
+Three version strings carry the release: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. release-please rewrites all three on each release, through `extra-files` entries of type `generic` in `release-please-config.json`. The Trunk fields carry an `x-release-please-version` marker. The MegaLinter pin sits between `x-release-please-start-version` and `x-release-please-end` comments, because a marker after the pin would sit inside the Dockerfile command. A candidate release writes its prerelease version as the pin, in the semver form that pip reads in its own normalised form. A test fails when the three disagree or when one stops being an `extra-files` entry.
 
 ## Upstream contributions
 

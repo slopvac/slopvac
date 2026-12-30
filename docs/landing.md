@@ -45,7 +45,7 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 
 <!-- landing: tune -->
 
-{{rules}} rules in {{categories}} categories ship in the `core` data plugin. One `slopvac.toml` tunes them for your team.
+{{rules}} rules in {{categories}} categories ship in the built-in `core` plugin. One `slopvac.toml` tunes them for your team.
 
 - Style: `core:google` or `core:ste`; the last style listed wins.
 - Weight: Give a category more or less weight in the 0 to 100 score.
