@@ -612,6 +612,14 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
         )
     pages: Pages = {}
     index = ["# Schemas", "", f"JSON Schema files for API {site.api_version}.", ""]
+    index += [
+        (
+            "A `$ref` in a schema is relative to the `$id` of that file, such as "
+            "`common.schema.json#/$defs/...`. A validator that works offline needs every file of "
+            "this list, registered under its `$id`."
+        ),
+        "",
+    ]
     for name, text in sources.items():
         pages[site.schema_path(name)] = text
         title = _text(json.loads(text).get("title", ""))
@@ -851,11 +859,10 @@ def build(
                 raise SystemExit(f"two generators wrote {path}")
             pages[path] = text
     # Guides come last: they need the inventory, the examples and every fragment.
+    tree = f"{REPO_URL}/tree/{RELEASE_TAG}"
     examples = {
-        **example_pages.generate_examples(scenarios.load_all()),
-        **validation_plugin_pages.generate_validation_plugins(
-            site.sdk_published, source_url=f"{REPO_URL}/tree/{RELEASE_TAG}"
-        ),
+        **example_pages.generate_examples(scenarios.load_all(), tree),
+        **validation_plugin_pages.generate_validation_plugins(site.sdk_published, source_url=tree),
     }
     # A section that teaches a host behavior waits for the host tests that prove it.
     gates = host_gates.open_gates(

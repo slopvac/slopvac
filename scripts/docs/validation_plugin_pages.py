@@ -1,8 +1,8 @@
 """The ``guides/validation-plugins.md`` page, rendered from ``examples/validation-plugins/index.toml``.
 
-The table lists every validation plugin with its type, language, hook kind, sentinel, refusal and
-the walk-through cards it serves. ``crates/slopvac/tests/it/validation_plugins.rs`` runs the same
-index entry by entry, so the page lists only what the tests run.
+The table lists every validation plugin with its type, language, hook kind, sentinel, refusal,
+the walk-through cards it serves and its fixture. ``crates/slopvac/tests/it/validation_plugins.rs``
+runs the same index entry by entry, so the page lists only what the tests run.
 """
 
 from __future__ import annotations
@@ -23,6 +23,10 @@ INDEX = (
 LANGUAGE_NAMES = {"rust": "Rust", "typescript": "TypeScript", "python": "Python"}
 
 COLUMNS = ("Plugin", "Type", "Language", "Hook kind", "Sentinel", "Refusal", "Cards")
+# With a repository URL, the page adds a column that links the fixture of each pack.
+PAGE_COLUMNS = (*COLUMNS, "Fixture")
+# Where a plugin or fixture path of the index is in the repository.
+PACKS = "examples/validation-plugins"
 
 
 def _cell(text: str) -> str:
@@ -65,12 +69,23 @@ def published_languages(
     )
 
 
-def _table(index: Path, language: str) -> list[str]:
-    return [
-        "| " + " | ".join(COLUMNS) + " |",
-        "|" + "---|" * len(COLUMNS),
-        *("| " + " | ".join(_cell(c) for c in row) + " |" for row in rows(index, language)),
-    ]
+def _table(index: Path, language: str, source_url: str | None = None) -> list[str]:
+    if not source_url:
+        return [
+            "| " + " | ".join(COLUMNS) + " |",
+            "|" + "---|" * len(COLUMNS),
+            *("| " + " | ".join(_cell(c) for c in row) + " |" for row in rows(index, language)),
+        ]
+    entries = tomllib.loads(index.read_text(encoding="utf-8"))["plugin"]
+    entries = [e for e in entries if e["language"] == language]
+    linked = []
+    for entry, row in zip(entries, rows(index, language), strict=True):
+        cells = [_cell(c) for c in row]
+        cells[0] = f"[{cells[0]}]({source_url}/{PACKS}/{entry['path']})"
+        fixture = entry["fixture"]
+        cells.append(f"[`{fixture}`]({source_url}/{PACKS}/fixtures/{fixture})")
+        linked.append("| " + " | ".join(cells) + " |")
+    return ["| " + " | ".join(PAGE_COLUMNS) + " |", "|" + "---|" * len(PAGE_COLUMNS), *linked]
 
 
 def _names(languages: list[str]) -> str:
@@ -110,6 +125,6 @@ def generate_validation_plugins(
             notice = f"The {_names(unpublished)} SDKs are not published yet."
         lines += ["", notice]
     for language in published:
-        lines += ["", f"## {LANGUAGE_NAMES[language]}", "", *_table(index, language)]
+        lines += ["", f"## {LANGUAGE_NAMES[language]}", "", *_table(index, language, source_url)]
     lines += ["", "## Data-only packs", "", *_table(index, "data")]
     return {"guides/validation-plugins.md": "\n".join(lines) + "\n"}
