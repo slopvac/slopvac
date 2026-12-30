@@ -1,5 +1,59 @@
 # Changelog
 
+## [3.0.0-rc.15](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.14...rc/v3.0.0-rc.15) (2026-12-30)
+
+
+### Features
+
+* **plugins:** publisher-supplied OCI description and source for third-party destinations ([#1858](https://github.com/slopvac/slopvac/issues/1858)) ([f6c97a5](https://github.com/slopvac/slopvac/commit/f6c97a53da14d06fd3c204c452f5ccf5cb64e18b))
+* **release:** smoke-test candidate artifacts, record GA evidence, and fail a release whose docs pin a prerelease ([#1843](https://github.com/slopvac/slopvac/issues/1843)) ([edbd3d2](https://github.com/slopvac/slopvac/commit/edbd3d2233e9f2dd4fed9e8436dd4ed5887479d8))
+* **terms:** refuse patterns in the terms commands as lint does; one run-wide pattern byte budget ([#1869](https://github.com/slopvac/slopvac/issues/1869)) ([27418ef](https://github.com/slopvac/slopvac/commit/27418ef59be5f368f34fb47ae31fcc917d21c256))
+* **terms:** regex term patterns with a per-document PCRE2 work budget ([#1846](https://github.com/slopvac/slopvac/issues/1846)) ([0c9a2d2](https://github.com/slopvac/slopvac/commit/0c9a2d2d71a9351839d0c4b26d9f9d0f47a7b37a))
+
+
+### Bug Fixes
+
+* **engine,lint:** skip a rejected config's documents before reading them, and apply exclude to --stdin-filename ([#1832](https://github.com/slopvac/slopvac/issues/1832)) ([37bf28d](https://github.com/slopvac/slopvac/commit/37bf28dde7e66b0f3392a4280ba6590d29c120a0))
+* **init:** check every harness before writing anything ([#1848](https://github.com/slopvac/slopvac/issues/1848)) ([78c610a](https://github.com/slopvac/slopvac/commit/78c610a2f02978af84d644b631cf27e5b7f099f9))
+* **lint:** one notice for an excluded directory; report a shared renamed key once per run ([#1840](https://github.com/slopvac/slopvac/issues/1840)) ([c57e321](https://github.com/slopvac/slopvac/commit/c57e321eaa30aa91c39aa4afe7de70db7372be0b))
+* **parse:** take markdown-rs[#207](https://github.com/slopvac/slopvac/issues/207) and [#219](https://github.com/slopvac/slopvac/issues/219) in the vendored parser ([#1866](https://github.com/slopvac/slopvac/issues/1866)) ([b8b11b0](https://github.com/slopvac/slopvac/commit/b8b11b06508483903d4e292d0e7edbb8cac9d577))
+* **parse:** vendor markdown 1.0.0 with the MDX and setext crash fixes ([#1853](https://github.com/slopvac/slopvac/issues/1853)) ([124e505](https://github.com/slopvac/slopvac/commit/124e50509f0e8c13a4c6f67b5bb51d59e961bc16))
+* **perf:** kill a hung bench subprocess's process group at a deadline ([772d50a](https://github.com/slopvac/slopvac/commit/772d50a457b1de48c0a3cadbca37011012877ca9))
+* **plugins:** a huge protocolVersion is unsupported, not invalid; check the deadline before sorting ([#1850](https://github.com/slopvac/slopvac/issues/1850)) ([967ddda](https://github.com/slopvac/slopvac/commit/967ddda001f431f136d2d0504889aca2f3adc865))
+* **plugins:** extract, seal and remove store trees through directory handles ([#1859](https://github.com/slopvac/slopvac/issues/1859)) ([f4c21f7](https://github.com/slopvac/slopvac/commit/f4c21f7b12b31f96d3fbd8fe875ab4d76f395c36))
+* **plugins:** first-party plugin pages show a description and source; restructure engineering.md ([#1845](https://github.com/slopvac/slopvac/issues/1845)) ([2926954](https://github.com/slopvac/slopvac/commit/29269549174a0544be46ff63ac0737cba6adc951))
+* **plugins:** plugins add installs the tree its check staged ([#1855](https://github.com/slopvac/slopvac/issues/1855)) ([229c942](https://github.com/slopvac/slopvac/commit/229c9422307c397a2039ae430cf353fd185a11f8))
+* **plugins:** the exit timer covers the plugin's own exit, not the host's cleanup ([#1849](https://github.com/slopvac/slopvac/issues/1849)) ([add5fe2](https://github.com/slopvac/slopvac/commit/add5fe24b0a030cab0fd298d603951ae97d86629))
+* **rules:** contrastive-inversion frames and related rule false results ([#1839](https://github.com/slopvac/slopvac/issues/1839)) ([cf7c1d4](https://github.com/slopvac/slopvac/commit/cf7c1d41404810f2a1c689ae15039c0c97ae14f8))
+* **rules:** narrow false positives in cataphoric lead-ins, bracketed hedges and negative inventories ([#1847](https://github.com/slopvac/slopvac/issues/1847)) ([160584b](https://github.com/slopvac/slopvac/commit/160584b4cb250c514cb1293a971b2f1b06398380))
+* **rules:** prerelease version ids and version-only parentheses read as named objects ([#1841](https://github.com/slopvac/slopvac/issues/1841)) ([ddc2b74](https://github.com/slopvac/slopvac/commit/ddc2b74511ba63fb27f7e815243812b3f7982751))
+* **rules:** rc.15 rule bundle: recall, genre tags and Rust doc comment fixes ([#1862](https://github.com/slopvac/slopvac/issues/1862)) ([b9d7fad](https://github.com/slopvac/slopvac/commit/b9d7fad544aa89bb87648ff4896a72c28badd143))
+* **rules:** withhold the core fixes that change what a sentence says ([#1831](https://github.com/slopvac/slopvac/issues/1831)) ([a40fbf3](https://github.com/slopvac/slopvac/commit/a40fbf306276a381293c36cb0597c3fc46983621))
+* **rules:** withhold the or-newer rewrite and compound-preposition swaps; add prerelease-reference ([#1867](https://github.com/slopvac/slopvac/issues/1867)) ([3decd3a](https://github.com/slopvac/slopvac/commit/3decd3a568c37311be4759ddb7cca514fb3cd664))
+* sync names the kind of a failed tool step; a README with a Changelog heading stays consumer ([#1860](https://github.com/slopvac/slopvac/issues/1860)) ([441ef22](https://github.com/slopvac/slopvac/commit/441ef226ebaee180c0901762a6a0a77491ba44a1))
+
+
+### Performance
+
+* **engine:** remove four O(line)-per-match steps ([#1834](https://github.com/slopvac/slopvac/issues/1834)) ([8d16e70](https://github.com/slopvac/slopvac/commit/8d16e705e47af6b5b5541e86229a4678023d72b7))
+* **rules:** compile the core rules once per purpose and share them ([#1863](https://github.com/slopvac/slopvac/issues/1863)) ([070e5d9](https://github.com/slopvac/slopvac/commit/070e5d95be77f537f3089326eb444246b4fa4bfb))
+* **text:** skip collapsing passes that cannot match and scan whole texts on the PCRE2 JIT ([#1868](https://github.com/slopvac/slopvac/issues/1868)) ([abe0485](https://github.com/slopvac/slopvac/commit/abe048513f181792083777f53313d845d7cb8ccd))
+
+
+### Refactors
+
+* rename internal pack identifiers to plugin ([#1872](https://github.com/slopvac/slopvac/issues/1872)) ([c5dc87e](https://github.com/slopvac/slopvac/commit/c5dc87e2e8d2ded3fc31cac9be8052ce53ddfce7))
+
+
+### Documentation
+
+* **journeys:** J01 and J02 use the merged rule id core:prose-inflation.slop-lexicon ([#1851](https://github.com/slopvac/slopvac/issues/1851)) ([91e2fa2](https://github.com/slopvac/slopvac/commit/91e2fa24888013ba3cf06caa1cb66deb3bc27b68))
+* **journeys:** J02, J09, J15, J17 and J19 match the shipped behaviour ([#1864](https://github.com/slopvac/slopvac/issues/1864)) ([b98bdfb](https://github.com/slopvac/slopvac/commit/b98bdfbf37d98ad81fd94c5f7ddba37b493e4961))
+* pre-pass fixes for the directory notice, --stdin-filename help and shared-config renames ([#1856](https://github.com/slopvac/slopvac/issues/1856)) ([2ce47d2](https://github.com/slopvac/slopvac/commit/2ce47d219d475eb49b8bfbe855d3abfc2debc7c1))
+* rc.15 cut-sweep fixes for the guides, journeys and landing rule counts ([#1874](https://github.com/slopvac/slopvac/issues/1874)) ([2dd69fc](https://github.com/slopvac/slopvac/commit/2dd69fcced4ea100ecab9a886dc4592c516436a8))
+* **site:** publish the validation-plugins guide per SDK language ([#1865](https://github.com/slopvac/slopvac/issues/1865)) ([4d820e4](https://github.com/slopvac/slopvac/commit/4d820e4554ea90c08f02f62c35f223f414691faf))
+* the README and plugin guides describe the released 3.0.0 ([#1835](https://github.com/slopvac/slopvac/issues/1835)) ([b2ea3ae](https://github.com/slopvac/slopvac/commit/b2ea3ae9f27e60a29f9845bd5a4398603f280375))
+
 ## [3.0.0-rc.14](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.13...rc/v3.0.0-rc.14) (2026-12-29)
 
 
