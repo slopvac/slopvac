@@ -66,31 +66,36 @@ def resting_state_applies(environ: dict[str, str]) -> bool:
     not resting_state_applies(dict(os.environ)),
     reason="a release-please pull request moves the version; release-guards.yml judges it",
 )
-def test_the_manifest_holds_the_last_candidate_so_the_next_bump_increments_n():
-    # The prerelease strategy bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. A stable version here would
-    # restart the count at rc.1 and reuse a published PyPI version. The required tooling lane
-    # runs this on pull requests and on the merge queue.
-    assert guards.check_resting_version(MANIFEST) == []
+def test_the_manifest_holds_the_resting_version_of_the_release_mode():
+    # In candidate mode the prerelease strategy bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1, and a stable
+    # version here would restart the count at rc.1 and reuse a published PyPI version. The
+    # required tooling lane runs this on pull requests and on the merge queue.
+    assert guards.check_resting_version(MANIFEST, guards.RELEASE_MODE) == []
 
 
 TEST_YML = load("test.yml")
-# One event per case: the event name, the head branch, the head repository, and whether the
-# resting-state check still refuses a stable manifest in that run.
+# One case per row: the release mode, the event name, the head branch, the head repository,
+# and whether the resting-state check refuses a stable manifest in that run. In candidate mode
+# only a release-please pull request from this repository skips it; in stable mode a stable
+# manifest is the resting state, so the promotion's merge queue entries pass.
 RESTING_EVENTS = {
-    "fork named like a release PR": ("pull_request", "release-please--test", "someone/slopvac", True),
-    "merge queue": ("merge_group", "", "", True),
-    "feature branch": ("pull_request", "feat/x", "slopvac/slopvac", True),
-    "release PR": ("pull_request", "release-please--branches--main", "slopvac/slopvac", False),
+    "candidate mode, fork named like a release PR": ("candidate", "pull_request", "release-please--test", "someone/slopvac", True),
+    "candidate mode, merge queue": ("candidate", "merge_group", "", "", True),
+    "candidate mode, feature branch": ("candidate", "pull_request", "feat/x", "slopvac/slopvac", True),
+    "candidate mode, release PR": ("candidate", "pull_request", "release-please--branches--main", "slopvac/slopvac", False),
+    "stable mode, merge queue": ("stable", "merge_group", "", "", False),
+    "stable mode, feature branch": ("stable", "pull_request", "feat/x", "slopvac/slopvac", False),
+    "stable mode, fork named like a release PR": ("stable", "pull_request", "release-please--test", "someone/slopvac", False),
 }  # fmt: skip
 
 
 @pytest.mark.parametrize(
-    ("event", "head_ref", "head_repo", "refuses"),
+    ("mode", "event", "head_ref", "head_repo", "refuses"),
     list(RESTING_EVENTS.values()),
     ids=list(RESTING_EVENTS),
 )
-def test_the_tooling_lane_refuses_a_stable_manifest_at_rest_but_on_a_release_pr(
-    event, head_ref, head_repo, refuses
+def test_the_tooling_lane_refuses_a_stable_manifest_at_rest_only_in_candidate_mode(
+    mode, event, head_ref, head_repo, refuses
 ):
     # An otherwise-valid RC-to-stable proposal: release-guards' next-version check passes it.
     stable = {".": "3.0.0"}
@@ -113,7 +118,7 @@ def test_the_tooling_lane_refuses_a_stable_manifest_at_rest_but_on_a_release_pr(
             {"needs.changes.outputs.release-pr": written["release-pr"]},
         )
     }
-    red = resting_state_applies(lane_env) and guards.check_resting_version(stable) != []
+    red = resting_state_applies(lane_env) and guards.check_resting_version(stable, mode) != []
     assert red is refuses
 
 
@@ -146,6 +151,21 @@ def _generic_bump(text: str, version: str) -> str:
             line = _SEMVER.sub(version, line)
         out.append(line)
     return "".join(out)
+
+
+def _promote_section() -> str:
+    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
+    return text.split("## Promote to stable", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_promotion_doc_flips_the_release_mode_both_ways():
+    # The going-stable pull request sets the guard's mode to stable; the next cycle sets it
+    # back only after its first candidate lands, so no pull request rests on a stable manifest
+    # in candidate mode.
+    section = _promote_section()
+    assert guards.RELEASE_MODE in guards.RELEASE_MODES
+    for mode in guards.RELEASE_MODES:
+        assert f'`RELEASE_MODE = "{mode}"`' in section, mode
 
 
 def test_plugin_tags_are_unchanged():

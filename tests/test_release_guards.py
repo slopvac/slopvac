@@ -81,6 +81,28 @@ def test_a_malformed_manifest_fails_without_echoing_its_text(base, head) -> None
 
 
 @pytest.mark.parametrize(
+    ("mode", "head", "ok"),
+    [
+        ("candidate", "3.0.0-rc.13", True),
+        # In candidate mode a stable version at rest would restart the count at rc.1.
+        ("candidate", "3.0.0", False),
+        # Stable mode holds the candidate until the stable release PR merges, then X.Y.Z.
+        ("stable", "3.0.0-rc.13", True),
+        ("stable", "3.0.0", True),
+        ("stable", "3.0", False),
+        ("candidate", "3.0", False),
+    ],
+)
+def test_resting_version(mode: str, head: str, ok: bool) -> None:
+    assert (guards.check_resting_version({".": head}, mode) == []) is ok
+
+
+def test_an_unknown_release_mode_is_an_error() -> None:
+    with pytest.raises(ValueError, match="release mode"):
+        guards.check_resting_version({".": "3.0.0-rc.13"}, "final")
+
+
+@pytest.mark.parametrize(
     ("body", "files", "ok"),
     [
         ("Release-As: 0.1.1", ["plugins/terms/a.md", ".slopvac/plugins.lock"], False),
@@ -140,8 +162,16 @@ def _inputs(tmp_path: Path, head: str, body: str, files: list[str]) -> list[str]
     ],
 )
 def test_main_reads_files_and_sets_the_exit_code(
-    tmp_path: Path, head: str, head_ref: str, body: str, files: list[str], code: int
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    head: str,
+    head_ref: str,
+    body: str,
+    files: list[str],
+    code: int,
 ) -> None:
+    # The rows hold in candidate mode, whichever mode the repository is in now.
+    monkeypatch.setattr(guards, "RELEASE_MODE", "candidate")
     argv = _inputs(tmp_path, head, body, files)
     assert guards.main([*argv, f"--head-ref={head_ref}"]) == code
 
@@ -152,11 +182,12 @@ def test_main_reads_files_and_sets_the_exit_code(
     ids=["release-pr", "fork-named-like-a-release-pr"],
 )
 def test_the_workflow_passes_the_branch_only_for_a_pull_request_from_this_repository(
-    tmp_path: Path, head_repo: str, code: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head_repo: str, code: int
 ) -> None:
     # An otherwise-valid RC-to-stable manifest change from a branch named release-please--test:
     # from this repository the next-version check passes it; from a fork the step passes no
-    # ref, so the resting-state check refuses the stable manifest.
+    # ref, so the candidate-mode resting-state check refuses the stable manifest.
+    monkeypatch.setattr(guards, "RELEASE_MODE", "candidate")
     (step,) = [
         s
         for s in load("release-guards.yml")["jobs"]["release-guards"]["steps"]
