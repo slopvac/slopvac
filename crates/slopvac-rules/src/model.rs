@@ -567,7 +567,9 @@ impl SubstitutionMatch {
 #[schemars(rename = "MetricMatch")]
 #[schemars(transform = x_extensions, transform = Kind("metric"))]
 pub struct MetricMatch {
-    /// Metric name. The names the 2.x engine measures are listed in docs/contract/rules.md.
+    /// Metric name. docs/contract/rules.md, section "Reference behavior", lists the metrics
+    /// the engine measures. An active rule that names another metric does not run: the
+    /// document gets the warning notice `rule-kind-not-implemented`, and the run is incomplete.
     pub metric: MetricName,
     /// The threshold.
     pub threshold: f64,
@@ -597,7 +599,9 @@ pub struct StructureMatch {
 #[schemars(rename = "CapitalizationMatch")]
 #[schemars(transform = x_extensions, transform = Kind("capitalization"))]
 pub struct CapitalizationMatch {
-    /// The style.
+    /// The style. The engine runs only `sentence`. An active rule with another style does not
+    /// run: the document gets the warning notice `rule-style-not-implemented`, and the run is
+    /// incomplete.
     pub style: CapitalizationStyle,
     /// Words exempt from the style, such as product names.
     #[serde(

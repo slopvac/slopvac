@@ -103,7 +103,7 @@
   "$id": "https://slopvac.dev/schemas/v3/plugin-index.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The plugin index document that `slopvac plugins search` reads. A scheduled job rebuilds it from plugins that follow the naming convention. The index lists plugins for discovery and nothing more: it is not an authority for keys, and `publisher_key` is display-only (threat-model.md, section 5.2). A reader refuses a document over 32 MiB before it parses. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugin-index.md.",
+  "description": "The plugin index document that `slopvac plugins search` reads. Any publisher can serve one. The first-party index is built from the plugins under plugins/ in the slopvac repository and published by the plugin release workflow, when a plugin release tag or a manual dispatch runs it. The index lists plugins for discovery and nothing more: it is not an authority for keys, and `publisher_key` is display-only (threat-model.md, section 5.2). A reader refuses a document over 32 MiB before it parses. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/plugin-index.md.",
   "patternProperties": {
     "^x-": true
   },

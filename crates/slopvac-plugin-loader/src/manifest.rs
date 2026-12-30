@@ -157,8 +157,9 @@ impl fmt::Display for PluginPath {
 struct PathList;
 
 /// Version requirement: comma-separated comparators, each an optional operator (^ ~ = > >= < <=)
-/// and a version with one to three numeric parts. A pre-release suffix is allowed only after a
-/// full MAJOR.MINOR.PATCH, so 1.0.0-rc.1 is valid and 1.0-rc is not. Numbers have no leading
+/// and a version with one to three numeric parts. A pre-release suffix, `-` and dot-separated
+/// segments, is allowed only after all three parts, MAJOR.MINOR.PATCH; a version with one or
+/// two parts takes none. Numbers have no leading
 /// zeros and a pre-release has no empty segment, as in the Semver def of common.schema.json.
 /// Spaces are allowed after an operator and around a comma, and nowhere else: no leading or
 /// trailing space, no newline.

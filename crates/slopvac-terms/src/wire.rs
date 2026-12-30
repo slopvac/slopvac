@@ -90,8 +90,8 @@ pub(crate) struct Pattern {
     description: Option<String>,
 }
 
-/// One term. Only `term` is required. The canonical spelling is `term`. A listed variant is a
-/// wrong spelling that a check may flag and fix to the canonical one.
+/// One term. Only `term` is required. The canonical spelling is `term`. A listed variant is an
+/// accepted alternative spelling: the casing check does not flag it.
 #[derive(JsonSchema)]
 #[schemars(transform = closed_term)]
 #[expect(
@@ -110,9 +110,9 @@ pub(crate) struct Term {
     /// More spellings of the term. The same exemption applies to each variant on its own.
     #[schemars(extend("uniqueItems" = true))]
     variants: Option<Vec<Text>>,
-    /// What the term is, as a kebab-case label. Known values: product, language, protocol,
-    /// acronym, proper-noun, identifier and jargon. A check may treat acronyms and identifiers
-    /// differently from prose words.
+    /// What the term is, as any kebab-case label. Examples: product, language, protocol,
+    /// acronym, proper-noun, identifier and jargon. `slopvac terms add --kind` lists the kinds
+    /// it accepts. A check may treat acronyms and identifiers differently from prose words.
     #[schemars(extend("pattern" = KIND_PATTERN))]
     kind: Option<String>,
     /// Accept any casing. The term then works as an allow-list entry and no casing finding

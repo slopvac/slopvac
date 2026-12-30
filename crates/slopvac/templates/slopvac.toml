@@ -189,8 +189,8 @@ schema_version = 3
 # Identifier of a plugin that is not built in, or of the namespace a publisher
 # signs for.
 # id = "example"
-# An `oci://` reference, a `git+https://` URL with a commit, or a path
-# relative to the config file.
+# An `oci://` reference, an `https://` archive URL, a `git+https://` URL that
+# ends in `@` and a 40-digit commit, or a path relative to the config file.
 # source = "<source>"
 # Names of the environment variables of the slopvac process that a code plugin
 # may receive, each listed once.

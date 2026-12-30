@@ -25,7 +25,7 @@
     },
     "Term": {
       "additionalProperties": false,
-      "description": "One term. Only `term` is required. The canonical spelling is `term`. A listed variant is a wrong spelling that a check may flag and fix to the canonical one.",
+      "description": "One term. Only `term` is required. The canonical spelling is `term`. A listed variant is an accepted alternative spelling: the casing check does not flag it.",
       "not": {
         "properties": {
           "case_sensitive": {
@@ -55,7 +55,7 @@
           "type": "boolean"
         },
         "kind": {
-          "description": "What the term is, as a kebab-case label. Known values: product, language, protocol, acronym, proper-noun, identifier and jargon. A check may treat acronyms and identifiers differently from prose words.",
+          "description": "What the term is, as any kebab-case label. Examples: product, language, protocol, acronym, proper-noun, identifier and jargon. `slopvac terms add --kind` lists the kinds it accepts. A check may treat acronyms and identifiers differently from prose words.",
           "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
           "type": "string"
         },
