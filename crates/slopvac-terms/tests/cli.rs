@@ -1320,3 +1320,27 @@ fn suggest_accept_refuses_a_target_that_changed_after_its_check() {
     assert_eq!(std::fs::read_to_string(&vocab).unwrap(), edited);
     assert!(buf.is_empty(), "{}", String::from_utf8_lossy(&buf));
 }
+
+/// A `--files` file that a read names must exist: `check` and `list` refuse a missing one as
+/// `lint` refuses a listed terms file it cannot read, rather than reading no terms from it
+/// (bead slopvac-8l4.23.177.132). A change creates the file, as `add` above shows.
+#[test]
+fn a_read_refuses_a_missing_files_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("e.md"), "Use Github.\n").unwrap();
+    for args in [
+        &["check", "--files", "nope.toml", "e.md"][..],
+        &["list", "--files", "nope.toml"][..],
+    ] {
+        let mut argv = vec!["terms"];
+        argv.extend_from_slice(args);
+        let m = command().try_get_matches_from(argv).unwrap();
+        let mut buf = Vec::new();
+        let result = run(&m, dir.path(), &mut buf);
+        assert!(
+            matches!(result, Err(slopvac_terms::TermsError::Io { .. })),
+            "{args:?}: {result:?}"
+        );
+        assert_eq!(String::from_utf8(buf).unwrap(), "", "{args:?}");
+    }
+}

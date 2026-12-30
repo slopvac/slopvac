@@ -152,14 +152,16 @@ fn add_command() -> Command {
         .arg(files_arg())
 }
 
-/// The terms files of the command, and whether each must exist: a file that `--files` names, or
-/// the default file, is skipped when it is missing, and a file the config lists is not.
+/// The terms files of the command, and whether each must exist: the default file, and a file
+/// that `--files` names for a change, is skipped when it is missing; a file that `--files` names
+/// for a read, and a file the config lists, is not.
 fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> (Vec<PathBuf>, bool) {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
         .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
     if !given.is_empty() {
-        (given, false)
+        // A change creates the file it names; a read refuses a file that is not there.
+        (given, !writes(name, m))
     } else if writes(name, m) {
         (project.write.iter().cloned().collect(), false)
     } else {
