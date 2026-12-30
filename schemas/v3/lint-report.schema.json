@@ -302,7 +302,7 @@
           "description": "Findings per 100 words."
         },
         "plugin_scores": {
-          "description": "One entry per scorer route of the config, in config order. Absent when the config routes no scorer, so such a report matches one from 3.0.0.",
+          "description": "One entry per scorer route of the config, in config order. Absent when the config routes no scorer.",
           "items": {
             "$ref": "#/$defs/PluginScore"
           },
