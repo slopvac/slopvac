@@ -96,7 +96,7 @@ jobs:
     name: Install on ${{ matrix.target }}
     needs: verify
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,15 +104,19 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             wheel: runner
+            timeout: 120
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             wheel: runner
+            timeout: 15
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             wheel: runner
+            timeout: 15
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
             wheel: alpine
+            timeout: 15
     defaults:
       run:
         shell: bash
