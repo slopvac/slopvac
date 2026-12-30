@@ -8,10 +8,12 @@ Put `slopvac` on `PATH` before the first commit. Any install method works:
 
 ```sh
 brew install slopvac/tap/slopvac
-uv tool install slopvac
+uv tool install slopvac==3.0.0
 ```
 
 The shell installer attached to each GitHub release also works.
+
+Linting `.rst` files also needs a trusted Python interpreter that can import docutils 0.21 or later. Without it, the check is incomplete (see [Formats](guides/formats.md)).
 
 ## pre-commit and prek
 
@@ -35,7 +37,7 @@ The hook has no pinned tool version. The `rev` selects the hook definition, and 
 
 The style alone leaves the `normal` thresholds (density 3.0, minimum score 70). `slopvac migrate --preserve-behavior` writes both keys from the profile in your 2.x config, which is `normal` when the config sets none.
 
-A profile and a style apply to the whole run. To gate only reference material, keep a second config file with both keys and pass it to the `slopvac` hook with `args` and `files`:
+`profile` and `styles` at the top level apply to every file that the config covers, and `[[overrides]]` can set `profile` for some paths (see [Configure slopvac](guides/configuration.md#change-settings-for-some-paths)). To gate only reference material with the style too, keep a second config file with both keys and pass it to the `slopvac` hook with `args` and `files`:
 
 ```toml
 schema_version = 3

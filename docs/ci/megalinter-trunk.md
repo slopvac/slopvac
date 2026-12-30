@@ -1,16 +1,18 @@
 # MegaLinter and Trunk
 
-Slopvac ships a MegaLinter plugin descriptor and a Trunk linter definition. Both install the slopvac wheel from PyPI, run `slopvac lint` on prose files, and fail on exit 1 and exit 2. The files live in `integrations/` in this repository.
+Slopvac ships a MegaLinter plugin descriptor and a Trunk linter definition. Both install the slopvac wheel from PyPI and run `slopvac lint` on prose files. Exit 1 means the check found problems, and exit 2 means it was incomplete. The files live in `integrations/` in this repository.
 
-Both integrations pin version 3.0.0, the first release with the `slopvac lint` command they call. Until that release is on PyPI, neither descriptor can install slopvac. Neither has run end to end.
+Both definitions target the 3.0 command line, and each release pins its own version in them. Neither has run end to end.
+
+Linting `.rst` files needs a trusted Python interpreter that can import docutils 0.21 or later, and neither definition installs one. Without it, a run over a `.rst` file is incomplete and exits 2 (see [Formats](../guides/formats.md)).
 
 The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step. `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report.
 
-No test runs MegaLinter or Trunk, installs the wheel, or checks how either tool reads the exit code or the SARIF report. Real runs of both tools wait for 3.0.0 on PyPI and are tracked in `slopvac-8l4.13.47`.
+No test runs MegaLinter or Trunk, installs the wheel, or checks how either tool reads the exit code or the SARIF report.
 
 ## Windows
 
-Slopvac 3.0 has no native Windows build. On Windows, run MegaLinter and Trunk inside WSL, where both integrations use the Linux build. The Trunk definition lists `supported_platforms: [linux, macos]` ([definitions](https://docs.trunk.io/code-quality/overview/getting-started/configuration/lint/definitions)), so Trunk on native Windows skips the linter. The project intends to add native Windows support in a 3.x release.
+Slopvac 3.0 has no native Windows build. On Windows, run MegaLinter and Trunk inside WSL, where both integrations use the Linux build. The Trunk definition lists `supported_platforms: [linux, macos]` ([definitions](https://docs.trunk.io/code-quality/overview/getting-started/configuration/lint/definitions)), so Trunk on native Windows skips the linter.
 
 ## Exit codes
 
@@ -41,7 +43,7 @@ The definition is `integrations/trunk/linters/slopvac/plugin.yaml`. It uses the 
 
 The definition declares its own file type, `slopvac-prose`, for `md`, `markdown`, `rst`, `txt` and `html`, so it does not depend on Trunk's built-in file type names.
 
-A Trunk plugin source needs a root `plugin.yaml`, which this repository does not have. Until the definition is merged upstream, copy the `tools` and `lint` sections into your `.trunk/trunk.yaml` or into your own plugin repository, then enable the linter:
+A Trunk plugin source needs a root `plugin.yaml`, which this repository does not have. The definition is not in `trunk-io/plugins`, so copy the `tools` and `lint` sections into your `.trunk/trunk.yaml` or into your own plugin repository, then enable the linter:
 
 ```yaml
 lint:
@@ -49,10 +51,8 @@ lint:
     - slopvac@3.0.0
 ```
 
+The definition turns result caching off. Trunk would invalidate a cached result only for the files it is told about, and a lint also reads nested and extended configs, terms files, the plugin lockfile and plugin files.
+
 ## Update the pin
 
-Three version strings carry the release: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. release-please rewrites all three on each release, through `extra-files` entries of type `generic` in `release-please-config.json`. The Trunk fields carry an `x-release-please-version` marker. The MegaLinter pin sits between `x-release-please-start-version` and `x-release-please-end` comments, because a marker after the pin would sit inside the Dockerfile command. A candidate release writes its prerelease version as the pin, in the semver form that pip reads in its own normalised form. A test fails when the three disagree or when one stops being an `extra-files` entry.
-
-## Upstream contributions
-
-After the 3.0 release, the maintainers plan two upstream pull requests. One moves the MegaLinter descriptor into the `SPELL` descriptor next to Vale and proselint. The other adds the Trunk definition to `trunk-io/plugins`.
+Three version strings carry the release: `slopvac==` in the MegaLinter descriptor and the two `known_good_version` fields in the Trunk definition. release-please rewrites all three on each release, through `extra-files` entries of type `generic` in `release-please-config.json`. The Trunk fields carry an `x-release-please-version` marker. The MegaLinter pin sits between `x-release-please-start-version` and `x-release-please-end` comments, because a marker after the pin would sit inside the Dockerfile command. A test fails when the three disagree or when one stops being an `extra-files` entry.

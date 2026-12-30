@@ -204,6 +204,11 @@ def test_trunk_fails_the_tool_on_an_incomplete_check():
     assert _trunk_linter()["commands"][0]["success_codes"] == [0, 1]
 
 
+def test_trunk_does_not_cache_results():
+    # affects_cache cannot name every file a lint reads, so a cached result could be stale.
+    assert _trunk_linter()["commands"][0]["cache_results"] is False
+
+
 def test_trunk_linter_runs_on_a_file_type_it_defines():
     definition = _load(TRUNK)
     (file_type,) = definition["lint"]["files"]

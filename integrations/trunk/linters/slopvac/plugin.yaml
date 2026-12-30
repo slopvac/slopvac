@@ -29,7 +29,8 @@ lint:
           # so it stays out of this list and Trunk reports a tool failure.
           success_codes: [0, 1]
           batch: true
-          cache_results: true
+          # A lint reads more files than affects_cache can name.
+          cache_results: false
       direct_configs: [slopvac.toml]
       affects_cache: [slopvac.toml]
       suggest_if: config_present
