@@ -115,6 +115,16 @@ fn shown_escaped(path: &Path, cwd: &Path) -> String {
     slopvac_sanitize::line(&shown(path, cwd))
 }
 
+/// What went wrong in a failed write, as [`AuthorText::WriteFailed`] shows it: the kind of a
+/// failed I/O operation, such as `permission denied`, and the path-free text of any other
+/// refusal. The text of an I/O error is the phrase of its step, which reads only before a path.
+fn write_failure_kind(e: &slopvac_fs::Error) -> String {
+    match e {
+        slopvac_fs::Error::Io { source, .. } => source.kind().to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn refusal(message: &AuthorText) -> CliError {
     CliError::from_catalog(message)
 }
@@ -196,8 +206,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
                     path: shown_escaped(&dir, cwd),
                 }));
             }
-            // The text of the error names the step that failed and never the path.
-            Err(e) => return Err(write_failed(&path, e.to_string())),
+            Err(e) => return Err(write_failed(&path, write_failure_kind(&e))),
         }
         say(
             out,
@@ -739,6 +748,32 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write into a directory the user cannot write names the kind of the refusal, not the
+    /// step phrase that precedes a path.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_write_names_the_kind_of_the_refusal() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().expect("root");
+        let ro = root.path().join("ro");
+        std::fs::create_dir(&ro).expect("mkdir");
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+        let handle =
+            cap_std::fs::Dir::open_ambient_dir(&ro, cap_std::ambient_authority()).expect("open");
+        let opts = slopvac_fs::WriteOptions::new().create_parents(true);
+        let written =
+            slopvac_fs::write_atomic_if(&handle, Path::new("w/a.toml"), b"x", opts, absent);
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let Err(e) = written else {
+            // A user who may write anywhere (root) cannot see this refusal.
+            return;
+        };
+        assert_eq!(
+            write_failure_kind(&e),
+            std::io::ErrorKind::PermissionDenied.to_string()
+        );
+    }
 
     /// An invalid plugin in a directory with a backslash in its name shows the path escaped
     /// once on the terminal, and raw in the report message.
