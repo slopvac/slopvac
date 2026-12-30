@@ -234,7 +234,7 @@ jobs:
       # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
       - name: Check the distributions ship no agent or tooling path
         env:
-          CIWF_REF: e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+          CIWF_REF: 86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
           CIWF_MODE: block
           CIWF_DIST_DIR: ${{ github.workspace }}/dist
           PYTHONPATH: ""

@@ -75,7 +75,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+        uses: sjors-agentic/ci-workflows/actions/changed-files@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
 
       # An SDK path is a root file, a workflow, an action, a script or a crate, package or
       # schema of the SDK (scripts/ci/ts_sdk_paths.py). An unreadable list runs the SDK jobs.
@@ -355,7 +355,7 @@ jobs:
       - name: Check the tarballs ship no agent or tooling path
         working-directory: .
         env:
-          CIWF_REF: e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+          CIWF_REF: 86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
           CIWF_MODE: block
           CIWF_PACKAGES: ${{ steps.pack.outputs.tarballs }}
           PYTHONPATH: ""

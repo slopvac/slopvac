@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   flake-report:
-    uses: sjors-agentic/ci-workflows/.github/workflows/flake-report.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/flake-report.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     permissions:
       actions: read
       contents: read
