@@ -48,13 +48,9 @@ def test_each_job_asks_for_the_least_it_needs():
     granted = {job: body["permissions"] for job, body in JOBS.items()}
     assert granted == {
         "validate": {"contents": "read"},
-        # What the called gate asks for in any of its jobs, the skipped peer gate included.
-        "release-gate": {"contents": "read", "actions": "read"},
-        "evals": {"contents": "read"},
-        "heavy": {"contents": "read"},
-        "heavy-suites": {"contents": "read"},
-        "wheels": {"contents": "read"},
-        "archives": {"contents": "read"},
+        # Only the fetch of the merge queue's build reads the Actions API.
+        "verified": {"actions": "read"},
+        "dist-check": {"contents": "read"},
         "sign": {"contents": "read"},
         "sign-stable": {"contents": "read"},
         "stable-signatures": {"contents": "read"},
@@ -84,7 +80,8 @@ def validate_outputs(tag: str, publish: bool) -> dict[str, str]:
     }
 
 
-HEAVY_TIER = {"heavy", "heavy-suites"}
+# The jobs that bring in and check the merge queue's build: the upload needs both.
+VERIFIED = {"verified", "dist-check"}
 
 
 def publish_runs(tag: str, results: dict[str, str]) -> bool:
@@ -102,58 +99,14 @@ def test_with_every_candidate_prerequisite_green_the_upload_starts():
     assert publish_runs(CANDIDATE_TAG, {"sign-stable": "skipped", "provenance": "skipped"})
 
 
-def test_the_candidate_runbook_names_every_job_the_candidate_upload_waits_for():
-    # docs/release/candidates.md step 7 lists the upload's candidate prerequisites; the
-    # stable-only jobs and `validate`, which every job needs, are left out.
-    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
-    (line,) = [row for row in text.splitlines() if row.startswith("7. `publish` waits")]
-    stable_only = {"sign-stable", "provenance"}
-    for job in sorted(set(JOBS["publish"]["needs"]) - stable_only - {"validate"}):
-        assert f"`{job}`" in line, job
-
-
-@pytest.mark.parametrize("job", sorted(HEAVY_TIER))
+@pytest.mark.parametrize("job", sorted(VERIFIED))
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
-def test_a_candidate_upload_needs_the_heavy_tier_and_its_suite_check_to_succeed(job, result):
+def test_an_upload_needs_the_verified_build_and_its_check_to_succeed(job, result):
     skipped = {"sign-stable": "skipped", "provenance": "skipped"}
     assert not publish_runs(CANDIDATE_TAG, {**skipped, job: result})
-
-
-def test_the_heavy_tier_runs_beside_the_release_gate_and_the_upload_waits_for_both():
-    assert "release-gate" not in JOBS["heavy"]["needs"]
-    skipped = {"sign-stable": "skipped", "provenance": "skipped"}
-    assert not publish_runs(CANDIDATE_TAG, {**skipped, "release-gate": "failure"})
-
-
-def test_the_suite_check_reads_the_heavy_tier_s_linux_x64_reports():
-    # heavy.yml names each leg's JUnit artifact `junit-<leg>[-<part>of<parts>]`; the whole
-    # suite runs on linux-x64 in every scope, split in two partitions.
-    job = JOBS["heavy-suites"]
-    assert set(job["needs"]) == {"validate", "heavy"}
-    heavy = yaml.load(
-        (ROOT / ".github" / "workflows" / "heavy.yml").read_text(), Loader=yaml.BaseLoader
-    )
-    rows = heavy["jobs"]["rust"]["strategy"]["matrix"]["include"]
-    linux = [f"junit-linux-x64-{r['part']}of{r['parts']}" for r in rows if r["name"] == "linux-x64"]
-    downloads = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/download-artifact@")]
-    assert sorted(s["with"]["name"] for s in downloads) == sorted(linux) == [
-        "junit-linux-x64-1of2",
-        "junit-linux-x64-2of2",
-    ]
-    assert {s["with"]["path"] for s in downloads} == {f"junit/{name}" for name in linux}
-    # The script requires a report of each profile from each downloaded partition.
-    assert list(heavy_suites.PARTITIONS) == linux
-    (upload,) = [
-        s
-        for s in heavy["jobs"]["rust"]["steps"]
-        if str(s.get("uses", "")).startswith("actions/upload-artifact@")
-    ]
-    assert upload["with"]["path"].split() == [
-        f"target/nextest/{profile}/junit.xml" for profile in heavy_suites.PROFILES
-    ]
-    (check,) = [s for s in job["steps"] if "heavy_suites.py" in s.get("run", "")]
-    assert check["run"] == "python3 scripts/ci/heavy_suites.py junit"
-    assert "if" not in check
+    stable = {"sign": "skipped"}
+    assert publish_runs("v3.0.0", stable)
+    assert not publish_runs("v3.0.0", {**stable, job: result})
 
 
 def run_publish_decision(
@@ -243,8 +196,9 @@ def gate_runner(runs: list[dict]):
             return "tree1" if argv[2].endswith("^{tree}") else SHA
         assert argv[:2] == ["gh", "api"]
         if "/jobs?" in argv[2]:
-            # The jobs this workflow lists for a passed candidate that a stable tag inherits.
-            names = [JOBS["heavy-suites"]["name"], "heavy / heavy-gate"]
+            # The jobs check-stable reads of a passed candidate. publish-pypi.yml passes
+            # `require-candidate: false`, so a stable tag runs no check-stable now.
+            names = ["Heavy tier suites", "heavy / heavy-gate"]
             jobs = [{"id": n, "name": name, "conclusion": "success"} for n, name in enumerate(names)]
             return json.dumps({"total_count": len(jobs), "jobs": jobs})
         # The gate reads the run again after its jobs: still the attempt it listed.

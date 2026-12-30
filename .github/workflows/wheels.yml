@@ -2,8 +2,8 @@ name: Wheels
 
 # Builds the slopvac binary wheels and the slopvac-plugin SDK wheels with maturin and
 # smoke-tests each one with uv. It never publishes. Release workflows call it with
-# `workflow_call` and publish the artifacts themselves: publish-pypi.yml the CLI's
-# `wheels-*`, publish-plugin-sdk.yml the SDK's `plugin-sdk-*`.
+# `workflow_call`: release-build.yml for the CLI's `wheels-*`, which publish-pypi.yml
+# publishes from the merge queue's run, and publish-plugin-sdk.yml for the SDK's `plugin-sdk-*`.
 #
 # A pull request that changes a packaging file builds one wheel of each package, for
 # x86_64-unknown-linux-gnu, and skips the SDK sdist: a packaging change breaks the glibc build

@@ -12,9 +12,10 @@ name: CI
 # scans of main and CodeQL run in nightly.yml.
 # The heavy test tier, the whole Rust suite on linux-x64 and on every other platform leg, lives in
 # heavy.yml. This workflow calls it on a manual dispatch only; nightly.yml calls it every
-# night main moved, and publish-pypi.yml on every release candidate. The scanners and the required gate
-# are shared workflows from sjors-agentic/ci-workflows; the other jobs stay local because
-# they run this repository's own steps (see each job).
+# night main moved, and release-build.yml (the `release-build` job) on a release PR's queue
+# entry. The scanners and the required gate are shared workflows from
+# sjors-agentic/ci-workflows; the other jobs stay local because they run this repository's own
+# steps (see each job).
 # Every job defined in this file runs on ubuntu-latest (x64), so a fold of short
 # jobs into one never mixes runner architectures. rust-cache keys include the runner
 # architecture. Each cache is saved on
@@ -166,6 +167,9 @@ jobs:
       # `true` when `os_legs` holds a leg: the plan's `rust-os` entry, for the job condition.
       rust-os: ${{ steps.plan.outputs.rust-os }}
       release-pr: ${{ steps.plan.outputs.release-pr }}
+      # `true` on a merge_group entry of the `release-build` class: the plan's `release-build`
+      # entry, for the job condition.
+      release-build: ${{ steps.plan.outputs.release-build }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -283,6 +287,23 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: python3 scripts/ci/os_surface.py plan
 
+      # The root package's release tag in the manifest of the entry and of the commit the entry
+      # sits on (merge_group.base_sha, the entry ahead or the branch): the plan runs the release
+      # build when the two differ. A plugin's release moves only its own key and builds no CLI
+      # release. Either manifest without a root version fails the step, and so the gate.
+      - name: Read the release version of the entry and its base
+        id: release-version
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          git show "$BASE_SHA:.release-please-manifest.json" > "$RUNNER_TEMP/base-manifest.json"
+          base=$(python3 scripts/release_provenance.py manifest-tag --manifest "$RUNNER_TEMP/base-manifest.json")
+          head=$(python3 scripts/release_provenance.py manifest-tag)
+          echo "base-tag=${base#tag=}" >> "$GITHUB_OUTPUT"
+          echo "tag=${head#tag=}" >> "$GITHUB_OUTPUT"
+
       # The plan ci-gate checks the gated jobs against. A push to main runs no gate, so it
       # needs no plan. The script also fails a Rust scope that narrows a run which must
       # cover the whole workspace.
@@ -313,6 +334,9 @@ jobs:
           ACCURACY: ${{ steps.filter.outputs.accuracy }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
+          RELEASE_BUILD: ${{ steps.filter.outputs.release-build }}
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+          BASE_RELEASE_TAG: ${{ steps.release-version.outputs.base-tag }}
           OS_LEGS: ${{ steps.os.outputs.os_legs }}
           # The one release-please classification (ci_plan.py `release_pr`): a fork's branch
           # never counts, and the prefix matches in case, which `startsWith` here would not.
@@ -2295,6 +2319,23 @@ jobs:
     permissions:
       contents: read
 
+  # The release build and its tests (release-build.yml), on a merge_group entry that moves the
+  # root release version or changes a release build or publish workflow (scripts/ci/ci_plan.py
+  # `release_build`). The tag's workflows build nothing:
+  # they fetch this run's `release-dist` artifact. ci-gate needs the job, so a failed release
+  # build blocks the merge and so the tag.
+  release-build:
+    name: Release build
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.release-build == 'true'
+    uses: ./.github/workflows/release-build.yml
+    # The release gate's peer-gate job asks for actions: read, skipped or not.
+    permissions:
+      contents: read
+      actions: read
+
   # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
   # `changes` succeeded with its plan, every job the plan selected succeeded, and every
   # other gated job skipped; a draft pull request fails it. There is no fast gate: `heavy`
@@ -2322,6 +2363,7 @@ jobs:
       - rust-os
       - action-contract
       - docs-site
+      - release-build
     if: >-
       ${{ always() && github.event_name != 'push' && !(
       github.event_name == 'pull_request' &&

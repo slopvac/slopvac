@@ -14,6 +14,10 @@ Subcommands:
       print the Cargo and PyPI versions for a candidate or stable tag, whether
       it is stable, and ``active=true`` when publish-pypi.yml handles it (a
       candidate, or a stable tag of major 3 or later)
+  manifest-tag [--manifest PATH]
+      print ``tag=`` and the tag that release-please gives the root package's version
+      in the manifest: ``rc/vX.Y.Z-rc.N`` for a candidate, ``vX.Y.Z`` for a stable
+      version; exit 1 when the manifest has neither
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
       passed candidate tested that tree, up to the version swap described above,
@@ -188,6 +192,22 @@ def parse_release_tag(tag: str) -> ReleaseTag:
         )
     base = stable["base"]
     return ReleaseTag(base, base, stable=True, active=requires_gate(base))
+
+
+def manifest_tag(manifest: Path) -> str:
+    """The tag of the root package's version in a release-please manifest.
+
+    The merge queue's release build (release-build.yml) runs before the tag exists, on the
+    commit that release-please then tags: ``rc/vX.Y.Z-rc.N`` for a candidate (component
+    ``rc``, tag separator ``/``), ``vX.Y.Z`` for a stable version.
+    """
+    versions = json.loads(manifest.read_text(encoding="utf-8"))
+    version = versions.get(".") if isinstance(versions, dict) else None
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"{manifest} has no version for the root package")
+    tag = f"v{version}" if _STABLE_VERSION.fullmatch(version) else f"rc/v{version}"
+    parse_release_tag(tag)
+    return tag
 
 
 def requires_gate(version: str) -> bool:
@@ -1330,6 +1350,21 @@ def check_draft(
         )
 
 
+def _run_check_dist(args: argparse.Namespace) -> None:
+    check_dist(
+        args.directory,
+        args.version,
+        project=args.project,
+        sdist=args.sdist,
+        wheels=args.wheels,
+        targets=(
+            wheel_targets(args.wheel_targets_from)
+            if args.wheel_targets_from
+            else None
+        ),
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -1337,6 +1372,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     parse = sub.add_parser("parse-tag")
     parse.add_argument("tag")
+    manifest = sub.add_parser("manifest-tag")
+    manifest.add_argument(
+        "--manifest", type=Path, default=Path(".release-please-manifest.json")
+    )
     check = sub.add_parser("check-stable")
     check.add_argument("tag")
     check.add_argument("--repo", required=True, help="owner/name")
@@ -1389,23 +1428,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"pypi={release.pypi_version}")
             print(f"stable={'true' if release.stable else 'false'}")
             print(f"active={'true' if release.active else 'false'}")
+        elif args.command == "manifest-tag":
+            print(f"tag={manifest_tag(args.manifest)}")
         elif args.command == "check-stable":
             print(f"candidate={check_stable(args.tag, args.repo, args.sha)}")
         elif args.command == "verify-tag":
             verify_tag(args.tag, args.sha)
         elif args.command == "check-dist":
-            check_dist(
-                args.directory,
-                args.version,
-                project=args.project,
-                sdist=args.sdist,
-                wheels=args.wheels,
-                targets=(
-                    wheel_targets(args.wheel_targets_from)
-                    if args.wheel_targets_from
-                    else None
-                ),
-            )
+            _run_check_dist(args)
         elif args.command == "check-peer-gate":
             check_peer_gate(
                 args.tag,

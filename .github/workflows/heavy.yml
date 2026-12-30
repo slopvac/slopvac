@@ -8,7 +8,7 @@ name: heavy
 # pull requests run the `ci-pr` nextest profile and the queue runs the `ci` profile in six
 # shards; neither holds a test of 1 s or more (.config/nextest.toml). The legs here run the
 # `ci` profile and then the `nightly` profile, which holds those tests: they run nightly and on
-# every release candidate only. The other
+# in the merge queue entry of a release PR only. The other
 # legs ran their whole suite in the merge queue before and made up most of its wall time. Three workflows
 # call this one, each from a job with the id `heavy`, so the gate job below is `heavy / heavy-gate` in every run:
 #
@@ -16,17 +16,16 @@ name: heavy
 #   ci-gate counts the skipped `heavy` job as a pass on every other run.
 # - nightly.yml, on the nightly schedule when main has a commit since the last green
 #   nightly, and on every manual dispatch.
-# - publish-pypi.yml, on every release-candidate tag (`rc/v*`). Its `publish` job needs
-#   `heavy`, so a candidate with a failed leg uploads nothing. A failed run is not a
-#   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
-#   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
+# - release-build.yml, the merge queue's release build of a release PR, in the default
+#   `surface` scope. A failed leg fails the queue entry, so the release PR does not merge
+#   and no tag is made.
 #
 # Its input `gate` (default true) turns the `heavy-gate` job off for test.yml. Every leg runs on the hosted
 # image its matrix row names.
 # The linux-x64 legs test the whole workspace. The other legs test their OS surface
 # (scripts/ci/os_surface.py, docs/testing-rust.md#os-surface): the code that behaves
-# differently on that platform. The input `scope` is `surface` by default; publish-pypi.yml
-# passes `full`, so every release candidate runs the whole suite on every shipped target.
+# differently on that platform. The input `scope` is `surface` by default, and `full` runs the
+# whole suite on every leg.
 # The heavy tier takes no path filter. A pull
 # request that edits this file runs it only with the `ci:heavy` label or a dispatch of
 # test.yml on its branch.

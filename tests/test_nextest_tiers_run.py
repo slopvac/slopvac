@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from tests.workflow_expr import evaluate
 from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,22 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def steps_of(workflow: str, job: str) -> dict[str, dict[str, Any]]:
     return {s["name"]: s for s in load(workflow)["jobs"][job]["steps"]}
-
-
-def candidate_publishes(heavy: str) -> bool:
-    publish = load("publish-pypi.yml")["jobs"]["publish"]
-    assert "heavy" in publish["needs"]
-    context = {
-        "needs.validate.outputs.publish": "true",
-        "needs.validate.outputs.active": "true",
-        "needs.validate.outputs.stable": "false",
-        "needs.heavy.result": heavy,
-        **{
-            f"needs.{job}.result": "success"
-            for job in ("release-gate", "evals", "heavy-suites", "wheels", "archives", "sign")
-        },
-    }
-    return evaluate(publish["if"], context)
 
 
 def _has_nextest() -> bool:
@@ -85,16 +68,13 @@ def gate_result(rust: str) -> str:
     return "success" if proc.returncode == 0 else "failure"
 
 
-def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes(tmp_path: Path) -> None:
+def test_an_empty_nightly_tier_fails_the_gate(tmp_path: Path) -> None:
+    # A failed heavy tier fails the release build's verdict (tests/test_release_build_workflow.py).
     target = tmp_path / "target"
     outcome = {}
     for name, nightly_filter in (("empty", "none()"), ("one", "all()")):
         crate = tmp_path / name
         one_test_crate(crate, nightly_filter)
         rust = run_nightly_step(crate, target)
-        gate = gate_result(rust)
-        outcome[name] = (rust, gate, candidate_publishes(gate))
-    assert outcome == {
-        "empty": ("failure", "failure", False),
-        "one": ("success", "success", True),
-    }
+        outcome[name] = (rust, gate_result(rust))
+    assert outcome == {"empty": ("failure", "failure"), "one": ("success", "success")}

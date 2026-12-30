@@ -15,7 +15,7 @@ Subcommands:
               whose surface it touches, except linux-arm64-musl. A merge group runs every
               Linux leg whose surface it touches. macOS never runs in either: its clippy runs
               in `rust-build-checks` (a cross-check with zig) and its tests in heavy.yml. Any
-              other event runs none here: nightly.yml and publish-pypi.yml run every leg
+              other event runs none here: nightly.yml and release-build.yml run every leg
               through heavy.yml. A root config file, a lockfile, a workflow, a shared CI
               input, an unclassified path or an unreadable file list runs every leg the event
               allows.

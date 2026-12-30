@@ -260,16 +260,6 @@ def test_the_manual_dispatch_reaches_the_check_on_a_tag():
     assert evaluate(peer_step()["if"], context) is True
 
 
-def test_publish_pypi_runs_the_one_gate_of_a_stable_tag_and_waits_for_no_peer():
-    # A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job
-    # waits for that run instead of running them again.
-    job = load("publish-pypi.yml")["jobs"]["provenance"]
-    assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert "with" not in job
-    gate = load("publish-pypi.yml")["jobs"]["release-gate"]
-    assert "peer-workflow" not in gate.get("with", {})
-
-
 def test_release_waits_for_the_pypi_workflows_gate():
     job = load("release.yml")["jobs"]["custom-release-provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
@@ -299,9 +289,7 @@ def test_release_starts_only_on_stable_tags_and_pull_requests():
     assert set(on) == {"pull_request", "push"}
 
 
-@pytest.mark.parametrize(
-    ("workflow", "root"), [("publish-pypi.yml", "validate"), ("release.yml", "route")]
-)
+@pytest.mark.parametrize(("workflow", "root"), [("release.yml", "route")])
 def test_a_gate_job_waits_for_no_provenance_job_so_the_two_waits_cannot_deadlock(
     workflow, root
 ):

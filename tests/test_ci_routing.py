@@ -21,7 +21,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.ci_plan_runner import WHOLE, run_plan, run_plan_outputs, unnarrowed_mode
+from tests.ci_plan_runner import (
+    UNCHANGED_RELEASE,
+    WHOLE,
+    run_plan,
+    run_plan_outputs,
+    unnarrowed_mode,
+)
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render
 from tests.workflow_files import load
@@ -257,6 +263,7 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
     "ACCURACY": "accuracy",
+    "RELEASE_BUILD": "release-build",
 }
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
@@ -274,8 +281,9 @@ EVENT_ONLY = {
 # (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
 DIFF_ROUTED = {"rust-os"}
 # Gated jobs that only their own path class routes: a forced run does not select them. A dispatch
-# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there.
-CLASS_ROUTED = {"accuracy"}
+# has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there. The release
+# build runs on a merge group of its class only.
+CLASS_ROUTED = {"accuracy", "release-build"}
 
 
 def every_suite(event: str) -> set[str]:
@@ -377,7 +385,7 @@ def plan_outputs_file(env: dict[str, str]) -> dict[str, str]:
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
-        env = {**env, "GITHUB_OUTPUT": str(out)}
+        env = {**UNCHANGED_RELEASE, **env, "GITHUB_OUTPUT": str(out)}
         env["RUST_TESTS_MODE"] = unnarrowed_mode(env)
         subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "ci" / "ci_plan.py")],
@@ -414,7 +422,7 @@ def heavy_output(event: str) -> str:
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")
-        env = {k: "false" for k in FLAG_ENV}
+        env = {k: "false" for k in FLAG_ENV} | UNCHANGED_RELEASE
         env |= {
             "EVENT_NAME": event,
             "RUST_SCOPE": "all",
@@ -1140,6 +1148,7 @@ def test_the_plan_and_stages_are_written_side_by_side():
         "heavy",
         "rust-os",
         "release-pr",
+        "release-build",
         *LANES,
         "rust_parts",
         "rust_parts_total",
@@ -1344,3 +1353,71 @@ def test_no_job_of_the_release_pr_exception_reads_the_branch_name_itself():
         dict.fromkeys(readers, False)
     )
     assert JOBS["changes"]["outputs"]["release-pr"] == "${{ steps.plan.outputs.release-pr }}"
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("matched", [True, False])
+def test_only_a_merge_group_of_the_release_build_class_runs_the_release_build(event, matched):
+    written, printed = run_plan_outputs(
+        plan_env({"release-build"} if matched else set(), event) | {"FORCE_ALL": "true"}
+    )
+    assert written is not None, printed
+    runs = event == "merge_group" and matched
+    assert json.loads(written["plan"])["release-build"] is runs
+    assert written["release-build"] == json.dumps(runs)
+    # The release build relies on the queue's accuracy gate.
+    assert json.loads(written["plan"])["accuracy"] is runs
+    needs = {"needs.changes.result": "success", "needs.changes.outputs.release-build": written["release-build"]}
+    assert evaluate_expr(JOBS["release-build"]["if"], needs) is runs
+
+
+@pytest.mark.parametrize(
+    ("paths", "base_tag", "runs"),
+    [
+        # rc.15 -> rc.16: the root package's version moves.
+        ([".release-please-manifest.json", "Cargo.toml", "CHANGELOG.md"], "rc/v3.0.0-rc.15", True),
+        # A plugin's release moves only its own key of the shared manifest.
+        ([".release-please-manifest.json", "plugins/terms/slopvac-plugin.toml"], "rc/v3.0.0-rc.16", False),
+        # A change to the release build itself, the version unchanged.
+        ([".github/workflows/release-build.yml"], "rc/v3.0.0-rc.16", True),
+    ],
+)
+def test_a_merge_group_runs_the_release_build_when_the_root_version_or_a_release_workflow_changes(
+    paths, base_tag, runs
+):
+    tags = {"RELEASE_TAG": "rc/v3.0.0-rc.16", "BASE_RELEASE_TAG": base_tag}
+    plan, printed = run_plan(plan_env(classes_of(paths), "merge_group") | {"FORCE_ALL": "true"} | tags)
+    assert plan is not None, printed
+    assert plan["release-build"] is runs
+
+
+@pytest.mark.parametrize("missing", ["RELEASE_BUILD", "RELEASE_TAG", "BASE_RELEASE_TAG"])
+def test_a_merge_group_without_the_release_classification_fails_the_plan(missing):
+    # The plan step fails, so `changes` fails and ci-gate with it, instead of skipping the build.
+    env = plan_env(set(), "merge_group") | {"FORCE_ALL": "true", "RELEASE_TAG": "t", "BASE_RELEASE_TAG": "t"}
+    plan, printed = run_plan(env | {missing: ""})
+    assert plan is None
+    assert f"::error::{missing}" in printed
+
+
+@pytest.mark.parametrize(
+    ("base", "head"), [("3.0.0-rc.15", "3.0.0-rc.16"), ("3.0.0-rc.16", "3.0.0-rc.16")]
+)
+def test_the_release_version_step_reads_the_root_tag_of_the_entry_and_of_its_base(tmp_path, base, head):
+    step = job_step("changes", "Read the release version of the entry and its base")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "scripts").symlink_to(ROOT / "scripts")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    manifest = repo / ".release-please-manifest.json"
+    subprocess.run([*git[:3], "init", "-q"], check=True)
+    manifest.write_text(json.dumps({".": base, "plugins/terms": "0.1.0"}))
+    subprocess.run([*git, "add", manifest.name], check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    manifest.write_text(json.dumps({".": head, "plugins/terms": "0.1.1"}))
+    output = tmp_path / "output"
+    env = {"PATH": os.environ["PATH"], "BASE_SHA": sha, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-c", step["run"]], cwd=repo, env=env, check=True)
+    written = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert written == {"base-tag": f"rc/v{base}", "tag": f"rc/v{head}"}

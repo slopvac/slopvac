@@ -18,6 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLAN_SCRIPT = ROOT / "scripts" / "ci" / "ci_plan.py"
 WHOLE = {"RUST_SCOPE": "all", "RUST_MODIFIED": "--workspace", "RUST_AFFECTED": "--workspace"}
+# The release inputs of a merge_group entry that neither moves the root release tag nor
+# matches the `release-build` class; ci_plan.py fails a merge_group plan without them.
+UNCHANGED_RELEASE = {"RELEASE_BUILD": "false", "RELEASE_TAG": "rc/v0", "BASE_RELEASE_TAG": "rc/v0"}
 
 
 def unnarrowed_mode(env: Mapping[str, str]) -> str:
@@ -37,10 +40,11 @@ def unnarrowed_mode(env: Mapping[str, str]) -> str:
 def run_plan_outputs(env: Mapping[str, str]) -> tuple[dict[str, str] | None, str]:
     """Run ci_plan.py; return the `name=value` lines it wrote to GITHUB_OUTPUT.
 
-    An `env` without RUST_TESTS_MODE gets the unnarrowed mode for its flags. The first
-    element is None when the script failed; the second is its output.
+    An `env` without RUST_TESTS_MODE gets the unnarrowed mode for its flags, and one without
+    the release inputs gets an unchanged root release tag and no `release-build` match. The
+    first element is None when the script failed; the second is its output.
     """
-    env = {"RUST_TESTS_MODE": unnarrowed_mode(env), **env}
+    env = {"RUST_TESTS_MODE": unnarrowed_mode(env), **UNCHANGED_RELEASE, **env}
     with tempfile.TemporaryDirectory() as where:
         out = Path(where) / "github-output"
         out.write_text("")

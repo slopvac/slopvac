@@ -1,0 +1,307 @@
+name: Release build
+
+# The release build of the merge queue: build and test once, before the tag. test.yml's
+# `release-build` job calls this workflow on a merge_group entry that moves the root version
+# of .release-please-manifest.json or changes a release build or publish workflow (the
+# `release-build` class of .github/ci-paths.yml; scripts/ci/ci_plan.py `release_build`).
+# ci-gate needs that job, so a failure here fails the required `ci-gate / verdict` and nothing
+# merges or is tagged.
+#
+# The queue merges the entry's commit, and release-please tags that commit with the version of
+# its .release-please-manifest.json. So the tag's workflow, publish-pypi.yml for the wheels and a
+# candidate's archives, and release.yml for a stable release's cargo-dist files, builds and tests
+# nothing: it fetches this run's `release-dist` artifact through sjors-agentic/ci-workflows
+# release-verified-run.yml, then signs, attests and uploads those files. The fetch accepts only a
+# successful merge_group run of test.yml for exactly the tag's commit.
+#
+# The tests: the release gate's command items, axe and the TypeScript SDK referee
+# (release-gate.yml), and the heavy tier with its OS surface on every platform leg and the `ci`
+# and `nightly` profiles on linux-x64 (heavy.yml), whose six moved suites `heavy-suites` checks.
+# The queue's own jobs run the rest: the `ci` suite in six shards, the accuracy gate (the plan
+# selects it on this path), pytest and the static checks.
+#
+# `release-dist` is the one artifact the tag reads, and only its job uploads it. A run takes each
+# artifact name once, so a job that took the name first fails that job and the run. The build
+# jobs' artifacts (`wheels-*`, `archive-*`, `artifacts-*`) are its inputs only.
+#
+# A called workflow's job reports success when a job inside it skips, so test.yml's ci-gate
+# cannot see a skipped job of this one. The last job, `verdict`, needs every other job and fails
+# unless each succeeded, release-gate.yml's own verdict passed and `release-dist` uploaded its
+# artifact. A skip counts as a failure; nothing here skips by design.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  version:
+    name: Release version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      cargo-version: ${{ steps.parse.outputs.cargo }}
+      pypi-version: ${{ steps.parse.outputs.pypi }}
+      stable: ${{ steps.parse.outputs.stable }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag release-please creates for this commit: rc/vX.Y.Z-rc.N or vX.Y.Z.
+      - name: Read the release tag from the manifest
+        id: tag
+        run: python3 scripts/release_provenance.py manifest-tag >> "$GITHUB_OUTPUT"
+
+      - name: Parse the tag
+        id: parse
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_provenance.py parse-tag "$TAG" | tee -a "$GITHUB_OUTPUT" | grep -qx 'active=true' || {
+            echo "::error::$TAG is not a 3.x release that publish-pypi.yml publishes"
+            exit 1
+          }
+
+      # A release must not ship unsigned: the tag's signing jobs need the committed public key.
+      - name: Require the release public key
+        run: python3 scripts/release_signing.py require-key
+
+      # cargo-dist releases the workspace version of the tree and refuses a tag that names
+      # another, and the stable wheels take the tag's version.
+      - name: Require a stable tree to carry the tag's version
+        if: ${{ steps.parse.outputs.stable == 'true' }}
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: python3 scripts/release/stable_version.py "$TAG" Cargo.toml
+
+  # The release gate's command items, axe and the TypeScript SDK referee, against the tag the
+  # manifest names. A stable tag fails while a compatibility row is pending.
+  release-gate:
+    name: Release gate
+    needs: version
+    # A caller grants every permission a job of the called workflow asks for, skipped jobs
+    # included: the peer-gate job needs actions: read.
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+
+  # The heavy tier in its default `surface` scope: the OS surface of linux-arm64, both musl
+  # targets and macOS, and the whole suite on linux-x64 in the `ci` and `nightly` profiles. The
+  # job id is `heavy`, so the report artifacts are `junit-<leg>` as heavy-suites reads them.
+  heavy:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml
+
+  # The six Rust suites the release gate once ran itself each passed a test in heavy's
+  # linux-x64 reports (scripts/ci/heavy_suites.py). It reruns nothing.
+  heavy-suites:
+    name: Heavy tier suites
+    needs: heavy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the first linux-x64 partition's reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: junit-linux-x64-1of2
+          path: junit/junit-linux-x64-1of2
+
+      - name: Download the second linux-x64 partition's reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: junit-linux-x64-2of2
+          path: junit/junit-linux-x64-2of2
+
+      - name: Require a passed test of each moved suite
+        run: python3 scripts/ci/heavy_suites.py junit
+
+  wheels:
+    name: Wheels
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/wheels.yml
+    with:
+      version: ${{ needs.version.outputs.cargo-version }}
+
+  # The archives: one native runner per target, so cargo-dist needs no cross-compile wrapper.
+  # The SBOM is a global artifact in cargo-dist and is left out. A stable version builds them
+  # too, so the verdict has no exception; publish-pypi.yml signs them for a candidate only.
+  archives:
+    name: Archive (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Add the build target
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
+
+      - name: Install musl tools
+        if: ${{ endsWith(matrix.target, '-musl') }}
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          # A release build must not restore caches another run could write.
+          enable-cache: false
+
+      - name: Install dist
+        run: bash scripts/install_cargo_dist.sh
+
+      - name: Install cargo-auditable
+        run: bash scripts/install_cargo_auditable.sh
+
+      - name: Set the candidate version
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.cargo-version }}
+        run: uv run --no-project python scripts/set_workspace_version.py "$VERSION"
+
+      - name: Build the archive
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.cargo-version }}
+          TARGET: ${{ matrix.target }}
+        run: dist build --artifacts=local --target "$TARGET" --tag "v$VERSION"
+
+      - name: Upload archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: |
+            target/distrib/*.tar.gz
+            target/distrib/*.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  # The files the tag publishes, checked, as the one artifact `release-dist`: `wheels/` and
+  # `archives/`. The tag's jobs check the wheels again before they sign or upload.
+  release-dist:
+    name: Check and keep the release files
+    needs: [version, wheels, archives]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: release-dist/wheels
+
+      - name: Download archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: release-dist/archives
+
+      # Exactly one wheel per build target listed in wheels.yml, judged by platform tag, and
+      # each wheel's own metadata names slopvac and this version.
+      - name: Check the wheel versions
+        env:
+          EXPECTED: ${{ needs.version.outputs.pypi-version }}
+        run: >-
+          python3 scripts/release_provenance.py check-dist release-dist/wheels
+          --version "$EXPECTED"
+          --wheel-targets-from .github/workflows/wheels.yml
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      # ci-workflows package-contents at CIWF_REF (docs/package-contents.md): the check the
+      # publish-pypi action runs, on the built wheels. It reads the archives only.
+      - name: Check the distributions ship no agent or tooling path
+        env:
+          CIWF_REF: e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+          CIWF_MODE: block
+          CIWF_DIST_DIR: ${{ github.workspace }}/release-dist/wheels
+          PYTHONPATH: ""
+        run: >-
+          uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+          --from "git+https://github.com/sjors-agentic/ci-workflows@${CIWF_REF}"
+          python -m ciwf.package_contents dists
+
+      # The tag's run fetches this artifact; it must outlive the wait from the queue to the tag.
+      - name: Upload the release files
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: release-dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The release build's one verdict, which test.yml's ci-gate reads through the `release-build`
+  # job: every other job succeeded, release-gate.yml's verdict passed, and the release files
+  # were uploaded. Add a new job to `needs`.
+  verdict:
+    name: Release build verdict
+    needs: [version, release-gate, heavy, heavy-suites, wheels, archives, release-dist]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to succeed and the release files to be kept
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | select(.value.result != "success") | "::error::\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success") and .["release-gate"].outputs.passed == "true"
+            and (.["release-dist"].outputs["artifact-id"] // "" | test("^[1-9][0-9]*$"))' <<<"$NEEDS" > /dev/null || {
+            echo "::error::a job did not succeed, the release gate's verdict failed, or release-dist uploaded nothing"
+            exit 1
+          }
