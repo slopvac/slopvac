@@ -59,6 +59,7 @@ def test_each_job_asks_for_the_least_it_needs():
         "sign-stable": {"contents": "read"},
         "stable-signatures": {"contents": "read"},
         "provenance": {"contents": "read", "actions": "read"},
+        "dist-checks": {"contents": "read"},
         "publish": {"contents": "read", "id-token": "write"},
         "prerelease": {
             "contents": "read",
@@ -281,6 +282,29 @@ def run_step(job: str, name: str, cwd: Path, env: dict[str, str]):
         text=True,
         check=False,
     )
+
+
+@pytest.mark.parametrize(
+    ("env", "tag"),
+    [
+        ({"EVENT": "push", "REF_NAME": CANDIDATE_TAG}, CANDIDATE_TAG),
+        ({"DRY_RUN": "true", "INPUT_TAG": CANDIDATE_TAG}, CANDIDATE_TAG),
+        ({"DRY_RUN": "false", "INPUT_TAG": CANDIDATE_TAG}, CANDIDATE_TAG),
+        ({"DRY_RUN": "true"}, "rc/v3.0.0-rc.15"),
+        ({"DRY_RUN": "false"}, None),
+    ],
+)
+def test_only_a_dry_run_may_leave_the_tag_to_the_manifest(tmp_path, env, tag):
+    (tmp_path / "scripts").symlink_to(ROOT / "scripts")
+    (tmp_path / ".release-please-manifest.json").write_text('{".": "3.0.0-rc.15"}')
+    output = tmp_path / "out"
+    output.write_text("")
+    base = {"EVENT": "workflow_dispatch", "DRY_RUN": "", "INPUT_TAG": "", "REF_NAME": "main"}
+    done = run_step(
+        "validate", "Choose the tag", tmp_path, {**base, **env, "GITHUB_OUTPUT": str(output)}
+    )
+    assert (done.returncode == 0) == (tag is not None), done.stderr
+    assert output.read_text().splitlines() == ([f"tag={tag}"] if tag else [])
 
 
 @pytest.mark.parametrize(

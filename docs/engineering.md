@@ -1261,11 +1261,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason:
   - The workflow dispatch endpoint needs Actions write, and the release app does not grant it.
   - The token is the workflow's own: it expires with the job and covers this repository only.
-  - The job is the shared `release-preflight.yml` of sjors-agentic/ci-workflows, pinned by commit. It checks out nothing and runs only its embedded script. The script dispatches each listed workflow once on the head branch, reads those runs, and cancels a run only when it tests another commit than the head.
-  - The plan runs the job only on a pull request from this repository whose head is `release-please--branches--main--components--rc` (`scripts/ci/ci_plan.py`).
+  - The job is the shared `release-preflight.yml` of sjors-agentic/ci-workflows, pinned by commit. It checks out nothing and runs one `gh api` step. That step dispatches publish-pypi.yml once on the head branch with `dry-run` true and no tag, polls only the run the dispatch returned, and passes only when that run tested the head and succeeded.
+  - The plan runs the job only on the release app's pull request into `main` from this repository whose head is `release-please--branches--main--components--rc`: the author is `<RELEASE_APP_SLUG>[bot]`. On that head without the `RELEASE_APP_SLUG` variable the plan fails rather than skip the job (`scripts/ci/ci_plan.py`).
   - Alternatives: granting the release app Actions write and adding a mint step adds a long-lived credential with that write. Without a real run before the tag, a changed tag workflow first runs on the tag itself.
   - Scope: the `release-preflight` job in `test.yml` only, enforced by `tests/test_workflow_write_permissions.py`.
-  - Residual risk: a compromised step or action in that job holds the token for up to its 180-minute timeout. It could cancel, re-run or delete workflow runs, delete caches and artifacts, and dispatch any `workflow_dispatch` workflow on an existing ref of this repository. It cannot push code or change settings. A dispatch with `dry-run` false publishes only when it starts on the tag itself (publish-pypi.yml `mode` step), and the `pypi` environment still needs approval.
+  - Residual risk: a compromised step or action in that job holds the token until the job's timeout. It could cancel, re-run or delete workflow runs, delete caches and artifacts, and dispatch any `workflow_dispatch` workflow on an existing ref of this repository. It cannot push code or change settings. A dispatch with `dry-run` false must name the tag and publishes only when it starts on that tag (publish-pypi.yml `tag` and `mode` steps), and the `pypi` environment still needs approval.
   - Revisit when the release app holds Actions write.
 - Source: [`test.yml`](../.github/workflows/test.yml), [ci-workflows docs/release-preflight.md](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/release-preflight.md)
 

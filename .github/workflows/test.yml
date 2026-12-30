@@ -321,6 +321,11 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
+          # The release preflight runs on the release app's rc pull request into main only
+          # (ci_plan.py `release_preflight`): the pull request's author, not the event's sender.
+          BASE_REF: ${{ github.base_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          RELEASE_APP_SLUG: ${{ vars.RELEASE_APP_SLUG }}
         run: python3 scripts/ci/ci_plan.py
 
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
@@ -2299,10 +2304,11 @@ jobs:
 
   # The release preflight (sjors-agentic/ci-workflows docs/release-preflight.md). Merging the rc
   # release-please pull request creates the rc/vX.Y.Z-rc.N tag, and that tag starts
-  # publish-pypi.yml. So that pull request, and no other run, first dispatches publish-pypi.yml's
-  # dry run on its own head branch and waits for it; ci-gate fails unless the run succeeds. The tag
-  # is `rc/v` and the head's `.release-please-manifest.json` version, which no tag has yet. On a
-  # branch the dry run builds and tests and never publishes: publish-pypi.yml publishes only on a
+  # publish-pypi.yml. So the release app's pull request into main, and no other run, first
+  # dispatches publish-pypi.yml's dry run on its own head branch and waits for it; ci-gate fails
+  # unless the run succeeds. The dispatch names no tag, so the dry run tests `rc/v` and the head's
+  # `.release-please-manifest.json` version, which no tag has yet. On a branch the dry run builds,
+  # tests and checks the wheels and never signs or publishes: publish-pypi.yml publishes only on a
   # tag push, or on a dispatch with dry-run false that starts on the tag itself. release.yml starts
   # only on a stable vX.Y.Z tag, so an rc tag never runs it.
   release-preflight:
@@ -2314,12 +2320,8 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/release-preflight.yml@48f8135bf65306d73c5760c40f1e4e5877c1189a # feat/release-preflight
     permissions:
       actions: write
-      contents: read
     with:
-      workflows: '[{"workflow": "publish-pypi.yml", "inputs": {"tag": "{tag}", "dry-run": true}}]'
-      tag-format: rc/v{version}
-      # A candidate's dry run takes 75 to 95 minutes (the heavy tier in full).
-      timeout-minutes: 180
+      workflow: publish-pypi.yml
 
   # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
   # `changes` succeeded with its plan, every job the plan selected succeeded, and every

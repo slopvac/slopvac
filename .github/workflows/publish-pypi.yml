@@ -14,7 +14,9 @@ name: Publish to PyPI
 # and uploads to PyPI after approval in the `pypi` environment.
 # `workflow_dispatch` is a dry run by default: it builds and tests
 # the tag you name and never publishes unless dry-run is false and the run
-# starts on that tag.
+# starts on that tag. A dry run may leave the tag blank: it then tests the rc tag of the
+# checked-out `.release-please-manifest.json`, as the release preflight does on the rc
+# release pull request's head.
 #
 # The cargo-dist workflow (release.yml) also starts on `vX.Y.Z`. It owns the GitHub
 # release, the archives and the Homebrew formula and never touches PyPI; this
@@ -33,9 +35,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag the version comes from, for example rc/v3.0.0-rc.1 or v3.0.0"
-        required: true
+        description: "Tag to test or publish, for example rc/v3.0.0-rc.1; blank in a dry run: the manifest's rc tag"
+        required: false
         type: string
+        default: ""
       dry-run:
         description: "Build and test only; never publish"
         required: true
@@ -64,6 +67,7 @@ jobs:
       contents: read
     timeout-minutes: 10
     outputs:
+      tag: ${{ steps.tag.outputs.tag }}
       cargo-version: ${{ steps.parse.outputs.cargo }}
       pypi-version: ${{ steps.parse.outputs.pypi }}
       stable: ${{ steps.parse.outputs.stable }}
@@ -75,10 +79,32 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A tag push and a dispatch that names a tag test that tag. A dry run without one tests
+      # the rc tag of the checked-out manifest; a real dispatch must name the tag it publishes.
+      - name: Choose the tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "push" ]]; then
+            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$INPUT_TAG" ]]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          elif [[ "$DRY_RUN" == "true" ]]; then
+            python3 scripts/release_provenance.py candidate-tag >> "$GITHUB_OUTPUT"
+          else
+            echo "dry-run is off: name the tag to publish" >&2
+            exit 1
+          fi
+
       - name: Parse the tag
         id: parse
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: python3 scripts/release_provenance.py parse-tag "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether this run may publish
@@ -115,9 +141,10 @@ jobs:
           fi
 
       # A release must not ship unsigned, and the PyPI upload below cannot be undone.
-      # Stop early when the public key that checks the signatures is not committed.
+      # Stop early when the public key that checks the signatures is not committed. A dry run
+      # checks it too, so a candidate that passed one does not fail here after its tag.
       - name: Require the release public key
-        if: ${{ steps.mode.outputs.publish == 'true' && steps.parse.outputs.active == 'true' }}
+        if: ${{ steps.parse.outputs.active == 'true' }}
         run: python3 scripts/release_signing.py require-key
 
       # This workflow sets the version of its builds from the tag; cargo-dist in
@@ -130,7 +157,7 @@ jobs:
           steps.parse.outputs.active == 'true' &&
           steps.parse.outputs.stable == 'true' }}
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: python3 scripts/release/stable_version.py "$TAG" Cargo.toml
 
   # The release gate's command items run on Linux before anything is built for release,
@@ -149,7 +176,7 @@ jobs:
     uses: ./.github/workflows/release-gate.yml
     with:
       # The tag `validate` parsed; the job runs only when it is an rc or stable tag.
-      tag: ${{ inputs.tag || github.ref_name }}
+      tag: ${{ needs.validate.outputs.tag }}
 
   evals:
     name: Offline evals
@@ -508,54 +535,20 @@ jobs:
     # job waits for it.
     uses: ./.github/workflows/release-provenance.yml
 
-  # The job that uploads to PyPI holds only id-token. The prerelease job below has
-  # broader rights and stays separate. No skip-existing: re-running an
-  # already-published version must fail, not pass silently.
-  publish:
-    name: Publish to PyPI
-    needs:
-      - validate
-      - release-gate
-      - evals
-      - heavy
-      - heavy-suites
-      - wheels
-      - archives
-      - sign
-      - sign-stable
-      - provenance
-    # Skipped jobs stand for "not this tag kind", so name the results that must hold.
-    if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
-      needs.validate.outputs.publish == 'true' &&
-      needs.validate.outputs.active == 'true' &&
-      needs.evals.result == 'success' && needs.wheels.result == 'success' &&
-      (needs.validate.outputs.stable == 'true' &&
-      needs.provenance.result == 'success' &&
-      needs.sign-stable.result == 'success' ||
-      needs.validate.outputs.stable != 'true' &&
-      needs.heavy.result == 'success' && needs.heavy-suites.result == 'success' &&
-      needs.archives.result == 'success' && needs.sign.result == 'success') }}
+  # The read-only checks of the built wheels, on a dry run too, so a candidate whose dry run
+  # passed does not fail them after its tag: `publish` uploads only when this job succeeded.
+  dist-checks:
+    name: Check the distributions
+    needs: [validate, wheels]
+    if: ${{ needs.validate.outputs.active == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: pypi
-      url: https://pypi.org/project/slopvac/${{ needs.validate.outputs.pypi-version }}/
     permissions:
       contents: read
-      id-token: write # exchanged for a PyPI Trusted Publishing upload token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # A tag moved after the provenance check must not release other code.
-      - name: Require the tag to still point at the built commit
-        if: ${{ needs.validate.outputs.stable == 'true' }}
-        env:
-          TAG: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
 
       - name: Download wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -594,6 +587,65 @@ jobs:
           uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
           --from "git+https://github.com/sjors-agentic/ci-workflows@${CIWF_REF}"
           python -m ciwf.package_contents dists
+
+  # The job that uploads to PyPI holds only id-token. The prerelease job below has
+  # broader rights and stays separate. No skip-existing: re-running an
+  # already-published version must fail, not pass silently.
+  publish:
+    name: Publish to PyPI
+    needs:
+      - validate
+      - release-gate
+      - evals
+      - heavy
+      - heavy-suites
+      - wheels
+      - dist-checks
+      - archives
+      - sign
+      - sign-stable
+      - provenance
+    # Skipped jobs stand for "not this tag kind", so name the results that must hold.
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
+      needs.validate.outputs.active == 'true' &&
+      needs.evals.result == 'success' && needs.wheels.result == 'success' &&
+      needs.dist-checks.result == 'success' &&
+      (needs.validate.outputs.stable == 'true' &&
+      needs.provenance.result == 'success' &&
+      needs.sign-stable.result == 'success' ||
+      needs.validate.outputs.stable != 'true' &&
+      needs.heavy.result == 'success' && needs.heavy-suites.result == 'success' &&
+      needs.archives.result == 'success' && needs.sign.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/slopvac/${{ needs.validate.outputs.pypi-version }}/
+    permissions:
+      contents: read
+      id-token: write # exchanged for a PyPI Trusted Publishing upload token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tag moved after the provenance check must not release other code.
+      - name: Require the tag to still point at the built commit
+        if: ${{ needs.validate.outputs.stable == 'true' }}
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      # The same wheels `dist-checks` checked: this run's artifacts, which no later job rewrites.
+      - name: Download wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
 
       - name: Publish
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

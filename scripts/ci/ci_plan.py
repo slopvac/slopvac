@@ -153,8 +153,33 @@ def release_pr(environ: dict[str, str]) -> bool:
 
 
 def release_preflight(environ: dict[str, str]) -> bool:
-    """The rc release pull request from this repository, whose merge creates an rc tag."""
-    return release_pr(environ) and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
+    """The release app's rc release pull request into main, whose merge creates an rc tag.
+
+    It also reads BASE_REF (the base branch), PR_AUTHOR (the pull request's author) and
+    RELEASE_APP_SLUG (the app whose pull requests `<slug>[bot]` authors).
+    """
+    return (
+        release_pr(environ)
+        and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
+        and environ.get("BASE_REF", "") == "main"
+        and environ.get("RELEASE_APP_SLUG", "") != ""
+        and environ.get("PR_AUTHOR", "") == f"{environ['RELEASE_APP_SLUG']}[bot]"
+    )
+
+
+def release_app_problems(environ: dict[str, str]) -> list[str]:
+    """Why the plan cannot tell whether the release preflight runs, if it cannot.
+
+    Without the app's slug no pull request is the app's, so the preflight would skip on the
+    rc release pull request itself and the gate would pass without it.
+    """
+    if (
+        release_pr(environ)
+        and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
+        and environ.get("RELEASE_APP_SLUG", "") == ""
+    ):
+        return [f"{RC_RELEASE_BRANCH} needs the RELEASE_APP_SLUG variable to route the preflight"]
+    return []
 
 
 def plan(environ: dict[str, str]) -> dict[str, bool]:
@@ -273,7 +298,7 @@ def selection_problems(environ: dict[str, str], force_all: bool) -> list[str]:
 
 def main() -> int:
     environ = dict(os.environ)
-    problems = scope_problems(environ)
+    problems = scope_problems(environ) + release_app_problems(environ)
     for problem in problems:
         print(f"::error::{problem}")
     if problems:

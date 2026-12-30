@@ -1350,19 +1350,47 @@ def test_no_job_of_the_release_pr_exception_reads_the_branch_name_itself():
     assert JOBS["changes"]["outputs"]["release-pr"] == "${{ steps.plan.outputs.release-pr }}"
 
 
+RC_HEAD = "release-please--branches--main--components--rc"
+RELEASE_APP = "slopvac-release"
+# The pull requests that dispatch the release preflight: the release app's own rc release pull
+# request into main, and no other. The cases are the event payloads.
+RELEASE_PREFLIGHT_EVENTS = {
+    "rc release PR": (RC_HEAD, "slopvac/slopvac", f"{RELEASE_APP}[bot]", "main", True),
+    "other component": (
+        "release-please--branches--main--components--slopvac-plugin",
+        "slopvac/slopvac", f"{RELEASE_APP}[bot]", "main", False,
+    ),
+    "fork": (RC_HEAD, "someone/slopvac", f"{RELEASE_APP}[bot]", "main", False),
+    "human author": (RC_HEAD, "slopvac/slopvac", "sjors", "main", False),
+    "wrong base": (RC_HEAD, "slopvac/slopvac", f"{RELEASE_APP}[bot]", "release/2.x", False),
+    "feature branch": ("feat/x", "slopvac/slopvac", "sjors", "main", False),
+}  # fmt: skip
+
+
+def release_preflight_env(
+    head_ref: str, head_repo: str, author: str, base: str, app: str | None
+) -> tuple[dict[str, object], dict[str, str]]:
+    """The event context of a pull request and the plan step's env rendered from it."""
+    context = release_pr_context("pull_request", head_ref, head_repo) | {
+        "github.base_ref": base,
+        "github.event.pull_request.user.login": author,
+        "vars.RELEASE_APP_SLUG": app,
+    }
+    keys = ("HEAD_REF", "HEAD_REPO", "REPO", "BASE_REF", "PR_AUTHOR", "RELEASE_APP_SLUG")
+    env = {key: render(PLAN_STEP["env"][key], context) for key in keys}
+    return context, {**env, "EVENT_NAME": "pull_request", "FORCE_ALL": "false"}
+
+
 @pytest.mark.parametrize(
-    ("head_ref", "head_repo", "planned"),
-    [
-        ("release-please--branches--main--components--rc", "slopvac/slopvac", True),
-        ("release-please--branches--main--components--slopvac-plugin", "slopvac/slopvac", False),
-        ("release-please--branches--main--components--rc", "someone/slopvac", False),
-        ("feat/x", "slopvac/slopvac", False),
-    ],
+    ("head_ref", "head_repo", "author", "base", "planned"),
+    list(RELEASE_PREFLIGHT_EVENTS.values()),
+    ids=list(RELEASE_PREFLIGHT_EVENTS),
 )
-def test_only_the_rc_release_pull_request_runs_the_release_preflight(head_ref, head_repo, planned):
-    context = release_pr_context("pull_request", head_ref, head_repo)
-    env = {key: render(PLAN_STEP["env"][key], context) for key in ("HEAD_REF", "HEAD_REPO", "REPO")}
-    written, printed = run_plan_outputs({**env, "EVENT_NAME": "pull_request", "FORCE_ALL": "false"})
+def test_only_the_rc_release_pull_request_runs_the_release_preflight(
+    head_ref, head_repo, author, base, planned
+):
+    context, env = release_preflight_env(head_ref, head_repo, author, base, RELEASE_APP)
+    written, printed = run_plan_outputs(env)
     assert written is not None, printed
     assert json.loads(written["plan"])["release-preflight"] is planned
     needs = {
@@ -1370,3 +1398,14 @@ def test_only_the_rc_release_pull_request_runs_the_release_preflight(head_ref, h
         "needs.changes.outputs.release-preflight": written["release-preflight"],
     }
     assert evaluate_expr(JOBS["release-preflight"]["if"], {**context, **needs}) is planned
+
+
+def test_the_rc_release_head_without_the_release_app_configured_fails_the_plan():
+    # Without the app's slug the planner cannot tell the app's pull request from another, and a
+    # skipped preflight would pass the gate on the one pull request that must run it.
+    _, env = release_preflight_env(RC_HEAD, "slopvac/slopvac", f"{RELEASE_APP}[bot]", "main", None)
+    written, printed = run_plan_outputs(env)
+    assert written is None
+    assert "RELEASE_APP_SLUG" in printed
+    _, other = release_preflight_env("feat/x", "slopvac/slopvac", "sjors", "main", None)
+    assert run_plan_outputs(other)[0] is not None

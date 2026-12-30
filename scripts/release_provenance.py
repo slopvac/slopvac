@@ -14,6 +14,9 @@ Subcommands:
       print the Cargo and PyPI versions for a candidate or stable tag, whether
       it is stable, and ``active=true`` when publish-pypi.yml handles it (a
       candidate, or a stable tag of major 3 or later)
+  candidate-tag [--manifest PATH]
+      print ``tag=rc/vVERSION`` for the root package's version in the release-please
+      manifest; exit 1 when it has none or it is not a candidate version
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
       passed candidate tested that tree, up to the version swap described above,
@@ -188,6 +191,21 @@ def parse_release_tag(tag: str) -> ReleaseTag:
         )
     base = stable["base"]
     return ReleaseTag(base, base, stable=True, active=requires_gate(base))
+
+
+def manifest_candidate_tag(manifest: Path) -> str:
+    """The ``rc/vX.Y.Z-rc.N`` tag of the root package's version in a release-please manifest.
+
+    The root package is component ``rc`` with tag separator ``/`` (release-please-config.json).
+    A dry run on the rc release pull request's head names this tag, which no tag has yet.
+    """
+    versions = json.loads(manifest.read_text(encoding="utf-8"))
+    version = versions.get(".") if isinstance(versions, dict) else None
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"{manifest} has no version for the root package")
+    tag = f"rc/v{version}"
+    parse_candidate_tag(tag)
+    return tag
 
 
 def requires_gate(version: str) -> bool:
@@ -1337,6 +1355,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     parse = sub.add_parser("parse-tag")
     parse.add_argument("tag")
+    candidate_tag = sub.add_parser("candidate-tag")
+    candidate_tag.add_argument(
+        "--manifest", type=Path, default=Path(".release-please-manifest.json")
+    )
     check = sub.add_parser("check-stable")
     check.add_argument("tag")
     check.add_argument("--repo", required=True, help="owner/name")
@@ -1389,6 +1411,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"pypi={release.pypi_version}")
             print(f"stable={'true' if release.stable else 'false'}")
             print(f"active={'true' if release.active else 'false'}")
+        elif args.command == "candidate-tag":
+            print(f"tag={manifest_candidate_tag(args.manifest)}")
         elif args.command == "check-stable":
             print(f"candidate={check_stable(args.tag, args.repo, args.sha)}")
         elif args.command == "verify-tag":

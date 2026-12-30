@@ -1371,6 +1371,21 @@ def test_the_parse_tag_command_exits_one_on_a_leading_zero(capsys, tag):
     assert capsys.readouterr().out == ""
 
 
+def test_the_candidate_tag_comes_from_the_release_please_manifest(tmp_path, capsys):
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text(json.dumps({".": "3.0.0-rc.15", "plugins/terms": "0.1.1"}))
+    assert prov.main(["candidate-tag", "--manifest", str(manifest)]) == 0
+    assert capsys.readouterr().out == "tag=rc/v3.0.0-rc.15\n"
+
+
+@pytest.mark.parametrize("manifest", [{"plugins/terms": "0.1.1"}, {".": ""}, {".": "3.0.0"}])
+def test_a_manifest_without_a_candidate_version_is_an_error(tmp_path, capsys, manifest):
+    path = tmp_path / ".release-please-manifest.json"
+    path.write_text(json.dumps(manifest))
+    assert prov.main(["candidate-tag", "--manifest", str(path)]) == 1
+    assert capsys.readouterr().out == ""
+
+
 def release_view(is_draft, login):
     def runner(argv):
         assert argv[:3] == ["gh", "release", "view"]
