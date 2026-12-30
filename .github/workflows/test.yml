@@ -663,8 +663,11 @@ jobs:
           # The `hygiene` job runs cargo-shear against the base; the unratcheted hook stays for
           # a local commit and is not installed here. The TypeScript SDK's type check needs
           # node_modules, which this worktree lacks; the required TypeScript SDK workflow
-          # (ts-sdk.yml) runs the same two checks.
-          SKIP: cargo-shear,ts-sdk-typecheck
+          # (ts-sdk.yml) runs the same two checks. The eight pytest hooks after them run
+          # selections the required `test-tools` lane runs too, on the queue and on every pull
+          # request their files select it for (tests/test_ci_pytest_lanes.py).
+          SKIP: >-
+            cargo-shear,ts-sdk-typecheck,ci-gate-routing,os-surface-routing,fuzz-campaign-roster,release-trust-pin,ci-tier-contracts,nextest-tier-functions,codspeed-routing,homebrew-smoke
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
         run: |
