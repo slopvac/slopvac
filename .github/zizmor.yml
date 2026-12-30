@@ -15,6 +15,7 @@ rules:
       - publish-pypi.yml
       - release-build.yml
       - release-gate.yml
+      - release-tests.yml
       - release.yml
       - test.yml
       - ts-sdk.yml
@@ -27,8 +28,25 @@ rules:
   github-env:
     ignore:
       - action.yml:16
-  # cargo-dist generates this matrix `container:` expression; dist-workspace.toml sets no
-  # container, so the matrix names no image.
+  # release.yml is `dist generate` output, committed unedited (dist-workspace.toml), and CI
+  # fails when it differs from the generator. Its findings are dist's template:
+  # - unpinned-images: the matrix `container:` expression; dist-workspace.toml sets no container,
+  #   so the matrix names no image.
+  # - excessive-permissions: the workflow-level `contents: write` that announce needs.
+  # - template-injection: the dispatch input `tag` and dist's plan outputs in `run:` scripts. Only
+  #   a user with write access can dispatch the workflow (an accepted risk of dist's template,
+  #   docs/release/distribution.md).
+  # - secrets-inherit: dist calls each custom job with `secrets: inherit`. release-build.yml reads
+  #   no secret, and release-sign.yml and release-after.yml name the ones they read.
   unpinned-images:
     ignore:
-      - release.yml:197
+      - release.yml
+  excessive-permissions:
+    ignore:
+      - release.yml
+  template-injection:
+    ignore:
+      - release.yml
+  secrets-inherit:
+    ignore:
+      - release.yml

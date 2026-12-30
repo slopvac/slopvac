@@ -1,9 +1,8 @@
 """The peer release-gate check in the workflows.
 
-On a stable tag, `publish-pypi.yml` and `release.yml` each wait for the other's
-release-gate job before they publish. `release-provenance.yml` holds the one step that
-does it, and each caller names its peer. The step must not be skippable or swallowed,
-and the two waits must not wait on each other.
+`release-provenance.yml` holds the one step that waits for a peer workflow's release-gate
+job, and a caller names its peer. The step must not be skippable or swallowed. No caller
+names a peer now: release.yml is `dist generate` output and runs the release build itself.
 """
 
 from __future__ import annotations
@@ -15,11 +14,7 @@ from copy import deepcopy
 import pytest
 
 from tests.test_release_gate_workflow import (
-    RELEASE_OUTPUTS,
-    STABLE_OUTPUTS,
-    ancestors,
     load,
-    needs_of,
 )
 from tests.workflow_expr import evaluate, run_jobs
 
@@ -43,7 +38,6 @@ PEER_COMMAND = [
 # The check waits up to about two hours (tests/test_release_peer_gate.py), so the job
 # that runs it needs a longer timeout than the default ten minutes.
 LONGEST_WAIT_MINUTES = 130
-PROVENANCE_JOBS = {"provenance", "custom-release-provenance"}
 
 
 def provenance_job() -> dict:
@@ -194,26 +188,22 @@ def test_no_peer_wanted_means_no_refusal():
     assert runs_after(refusal_step(), context, "success") is False
 
 
-@pytest.mark.parametrize(
-    ("workflow", "outputs", "provenance", "stopped"),
-    [
-        ("publish-pypi.yml", STABLE_OUTPUTS, "provenance", {"publish"}),
-        (
-            "release.yml",
-            RELEASE_OUTPUTS,
-            "custom-release-provenance",
-            {"sign", "host", "announce"},
-        ),
-    ],
-    ids=["pypi", "release"],
-)
-def test_a_failed_provenance_job_stops_the_jobs_that_publish(
-    workflow, outputs, provenance, stopped
-):
-    jobs = deepcopy(load(workflow)["jobs"])
-    assert stopped <= run_jobs(jobs, {}, outputs)
-    after = run_jobs(jobs, {}, outputs, fail=frozenset({provenance}))
-    assert stopped.isdisjoint(after)
+STABLE_OUTPUTS = {
+    "validate": {
+        "cargo-version": "3.0.0",
+        "pypi-version": "3.0.0",
+        "stable": "true",
+        "active": "true",
+        "publish": "true",
+    }
+}
+
+
+def test_a_failed_provenance_job_stops_the_pypi_upload():
+    jobs = deepcopy(load("publish-pypi.yml")["jobs"])
+    assert "publish" in run_jobs(jobs, {}, STABLE_OUTPUTS)
+    after = run_jobs(jobs, {}, STABLE_OUTPUTS, fail=frozenset({"provenance"}))
+    assert "publish" not in after
 
 
 def test_the_peer_step_has_an_id_for_the_refusal_to_read():
@@ -231,21 +221,6 @@ def test_the_job_can_outwait_the_check_and_gains_no_write_access():
 def test_the_gate_job_name_is_the_one_the_check_looks_for():
     job = load("release-gate.yml")["jobs"]["release-gate"]
     assert job["name"] == "Release gate (command items)"
-
-
-@pytest.mark.parametrize(
-    ("workflow", "provenance", "peer"),
-    [
-        ("release.yml", "release-gate", "publish-pypi.yml"),
-        ("release.yml", "custom-release-provenance", "publish-pypi.yml"),
-    ],
-)
-def test_each_caller_names_its_own_file_and_the_other(workflow, provenance, peer):
-    """The check finds this push's own run by the caller's file name, so a caller must
-    name itself, and the peer must be the other release workflow."""
-    with_ = load(workflow)["jobs"][provenance].get("with", {})
-    assert with_.get("own-workflow") == workflow
-    assert with_.get("peer-workflow") == peer
 
 
 def test_the_manual_dispatch_reaches_the_check_on_a_tag():
@@ -272,14 +247,6 @@ def test_publish_pypi_runs_no_gate_and_waits_for_no_peer():
     assert "release-gate" in load("release-build.yml")["jobs"]
 
 
-def test_release_waits_for_the_pypi_workflows_gate():
-    job = load("release.yml")["jobs"]["custom-release-provenance"]
-    assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job.get("with", {}).get("peer-workflow") == "publish-pypi.yml"
-    assert job.get("with", {}).get("own-workflow") == "release.yml"
-    assert "require-candidate" in job.get("with", {})
-
-
 @pytest.mark.parametrize(
     ("validate", "runs"),
     [
@@ -293,18 +260,3 @@ def test_publish_pypi_sets_the_peer_only_on_a_stable_publishing_run(validate, ru
     job = load("publish-pypi.yml")["jobs"]["provenance"]
     context = {f"needs.validate.outputs.{k}": v for k, v in validate.items()}
     assert evaluate(job["if"], context, status="success") is runs
-
-
-def test_release_starts_only_on_stable_tags_and_pull_requests():
-    on = load("release.yml")["on"]
-    assert on["push"]["tags"] == ["v[0-9]+.[0-9]+.[0-9]+"]
-    assert set(on) == {"pull_request", "push"}
-
-
-@pytest.mark.parametrize(("workflow", "root"), [("release.yml", "route")])
-def test_a_gate_job_waits_for_no_provenance_job_so_the_two_waits_cannot_deadlock(
-    workflow, root
-):
-    jobs = load(workflow)["jobs"]
-    assert needs_of(jobs["release-gate"]) == [root]
-    assert ancestors(jobs, "release-gate").isdisjoint(PROVENANCE_JOBS)

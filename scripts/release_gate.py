@@ -590,6 +590,15 @@ def _docs_findings(hits: list[str], unreadable: list[str], missing: list[str]) -
     return found
 
 
+def _tag_exists(root: Path, tag: str | None) -> bool:
+    """Whether `refs/tags/<tag>` exists in the clone at `root`."""
+    try:
+        _git_bytes(root, "show-ref", "--verify", "--quiet", f"refs/tags/{tag}")
+    except (OSError, RuntimeError):
+        return False
+    return True
+
+
 def check_docs_released(
     root: Path, tag: str | None, *, candidate: str | None, full: bool
 ) -> Result:
@@ -598,27 +607,33 @@ def check_docs_released(
     The item is enforced on a stable tag, and in full mode with `--candidate`, the
     promotion check. An enforced run reads the files tracked in the commit of the tag it
     selects (`--candidate` in full mode, else the stable `--tag`), so a local edit hides
-    nothing. It is incomplete when that tag does not resolve, a surface file cannot be
+    nothing. A stable `--tag` that does not exist yet reads HEAD, the commit the release
+    tags last. It is incomplete when a selected candidate tag does not resolve, a surface file cannot be
     read, or a DOCS_SURFACES pattern matches no tracked file. Any other run reads the
     working tree, only lists the hits and passes, so a candidate whose docs still name it
     is not held up.
     """
     selected = candidate if full and candidate is not None else None
+    # The stable tag comes last (cargo-dist's `announce` creates it), so the release runs this
+    # gate on the commit it is about to tag, before the tag exists: read that commit, HEAD.
+    untagged = False
     if selected is None and _run_kind(tag) == "stable":
         selected = tag
+        untagged = not _tag_exists(root, tag)
     source = "the working tree"
     if selected is None:
         files = _working_tree_docs(root)
     else:
+        ref = "HEAD" if untagged else f"refs/tags/{selected}^{{commit}}"
         try:
             commit = _git_bytes(
-                root, "rev-parse", "--verify", "--quiet", f"refs/tags/{selected}^{{commit}}"
+                root, "rev-parse", "--verify", "--quiet", ref
             ).decode("ascii").strip()
             files = _committed_docs(root, commit)
         except (OSError, RuntimeError, UnicodeDecodeError) as err:
             reason = f"cannot read the install docs of tag {selected}: {err}"
             return Result(_DOCS_ID, _DOCS_TITLE, INCOMPLETE, reason)
-        source = f"{selected} ({commit})"
+        source = f"HEAD ({commit}), which {selected} will tag" if untagged else f"{selected} ({commit})"
     hits, unreadable = docs_hits(files)
     missing = _missing_surfaces(files)
     found = f"{source}: {_docs_findings(hits, unreadable, missing)}"

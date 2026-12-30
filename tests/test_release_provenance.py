@@ -5,7 +5,6 @@ import fnmatch
 import importlib.util
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -13,8 +12,6 @@ from typing import Any
 
 import pytest
 import yaml
-
-from tests.workflow_expr import evaluate
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
@@ -388,16 +385,12 @@ def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_publish_pypi_refuses_a_stable_tag_so_check_stable_never_runs_there():
+def test_publish_pypi_never_runs_check_stable():
     # Candidate runs of publish-pypi.yml no longer list `heavy / heavy-gate` and "Heavy tier
     # suites", the jobs check-stable inherits: the merge queue's release build runs the heavy
-    # tier. So a stable tag stops in `validate`, before the provenance gate could run it.
+    # tier, and release.yml runs it again before the stable tag exists. So the stable path's
+    # provenance call skips the passed-candidate check.
     doc = yaml.load((WORKFLOWS / "publish-pypi.yml").read_text(), Loader=yaml.BaseLoader)
-    (refusal,) = [s for s in doc["jobs"]["validate"]["steps"] if s.get("name", "").startswith("Refuse a stable tag")]
-    parsed = {"steps.parse.outputs.stable": "true", "steps.parse.outputs.active": "true"}
-    assert evaluate(refusal["if"], parsed)
-    assert not evaluate(refusal["if"], parsed | {"steps.parse.outputs.stable": "false"})
-    assert subprocess.run(["bash", "-c", refusal["run"]], capture_output=True, check=False).returncode == 1
     assert doc["jobs"]["provenance"]["with"] == {"require-candidate": "false"}
 
 

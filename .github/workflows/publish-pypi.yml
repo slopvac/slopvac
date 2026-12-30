@@ -20,10 +20,11 @@ name: Publish to PyPI
 # on and checks the wheels against the tag you name, and never signs or publishes unless
 # dry-run is false and the run starts on that tag.
 #
-# The cargo-dist workflow (release.yml) also starts on `vX.Y.Z`. It owns the GitHub
-# release, the archives and the Homebrew formula and never touches PyPI; this
-# workflow owns PyPI and adds only the wheel signatures to the draft of a stable
-# tag (`stable-signatures`).
+# A stable `vX.Y.Z` comes from the cargo-dist workflow (release.yml). It owns the GitHub
+# release, the archives and the Homebrew formula and never touches PyPI. Its last job
+# (release-after.yml) dispatches this workflow on the tag with dry-run off, once the tag and
+# the release exist. This workflow owns PyPI and adds only the wheel signatures to that
+# release (`stable-signatures`).
 #
 # PyPI Trusted Publishing is bound to this file name and the `pypi` environment
 # (owner slopvac, repo slopvac). Nothing here changes PyPI or repository settings.
@@ -77,17 +78,6 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: python3 scripts/release_provenance.py parse-tag "$TAG" >> "$GITHUB_OUTPUT"
-
-      # A stable tag also starts release.yml, whose cargo-dist jobs still build on the tag and
-      # wait for a release gate that now runs in the merge queue (release-build.yml). Until
-      # release.yml fetches the verified build too, the stable follow-up of the verify-once
-      # change, a stable tag stops here, so PyPI never gets a stable release that GitHub lacks.
-      # Remove this step in that follow-up.
-      - name: Refuse a stable tag until release.yml fetches the verified build
-        if: ${{ steps.parse.outputs.stable == 'true' && steps.parse.outputs.active == 'true' }}
-        run: |
-          echo "::error::a stable tag waits for release.yml to fetch the merge queue's build (verify-once follow-up)"
-          exit 1
 
       - name: Decide whether this run may publish
         id: mode
@@ -322,7 +312,8 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      - name: Upload the signatures to the draft release
+      # release.yml created and published the release before it dispatched this run.
+      - name: Upload the signatures to the release
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           TAG: ${{ github.ref_name }}
@@ -353,8 +344,8 @@ jobs:
             fi
             sleep "$delay"
           done
-          if [[ "$draft" != true ]]; then
-            echo "the release for $TAG is not a draft (state: $draft); it takes no new assets" >&2
+          if [[ "$draft" != false ]]; then
+            echo "the release for $TAG is not published by release.yml (state: $draft)" >&2
             exit 1
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*.minisig

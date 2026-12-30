@@ -46,7 +46,20 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
     },
     "pages": {("docs-deploy.yml", "deploy")},
     "issues": {("nightly.yml", "nightly-issue")},
-    "actions": {("nightly-rerun.yml", "rerun")},
+    "actions": {
+        ("nightly-rerun.yml", "rerun"),
+        ("release-please.yml", "stable-release"),
+        ("release-after.yml", "pypi"),
+        ("release.yml", "custom-release-after"),
+    },
+    # release.yml is `dist generate` output; dist grants the workflow `contents: write`, which
+    # its announce job uses to create the tag and the GitHub Release.
+    "contents": {
+        ("release.yml", "plan"),
+        ("release.yml", "build-global-artifacts"),
+        ("release.yml", "host"),
+        ("release.yml", "announce"),
+    },
 }
 
 REPOSITORY = "${{ github.event.repository.name }}"
@@ -67,21 +80,11 @@ class Writer:
 # Jobs that write to the repository, and so must do it through a minted App token.
 MINTED_WRITERS = [
     Writer(
-        "release.yml",
-        "host",
+        "release-after.yml",
+        "tagged",
         "release-token",
-        ("contents",),
-        (
-            ("Upload the artifacts to the draft release", "env", "GH_TOKEN"),
-            ("Publish the release", "env", "GH_TOKEN"),
-        ),
-    ),
-    Writer(
-        "release.yml",
-        "publish-legacy-release",
-        "release-token",
-        ("contents",),
-        (("Publish the release", "env", "GH_TOKEN"),),
+        ("pull-requests",),
+        (("Relabel the merged release PR", "env", "GH_TOKEN"),),
     ),
     Writer(
         "publish-pypi.yml",
