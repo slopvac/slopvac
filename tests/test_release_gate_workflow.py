@@ -150,8 +150,11 @@ def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[s
     found = []
     if Path(job.get("uses", "")).name != GATE_WORKFLOW:
         found.append(f"{workflow}:{GATE} must call {GATE_WORKFLOW}")
-    # A caller that waits for its peer's gate also reads the Actions runs.
-    allowed = {"contents": "read", **({"actions": "read"} if workflow in PEER_OF else {})}
+    # GitHub refuses the run at startup unless the caller grants what every job of the
+    # called workflow asks for, a job the call skips included (the peer gate's reads).
+    allowed: dict[str, str] = {}
+    for callee in docs.get(GATE_WORKFLOW, {}).get("jobs", {}).values():
+        allowed.update(callee.get("permissions") or {})
     if job.get("permissions") != allowed:
         found.append(f"{workflow}:{GATE} permissions are {job.get('permissions')!r}")
     for key in ("environment", "secrets", "steps"):

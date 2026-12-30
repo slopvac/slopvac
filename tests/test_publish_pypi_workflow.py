@@ -48,7 +48,8 @@ def test_each_job_asks_for_the_least_it_needs():
     granted = {job: body["permissions"] for job, body in JOBS.items()}
     assert granted == {
         "validate": {"contents": "read"},
-        "release-gate": {"contents": "read"},
+        # What the called gate asks for in any of its jobs, the skipped peer gate included.
+        "release-gate": {"contents": "read", "actions": "read"},
         "evals": {"contents": "read"},
         "heavy": {"contents": "read"},
         "heavy-suites": {"contents": "read"},
