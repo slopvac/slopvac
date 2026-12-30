@@ -11,7 +11,7 @@ language = "data"
 decorator = "none"
 path = "data/data-full"
 fixture = "data-full"
-sentinel = "every provides slot but blocklists: a finding, a genre, a style, a term, a tagger context and a prime note each name the pack"
+sentinel = "every provides slot but blocklists: a finding, a genre, a style, a tagger context and a prime note name the pack, and the declared term raises a `core:terms.casing` finding"
 refusal = "`configs`: `extends = [\"data-full:vp\"]` is refused with `config-extends-missing`, exit 2 (config.md section 1.1)"
 cards = ["S6.02", "S6.03"]
 pr = false
