@@ -3,8 +3,9 @@
 <!-- The owner rule review of 2026-12-24 (rule 54) allows exactly two commands joined by a comma
 plus "then". The rule stays silent on that join and fires on a second ", then", on "and then",
 and on "then" without a comma. Recall items, the shapes the closed pattern does not catch: a
-third command after a ", then" pair when it joins with "and" and its verb is not in the rule's
-list ("Open the console, then check the file and archive the logs."), and a third command that
+third command after a ", then" pair when it joins with "and", its verb is not in the rule's
+list and the clause after ", then" opens with an unlisted verb ("Open the console, then review
+the file and archive the logs."), and a third command that
 a plain sentence or a semicolon separates. A comma-separated third command before ", then" is
 caught only when its verb is in the list and the sentence does not open with a condition or
 place word such as "If" or "In". -->
@@ -58,11 +59,50 @@ Run the job then verify it.
 <!-- silent: tn, a colon before "then" closes a condition, not a second command -->
 If the status is red: then retry the job.
 
-<!-- silent: fn, recall item: an unlisted third verb after a ", then" pair (slopvac-sc49.37) -->
+<!-- fires: tp, a third command after a ", then" pair: a listed verb opens the clause and "the" follows (slopvac-sc49.37) -->
+<!-- matches: Open the console, then check the file and archive -->
 Open the console, then check the file and archive the logs.
+
+<!-- fires: tp, a third command after a ", then" pair with a code span as its object -->
+<!-- matches: Run the job, then verify the output and publish -->
+Run the job, then verify the output and publish `report.html`.
+
+<!-- fires: tp, a third command after a ", then" pair with "every" as its determiner -->
+<!-- matches: Stop the worker, then copy the data and validate -->
+Stop the worker, then copy the data and validate every record.
+
+<!-- silent: fn, recall item: the clause after ", then" opens with an unlisted verb -->
+Open the console, then review the file and archive the logs.
 
 <!-- silent: tn, "archive the server returned" is a noun and a relative clause, not a third command -->
 Open the console, then compare the receipt and archive the server returned.
+
+<!-- silent: tn, a determiner before "archive" makes it a noun -->
+Open the console, then check the file and the archive.
+
+<!-- silent: tn, "an archive of" is a noun phrase -->
+Open the console, then check the file and an archive of the logs.
+
+<!-- silent: tn, "log archive" is a compound noun -->
+Open the console, then check the log archive and the backup.
+
+<!-- silent: tn, no determiner or code span after "archive": a noun modifier -->
+Open the console, then check the file size and archive size.
+
+<!-- silent: tn, "check marks" and "archive dates" are nouns -->
+Open the console, then verify the check marks and archive dates.
+
+<!-- silent: tn, "the open issues" is a noun phrase -->
+Open the console, then check the open issues and the archive.
+
+<!-- silent: tn, "create" and "submit" modify the noun "buttons" -->
+Open the console, then check the create and submit buttons.
+
+<!-- silent: tn, "a restore of" is a noun phrase -->
+Open the console, then check the file and a restore of the logs.
+
+<!-- silent: tn, "replace" after "the" names a mode, not a command -->
+Open the console, then select the replace and inspect modes.
 
 <!-- fires: tp, two commands joined by "and then" -->
 <!-- matches: Delete the stale branch and then -->
