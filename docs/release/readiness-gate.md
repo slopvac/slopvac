@@ -134,7 +134,7 @@ The output of one binary on one input is then the same from run to run, from hos
 
 A reference may go down in any change. To raise one, measure again, apply the same rule and say in the pull request why the cost rose. A reference holds the measured cost and does not approve it: a command that uses more memory or prints more than it needs stays a defect.
 
-The harness sets no time limit on a scenario's runs, its setup steps or the `cc` build of the shim. The job bounds a command that hangs: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`. A time limit inside the harness is bead `slopvac-8l4.23.177.95`.
+The harness bounds each command it starts. A measured run, a setup step and the `cc` build of the shim each get 120 s, the report-only I/O run gets 60 s, the version probe 30 s and the shim's launch check 5 s. When a deadline passes, the harness kills the command's process group and the bench fails: a `cc` build that times out exits 3 as a tooling failure. The job stays the outer bound: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`.
 
 The harness checks the budgets file before it measures, with or without `--enforce`. A file that it cannot read or that breaks the schema exits 2. Each scenario entry holds `peak_rss_kb`, a finite number above zero. Any other key, such as `output_bytes`, `median_ms`, `p95_ms` or `binary_size_bytes`, is an unknown key.
 
