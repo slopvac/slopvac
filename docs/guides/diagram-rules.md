@@ -6,7 +6,7 @@ label: Diagram rule thresholds
 
 # Diagram rule thresholds and supported syntax
 
-The `diagram.*` rules are experimental and ship off. This page lists the numbers each deterministic check uses and the syntax each extractor reads. The checks live in `crates/slopvac-diagrams/src/signals.rs`, and the [rule reference](../reference/rules.md#diagram-labels-corediagram) gives each rule's severity and fix.
+The `diagram.*` rules are experimental and ship on. To disable one, set it to `off` under `[rules]`, as [Configure slopvac](configuration.md#turn-rules-and-categories-on-or-off) shows. Turning the whole `core:diagram` category off leaves no checker for a diagram, so the run is incomplete and exits 2. This page lists the numbers each deterministic check uses and the syntax each extractor reads. The checks live in `crates/slopvac-diagrams/src/signals.rs`, and the [rule reference](../reference/rules.md#diagram-labels-corediagram) gives each rule's severity and fix.
 
 ## Thresholds
 
