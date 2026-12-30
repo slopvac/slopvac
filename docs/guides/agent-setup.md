@@ -5,7 +5,7 @@ order: 20
 
 # Set up an agent harness
 
-An agent harness, such as Claude Code or OpenCode, reads steering files from the project before it starts work. `slopvac setup` installs project-local steering for a harness, so the harness tells the agent to run slopvac when it writes prose. Setup writes a managed block in the steering file of the harness, the `slopvac-prose` skill and, for `claude` and `opencode`, a reviewer agent. A plugin can add support for more harnesses through a recipe hook.
+An agent harness, such as Claude Code or OpenCode, reads steering files from the project before it starts work. `slopvac setup` installs project-local steering for a harness, so the harness tells the agent to run slopvac when it writes prose. Setup writes a managed block in the steering file of the harness and the `slopvac-prose` skill. With `--agent`, it also writes a reviewer agent for `claude` and `opencode`. A plugin can add support for more harnesses through a recipe hook.
 
 ## Supported harnesses
 
@@ -17,13 +17,15 @@ The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skill
 
 ## Install, check and remove
 
-`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which writes nothing. `--root` names the project directory to write into. `--remove` deletes the managed block and the skill again. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
+`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which writes nothing. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
+
+The reviewer is opt-in, and every run states the whole selection. To install it, run `slopvac setup claude --agent`. Pass `--agent` again when you check it or install again: a plain `slopvac setup claude` removes an installed reviewer, and a plain `--check` does not report on it.
 
 The recorded run below checks, installs and removes the steering for `claude`, and then shows that setup refuses to run without a harness name:
 
 <!-- embed: scenario/agent-setup -->
 
-You do not always need to run setup yourself. `slopvac init` runs the same setup for the default harness when it creates a project config. Add `--harness <name>` to set up another harness instead, or `--skip-agents` to skip the steering.
+You do not always need to run setup yourself. `slopvac init` runs the same setup for the default harness. It keeps an existing config and still brings the steering files up to date, so pass `--skip-agents` on a later run when you want the files left alone. Add `--harness <name>` to set up another harness instead, or `--skip-agents` to skip the steering.
 
 ## Set up a harness from a plugin recipe
 
@@ -38,4 +40,4 @@ The [CLI reference](../reference/cli.md) lists every flag of setup, the flags th
 
 ## Read setup from a script
 
-A script that needs the result of setup should read JSON, not the text report. With `--format json`, setup prints one document for every harness, built-in or plugin, and for every mode. `schemas/v3/setup-output.schema.json` describes the document, and [Output policies](../contract/policies.md) say how it may change between versions. Read the `state` of each file in that document instead of parsing the text report.
+A script that needs the result of setup should read JSON, not the text report. With `--format json`, setup prints one document per run, for built-in and plugin harnesses and for every mode. `schemas/v3/setup-output.schema.json` describes the document, and [Output policies](../contract/policies.md) say how it may change between versions. For an install, check or removal, read the `state` of each file instead of parsing the text report. `--list` differs: one document holds `harnesses`, and each harness lists its files as paths, with no state.

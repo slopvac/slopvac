@@ -44,7 +44,7 @@ These also exit 2 and write nothing, except as `migrate-io-failed` notes:
 
 - `document-too-large`: a document is over 64 MiB. Split it.
 - `config-too-large`: a config is over 1 MiB. Shorten it.
-- `migrate-run-limit`: the run walks more than 100,000 directory entries or reads more than 1 GiB. Use a smaller directory.
+- `migrate-run-limit`: over 100,000 entries or 1 GiB. Use less.
 - `migrate-not-utf8`: a file is not UTF-8. Convert it.
 - `config-parse`: a config is not valid TOML. The message gives the line.
 - `config-invalid-type`: `schema_version` is not an integer. Fix it.
