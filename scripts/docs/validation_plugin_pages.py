@@ -70,7 +70,7 @@ def published_languages(
     )
 
 
-def _table(index: Path, language: str, source_url: str | None = None) -> list[str]:
+def _table(index: Path, language: str, source_url: str | None) -> list[str]:
     if not source_url:
         return [
             "| " + " | ".join(COLUMNS) + " |",
@@ -128,5 +128,5 @@ def generate_validation_plugins(
         lines += ["", notice]
     for language in published:
         lines += ["", f"## {LANGUAGE_NAMES[language]}", "", *_table(index, language, source_url)]
-    lines += ["", "## Data-only packs", "", *_table(index, "data")]
+    lines += ["", "## Data-only packs", "", *_table(index, "data", source_url)]
     return {"guides/validation-plugins.md": "\n".join(lines) + "\n"}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -149,3 +150,14 @@ def test_a_reporter_refusal_is_the_document_invalid_exit_and_no_output_file() ->
         assert "`document-invalid`" in refusal, row
         assert "exit 2" in refusal, row
         assert "no `--out` file" in refusal, row
+
+
+def test_every_table_links_its_sources_under_the_repository_url(tmp_path: Path) -> None:
+    index = tmp_path / "index.toml"
+    index.write_text(INDEX)
+    page = validation_plugin_pages.generate_validation_plugins(
+        {"rust", "python"}, index, "https://x.test/tree/v1"
+    )["guides/validation-plugins.md"]
+    links = [link for line in page.splitlines() if line.startswith("| `") for link in re.findall(r"\]\((\S+?)\)", line)]
+    assert len(links) == 6
+    assert all(link.startswith("https://x.test/tree/v1/examples/validation-plugins/") for link in links)
