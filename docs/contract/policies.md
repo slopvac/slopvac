@@ -498,7 +498,7 @@ Both documents follow section 3.2. A `claims` run with JSON output that stops at
   - The artifacts are `blocklist`, `category`, `claims`, `config`, `doctor-report`, `explain-config`, `genre`, `lint-report`, `plugin-manifest`, `plugins-lock`, `plugins-output`, `migrate-output`, `review-plan`, `rules-output`, `setup-output`, `style`, `tagger`, `terms` and `version`. The list grows when the binary starts to read or write another versioned artifact, such as a plugin index or a standalone rule file. Adding a key, or a number to a list, is additive. Removing either is a breaking change.
   - `slopvac_api` is a list of the extension API numbers the binary supports.
   - The same document also carries `schema_version`, `name`, `version`, `install_method` and `notices`, and `version.schema.json` describes it.
-- A config file without `schema_version` is a 2.x config and is rejected (section 3.7). Any other 3.0 artifact without a version is an error.
+- A config file without `schema_version` is a 2.x config and is rejected (section 3.7). Any other versioned 3.0 artifact without a version is an error. The protocol frames, front matter and the two code lists carry no `schema_version` ([README.md](README.md#conventions)).
 - A version higher than the binary supports is an error. The message names the file, the version found, and the versions supported. It also prints the upgrade command for the install method when slopvac can prove the install channel, and the releases page otherwise.
 
 ### 3.3 Unknown-field handling

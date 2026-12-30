@@ -18,7 +18,7 @@ The exit code is 0 when `ok` is true and 2 when it is false. Doctor prints the r
 
 ## 2. Report
 
-The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like every v3 root. The Python and Vale sections are gone. Sections:
+The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like every versioned v3 artifact ([README.md](README.md#conventions)). The Python and Vale sections are gone. Sections:
 
 | Key | Content |
 |---|---|

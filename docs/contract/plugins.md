@@ -467,7 +467,7 @@ No release shipped the earlier names, so no old code is retired: each one goes.
 
 `plugins list`, `plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
-The paths in the `provides` lists of `plugins list` are the decoded, expanded paths: the files that the loader finds once it expands the globs of the manifest, not the globs. A JSON writer escapes U+0000 to U+001F on the wire, and a reader that decodes the document gets the characters back. The command adds no other escape to the decoded path. The escaping convention for control and bidirectional characters is pending; see the Conventions in [README.md](README.md).
+The paths in the `provides` lists of `plugins list` are the decoded, expanded paths: the files that the loader finds once it expands the globs of the manifest, not the globs. On the wire the shared JSON writer escapes the C0 and C1 controls and the bidirectional characters ([cli.md](cli.md)), and a reader that decodes the document gets the characters back. The command adds no other escape to the decoded path.
 
 The document has these members:
 
