@@ -346,7 +346,7 @@ fn heavy_interleaved_notices_keep_their_phase_order(
 
 /// C1 with the unsupported operand after the refused one.
 #[rstest]
-fn interleaved_notices_keep_their_order_when_the_operands_swap(
+fn heavy_interleaved_notices_keep_their_order_when_the_operands_swap(
     #[values("text", "json")] format: &str,
 ) {
     let tree = interleaved();
@@ -380,7 +380,7 @@ fn config_errors() -> Tree {
 }
 
 #[rstest]
-fn config_failures_and_block_errors_keep_their_order(
+fn heavy_config_failures_and_block_errors_keep_their_order(
     #[values(
         "text",
         "pretty",
@@ -452,7 +452,6 @@ fn a_fix_writes_the_same_bytes() {
 #[rstest]
 #[case::refused_language("refused_language", &["--language", "python"])]
 #[case::no_language("no_language", &["--mode", "code-comments"])]
-#[case::markdown("markdown", &["--language", "markdown"])]
 fn standard_input_keeps_its_report(
     #[case] name: &str,
     #[case] extra: &[&str],
@@ -473,9 +472,20 @@ fn standard_input_keeps_its_report(
     golden(&format!("stdin_{name}.{format}"), &runs);
 }
 
+/// The case of [`standard_input_keeps_its_report`] that takes 1 s or more, for the merge queue.
+#[rstest]
+#[case::markdown("markdown", &["--language", "markdown"])]
+fn heavy_standard_input_keeps_its_report(
+    #[case] name: &str,
+    #[case] extra: &[&str],
+    #[values("text", "json")] format: &str,
+) {
+    standard_input_keeps_its_report(name, extra, format);
+}
+
 /// C5: `--explain-config` over the operands of C1.
 #[rstest]
-fn explain_config_keeps_its_records(#[values("text", "json")] format: &str) {
+fn heavy_explain_config_keeps_its_records(#[values("text", "json")] format: &str) {
     let tree = interleaved();
     let args = [
         &["lint", "--explain-config", "--format", format][..],
@@ -580,7 +590,7 @@ fn heavy_a_plugin_scorer_keeps_its_scores(#[values("text", "json")] format: &str
 
 /// C6: the scorer's process exits on its second request, at one thread.
 #[rstest]
-fn a_scorer_that_fails_on_its_second_call_keeps_its_notices(
+fn heavy_a_scorer_that_fails_on_its_second_call_keeps_its_notices(
     #[values("text", "json")] format: &str,
 ) {
     let world = scored();

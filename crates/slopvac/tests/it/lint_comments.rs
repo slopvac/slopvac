@@ -192,7 +192,7 @@ mod compat {
 #[case::rust("src/a.rs", "// We cache it in order to save time.\nfn main() {}\n")]
 #[case::c("a.c", "// We cache it in order to save time.\nint main(void) {}\n")]
 #[case::proto("a.proto", "// We cache it in order to save time.\nmessage M {}\n")]
-fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
+fn heavy_a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
     let (_, report) = lint(CONFIG, file, source);
     let found = wordiness(&report);
     assert!(found.get("fix").is_none_or(Value::is_null), "{found:?}");
@@ -416,7 +416,7 @@ fn a_version_fix_keeps_the_disjunction_of_a_go_comment() {
     "package a\n\n// On a cache miss, read from shard 2 or older backups.\nfunc F() {}\n"
 )]
 #[case::version("package a\n\n// Needs Node 18 or newer.\nfunc F() {}\n")]
-fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] source: &str) {
+fn heavy_a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] source: &str) {
     let (_, report) = lint(CONFIG, "a.go", source);
     let (findings, _) = findings_and_notices(&report);
     let versions: Vec<_> = findings

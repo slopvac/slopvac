@@ -425,11 +425,20 @@ mod migration_e2e {
         Ok(levels)
     }
 
+    /// The case of [`write_produces_the_reviewed_tree`] that takes 1 s or more, for the merge queue.
+    #[rstest]
+    #[case::blocklist_guard("blocklist-guard", Mode::Preserve)]
+    fn heavy_write_produces_the_reviewed_tree(
+        #[case] name: &str,
+        #[case] mode: Mode,
+    ) -> TestResult {
+        write_produces_the_reviewed_tree(name, mode)
+    }
+
     /// `migrate --write` writes the reviewed 3.0 tree: the config, the rewritten documents and
     /// blocklists, and no 2.x config left behind.
     #[rstest]
     #[case::repo_config("repo-config", Mode::Plain)]
-    #[case::blocklist_guard("blocklist-guard", Mode::Preserve)]
     #[case::directives_steering("directives-steering", Mode::Preserve)]
     #[case::pyproject("pyproject", Mode::Preserve)]
     fn write_produces_the_reviewed_tree(#[case] name: &str, #[case] mode: Mode) -> TestResult {

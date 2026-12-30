@@ -301,7 +301,7 @@ fn run_named_note(config: &str, name: &str, text: &str, format: &str) -> std::pr
 #[rstest::rstest]
 #[case::plain_value("PRIVATE_SENTINEL")]
 #[case::absolute_path("/Users/private-user/secret-project/notes")]
-fn block_errors_never_echo_a_document_value(#[case] value: &str) {
+fn heavy_block_errors_never_echo_a_document_value(#[case] value: &str) {
     let config = format!("{ASSIGNED}\n[frontmatter]\nallow = [\"locale\"]\n");
     let text = format!("---\nslopvac:\n  v: 3\n  locale: {value}\n---\n{HISTORY}");
     for format in ["text", "json"] {
@@ -349,7 +349,10 @@ fn a_hostile_file_name_is_escaped_in_the_block_error() {
     "/slopvac/terms/allow"
 )]
 #[case::key_the_schema_does_not_own_under_terms("  terms:\n    files: true\n", "/slopvac/terms")]
-fn block_errors_show_only_the_schema_owned_key_path(#[case] body: &str, #[case] pointer: &str) {
+fn heavy_block_errors_show_only_the_schema_owned_key_path(
+    #[case] body: &str,
+    #[case] pointer: &str,
+) {
     let config = format!(
         "{ASSIGNED}\n[frontmatter]\nallow = [\"genre\", \"locale\", \"thresholds\", \"rules\", \"terms\"]\n"
     );

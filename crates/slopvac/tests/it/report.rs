@@ -56,7 +56,7 @@ fn validator() -> jsonschema::Validator {
 }
 
 #[test]
-fn text_is_the_default_and_leads_with_a_verdict_line() {
+fn heavy_text_is_the_default_and_leads_with_a_verdict_line() {
     let default = slopvac()
         .args(["lint", "--stdin"])
         .write_stdin(TEXT)

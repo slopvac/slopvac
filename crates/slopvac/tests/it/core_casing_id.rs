@@ -119,7 +119,7 @@ fn a_plugins_entry_named_terms_validates_and_lints_without_a_reserved_id_refusal
 /// may appear in the list beside `core`. The core is still listed, and no rule sits under
 /// `terms`: the casing rule stays a core rule.
 #[test]
-fn the_catalogue_lists_core_and_no_rule_under_a_plugin_named_terms() {
+fn heavy_the_catalogue_lists_core_and_no_rule_under_a_plugin_named_terms() {
     let (dir, home) = project_with_synced_plugin_terms();
     let assert = isolated(slopvac(dir.path()), home.path())
         .args(["rules", "--format", "json"])

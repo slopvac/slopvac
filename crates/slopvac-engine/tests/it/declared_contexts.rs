@@ -346,7 +346,6 @@ mod wrapped {
     }
 
     #[rstest]
-    #[case::no_declared_context(settings(), true)]
     #[case::declared_context(security_run(), false)]
     fn pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split(
         #[case] genre: Settings,
@@ -372,5 +371,15 @@ mod wrapped {
                 Err(EngineError::TagBuildBudget { limit })
             );
         }
+    }
+
+    /// The case of [`pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split`] that takes 1 s or more, for the merge queue.
+    #[rstest]
+    #[case::no_declared_context(settings(), true)]
+    fn heavy_pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split(
+        #[case] genre: Settings,
+        #[case] fits: bool,
+    ) {
+        pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split(genre, fits);
     }
 }

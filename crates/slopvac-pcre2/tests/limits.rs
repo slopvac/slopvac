@@ -51,7 +51,7 @@ fn the_policy_values_are_the_recorded_ones() {
 }
 
 #[test]
-fn catastrophic_backtracking_stops_at_the_match_limit_under_the_policy() {
+fn heavy_catastrophic_backtracking_stops_at_the_match_limit_under_the_policy() {
     let re = Regex::new(CATASTROPHIC, Options::new()).unwrap();
     assert_eq!(
         re.is_match(&catastrophic_subject()),
@@ -70,7 +70,7 @@ fn heavy_find_all_find_and_captures_report_the_same_limit() {
 }
 
 #[test]
-fn the_interpreter_alone_hits_the_same_match_limit() {
+fn heavy_the_interpreter_alone_hits_the_same_match_limit() {
     let re = interpreter_only(CATASTROPHIC, Limits::POLICY);
     assert_eq!(
         re.is_match(&catastrophic_subject()),
@@ -162,7 +162,7 @@ fn nightly_regexes_with_different_limits_do_not_share_a_stale_context() {
 }
 
 #[test]
-fn a_limit_error_on_one_thread_leaves_the_others_unaffected() {
+fn heavy_a_limit_error_on_one_thread_leaves_the_others_unaffected() {
     let heavy = Regex::new(CATASTROPHIC, Options::new()).unwrap();
     let light = Regex::new(r"\d+", Options::new()).unwrap();
     let subject = catastrophic_subject();
@@ -183,7 +183,7 @@ fn a_limit_error_on_one_thread_leaves_the_others_unaffected() {
 const QUADRATIC: &str = r"(*NO_AUTO_POSSESS)(*NO_START_OPT)a*a*b";
 
 #[test]
-fn quadratic_backtracking_returns_a_limit_error_on_the_default_engine() {
+fn heavy_quadratic_backtracking_returns_a_limit_error_on_the_default_engine() {
     let re = Regex::new(QUADRATIC, Options::new()).unwrap();
     assert!(!re.is_jit());
     // About 20,000^2 / 2 = 2e8 steps without a limit; the policy stops at 1e7.
@@ -253,7 +253,7 @@ fn probe(verb: Verb) -> (String, Limits, String, MatchError) {
 /// would end with no match instead. The regex runs under a limit below the policy value,
 /// because a subject that crosses the policy's 256 MiB heap limit is too costly for a test.
 /// PCRE2 caps all three limits by that one rule, so these cases cover depth and heap, and
-/// `a_limit_verb_above_the_policy_keeps_the_policy_match_limit` covers the match limit at the
+/// `heavy_a_limit_verb_above_the_policy_keeps_the_policy_match_limit` covers the match limit at the
 /// shipped values.
 #[rstest]
 #[case::match_limit(Verb::Match)]
@@ -268,7 +268,7 @@ fn a_limit_verb_above_the_policy_does_not_raise_the_regex_limit(#[case] verb: Ve
 /// At the shipped limits, a `(*LIMIT_MATCH=…)` verb one above the policy value leaves the
 /// policy match limit in force on the default path.
 #[test]
-fn a_limit_verb_above_the_policy_keeps_the_policy_match_limit() {
+fn heavy_a_limit_verb_above_the_policy_keeps_the_policy_match_limit() {
     let pattern = format!("(*LIMIT_MATCH={}){CATASTROPHIC}", Limits::MATCH + 1);
     let re = Regex::new(&pattern, Options::new()).unwrap();
     let limit = Limits::POLICY.match_limit;

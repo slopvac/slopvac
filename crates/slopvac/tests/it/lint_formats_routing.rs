@@ -218,7 +218,7 @@ fn an_unmapped_format_two_hooks_claim_stays_ambiguous() {
 #[case::exited_during_the_call(json!({"extract": "exit"}), None, "plugin-exited")]
 #[case::invalid_output(json!({"extract": "invalid"}), None, "plugin-output-invalid")]
 #[case::too_large_for_the_plugin(json!({}), Some(1_100_000), "message-too-large")]
-fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
+fn heavy_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     #[case] mut script: Value,
     #[case] padding: Option<usize>,
     #[case] want: &str,
@@ -250,7 +250,7 @@ fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     assert!(!all.contains("PLUGIN-SECRET"), "plugin text leaked: {all}");
 }
 
-// The cases of `a_failure_of_the_mapped_hook_leaves_its_document_unchecked` that run in the nightly tier.
+// The cases of `heavy_a_failure_of_the_mapped_hook_leaves_its_document_unchecked` that run in the nightly tier.
 #[rstest]
 #[case::timed_out_at_the_start(json!({"init": "hang"}), None, "plugin-timeout")]
 fn nightly_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
@@ -258,7 +258,7 @@ fn nightly_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     #[case] padding: Option<usize>,
     #[case] want: &str,
 ) {
-    a_failure_of_the_mapped_hook_leaves_its_document_unchecked(script, padding, want);
+    heavy_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(script, padding, want);
 }
 
 /// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
@@ -429,7 +429,7 @@ fn an_unclaimed_mapping_escapes_the_config_file_name() {
 #[case::unknown_hook("docx = \"provider:slides\"\n", "provider:slides")]
 #[case::hook_without_the_format("odt = \"provider:office\"\n", "provider:office")]
 #[case::unknown_built_in("docx = \"core:diagrams\"\n", "core:diagrams")]
-fn a_mapping_to_a_hook_that_does_not_read_the_format_is_refused(
+fn heavy_a_mapping_to_a_hook_that_does_not_read_the_format_is_refused(
     #[case] formats: &str,
     #[case] hook: &str,
 ) {
@@ -450,7 +450,7 @@ fn a_mapping_to_a_hook_that_does_not_read_the_format_is_refused(
 /// The mapped plugin-and-built-in case of `binary-format-routing.json`, run through the
 /// binary: only the mapped hook gets the file, and the exit is the vector's.
 #[test]
-fn the_mapped_plugin_and_built_in_routing_vector_holds() {
+fn heavy_the_mapped_plugin_and_built_in_routing_vector_holds() {
     let vectors: Value = serde_json::from_str(include_str!(
         "../../../../schemas/v3/conformance/plugin-protocol/binary-format-routing.json"
     ))

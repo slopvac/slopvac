@@ -202,7 +202,7 @@ fn a_dotdot_after_a_dangling_link_never_lands_on_an_input() {
 }
 
 #[test]
-fn a_directory_spelling_never_replaces_a_file() {
+fn heavy_a_directory_spelling_never_replaces_a_file() {
     for (name, writer) in WRITERS {
         for spelling in ["notes.txt/", "notes.txt/."] {
             let fx = fixture();
@@ -218,7 +218,7 @@ fn a_directory_spelling_never_replaces_a_file() {
 }
 
 #[test]
-fn a_directory_spelling_of_a_file_reports_not_a_directory() {
+fn heavy_a_directory_spelling_of_a_file_reports_not_a_directory() {
     for (name, writer) in WRITERS {
         let fx = fixture();
         fs::write(fx.work.join("notes.txt"), "keep\n").unwrap();

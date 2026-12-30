@@ -505,7 +505,7 @@ fn nightly_a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_fi
 }
 
 #[test]
-fn a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_with_the_budget() {
+fn heavy_a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_with_the_budget() {
     let dir = project();
     // Every sentence of the original shares a word with every sentence of the revision, and
     // none is identical. The limit is 16,000,000 steps and 32 for each of the 6,000 segments.

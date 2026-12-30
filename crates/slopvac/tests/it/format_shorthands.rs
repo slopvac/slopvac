@@ -231,7 +231,7 @@ fn html_with_open_shows_the_page() {
 }
 
 #[test]
-fn open_with_a_non_html_format_names_the_flag_passed_and_a_fix_that_parses() {
+fn heavy_open_with_a_non_html_format_names_the_flag_passed_and_a_fix_that_parses() {
     let p = project();
     for (flags, flag) in [
         (&["--open", "--json"][..], "--json"),

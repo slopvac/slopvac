@@ -568,7 +568,7 @@ fn heavy_a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_leaves_the_lan
 /// A config saved with a synced plugin in its list loads the plugin, and its rule reports on the
 /// open document.
 #[test]
-fn a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() {
+fn heavy_a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     sandbox.write("slopvac.toml", "schema_version = 3\n");
@@ -608,7 +608,7 @@ enum StateChange {
 #[rstest::rstest]
 #[case::revocation_cache(StateChange::Revocations, "revocation-cache-invalid")]
 #[case::provenance_floor(StateChange::Floor, "lock-provenance-downgrade")]
-fn a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint(
+fn heavy_a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint(
     #[case] change: StateChange,
     #[case] code: &str,
 ) {
@@ -669,7 +669,7 @@ fn a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint
 /// asks a client that offers dynamic registration to watch the lock. Once the lock gains the
 /// entry and the watch reports the lock change, the plugin loads and its rule reports.
 #[test]
-fn a_lock_change_loads_the_plugins_again() {
+fn heavy_a_lock_change_loads_the_plugins_again() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     let full = sandbox.acme_lock();
@@ -808,7 +808,7 @@ fn the_language_server_refuses_an_entry_whose_signing_key_is_no_longer_pinned() 
 /// while the server runs: after the next reload the config shows `signature-invalid` and the
 /// document reads as not linted.
 #[test]
-fn removing_the_pin_while_the_server_runs_refuses_the_entry_on_the_next_reload() {
+fn heavy_removing_the_pin_while_the_server_runs_refuses_the_entry_on_the_next_reload() {
     let sandbox = Sandbox::new();
     install_rulepack(&sandbox);
     let mut session = Session::start(&sandbox);
@@ -1376,7 +1376,7 @@ fn a_refused_load_shows_on_the_config_of_the_open_document_wherever_the_server_r
 /// its config's list takes the rule away on the next diagnostics, with no restart, and leaves
 /// the other document as it was.
 #[test]
-fn two_documents_under_two_configs_get_the_rules_of_each_config() {
+fn heavy_two_documents_under_two_configs_get_the_rules_of_each_config() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     let other = sandbox.base.join("other");

@@ -69,7 +69,7 @@ fn reports_rule(report: &Value) -> bool {
 }
 
 #[test]
-fn two_conflicting_styles_give_one_notice_naming_both_and_the_run_goes_on() {
+fn heavy_two_conflicting_styles_give_one_notice_naming_both_and_the_run_goes_on() {
     let (code, report) = lint(&["ste", "google"]);
     let found = conflicts(&report);
     assert_eq!(found.len(), 1, "{report:#}");
@@ -87,7 +87,7 @@ fn two_conflicting_styles_give_one_notice_naming_both_and_the_run_goes_on() {
 }
 
 #[test]
-fn both_styles_stay_active_and_the_later_one_wins() {
+fn heavy_both_styles_stay_active_and_the_later_one_wins() {
     // `google` turns the rule on and `ste` turns it off; the style listed last wins.
     assert!(reports_rule(&lint(&["ste", "google"]).1));
     assert!(!reports_rule(&lint(&["google", "ste"]).1));

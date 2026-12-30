@@ -21,7 +21,7 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | An `abandoned` entry owns nothing and stays in the journal as evidence until `--remove` reports it once. / ... which recovery marks `abandoned` and `--remove` keeps | `hooks_s5_journal::heavy_remove_keeps_an_abandoned_file_and_reports_the_entry_once` | refusal |
 | An `abandoned` entry owns nothing | `hooks_s5_journal::nightly_an_abandoned_entry_owns_nothing` | refusal |
 | Unproven ... Anything else | `hooks_s5_journal::nightly_a_replacement_whose_target_became_a_third_state_is_abandoned` | refusal |
-| The next `--apply` or `--remove` first resolves each `pending` entry under the lock. | `hooks_s5_journal::remove_resolves_a_pending_write_first` | behavior |
+| The next `--apply` or `--remove` first resolves each `pending` entry under the lock. | `hooks_s5_journal::heavy_remove_resolves_a_pending_write_first` | behavior |
 | a stop after each step of a write ... each followed by the recovery row it names. | `hooks_s5_journal::heavy_a_resumed_apply_after_a_stop_at_each_write_step_completes` | behavior |
 | remove \| The before identity \| Not done: run the removal again remove \| Absent \| Done: delete the entry, prune owned directories / a stop after each step of ... a removal | `hooks_s5_journal::heavy_a_resumed_remove_after_a_stop_at_each_removal_step_completes` | behavior |
 | remove \| Anything else \| Unproven: mark `abandoned`, keep the file, report `recipe-remove-changed` | `hooks_s5_journal::a_removal_whose_file_became_a_third_state_is_abandoned` | refusal |
@@ -29,7 +29,7 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | The first failure refuses the whole plan before any write. | `hooks_s5_paths::the_first_failure_refuses_the_whole_plan_before_any_write` | refusal |
 | 2. A path that leaves the root, or a symlink in any component, is refused. | `hooks_s5_paths::a_parent_link_that_leaves_the_root_is_refused_and_its_target_is_unchanged` | refusal |
 | ... or a symlink in any component, is refused. The walk follows no link. | `hooks_s5_paths::a_parent_link_that_stays_inside_the_root_is_refused` | refusal |
-| A new walk opens each component from the root handle with no-follow and refuses a link at any depth. | `hooks_s5_paths::a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes` | refusal |
+| A new walk opens each component from the root handle with no-follow and refuses a link at any depth. | `hooks_s5_paths::heavy_a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes` | refusal |
 | A path that leaves the root, or a symlink in any component, is refused. | `hooks_s5_paths::a_dangling_link_as_the_target_is_refused` | refusal |
 | 3. Windows-ambiguous names are refused in every component ... The refused forms are a trailing dot or space, any of `<>:"\|?*`, a control character, and a short-name form such as `PROGRA~1`. | `hooks_s5_paths::a_windows_ambiguous_name_is_refused_in_every_component` | refusal |
 | A reserved device name is refused too: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM0` to `COM9`, `COM¹`, `COM²`, `COM³`, `LPT0` to `LPT9`, `LPT¹`, `LPT²` and `LPT³`. It is matched case-insensitively against the part of the component before its first dot, with trailing spaces removed, so `COM¹.txt` and `nul .md` are refused. | `hooks_s5_paths::a_reserved_device_name_is_refused` | refusal |
@@ -40,7 +40,7 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | 5. ... Two plan entries name one file when their NFC case-folded paths match | `hooks_s5_paths::two_entries_with_different_names_are_written_as_two_files` | boundary |
 | 6. The deny list below is matched per component, NFC case-folded. \| `.git` at any depth; `.slopvac/`; `.husky/`; `.githooks/` \| Refuse ... \| `.env`, `.env.*`, `.envrc`, `.pre-commit-config.yaml`, `lefthook.yml` \| Refuse | `hooks_s5_paths::heavy_a_refuse_row_is_refused_even_with_allow_path` | refusal |
 | 6. The deny list below is matched per component, NFC case-folded. | `hooks_s5_paths::a_case_variant_of_a_refuse_row_is_refused` | refusal |
-| 6. The deny list below is matched per component | `hooks_s5_paths::a_name_that_only_shares_a_prefix_with_a_row_is_written` | boundary |
+| 6. The deny list below is matched per component | `hooks_s5_paths::heavy_a_name_that_only_shares_a_prefix_with_a_row_is_written` | boundary |
 | \| `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, `azure-pipelines.yml` \| `--allow-path <exact path>` \| \| Other `.github/` files \| `--allow-path <exact path>` \| \| `.claude/settings*.json`, `.codex/`, `.kiro/hooks/`, `opencode.json` \| ... \| `.vscode/`, `.devcontainer/`, `.idea/` | `hooks_s5_paths::heavy_an_allow_path_row_needs_the_exact_path` | behavior |
 | `--allow-path` takes an exact path, never a glob. | `hooks_s5_paths::allow_path_takes_an_exact_path_never_a_glob` | behavior |
 | The deny list below is matched per component, NFC case-folded. | `hooks_s5_paths::a_case_variant_of_an_allow_path_row_is_refused_without_the_flag` | refusal |
@@ -50,14 +50,14 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | Rules 2, 4, 6 and 7 ... run again at every commit | `hooks_s5_paths::rule_four_runs_again_at_commit` | behavior |
 | Rules ... the `--allow-path` rows ... run again ... against the config that the running command loaded. | `hooks_s5_paths::a_config_edit_during_the_run_changes_no_decision_of_that_run` | behavior |
 | --remove loads the config first, so a file that `extends` added after the install is protected at removal. | `hooks_s5_paths::a_file_that_extends_added_after_the_install_is_kept_at_removal` | refusal |
-| The path rules of 6.3 run again, including the current protected set and the `--allow-path` rows, so removing an allow-path target needs the same flag again. | `hooks_s5_paths::removing_an_allow_path_target_needs_the_flag_again` | behavior |
+| The path rules of 6.3 run again, including the current protected set and the `--allow-path` rows, so removing an allow-path target needs the same flag again. | `hooks_s5_paths::heavy_removing_an_allow_path_target_needs_the_flag_again` | behavior |
 | Only recorded directories are pruned. / A pre-existing empty parent directory that stays after `--remove`. | `hooks_s5_paths::a_pre_existing_empty_parent_stays_after_remove` | behavior |
 | A link swapped into a parent component between `--apply` and `--remove`, refused, and the link target unchanged. | `hooks_s5_paths::a_link_swapped_into_a_parent_between_apply_and_remove_is_refused` | refusal |
 | `remove` in a plan deletes a file or block that a `done` entry of the same plugin and harness owns. | `hooks_s5_paths::a_remove_entry_on_a_denied_path_is_refused` | refusal |
 | **Create new.** The file is staged in the parent, then renamed without replace. | `hooks_s5_write::a_write_creates_a_new_file_and_its_missing_parents` | behavior |
 | A `write` to an existing file is refused with `recipe-target-exists`, unless a `done` journal entry of the same plugin and harness owns it. | `hooks_s5_write::a_write_to_an_existing_file_is_refused_with_recipe_target_exists` | refusal |
 | A target that exists at commit fails with `recipe-target-changed`. / A target created between validation and commit, through the `fsx` stage hook | `hooks_s5_write::a_target_created_between_validation_and_commit_fails_with_recipe_target_changed` | refusal |
-| Missing parent directories are created one component at a time under the handle, and the journal records each one with its device and inode. | `hooks_s5_write::the_journal_records_each_created_parent_with_its_identity` | behavior |
+| Missing parent directories are created one component at a time under the handle, and the journal records each one with its device and inode. | `hooks_s5_write::heavy_the_journal_records_each_created_parent_with_its_identity` | behavior |
 | **Identity guard.** ... The `write_atomic_if` guard and the removal check compare all four again right before the rename or unlink. A mismatch is `recipe-target-changed`. | `hooks_s5_write::heavy_the_guard_compares_the_hash_of_an_owned_file` | behavior |
 | ... compare all four again right before the rename ... (device, inode, length, SHA-256) | `hooks_s5_write::heavy_the_guard_compares_the_inode_of_an_owned_file` | behavior |
 | ... compare all four again right before the rename ... (length) | `hooks_s5_write::heavy_the_guard_compares_the_length_of_an_owned_file` | behavior |
@@ -73,10 +73,10 @@ Source: `hook-wiring-design-r3.md`, sections 6.2 to 6.5. One row per test functi
 | `slopvac setup acme:zed --remove` spawns nothing. | `hooks_s5_write::remove_spawns_no_plugin_process` | behavior |
 | Otherwise the host deletes the created file or removes the merged block, then prunes owned directories. | `hooks_s5_write::remove_deletes_the_created_file_and_prunes_created_directories` | behavior |
 | Otherwise the host ... removes the merged block | `hooks_s5_write::remove_unmerges_the_block_it_merged` | behavior |
-| It removes a directory only when the journal recorded it as created, its device and inode still match, and it is empty | `hooks_s5_write::a_created_directory_that_is_not_empty_is_kept` | refusal |
+| It removes a directory only when the journal recorded it as created, its device and inode still match, and it is empty | `hooks_s5_write::heavy_a_created_directory_that_is_not_empty_is_kept` | refusal |
 | ... its device and inode still match ... | `hooks_s5_write::a_created_directory_with_another_inode_is_kept` | refusal |
 | `--remove` ... A file whose identity no longer matches stays, keeps its entry, and is reported as `recipe-remove-changed`. | `hooks_s5_write::remove_after_a_user_edit_keeps_the_file_and_the_entry` | refusal |
-| The removal check compare[s] all four again right before the ... unlink. | `hooks_s5_write::a_file_swapped_before_the_unlink_survives_the_removal` | refusal |
+| The removal check compare[s] all four again right before the ... unlink. | `hooks_s5_write::heavy_a_file_swapped_before_the_unlink_survives_the_removal` | refusal |
 | A write validates, stages the temporary file, records `pending` with both identities, runs the guard, renames, and records `done`. | `hooks_s5_write::a_write_runs_its_steps_in_the_documented_order` | behavior |
 | A removal records `pending` ..., runs the path checks and the guard, unlinks, prunes owned directories, and deletes the entry. | `hooks_s5_write::a_removal_runs_its_steps_in_the_documented_order` | behavior |
 | **Write gate.** The host writes a plugin plan only under `--apply`, and asks no question. | `hooks_s5_write::without_apply_nothing_is_written` | behavior |

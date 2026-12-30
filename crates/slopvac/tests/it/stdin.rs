@@ -47,7 +47,7 @@ fn empty_stdin_is_accepted() {
 }
 
 #[test]
-fn markdown_and_mdx_languages_are_linted() {
+fn heavy_markdown_and_mdx_languages_are_linted() {
     for language in ["markdown", "mdx"] {
         stdin_lint(&["--language", language])
             .write_stdin("words\n")

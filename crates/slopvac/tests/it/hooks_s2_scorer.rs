@@ -78,7 +78,7 @@ fn plugin_scores(run: &Run) -> Value {
 ///
 /// `scored`: no effect on the exit.
 #[test]
-fn a_scorer_without_min_is_scored_and_leaves_the_exit_alone() {
+fn heavy_a_scorer_without_min_is_scored_and_leaves_the_exit_alone() {
     let world = world(&["quality"], &[("acme:quality", None)]);
     world.script(&answers("quality", &json!({"score": 42.5})));
 
@@ -102,7 +102,7 @@ fn a_scorer_without_min_is_scored_and_leaves_the_exit_alone() {
 /// **Field.** With no scorer route the field is absent, so such a report matches one from
 /// 3.0.0. A listed plugin whose scorer hook `[[hooks.scorers]]` does not name changes nothing.
 #[test]
-fn without_a_scorer_route_the_field_is_absent_and_the_plugin_never_starts() {
+fn heavy_without_a_scorer_route_the_field_is_absent_and_the_plugin_never_starts() {
     let world = world(&["quality"], &[]);
     world.script(&answers("quality", &json!({"score": 42.5})));
 
@@ -139,7 +139,7 @@ fn nightly_a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape() {
 ///
 /// **Summary.** `summary.passed` is false when any document gate fails.
 #[test]
-fn a_score_under_min_fails_the_gate_and_exits_1() {
+fn heavy_a_score_under_min_fails_the_gate_and_exits_1() {
     let world = world(&["quality"], &[("acme:quality", Some("50"))]);
     world.script(&answers("quality", &json!({"score": 42.5})));
 
@@ -169,7 +169,7 @@ fn a_score_under_min_fails_the_gate_and_exits_1() {
 #[case::equal("42.5", "scored", 0)]
 #[case::just_over("42.51", "below-min", 1)]
 #[case::just_under("42.49", "scored", 0)]
-fn a_score_equal_to_min_passes(#[case] min: &str, #[case] status: &str, #[case] exit: i32) {
+fn heavy_a_score_equal_to_min_passes(#[case] min: &str, #[case] status: &str, #[case] exit: i32) {
     let world = world(&["quality"], &[("acme:quality", Some(min))]);
     world.script(&answers("quality", &json!({"score": 42.5})));
 
@@ -200,7 +200,7 @@ fn heavy_a_score_of_zero_is_a_valid_score() {
 #[case::negative(json!({"score": -1.0}), None)]
 #[case::negative_with_min(json!({"score": -1.0}), Some("5"))]
 #[case::too_large_for_f64(json!({"score": "@@RAW@@"}), None)]
-fn a_score_that_is_not_a_finite_non_negative_number_fails_the_entry(
+fn heavy_a_score_that_is_not_a_finite_non_negative_number_fails_the_entry(
     #[case] result: Value,
     #[case] min: Option<&str>,
 ) {
@@ -290,7 +290,7 @@ fn a_missing_score_without_min_changes_nothing() {
 #[rstest]
 #[case::without_min(None)]
 #[case::with_min(Some("50"))]
-fn an_entry_that_the_result_leaves_out_is_failed_and_exits_2(#[case] min: Option<&str>) {
+fn heavy_an_entry_that_the_result_leaves_out_is_failed_and_exits_2(#[case] min: Option<&str>) {
     let world = world(&["quality"], &[("acme:quality", min)]);
     world.script(&answers("quality", &json!({"leave_out": true})));
 
@@ -328,7 +328,7 @@ fn a_missing_score_with_min_is_unchecked_and_exits_2() {
 #[rstest]
 #[case::missing_sibling(json!({"omit": true}), "missing")]
 #[case::negative_sibling(json!({"score": -3}), "failed")]
-fn an_incomplete_run_exits_2_even_with_a_below_min_scorer(
+fn heavy_an_incomplete_run_exits_2_even_with_a_below_min_scorer(
     #[case] other: Value,
     #[case] status: &str,
 ) {
@@ -391,7 +391,7 @@ fn a_scorer_request_error_is_failed_and_exits_2() {
 #[rstest]
 #[case::alpha_first(&["acme:alpha", "acme:beta"])]
 #[case::beta_first(&["acme:beta", "acme:alpha"])]
-fn entries_follow_the_configured_order(#[case] order: &[&str]) {
+fn heavy_entries_follow_the_configured_order(#[case] order: &[&str]) {
     let entries: Vec<(&str, Option<&str>)> = order.iter().map(|h| (*h, None)).collect();
     let world = world(&["alpha", "beta"], &entries);
     world.script(&merge(

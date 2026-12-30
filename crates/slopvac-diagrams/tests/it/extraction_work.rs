@@ -42,7 +42,7 @@ fn plantuml_doc(n: usize) -> String {
 }
 
 #[test]
-fn plantuml_reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
+fn heavy_plantuml_reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
     let head = plantuml_doc(MAX_FRAGMENTS + 1);
     let full = plantuml_doc(MAX_FRAGMENTS + 1 + 50_000);
     assert_eq!(work(Format::PlantUml, &full), work(Format::PlantUml, &head));

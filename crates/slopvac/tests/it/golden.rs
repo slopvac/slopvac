@@ -367,11 +367,20 @@ mod golden {
     }
 
     #[rstest]
-    fn issue_samples(
-        #[values("legacy", "default")] config: &str,
-        #[values("strict", "normal", "relaxed")] profile: &str,
-    ) {
+    #[case::legacy_normal("legacy", "normal")]
+    #[case::legacy_relaxed("legacy", "relaxed")]
+    #[case::default_strict("default", "strict")]
+    #[case::default_normal("default", "normal")]
+    #[case::default_relaxed("default", "relaxed")]
+    fn issue_samples(#[case] config: &str, #[case] profile: &str) {
         snapshot_tier("issues", config, profile);
+    }
+
+    /// The case of [`issue_samples`] that takes 1 s or more, for the merge queue.
+    #[rstest]
+    #[case::legacy_strict("legacy", "strict")]
+    fn heavy_issue_samples(#[case] config: &str, #[case] profile: &str) {
+        issue_samples(config, profile);
     }
 
     #[rstest]

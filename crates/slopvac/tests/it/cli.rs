@@ -47,7 +47,7 @@ fn doc(contents: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 #[test]
-fn bare_path_lints_like_the_lint_command() {
+fn heavy_bare_path_lints_like_the_lint_command() {
     let (_dir, path) = doc(b"# Title\n\nPlain text.\n");
     slopvac().arg(&path).assert().code(0);
     slopvac().arg("lint").arg(&path).assert().code(0);
@@ -122,7 +122,7 @@ fn removed_options_point_at_the_replacement() {
 }
 
 #[test]
-fn removed_commands_are_unknown() {
+fn heavy_removed_commands_are_unknown() {
     for name in ["compile", "cache"] {
         let (_dir, path) = doc(b"x\n");
         // A removed command word is read as a path, so the lint fails to find it.

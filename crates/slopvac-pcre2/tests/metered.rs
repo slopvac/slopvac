@@ -75,7 +75,7 @@ fn a_metered_pattern_gets_jit_code_where_a_plain_one_does() {
 /// A pattern the JIT refuses once it holds callouts, an assertion condition, compiles and runs
 /// on the interpreter under the same meter.
 #[test]
-fn a_pattern_the_jit_refuses_runs_metered_on_the_interpreter() {
+fn heavy_a_pattern_the_jit_refuses_runs_metered_on_the_interpreter() {
     let re = metered(r"(?(?=[a-z]*!)[a-z]+|\d+)");
     assert!(!re.is_jit());
     let mut meter = WorkMeter::new(u64::MAX);
@@ -368,7 +368,6 @@ fn prose_with_doubled_words() -> (String, [&'static str; 3]) {
 #[case::jit("", r"(\w+)\s+\1", true)]
 #[case::interpreter("(*NO_JIT)", r"(\w+)\s+\1", false)]
 #[case::jit_named("", r"(?<w>\w+)\s+\k<w>", true)]
-#[case::interpreter_named("(*NO_JIT)", r"(?<w>\w+)\s+\k<w>", false)]
 fn a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(
     #[case] mode: &str,
     #[case] doubled: &str,
@@ -384,6 +383,17 @@ fn a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(
         .map(|range| &text[range])
         .collect();
     assert_eq!(found, plants, "{mode}");
+}
+
+/// The case of [`a_doubled_word_search_of_a_mebibyte_completes_under_the_budget`] that takes 1 s or more, for the merge queue.
+#[rstest]
+#[case::interpreter_named("(*NO_JIT)", r"(?<w>\w+)\s+\k<w>", false)]
+fn heavy_a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(
+    #[case] mode: &str,
+    #[case] doubled: &str,
+    #[case] jit: bool,
+) {
+    a_doubled_word_search_of_a_mebibyte_completes_under_the_budget(mode, doubled, jit);
 }
 
 /// A class of six characters from U+4E00 up stores its character lists ahead of the compiled

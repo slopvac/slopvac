@@ -134,7 +134,7 @@ fn a_lowercase_single_word_term_is_reported_once_and_the_run_exits_0() {
 }
 
 #[test]
-fn a_blocklist_entry_is_flagged_and_without_one_the_run_says_so() {
+fn heavy_a_blocklist_entry_is_flagged_and_without_one_the_run_says_so() {
     let doc = "# Title\n\nManagers synergize the teams on Friday.\n";
     // Only the STE vocabulary rules read a blocklist, and STE ships off, so one is turned on.
     let config = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\
@@ -408,7 +408,7 @@ fn lsp_output(dir: &Path, text: &str) -> String {
 }
 
 #[test]
-fn the_language_server_reports_a_project_term_and_honours_terms_allow() {
+fn heavy_the_language_server_reports_a_project_term_and_honours_terms_allow() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
     let (dir, _) = project(config, &[("terms.toml", TERMS_FILE)], MISCASED);
     let reported = lsp_output(dir.path(), MISCASED);

@@ -244,7 +244,7 @@ fn a_file_over_the_html_cap_is_a_parse_error() {
 }
 
 #[test]
-fn a_file_over_the_work_budget_is_a_parse_error() {
+fn heavy_a_file_over_the_work_budget_is_a_parse_error() {
     // Each paragraph copies its 500 enclosing quotes: 10 million units of work for about
     // 166,000 bytes, where the budget is 32 units a byte.
     let html = "<blockquote>".repeat(500) + &"<p>x</p>".repeat(20_000);

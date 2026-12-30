@@ -45,7 +45,7 @@ fn escaped_scene(count: usize, chars: usize) -> String {
 }
 
 #[test]
-fn converted_text_counts_toward_the_retained_byte_budget() {
+fn heavy_converted_text_counts_toward_the_retained_byte_budget() {
     // 16 texts of 1 MiB converted bytes each. Fragment cost is the logical name plus the
     // text: `excalidraw/text[e0]` is 19 bytes (20 from e10), so e0..e9 cost 1_048_595 and
     // e10.. cost 1_048_596. Fifteen fragments total 15_728_930, within 16_777_216. The
@@ -145,7 +145,7 @@ fn assert_stops_at_the_cap(format: Format, src: &str) {
 }
 
 #[test]
-fn a_huge_mermaid_class_name_does_not_cost_its_length_per_member() {
+fn heavy_a_huge_mermaid_class_name_does_not_cost_its_length_per_member() {
     let mut src = format!("classDiagram\n  class {} {{\n", "C".repeat(HUGE_ID));
     for _ in 0..MAX_FRAGMENTS + 10 {
         src.push_str("    +int m\n");
@@ -163,7 +163,7 @@ fn a_huge_mermaid_entity_name_does_not_cost_its_length_per_attribute() {
 }
 
 #[test]
-fn a_huge_plantuml_class_name_does_not_cost_its_length_per_member() {
+fn heavy_a_huge_plantuml_class_name_does_not_cost_its_length_per_member() {
     let mut src = format!("@startuml\nclass {} {{\n", "C".repeat(HUGE_ID));
     for _ in 0..MAX_FRAGMENTS + 10 {
         src.push_str("  +int m\n");

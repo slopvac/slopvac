@@ -2216,7 +2216,7 @@ mod conformance {
     /// syncs. Trust covers the content: the load's trust decision, as `plugins status` reports
     /// it, refuses the changed tree until `plugins trust` runs again, and accepts it after.
     #[test]
-    fn a_changed_code_path_plugin_needs_trust_again_and_still_syncs() {
+    fn heavy_a_changed_code_path_plugin_needs_trust_again_and_still_syncs() {
         let sandbox = Sandbox::new();
         lock_code_plugin(&sandbox);
         let slopvac = |args: &[&str]| {
@@ -3565,7 +3565,9 @@ mod conformance {
     #[case::pin_removed(Unpinned::Removed)]
     #[case::pin_rotated(Unpinned::Rotated)]
     #[case::pin_on_another_registry(Unpinned::MovedToAnotherRegistry)]
-    fn tm84_lint_refuses_an_entry_whose_signing_key_is_no_longer_pinned(#[case] how: Unpinned) {
+    fn heavy_tm84_lint_refuses_an_entry_whose_signing_key_is_no_longer_pinned(
+        #[case] how: Unpinned,
+    ) {
         let sandbox = Sandbox::new();
         let (old, new) = (
             signed_fixture::Key::primary(),
@@ -3609,7 +3611,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::signature_deleted(SignatureEdit::Deleted, "sync-unsigned")]
     #[case::key_id_changed(SignatureEdit::KeyIdOfAnotherKey, "signature-invalid")]
-    fn tm85_lint_refuses_an_entry_whose_lock_drops_or_swaps_its_signature(
+    fn heavy_tm85_lint_refuses_an_entry_whose_lock_drops_or_swaps_its_signature(
         #[case] edit: SignatureEdit,
         #[case] refusal: &str,
     ) {
@@ -3717,7 +3719,7 @@ mod conformance {
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
     #[case::invalid_reference(FloorEdit::InvalidReference)]
-    fn tm97_lint_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
+    fn heavy_tm97_lint_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         assert!(
@@ -4031,7 +4033,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::write("write")]
     #[case::review("review")]
-    fn a_named_prime_topic_loads_no_plugin(#[case] topic: &str) {
+    fn heavy_a_named_prime_topic_loads_no_plugin(#[case] topic: &str) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         sandbox.write_lock(&rulepack_lock(&published, None));
@@ -4078,7 +4080,7 @@ mod conformance {
     #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL, 1)]
     #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL, 0)]
     #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL, 0)]
-    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor(
+    fn heavy_tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor(
         #[case] edit: FloorEdit,
         #[case] remedy_tail: &str,
         #[case] flag_mentions: usize,
@@ -4224,7 +4226,7 @@ mod conformance {
     /// `plugins sync` refuses an untagged OCI reference below the floor and advises correcting
     /// or restoring the lock entry.
     #[test]
-    fn sync_untagged_reference_below_the_floor_names_no_flag() {
+    fn heavy_sync_untagged_reference_below_the_floor_names_no_flag() {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         sandbox.write_lock(&rulepack_lock_untagged(&published));
@@ -4241,7 +4243,7 @@ mod conformance {
     /// An online `plugins update` checks the lock against the floor before it fetches, so it
     /// refuses an untagged OCI reference below the floor with the same advice and no request.
     #[test]
-    fn online_update_untagged_reference_below_the_floor_names_no_flag() {
+    fn heavy_online_update_untagged_reference_below_the_floor_names_no_flag() {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         sandbox.write_lock(&rulepack_lock_untagged(&published));
@@ -4283,7 +4285,7 @@ mod conformance {
     /// and exit 2, before the plugin loads. The text names the record as an external file and
     /// quotes nothing from it, and the run leaves the record as it found it.
     #[test]
-    fn tm97_lint_refuses_a_damaged_provenance_record_with_plugins_store_failed() {
+    fn heavy_tm97_lint_refuses_a_damaged_provenance_record_with_plugins_store_failed() {
         let sandbox = Sandbox::new();
         install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         fs::write(provenance_file(&sandbox), b"{\"secret-text\": [").unwrap();

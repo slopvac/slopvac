@@ -389,7 +389,7 @@ const COMMENTED: &str = "# A comment here.\nx = 1\n";
     &[("b.md", CLEAN)], &[], &[("l.md", "b.md")], &["l.md"],
     Outcome { code: 0, inputs: vec!["b.md".into()], codes: vec![] },
 )]
-fn genre_selects_its_inputs_as_lint_does(
+fn heavy_genre_selects_its_inputs_as_lint_does(
     #[case] files: &[(&str, &str)],
     #[case] bytes: &[(&str, &[u8])],
     #[case] links: &[(&str, &str)],
@@ -418,7 +418,7 @@ fn genre_selects_its_inputs_as_lint_does(
 #[case::nested_prose_under_code_comments_root(
     "code-comments", "prose", "d/README.md", ["slopvac.toml", "source.py"]
 )]
-fn genre_refuses_each_input_whose_own_config_sets_code_comments(
+fn heavy_genre_refuses_each_input_whose_own_config_sets_code_comments(
     #[case] root_mode: &str,
     #[case] nested_mode: &str,
     #[case] prose: &str,

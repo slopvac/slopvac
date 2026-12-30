@@ -161,7 +161,7 @@ fn launch(world: &World) -> Result<BTreeMap<String, String>, String> {
 #[case::a_locale_category(Some(&["LC_ALL"][..]), Some(&["LC_ALL"][..]), Ok(vec![("LC_ALL", "de_DE.UTF-8")]))]
 #[case::lang(Some(&["LANG"][..]), Some(&["LANG"][..]), Err("LANG"))]
 #[case::path(Some(&["PATH"][..]), Some(&["PATH"][..]), Err("PATH"))]
-fn a_plugin_receives_only_what_both_sides_grant(
+fn heavy_a_plugin_receives_only_what_both_sides_grant(
     #[case] config_env: Option<&[&str]>,
     #[case] manifest: Option<&[&str]>,
     #[case] want: Result<Vec<(&str, &str)>, &str>,
@@ -187,7 +187,7 @@ fn a_plugin_receives_only_what_both_sides_grant(
 /// the loader of the installed binary (plugin-protocol.md, section 11.1). A loader that passed
 /// another `PATH` fails here, at trust or at the spawn.
 #[test]
-fn trust_and_lint_give_a_plugin_the_unix_path_and_locale() {
+fn heavy_trust_and_lint_give_a_plugin_the_unix_path_and_locale() {
     let world = world("", &entry("plugins/acme", None), None);
     let env = launch(&world).expect("the plugin is trusted and starts");
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
@@ -201,7 +201,7 @@ fn trust_and_lint_give_a_plugin_the_unix_path_and_locale() {
 #[rstest]
 #[case::at_the_launcher_bound(0)]
 #[case::one_byte_past_it(1)]
-fn a_grant_is_bounded_by_the_launcher_encoding(#[case] over: usize) {
+fn heavy_a_grant_is_bounded_by_the_launcher_encoding(#[case] over: usize) {
     let len = (128 << 10) - "SLOPVAC_PLUGIN_ENV_BIG=".len() - 1 + over;
     let big = "x".repeat(len);
     let world = world_with(

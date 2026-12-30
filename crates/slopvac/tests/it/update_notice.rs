@@ -97,7 +97,6 @@ mod conformance {
     /// Conformance: N6
     // `doctor` is left out: its report names the offline state this comparison turns on.
     #[rstest]
-    #[case::lint(&["lint", "doc.md"])]
     #[case::prime(&["prime"])]
     fn the_notice_leaves_stdout_and_the_exit_code_alone(#[case] args: &[&str]) -> io::Result<()> {
         let fx = fixture()?;
@@ -108,6 +107,15 @@ mod conformance {
         assert_eq!(with.status.code(), without.status.code());
         assert_eq!(with.stdout, without.stdout);
         Ok(())
+    }
+
+    /// The case of [`the_notice_leaves_stdout_and_the_exit_code_alone`] that takes 1 s or more, for the merge queue.
+    #[rstest]
+    #[case::lint(&["lint", "doc.md"])]
+    fn heavy_the_notice_leaves_stdout_and_the_exit_code_alone(
+        #[case] args: &[&str],
+    ) -> io::Result<()> {
+        the_notice_leaves_stdout_and_the_exit_code_alone(args)
     }
 
     /// Conformance: N5
@@ -152,7 +160,7 @@ mod conformance {
     #[rstest]
     #[case::offline("offline = true")]
     #[case::no_update_check("update_check = false")]
-    fn the_config_of_the_input_decides_the_notice_not_the_working_directory(
+    fn heavy_the_config_of_the_input_decides_the_notice_not_the_working_directory(
         #[case] key: &str,
     ) -> io::Result<()> {
         let fx = fixture()?;
