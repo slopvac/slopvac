@@ -13,3 +13,4 @@ mod token_spans;
 mod typed_categories;
 mod unbounded_scan;
 mod unique_scale;
+mod whitespace_work;

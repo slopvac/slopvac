@@ -178,7 +178,7 @@
       "scope": "raw",
       "match": {
         "kind": "pattern",
-        "pattern": "(?m)^[ \\t]*(?:\\$|❯|PS[ \\t]*[A-Za-z]:\\\\[^\\n>]*>)[ \\t]+[A-Za-z_./~-]",
+        "pattern": "(?m)^[ \\t]*+(?:\\$|❯|PS[ \\t]*[A-Za-z]:\\\\[^\\n>]*>)[ \\t]+[A-Za-z_./~-]",
         "ignore_case": false
       },
       "examples": [
