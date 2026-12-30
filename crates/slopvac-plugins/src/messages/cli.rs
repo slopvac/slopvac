@@ -723,7 +723,8 @@ pub enum RunError {
         /// The plugin id.
         id: String,
     },
-    /// `trust` or `untrust` named a data plugin.
+    /// A command that would start a plugin process, such as `setup <plugin>:<harness>`,
+    /// `review` or `trust`, named a data plugin, which runs no code.
     #[code("plugin-not-code")]
     #[message("`{id}` is a data plugin; it runs no code, so it has no process to start")]
     NotCode {
