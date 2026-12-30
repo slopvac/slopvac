@@ -27,7 +27,7 @@ When all pull requests come from the same repository, one workflow lints and pos
 
 These examples need the stable 3.0 release. An empty `version` installs a 2.x package, so both snippets set the `version:` input to the CLI version to use.
 
-The gate lints only the files that the pull request changed, because `changed-files-only: true` overrides `paths`. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
+The gate lints only the files that the pull request changed, because `changed-files-only: true` overrides `paths`. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs. The workflow is a template: replace the placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
 
 The token step runs only for a pull request from the same repository that Dependabot did not open. A same-repository Renovate pull request therefore gets the App token too. For a fork or Dependabot pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
 

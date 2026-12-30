@@ -1,5 +1,7 @@
 # Lint the files that a pull request changes. `paths` is ignored when
 # `changed-files-only` is true, so this workflow sets only the latter.
+# Template: replace <full commit SHA of the v3.0.0 tag> with the commit that
+# `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
 name: slopvac
 on: pull_request
 permissions:

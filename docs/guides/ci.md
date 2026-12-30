@@ -9,7 +9,7 @@ Running slopvac in CI checks each pull request that the workflow runs on with th
 
 ## A minimal workflow
 
-The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`, because `paths` is ignored in that mode. Finding the changed files needs the full history, so the checkout uses `fetch-depth: 0`. Pin the action to a full commit SHA, with the version as a trailing comment, so that a moved tag cannot change the code your CI runs.
+The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`, because `paths` is ignored in that mode. Finding the changed files needs the full history, so the checkout uses `fetch-depth: 0`. Pin the action to a full commit SHA, with the version as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace the placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
 
 <!-- embed: file/workflow-lint -->
 
