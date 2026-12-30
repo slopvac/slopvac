@@ -170,7 +170,8 @@ impl TermSet {
     /// range in `skip` are ignored.
     ///
     /// At each position, the longest spelling that matches wins, and among spellings of one
-    /// length the earliest term's. The scan then resumes after that occurrence. The work at a
+    /// length the earliest term's. A spelling with a space matches without a plural ending
+    /// only. The scan then resumes after that occurrence. The work at a
     /// position grows with the number of distinct spelling lengths, not with the number of
     /// spellings.
     #[must_use]
@@ -188,7 +189,12 @@ impl TermSet {
                 i += 1;
                 continue;
             }
-            let Some((end, term)) = self.matches_at(text, &facts, folded, i).next() else {
+            // A term of more than one word takes no plural ending here: `Cloud runs` reads as
+            // a noun and a verb far more often than as the plural of `Cloud Run`.
+            let Some((end, term)) = self
+                .matches_at(text, &facts, folded, i)
+                .find(|&(end, _)| !plural_of_words(&text[i..end], text, end))
+            else {
                 i += 1;
                 continue;
             };
@@ -472,6 +478,12 @@ fn right_ok(text: &str, at: usize) -> bool {
         }
         _ => true,
     }
+}
+
+/// Whether `spelling`, a spelling of more than one word that ends at `end` in `text`, is
+/// followed there by a plural ending, which the casing check does not take for such a term.
+fn plural_of_words(spelling: &str, text: &str, end: usize) -> bool {
+    spelling.contains(' ') && plural_end(text, end) > end
 }
 
 /// Where an occurrence that ends at `end` in `text` ends with its plural ending, if any. A
@@ -777,6 +789,7 @@ mod tests {
                     }
                     && left_ok(text, i)
                     && right_ok(text, end)
+                    && !super::plural_of_words(&s.text, text, end)
                     && token_ok_scan(text, i, end)
             });
             let Some(s) = hit else {
