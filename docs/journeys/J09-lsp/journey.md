@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 8
+version: 9
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -333,7 +333,7 @@ cd "$JROOT/work/j09"; rm -rf big; mkdir big; cd big; git init -q; printf 'schema
 "$VENV/bin/python" -c 'open("big.md", "w").write("a" * (64 * 1024 * 1024 + 1) + "\n")'
 printf 'We utilize the cache.\n' > small.md; cp small.md small.src
 sv_run "big" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 change=small.md:big.md wait=3 change=small.md:small.src wait=3 shutdown exit
-grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
+grep -E '^(diagnostics|server-exit|stderr error)' o.out | cut -c1-120
 ```
 
 - **Expect:** `big exit=0`, then in order: `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=2`, `diagnostics small.md count=1 codes=document-too-large`, `diagnostics small.md count=2` and `server-exit=0`. The server drops a document over the cap, publishes the notice instead of findings, and lints it again after a full-text change under the cap.
@@ -391,7 +391,7 @@ printf 'We utilize the cache.\n' > r.md; cp r.md r.src
 URI="file://$PWD/r.md"
 RANGED='{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"'"$URI"'","version":5},"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},"text":"I"}]}}'
 sv_run "ranged" o.out LSP init initialized open=r.md wait=3 "frame=$RANGED" wait=3 change=r.md:r.src wait=3 shutdown exit
-grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
+grep -E '^(diagnostics|server-exit|stderr error)' o.out | cut -c1-120
 ```
 
 - **Expect:** `ranged exit=0`, then in order: `diagnostics r.md count=2`, `diagnostics r.md count=1 codes=lsp-change-ranged`, `diagnostics r.md count=2` and `server-exit=0`. The server advertises full sync only, so it drops the document on a ranged event and lints again only on the whole text.
@@ -406,13 +406,13 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 . "$JLIB"
 cd "$JROOT/work/j09"; rm -rf frame; mkdir frame; cd frame; git init -q; printf 'schema_version = 3\n' > slopvac.toml
 "$VENV/bin/python" -c 'open("big.md", "w").write("a" * (64 * 1024 * 1024 + 1) + "\n")'; printf 'We utilize the cache.\n' > small.md
-sv_run "between the ceilings" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 shutdown exit; grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
+sv_run "between the ceilings" o.out LSP init initialized open=big.md wait=3 open=small.md wait=3 shutdown exit; grep -E '^(diagnostics|server-exit|stderr error)' o.out | cut -c1-120
 CL=$(( 65 * 1024 * 1024 + 1 )); echo "content-length=$CL"
-sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics)|^error' o.out
-sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics)|^error' o.out
+sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics|stderr error)' o.out
+sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics|stderr error)' o.out
 ```
 
-- **Expect:** the first run prints `between the ceilings exit=0`, then `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=2` and `server-exit=0`. The two findings of `We utilize the cache.` under this config are `core:prose-craft.first-person-plural` and `core:prose-craft.wordiness` (the same text and config as S16, which expects 2). A frame of 64 MiB plus one byte of text, under the 65 MiB frame cap, is read and then refused by the decoded-document check, and the session goes on. Under the old 64 MiB ceiling the same frame ends the session with `server-exit=2` and no `document-too-large`, so this run tells the two ceilings apart. Then `content-length=68157441`. Both header-only runs print `exit=0` (the client reports the server's exit). The first prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte and never closed standard input, so the server exited on the header alone, without waiting for a body or for end of input. A server that waits ends the run with exit 3 after the client timeout.
+- **Expect:** the first run prints `between the ceilings exit=0`, then `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=2` and `server-exit=0`. The two findings of `We utilize the cache.` under this config are `core:prose-craft.first-person-plural` and `core:prose-craft.wordiness` (the same text and config as S16, which expects 2). A frame of 64 MiB plus one byte of text, under the 65 MiB frame cap, is read and then refused by the decoded-document check, and the session goes on. Under the old 64 MiB ceiling the same frame ends the session with `server-exit=2` and no `document-too-large`, so this run tells the two ceilings apart. Then `content-length=68157441`. Both header-only runs print `exit=0` (the client reports the server's exit). The first prints `server-exit=2` and `stderr error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `stderr error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte and never closed standard input, so the server exited on the header alone, without waiting for a body or for end of input. A server that waits ends the run with exit 3 after the client timeout.
 - **Expect (negative):** no run ends with `server-exit=0` above the 65 MiB ceiling, and no handler sees a message. A document of 64 MiB or less whose JSON escaping makes the frame larger than 65 MiB ends the session the same way, and S16 does not cover it. A 65 MiB plus one header rejected for another reason does not count: both ceilings return the same phase-specific codes for it, so only the first run proves the new ceiling.
 - **Trace:** `docs/contract/policies.md` section 1.9 (decoded text 64 MiB per document; encoded frame 65 MiB per message, refused from the header with `lsp-io-failed`, or `lsp-protocol-error` before `initialized`), PR #1644.
 
@@ -443,6 +443,9 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ9** 2026-12-29 · S20 · script-fix
+  The filter of S20 keeps the `stderr error[...]` lines that the client prints, which the old pattern dropped, so the expected error codes are now checked.
+  Evidence: run of S20 on the rc.15 candidate · by: rc.15 cut fixes
 - **Δ8** 2026-12-29 · S5 · behavior-change
   `utilize` has its fix again (PR #1862), so the code actions at `utilize` offer the fix and the allow action: `actions count=2`.
   Evidence: PR #1862 (`b9d7fad54`), run of S5 on the rc.15 candidate · by: rc.15 cut fixes
