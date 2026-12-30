@@ -11,8 +11,9 @@ name: TypeScript SDK
 #   `ts-referee`). The release gate calls the same workflow for every candidate and release.
 # - `addon` builds the release addon of each of the four release targets and uploads it as
 #   the `ts-addon-<target>` artifact for the platform packages under `npm/`. A pull request
-#   builds the x86_64 glibc target only; a push to main, the schedule and a dispatch build
-#   all four.
+#   builds the x86_64 glibc target only; the queue and a push to main build the three Linux
+#   targets; the schedule and a dispatch (the run before a manual npm publish) add
+#   aarch64-apple-darwin, whose cache-miss build was the queue's longest job.
 # - `contents` packs @slopvac/plugin and the platform package of each built addon, as npm would
 #   publish them, and blocks on an agent or tooling path in any tarball (ci-workflows
 #   package-contents).
@@ -196,14 +197,20 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # A pull request builds the glibc x86_64 addon only, which `check` also loads. A push to
-      # main, the schedule and a dispatch build all four release targets.
+      # A pull request builds the glibc x86_64 addon only, which `check` also loads. The queue
+      # and a push to main build the three Linux targets. The schedule and a dispatch build all
+      # four release targets.
       matrix:
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"}]'
-          || '[
+          || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '[
           {"os": "macos-15", "target": "aarch64-apple-darwin"},
+          {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl"}]'
+          || '[
           {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"},
           {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"},
           {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl"}]') }}
@@ -270,7 +277,8 @@ jobs:
   # What npm would publish: the packed @slopvac/plugin and the platform package of each addon
   # that `addon` built, checked by ci-workflows package-contents before any manual publish
   # (docs/package-contents.md of ci-workflows). `block` fails on an agent or tooling path. A
-  # pull request packs the x86_64 glibc platform package only; the other events pack all four.
+  # pull request packs the x86_64 glibc platform package only, the queue and a push to main the
+  # three Linux ones, and the schedule and a dispatch all four.
   contents:
     name: Package contents
     needs: [changes, addon]
@@ -326,12 +334,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # `pack.mjs` skips a platform whose addon is absent, so assert the exact set it packed: the
-      # main package plus glibc x64 on a pull request, and plus all four platforms otherwise.
+      # main package plus the platforms the addon job built for this event.
       - name: Assert the packed set
         env:
           PLATFORMS: >-
             ${{ github.event_name == 'pull_request' && 'linux-x64-gnu'
-            || 'darwin-arm64,linux-arm64-gnu,linux-x64-gnu,linux-x64-musl' }}
+            || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+            && 'darwin-arm64,linux-arm64-gnu,linux-x64-gnu,linux-x64-musl'
+            || 'linux-arm64-gnu,linux-x64-gnu,linux-x64-musl' }}
           TARBALLS: ${{ steps.pack.outputs.tarballs }}
         run: node scripts/assert-packs.mjs --platforms "$PLATFORMS" --tarballs "$TARBALLS"
 
