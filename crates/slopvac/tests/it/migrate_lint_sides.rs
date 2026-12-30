@@ -106,7 +106,7 @@ fn an_excluded_document_is_linted_on_neither_side() -> Result<(), Box<dyn Error>
 /// before it is read, as lint drops it (config.md, section 2, rule 8): a front-matter error in
 /// it does not stop the comparison, and the 2.x config beside it still migrates and lints.
 #[test]
-fn a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read()
+fn heavy_a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read()
 -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -246,7 +246,7 @@ fn a_terms_file_counts_against_the_byte_limit() -> Result<(), Box<dyn Error>> {
 #[rstest::rstest]
 #[case::valid(TERMS)]
 #[case::malformed("this is [not valid toml\n")]
-fn a_configless_migrate_comparison_reads_no_terms_file(
+fn heavy_a_configless_migrate_comparison_reads_no_terms_file(
     #[case] terms: &str,
 ) -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;

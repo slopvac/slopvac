@@ -164,7 +164,7 @@ fn a_fresh_config_puts_the_diagram_judgement_rules_on_the_consumer_checklist() {
 }
 
 #[test]
-fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
+fn nightly_each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
     let capture = capture();
     let renames = RenameTable::bundled();
     let selection = capture["selection"].as_object().unwrap();

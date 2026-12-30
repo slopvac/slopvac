@@ -463,7 +463,7 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
 /// A nested config that extends the config of its repository inherits its `plugins`, and the
 /// lock that pins them sits beside the file that lists them (config.md, section 1.3.5).
 #[test]
-fn a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
+fn heavy_a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -550,7 +550,7 @@ fn a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
 /// root config no longer lists stays unloaded, and `plugins sync` in the nested directory
 /// does not read or rewrite the root lock.
 #[test]
-fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock() {
+fn heavy_a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock() {
     let sandbox = Sandbox::new();
     let files = [("categories/c.json", category())];
     sandbox.install_data(&[
@@ -639,7 +639,7 @@ fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root
 /// both, and the lint report carries `why` on the finding of the rule that states it and on
 /// no other finding.
 #[test]
-fn a_synced_data_plugin_rule_carries_its_what_and_why() {
+fn nightly_a_synced_data_plugin_rule_carries_its_what_and_why() {
     let rule = |id: &str, reasons: &str| {
         format!(
             r#"{{"id":"{id}","name":"N","message":"Found {{match}}.",{reasons}"severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}"#
@@ -756,7 +756,7 @@ fn plugin_category_score(rules: &str, tail: &str, args: &[&str]) -> f64 {
 /// rule data counts for nothing: the score equals that of a config that weighs it 0
 /// (slopvac-gjb9, maintainer ruling).
 #[test]
-fn a_plugin_category_with_every_rule_off_weighs_nothing_in_the_score() {
+fn heavy_a_plugin_category_with_every_rule_off_weighs_nothing_in_the_score() {
     let inactive = score_with_the_plugin_rule_off("");
     let zero = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 0.0\n");
     assert!(
@@ -770,7 +770,7 @@ fn a_plugin_category_with_every_rule_off_weighs_nothing_in_the_score() {
 /// weight in its rule data counts for nothing, as when the config turns that rule off
 /// (config.md, section 4).
 #[test]
-fn disabling_the_last_enabled_rule_of_a_plugin_category_zeroes_its_weight() {
+fn heavy_disabling_the_last_enabled_rule_of_a_plugin_category_zeroes_its_weight() {
     let disable = ["--disable", "acme:c.hit"];
     let disabled = plugin_category_score("", "", &disable);
     let zero = plugin_category_score("", "\n[categories.\"acme:c\"]\nweight = 0.0\n", &disable);
@@ -784,7 +784,7 @@ fn disabling_the_last_enabled_rule_of_a_plugin_category_zeroes_its_weight() {
 /// A weight that the config sets explicitly wins over inactivity: the same inactive category
 /// keeps it and lifts the score, as the `core:legacy-*` styles rely on for 2.x parity.
 #[test]
-fn an_explicit_weight_keeps_an_inactive_plugin_category_in_the_score() {
+fn heavy_an_explicit_weight_keeps_an_inactive_plugin_category_in_the_score() {
     let kept = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 1000.0\n");
     let zero = score_with_the_plugin_rule_off("\n[categories.\"acme:c\"]\nweight = 0.0\n");
     assert!(kept > zero + 10.0, "{kept} vs {zero}");
@@ -1071,7 +1071,7 @@ impl Sandbox {
 /// for itself, because `plugins trust` takes only code plugins. The JSON keeps the code, `ok`
 /// stays true, and the text advice names `base`.
 #[test]
-fn doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for() {
+fn nightly_doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for() {
     let sandbox = Sandbox::new();
     sandbox.install_data_requiring_code();
 
@@ -1227,7 +1227,7 @@ fn an_in_place_directory_plugin_rule_reports_its_finding() {
 /// a rule file edited after the lock is the rule that the run loads, with no trust prompt: the
 /// trust record names the directory, not its content (plugins.md, sections 5 and 7).
 #[test]
-fn an_in_place_directory_plugin_changed_after_the_lock_follows_the_working_tree() {
+fn heavy_an_in_place_directory_plugin_changed_after_the_lock_follows_the_working_tree() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let (_, before, _) = sandbox.lint();
@@ -1743,7 +1743,7 @@ fn a_trusted_code_plugin_in_a_moved_plugin_store_exits_2_with_plugin_untrusted()
 #[case::a_glob_a_load_refuses(vec!["prime/{{{{{{{{{n0.md".to_owned()], 1)]
 #[case::more_files_than_a_load_reads(vec!["prime/*.md".to_owned()], 257)]
 #[case::more_files_listed_than_a_load_reads(listed_notes(257), 257)]
-fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
+fn heavy_an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
     #[case] entries: Vec<String>,
     #[case] notes: usize,
 ) {
@@ -2267,7 +2267,8 @@ const TERM_CASING: &str = "core:terms.casing";
 /// `plugin-setting-ignored` warning with the key `terms.allow`, and `core:terms.casing` still
 /// reports the lower-case `github`, as it does when the style is not listed.
 #[test]
-fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it() {
+fn nightly_a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it()
+ {
     let files = [(
         "styles/loose.toml",
         "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"github\"]\n"
@@ -2863,12 +2864,6 @@ fn rule_entries_in_place(sandbox: &Sandbox) -> String {
     slopvac_rules::PluginBudget::Files,
     256
 )]
-#[case::per_run_rules_store(
-    per_run_rules_store as fn(&Sandbox) -> String,
-    "plugin-run-rules",
-    slopvac_rules::PluginBudget::RunRules,
-    20_000
-)]
 #[case::per_run_rules_in_place(
     per_run_rules_in_place as fn(&Sandbox) -> String,
     "plugin-run-rules",
@@ -2880,12 +2875,6 @@ fn rule_entries_in_place(sandbox: &Sandbox) -> String {
     "rule-entries",
     slopvac_rules::PluginBudget::RuleEntries,
     4096
-)]
-#[case::run_bytes_at_a_manifest_charge(
-    over_the_run_byte_budget_at_a_manifest as fn(&Sandbox) -> String,
-    "plugin-run-bytes",
-    slopvac_rules::PluginBudget::RunBytes,
-    134_217_728
 )]
 fn a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
     #[case] install: fn(&Sandbox) -> String,
@@ -2926,6 +2915,29 @@ fn a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
     );
     assert_no_absolute_path(&sandbox, &stderr);
     assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+// The cases of `a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path` that run in the nightly tier.
+#[rstest]
+#[case::per_run_rules_store(
+    per_run_rules_store as fn(&Sandbox) -> String,
+    "plugin-run-rules",
+    slopvac_rules::PluginBudget::RunRules,
+    20_000
+)]
+#[case::run_bytes_at_a_manifest_charge(
+    over_the_run_byte_budget_at_a_manifest as fn(&Sandbox) -> String,
+    "plugin-run-bytes",
+    slopvac_rules::PluginBudget::RunBytes,
+    134_217_728
+)]
+fn nightly_a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
+    #[case] install: fn(&Sandbox) -> String,
+    #[case] budget: &str,
+    #[case] named: slopvac_rules::PluginBudget,
+    #[case] limit: u64,
+) {
+    a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(install, budget, named, limit);
 }
 
 /// An untrusted code plugin whose content hash `SLOPVAC_TRUST` names loads, and its rule
@@ -3104,7 +3116,7 @@ fn a_bad_slopvac_trust_entry_stops_lint_with_only_data_plugins() {
 /// `plugin-untrusted`, adds none of its rules, and the refusal names the trust command. Once
 /// `plugins trust` records its content hash, its rule reports.
 #[test]
-fn an_untrusted_data_plugin_is_refused_until_it_is_trusted() {
+fn heavy_an_untrusted_data_plugin_is_refused_until_it_is_trusted() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -3144,7 +3156,7 @@ fn an_untrusted_data_plugin_is_refused_until_it_is_trusted() {
 /// stop it, and once its own cached archive is gone, so that a load cannot verify the tree, it
 /// exits 2 and records no trust, though the store still records the tree.
 #[test]
-fn trust_of_a_data_plugin_verifies_only_its_own_tree_against_the_lock() {
+fn heavy_trust_of_a_data_plugin_verifies_only_its_own_tree_against_the_lock() {
     let sandbox = Sandbox::new();
     let files = [("categories/c.json", category())];
     let provides = "categories = [\"categories/c.json\"]";
@@ -3718,7 +3730,7 @@ fn hits(report: &Value) -> usize {
 #[rstest]
 #[case::qualified("acme:quiet")]
 #[case::bare("quiet")]
-fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
+fn nightly_a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
     let files = [
         ("categories/c.json", category()),
         ("styles/quiet.toml", QUIET.to_owned()),
@@ -3744,7 +3756,7 @@ fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
 /// a synced plugin's style is accepted by all three, and `rules` and `explain` know the plugin's
 /// rule.
 #[test]
-fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
+fn nightly_lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
     let sandbox = acme_with(
         "styles = [\"acme:quiet\"]",
         &[
@@ -3871,7 +3883,7 @@ fn rules_genre_lists_a_rule_that_names_the_core_genre(#[case] restricted: bool) 
 /// so `how-to` (which extends `consumer`) inherits the category and still drops the rule until
 /// `--include-excluded` is given.
 #[test]
-fn rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
+fn nightly_rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
     let category = recommended_for_category(&["consumer"]).replacen(
         r#""severity":"warning","#,
         r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
@@ -3990,7 +4002,7 @@ fn restricted_to_bare_g_category() -> String {
 #[case::after_unknown("styles = [\"missing\", \"google\"]", "google")]
 #[case::parent_after_unknown("styles = [\"acme:loud\"]", "missing\", \"google")]
 #[case::parent_before_unknown("styles = [\"acme:loud\"]", "google\", \"missing")]
-fn a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous(
+fn nightly_a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous(
     #[case] config: &str,
     #[case] extends: &str,
 ) {
@@ -4795,8 +4807,7 @@ fn assert_sentence_budget(sandbox: &Sandbox, source: &str, exit: i32) {
 #[rstest]
 #[case::prose_and_a_tagged_code_block(true, true, 2)]
 #[case::prose_and_an_untagged_code_block(false, true, 0)]
-#[case::a_tagged_code_block_alone(true, false, 0)]
-fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
+fn nightly_a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
     #[case] with_tagger: bool,
     #[case] with_prose: bool,
     #[case] exit: i32,
@@ -4831,6 +4842,21 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
     assert_sentence_budget(&sandbox, &source, exit);
 }
 
+// The cases of `nightly_a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose` that run in the pull request lane.
+#[rstest]
+#[case::a_tagged_code_block_alone(true, false, 0)]
+fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
+    #[case] with_tagger: bool,
+    #[case] with_prose: bool,
+    #[case] exit: i32,
+) {
+    nightly_a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
+        with_tagger,
+        with_prose,
+        exit,
+    );
+}
+
 /// The prose split, table cells included, and the composite text that a plugin lexical rule
 /// of document scope reads draw on one sentence count (policies.md, the sentences and
 /// table-cells rows). The prose split charges all but the first sentence of each cell, and the
@@ -4847,7 +4873,7 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
 #[case::a_document_rule_with_padding(true, true, 0)]
 #[case::a_sentence_rule(false, false, 2)]
 #[case::a_sentence_rule_with_padding(false, true, 0)]
-fn table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
+fn nightly_table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
     #[case] document_scope: bool,
     #[case] padded: bool,
     #[case] exit: i32,

@@ -125,7 +125,7 @@ fn a_legacy_style_still_turns_the_ste_rules_on(
 /// `migrate --preserve-behavior` of a 2.x config writes a legacy style, so the migrated config
 /// keeps the STE rules of the 2.x profile.
 #[test]
-fn a_preserved_2x_config_keeps_the_ste_rules() {
+fn heavy_a_preserved_2x_config_keeps_the_ste_rules() {
     let (_dir, root) = project("schema_version = 2\nprofile = \"normal\"\n");
     let out = slopvac(&root, &["migrate", "--write", "--preserve-behavior", "."]);
     assert!(

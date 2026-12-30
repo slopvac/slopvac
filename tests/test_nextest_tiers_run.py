@@ -1,7 +1,6 @@
 """The heavy legs' nightly step, run for real on a one-test crate.
 
-The offline checks in tests/test_nextest_tiers.py read the step's flags. This file runs the
-step's own `run` text with cargo-nextest, so a step that stops running nextest (an `echo`, a
+This file runs the step's own `run` text with cargo-nextest, so a step that stops running nextest (an `echo`, a
 changed flag) fails here. It needs cargo-nextest, so it runs in the `tools` pytest lane
 (test-tools installs nextest and sets SLOPVAC_REQUIRE_NEXTEST) and not in the offline
 `ci-tier-contracts` pre-commit hook.
@@ -14,12 +13,34 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tests.test_nextest_tiers import candidate_publishes, load, steps_of
+from tests.workflow_expr import evaluate
+from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def steps_of(workflow: str, job: str) -> dict[str, dict[str, Any]]:
+    return {s["name"]: s for s in load(workflow)["jobs"][job]["steps"]}
+
+
+def candidate_publishes(heavy: str) -> bool:
+    publish = load("publish-pypi.yml")["jobs"]["publish"]
+    assert "heavy" in publish["needs"]
+    context = {
+        "needs.validate.outputs.publish": "true",
+        "needs.validate.outputs.active": "true",
+        "needs.validate.outputs.stable": "false",
+        "needs.heavy.result": heavy,
+        **{
+            f"needs.{job}.result": "success"
+            for job in ("release-gate", "evals", "wheels", "archives", "sign")
+        },
+    }
+    return evaluate(publish["if"], context)
 
 
 def _has_nextest() -> bool:

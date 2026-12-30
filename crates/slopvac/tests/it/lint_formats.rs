@@ -379,7 +379,7 @@ fn the_cases_cover_every_lint_format() {
 }
 
 #[test]
-fn every_format_carries_the_finding_and_the_root_notice() {
+fn nightly_every_format_carries_the_finding_and_the_root_notice() {
     let failed: Vec<&str> = CASES
         .iter()
         .filter(|(format, check)| {

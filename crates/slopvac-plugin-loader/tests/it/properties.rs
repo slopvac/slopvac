@@ -81,7 +81,7 @@ proptest! {
     }
 
     #[test]
-    fn a_generated_data_manifest_round_trips(
+    fn nightly_a_generated_data_manifest_round_trips(
         id in "[a-z][a-z0-9-]{0,20}",
         (major, minor, patch) in (0u32..1000, 0u32..1000, 0u32..1000),
         api in 1u32..1000,

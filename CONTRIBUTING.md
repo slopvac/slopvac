@@ -30,7 +30,7 @@ cargo nextest run --workspace --no-tests=pass
 cargo test --workspace --doc --locked
 ```
 
-Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests listed in `.config/nextest.toml`. Nightly and every release candidate run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
+Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the tests named `heavy_` or `nightly_` (`.config/nextest.toml`). Nightly and every release candidate run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
 
 Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
 

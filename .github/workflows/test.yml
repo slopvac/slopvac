@@ -1236,7 +1236,7 @@ jobs:
           enable-cache: true
 
       # The no-hand-json allow list is closed and can only shrink. Every event runs the file
-      # checks (annotations, totals, counts against the scan). A pull request also compares
+      # checks (annotations, the list against the scan). A pull request also compares
       # the list with its base and fails on any growth. A permanent growth passes only while
       # the PR carries the label `no-hand-json-growth`. A maintainer applies it and then
       # re-runs this job, because the step reads the PR's current labels through the read-only

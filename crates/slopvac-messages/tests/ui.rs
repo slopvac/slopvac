@@ -2,7 +2,7 @@
 //! compiler output compared with the `.stderr` beside it.
 
 #[test]
-fn the_derive_rejects_bad_catalogs_at_compile_time() {
+fn nightly_the_derive_rejects_bad_catalogs_at_compile_time() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/pass.rs");
     cases.compile_fail("tests/ui/bad_code.rs");

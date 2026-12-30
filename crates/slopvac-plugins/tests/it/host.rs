@@ -49,7 +49,7 @@ fn h3_stray_stdout_is_a_framing_error() {
 }
 
 #[test]
-fn h4_silent_initialize_times_out() {
+fn nightly_h4_silent_initialize_times_out() {
     let mut c = cfg();
     c.timeouts.initialize = Duration::from_millis(400);
     let r = Plugin::start(&spec("silent-init"), &c, &Allow);
@@ -139,7 +139,7 @@ fn h12_a_per_document_error_leaves_the_others_standing() {
 }
 
 #[test]
-fn h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin() {
+fn nightly_h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin() {
     let p = Plugin::start(&spec("hang"), &tight(), &Allow).unwrap();
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
     // The hook timeout and the cancel grace of `tight` end it, against a plugin that would
@@ -179,7 +179,7 @@ fn h14_a_host_cancel_discards_the_cancelled_answer_without_a_diagnostic() {
 }
 
 #[test]
-fn h14_a_deadline_stands_even_when_the_plugin_answers_the_cancel() {
+fn heavy_h14_a_deadline_stands_even_when_the_plugin_answers_the_cancel() {
     let mut c = tight();
     c.timeouts.cancel_grace = cfg().timeouts.cancel_grace;
     let p = Plugin::start(&spec("cancel-late-answer"), &c, &Allow).unwrap();
@@ -221,7 +221,7 @@ fn tm3_stderr_over_the_cap_kills_the_plugin() {
 }
 
 #[test]
-fn h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children() {
+fn nightly_h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children() {
     let dir = scratch("h17");
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -492,7 +492,7 @@ fn the_unwind_guard_leaves_a_process_whose_parent_it_does_not_hold() {
 /// A process name that is not UTF-8 hides nothing from the walk.
 #[cfg(target_os = "linux")]
 #[test]
-fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plugin() {
+fn nightly_tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plugin() {
     let dir = scratch("tm4-odd-name");
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -584,7 +584,7 @@ fn tm4_a_hung_leader_that_moved_to_another_process_group_is_killed() {
 /// walk round, so the walk runs to its fixpoint and not to a round count.
 #[cfg(target_os = "linux")]
 #[test]
-fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
+fn nightly_tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
     let dir = scratch("tm4-chain");
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -694,7 +694,7 @@ fn h24_a_response_with_an_unknown_id_is_logged() {
 #[rstest]
 #[case::after_a_cancel(false, "request-cancelled")]
 #[case::after_the_deadline(true, "plugin-timeout")]
-fn h24_an_answer_after_its_call_was_dropped_is_logged(
+fn heavy_h24_an_answer_after_its_call_was_dropped_is_logged(
     #[case] by_deadline: bool,
     #[case] want: &str,
 ) {
@@ -863,7 +863,7 @@ fn h30_limits_above_the_host_ceilings_are_rejected_not_clamped() {
 }
 
 #[test]
-fn h32_a_request_the_plugin_never_reads_ends_in_a_timeout_without_blocking_the_host() {
+fn nightly_h32_a_request_the_plugin_never_reads_ends_in_a_timeout_without_blocking_the_host() {
     let o = json!({"limits": {"maxMessageBytes": 8 << 20}});
     let p = Plugin::start(&spec_with("no-read", &o, None, decl()), &tight(), &Allow).unwrap();
     let mut big = docs(1);
@@ -872,7 +872,7 @@ fn h32_a_request_the_plugin_never_reads_ends_in_a_timeout_without_blocking_the_h
 }
 
 #[test]
-fn h33_a_frame_that_stops_halfway_ends_in_a_timeout() {
+fn nightly_h33_a_frame_that_stops_halfway_ends_in_a_timeout() {
     let p = Plugin::start(&spec("partial-frame"), &tight(), &Allow).unwrap();
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
 }
@@ -1225,7 +1225,7 @@ fn h15_an_exit_is_reported_at_once_when_a_child_keeps_standard_output_open() {
 }
 
 #[test]
-fn tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
+fn nightly_tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
     let dir = scratch("tm5");
     let pidfile = dir.join("pids");
     let mut c = cfg();
@@ -1250,7 +1250,7 @@ fn tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
 }
 
 #[test]
-fn tm5_the_lifetime_cap_fails_a_request_that_is_waiting() {
+fn nightly_tm5_the_lifetime_cap_fails_a_request_that_is_waiting() {
     let dir = scratch("tm5-waiting");
     let pidfile = dir.join("pids");
     let mut c = cfg();
@@ -1273,7 +1273,7 @@ fn tm5_the_lifetime_cap_fails_a_request_that_is_waiting() {
 }
 
 #[test]
-fn h13_the_hung_process_is_dead_after_the_kill() {
+fn nightly_h13_the_hung_process_is_dead_after_the_kill() {
     let dir = scratch("h13");
     let pidfile = dir.join("pids");
     let p = Plugin::start(
@@ -1783,7 +1783,7 @@ fn a_plugin_that_acknowledges_shutdown_and_then_exits_3_has_not_shut_down_cleanl
 }
 
 #[test]
-fn a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status() {
+fn nightly_a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status() {
     use std::os::unix::process::ExitStatusExt;
     // The plugin reads no input, so `shutdown` gets no answer and the exit timer kills it.
     let p = Plugin::start(&spec("no-read"), &tight(), &Allow).unwrap();

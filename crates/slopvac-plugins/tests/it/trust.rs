@@ -3790,7 +3790,7 @@ mod unix_only {
     const MAX_TREE_NODES: usize = 20_000;
 
     #[test]
-    fn a_stale_copy_of_a_tree_at_the_node_limit_is_removed_not_quarantined() {
+    fn nightly_a_stale_copy_of_a_tree_at_the_node_limit_is_removed_not_quarantined() {
         let s = Scratch::new("u-copy-limit");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         trust(&g, &vp, &spec);

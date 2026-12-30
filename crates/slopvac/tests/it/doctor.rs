@@ -769,7 +769,7 @@ fn update_state_comes_from_the_cached_check() {
 }
 
 #[test]
-fn update_checks_report_why_they_are_off() {
+fn heavy_update_checks_report_why_they_are_off() {
     let w = World::with_updates();
     w.write(
         "slopvac.toml",
@@ -1006,7 +1006,7 @@ fn both_formats(w: &World) -> (Value, String) {
 }
 
 #[test]
-fn lockfile_errors_say_where_and_never_echo_file_content() {
+fn heavy_lockfile_errors_say_where_and_never_echo_file_content() {
     const LEAK: &str = "LEAKME-4242";
     let bad_digest = format!(
         "schema_version = 3\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\nsource = \"oci://ghcr.io/acme/p:1\"\ndigest = \"sha256:{LEAK}\"\n"
@@ -1197,7 +1197,7 @@ fn pin(namespace: &str, fingerprint: &str, key: &str) -> Value {
 }
 
 #[test]
-fn stored_trust_text_is_validated_before_it_is_printed() {
+fn nightly_stored_trust_text_is_validated_before_it_is_printed() {
     const LEAK: &str = "LEAKME-9191";
     let good = minisign::KeyPair::generate_unencrypted_keypair()
         .unwrap()
@@ -1437,7 +1437,7 @@ fn the_text_report_gives_the_upgrade_command_when_an_update_is_cached() {
 }
 
 #[test]
-fn the_text_report_points_a_cargo_install_at_the_releases_page_when_an_update_is_cached() {
+fn heavy_the_text_report_points_a_cargo_install_at_the_releases_page_when_an_update_is_cached() {
     let w = World::with_updates();
     // A binary under `<CARGO_HOME>/bin` with no receipt is classed as a cargo install.
     let cargo_home = fs::canonicalize(w.root.path()).unwrap().join("cargo-home");

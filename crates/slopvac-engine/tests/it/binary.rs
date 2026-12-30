@@ -1011,7 +1011,7 @@ const EXHAUSTING_GENRE: &str = "- schema_version: 3
 /// When genre selection fails for a file in a format that no extractor reads, the read
 /// reports the format as unsupported, so a walk can still pass the file over.
 #[test]
-fn a_failed_genre_does_not_hide_an_unsupported_format() {
+fn nightly_a_failed_genre_does_not_hide_an_unsupported_format() {
     let mut per_document = settings();
     per_document.genre_assignments = Some(Vec::new());
     let registry = slopvac_context::GenreRegistry::new(

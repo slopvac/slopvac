@@ -274,7 +274,7 @@ fn two_entries_with_different_names_are_written_as_two_files() {
 #[rstest]
 #[case("sub/.git/hooks/pre-commit")]
 #[case(".env.local")]
-fn a_refuse_row_is_refused_even_with_allow_path(#[case] path: &str) {
+fn heavy_a_refuse_row_is_refused_even_with_allow_path(#[case] path: &str) {
     let world = World::new();
     refused(&world, &[write(path, "x\n")], &[], DENIED);
     refused(
@@ -314,7 +314,7 @@ fn a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
 #[rstest]
 #[case(".github/workflows/ci.yml")]
 #[case(".claude/settings.json")]
-fn an_allow_path_row_needs_the_exact_path(#[case] path: &str) {
+fn heavy_an_allow_path_row_needs_the_exact_path(#[case] path: &str) {
     let world = World::new();
     refused(&world, &[write(path, "x\n")], &[], NEEDS_ALLOW);
     accepted(&world, &[write(path, "x\n")], &["--allow-path", path]);
@@ -355,7 +355,7 @@ fn a_case_variant_of_an_allow_path_row_is_refused_without_the_flag() {
 ///
 /// The root config.
 #[test]
-fn the_root_config_is_protected() {
+fn heavy_the_root_config_is_protected() {
     let world = World::new();
     let before = world.read("slopvac.toml");
     refused(&world, &[write("slopvac.toml", "x\n")], &[], POLICY);
@@ -376,7 +376,7 @@ fn the_root_config_is_protected() {
 #[case("base.toml")]
 #[case("shared/inner.toml")]
 #[case("shared/deeper/leaf.toml")]
-fn a_file_in_the_extends_graph_is_protected(#[case] target: &str) {
+fn heavy_a_file_in_the_extends_graph_is_protected(#[case] target: &str) {
     let config = hooks_s5::CONFIG.replacen(
         "schema_version = 3\n",
         "schema_version = 3\nextends = [\"base.toml\"]\n",
@@ -591,7 +591,7 @@ fn entry(action: &str, path: &str) -> Value {
 #[case::no_block("merge", "{env:TOKEN}.md", false, &["--apply"][..], POLICY)]
 #[case::exists("write", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-target-exists")]
 #[case::unowned("remove", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-remove-unowned")]
-fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
+fn heavy_a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
     #[case] action: &str,
     #[case] path: &str,
     #[case] existing: bool,
@@ -653,7 +653,9 @@ fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
 #[case::diff(&["--diff"][..])]
 #[case::apply(&["--apply"][..])]
 #[case::apply_json(&["--apply", "--format", "json"][..])]
-fn a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(#[case] args: &[&str]) {
+fn nightly_a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(
+    #[case] args: &[&str],
+) {
     let path = "docs/{env:TOKEN}.md";
     let literal = path.replace("{env:TOKEN}", GRANTED);
     let world = World::granted(GRANTED);
@@ -699,7 +701,7 @@ fn a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(#[case] 
 /// granted value that ends at that newline is still found whole and replaced, as the redactor
 /// keeps a possible start of a value across a flush (config.md, section 1.3.1).
 #[test]
-fn a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
+fn heavy_a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
     let world = World::granted("patch-end\n");
     world.plan(&[write("docs/safe.md", "patch-end")]);
     let run = world.setup(&["--diff"]);
@@ -721,7 +723,7 @@ fn a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
 /// second granted value that holds `[` after its first byte. The redactor holds those bytes
 /// until the end is settled, so stdout holds neither value (config.md, section 1.3.1).
 #[test]
-fn a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant() {
+fn heavy_a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant() {
     let world = World::granted_all(&[("TOKEN", "patch-end\n"), ("LEAD", "lead[redacted:TOKEN]")]);
     world.plan(&[write("docs/safe.md", "leadpatch-end")]);
     let run = world.setup(&["--diff"]);

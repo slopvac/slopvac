@@ -374,7 +374,7 @@ mod referee {
 }
 
 /// One example on pull requests. It covers the lifecycle cases that every kind shares and the
-/// binary cases P20 to P24; the other kinds run in `every_other_example_passes_the_referee`.
+/// binary cases P20 to P24; the other kinds run in `nightly_every_other_example_passes_the_referee`.
 #[test]
 fn the_binary_extractor_example_passes_the_referee() {
     let scratch = referee::Scratch::new("binary");
@@ -385,7 +385,7 @@ fn the_binary_extractor_example_passes_the_referee() {
 
 /// The other examples, nightly (`.config/nextest.toml`).
 #[test]
-fn every_other_example_passes_the_referee() {
+fn nightly_every_other_example_passes_the_referee() {
     let scratch = referee::Scratch::new("other");
     let python = referee::python(&scratch.path().join("env"), &referee::path());
     for (name, exe) in referee::examples(&referee::OTHER_EXAMPLES) {

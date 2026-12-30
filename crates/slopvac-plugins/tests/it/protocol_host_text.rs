@@ -41,6 +41,6 @@ fn host_rows() -> String {
 }
 
 #[test]
-fn the_host_text_of_every_case_is_the_merge_base_text() {
+fn heavy_the_host_text_of_every_case_is_the_merge_base_text() {
     insta::assert_snapshot!("host_text", host_rows());
 }

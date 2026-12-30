@@ -281,7 +281,7 @@ fn flagged(body: &str) -> String {
 #[case::retried_scan(r"(*NO_JIT)(*NO_START_OPT)[a-z]*[!?]", "a".repeat(65_536))]
 #[case::nested_repeat(r"(a+)+$", format!("{}!", "a".repeat(30)))]
 #[case::backreference(r"(?i)(a+)\1[!?]", "a".repeat(4_000))]
-fn a_catastrophic_pattern_stops_the_document_at_the_work_budget(
+fn heavy_a_catastrophic_pattern_stops_the_document_at_the_work_budget(
     #[case] source: &str,
     #[case] body: String,
 ) {
@@ -518,7 +518,7 @@ fn searching_everything() -> Engine {
 /// The default work budget holds the largest accepted set of patterns, 256 that match
 /// nothing, on the largest document of the evals corpus.
 #[test]
-fn the_largest_corpus_document_with_the_cap_of_patterns_completes() {
+fn heavy_the_largest_corpus_document_with_the_cap_of_patterns_completes() {
     let engine = searching_everything()
         .with_term_patterns(TERMS, &unmatched(256))
         .unwrap();
@@ -536,7 +536,7 @@ fn the_largest_corpus_document_with_the_cap_of_patterns_completes() {
 /// it, with a `prose` and a `raw` rule that send every pattern over the block text and the
 /// source. The test prints the units spent and the budget.
 #[test]
-fn the_realistic_pattern_set_stays_well_inside_the_work_budget() {
+fn heavy_the_realistic_pattern_set_stays_well_inside_the_work_budget() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/term-patterns/realistic.toml");
     let engine = searching_everything().with_term_files(&[&path]).unwrap();

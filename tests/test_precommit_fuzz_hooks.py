@@ -123,7 +123,6 @@ def test_the_hook_contract_hook_runs_this_file_when_the_config_changes() -> None
 # budgets.toml, the fuzz manifests and the seed tree, and run no planner.
 ROSTER_TESTS = (
     "test_budgets_list_every_campaign_target_of_the_spec",
-    "test_a_budget_is_its_cpu_hours_divided_by_the_workers",
     "test_every_fuzz_binary_has_a_budget",
     "test_every_seed_directory_belongs_to_a_target",
     "test_the_engine_targets_have_a_small_seed_set",

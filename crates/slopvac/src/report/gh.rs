@@ -961,7 +961,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
 
     #[cfg(unix)]
     #[test]
-    fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
+    fn heavy_a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
         let dir = tempfile::tempdir().unwrap();
         let (ready, own, background) = (
             dir.path().join("ready"),

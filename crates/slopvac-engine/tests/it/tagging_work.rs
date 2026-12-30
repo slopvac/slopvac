@@ -21,7 +21,7 @@ use slopvac_parse::scan_work;
 const WORK_PER_SENTENCE: usize = 8;
 
 #[test]
-fn mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each() {
+fn heavy_mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each() {
     let engine = engine(&[]);
     for sentences in [1_000, 2_000, 4_000, 8_000] {
         let source = "Go on. ".repeat(sentences);

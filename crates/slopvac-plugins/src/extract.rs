@@ -4301,7 +4301,7 @@ mod single_read_tests {
     }
 
     #[test]
-    fn an_executable_list_over_the_manifest_cap_still_hashes() {
+    fn nightly_an_executable_list_over_the_manifest_cap_still_hashes() {
         // A sorted, unique list of files that exist, over 1 MiB: 4,300 names of 241 bytes.
         let scratch = tempfile::tempdir().unwrap();
         let bin = scratch.path().join("bin");
@@ -4797,7 +4797,7 @@ mod publish_tests {
     /// trees in one staging directory. Each is in the node bounds, so the sweep removes both
     /// and quarantines neither (#940 review).
     #[test]
-    fn the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own() {
+    fn nightly_the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own() {
         use std::os::unix::fs::PermissionsExt as _;
         let scratch = Scratch::new();
         let store = scratch.path().join("trees");

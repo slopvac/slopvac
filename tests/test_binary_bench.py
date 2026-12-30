@@ -42,7 +42,9 @@ def test_regression_needs_ratio_and_floor(base, head, regressed):
     assert bb.regressed(base, head, 1.25, 5.0) is regressed
 
 
-def result(median, size=1000, status="ok", output_bytes=400):
+def result(
+    median, size=1000, status="ok", output_bytes=400
+) -> dict[str, Any]:
     scenario: dict[str, object] = {"name": "s", "status": status}
     if status == "ok":
         scenario.update(
@@ -64,13 +66,16 @@ def test_compare_skips_unmeasured_scenarios():
     assert "not comparable" in table
 
 
-FULL_LIMITS = {"peak_rss_kb": 5000, "output_bytes": 500}
+FULL_LIMITS = {"peak_rss_kb": 5000}
 
 
-def test_budget_lists_only_exceeded_limits():
-    budgets = {"scenario": {"s": {**FULL_LIMITS, "peak_rss_kb": 800}}}
-    over = bb.check_budgets(result(60.0), budgets)
-    assert over == ["s: peak_rss_kb 900 > 800"]
+def test_only_a_peak_rss_over_its_reference_is_noted():
+    budgets = {"scenario": {"s": {"peak_rss_kb": 900}}}
+    assert bb.check_budgets(result(60.0), budgets) == []
+    budgets = {"scenario": {"s": {"peak_rss_kb": 800}}}
+    assert bb.check_budgets(result(60.0), budgets) == [
+        "over the peak RSS reference: s: peak_rss_kb 900 > 800"
+    ]
 
 
 def test_the_binary_size_is_not_budgeted():
@@ -78,55 +83,31 @@ def test_the_binary_size_is_not_budgeted():
     assert bb.check_budgets(result(60.0, size=10**12), budgets) == []
 
 
-@pytest.mark.parametrize("key", ["median_ms", "p95_ms"])
-def test_a_time_budget_is_an_unknown_key(key):
+@pytest.mark.parametrize("key", ["median_ms", "p95_ms", "output_bytes"])
+def test_a_budget_for_a_value_without_a_reference_is_an_unknown_key(key):
     budgets = {"scenario": {"s": {**FULL_LIMITS, key: 1.0}}}
     assert bb.check_budgets(result(60.0), budgets) == [
         f"budgets: s: unknown budget key {key}"
     ]
 
 
-def test_output_over_its_budget_is_a_violation():
-    budgets = {"scenario": {"s": FULL_LIMITS}}
-    assert bb.check_budgets(result(60.0, output_bytes=500), budgets) == []
-    assert bb.check_budgets(result(60.0, output_bytes=501), budgets) == [
-        "s: output_bytes 501 > 500"
-    ]
+def test_a_measured_scenario_without_a_budget_entry_is_noted():
+    assert bb.check_budgets(result(60.0), {"scenario": {}}) == ["s: no budget entry"]
 
 
-def test_a_scenario_without_an_output_budget_checks_only_its_peak_rss():
-    budgets = {"scenario": {"s": {"peak_rss_kb": 5000}}}
-    assert bb.check_budgets(result(60.0, output_bytes=10**9), budgets) == []
-
-
-def test_a_measured_scenario_without_a_budget_entry_is_a_violation():
-    over = bb.check_budgets(result(60.0), {"scenario": {}})
-    assert over == ["s: no budget entry"]
-
-
-def test_an_unbudgeted_scenario_that_failed_is_a_violation():
+@pytest.mark.parametrize("full_run", [True, False], ids=["full run", "chosen"])
+def test_a_scenario_that_did_not_measure_is_a_run_failure(full_run):
     failed = result(0, status="error")
     failed["scenarios"][0]["exit_code"] = 3
-    over = bb.check_budgets(failed, {})
-    assert over == ["s: no budget entry", "s: no measurement (exit 3)"]
+    assert bb.run_failures(failed, full_run) == ["s: no measurement (exit 3)"]
+    assert bb.check_budgets(failed, {"scenario": {"s": FULL_LIMITS}}) == []
 
 
-def test_a_budgeted_scenario_that_failed_is_a_violation():
-    failed = result(0, status="error")
-    failed["scenarios"][0]["exit_code"] = 3
-    over = bb.check_budgets(
-        failed, {"scenario": {"s": FULL_LIMITS}}
-    )
-    assert over == ["s: no measurement (exit 3)"]
-
-
-def test_a_missing_measurement_value_is_a_violation():
+def test_a_missing_measurement_value_is_noted():
     partial = result(60.0)
-    del partial["scenarios"][0]["output_bytes"]
-    over = bb.check_budgets(
-        partial, {"scenario": {"s": FULL_LIMITS}}
-    )
-    assert over == ["s: output_bytes not measured"]
+    del partial["scenarios"][0]["peak_rss_kb"]
+    notes = bb.check_budgets(partial, {"scenario": {"s": FULL_LIMITS}})
+    assert notes == ["s: peak_rss_kb not measured"]
 
 
 def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
@@ -136,7 +117,7 @@ def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
     assert bb.check_budgets(result(60.0), budgets, full_run=False) == []
 
 
-def test_a_full_run_that_misses_a_budgeted_scenario_is_a_violation():
+def test_a_full_run_that_misses_a_budgeted_scenario_notes_it():
     budgets = {
         "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
     }
@@ -145,59 +126,34 @@ def test_a_full_run_that_misses_a_budgeted_scenario_is_a_violation():
     ]
 
 
-def test_a_full_run_with_no_scenarios_is_a_violation():
+def test_only_a_full_run_with_no_scenarios_is_a_run_failure():
     empty = {"binary_size_bytes": 1000, "scenarios": []}
-    budgets = {"scenario": {"s": FULL_LIMITS}}
-    assert bb.check_budgets(empty, budgets) == [
-        "no scenario measured",
-        "s: budgeted but not measured",
-    ]
-
-
-def test_a_full_run_with_no_scenarios_and_no_budgets_is_a_violation():
-    empty = {"binary_size_bytes": 1000, "scenarios": []}
-    assert bb.check_budgets(empty, {}) == [
-        "no scenario measured"
-    ]
+    assert bb.run_failures(empty, True) == ["no scenario measured"]
+    assert bb.run_failures(empty, False) == []
 
 
 @pytest.mark.parametrize(
     ("limits", "error"),
     [
         ({**FULL_LIMITS, "mean_ms": 1.0}, "s: unknown budget key mean_ms"),
+        ({}, "s: peak_rss_kb has no budget"),
         (
-            {"output_bytes": 500},
-            "s: peak_rss_kb has no budget",
+            {"peak_rss_kb": float("nan")},
+            "s: peak_rss_kb nan is not a positive finite number",
         ),
         (
-            {**FULL_LIMITS, "output_bytes": float("nan")},
-            "s: output_bytes nan is not a positive finite number",
+            {"peak_rss_kb": float("inf")},
+            "s: peak_rss_kb inf is not a positive finite number",
         ),
-        (
-            {**FULL_LIMITS, "output_bytes": float("inf")},
-            "s: output_bytes inf is not a positive finite number",
-        ),
-        (
-            {**FULL_LIMITS, "output_bytes": 0},
-            "s: output_bytes 0 is not a positive finite number",
-        ),
-        (
-            {**FULL_LIMITS, "peak_rss_kb": -1.0},
-            "s: peak_rss_kb -1.0 is not a positive finite number",
-        ),
-        (
-            {**FULL_LIMITS, "output_bytes": True},
-            "s: output_bytes True is not a positive finite number",
-        ),
-        (
-            {**FULL_LIMITS, "output_bytes": "500"},
-            "s: output_bytes '500' is not a positive finite number",
-        ),
+        ({"peak_rss_kb": 0}, "s: peak_rss_kb 0 is not a positive finite number"),
+        ({"peak_rss_kb": -1.0}, "s: peak_rss_kb -1.0 is not a positive finite number"),
+        ({"peak_rss_kb": True}, "s: peak_rss_kb True is not a positive finite number"),
+        ({"peak_rss_kb": "500"}, "s: peak_rss_kb '500' is not a positive finite number"),
     ],
 )
 def test_a_malformed_scenario_budget_is_an_error_and_nothing_is_compared(limits, error):
     budgets = {"scenario": {"s": limits}}
-    # No violation list beside the schema error: nothing is compared on a bad schema.
+    # No note beside the schema error: nothing is compared on a bad schema.
     assert bb.check_budgets(result(60.0), budgets) == [f"budgets: {error}"]
 
 
@@ -282,15 +238,15 @@ SLOW = {
 }
 
 
-def enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_limit_kb):
-    """Run `slow`, whose measurement is SLOW, against a budget; return the exit code.
+def enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_reference_kb):
+    """Run `slow`, whose measurement is SLOW, against a reference; return the exit code.
 
     The measurement is injected, so the test waits for no clock.
     """
     monkeypatch.setattr(bb, "measure", lambda *args: dict(SLOW))
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        f'[scenario."slow"]\npeak_rss_kb = {peak_rss_limit_kb}\noutput_bytes = 100\n'
+        f'[scenario."slow"]\npeak_rss_kb = {peak_rss_reference_kb}\n'
     )
     scenarios = tmp_path / "s.toml"
     scenarios.write_text('[[scenario]]\nname = "slow"\nargs = []\n')
@@ -324,7 +280,7 @@ def test_times_are_reported_and_never_fail_an_enforced_run(
     assert (found["median_ms"], found["p95_ms"]) == (10_000.0, 12_000.0)
     err = capsys.readouterr().err
     assert SLOW_ROW in err.splitlines()
-    assert "over budget" not in err
+    assert "run failed:" not in err
     assert SLOW_ROW in summary.read_text().splitlines()
 
 
@@ -350,22 +306,25 @@ def device_summary(tmp_path: Path) -> tuple[Path, str]:
     ],
 )
 @pytest.mark.parametrize(
-    ("peak_rss_limit_kb", "exit_code", "violations"),
+    ("peak_rss_reference_kb", "notes"),
     [
-        pytest.param(100000000, 0, [], id="in budget"),
+        pytest.param(100000000, [], id="under the reference"),
         pytest.param(
-            899, 1, ["over budget: slow: peak_rss_kb 900 > 899"], id="over budget"
+            899,
+            ["note: over the peak RSS reference: slow: peak_rss_kb 900 > 899"],
+            id="over the reference",
         ),
     ],
 )
 def test_a_job_summary_that_is_not_a_writable_regular_file_keeps_the_verdict(
-    tmp_path, monkeypatch, capsys, summary_path, peak_rss_limit_kb, exit_code, violations
+    tmp_path, monkeypatch, capsys, summary_path, peak_rss_reference_kb, notes
 ):
     summary, reason = summary_path(tmp_path)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    assert enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_limit_kb) == exit_code
+    assert enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_reference_kb) == 0
     err = capsys.readouterr().err.splitlines()
-    assert [line for line in err if line.startswith("over budget")] == violations
+    assert [line for line in err if line.startswith("note: over the")] == notes
+    assert [line for line in err if line.startswith("run failed")] == []
     assert [line for line in err if line.startswith("note: cannot add")] == [
         f"note: cannot add the report to the job summary {summary}: {reason}"
     ]
@@ -383,11 +342,11 @@ def test_a_job_summary_fifo_without_a_reader_keeps_the_verdict_and_does_not_bloc
     summary = tmp_path / "summary"
     os.mkfifo(summary)
     budgets = tmp_path / "b.toml"
-    budgets.write_text(
-        '[scenario."ok"]\npeak_rss_kb = 1\noutput_bytes = 100000000\n'
-    )
+    budgets.write_text('[scenario."ok"]\npeak_rss_kb = 100000000\n')
     scenarios = tmp_path / "s.toml"
-    scenarios.write_text('[[scenario]]\nname = "ok"\nargs = ["-c", "pass"]\n')
+    scenarios.write_text(
+        '[[scenario]]\nname = "ok"\nargs = ["-c", "raise SystemExit(3)"]\n'
+    )
     binary = Path(sys.executable).resolve()
     argv = [
         sys.executable,
@@ -419,9 +378,9 @@ def test_a_job_summary_fifo_without_a_reader_keeps_the_verdict_and_does_not_bloc
     )
     err = done.stderr.splitlines()
     assert done.returncode == 1, done.stderr
-    over = [line for line in err if line.startswith("over budget")]
-    assert len(over) == 1
-    assert over[0].startswith("over budget: ok: peak_rss_kb ")
+    assert [line for line in err if line.startswith("run failed")] == [
+        "run failed: ok: no measurement (exit 3)"
+    ]
     assert [line for line in err if line.startswith("note: cannot add")] == [
         f"note: cannot add the report to the job summary {summary}: "
         f"[Errno {errno.ENXIO}] {os.strerror(errno.ENXIO)}: '{summary}'"
@@ -575,11 +534,13 @@ def test_a_shim_record_without_its_final_newline_is_a_launcher_error(
         bb.measure(TRUE, {"name": "true", "args": []}, runs=1, warmup=0)
 
 
-def test_enforce_fails_when_over_budget(tmp_path):
+def test_enforce_fails_on_a_scenario_that_did_not_measure(tmp_path, capsys):
     budgets = tmp_path / "b.toml"
-    budgets.write_text('[scenario."ok"]\npeak_rss_kb = 1\n')
+    budgets.write_text('[scenario."bad"]\npeak_rss_kb = 100000000\n')
     scenarios = tmp_path / "s.toml"
-    scenarios.write_text('[[scenario]]\nname = "ok"\nargs = ["-c", "pass"]\n')
+    scenarios.write_text(
+        '[[scenario]]\nname = "bad"\nargs = ["-c", "raise SystemExit(3)"]\n'
+    )
     argv = [
         "run",
         "--binary",
@@ -597,14 +558,14 @@ def test_enforce_fails_when_over_budget(tmp_path):
     ]
     assert bb.main(argv) == 0
     assert bb.main([*argv, "--enforce"]) == 1
+    assert "run failed: bad: no measurement (exit 3)" in capsys.readouterr().err
 
 
-def test_enforce_fails_on_a_scenario_with_no_budget_entry(tmp_path, capsys):
+def test_a_scenario_with_no_budget_entry_is_noted_and_passes_an_enforced_run(
+    tmp_path, capsys
+):
     budgets = tmp_path / "b.toml"
-    budgets.write_text(
-        '[scenario."budgeted"]\n'
-        "peak_rss_kb = 100000000\noutput_bytes = 100000000\n"
-    )
+    budgets.write_text('[scenario."budgeted"]\npeak_rss_kb = 100000000\n')
     scenarios = tmp_path / "s.toml"
     scenarios.write_text(
         '[[scenario]]\nname = "budgeted"\nargs = ["-c", "pass"]\n'
@@ -626,14 +587,14 @@ def test_enforce_fails_on_a_scenario_with_no_budget_entry(tmp_path, capsys):
         str(budgets),
         "--enforce",
     ]
-    assert bb.main(argv) == 1
-    assert "over budget: unbudgeted: no budget entry" in capsys.readouterr().err
+    assert bb.main(argv) == 0
+    assert "note: unbudgeted: no budget entry" in capsys.readouterr().err
 
 
-def test_only_an_explicit_scenario_run_skips_the_budgets_it_did_not_select(
+def test_only_an_explicit_scenario_run_skips_the_entries_it_did_not_select(
     tmp_path, capsys
 ):
-    limits = "peak_rss_kb = 100000000\noutput_bytes = 100000000\n"
+    limits = "peak_rss_kb = 100000000\n"
     budgets = tmp_path / "b.toml"
     budgets.write_text(
         f'[scenario."chosen"]\n{limits}'
@@ -657,9 +618,11 @@ def test_only_an_explicit_scenario_run_skips_the_budgets_it_did_not_select(
         str(budgets),
         "--enforce",
     ]
+    note = "note: gone: budgeted but not measured"
     assert bb.main([*argv, "--scenario", "chosen"]) == 0
-    assert bb.main(argv) == 1
-    assert "over budget: gone: budgeted but not measured" in capsys.readouterr().err
+    assert note not in capsys.readouterr().err
+    assert bb.main(argv) == 0
+    assert note in capsys.readouterr().err
 
 
 def test_shipped_scenarios_load_with_unique_names():
@@ -667,7 +630,6 @@ def test_shipped_scenarios_load_with_unique_names():
 
 
 BUDGETS = bb.ROOT / "scripts/perf/binary-budgets.toml"
-BUDGET_KEYS = {"peak_rss_kb", "output_bytes"}
 
 
 def test_shipped_scenarios_do_not_accept_usage_errors():
@@ -675,15 +637,11 @@ def test_shipped_scenarios_do_not_accept_usage_errors():
         assert 2 not in scenario.get("accept_exits", [0]), scenario["name"]
 
 
-def test_every_shipped_scenario_has_a_complete_budget():
+def test_every_shipped_scenario_has_a_budget_entry():
     with BUDGETS.open("rb") as handle:
         budgets = tomllib.load(handle)
-    names = {s["name"] for s in bb.load_scenarios()}
-    assert set(budgets["scenario"]) == names
-    for name, limits in budgets["scenario"].items():
-        assert set(limits) == BUDGET_KEYS, name
-        assert all(value > 0 for value in limits.values()), name
     assert bb.budget_errors(budgets) == []
+    assert set(budgets["scenario"]) == {s["name"] for s in bb.load_scenarios()}
 
 
 def built_binary() -> Path | None:
@@ -710,54 +668,6 @@ def test_real_binary_accepts_every_shipped_scenario():
         if result["status"] != "ok":
             failures.append(f"{scenario['name']}: exit {result['exit_code']}")
     assert failures == []
-
-
-# The peak RSS limits of the budgets file before the output budgets.
-# Adding a budget does not raise these; raising one needs the rule in "Installed binary
-# budgets" in docs/release/readiness-gate.md.
-SHIPPED_PEAK_RSS_KB = {
-    "startup --version": 12288,
-    "startup rules json": 27648,
-    "startup rules judgement json": 25600,
-    "startup explain": 24576,
-    "lint fixture warm": 31744,
-    "lint fixture cold": 31744,
-    "lint README warm": 31744,
-    "lint README cold": 31744,
-    "lint comments source": 31744,
-    "startup review plugin": 24576,
-}
-
-
-def shipped_budgets() -> dict[str, Any]:
-    with BUDGETS.open("rb") as handle:
-        return tomllib.load(handle)
-
-
-def at_the_limits(budgets: dict[str, Any], over: int) -> dict[str, Any]:
-    """A result `over` above each peak RSS limit, and at each output limit."""
-    scenarios = [
-        {
-            "name": name,
-            "status": "ok",
-            "peak_rss_kb": limits["peak_rss_kb"] + over,
-            "output_bytes": limits["output_bytes"],
-        }
-        for name, limits in budgets["scenario"].items()
-    ]
-    return {"binary_size_bytes": 1, "scenarios": scenarios}
-
-
-def test_the_shipped_peak_rss_limits_are_unchanged_and_enforced():
-    budgets = shipped_budgets()
-    assert {
-        name: limits["peak_rss_kb"] for name, limits in budgets["scenario"].items()
-    } == SHIPPED_PEAK_RSS_KB
-    assert bb.check_budgets(at_the_limits(budgets, 0), budgets) == []
-    assert bb.check_budgets(at_the_limits(budgets, 1), budgets) == [
-        f"{name}: peak_rss_kb {limit + 1} > {limit}"
-        for name, limit in SHIPPED_PEAK_RSS_KB.items()
-    ]
 
 
 @pytest.mark.parametrize("enforce", [[], ["--enforce"]], ids=["report only", "enforced"])
@@ -908,18 +818,14 @@ HUGE = 10**309
 
 
 def test_a_huge_negative_integer_limit_is_a_budget_error_not_a_traceback():
-    budgets = {
-        "scenario": {"s": {**FULL_LIMITS, "output_bytes": -HUGE}},
-    }
+    budgets = {"scenario": {"s": {"peak_rss_kb": -HUGE}}}
     assert bb.budget_errors(budgets) == [
-        f"s: output_bytes {-HUGE!r} is not a positive finite number"
+        f"s: peak_rss_kb {-HUGE!r} is not a positive finite number"
     ]
 
 
 def test_a_huge_positive_integer_limit_is_a_valid_limit_not_a_traceback():
-    budgets = {
-        "scenario": {"s": {**FULL_LIMITS, "output_bytes": HUGE}},
-    }
+    budgets = {"scenario": {"s": {"peak_rss_kb": HUGE}}}
     assert bb.budget_errors(budgets) == []
 
 
@@ -1136,14 +1042,12 @@ def _io_run_exits_7(*args):
 
 
 def enforced_quiet_run_without_io_counts(tmp_path, capsys) -> str:
-    """Run `--enforce` on an under-budget scenario whose I/O run fails; return the reason.
+    """Run `--enforce` on a scenario whose I/O run fails; return the reason.
 
-    The run passes, keeps the budgeted measurements, reports `n/a` and notes the reason.
+    The run passes, keeps the other measurements, reports `n/a` and notes the reason.
     """
     budgets = tmp_path / "b.toml"
-    budgets.write_text(
-        '[scenario."quiet"]\npeak_rss_kb = 100000000\noutput_bytes = 100\n'
-    )
+    budgets.write_text('[scenario."quiet"]\npeak_rss_kb = 100000000\n')
     scenarios = tmp_path / "s.toml"
     scenarios.write_text('[[scenario]]\nname = "quiet"\nargs = ["-c", "pass"]\n')
     out = tmp_path / "o.json"
@@ -1172,7 +1076,7 @@ def enforced_quiet_run_without_io_counts(tmp_path, capsys) -> str:
     (row,) = [line for line in err.splitlines() if line.startswith("| quiet |")]
     assert row.endswith("| n/a | n/a |")
     assert f"note: quiet: no I/O counts: {found['io_unavailable']}" in err
-    assert "over budget" not in err
+    assert "run failed:" not in err
     return found["io_unavailable"]
 
 

@@ -215,7 +215,7 @@ fn assert_stops_naming(sandbox: &Sandbox, listed: &str) {
 /// it (config.md, section 1.3.5), so a nested `[[plugins]]` list stops the comparison as the
 /// root's does, and the refusal names the nested file.
 #[test]
-fn a_nested_plugin_list_stops_the_comparison() {
+fn heavy_a_nested_plugin_list_stops_the_comparison() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(&project.join("slopvac.toml"), "schema_version = 3\n");
@@ -231,7 +231,7 @@ fn a_nested_plugin_list_stops_the_comparison() {
 /// 1.3.5). The comparison still stops on the root config's list, which it checks for every
 /// comparison.
 #[test]
-fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
+fn heavy_migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(&project.join("slopvac.toml"), PLUGINS_ONLY);
@@ -257,7 +257,7 @@ fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config
 /// The root config inherits its plugin list from an `extends` file, which lint honours, so the
 /// comparison stops and names the file that supplied the list.
 #[test]
-fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
+fn heavy_migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(
@@ -295,7 +295,7 @@ fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
 /// A root config replaces the config above it, so a plugin list above does not stop a project
 /// whose own root config lists none.
 #[test]
-fn a_plugin_list_above_does_not_stop_a_project_with_its_own_root_config() {
+fn heavy_a_plugin_list_above_does_not_stop_a_project_with_its_own_root_config() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(&project.join("slopvac.toml"), "schema_version = 3\n");
@@ -398,7 +398,7 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
 /// a 2.x config to migrate, changes nothing.
 #[cfg(unix)]
 #[test]
-fn migrate_stops_on_a_symlinked_root_config() {
+fn heavy_migrate_stops_on_a_symlinked_root_config() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     fs::remove_file(project.join("slopvac.toml")).unwrap();
@@ -522,7 +522,7 @@ fn migrate_names_an_in_project_link_reached_through_an_ancestor_alias() {
 /// a link in the project, so migrate does not stop on it.
 #[cfg(unix)]
 #[test]
-fn migrate_ignores_a_symlink_above_the_project_root() {
+fn heavy_migrate_ignores_a_symlink_above_the_project_root() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     let alias = sandbox.dir.path().join("alias");
@@ -553,7 +553,7 @@ fn migrate_ignores_a_symlink_above_the_project_root() {
 /// even though the path reaches it through a regular directory outside the project's ancestry.
 #[cfg(unix)]
 #[test]
-fn migrate_ignores_an_ancestor_alias_in_a_sibling_directory() {
+fn heavy_migrate_ignores_an_ancestor_alias_in_a_sibling_directory() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     let aliases = sandbox.dir.path().join("aliases");

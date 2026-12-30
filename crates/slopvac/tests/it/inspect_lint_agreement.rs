@@ -621,14 +621,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "off",
     Credit::Inherited
 )]
-#[case::stylerule_off_up_floor_error(
-    Source::StyleRule,
-    "off",
-    1,
-    Some("error"),
-    "off",
-    Credit::Inherited
-)]
 #[case::stylerule_suggestion_down_floor_none(Source::StyleRule, "suggestion", -1, None, "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_off(Source::StyleRule, "suggestion", -1, Some("off"), "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_suggestion(Source::StyleRule, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Inherited)]
@@ -718,7 +710,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
 #[case::stylerule_warning_down_floor_off(Source::StyleRule, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_suggestion(Source::StyleRule, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_warning(Source::StyleRule, "warning", -1, Some("warning"), "suggestion", Credit::Shift)]
-#[case::stylerule_warning_down_floor_error(Source::StyleRule, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_level_floor_none(
     Source::StyleRule,
     "warning",
@@ -758,14 +749,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     Some("error"),
     "warning",
     Credit::Inherited
-)]
-#[case::stylerule_warning_up_floor_none(
-    Source::StyleRule,
-    "warning",
-    1,
-    None,
-    "error",
-    Credit::Shift
 )]
 #[case::stylerule_warning_up_floor_off(
     Source::StyleRule,
@@ -961,15 +944,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "off",
     Credit::Inherited
 )]
-#[case::stylecategory_off_up_floor_error(
-    Source::StyleCategory,
-    "off",
-    1,
-    Some("error"),
-    "off",
-    Credit::Inherited
-)]
-#[case::stylecategory_suggestion_down_floor_none(Source::StyleCategory, "suggestion", -1, None, "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_off(Source::StyleCategory, "suggestion", -1, Some("off"), "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_suggestion(Source::StyleCategory, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_warning(Source::StyleCategory, "suggestion", -1, Some("warning"), "warning", Credit::Floor)]
@@ -1057,7 +1031,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
 #[case::stylecategory_warning_down_floor_none(Source::StyleCategory, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::stylecategory_warning_down_floor_off(Source::StyleCategory, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::stylecategory_warning_down_floor_suggestion(Source::StyleCategory, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
-#[case::stylecategory_warning_down_floor_warning(Source::StyleCategory, "warning", -1, Some("warning"), "warning", Credit::Floor)]
 #[case::stylecategory_warning_down_floor_error(Source::StyleCategory, "warning", -1, Some("error"), "error", Credit::Floor)]
 #[case::stylecategory_warning_level_floor_none(
     Source::StyleCategory,
@@ -1123,24 +1096,7 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     Credit::Shift
 )]
-#[case::stylecategory_warning_up_floor_warning(
-    Source::StyleCategory,
-    "warning",
-    1,
-    Some("warning"),
-    "error",
-    Credit::Shift
-)]
-#[case::stylecategory_warning_up_floor_error(
-    Source::StyleCategory,
-    "warning",
-    1,
-    Some("error"),
-    "error",
-    Credit::Floor
-)]
 #[case::stylecategory_error_down_floor_none(Source::StyleCategory, "error", -1, None, "warning", Credit::Shift)]
-#[case::stylecategory_error_down_floor_off(Source::StyleCategory, "error", -1, Some("off"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_suggestion(Source::StyleCategory, "error", -1, Some("suggestion"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_warning(Source::StyleCategory, "error", -1, Some("warning"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_error(Source::StyleCategory, "error", -1, Some("error"), "error", Credit::Floor)]
@@ -1184,14 +1140,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     Credit::Inherited
 )]
-#[case::stylecategory_error_up_floor_none(
-    Source::StyleCategory,
-    "error",
-    1,
-    None,
-    "error",
-    Credit::Inherited
-)]
 #[case::stylecategory_error_up_floor_off(
     Source::StyleCategory,
     "error",
@@ -1228,7 +1176,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
 #[case::definition_suggestion_down_floor_off(Source::Definition, "suggestion", -1, Some("off"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_suggestion(Source::Definition, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_warning(Source::Definition, "suggestion", -1, Some("warning"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_down_floor_error(Source::Definition, "suggestion", -1, Some("error"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_level_floor_none(
     Source::Definition,
     "suggestion",
@@ -1301,19 +1248,10 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "warning",
     Credit::Shift
 )]
-#[case::definition_suggestion_up_floor_error(
-    Source::Definition,
-    "suggestion",
-    1,
-    Some("error"),
-    "warning",
-    Credit::Shift
-)]
 #[case::definition_warning_down_floor_none(Source::Definition, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_off(Source::Definition, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_suggestion(Source::Definition, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_warning(Source::Definition, "warning", -1, Some("warning"), "suggestion", Credit::Shift)]
-#[case::definition_warning_down_floor_error(Source::Definition, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
 #[case::definition_warning_level_floor_none(
     Source::Definition,
     "warning",
@@ -1439,14 +1377,6 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     Credit::Nothing
 )]
-#[case::definition_error_up_floor_none(
-    Source::Definition,
-    "error",
-    1,
-    None,
-    "error",
-    Credit::Nothing
-)]
 #[case::definition_error_up_floor_off(
     Source::Definition,
     "error",
@@ -1476,6 +1406,115 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
     "error",
     1,
     Some("error"),
+    "error",
+    Credit::Nothing
+)]
+fn nightly_every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
+    #[case] source: Source,
+    #[case] level: &str,
+    #[case] shift: i64,
+    #[case] floor: Option<&str>,
+    #[case] expected: &str,
+    #[case] credit: Credit,
+    #[values("rules", "explain")] cmd: &str,
+) {
+    let (config, rule, entry, at_floor) = row_config(source, level, shift, floor);
+    let dir = project(&config);
+    if rule == SUGGESTION_RULE {
+        install_suggestion_plugin(dir.path());
+    }
+    let (shown, from) = level_and_source(dir.path(), cmd, rule);
+    assert_eq!(shown, expected, "{cmd} level of {rule} under:\n{config}");
+    let at = |line: Option<usize>| format!(":{}:1", line.expect("the row has that line"));
+    let style = subject(source, level).0;
+    let credited = match (credit, from.as_deref()) {
+        (Credit::Nothing, None) => true,
+        (Credit::Shift, Some(f)) => f.starts_with("profile severity_shift from "),
+        (Credit::Floor, Some(f)) => !f.contains("severity_shift") && f.ends_with(&at(at_floor)),
+        (Credit::Entry, Some(f)) => {
+            f.starts_with("project ") && !f.contains("severity_shift") && f.ends_with(&at(entry))
+        }
+        (Credit::Inherited, Some(f)) => f.starts_with(&format!(
+            "style plugin:core/styles/{}.toml:",
+            style.expect("a style row")
+        )),
+        _ => false,
+    };
+    assert!(
+        credited,
+        "{cmd} credits {from:?} for {rule}, expected {credit:?}, under:\n{config}"
+    );
+}
+
+// The cases of `nightly_every_level_and_its_source_follow_the_shift_the_floor_and_the_entry` that run in the pull request lane.
+#[rstest]
+#[case::stylerule_off_up_floor_error(
+    Source::StyleRule,
+    "off",
+    1,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_down_floor_error(Source::StyleRule, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
+#[case::stylerule_warning_up_floor_none(
+    Source::StyleRule,
+    "warning",
+    1,
+    None,
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_off_up_floor_error(
+    Source::StyleCategory,
+    "off",
+    1,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_suggestion_down_floor_none(Source::StyleCategory, "suggestion", -1, None, "suggestion", Credit::Inherited)]
+#[case::stylecategory_warning_down_floor_warning(Source::StyleCategory, "warning", -1, Some("warning"), "warning", Credit::Floor)]
+#[case::stylecategory_warning_up_floor_warning(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_warning_up_floor_error(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("error"),
+    "error",
+    Credit::Floor
+)]
+#[case::stylecategory_error_down_floor_off(Source::StyleCategory, "error", -1, Some("off"), "warning", Credit::Shift)]
+#[case::stylecategory_error_up_floor_none(
+    Source::StyleCategory,
+    "error",
+    1,
+    None,
+    "error",
+    Credit::Inherited
+)]
+#[case::definition_suggestion_down_floor_error(Source::Definition, "suggestion", -1, Some("error"), "suggestion", Credit::Nothing)]
+#[case::definition_suggestion_up_floor_error(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("error"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_warning_down_floor_error(Source::Definition, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
+#[case::definition_error_up_floor_none(
+    Source::Definition,
+    "error",
+    1,
+    None,
     "error",
     Credit::Nothing
 )]
@@ -1521,31 +1560,8 @@ fn every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
     #[case] credit: Credit,
     #[values("rules", "explain")] cmd: &str,
 ) {
-    let (config, rule, entry, at_floor) = row_config(source, level, shift, floor);
-    let dir = project(&config);
-    if rule == SUGGESTION_RULE {
-        install_suggestion_plugin(dir.path());
-    }
-    let (shown, from) = level_and_source(dir.path(), cmd, rule);
-    assert_eq!(shown, expected, "{cmd} level of {rule} under:\n{config}");
-    let at = |line: Option<usize>| format!(":{}:1", line.expect("the row has that line"));
-    let style = subject(source, level).0;
-    let credited = match (credit, from.as_deref()) {
-        (Credit::Nothing, None) => true,
-        (Credit::Shift, Some(f)) => f.starts_with("profile severity_shift from "),
-        (Credit::Floor, Some(f)) => !f.contains("severity_shift") && f.ends_with(&at(at_floor)),
-        (Credit::Entry, Some(f)) => {
-            f.starts_with("project ") && !f.contains("severity_shift") && f.ends_with(&at(entry))
-        }
-        (Credit::Inherited, Some(f)) => f.starts_with(&format!(
-            "style plugin:core/styles/{}.toml:",
-            style.expect("a style row")
-        )),
-        _ => false,
-    };
-    assert!(
-        credited,
-        "{cmd} credits {from:?} for {rule}, expected {credit:?}, under:\n{config}"
+    nightly_every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
+        source, level, shift, floor, expected, credit, cmd,
     );
 }
 
@@ -1712,7 +1728,7 @@ const REMOVED_ID_RULE: &str = "alpha:spelling.locale-variant";
 #[rstest]
 #[case::bare("spelling.locale-variant", "warning", &["spelling.locale-variant"])]
 #[case::qualified(REMOVED_ID_RULE, "error", &[])]
-fn every_command_gives_a_plugin_rule_of_a_removed_core_id_one_level(
+fn heavy_every_command_gives_a_plugin_rule_of_a_removed_core_id_one_level(
     #[case] key: &str,
     #[case] level: &str,
     #[case] unknown: &[&str],

@@ -179,7 +179,7 @@ fn sized_file(dir: &std::path::Path, name: &str, len: u64) {
 }
 
 #[test]
-fn a_text_refusal_escapes_control_characters_in_the_file_name() {
+fn nightly_a_text_refusal_escapes_control_characters_in_the_file_name() {
     let dir = project();
     // A newline and an ESC in the name. `slopvac_sanitize::line` writes each as `\u{..}` with the
     // code point in lowercase hex: newline is `\u{a}` and ESC is `\u{1b}`.
@@ -326,7 +326,7 @@ fn a_symlink_to_a_fifo_is_refused_without_blocking(#[case] linked: &str) {
 }
 
 #[test]
-fn a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the_budget() {
+fn nightly_a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the_budget() {
     let dir = project();
     // 300000 sentences of 4 bytes ("Go. ") and a newline: 1,200,001 bytes. One sentence for
     // every 8 bytes plus 65,536 is 150,000 + 65,536 = 215,536.
@@ -369,7 +369,7 @@ fn a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the
 }
 
 #[test]
-fn a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it() {
+fn nightly_a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it() {
     let dir = project();
     // A file name with an escape character. Stderr shows it escaped; the report notice holds
     // the plain name, which each report format escapes for its own output.
@@ -394,7 +394,7 @@ fn a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it() {
 }
 
 #[test]
-fn a_refusal_of_the_original_names_the_original_file() {
+fn nightly_a_refusal_of_the_original_names_the_original_file() {
     let dir = project();
     // The same 1,200,001 bytes of 4-byte sentences, now in the original: the budget is
     // 150,000 + 65,536 = 215,536 sentences, and the path is the original's.
@@ -424,7 +424,7 @@ fn over_budget() -> String {
 #[rstest::rstest]
 #[case::original("old.md")]
 #[case::revised("new.md")]
-fn a_text_refusal_names_the_input_and_the_limit(#[case] input: &str) {
+fn nightly_a_text_refusal_names_the_input_and_the_limit(#[case] input: &str) {
     let dir = project();
     fs::write(dir.path().join(input), over_budget()).expect("write");
     let out = slopvac(dir.path())
@@ -456,7 +456,7 @@ fn a_text_refusal_names_the_input_and_the_limit(#[case] input: &str) {
 #[rstest::rstest]
 #[case::through_dot_dot(true)]
 #[case::direct_link(false)]
-fn a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name(
+fn nightly_a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name(
     #[case] dot_dot: bool,
 ) {
     let base = tempfile::tempdir_in(support::neutral_dir()).expect("tempdir");

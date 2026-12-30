@@ -107,12 +107,12 @@ mod referee {
 /// binary cases P20 to P24. Both cases take over 1 s and run nightly (`.config/nextest.toml`);
 /// on pull requests the wheel smoke test of `wheels.yml` runs both examples under the referee.
 #[test]
-fn the_python_binary_extractor_example_passes_the_referee() {
+fn nightly_the_python_binary_extractor_example_passes_the_referee() {
     referee::check("binary-extractor");
 }
 
 /// The tagger. The SDK's pytest suite runs it on pull requests too.
 #[test]
-fn the_python_fence_tagger_example_passes_the_referee() {
+fn nightly_the_python_fence_tagger_example_passes_the_referee() {
     referee::check("fence-tagger");
 }

@@ -239,7 +239,7 @@ fn the_byte_budget_holds_for_each_settings_group_and_an_earlier_group_keeps_its_
 /// on a debug build. It is the only test that a run charges a file that two groups read for
 /// each group.
 #[test]
-fn two_settings_groups_that_each_fit_the_byte_budget_pass_it_together() {
+fn heavy_two_settings_groups_that_each_fit_the_byte_budget_pass_it_together() {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(
         dir.path().join("light.toml"),
@@ -313,7 +313,7 @@ fn a_slow_pattern_warns_once_per_run_and_the_run_completes() {
 /// refusal names the pattern and its terms file under the `term-pattern-work` budget. The
 /// outcome is asserted, never a time.
 #[test]
-fn a_catastrophic_pattern_leaves_the_document_unchecked() {
+fn heavy_a_catastrophic_pattern_leaves_the_document_unchecked() {
     let dir = project(&owned(&[r"(*NO_JIT)(*NO_START_OPT)[a-z]*[!?]"]));
     let doc = format!("# Notes\n\nThe key ACME-1042 {}\n", "a".repeat(65_536));
     fs::write(dir.path().join("doc.md"), doc).expect("doc");
@@ -448,7 +448,7 @@ fn terms_list_patterns_lists_each_pattern_with_its_file() {
 /// in all before it prints any. One terms file under its 1 MiB cap holds a description of tabs,
 /// which each escape to five bytes, and the command reads it fourteen times.
 #[test]
-fn terms_list_patterns_refuses_rows_over_the_cap_before_any_output() {
+fn heavy_terms_list_patterns_refuses_rows_over_the_cap_before_any_output() {
     let dir = project(&owned(&[]));
     let tabs = "\t".repeat(1_000_000);
     fs::write(

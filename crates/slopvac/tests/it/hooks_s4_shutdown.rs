@@ -47,7 +47,7 @@ fn fixers(ids: &[&'static str]) -> World {
 /// at `shutdown`: 801 is within each plugin's cap of 1,000, and 4,005 in all crosses the run's
 /// cap of 4,000 during the final drain only. The run is incomplete and exits 2.
 #[test]
-fn a_run_budget_crossed_only_by_the_final_drain_makes_the_run_incomplete() {
+fn nightly_a_run_budget_crossed_only_by_the_final_drain_makes_the_run_incomplete() {
     let world = fixers(&IDS);
     for id in IDS {
         world.shutdown_noise(id, 801);
@@ -70,7 +70,7 @@ fn a_run_budget_crossed_only_by_the_final_drain_makes_the_run_incomplete() {
 /// start and get their fixer request, so the drain reads all 4,000, and the run ends as a run
 /// with quiet plugins does: its findings fail the gate with exit 1, and no error is printed.
 #[test]
-fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
+fn nightly_a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
     let world = fixers(&IDS);
     for id in IDS {
         world.shutdown_noise(id, 800);
@@ -101,7 +101,7 @@ fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
 /// One plugin sends 1,001 unsolicited messages at `shutdown`, past its own cap of 1,000: the
 /// violation that its final drain finds makes the run incomplete too.
 #[test]
-fn a_plugin_cap_crossed_by_the_final_drain_makes_the_run_incomplete() {
+fn nightly_a_plugin_cap_crossed_by_the_final_drain_makes_the_run_incomplete() {
     let world = fixers(&["p1"]);
     world.shutdown_noise("p1", 1001);
 
@@ -125,7 +125,7 @@ const PRIVATE: &str = "PRIVATE-MARKER-7f3c";
 /// that holds [`PRIVATE`]. The final drain refuses it as a protocol violation, and the run is
 /// incomplete, but the diagnostic names the violation without quoting the plugin's output.
 #[test]
-fn a_malformed_frame_read_by_the_final_drain_fails_the_run_without_quoting_it() {
+fn nightly_a_malformed_frame_read_by_the_final_drain_fails_the_run_without_quoting_it() {
     let world = fixers(&["p1"]);
     let body =
         format!(r#"{{"jsonrpc":"2.0","method":"noise","params":{{"{PRIVATE}":1,"{PRIVATE}":2}}}}"#);
@@ -194,7 +194,7 @@ impl Drop for Holder {
 /// end: output past that point goes uncounted, and the run is incomplete.
 #[cfg(unix)]
 #[test]
-fn output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete() {
+fn nightly_output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete() {
     let world = fixers(&["p1"]);
     let dir = tempfile::Builder::new()
         .prefix("svh")
@@ -225,7 +225,7 @@ fn output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete()
 #[rstest::rstest]
 #[case::past_the_cap(801, 1, Some(2), &["c/a.md"; 5])]
 #[case::at_the_cap(800, 2, Some(1), &[])]
-fn one_output_budget_spans_the_plugins_of_every_config(
+fn nightly_one_output_budget_spans_the_plugins_of_every_config(
     #[case] noise: usize,
     #[case] starts: usize,
     #[case] code: Option<i32>,

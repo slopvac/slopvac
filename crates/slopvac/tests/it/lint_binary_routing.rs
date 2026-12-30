@@ -111,7 +111,9 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
 #[rstest]
 #[case::category_on("schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n")]
 #[case::category_off("schema_version = 3\n\n[categories]\ndiagram = \"off\"\n")]
-fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules(#[case] config: &str) {
+fn nightly_a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules(
+    #[case] config: &str,
+) {
     let png = drawio_png("We leverage the service that handles requests");
     let run = lint(
         &[

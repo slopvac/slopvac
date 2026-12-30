@@ -232,8 +232,20 @@ fn differences(
     Ok(wrong)
 }
 
+/// The complaint about a scenario that migrate has to refuse, or nothing when it did.
+fn not_refused(
+    name: &str,
+    migrated: std::result::Result<(), slopvac_migrate::Error>,
+) -> Option<String> {
+    match migrated {
+        Err(e) if e.code() == "migrate-output-invalid" => None,
+        Err(e) => Some(format!("{name}: refused with {}", e.code())),
+        Ok(()) => Some(format!("{name}: not refused")),
+    }
+}
+
 #[test]
-fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
+fn nightly_every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let vectors: Value = serde_json::from_str(&fs::read_to_string(
         crate_dir().join("tests/fixtures/preserve/vectors.json"),
     )?)?;
@@ -272,11 +284,7 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
             },
         );
         if refused.contains(name) {
-            match migrated {
-                Err(e) if e.code() == "migrate-output-invalid" => {}
-                Err(e) => wrong.push(format!("{name}: refused with {}", e.code())),
-                Ok(_) => wrong.push(format!("{name}: not refused")),
-            }
+            wrong.extend(not_refused(name, migrated.map(drop)));
             continue;
         }
         let text = migrated.map_err(|e| in_scenario(name, e))?.text;

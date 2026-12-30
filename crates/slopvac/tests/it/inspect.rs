@@ -625,7 +625,7 @@ fn the_profile_severity_shift_moves_rules_that_no_entry_names() {
 /// level that `lint` reports (slopvac-8l4.3.81). The `ste` style puts `ste-punctuation` at
 /// `suggestion` (the lowest shifted level, so -1 clamps there); no config entry names the semicolon rule, so the shift applies to the style level.
 #[test]
-fn a_style_level_is_shifted_by_the_profile_in_explain_and_lint() {
+fn nightly_a_style_level_is_shifted_by_the_profile_in_explain_and_lint() {
     const SEMICOLON: &str = "core:ste-punctuation.semicolon-used";
     for (shift, level) in [
         (0, "suggestion"),

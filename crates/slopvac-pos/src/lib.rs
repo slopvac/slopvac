@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn tagging_stays_within_a_linear_work_budget_on_adversarial_inputs() {
+    fn nightly_tagging_stays_within_a_linear_work_budget_on_adversarial_inputs() {
         type Measure = (&'static str, fn(&str) -> u64);
         let measures: [Measure; 2] = [("tag_text", tag_text_work), ("tag_blocks", tag_blocks_work)];
         for name in tokenize::adversarial::NAMES {
@@ -431,7 +431,7 @@ mod tests {
     /// Defects put back into the tagging path, one per loop. Each must exceed
     /// the budget, which is what makes the gate above meaningful.
     #[test]
-    fn the_budget_rejects_a_context_rebuilt_for_every_word() {
+    fn nightly_the_budget_rejects_a_context_rebuilt_for_every_word() {
         let text = tokenize::adversarial::adversarial("long sentence", 20_000);
         let used = work_of(|| {
             let tokens = tokenize::tokenize(&text);
@@ -452,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_rejects_tagging_every_sentence_with_all_the_words_before_it() {
+    fn nightly_the_budget_rejects_tagging_every_sentence_with_all_the_words_before_it() {
         let text = "Yes! ".repeat(2_000);
         let used = work_of(|| {
             let tokens = tokenize::tokenize(&text);

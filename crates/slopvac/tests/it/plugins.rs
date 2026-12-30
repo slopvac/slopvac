@@ -3761,7 +3761,7 @@ mod conformance {
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
     #[case::invalid_reference(FloorEdit::InvalidReference)]
-    fn tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
+    fn nightly_tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         let (code, stdout, stderr) = prime(&sandbox);
@@ -3911,7 +3911,7 @@ mod conformance {
         PrimeRefusal::RevocationListUnverified,
         "revocation-cache-invalid"
     )]
-    fn prime_prints_no_snippet_when_the_load_refuses_a_later_plugin(
+    fn nightly_prime_prints_no_snippet_when_the_load_refuses_a_later_plugin(
         #[case] how: PrimeRefusal,
         #[case] refusal: &str,
     ) {
@@ -4005,7 +4005,7 @@ mod conformance {
     /// is exactly what `prime` prints with no plugin listed and no notes file. It exits 2 under
     /// the refusal's code.
     #[test]
-    fn a_refused_prime_prints_only_the_built_in_guidance() {
+    fn nightly_a_refused_prime_prints_only_the_built_in_guidance() {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack_with_project_notes(&sandbox);
         sandbox.write_lock(&rulepack_lock(&published, None));
@@ -4130,7 +4130,7 @@ mod conformance {
     #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL)]
     #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL)]
     #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL)]
-    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take(
+    fn nightly_tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take(
         #[case] edit: FloorEdit,
         #[case] remedy_tail: &str,
     ) {
@@ -4308,7 +4308,7 @@ mod conformance {
     /// A missing provenance record holds no floor: the signed entry that the sync installed
     /// loads, and the run creates no record.
     #[test]
-    fn lint_loads_a_signed_entry_that_no_floor_covers_and_records_none() {
+    fn nightly_lint_loads_a_signed_entry_that_no_floor_covers_and_records_none() {
         let sandbox = Sandbox::new();
         install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
         fs::remove_file(provenance_file(&sandbox)).unwrap();

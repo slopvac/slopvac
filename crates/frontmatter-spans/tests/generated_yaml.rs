@@ -503,7 +503,7 @@ proptest! {
     /// Every node and key of a generated document passes the span invariants, and the parsed
     /// value equals the model that produced the text.
     #[test]
-    fn generated_yaml_has_clean_spans_everywhere(
+    fn heavy_generated_yaml_has_clean_spans_everywhere(
         model in root(),
         crlf in any::<bool>(),
         bom in any::<bool>(),

@@ -203,7 +203,7 @@ fn a_trusted_plugin_starts_once_and_its_reply_reaches_the_report() {
 /// tagger request, so the document is unchecked and the run is incomplete. `--explain-config`
 /// of that run shows the route with its source and the value it replaced, and starts nothing.
 #[test]
-fn an_untrusted_hooks_route_stops_lint_and_a_trusted_one_starts_the_plugin() {
+fn heavy_an_untrusted_hooks_route_stops_lint_and_a_trusted_one_starts_the_plugin() {
     let world = world("[hooks]\ntaggers = [\"provider:sentinel\"]\n");
 
     let (code, report, err) = lint_files(&world, &["notes.md"]);
@@ -295,7 +295,7 @@ fn assert_each_stops_lint(world: &World, cases: &[(&str, &str, &str)]) {
 /// that no reporter or recipe list names, with `config-hook-options-invalid`. Each check comes
 /// before the kind check, so none of these runs reports `config-hook-unsupported`.
 #[test]
-fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
+fn heavy_a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
     let world = world("");
 
     assert_each_stops_lint(
@@ -347,7 +347,7 @@ fn a_route_the_manifest_does_not_claim_stops_lint_before_any_spawn() {
 /// malformed `SLOPVAC_TRUST` makes each route `refused` with the code `trust-env-invalid`, not
 /// `not-installed`, since the plugin is installed.
 #[test]
-fn doctor_reports_each_route_and_starts_nothing() {
+fn heavy_doctor_reports_each_route_and_starts_nothing() {
     let world = world(ROUTED);
 
     let before = doctor_routes(&world);

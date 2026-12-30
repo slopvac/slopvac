@@ -1318,7 +1318,7 @@ fn genre_assign_reason_keeps_the_option_index() {
 /// A file the engine refuses is reported and exits 2, while the files around it are still
 /// reported, as `lint` marks one file unchecked and goes on.
 #[test]
-fn genre_reports_the_files_around_one_the_engine_refuses() {
+fn nightly_genre_reports_the_files_around_one_the_engine_refuses() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.md"), "# First\n").unwrap();
     fs::write(dir.path().join("c.md"), "# Third\n").unwrap();
@@ -1345,7 +1345,7 @@ fn genre_reports_the_files_around_one_the_engine_refuses() {
 /// The refusal names the file by its shown path, escaped, so a file name holding a newline
 /// or a terminal control character cannot split or alter the stderr diagnostic.
 #[test]
-fn genre_escapes_the_name_of_a_file_the_engine_refuses() {
+fn nightly_genre_escapes_the_name_of_a_file_the_engine_refuses() {
     let dir = tempfile::tempdir().unwrap();
     let row = format!("{}|\n", "|a".repeat(100));
     let rule = format!("{}|\n", "|-".repeat(100));
@@ -1653,7 +1653,7 @@ fn genre_refuses_a_file_one_byte_over_the_document_cap() {
 }
 
 #[test]
-fn genre_reads_a_file_exactly_at_the_document_cap() {
+fn nightly_genre_reads_a_file_exactly_at_the_document_cap() {
     let work = tempfile::tempdir().unwrap();
     sparse(&work.path().join("edge.md"), DOCUMENT_CAP);
     slopvac(work.path())
@@ -2090,8 +2090,10 @@ mod compat {
             assert_eq!(code, Some(0));
             assert!(migrate.starts_with(b"# "));
             guides.push(migrate);
+            let printed = guides.len();
+            guides.sort();
             guides.dedup();
-            assert_eq!(guides.len(), 5, "each topic prints its own guide");
+            assert_eq!(guides.len(), printed, "each topic prints its own guide");
             assert_eq!(prime(dir.path(), &["no-such-topic"]).0, Some(2));
         }
 

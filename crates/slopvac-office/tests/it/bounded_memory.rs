@@ -58,7 +58,7 @@ fn cdata_full_of_angle_brackets_under_the_byte_cap_reserves_nothing_for_it() {
 /// The same at a realistic size under the default limits: 8 MiB of `<` in CDATA. The
 /// allocation stays below the size of the input, not the `<` count times a node size.
 #[test]
-fn eight_mib_of_angle_brackets_in_cdata_allocate_less_than_the_input() {
+fn nightly_eight_mib_of_angle_brackets_in_cdata_allocate_less_than_the_input() {
     let _serial = serial();
     let part = angle_bracket_cdata(8 << 20);
     let (bytes, result) =
@@ -323,7 +323,7 @@ fn unread_entries_sharing_a_long_default_type_do_not_copy_it_each() {
 /// them all would copy the 900-character directory 20,000 times, 18 MB, for a relationships
 /// part of about 1 MB.
 #[test]
-fn relationships_the_reader_ignores_are_not_resolved() {
+fn nightly_relationships_the_reader_ignores_are_not_resolved() {
     let _serial = serial();
     let mut docx = fixture::docx::Docx::new(&fixture::docx::p("Body."))
         .main_part(&format!("word/{}/document.xml", "d".repeat(900)))
@@ -350,7 +350,7 @@ fn relationships_the_reader_ignores_are_not_resolved() {
 /// length with the room left under the cap, so the refused read allocates at most 4 MiB more
 /// than the accepted read of one such cell: far less than the 20 MiB of the refused copy.
 #[test]
-fn a_shared_string_expansion_is_refused_before_its_copy_is_allocated() {
+fn nightly_a_shared_string_expansion_is_refused_before_its_copy_is_allocated() {
     use fixture::xlsx::{Xlsx, row, shared};
     use slopvac_extract::{BinaryFormat, BudgetName, Failure, Reply};
     let _serial = serial();

@@ -40,7 +40,7 @@ fn a_dry_run_prints_the_plugin_diff_and_writes_nothing() {
 /// The unfixed text has an error finding, so the dry run exits 1. The real run, whose report is
 /// of the fixed file, exits 0.
 #[test]
-fn a_dry_run_exit_code_follows_the_unfixed_text() {
+fn nightly_a_dry_run_exit_code_follows_the_unfixed_text() {
     let world = acme(&[MARKETING, "core:prose-inflation.slop-lexicon"], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -57,7 +57,7 @@ fn a_dry_run_exit_code_follows_the_unfixed_text() {
 #[rstest]
 #[case::json("json")]
 #[case::sarif("sarif")]
-fn a_dry_run_with_a_machine_format_is_a_usage_error(#[case] format: &str) {
+fn heavy_a_dry_run_with_a_machine_format_is_a_usage_error(#[case] format: &str) {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -76,7 +76,7 @@ fn a_dry_run_with_a_machine_format_is_a_usage_error(#[case] format: &str) {
 ///
 /// The positive control first: with `--fix` the flag is accepted.
 #[test]
-fn a_dry_run_without_fix_is_a_usage_error() {
+fn heavy_a_dry_run_without_fix_is_a_usage_error() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -98,7 +98,9 @@ fn a_dry_run_without_fix_is_a_usage_error() {
 #[rstest]
 #[case::out_with_text(&["--format", "text", "--out", "report.txt"])]
 #[case::out_alone(&["--out", "report.txt"])]
-fn a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file(#[case] extra: &[&str]) {
+fn heavy_a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file(
+    #[case] extra: &[&str],
+) {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script("acme", &replace_effortless());
@@ -120,7 +122,7 @@ fn a_dry_run_with_a_file_destination_is_a_usage_error_and_creates_no_file(#[case
 #[rstest]
 #[case::out_with_text(&["--format", "text", "--out", "report.txt"])]
 #[case::open(&["--open"])]
-fn a_dry_run_destination_is_refused_before_a_config_refusal(#[case] extra: &[&str]) {
+fn heavy_a_dry_run_destination_is_refused_before_a_config_refusal(#[case] extra: &[&str]) {
     let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.write("bad.toml", "schema_version = [\n");
@@ -152,7 +154,7 @@ fn a_dry_run_destination_is_refused_before_a_config_refusal(#[case] extra: &[&st
 ///
 /// A source line near the change carries an escape sequence. The diff shows it as text.
 #[test]
-fn a_dry_run_diff_escapes_terminal_controls_of_existing_source_lines() {
+fn nightly_a_dry_run_diff_escapes_terminal_controls_of_existing_source_lines() {
     let world = acme(&[MARKETING], "");
     let doc = "# T\n\nGrey \u{1b}[31mred\u{7} text.\n\nIt is effortless.\n";
     world.write("a.md", doc);

@@ -34,7 +34,7 @@ fn control(world: &World) {
 #[rstest]
 #[case::env_star(".env.md")]
 #[case::github_workflows(".github/workflows/notes.md")]
-fn plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
+fn heavy_plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
     let world = acme(&[MARKETING], "");
     world.write(path, DOC);
     world.script("acme", &replace_effortless());
@@ -51,7 +51,7 @@ fn plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
 #[rstest]
 #[case::from_the_project_root("", ".github/workflows/notes.md")]
 #[case::from_the_file_directory(".github/workflows", "notes.md")]
-fn a_protected_path_is_withheld_from_any_working_directory(
+fn heavy_a_protected_path_is_withheld_from_any_working_directory(
     #[case] cwd: &str,
     #[case] target: &str,
 ) {
@@ -83,7 +83,7 @@ fn a_protected_path_is_withheld_from_any_working_directory(
 /// withholds the plugin edit: the file is in the graph of its nearest config, though not in the
 /// root config's.
 #[test]
-fn the_nearest_config_of_the_fixed_file_is_protected() {
+fn nightly_the_nearest_config_of_the_fixed_file_is_protected() {
     let world = acme(&[MARKETING], "");
     world.nested("sub");
     let config = world.text("sub/slopvac.toml").replacen(
@@ -112,7 +112,7 @@ fn the_nearest_config_of_the_fixed_file_is_protected() {
 ///
 /// In a protected file the built-in substitution still applies, and the plugin edit does not.
 #[test]
-fn a_built_in_fix_still_applies_in_a_protected_file() {
+fn heavy_a_built_in_fix_still_applies_in_a_protected_file() {
     let world = acme(&[MARKETING], STE_ON);
     world.write(".env.md", "# T\n\nWe leverage it.\n\nIt is effortless.\n");
     world.script("acme", &replace_effortless());
@@ -125,7 +125,7 @@ fn a_built_in_fix_still_applies_in_a_protected_file() {
 
 /// > Absence case: an ordinary path is not protected.
 #[test]
-fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
+fn nightly_an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
     let world = acme(&[MARKETING], "");
     world.write("docs/notes.md", DOC);
     world.script("acme", &replace_effortless());
@@ -139,7 +139,7 @@ fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
 
 /// > When that file is ... in the `extends` graph, plugin edits are withheld.
 #[test]
-fn a_file_in_the_extends_graph_gets_no_plugin_edit() {
+fn nightly_a_file_in_the_extends_graph_gets_no_plugin_edit() {
     let world = acme(&[MARKETING], "");
     world.write("shared.md", "schema_version = 3\n# It is effortless.\n");
     let config = format!("extends = [\"shared.md\"]\n{}", world.text("slopvac.toml"));
@@ -164,7 +164,7 @@ fn a_file_in_the_extends_graph_gets_no_plugin_edit() {
 ///
 /// A Word document: no fixer request, and the bytes stay.
 #[test]
-fn a_binary_host_gets_no_plugin_fix() {
+fn nightly_a_binary_host_gets_no_plugin_fix() {
     let world = acme(&[MARKETING], "");
     let mut bytes = Vec::new();
     {
@@ -191,7 +191,7 @@ fn a_binary_host_gets_no_plugin_fix() {
 ///
 /// A source file read in `code-comments` mode.
 #[test]
-fn a_source_file_gets_no_plugin_fix() {
+fn nightly_a_source_file_gets_no_plugin_fix() {
     let world = acme(&[MARKETING], "");
     let src = "// It is effortless.\nfn main() {}\n";
     world.write("main.rs", src);
@@ -205,7 +205,7 @@ fn a_source_file_gets_no_plugin_fix() {
 
 /// > A file read through an extractor gets no fixer request.
 #[test]
-fn an_extracted_file_gets_no_fixer_request() {
+fn heavy_an_extracted_file_gets_no_fixer_request() {
     let plugin = Plugin {
         id: "acme",
         hooks: vec![("fixer", "fix"), ("extractor", "adoc")],
@@ -228,7 +228,7 @@ fn an_extracted_file_gets_no_fixer_request() {
 ///
 /// A standalone HTML file keeps its bytes, and its mtime shows no write.
 #[test]
-fn a_standalone_html_file_is_not_written_by_a_plugin_fix() {
+fn nightly_a_standalone_html_file_is_not_written_by_a_plugin_fix() {
     let world = acme(&[MARKETING], "");
     let html = "<html><body><p>It is effortless.</p></body></html>";
     world.write("p.html", html);

@@ -780,7 +780,7 @@ fn write_before_the_manifest(tree: &Path, bytes: &[u8]) {
 }
 /// 32 MiB cap of a data plugin's tree is hashed as a stream, never kept, and the plugin loads.
 #[test]
-fn a_code_plugin_whose_program_is_over_32_mib_loads() {
+fn heavy_a_code_plugin_whose_program_is_over_32_mib_loads() {
     let mut w = World::new();
     let mut spec = code_plugin(&["a"]);
     spec.raw_files
@@ -1837,7 +1837,7 @@ proptest! {
     /// Whatever acyclic requirements the lock holds, a plugin loads after every plugin it requires,
     /// and each plugin loads once.
     #[test]
-    fn dependencies_always_load_before_their_dependents(
+    fn nightly_dependencies_always_load_before_their_dependents(
         edges in proptest::collection::vec(proptest::collection::vec(any::<bool>(), 5), 5),
         request in proptest::sample::subsequence(vec![0usize, 1, 2, 3, 4], 1..=5),
         shuffle in any::<proptest::sample::Index>(),

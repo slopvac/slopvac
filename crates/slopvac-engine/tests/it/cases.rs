@@ -598,7 +598,7 @@ fn expected_passes(set: &RuleSet) -> BTreeSet<(String, Origin)> {
 }
 
 #[test]
-fn every_core_case_and_example_passes_but_the_known_failures() {
+fn nightly_every_core_case_and_example_passes_but_the_known_failures() {
     let set = core_set();
     let report = run_cases(&core_engine(), None).unwrap();
     assert_eq!(
@@ -709,7 +709,7 @@ fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
 }
 
 #[test]
-fn the_core_rules_without_an_executable_check_are_listed() {
+fn nightly_the_core_rules_without_an_executable_check_are_listed() {
     let report = run_cases(&core_engine(), None).unwrap();
     assert_eq!(
         strings(&report.incomplete_rules()),

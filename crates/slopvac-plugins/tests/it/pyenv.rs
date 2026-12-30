@@ -1227,7 +1227,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_managed_plugin_starts_and_works_through_the_trust_gate() {
+    fn nightly_a_managed_plugin_starts_and_works_through_the_trust_gate() {
         let s = Scratch::new("u-start");
         let b = build(&s);
         let sp = spec(&b, "/usr/bin:/bin");
@@ -1293,7 +1293,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_python_plugin_starts_through_the_managed_interpreter() {
+    fn nightly_a_python_plugin_starts_through_the_managed_interpreter() {
         let s = Scratch::new("u-wire-start");
         let (b, store) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         let g = wired(&s, &b, &store);
@@ -1312,7 +1312,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_wired_plugin_is_refused_after_its_environment_changes() {
+    fn nightly_a_wired_plugin_is_refused_after_its_environment_changes() {
         let s = Scratch::new("u-wire-quick");
         let (b, store) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         let g = wired(&s, &b, &store);
@@ -1406,7 +1406,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm49_a_startup_hook_from_a_wheel_does_not_run_during_the_build() {
+    fn nightly_tm49_a_startup_hook_from_a_wheel_does_not_run_during_the_build() {
         let s = Scratch::new("u-tm49-hook");
         let marker = s.dir("hook-ran");
         let b = build_with(
@@ -1643,7 +1643,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run() {
+    fn nightly_tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run() {
         if let Some(s) = child_scratch() {
             let b = build(&s);
             let g = gate(&s, &b);
@@ -1709,7 +1709,7 @@ mod unix_only {
         }
         let _ = fs::remove_file(&marker);
         hostile_child(
-            "unix_only::tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run",
+            "unix_only::nightly_tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run",
             &s.dir("child"),
             &[("PYTHONPATH", &pythonpath), ("HOME", &home)],
         );
@@ -1740,7 +1740,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm53_a_python_earlier_on_path_does_not_run() {
+    fn nightly_tm53_a_python_earlier_on_path_does_not_run() {
         let s = Scratch::new("u-tm53");
         let marker = s.dir("path-python-ran");
         let bin = s.dir("hostile-bin");
@@ -1836,7 +1836,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm50_a_new_pth_file_refuses_the_spawn() {
+    fn nightly_tm50_a_new_pth_file_refuses_the_spawn() {
         let s = Scratch::new("u-tm50-pth");
         let b = build(&s);
         let (g, sp) = trusted(&s, &b);
@@ -1847,7 +1847,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm52_a_changed_or_removed_file_refuses_the_spawn() {
+    fn nightly_tm52_a_changed_or_removed_file_refuses_the_spawn() {
         type Change = fn(&Path);
         let changes: [(&str, Change); 3] = [
             ("longer", |p| fs::write(p, "VALUE = 22\n").unwrap()),
@@ -1876,7 +1876,7 @@ mod unix_only {
     /// modification time passes the spawn check, and the full check that
     /// `plugins status`, `doctor` and `plugins trust` run refuses it.
     #[test]
-    fn tm52_a_same_size_edit_with_the_old_mtime_is_caught_by_the_full_check() {
+    fn nightly_tm52_a_same_size_edit_with_the_old_mtime_is_caught_by_the_full_check() {
         let s = Scratch::new("u-tm52-mtime");
         let b = build(&s);
         let (g, sp) = trusted(&s, &b);
@@ -1901,7 +1901,7 @@ mod unix_only {
     }
 
     #[test]
-    fn the_environment_listing_and_the_interpreter_identity_are_in_the_trust_hash() {
+    fn nightly_the_environment_listing_and_the_interpreter_identity_are_in_the_trust_hash() {
         let s = Scratch::new("u-slots");
         let base = build_with(&s, &Fake::real(), "a");
         let hash = |b: &Built| {
@@ -2298,7 +2298,7 @@ mod unix_only {
     }
 
     #[test]
-    fn an_offline_build_succeeds_and_never_offers_uv_a_download() {
+    fn nightly_an_offline_build_succeeds_and_never_offers_uv_a_download() {
         let s = Scratch::new("u-offline-ok");
         let wheels = demo();
         let vp = install(&s, &lock_text(&wheels), &wheels);
@@ -2350,7 +2350,7 @@ mod unix_only {
     }
 
     #[test]
-    fn an_environment_within_the_bounds_builds() {
+    fn nightly_an_environment_within_the_bounds_builds() {
         let s = Scratch::new("u-bounds-ok");
         build_bounded(&s, "").unwrap();
     }
@@ -2483,7 +2483,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_hostile_file_name_is_escaped_once_through_trust_and_the_spawn_gate() {
+    fn nightly_a_hostile_file_name_is_escaped_once_through_trust_and_the_spawn_gate() {
         let s = Scratch::new("u-forward-escape");
         let b = build(&s);
         let (g, sp) = trusted(&s, &b);
@@ -2511,7 +2511,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_step_past_its_deadline_is_killed_and_fails_the_build() {
+    fn nightly_a_step_past_its_deadline_is_killed_and_fails_the_build() {
         let s = Scratch::new("u-deadline");
         let wheels = demo();
         let vp = install(&s, &lock_text(&wheels), &wheels);
@@ -2580,7 +2580,7 @@ mod unix_only {
     }
 
     #[test]
-    fn a_rebuild_replaces_a_tampered_environment() {
+    fn nightly_a_rebuild_replaces_a_tampered_environment() {
         let s = Scratch::new("u-rebuild");
         let b = build(&s);
         fs::write(site(&b).join("evil.pth"), "import os\n").unwrap();
@@ -2707,7 +2707,7 @@ mod live {
     }
 
     #[test]
-    fn live_a_locked_wheel_environment_builds_verifies_and_runs() {
+    fn nightly_live_a_locked_wheel_environment_builds_verifies_and_runs() {
         let Some(uv) = uv() else { return };
         let s = Scratch::new("live-run");
         let b = build(&s, &uv, &[wheel("demo-pkg", "1.0", "one", &[])]);
@@ -2725,7 +2725,7 @@ mod live {
     }
 
     #[test]
-    fn live_a_caret_requirement_from_the_manifest_builds_an_environment() {
+    fn nightly_live_a_caret_requirement_from_the_manifest_builds_an_environment() {
         let Some(uv) = uv() else { return };
         let s = Scratch::new("live-caret");
         let wheels = [wheel("demo-pkg", "1.0", "one", &[])];
@@ -2748,7 +2748,7 @@ mod live {
     }
 
     #[test]
-    fn live_tm50_each_dependency_change_changes_the_trust_hash() {
+    fn nightly_live_tm50_each_dependency_change_changes_the_trust_hash() {
         let Some(uv) = uv() else { return };
         let s = Scratch::new("live-tm50");
         let base = build(&s, &uv, &[wheel("demo-pkg", "1.0", "one", &[])]);
@@ -2845,7 +2845,7 @@ mod live {
     }
 
     #[test]
-    fn live_tm52_a_modified_file_in_a_real_environment_refuses_the_spawn() {
+    fn nightly_live_tm52_a_modified_file_in_a_real_environment_refuses_the_spawn() {
         use std::os::unix::fs::PermissionsExt;
         let Some(uv) = uv() else { return };
         let s = Scratch::new("live-tm52");

@@ -697,7 +697,7 @@ mod tests {
         /// pattern reaches the match limit where the plain spelling finds no match. It must
         /// be an error, never a silent no match, on the interpreter and on the JIT path.
         #[test]
-        fn a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error() {
+        fn nightly_a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error() {
             let source = r"^(?:a\B\B|a){20}$";
             let text = "a".repeat(21);
             assert!(compat_shared(source).contains("(?&sv_w)"));

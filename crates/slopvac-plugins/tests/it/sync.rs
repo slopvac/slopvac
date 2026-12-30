@@ -2027,7 +2027,7 @@ fn an_edited_record_cannot_make_sync_keep_another_tree() {
 
 #[cfg(unix)]
 #[test]
-fn a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online() {
+fn nightly_a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online() {
     use std::os::unix::fs::PermissionsExt;
     let key = Key::primary();
     let p = publish(&key, "acme", FILES);
@@ -2693,7 +2693,7 @@ mod python {
     }
 
     #[test]
-    fn sync_and_status_find_a_manifest_under_the_name_the_contract_gives() {
+    fn nightly_sync_and_status_find_a_manifest_under_the_name_the_contract_gives() {
         // The literal file name from docs/contract/plugins.md, not the reader's constant.
         let t = Setup::python(&[
             ("slopvac-plugin.toml", PLUGIN_MANIFEST),
@@ -2726,7 +2726,7 @@ mod python {
     }
 
     #[test]
-    fn sync_passes_uv_the_pep_440_form_of_a_semver_requirement() {
+    fn nightly_sync_passes_uv_the_pep_440_form_of_a_semver_requirement() {
         let caret = PLUGIN_MANIFEST.replace("python = \"3.12\"", "python = \"^3.12\"");
         let t = Setup::python(&[
             ("slopvac-plugin.toml", caret.as_str()),
@@ -3128,7 +3128,7 @@ mod python {
     }
 
     #[test]
-    fn status_checks_the_environment_of_the_manifest_bytes_that_were_accepted() {
+    fn nightly_status_checks_the_environment_of_the_manifest_bytes_that_were_accepted() {
         let t = Setup::python(&PLUGIN_FILES);
         t.sync(Network::Offline, true).unwrap();
         let store = rewriting_store(&t);
@@ -3166,7 +3166,7 @@ mod python {
     }
 
     #[test]
-    fn status_verifies_a_built_environment_with_the_full_check() {
+    fn nightly_status_verifies_a_built_environment_with_the_full_check() {
         let t = Setup::python(&PLUGIN_FILES);
         t.sync(Network::Offline, true).unwrap();
         assert_eq!(
@@ -3185,7 +3185,7 @@ mod python {
     }
 
     #[test]
-    fn status_reports_an_edit_that_only_the_full_check_sees() {
+    fn nightly_status_reports_an_edit_that_only_the_full_check_sees() {
         let t = Setup::python(&PLUGIN_FILES);
         t.sync(Network::Offline, true).unwrap();
         let env = t.envs.load(&t.hash, "3.12").unwrap().unwrap();

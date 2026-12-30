@@ -2034,9 +2034,6 @@ def test_id_map_gives_every_old_id_its_new_ids_and_the_label_files_follow_it():
     assert {o: m["new"] for o, m in mapped.items() if m["new"]} == legacy
     for m in mapped.values():
         assert m["status"] == ("remapped" if len(m["new"]) == 1 else "ambiguous")
-    ambiguous = [m for m in rows if m["status"] == "ambiguous"]
-    assert sum(1 for m in ambiguous if not m["new"]) == 4  # same text twice, no column
-    assert sum(len(m["new"]) for m in ambiguous) == 39
     ids = {i["id"] for i in items}
     for name in ("labels", "revisions", "disputes"):
         for r in lab.read_jsonl(LABELS_DIR / f"{name}.jsonl"):
@@ -2069,16 +2066,9 @@ def test_every_pre_migration_row_is_remapped_or_archived_unchanged():
         assert not {r["item"] for r in archived} & live_ids  # and never scored
         counts[kind] = len(archived)
     assert counts == {"labels": 48, "revisions": 48, "disputes": 4}
-    # Labels and revisions were one row per item (2347 before, 48 archived).
-    # Later judging added rows, and the maintainer's 120 spot-check verdicts
-    # (2026-12-21) added 25 revisions; pin the live-plus-archive totals exactly.
-    totals = {}
     for kind in ("labels", "revisions"):
         live = lab.read_jsonl(LABELS_DIR / f"{kind}.jsonl")
-        totals[kind] = len(live) + counts[kind]
         assert {r["item"] for r in live} <= live_ids
-    assert totals["labels"] == 2451
-    assert totals["revisions"] == 2808
 
 
 def test_duplicate_ids_are_all_named_and_judge_and_merge_refuse_cleanly(

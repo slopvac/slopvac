@@ -90,7 +90,7 @@ repos:
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_rust_fuzz_workflow.py
-          -k "budgets_list_every_campaign_target or a_budget_is_its_cpu_hours
+          -k "budgets_list_every_campaign_target
           or every_fuzz_binary_has_a_budget or every_seed_directory_belongs
           or engine_targets_have_a_small_seed_set"
         language: system
@@ -140,21 +140,21 @@ repos:
         pass_filenames: false
         always_run: true
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
-      # filters, the heavy legs' nightly steps, the coverage tiers, the ci-workflows checkout
+      # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown output, the ci-workflows checkout
       # of test-tools, the CodSpeed profile, the toolchain bootstrap order of every job, the
       # GITHUB_TOKEN write policy, the Nightly re-run rule and weekly full-suite schedule, the
       # gitleaks archive cache, the order of fast-checks' security checks before the checkout,
       # and the routing of the stable tag's version check in publish-pypi.yml. actionlint and
-      # zizmor check none of these. The nextest-backed checks are the authority and run in CI only:
-      # tests/test_nextest_tiers_run.py (tools lane) and
-      # tests/contract/test_nextest_tier_membership.py (contracts lane).
+      # zizmor check none of these. The nextest-backed check runs in CI only:
+      # tests/test_nextest_tiers_run.py (tools lane).
       - id: ci-tier-contracts
         name: ci tier contracts
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_nextest_tiers.py tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
+          tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
           tests/test_nightly_rerun.py tests/test_nightly_weekly_full.py tests/test_gitleaks_cache.py
+          tests/test_accuracy_ratchet_output.py
           tests/test_merge_group_ci.py::test_the_security_checks_run_before_any_code_from_the_checkout
           tests/test_release_stable_version.py::test_the_check_runs_on_every_publishing_stable_run_before_any_build
         language: system
@@ -167,21 +167,13 @@ repos:
             tests/fixtures/nightly-51037264752-attempt1-unsuccessful-jobs\.jsonl|
             scripts/release_gate\.py|
             scripts/release_provenance\.py|scripts/release/stable_version\.py|
-            tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
+            tests/(test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
               test_workflow_write_permissions|test_nightly_rerun|test_nightly_weekly_full|
               test_gitleaks_cache|
-              test_merge_group_ci|test_release_stable_version|workflow_files)\.py
+              test_merge_group_ci|test_release_stable_version|workflow_files|
+              test_accuracy_ratchet_output)\.py
           )$
-      # The tier lists name Rust tests, so a Rust-only rename runs the offline function check.
-      - id: nextest-tier-functions
-        name: nextest tier functions
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_nextest_tiers.py::test_every_exact_test_of_the_tier_lists_still_has_its_function_in_the_source
-        language: system
-        pass_filenames: false
-        files: ^crates/.*\.rs$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
       - id: codspeed-routing

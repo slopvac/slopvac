@@ -878,7 +878,7 @@ fn a_stdin_rule_restricted_to_comments_follows_its_stdin_filename_config() {
 }
 
 #[test]
-fn a_migrated_2x_config_keeps_its_mode() {
+fn heavy_a_migrated_2x_config_keeps_its_mode() {
     let dir = tempfile::tempdir().expect("tempdir");
     write(dir.path(), "a.py", "# A comment.\nx = 1\n");
     write(dir.path(), "b.md", "# Title\n\nA sentence.\n");

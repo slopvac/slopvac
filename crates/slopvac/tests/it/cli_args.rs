@@ -1348,7 +1348,7 @@ mod generator {
         clippy::print_stdout,
         reason = "the share is reported with --nocapture"
     )]
-    fn at_least_80_percent_of_the_cases_get_past_clap() {
+    fn nightly_at_least_80_percent_of_the_cases_get_past_clap() {
         let cases = sample();
         let results: Vec<Parse> = cases.iter().map(|c| parse(&c.args)).collect();
         let usage = results.iter().filter(|r| **r == Parse::Usage).count();

@@ -217,7 +217,6 @@ fn an_unmapped_format_two_hooks_claim_stays_ambiguous() {
 #[rstest]
 #[case::exited_during_the_call(json!({"extract": "exit"}), None, "plugin-exited")]
 #[case::invalid_output(json!({"extract": "invalid"}), None, "plugin-output-invalid")]
-#[case::timed_out_at_the_start(json!({"init": "hang"}), None, "plugin-timeout")]
 #[case::too_large_for_the_plugin(json!({}), Some(1_100_000), "message-too-large")]
 fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     #[case] mut script: Value,
@@ -251,6 +250,17 @@ fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     assert!(!all.contains("PLUGIN-SECRET"), "plugin text leaked: {all}");
 }
 
+// The cases of `a_failure_of_the_mapped_hook_leaves_its_document_unchecked` that run in the nightly tier.
+#[rstest]
+#[case::timed_out_at_the_start(json!({"init": "hang"}), None, "plugin-timeout")]
+fn nightly_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
+    #[case] script: Value,
+    #[case] padding: Option<usize>,
+    #[case] want: &str,
+) {
+    a_failure_of_the_mapped_hook_leaves_its_document_unchecked(script, padding, want);
+}
+
 /// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
 /// to, so it shuts that plugin down and counts its last output before it settles its exit code,
 /// as `lint` does (threat model P3). The extraction succeeds in both cases; at `shutdown` the
@@ -260,7 +270,7 @@ fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
 #[rstest]
 #[case::at_the_cap(1000, 0, &[][..])]
 #[case::past_the_cap(1001, 2, &["plugin-protocol-violation"][..])]
-fn an_explanation_counts_the_final_drain_of_the_mapped_extractor(
+fn heavy_an_explanation_counts_the_final_drain_of_the_mapped_extractor(
     #[case] noise: usize,
     #[case] want_code: i32,
     #[case] want_errors: &[&str],
@@ -516,7 +526,7 @@ fn nested(world: &World, dir: &str) {
 #[rstest]
 #[case::explain(&["lint", "--explain-config", "--format", "json"][..], 2, "inputs")]
 #[case::lint(&["lint", "--format", "json"][..], 4, "documents")]
-fn the_extractor_of_one_config_ends_before_the_next_config_starts(
+fn nightly_the_extractor_of_one_config_ends_before_the_next_config_starts(
     #[case] command: &[&str],
     #[case] requests: usize,
     #[case] records: &str,

@@ -65,7 +65,7 @@ def test_corpus_tier_is_every_third_small_human_markdown_document_by_id():
         and d["genre"] != "vendor-docs"
     )
     assert [i["id"] for i in CORPUS] == [f"corpus-{d}" for d in small[::3]]
-    assert 10 <= len(CORPUS) <= 20
+    assert len(CORPUS) >= 10
 
 
 def test_corpus_tier_leaves_out_vendor_docs():

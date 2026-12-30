@@ -593,7 +593,7 @@ fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math() {
 
 /// The same as the recorded run, through the interpreter on `PATH`.
 #[test]
-fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
+fn nightly_a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
     let Some(options) = common::live_rst_options() else {
         return;
     };
@@ -677,7 +677,7 @@ fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {
 
 /// The same as the recorded run, through the interpreter on `PATH`.
 #[test]
-fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it_live() {
+fn nightly_a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it_live() {
     let Some(options) = common::live_rst_options() else {
         return;
     };

@@ -265,7 +265,7 @@ fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn E
     0
 )]
 #[case::no_block("doc.md", HISTORY, 1)]
-fn the_after_side_lints_a_document_as_slopvac_lint_does(
+fn nightly_the_after_side_lints_a_document_as_slopvac_lint_does(
     #[case] name: &str,
     #[case] doc: &str,
     #[case] expected: usize,
@@ -384,7 +384,7 @@ fn a_refused_nested_config_stops_the_comparison_with_its_diagnostics_on_their_ow
 /// The restore record of a write lands under the test's own cache, so no test shares the
 /// runner's `migrate-backups` directory.
 #[test]
-fn a_write_records_its_backup_under_the_private_cache() -> std::io::Result<()> {
+fn heavy_a_write_records_its_backup_under_the_private_cache() -> std::io::Result<()> {
     let dir = project("schema_version = 2\nprofile = \"normal\"\n", HYPHEN)?;
     let home = TestHome::new().expect("create the private home");
     slopvac(&home)

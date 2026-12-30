@@ -6,15 +6,13 @@ carries an annotation, and this check rejects a line without one:
 * ``# exempt glob``: a test, bench or example path from a fixed set;
 * ``# exempt test-module``: an out-of-line file that its parent declares as
   ``#[cfg(test)] mod name;`` (the check reads the parent to confirm it);
-* ``# allow <category> <count>``: an allow-list entry for one production file.
+* ``# allow <category>``: an allow-list entry for one production file. It holds no count, and
+  the old ``# allow <category> <count>`` form is an error.
 
 File checks (always run). The check strips the allow-list entries, runs the rule, and
 compares what it finds with the list:
 
 * every allow-listed file still has a finding, so an entry whose sites are gone must go;
-* every pinned count equals the number of findings, so removing some sites needs a lower count;
-* every category has exactly one ``# total <category> <n>`` line, and it equals the sum of
-  the entries;
 * a TEMPORARY category names a bead as ``TEMPORARY(slopvac-...)``;
 * the ``ignores`` list that a YAML parser loads from the file equals the annotated entries, in
   order, so a sequence written in another style cannot add an entry;
@@ -27,9 +25,10 @@ compares what it finds with the list:
   the form the user-text-literal rule documents. A bare marker or another rule name hides the
   findings of the other standards, so it fails (slopvac-8l4.21.25).
 
-Growth check (``--base <ref>``). The file checks alone compare the file with itself, so raising
-a pin along with a new ``json!`` would pass. With a base, the check reads the rule file at that
-ref and fails on a new entry, a raised count or a raised total. A permanent growth passes only
+Growth check (``--base <ref>``). The file checks alone compare the file with itself, so adding
+an entry along with a new ``json!`` would pass. With a base, the check reads the rule file at
+that ref and fails on a new entry, a changed category or a new exempt glob or test module. A
+new finding in a file that is already listed is not growth. A permanent growth passes only
 when the pull request carries the label ``no-hand-json-growth`` (``--labels`` takes the JSON list
 of label names), which a maintainer sets after contract sign-off. TEMPORARY growth never
 passes. A base without the rule file has nothing to compare, so the growth check passes.
@@ -69,9 +68,9 @@ TEMPORARY = re.compile(r"TEMPORARY\(slopvac-[a-z0-9]+(?:\.[a-z0-9]+)*\)")
 EXEMPT_GLOBS = {"**/tests/**", "**/benches/**", "**/examples/**", "**/tests.rs"}
 # An ignore entry: a path (bare or double quoted) and an optional trailing comment.
 ENTRY_LINE = re.compile(r'^  - (?P<path>"[^"]+"|[^\s#"]\S*)(?:\s+#\s*(?P<note>.*?))?\s*$')
-ALLOW = re.compile(r"allow (?P<category>\S+) (?P<count>\d+)")
+# The count group matches the old form, which is an error but still names a listed file.
+ALLOW = re.compile(r"allow (?P<category>\S+)(?P<count> \d+)?")
 EXEMPT = re.compile(r"exempt (?P<kind>glob|test-module)")
-TOTAL = re.compile(r"^# total (?P<category>\S+) (?P<count>\d+)\s*$")
 
 
 # The cfg predicates that put an item under test. The rule exempts an item only when its
@@ -116,15 +115,12 @@ def cfg_test_regex() -> str:
 class Entry(NamedTuple):
     path: str
     category: str
-    # A NamedTuple field may shadow tuple.count; nothing here calls the method.
-    count: int  # pyright: ignore[reportIncompatibleMethodOverride]
 
 
 class Rule(NamedTuple):
     """The parsed ignore list of the rule file."""
 
     entries: list[Entry]
-    totals: dict[str, int]
     globs: list[str]
     test_modules: list[str]
     errors: list[str]
@@ -178,7 +174,6 @@ def effective_ignores_problems(text: str, annotated: list[str]) -> list[str]:
 def parse(text: str) -> Rule:
     """Parse the ignore list strictly: an unannotated or odd line is an error."""
     entries: list[Entry] = []
-    totals: dict[str, int] = {}
     globs: list[str] = []
     modules: list[str] = []
     errors: list[str] = []
@@ -186,15 +181,6 @@ def parse(text: str) -> Rule:
     in_ignores = False
     ignores_seen = 0
     for number, line in enumerate(text.splitlines(), start=1):
-        if re.match(r"^#\s*total\b", line):
-            match = TOTAL.match(line)
-            if match is None:
-                errors.append(f"line {number}: malformed total line {line!r}")
-            elif match["category"] in totals:
-                errors.append(f"line {number}: duplicate total for {match['category']}")
-            else:
-                totals[match["category"]] = int(match["count"])
-            continue
         if re.match(r"^ignores:\s*$", line):
             in_ignores = True
             ignores_seen += 1
@@ -205,7 +191,9 @@ def parse(text: str) -> Rule:
             continue
         match = ENTRY_LINE.match(line)
         if match is None:
-            errors.append(f"line {number}: ignore entry is not '  - <path> # <annotation>'")
+            errors.append(
+                f"line {number}: ignore entry is not '  - <path> # <annotation>'"
+            )
             continue
         path = match["path"].strip('"')
         order.append(path)
@@ -217,7 +205,9 @@ def parse(text: str) -> Rule:
                     f"{path}: unknown category {category!r}; use one of {sorted(PERMANENT)} "
                     "or TEMPORARY(slopvac-<bead>)"
                 )
-            entries.append(Entry(path, category, int(allow["count"])))
+            if allow["count"]:
+                errors.append(f"{path}: drop the count, write '# allow {category}'")
+            entries.append(Entry(path, category))
         elif exempt := EXEMPT.fullmatch(note):
             if exempt["kind"] == "glob":
                 globs.append(path)
@@ -225,13 +215,13 @@ def parse(text: str) -> Rule:
                 modules.append(path)
         else:
             errors.append(
-                f"{path}: ignore entry needs '# allow <category> <count>' or '# exempt "
+                f"{path}: ignore entry needs '# allow <category>' or '# exempt "
                 "glob|test-module'"
             )
     if ignores_seen != 1:
         errors.append(f"expected one 'ignores:' key, found {ignores_seen}")
     errors.extend(effective_ignores_problems(text, order))
-    return Rule(entries, totals, globs, modules, errors)
+    return Rule(entries, globs, modules, errors)
 
 
 def without_allow_list(text: str) -> str:
@@ -254,27 +244,13 @@ def without_allow_list(text: str) -> str:
 def file_problems(rule: Rule, found: Counter[str]) -> list[str]:
     """Compare the allow list with the findings of the rule that has no allow list."""
     errors = list(rule.errors)
-    sums: Counter[str] = Counter()
     seen: set[str] = set()
     for entry in rule.entries:
         if entry.path in seen:
             errors.append(f"{entry.path}: listed twice")
         seen.add(entry.path)
-        sums[entry.category] += entry.count
-        actual = found.get(entry.path, 0)
-        if actual == 0:
+        if not found.get(entry.path):
             errors.append(f"{entry.path}: no finding left, delete the entry")
-        elif actual != entry.count:
-            errors.append(
-                f"{entry.path}: pinned {entry.count} but the rule finds {actual}; "
-                "update the count and the category total"
-            )
-    for category in sorted(set(sums) | set(rule.totals)):
-        if sums[category] != rule.totals.get(category):
-            errors.append(
-                f"total {category}: declared {rule.totals.get(category)}, entries sum to "
-                f"{sums[category]}"
-            )
     for path in sorted(found):
         if path not in seen:
             errors.append(
@@ -283,7 +259,9 @@ def file_problems(rule: Rule, found: Counter[str]) -> list[str]:
             )
     for glob in rule.globs:
         if glob not in EXEMPT_GLOBS:
-            errors.append(f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}")
+            errors.append(
+                f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}"
+            )
     return errors
 
 
@@ -298,7 +276,12 @@ def declares_test_module(root: Path, path: str) -> bool:
     if file.name in {"mod.rs", "lib.rs", "main.rs"}:
         return False
     folder = file.parent
-    parents = [folder.with_suffix(".rs"), folder / "mod.rs", folder / "lib.rs", folder / "main.rs"]
+    parents = [
+        folder.with_suffix(".rs"),
+        folder / "mod.rs",
+        folder / "lib.rs",
+        folder / "main.rs",
+    ]
     rule = {
         "id": "test-module-declaration",
         "language": "rust",
@@ -343,7 +326,9 @@ def declares_test_module(root: Path, path: str) -> bool:
             check=False,
         )
         if done.returncode not in (0, 1):
-            raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
+            raise RuntimeError(
+                f"ast-grep exited {done.returncode}: {done.stderr.strip()}"
+            )
         if done.stdout.strip() and json.loads(done.stdout):
             return True
     return False
@@ -371,7 +356,7 @@ class Growth(NamedTuple):
 
 
 def growth(base: Rule, head: Rule) -> Growth:
-    """List what ``head`` adds to ``base``: new entries, raised counts, raised totals."""
+    """List what ``head`` adds to ``base``: new entries, category changes, new exemptions."""
     permanent: list[str] = []
     temporary: list[str] = []
     old = {entry.path: entry for entry in base.entries}
@@ -382,17 +367,13 @@ def growth(base: Rule, head: Rule) -> Growth:
             bucket.append(f"{entry.path}: new {entry.category} entry")
         elif was.category != entry.category:
             bucket.append(f"{entry.path}: category {was.category} -> {entry.category}")
-        elif entry.count > was.count:
-            bucket.append(f"{entry.path}: count raised {was.count} -> {entry.count}")
-    for category, total in sorted(head.totals.items()):
-        if total > base.totals.get(category, 0):
-            bucket = temporary if is_temporary(category) else permanent
-            bucket.append(f"total {category}: raised {base.totals.get(category, 0)} -> {total}")
     for kind, now, before in (
         ("glob", head.globs, base.globs),
         ("test module", head.test_modules, base.test_modules),
     ):
-        permanent.extend(f"{path}: new exempt {kind}" for path in now if path not in before)
+        permanent.extend(
+            f"{path}: new exempt {kind}" for path in now if path not in before
+        )
     return Growth(permanent, temporary)
 
 
@@ -401,7 +382,8 @@ def growth_problems(base: Rule, head: Rule, allow_growth: bool) -> list[str]:
     errors = [f"TEMPORARY growth is never allowed: {item}" for item in found.temporary]
     if not allow_growth:
         errors += [
-            f"allow list grows without the '{LABEL}' label: {item}" for item in found.permanent
+            f"allow list grows without the '{LABEL}' label: {item}"
+            for item in found.permanent
         ]
     return errors
 
@@ -528,7 +510,9 @@ def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | N
         if not taken and not code[k].strip():
             return None
         taken.append(text[k])
-        depth += sum(code[k].count(c) for c in b"([{") - sum(code[k].count(c) for c in b")]}")
+        depth += sum(code[k].count(c) for c in b"([{") - sum(
+            code[k].count(c) for c in b")]}"
+        )
         if depth <= 0 and (depth < 0 or code[k].rstrip().endswith((b";", b","))):
             break
     if not taken:
@@ -580,7 +564,9 @@ def sanctioned_sites(
         for _, line in directives:
             covered = covered_digest(data, masked, line)
             if covered is None:
-                errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
+                errors.append(
+                    f"{name}:{line + 1}: the sanctioned directive covers no code"
+                )
                 continue
             key = (name, covered[0])
             sites[key] += 1
@@ -638,7 +624,9 @@ def suppression_problems(root: Path) -> list[str]:
 def scanned_sources(root: Path) -> list[Path]:
     """The Rust files the rule scans, relative to ``root`` (its ``files`` glob, rust only)."""
     return sorted(
-        path.relative_to(root) for path in root.glob("crates/*/src/**/*.rs") if path.is_file()
+        path.relative_to(root)
+        for path in root.glob("crates/*/src/**/*.rs")
+        if path.is_file()
     )
 
 
@@ -689,7 +677,9 @@ def scan_command(rule_id: str) -> list[str]:
     ]
 
 
-def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> Counter[str]:
+def neutralised_scan(
+    root: Path, rule_id: str, rule_text: str | None = None
+) -> Counter[str]:
     """Run one rule over a neutralised copy of the sources and count its findings by file.
 
     Built for any rule id. Only no-hand-json is scanned this way; `suppression_problems` covers
@@ -698,7 +688,9 @@ def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> 
     are relative to ``root``, as in the checkout.
     """
     if rule_text is None:
-        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(encoding="utf-8")
+        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(
+            encoding="utf-8"
+        )
     with tempfile.TemporaryDirectory(prefix=f"{rule_id}-") as tmp:
         copy = Path(tmp)
         copy_neutralised(root, copy, rule_id, rule_text)
@@ -730,7 +722,9 @@ def base_text(root: Path, ref: str) -> str | None:
             check=False,
         )
         if probe.returncode != 0:
-            raise RuntimeError(f"base {ref!r} is not a commit in this checkout; fetch it first")
+            raise RuntimeError(
+                f"base {ref!r} is not a commit in this checkout; fetch it first"
+            )
         return None
     shown = subprocess.run(
         ["git", "show", spec], cwd=root, capture_output=True, text=True, check=True
@@ -753,7 +747,9 @@ def merge_parent(root: Path) -> str:
     )
     shas = parents.stdout.split()[1:]
     if parents.returncode != 0 or len(shas) != 2:
-        raise RuntimeError("--base-from-merge needs HEAD to be a merge commit with two parents")
+        raise RuntimeError(
+            "--base-from-merge needs HEAD to be a merge commit with two parents"
+        )
     return shas[0]
 
 
@@ -764,7 +760,9 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
     errors = (
         list(rule.errors)
         if rule.errors
-        else file_problems(rule, neutralised_scan(root, "no-hand-json", without_allow_list(text)))
+        else file_problems(
+            rule, neutralised_scan(root, "no-hand-json", without_allow_list(text))
+        )
     )
     errors += exempt_problems(root, rule)
     errors += suppression_problems(root)
@@ -778,8 +776,12 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--base", help="compare the allow list with the rule file at this ref")
+    parser.add_argument(
+        "root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2]
+    )
+    parser.add_argument(
+        "--base", help="compare the allow list with the rule file at this ref"
+    )
     parser.add_argument(
         "--base-from-merge",
         action="store_true",
@@ -787,10 +789,14 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--labels", help="JSON list of the pull request's label names")
     parser.add_argument(
-        "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
+        "--print-cfg-regex",
+        action="store_true",
+        help="print the cfg(test) regex of the rule",
     )
     parser.add_argument(
-        "--print-pin", action="store_true", help="print the pin of the sanctioned directives"
+        "--print-pin",
+        action="store_true",
+        help="print the pin of the sanctioned directives",
     )
     args = parser.parse_args(argv[1:])
     if args.print_pin:

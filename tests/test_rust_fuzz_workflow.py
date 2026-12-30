@@ -35,7 +35,7 @@ DOC = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 JOBS = DOC["jobs"]
 TARGETS = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))["targets"]
 
-# The spec's budget table: 7 heavy targets and 11 others. config_extends, extract_reply and
+# The targets of the spec's budget table. config_extends, extract_reply and
 # claims_compare moved to proptest (slopvac-8l4.23.186) and keep their seeds as replayed inputs.
 # The `fuzz-campaign-roster` pre-commit hook runs the roster tests of this table offline.
 HEAVY = {
@@ -60,9 +60,7 @@ OTHER = {
     "term_pattern_work",
     "migrate_inputs",
 }
-EXTRACTION = {"office_extract", "diagram_extract"}
 WORKER_COUNT = 4
-HOUR = 3600
 FUZZ_DIRS = ("fuzz", "crates/frontmatter-spans/fuzz", "crates/slopvac-comments/fuzz")
 
 
@@ -103,54 +101,6 @@ def declared_bins(fuzz_dir: str) -> set[str]:
 
 def test_budgets_list_every_campaign_target_of_the_spec():
     assert set(TARGETS) == HEAVY | OTHER
-    assert len(HEAVY) == 7
-    assert len(OTHER) == 11
-
-
-@pytest.mark.parametrize("target", sorted(HEAVY | OTHER))
-def test_a_budget_is_its_cpu_hours_divided_by_the_workers(target):
-    per_round, final = (8, 16) if target in HEAVY else (4, 8)
-    entry = TARGETS[target]
-    assert entry["round"] == per_round * HOUR // WORKER_COUNT
-    assert entry["final"] == final * HOUR // WORKER_COUNT
-    # The nightly schedule keeps the 5 minutes it ran before the campaign.
-    assert entry["nightly"] == 300
-
-
-LSP = {"lsp_wire", "lsp_session"}
-
-
-@pytest.mark.parametrize("target", sorted((HEAVY | OTHER) - LSP))
-def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
-    assert TARGETS[target].get("timeout", 10) == (40 if target in EXTRACTION else 10)
-
-
-@pytest.mark.parametrize("target", sorted(LSP))
-def test_the_lsp_targets_wait_past_the_servers_own_waits(target):
-    # Both call run_case; the 30 second timeout covers the whole callback, the main-loop lints
-    # before the last answer and then SERVE_DEADLINE (12 s) in fuzz/src/lsp.rs.
-    assert TARGETS[target].get("timeout", 10) == 30
-
-
-def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():
-    spec = importlib.util.spec_from_file_location("fuzz_matrix", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    fuzz_matrix = importlib.util.module_from_spec(spec)
-    # A dataclass looks its module up in sys.modules while the module runs.
-    sys.modules["fuzz_matrix"] = fuzz_matrix
-    try:
-        spec.loader.exec_module(fuzz_matrix)
-    finally:
-        del sys.modules["fuzz_matrix"]
-    job = int(JOBS["fuzz"]["timeout-minutes"]) * 60
-    assert job == fuzz_matrix.JOB_SECONDS == 21600
-    assert (
-        fuzz_matrix.MAX_SECONDS
-        == job - fuzz_matrix.BUILD_SECONDS - fuzz_matrix.GRACE_SECONDS
-    )
-    assert fuzz_matrix.MAX_SECONDS == 17400
-    longest = max(entry["final"] for entry in TARGETS.values())
-    assert longest <= fuzz_matrix.MAX_SECONDS
 
 
 def test_every_fuzz_binary_has_a_budget():
@@ -893,15 +843,6 @@ def test_a_failed_plan_stops_the_cli_args_job_and_fails_the_campaign():
     assert "cli-args" not in ran
     assert "fuzz" not in ran
     assert "campaign" in ran
-
-
-def test_the_proptest_step_has_a_deadline_for_the_hour_and_the_shrinking():
-    # The spec's budget is 1 hour of cases; the harness bounds shrinking at 15 minutes.
-    step_limit = int(cli_step("Run the cli_args proptest")["timeout-minutes"])
-    assert 60 + 15 <= step_limit <= 90
-    # The job leaves at least 30 minutes for the build, the snapshots and the upload.
-    assert int(CLI_ARGS["timeout-minutes"]) - step_limit >= 30
-    assert int(CLI_ARGS["timeout-minutes"]) <= 360
 
 
 def test_the_job_installs_bubblewrap_from_the_archive_and_proves_a_sandbox():

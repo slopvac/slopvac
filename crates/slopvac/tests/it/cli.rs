@@ -661,7 +661,7 @@ fn offline_version_document() -> serde_json::Value {
 }
 
 #[test]
-fn version_json_lists_supported_versions_from_the_owning_crates() {
+fn heavy_version_json_lists_supported_versions_from_the_owning_crates() {
     let doc = offline_version_document();
     assert_eq!(
         doc["schema_versions"],
@@ -734,7 +734,7 @@ fn raw_version_output(mut cmd: Command, cache: &std::path::Path, args: &[&str]) 
 }
 
 #[test]
-fn version_json_bytes_offline() {
+fn heavy_version_json_bytes_offline() {
     let cache = controlled_root();
     let raw = raw_version_output(
         installed_copy(cache.path(), true),
@@ -745,7 +745,7 @@ fn version_json_bytes_offline() {
 }
 
 #[test]
-fn version_json_bytes_online_with_a_cached_newer_release() {
+fn heavy_version_json_bytes_online_with_a_cached_newer_release() {
     let cache = cache_with_newer_release();
     let mut cmd = installed_copy(cache.path(), true);
     enable_updates(&mut cmd);
@@ -765,7 +765,7 @@ fn version_json_bytes_online_with_a_cached_newer_release() {
 /// With no receipt and a path no install-method rule matches, the notice links to Releases and
 /// the document carries no `x-upgrade-command`.
 #[test]
-fn version_json_bytes_unmanaged_install() {
+fn heavy_version_json_bytes_unmanaged_install() {
     let cache = cache_with_newer_release();
     let mut cmd = installed_copy(cache.path(), false);
     enable_updates(&mut cmd);
@@ -1579,7 +1579,7 @@ fn stopped_reader_run(documents: usize) -> Stopped {
 }
 
 #[test]
-fn lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout() {
+fn nightly_lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout() {
     // The scenario needs diagnostics still queued behind the shutdown response. How many
     // are depends on the machine's speed, so grow the load until the run shows they were.
     let mut seen = Vec::new();

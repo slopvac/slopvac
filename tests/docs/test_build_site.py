@@ -297,7 +297,16 @@ def test_protocol_hook_points_pair_each_kind_with_its_method_and_types(
     ) in page
     assert "| `binary-extractor` | `binary-extractor/extract` |" in page
     kinds = page.split("## Hook points")[1].split("## Capabilities")[0]
-    assert kinds.count("\n| `") == 8
+    schema = json.loads(
+        (REAL_SCHEMAS / "plugin-protocol.schema.json").read_text(encoding="utf-8")
+    )
+    methods = [
+        call["if"]["properties"]["method"]["const"]
+        for call in schema["$defs"]["Call"]["allOf"]
+    ]
+    assert re.findall(r"\n\| `[^`]+` \| `([^`]+)` \|", kinds) == [
+        m for m in methods if "/" in m and not m.startswith("$/")
+    ]
 
 
 def test_protocol_capabilities_show_declaration_offer_and_reply_fields(

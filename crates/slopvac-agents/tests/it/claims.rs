@@ -383,7 +383,7 @@ fn doubled_hyphens_in_a_quoted_span_split_like_ordinary_tokens() {
 }
 
 #[test]
-fn many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code() {
+fn nightly_many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code() {
     // 30 paragraphs of 10000 sentences of 4 bytes, about 1.2 MB. Each paragraph fits the
     // budget of its own length, 5,000 + 65,536, but the 300000 sentences of all of them pass
     // the budget of the whole text, about 150,000 + 65,536.
@@ -399,7 +399,8 @@ fn many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_cod
 }
 
 #[test]
-fn a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget() {
+fn nightly_a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget()
+ {
     // 300000 sentences of 4 bytes, "Go. ": 1,200,000 bytes plus the newline. One sentence
     // for every 8 bytes, plus 65,536, is 150,000 + 65,536 = 215,536, so the paragraph is not
     // segmented, and the refusal names that limit and none of the text.
@@ -511,7 +512,7 @@ mod alignment_work {
     }
 
     #[test]
-    fn identical_segments_are_paired_without_scoring_any_pair() {
+    fn nightly_identical_segments_are_paired_without_scoring_any_pair() {
         for n in [1_000, 4_000, 16_000] {
             let text = "Word. ".repeat(n);
             let (done, report) = measured(&text, &text);
@@ -546,7 +547,7 @@ mod alignment_work {
     }
 
     #[test]
-    fn one_wide_segment_against_many_one_token_segments_takes_linear_work() {
+    fn nightly_one_wide_segment_against_many_one_token_segments_takes_linear_work() {
         // The wide vector is read once for its norm, not once for each of the n pairs.
         for n in [2_000, 8_000] {
             let old = (0..n).fold(String::new(), |mut t, i| {
@@ -714,7 +715,7 @@ mod alignment_work {
     /// except two that it holds inside a longer word. Each literal was searched for in the whole revision, so this took
     /// minutes at 1 MB.
     #[test]
-    fn many_unaligned_literals_are_found_lost_or_kept_in_one_pass() {
+    fn nightly_many_unaligned_literals_are_found_lost_or_kept_in_one_pass() {
         let n = 10_000;
         let old = (0..n).fold(String::new(), |mut text, i| {
             write!(text, "Run `cmd{i}` now. ").unwrap();

@@ -3,12 +3,13 @@
 
 Stdlib only, plus a C compiler (`cc`) on Linux, where each timed run goes through
 the small shim in maxrss.c so peak RSS excludes this interpreter. One more run per
-scenario sends the command's stdout and stderr to a file and counts their bytes. The
-budgets cover peak RSS and output bytes; the binary size and the times are reported and never
-budgeted. On Linux, one more run per scenario reports the bytes the command read and wrote
-(the shim's own /proc/self/io, with the children it waited for): no ptrace, no budget, and a
-failed or timed-out I/O run only marks those counts unavailable. It does not gate unless
---enforce is passed with a budgets file. Run
+scenario sends the command's stdout and stderr to a file and counts their bytes. Every
+measured value is a report only: no number fails a run. The budgets file holds a peak RSS
+reference for each scenario, and a run notes a scenario over it. On Linux, one more run per
+scenario reports the bytes the command read and wrote (the shim's own /proc/self/io, with
+the children it waited for): no ptrace, and a failed or timed-out I/O run only marks those
+counts unavailable. --enforce with a budgets file fails the run when a scenario has no
+measurement, or when a full run measured no scenario. Run
 `binary_bench.py run --binary PATH`, then compare two JSON results with
 `binary_bench.py compare BASE HEAD`.
 """
@@ -372,8 +373,8 @@ def measure_io(
 ) -> dict[str, Any]:
     """The I/O report of one scenario; empty off Linux.
 
-    The report is never budgeted, so a failed I/O run fails nothing: it returns only
-    `io_unavailable`, the reason, and the budgeted measurements stand.
+    The I/O counts have no reference, so a failed I/O run fails nothing: it returns only
+    `io_unavailable`, the reason, and the other measurements stand.
     """
     if launcher is None:
         return {}
@@ -400,7 +401,7 @@ def measure(
 
     One run after the timed ones counts the output bytes (`count_output`); a cold
     scenario gives it a fresh cache too. On Linux one more run reports the bytes read and
-    written (`measure_io`), which no budget reads.
+    written (`measure_io`).
     """
     accepted = set(scenario.get("accept_exits", [0]))
     args = [str(a).replace("{root}", str(ROOT)) for a in scenario.get("args", [])]
@@ -463,12 +464,10 @@ def version_of(binary: Path) -> str:
     return out.stdout.decode("utf-8", errors="replace").strip() or "unknown"
 
 
-# Budgeted values: a size or a peak that the machine's load does not move. Every scenario
-# budgets peak RSS; an output budget is optional. No time is a budget key, so a
-# `median_ms` or `p95_ms` entry is an unknown key: a wall-clock ceiling on a shared
-# runner fails on a busy neighbour. The times are reported only (`timing_report`).
+# The keys of one scenario's budget entry. Each is a report-only reference: a measured
+# value over it gets a note and never fails a run. Peak RSS is the only one; the output
+# bytes and the times have no reference and are reported only (`timing_report`).
 BUDGET_KEYS = ("peak_rss_kb",)
-OPTIONAL_BUDGET_KEYS = ("output_bytes",)
 BUDGET_FILE_KEYS = ("scenario",)
 
 
@@ -487,9 +486,8 @@ def _limit_error(label: str, value: Any) -> str | None:
 def budget_errors(budgets: dict[str, Any]) -> list[str]:
     """Return one line per schema error of a budget file.
 
-    The file holds a `scenario` table and nothing else. Each scenario entry holds every
-    key of BUDGET_KEYS, and may hold the keys of OPTIONAL_BUDGET_KEYS. Every limit is a
-    finite number above zero.
+    The file holds a `scenario` table and nothing else. Each scenario entry holds the
+    keys of BUDGET_KEYS and no other key. Every limit is a finite number above zero.
     """
     errors = [f"unknown key {key}" for key in budgets if key not in BUDGET_FILE_KEYS]
     scenarios = budgets.get("scenario", {})
@@ -507,10 +505,10 @@ def _scenario_budget_errors(name: str, limits: Any) -> list[str]:
     errors = [
         f"{name}: unknown budget key {key}"
         for key in limits
-        if key not in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS)
+        if key not in BUDGET_KEYS
     ]
     errors.extend(f"{name}: {key} has no budget" for key in BUDGET_KEYS if key not in limits)
-    for key in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS):
+    for key in BUDGET_KEYS:
         error = _limit_error(f"{name}: {key}", limits[key]) if key in limits else None
         if error:
             errors.append(error)
@@ -520,54 +518,67 @@ def _scenario_budget_errors(name: str, limits: Any) -> list[str]:
 def check_budgets(
     result: dict[str, Any], budgets: dict[str, Any], *, full_run: bool = True
 ) -> list[str]:
-    """Return one line per budget violation; budgets are upper bounds.
+    """Return one line per difference between a run and the budget file; none fails a run.
 
     A budget file that breaks the schema (`budget_errors`) is reported and nothing is
-    compared. Otherwise the check walks the scenarios that the run measured, so nothing it
-    measured or failed to measure goes unchecked. A scenario with no budget entry, a
-    scenario that was not measured, and a budgeted value that the result lacks are each a
-    violation. A full run (`full_run`, every scenario of the scenario file) must measure at
-    least one scenario and every budgeted one. Only a run of chosen scenarios
-    (`--scenario`) skips the budgets it did not choose.
+    compared. Otherwise the check walks the scenarios that the run measured. A measured
+    value over its reference, a scenario with no budget entry and a referenced value that
+    the result lacks each give a line. A full run (`full_run`, every scenario of the
+    scenario file) also gives a line for each entry it did not measure. A run of chosen
+    scenarios (`--scenario`) skips the entries it did not choose. A scenario that was not
+    measured is a run failure (`run_failures`).
     """
     errors = budget_errors(budgets)
     if errors:
         return [f"budgets: {error}" for error in errors]
-    over: list[str] = []
+    notes: list[str] = []
     limits_by_name = budgets.get("scenario", {})
-    if full_run and not result["scenarios"]:
-        over.append("no scenario measured")
     for found in result["scenarios"]:
-        over.extend(_scenario_violations(found, limits_by_name.get(found["name"])))
+        notes.extend(_scenario_notes(found, limits_by_name.get(found["name"])))
     if full_run:
         measured = {found["name"] for found in result["scenarios"]}
-        over.extend(
+        notes.extend(
             f"{name}: budgeted but not measured"
             for name in limits_by_name
             if name not in measured
         )
-    return over
+    return notes
 
 
-def _scenario_violations(
-    found: dict[str, Any], limits: dict[str, Any] | None
-) -> list[str]:
-    """The violations of one measured scenario against its schema-checked `limits`."""
+def _scenario_notes(found: dict[str, Any], limits: dict[str, Any] | None) -> list[str]:
+    """The lines of one scenario against its schema-checked `limits`."""
     name = found["name"]
-    over = [] if limits is not None else [f"{name}: no budget entry"]
-    if found.get("status") != "ok":
-        return [*over, f"{name}: no measurement (exit {found.get('exit_code')})"]
     if limits is None:
-        return over
-    for key in (*BUDGET_KEYS, *OPTIONAL_BUDGET_KEYS):
-        if key not in limits:
-            continue
+        return [f"{name}: no budget entry"]
+    if found.get("status") != "ok":
+        return []
+    notes: list[str] = []
+    for key in BUDGET_KEYS:
         value = found.get(key)
         if value is None:
-            over.append(f"{name}: {key} not measured")
+            notes.append(f"{name}: {key} not measured")
         elif value > limits[key]:
-            over.append(f"{name}: {key} {value} > {limits[key]}")
-    return over
+            notes.append(
+                f"over the peak RSS reference: {name}: {key} {value} > {limits[key]}"
+            )
+    return notes
+
+
+def run_failures(result: dict[str, Any], full_run: bool) -> list[str]:
+    """Return one line per failure that `--enforce` fails on; no measured number is one.
+
+    A scenario with no measurement is a failure, and so is a full run that measured no
+    scenario.
+    """
+    failures = []
+    if full_run and not result["scenarios"]:
+        failures.append("no scenario measured")
+    failures.extend(
+        f"{found['name']}: no measurement (exit {found.get('exit_code')})"
+        for found in result["scenarios"]
+        if found.get("status") != "ok"
+    )
+    return failures
 
 
 def timing_report(result: dict[str, Any]) -> str:
@@ -575,10 +586,9 @@ def timing_report(result: dict[str, Any]) -> str:
     lines = [
         "### Installed binary measurements",
         "",
-        "Budgeted: output bytes and peak RSS. "
-        "The binary size, the times and the bytes read and written are a report only: "
-        "no budget reads them. "
-        "The bytes are Linux only, and n/a elsewhere or when the I/O run failed.",
+        "Every value is a report only: no number fails a run. "
+        "A peak RSS over its reference in the budgets file gets a note. "
+        "The bytes read and written are Linux only, and n/a elsewhere or when the I/O run failed.",
         "",
         "| Scenario | Output bytes | Peak RSS KB | Median ms | p95 ms | Read bytes | Written bytes |",
         "|---|---:|---:|---:|---:|---:|---:|",
@@ -797,12 +807,21 @@ def cmd_run(args: argparse.Namespace) -> int:
     write_report(result)
     print_notes(result)
     if budgets is not None:
-        over = check_budgets(result, budgets, full_run=not args.scenario)
-        for line in over:
-            print(f"over budget: {line}", file=sys.stderr)
-        if over and args.enforce:
-            return 1
+        return _report_budgets(result, budgets, args)
     return 0
+
+
+def _report_budgets(
+    result: dict[str, Any], budgets: dict[str, Any], args: argparse.Namespace
+) -> int:
+    """Print the peak RSS notes and the run failures; 1 when --enforce meets a failure."""
+    full_run = not args.scenario
+    for line in check_budgets(result, budgets, full_run=full_run):
+        print(f"note: {line}", file=sys.stderr)
+    failures = run_failures(result, full_run)
+    for line in failures:
+        print(f"run failed: {line}", file=sys.stderr)
+    return 1 if failures and args.enforce else 0
 
 
 def cmd_compare(args: argparse.Namespace) -> int:

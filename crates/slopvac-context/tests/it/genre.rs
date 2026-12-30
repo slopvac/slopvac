@@ -927,7 +927,7 @@ mod error_sources {
     }
 
     #[test]
-    fn a_glob_set_that_fails_to_build_keeps_its_source() {
+    fn nightly_a_glob_set_that_fails_to_build_keeps_its_source() {
         // Each pattern parses, but the combined matcher is too large to build.
         let huge = "?".repeat(3_000_000);
         let err = files_match(&[huge], "a.md").unwrap_err();
@@ -936,7 +936,7 @@ mod error_sources {
     }
 
     #[test]
-    fn pattern_errors_keep_their_source() {
+    fn nightly_pattern_errors_keep_their_source() {
         assert!(has_source(&Pattern::new("(").unwrap_err()));
         let p = Pattern::new("^(a+)+$").unwrap();
         let text = format!("{}b", "a".repeat(64));

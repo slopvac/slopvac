@@ -101,7 +101,7 @@ fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
 /// A front-matter `categories` or `rules` level reaches lint for its document, and a `rules`
 /// entry beats a `categories` entry (slopvac-8l4.3.78; `docs/contract/config.md`, section 3).
 #[test]
-fn front_matter_category_and_rule_levels_reach_lint() {
+fn nightly_front_matter_category_and_rule_levels_reach_lint() {
     let plain = semicolon_levels(LEVELS_CONFIG, "");
     // STE ships off, so without a block the rule does not report.
     assert_eq!(plain, Vec::<String>::new(), "the level without a block");
@@ -427,7 +427,7 @@ fn score_and_rules(config: &str) -> (f64, Vec<String>) {
 /// finding and a weight of 50, so while it counts it lifts the weighted category score. The
 /// high density budget keeps the whole-document score from masking the weighted score.
 #[test]
-fn an_off_category_scores_as_a_category_of_weight_zero() {
+fn nightly_an_off_category_scores_as_a_category_of_weight_zero() {
     let scored = format!("{CONFIG}\n[thresholds]\nmax_total_per_100_words = 1000.0\n");
     let base = format!("{scored}\n[categories.orwell]\nweight = 50.0\n");
     let (on, on_rules) = score_and_rules(&base);

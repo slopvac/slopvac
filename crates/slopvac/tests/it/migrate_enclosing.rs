@@ -133,7 +133,7 @@ fn planned(root: &Path, home: &Path) -> std::result::Result<Vec<PathBuf>, slopva
 #[case::oversized(oversized())]
 #[case::malformed(MALFORMED.to_owned())]
 #[case::too_deep(too_deep())]
-fn an_enclosing_config_that_fails_to_load_is_skipped_by_lint_and_migrate(
+fn nightly_an_enclosing_config_that_fails_to_load_is_skipped_by_lint_and_migrate(
     #[case] enclosing: String,
 ) -> Result {
     let guard = tempfile::tempdir()?;
@@ -181,7 +181,7 @@ fn is_failure(
 #[case::oversized(oversized(), true, false)]
 #[case::malformed(MALFORMED.to_owned(), false, false)]
 #[case::too_deep(too_deep(), false, true)]
-fn a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate(
+fn heavy_a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate(
     #[case] nearest: String,
     #[case] too_large: bool,
     #[case] plan_refuses: bool,
@@ -219,7 +219,7 @@ fn a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate(
 #[case::oversized(oversized(), "config-too-large", true)]
 #[case::malformed(MALFORMED.to_owned(), "config-parse", false)]
 #[case::too_deep(too_deep(), "config-unknown-key", false)]
-fn a_run_root_config_above_a_configless_root_that_fails_to_load_stops_migrate_and_its_inputs(
+fn nightly_a_run_root_config_above_a_configless_root_that_fails_to_load_stops_migrate_and_its_inputs(
     #[case] above: String,
     #[case] code: &str,
     #[case] too_large: bool,
@@ -262,7 +262,7 @@ fn a_run_root_config_above_a_configless_root_that_fails_to_load_stops_migrate_an
 #[case::dotfile(Some(("a/.slopvac.toml", "profile = \"strict\"\n")))]
 #[case::pyproject(Some(("a/pyproject.toml", "[tool.slopvac]\nprofile = \"strict\"\n")))]
 #[case::no_source(None)]
-fn a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints(
+fn heavy_a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints(
     #[case] legacy: Option<(&str, &str)>,
 ) -> Result {
     let guard = tempfile::tempdir()?;
@@ -297,7 +297,7 @@ fn a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints(
 /// covers: lint leaves it out, and both sides of the real comparison leave it out too, while
 /// they still lint the document that it does not exclude.
 #[test]
-fn an_exclude_above_the_root_keeps_a_document_out_of_the_comparison() -> Result {
+fn nightly_an_exclude_above_the_root_keeps_a_document_out_of_the_comparison() -> Result {
     let guard = tempfile::tempdir()?;
     let (repo, home) = repository(guard.path())?;
     write(

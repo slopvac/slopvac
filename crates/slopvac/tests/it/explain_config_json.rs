@@ -964,7 +964,7 @@ fn a_refused_directive_genre_still_reports_a_front_matter_error(#[case] args: &[
 /// the findings, and in explain the genre-layer profile, that it gets alone; only `a.md` is
 /// refused.
 #[test]
-fn an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings() {
+fn nightly_an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings() {
     let dir = project_with(&format!(
         "schema_version = 3\n\n[[genres]]\nfiles = [\"a.md\"]\ngenre = \"{UNREGISTERED}\"\n"
     ));

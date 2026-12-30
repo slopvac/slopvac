@@ -950,7 +950,7 @@ fn formats_without_a_comment_language_still_read_line_markers(
 }
 
 #[test]
-fn a_source_the_extractor_refuses_still_yields_its_directives() {
+fn nightly_a_source_the_extractor_refuses_still_yields_its_directives() {
     // One byte past the extractor's 64 MiB cap.
     let mut doc = String::from("# slopvac: locale=en-GB\n");
     doc.push_str(&" ".repeat(64 * 1024 * 1024));
@@ -978,10 +978,8 @@ const UNCLOSED_NEXT_LINE_BLOCK: &str = "/*\n slopvac: locale=en-GB\n rules.core:
 #[rstest]
 #[case::same_line_c("a.c", SAME_LINE_BLOCK.to_owned())]
 #[case::same_line_objective_c("a.m", SAME_LINE_BLOCK.to_owned())]
-#[case::same_line_refused_c("big.c", past_the_extractor_cap(SAME_LINE_BLOCK))]
 #[case::next_line_c("a.c", NEXT_LINE_BLOCK.to_owned())]
 #[case::next_line_objective_c("a.m", NEXT_LINE_BLOCK.to_owned())]
-#[case::next_line_refused_c("big.c", past_the_extractor_cap(NEXT_LINE_BLOCK))]
 #[case::unclosed_next_line_objective_c("a.m", UNCLOSED_NEXT_LINE_BLOCK.to_owned())]
 fn a_multi_line_block_directive_read_line_by_line_keeps_every_field(
     #[case] file: &str,
@@ -1003,14 +1001,34 @@ fn a_multi_line_block_directive_read_line_by_line_keeps_every_field(
     );
 }
 
+// The cases of `a_multi_line_block_directive_read_line_by_line_keeps_every_field` that run in the nightly tier.
+#[rstest]
+#[case::same_line_refused_c("big.c", past_the_extractor_cap(SAME_LINE_BLOCK))]
+#[case::next_line_refused_c("big.c", past_the_extractor_cap(NEXT_LINE_BLOCK))]
+fn nightly_a_multi_line_block_directive_read_line_by_line_keeps_every_field(
+    #[case] file: &str,
+    #[case] doc: String,
+) {
+    a_multi_line_block_directive_read_line_by_line_keeps_every_field(file, doc);
+}
+
 /// A block comment read line by line is one comment: a line marker inside it opens no
 /// directive, as in a source the extractor reads.
 #[rstest]
 #[case::c("a.c", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
 #[case::objective_c("a.m", "/*\n// slopvac: locale=fr\n*/\n".to_owned())]
-#[case::refused_c("big.c", past_the_extractor_cap("/*\n// slopvac: locale=fr\n*/\n"))]
 fn a_line_marker_inside_a_block_comment_is_no_directive(#[case] file: &str, #[case] doc: String) {
     assert_eq!(found(&doc, file), 0);
+}
+
+// The cases of `a_line_marker_inside_a_block_comment_is_no_directive` that run in the nightly tier.
+#[rstest]
+#[case::refused_c("big.c", past_the_extractor_cap("/*\n// slopvac: locale=fr\n*/\n"))]
+fn nightly_a_line_marker_inside_a_block_comment_is_no_directive(
+    #[case] file: &str,
+    #[case] doc: String,
+) {
+    a_line_marker_inside_a_block_comment_is_no_directive(file, doc);
 }
 
 #[test]

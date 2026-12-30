@@ -139,7 +139,7 @@ fn hostile_shapes(n: usize) -> Vec<(&'static str, String)> {
 const SLOPE_SLACK: usize = 256;
 
 #[test]
-fn hostile_input_shapes_cost_linear_work_within_the_bound_and_stay_valid() {
+fn nightly_hostile_input_shapes_cost_linear_work_within_the_bound_and_stay_valid() {
     // Every size repeats each shape far past the depth cap (512) and the table cap (16), so
     // every cap is in force. Work, not time: the count does not depend on how loaded the
     // machine is. Linear work grows by the same amount for each further `n` repeats, and
@@ -345,7 +345,7 @@ fn nested_svg_and_group_pairs_cost_a_fixed_amount_each() {
 }
 
 #[test]
-fn nested_tables_cost_a_fixed_amount_each() {
+fn nightly_nested_tables_cost_a_fixed_amount_each() {
     let n = 100_000;
     let source = "<table><tr><td>".repeat(n) + "x";
     let stats = stats(&source);
@@ -357,7 +357,7 @@ fn nested_tables_cost_a_fixed_amount_each() {
 }
 
 #[test]
-fn counting_the_open_elements_costs_the_cap_per_tag_at_most() {
+fn nightly_counting_the_open_elements_costs_the_cap_per_tag_at_most() {
     // Close one element and open another at the cap, over and over. Each pair makes the
     // parser count the stack once, and a count visits at most the cap plus a few.
     let n = 50_000;

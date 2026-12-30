@@ -301,7 +301,7 @@ fn mutation() -> impl Strategy<Value = Mutation> {
 proptest! {
     /// Whatever Rust decodes, it must write back in a shape the published schema accepts.
     #[test]
-    fn decoded_mutations_reserialize_schema_valid(
+    fn nightly_decoded_mutations_reserialize_schema_valid(
         fixture in any::<Index>(),
         edits in prop::collection::vec((any::<Index>(), mutation()), 1..4),
     ) {
@@ -497,7 +497,7 @@ fn layer() -> impl Strategy<Value = ConfigLayer> {
 
 proptest! {
     #[test]
-    fn constructor_built_reports_serialize_schema_valid(
+    fn nightly_constructor_built_reports_serialize_schema_valid(
         density in 0.0f64..1.0e9,
         score in 0.0f64..=100.0,
         count in 0usize..1000,

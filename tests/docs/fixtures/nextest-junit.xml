@@ -3,9 +3,9 @@
     <testsuite name="slopvac::it" tests="6" skipped="0" errors="0" failures="0">
         <testcase name="hooks_s5_write::check_writes_nothing" classname="slopvac::it" time="0"/>
         <testcase name="hooks_s5_write::without_apply_nothing_is_written" classname="slopvac::it" time="0"/>
-        <testcase name="hooks_s5_write::a_resumed_apply_completes_the_plan" classname="slopvac::it" time="0"/>
-        <testcase name="hooks_s5_write::check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1" classname="slopvac::it" time="0"/>
+        <testcase name="hooks_s5_write::heavy_a_resumed_apply_completes_the_plan" classname="slopvac::it" time="0"/>
+        <testcase name="hooks_s5_write::heavy_check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1" classname="slopvac::it" time="0"/>
         <testcase name="hooks_s6_plan::the_plan_shows_one_file_per_entry_with_the_path_escaped" classname="slopvac::it" time="0"/>
-        <testcase name="hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove" classname="slopvac::it" time="0"/>
+        <testcase name="hooks_s6_plan::heavy_the_setup_lifecycle_runs_plan_apply_check_edit_and_remove" classname="slopvac::it" time="0"/>
     </testsuite>
 </testsuites>

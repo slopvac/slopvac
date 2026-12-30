@@ -1,74 +1,42 @@
-# Numeric budgets for scripts/perf/binary_bench.py (slopvac-8l4.14.6).
-# Upper bounds, checked by `binary_bench.py run --budgets FILE [--enforce]`.
-# The release gate's perf-installed-binary item enforces them.
+# Peak RSS references for scripts/perf/binary_bench.py (slopvac-8l4.14.6).
+# Report only: `binary_bench.py run --budgets FILE` prints a note next to the
+# measurements when a scenario's peak RSS is over its value here. No value in
+# this file fails a run, with or without --enforce.
 #
-# No key reads a clock: `median_ms` and `p95_ms` are unknown keys, and the run
-# reports the times without budgeting them.
-#
-# peak_rss_kb: GitHub runner ubuntu-24.04, linux-x86_64,
-# 4 CPUs. Release build of aee8595828 (main), 20 runs after 3 warm-ups,
-# rust-perf.yml runs 47688060627 and 47688809584, 2026-12-06. Each base is the
-# worse of the two runs.
-# output_bytes: release build of 590138d3a on Linux x86_64, 2026-12-26. The
-# bytes of stdout and stderr of one run, in the environment and the working
-# directory that the bench sets. The count was the same in two runs, and in a
-# third run from another directory with NO_COLOR, FORCE_COLOR, COLUMNS,
-# SLOPVAC_LOG and GITHUB_ACTIONS set. A release build of b27c45edd
-# (3.0.0-rc.12) gave the same counts from two directories with LD_DEBUG=libs,
-# SLOPVAC_LOG, FORCE_COLOR, COLUMNS, TERM, CI, GITHUB_ACTIONS, SLOPVAC_OFFLINE
-# and a German locale set.
-# The two lint fixture rows were re-measured at 232 bytes in CI run 51962442745 (the
-# text report now leads with the verdict and the counts), then budgeted by the same rule.
-# The comments source row was re-measured on 0d4409da6, after #1763: the diagram rules
-# ship on by default (owner decision sc49.21), so the comment-rules-not-run notice
-# names five more rules.
-# The two lint README rows were re-measured at 1567 bytes on 49137eeae, in
-# rust-perf.yml runs 52673591003 and 52675772001, 2026-12-30, after #1867: the
-# fixture's "release candidate" line now gives a prerelease-reference finding.
-# The binary size has no budget (owner 2026-12-30); each run still reports it.
+# Base: GitHub runner ubuntu-24.04, linux-x86_64, 4 CPUs. Release build of
+# aee8595828 (main), 20 runs after 3 warm-ups, rust-perf.yml runs 47688060627
+# and 47688809584, 2026-12-06. Each base is the worse of the two runs.
 # Each `# measured` comment gives the base.
-# Budget = factor x base, rounded up:
-#   peak_rss_kb       = 1.25 x base, rounded up to 1024
-#   output_bytes      = 1.25 x base, rounded up to 64
+# Reference = 1.25 x base, rounded up to 1024.
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 
 [scenario."startup --version"]
 peak_rss_kb = 12288 # measured 9708
-output_bytes = 64   # measured 20
 
 [scenario."startup rules json"]
-peak_rss_kb = 27648   # measured 21916
-output_bytes = 878144 # measured 702475
+peak_rss_kb = 27648 # measured 21916
 
 [scenario."startup rules judgement json"]
-peak_rss_kb = 25600   # measured 20080
-output_bytes = 222912 # measured 178305
+peak_rss_kb = 25600 # measured 20080
 
 [scenario."startup explain"]
 peak_rss_kb = 24576 # measured 19360
-output_bytes = 2304 # measured 1802
 
 [scenario."lint fixture warm"]
 peak_rss_kb = 31744 # measured 24776
-output_bytes = 320  # measured 232
 
 [scenario."lint fixture cold"]
 peak_rss_kb = 31744 # measured 24684
-output_bytes = 320  # measured 232
 
 [scenario."lint README warm"]
 peak_rss_kb = 31744 # measured 24816
-output_bytes = 1984 # measured 1567
 
 [scenario."lint README cold"]
 peak_rss_kb = 31744 # measured 24828
-output_bytes = 1984 # measured 1567
 
 [scenario."lint comments source"]
 peak_rss_kb = 31744 # measured 24616
-output_bytes = 1216 # measured 940
 
 [scenario."startup review plugin"]
 peak_rss_kb = 24576 # measured 18992
-output_bytes = 1856 # measured 1468

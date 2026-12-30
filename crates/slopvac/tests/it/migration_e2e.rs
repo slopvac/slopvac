@@ -449,7 +449,7 @@ mod migration_e2e {
     #[case::blocklist_guard("blocklist-guard")]
     #[case::directives_steering("directives-steering")]
     #[case::pyproject("pyproject")]
-    fn preserve_keeps_the_2x_level_of_every_rule_in_each_document(
+    fn nightly_preserve_keeps_the_2x_level_of_every_rule_in_each_document(
         #[case] name: &str,
     ) -> TestResult {
         assert!(MEASURED.contains(&name), "{name} is not in MEASURED");
@@ -620,7 +620,7 @@ mod migration_e2e {
     #[case::blocklist_guard("blocklist-guard", Mode::Preserve)]
     #[case::directives_steering("directives-steering", Mode::Preserve)]
     #[case::pyproject("pyproject", Mode::Preserve)]
-    fn restore_returns_the_tree_byte_for_byte(
+    fn heavy_restore_returns_the_tree_byte_for_byte(
         #[case] name: &str,
         #[case] mode: Mode,
     ) -> TestResult {
@@ -656,7 +656,7 @@ mod migration_e2e {
     /// Two projects share one cache directory. `migrate --restore` in the second removes only
     /// its own record: the record directory and the first project's record stay byte for byte.
     #[test]
-    fn restore_keeps_the_record_of_another_project() -> TestResult {
+    fn nightly_restore_keeps_the_record_of_another_project() -> TestResult {
         let first = Project::of("blocklist-guard")?;
         let second = Project::of("pyproject")?;
         let cache = first.cache.path();

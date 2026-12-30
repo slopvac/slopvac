@@ -19,7 +19,7 @@ fn engine() -> Engine {
 #[case::tags(common::over_the_tag_ceiling(), "context tags")]
 #[case::sentences(common::over_the_sentence_budget(), "sentences")]
 #[case::table_cells(common::over_the_cell_budget(CELL_MARKER), "table cells")]
-fn a_refusal_names_its_budget_and_limit_and_none_of_the_document(
+fn nightly_a_refusal_names_its_budget_and_limit_and_none_of_the_document(
     #[case] input: (String, usize),
     #[case] noun: &str,
 ) {

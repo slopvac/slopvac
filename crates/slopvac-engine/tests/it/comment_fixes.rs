@@ -473,7 +473,7 @@ fn many_independent_fixes_all_apply(#[case] n: usize) {
 /// [`many_independent_fixes_all_apply`] on 20,000 comment lines, which takes tens of seconds,
 /// so it runs in the nightly tier (`.config/nextest.toml`).
 #[test]
-fn twenty_thousand_independent_fixes_all_apply() {
+fn nightly_twenty_thousand_independent_fixes_all_apply() {
     independent_fixes_all_apply(20_000);
 }
 

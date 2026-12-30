@@ -397,7 +397,7 @@ mod golden {
     }
 
     #[rstest]
-    fn rule_examples(
+    fn heavy_rule_examples(
         #[values("legacy", "default")] config: &str,
         #[values("strict", "normal", "relaxed")] profile: &str,
     ) {
@@ -413,7 +413,7 @@ mod golden {
     }
 
     #[rstest]
-    fn format_samples(
+    fn heavy_format_samples(
         #[values("legacy", "default")] config: &str,
         #[values("strict", "normal", "relaxed")] profile: &str,
     ) {
@@ -421,7 +421,7 @@ mod golden {
     }
 
     #[rstest]
-    fn stacklok_pages(
+    fn nightly_stacklok_pages(
         #[values("legacy", "default")] config: &str,
         #[values("strict", "normal", "relaxed")] profile: &str,
     ) {
@@ -429,7 +429,7 @@ mod golden {
     }
 
     #[rstest]
-    fn corpus_documents(
+    fn heavy_corpus_documents(
         #[values("legacy", "default")] config: &str,
         #[values("strict", "normal", "relaxed")] profile: &str,
     ) {
@@ -437,7 +437,7 @@ mod golden {
     }
 
     #[rstest]
-    fn markdown_run(
+    fn nightly_markdown_run(
         #[values("legacy", "default")] config: &str,
         #[values("strict", "normal", "relaxed")] profile: &str,
     ) {

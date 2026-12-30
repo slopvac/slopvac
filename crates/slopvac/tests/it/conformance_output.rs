@@ -413,7 +413,7 @@ mod conformance {
 
     /// Conformance: C1
     #[test]
-    fn no_format_carries_an_escape_byte_on_a_pipe() {
+    fn nightly_no_format_carries_an_escape_byte_on_a_pipe() {
         let dir = project(FINDINGS);
         for format in FORMATS {
             let out = slopvac(dir.path())
@@ -468,9 +468,8 @@ mod conformance {
     /// Conformance: C2
     #[rstest]
     #[case::no_color_variable(&[], &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")])]
-    #[case::color_never(&["--color", "never"], &[("FORCE_COLOR", "1")])]
     #[case::no_color_flag(&["--no-color"], &[("FORCE_COLOR", "1")])]
-    fn colour_off_removes_every_escape_from_both_streams_with_logging_on(
+    fn heavy_colour_off_removes_every_escape_from_both_streams_with_logging_on(
         #[case] args: &[&str],
         #[case] env: &[(&str, &str)],
     ) {
@@ -488,9 +487,19 @@ mod conformance {
         }
     }
 
+    // The cases of `heavy_colour_off_removes_every_escape_from_both_streams_with_logging_on` that run in the nightly tier.
+    #[rstest]
+    #[case::color_never(&["--color", "never"], &[("FORCE_COLOR", "1")])]
+    fn nightly_colour_off_removes_every_escape_from_both_streams_with_logging_on(
+        #[case] args: &[&str],
+        #[case] env: &[(&str, &str)],
+    ) {
+        heavy_colour_off_removes_every_escape_from_both_streams_with_logging_on(args, env);
+    }
+
     /// Conformance: C3
     #[test]
-    fn color_always_colours_a_pipe_and_wins_over_no_color() {
+    fn heavy_color_always_colours_a_pipe_and_wins_over_no_color() {
         let plain = pretty(&[], &[]);
         assert!(!plain.contains('\u{1b}'), "{plain:?}");
         let forced = pretty(&["--color", "always"], &[]);

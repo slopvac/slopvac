@@ -30,7 +30,7 @@ fn two_fixers(first: &[&str], second: &[&str]) -> World {
 /// > A finding goes to the first fixer, in config order, when all of these hold: ... it matches
 /// > the fixer's `rules` ... no earlier fixer received it.
 #[test]
-fn a_finding_goes_to_the_first_fixer_in_config_order_only() {
+fn nightly_a_finding_goes_to_the_first_fixer_in_config_order_only() {
     let world = two_fixers(&[MARKETING], &[MARKETING, INFLATION]);
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
@@ -65,7 +65,7 @@ fn a_finding_goes_to_the_first_fixer_in_config_order_only() {
 ///
 /// Findings of rules the list does not name never reach the plugin.
 #[test]
-fn only_findings_of_the_listed_rules_are_sent() {
+fn heavy_only_findings_of_the_listed_rules_are_sent() {
     let world = acme(&[FIRST_PERSON], "");
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
@@ -79,7 +79,7 @@ fn only_findings_of_the_listed_rules_are_sent() {
 
 /// > `rules`, a list of rule ids or `<plugin>:*` patterns.
 #[test]
-fn a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
+fn heavy_a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
     let world = acme(&["core:*"], "");
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
@@ -118,7 +118,7 @@ fn a_finding_with_a_built_in_fix_is_not_sent() {
 ///
 /// A rule turned off in `[rules]` is not in the report, so it is not sent.
 #[test]
-fn a_rule_turned_off_is_not_sent() {
+fn heavy_a_rule_turned_off_is_not_sent() {
     let world = acme(
         &[MARKETING, INFLATION],
         "[rules]\n\"prose-discipline.marketing-lexicon\" = \"off\"\n",
@@ -136,7 +136,7 @@ fn a_rule_turned_off_is_not_sent() {
 
 /// > it is in the snapshot report, after categories ...
 #[test]
-fn a_category_turned_off_is_not_sent() {
+fn nightly_a_category_turned_off_is_not_sent() {
     let world = acme(
         &[MARKETING, INFLATION],
         "[categories]\n\"prose-inflation\" = \"off\"\n",
@@ -154,7 +154,7 @@ fn a_category_turned_off_is_not_sent() {
 
 /// > it is in the snapshot report, after ... directives ...
 #[test]
-fn a_finding_under_an_inline_directive_is_not_sent() {
+fn nightly_a_finding_under_an_inline_directive_is_not_sent() {
     let world = acme(&[MARKETING], "");
     world.write(
         "unused.md",
@@ -186,7 +186,7 @@ fn a_finding_under_an_inline_directive_is_not_sent() {
 
 /// > it is in the snapshot report, after ... the diff scope.
 #[test]
-fn a_finding_outside_the_changed_lines_is_not_sent() {
+fn nightly_a_finding_outside_the_changed_lines_is_not_sent() {
     let world = acme(&[MARKETING], "");
     world.write("a.md", "# T\n\nIt is effortless.\n\nThis is effortless.\n");
     world.commit_all();
@@ -203,7 +203,7 @@ fn a_finding_outside_the_changed_lines_is_not_sent() {
 /// A metric finding reports where the sentence it measured sits, but that span marks no text to
 /// replace: a fixer that lists the metric rule receives no request, and the file stays as it was.
 #[test]
-fn a_metric_finding_with_a_span_is_not_sent() {
+fn heavy_a_metric_finding_with_a_span_is_not_sent() {
     const SENTENCE_LENGTH: &str = "core:prose-craft.sentence-length";
     let world = acme(&[SENTENCE_LENGTH], "");
     let long = format!(
@@ -234,7 +234,7 @@ fn a_metric_finding_with_a_span_is_not_sent() {
 #[rstest::rstest]
 #[case::qualified("core:orwell.unsupported-evaluative")]
 #[case::bare("orwell.unsupported-evaluative")]
-fn a_renamed_rule_id_routes_the_new_rule_and_reports_the_rename(#[case] old: &str) {
+fn nightly_a_renamed_rule_id_routes_the_new_rule_and_reports_the_rename(#[case] old: &str) {
     let world = acme(&[old], "");
     world.write("a.md", DOC);
     let run = world.fix("a.md", &[]);

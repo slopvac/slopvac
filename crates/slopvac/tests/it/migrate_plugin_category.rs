@@ -153,7 +153,7 @@ fn stderr(out: &Output) -> String {
 }
 
 #[test]
-fn the_migrated_override_loads_beside_a_plugin_that_ships_a_diagram_and_a_terms_category() {
+fn nightly_the_migrated_override_loads_beside_a_plugin_that_ships_a_diagram_and_a_terms_category() {
     let sandbox = Sandbox::new();
     sandbox.migrate();
     sandbox.install_plugin();
@@ -173,7 +173,7 @@ fn the_migrated_override_loads_beside_a_plugin_that_ships_a_diagram_and_a_terms_
 }
 
 #[test]
-fn a_bare_added_category_key_beside_such_a_plugin_is_ambiguous() {
+fn nightly_a_bare_added_category_key_beside_such_a_plugin_is_ambiguous() {
     // The control for the test above: the plugin makes each bare key name two categories.
     let sandbox = Sandbox::new();
     sandbox.migrate();

@@ -39,12 +39,12 @@ const PIECES: &str = "(@doc |@moduledoc |@typedoc |~S|~s|raw|doc|\"\"\"|'''|\"|'
 
 proptest! {
     #[test]
-    fn elixir_docstrings_keep_the_position_contract(source in PIECES) {
+    fn heavy_elixir_docstrings_keep_the_position_contract(source in PIECES) {
         check(Language::Elixir, &source)?;
     }
 
     #[test]
-    fn julia_docstrings_keep_the_position_contract(source in PIECES) {
+    fn heavy_julia_docstrings_keep_the_position_contract(source in PIECES) {
         check(Language::Julia, &source)?;
     }
 }

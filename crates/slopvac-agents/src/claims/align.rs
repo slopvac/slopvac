@@ -648,13 +648,13 @@ mod tests {
 
         /// The index pairs exactly the segments that scoring every pair of the original does.
         #[test]
-        fn the_index_pairs_what_the_original_all_pairs_pass_paired(a in text(), b in text()) {
+        fn nightly_the_index_pairs_what_the_original_all_pairs_pass_paired(a in text(), b in text()) {
             let fast = indexed(&a, &b);
             assert_same(&fast, &all_pairs(&a, &b), &format!("{a:?} vs {b:?}"));
         }
 
         #[test]
-        fn a_text_pairs_with_itself_as_the_original_did(a in text()) {
+        fn nightly_a_text_pairs_with_itself_as_the_original_did(a in text()) {
             let fast = indexed(&a, &a);
             assert_same(&fast, &all_pairs(&a, &a), &format!("{a:?}"));
         }

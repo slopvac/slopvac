@@ -4,8 +4,8 @@
 //!
 //! PR-justified: each case runs a code plugin through the installed binary, which is the
 //! contract; a PR that changes hook routing must catch a regression before merge. The cases
-//! that `.config/nextest.toml` names in its heavy list take 1 s or more, so they run nightly and
-//! in the merge queue.
+//! named `heavy_` or `nightly_` take 1 s or more, so they run in the merge queue or nightly
+//! (`.config/nextest.toml`).
 #![cfg(unix)]
 #![allow(
     clippy::format_push_string,
@@ -79,7 +79,7 @@ fn a_root_hook_stops_below_a_non_extending_child() {
 /// The root config lists `acme` with no hook; `c/` does not extend it and routes `acme`'s scorer
 /// from its own copy and lock. `c/x.md` is scored and `x.md` is not.
 #[test]
-fn a_child_config_scores_its_own_files_with_its_own_hook() {
+fn heavy_a_child_config_scores_its_own_files_with_its_own_hook() {
     let world = World::new(&[scorer("quality")], &config("", ""));
     world.trust();
     world.child("c", "[[hooks.scorers]]\nhook = \"acme:quality\"\n");
@@ -106,7 +106,7 @@ fn a_child_config_scores_its_own_files_with_its_own_hook() {
 /// `c/` maps `.adoc` to `acme`'s extractor and the root config maps nothing. `lint .` reads
 /// `c/a.adoc` through the hook and selects no `b.adoc` at the root.
 #[test]
-fn a_child_mapped_suffix_selects_only_the_files_of_its_config() {
+fn heavy_a_child_mapped_suffix_selects_only_the_files_of_its_config() {
     let world = World::new(&[extractor("asciidoc", &[".adoc"])], &config("", ""));
     world.trust();
     world.child("c", "[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n");
@@ -156,7 +156,7 @@ fn notices(run: &hooks_s2_support::Run) -> Vec<(&str, &str)> {
 /// `back.adoc` points to `c/page.adoc`, whose config maps nothing: it is skipped with a reason.
 /// A report shows each link by the path it resolves to.
 #[test]
-fn a_named_link_into_a_mapping_config_is_selected_by_its_target() {
+fn heavy_a_named_link_into_a_mapping_config_is_selected_by_its_target() {
     let world = World::new(
         &[extractor("asciidoc", &[".adoc"])],
         &config("", "[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n"),
@@ -184,11 +184,11 @@ fn a_named_link_into_a_mapping_config_is_selected_by_its_target() {
     assert_eq!(notices(&run), [("input-unsupported", "c/page.adoc")]);
 }
 
-/// The reverse of [`a_named_link_into_a_mapping_config_is_selected_by_its_target`]: only `c/`
+/// The reverse of [`heavy_a_named_link_into_a_mapping_config_is_selected_by_its_target`]: only `c/`
 /// maps `.adoc`. `link.adoc` at the root points to `c/page.adoc` and is read through the child's
 /// extractor; `c/back.adoc` points to `page.adoc` at the root and is skipped with a reason.
 #[test]
-fn a_named_link_out_of_a_mapping_config_is_skipped_by_its_target() {
+fn heavy_a_named_link_out_of_a_mapping_config_is_skipped_by_its_target() {
     let world = World::new(&[extractor("asciidoc", &[".adoc"])], &config("", ""));
     world.trust();
     world.child("c", "[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n");
@@ -238,7 +238,7 @@ fn a_broken_nested_config_over_custom_suffix_files_exits_2() {
 /// for the operands `x.md c/x.md y.md`, the scorer reads the root's `x.md` and `y.md`, which
 /// share one settings group, then `c/x.md`, and each config starts its own plugin process once.
 #[test]
-fn hooks_run_config_by_config_in_the_order_of_each_configs_first_input() {
+fn heavy_hooks_run_config_by_config_in_the_order_of_each_configs_first_input() {
     let route = "[[hooks.scorers]]\nhook = \"acme:quality\"\n";
     let world = World::new(&[scorer("quality")], &config("", route));
     world.trust();
@@ -266,7 +266,7 @@ fn hooks_run_config_by_config_in_the_order_of_each_configs_first_input() {
 /// section 1.3.5). One config has two settings groups, by locale, and a file of a mapped suffix between
 /// them; the scorer reads every input once, in one order at 1 and at 8 threads.
 #[test]
-fn the_hook_order_of_one_config_does_not_follow_the_thread_count() {
+fn heavy_the_hook_order_of_one_config_does_not_follow_the_thread_count() {
     let tail = "[[hooks.scorers]]\nhook = \"acme:quality\"\n\n\
                 [hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n\n\
                 [[overrides]]\nfiles = [\"g2/**\"]\nlocale = \"en-US\"\n";
@@ -315,7 +315,9 @@ fn the_hook_order_of_one_config_does_not_follow_the_thread_count() {
 #[rstest::rstest]
 #[case::root_first(&["x.md", "c/x.md"])]
 #[case::child_first(&["c/x.md", "x.md"])]
-fn an_offline_root_config_starts_no_network_plugin_of_an_online_child(#[case] operands: &[&str]) {
+fn heavy_an_offline_root_config_starts_no_network_plugin_of_an_online_child(
+    #[case] operands: &[&str],
+) {
     let world = World::networked(&[scorer("quality")], &config("", ""));
     world.trust();
     world.child("c", "[[hooks.scorers]]\nhook = \"acme:quality\"\n");
@@ -345,7 +347,7 @@ fn an_offline_root_config_starts_no_network_plugin_of_an_online_child(#[case] op
 /// section 1.3.4). The root config scores `x.md`; `c/` routes a scorer that the plugin does not
 /// declare, so `c/x.md` is incomplete and `x.md` is still scored.
 #[test]
-fn a_child_route_that_fails_its_check_leaves_the_root_inputs_scored() {
+fn heavy_a_child_route_that_fails_its_check_leaves_the_root_inputs_scored() {
     let route = "[[hooks.scorers]]\nhook = \"acme:quality\"\n";
     let world = World::new(&[scorer("quality")], &config("", route));
     world.trust();
@@ -388,7 +390,7 @@ fn a_child_route_that_fails_its_check_leaves_the_root_inputs_scored() {
 #[rstest::rstest]
 #[case::root_first(&["x.md", "link.adoc"])]
 #[case::link_first(&["link.adoc", "x.md"])]
-fn a_skipped_named_link_takes_part_under_the_config_of_its_target(#[case] operands: &[&str]) {
+fn heavy_a_skipped_named_link_takes_part_under_the_config_of_its_target(#[case] operands: &[&str]) {
     let world = World::networked(
         &[scorer("quality")],
         &config("", "[[hooks.scorers]]\nhook = \"acme:quality\"\n"),
@@ -583,7 +585,7 @@ fn diff_lint(world: &World, operands: &[&str]) -> hooks_s2_support::Run {
 #[case::file_after(&["x.md", "off/y.md"])]
 #[case::file_before(&["off/y.md", "x.md"])]
 #[case::directory(&["x.md", "off"])]
-fn an_unchanged_offline_operand_leaves_a_diff_scoped_run_online(#[case] operands: &[&str]) {
+fn heavy_an_unchanged_offline_operand_leaves_a_diff_scoped_run_online(#[case] operands: &[&str]) {
     let world = diff_world("schema_version = 3\n\n[network]\noffline = true\n");
 
     let run = diff_lint(&world, operands);
@@ -600,7 +602,7 @@ fn an_unchanged_offline_operand_leaves_a_diff_scoped_run_online(#[case] operands
     assert_eq!(world.requests("scorer/score").len(), 1);
 }
 
-/// The unchanged offline config of [`an_unchanged_offline_operand_leaves_a_diff_scoped_run_online`]
+/// The unchanged offline config of [`heavy_an_unchanged_offline_operand_leaves_a_diff_scoped_run_online`]
 /// still has its `core:` keys checked: its unknown category `core:nope` stops the run with
 /// `config-unknown-category` before any plugin starts.
 #[rstest::rstest]
@@ -629,7 +631,7 @@ fn an_unchanged_offline_operand_keeps_its_core_keys_checked(#[case] operands: &[
 /// 1.3.5): `off/missing.md` does not exist and `off/` is offline, and the network scorer of the
 /// root config still scores the changed `x.md`.
 #[test]
-fn a_missing_operand_under_an_offline_config_leaves_a_diff_scoped_run_online() {
+fn heavy_a_missing_operand_under_an_offline_config_leaves_a_diff_scoped_run_online() {
     let world = diff_world("schema_version = 3\n\n[network]\noffline = true\n");
 
     let run = diff_lint(&world, &["x.md", "off/missing.md"]);

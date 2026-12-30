@@ -161,7 +161,7 @@ fn a_bare_alias_error_covers_the_whole_alias_token() {
 }
 
 #[test]
-fn a_very_wide_single_line_flow_array_parses_in_linear_time() {
+fn nightly_a_very_wide_single_line_flow_array_parses_in_linear_time() {
     // 250,000 singleton arrays is about 1 MiB on one line.
     let doc = format!("---\na: [{}[1]]\n---\n", "[1],".repeat(250_000));
     let fm = FrontMatter::parse(&doc).unwrap().unwrap();

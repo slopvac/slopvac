@@ -2806,7 +2806,7 @@ EXAMPLE_SETUPS = [
     (
         "slopvac-plugin",
         "conformance",
-        "every_other_example_passes_the_referee",
+        "nightly_every_other_example_passes_the_referee",
         PLUGIN_OTHER_EXAMPLES,
     ),
     ("slopvac-engine", "diagram_eval_example", None, ("diagram_eval",)),
@@ -2934,7 +2934,7 @@ FIXTURE_FILES = {
     "slopvac-plugin": {
         "conformance": (
             "the_binary_extractor_example_passes_the_referee",
-            "every_other_example_passes_the_referee",
+            "nightly_every_other_example_passes_the_referee",
         ),
     },
 }
@@ -4432,10 +4432,9 @@ def test_a_carry_event_gets_a_concurrency_group_of_its_own_run_that_is_never_can
     assert render(cancel, push) == "true"
 
 
-def test_a_nextest_config_change_runs_the_tier_tests_in_both_lanes():
-    # tests/test_nextest_tiers.py reads the tiers in the tools lane;
-    # tests/contract/test_nextest_tier_membership.py lists them with nextest in the contracts lane.
-    assert {"py-tools", "py-contracts"} <= classes_of([".config/nextest.toml"])
+def test_a_nextest_config_change_runs_the_tools_lane():
+    # tests/test_nextest_update_check_env.py and others read the profiles in the tools lane.
+    assert "py-tools" in classes_of([".config/nextest.toml"])
 
 
 @pytest.mark.parametrize(

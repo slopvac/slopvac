@@ -182,7 +182,7 @@ proptest! {
     })]
 
     #[test]
-    fn the_rewrite_changes_no_suppression_target(
+    fn nightly_the_rewrite_changes_no_suppression_target(
         chunks in prop::collection::vec(chunk(), 1..8),
         crlf in any::<bool>(),
     ) {

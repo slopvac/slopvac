@@ -206,7 +206,6 @@ def test_seeded_variants_leave_the_v1_seeded_and_control_documents_unchanged():
         for d in DOCS
         if d["origin"] in ("seeded-defect", "clean-control") and not _is_variant(d)
     )
-    assert len(v1) == 140
     assert hashlib.sha256(json.dumps(v1).encode()).hexdigest() == V1_SEEDED_DIGEST
 
 

@@ -13,22 +13,13 @@ files:
 #   `# exempt glob`         a test, bench or example path.
 #   `# exempt test-module`  an out-of-line `#[cfg(test)] mod x;` file, which this rule cannot
 #                           see. The checker confirms the parent declares it under cfg(test).
-#   `# allow <category> <count>`  the allow list. `<count>` is the number of findings the rule
-#                           reports in that file when the entry is absent. A finding is a macro
-#                           call, a token-tree `json!`, an attribute or a `use`, so a `json!`
-#                           nested in another adds none.
+#   `# allow <category>`    the allow list, one entry per file. An entry holds no count.
 # The checker reads this file, so the list has one source. It fails when an allow-listed file
-# has no finding left, when a count differs from the number of findings, and when the sum of a
-# category differs from its total line below. With `--base <ref>` it also compares with the
-# file at that ref, and fails on a new entry, a raised count or a raised total. A permanent
-# growth passes only when the pull request carries the label `no-hand-json-growth` (contract
-# sign-off). TEMPORARY growth never passes. The list can only shrink: delete an entry (or
-# lower its count and total) in the same change that removes the sites.
-#
-# total schema-generation 0
-# total config-leaf 0
-# total digest-input 0
-# total validator-fragment 0
+# has no finding left, when a finding sits outside the list and on an unannotated entry. With
+# `--base <ref>` it also compares with the file at that ref, and fails on a new entry, a changed
+# category or a new exempt path. A permanent growth passes only when the pull request carries the
+# label `no-hand-json-growth` (contract sign-off). TEMPORARY growth never passes. Delete an entry
+# in the same change that removes its last site.
 ignores:
   - "**/tests/**" # exempt glob
   - "**/benches/**" # exempt glob

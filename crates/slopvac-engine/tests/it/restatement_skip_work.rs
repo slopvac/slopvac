@@ -40,7 +40,7 @@ fn engine() -> Engine {
 }
 
 #[test]
-fn each_restatement_compares_a_logarithmic_number_of_code_spans() {
+fn nightly_each_restatement_compares_a_logarithmic_number_of_code_spans() {
     let engine = engine();
     for paragraphs in [100, 200, 400] {
         let source = document(paragraphs);

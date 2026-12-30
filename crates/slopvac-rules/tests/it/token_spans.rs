@@ -7,7 +7,7 @@
 //! split into four shards so that nextest runs them in parallel.
 //!
 //! `core_rules.rs` runs the same projection over every text of `fixtures/pattern-parity.json`
-//! (`full_corpus`), in a binary that nextest excludes from pull request runs.
+//! (`nightly_full_corpus`), in a binary that nextest excludes from pull request runs.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -68,7 +68,7 @@ fn shard_range(texts: &[String], shard: usize) -> std::ops::Range<usize> {
 #[case::shard_1(1)]
 #[case::shard_2(2)]
 #[case::shard_3(3)]
-fn token_cover_spans(#[case] shard: usize) {
+fn heavy_token_cover_spans(#[case] shard: usize) {
     let texts = texts("token-cover.json");
     let range = shard_range(&texts, shard);
     insta::assert_snapshot!(

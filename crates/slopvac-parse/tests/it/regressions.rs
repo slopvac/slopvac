@@ -92,7 +92,7 @@ fn what_naive_brace_counting_accepts_is_accepted() {
 }
 
 #[test]
-fn a_deeply_braced_mdx_expression_still_parses() {
+fn nightly_a_deeply_braced_mdx_expression_still_parses() {
     // More closing braces than the checker reads: it hands back to plain counting. The
     // work bounds are unit tests in `jsexpr.rs`.
     let n = 3_000;
@@ -142,7 +142,7 @@ fn a_standalone_expression_that_is_not_a_string_renders_nothing() {
 }
 
 #[test]
-fn long_runs_of_ampersands_stay_literal() {
+fn nightly_long_runs_of_ampersands_stay_literal() {
     // The work bound is a unit test in `align.rs`.
     let source = format!("{}\n", "&".repeat(20_000));
     for doc in [mdx(&source), md(&source)] {
@@ -232,7 +232,7 @@ fn an_unknown_or_double_encoded_entity_is_literal_or_exact() {
 }
 
 #[test]
-fn deeply_nested_bang_blocks_all_become_admonitions() {
+fn nightly_deeply_nested_bang_blocks_all_become_admonitions() {
     // The work bound is a unit test in `mask.rs`.
     let depth = 300;
     let mut source = String::new();
@@ -594,7 +594,7 @@ fn a_blank_first_body_line_loses_its_container_prefix() {
 }
 
 #[test]
-fn a_large_data_expression_does_not_disturb_earlier_expressions() {
+fn nightly_a_large_data_expression_does_not_disturb_earlier_expressions() {
     // The string holds a brace. Plain counting would end its expression inside it.
     let data = "{a:1},".repeat(1500);
     let source = format!("{{\"a }} b\"}} and then {{[{data}]}}\n");

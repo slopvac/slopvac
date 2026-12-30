@@ -2848,7 +2848,7 @@ mod tests {
 
     /// Under cache pressure, a hot engine that is touched between cold misses is built once.
     #[test]
-    fn a_hot_engine_is_not_rebuilt_after_cold_misses() {
+    fn nightly_a_hot_engine_is_not_rebuilt_after_cold_misses() {
         let (_dir, root, server) = terms_project(FIXTURE_TERMS);
         let path = root.join("doc.md").display().to_string();
         let project = &server.linter.project;
@@ -3027,7 +3027,7 @@ mod tests {
     /// near the size cap, whose validation fails at a key, queue its text once, though the
     /// catalogue cache holds eight of them, and one drain shows it at its position.
     #[test]
-    fn configs_that_extend_one_failing_file_queue_its_failure_once() {
+    fn heavy_configs_that_extend_one_failing_file_queue_its_failure_once() {
         let subs: Vec<String> = (0..=MAX_CATALOGS).map(|n| format!("c{n}")).collect();
         let subs: Vec<&str> = subs.iter().map(String::as_str).collect();
         let (_dir, root, server) = configs_project(&subs);
@@ -3121,7 +3121,7 @@ mod tests {
     #[rstest::rstest]
     #[case::by_reload(false)]
     #[case::by_lints(true)]
-    fn nine_configs_that_name_hooks_each_show_the_notice_once(#[case] lint_first: bool) {
+    fn heavy_nine_configs_that_name_hooks_each_show_the_notice_once(#[case] lint_first: bool) {
         let subs: Vec<String> = (0..=MAX_CATALOGS).map(|n| format!("h{n}")).collect();
         let subs: Vec<&str> = subs.iter().map(String::as_str).collect();
         let (_dir, root, server) = configs_project(&subs);

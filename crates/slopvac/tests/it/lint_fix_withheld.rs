@@ -72,7 +72,7 @@ fn write_each(dir: &Path, sentences: &[String]) -> Vec<PathBuf> {
 }
 
 #[test]
-fn a_default_fix_run_leaves_every_withheld_sentence_unchanged() {
+fn heavy_a_default_fix_run_leaves_every_withheld_sentence_unchanged() {
     let dir = tempfile::tempdir().expect("tempdir");
     let sentences = withheld_sentences();
     let files = write_each(dir.path(), &sentences);

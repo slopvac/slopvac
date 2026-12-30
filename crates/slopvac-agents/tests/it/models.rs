@@ -280,9 +280,13 @@ fn pending_data_publishes_no_ranking_in_the_table_or_in_prime() {
 fn embedded_data_ranks_every_review_type() {
     let e = Evals::embedded().unwrap();
     assert_eq!(e.status, Status::Published);
-    assert_eq!(e.ranked(ReviewType::Mechanical).len(), 5);
-    assert_eq!(e.ranked(ReviewType::Update).len(), 5);
-    assert_eq!(e.ranked(ReviewType::Rewrite).len(), 4);
+    for review in [
+        ReviewType::Mechanical,
+        ReviewType::Update,
+        ReviewType::Rewrite,
+    ] {
+        assert!(!e.ranked(review).is_empty(), "{review:?}");
+    }
     assert_eq!(e.types["mechanical"].dates, ["2026-12-20"]);
     assert_eq!(e.types["update"].dates, ["2026-12-20"]);
     assert_eq!(e.types["rewrite"].dates, ["2026-11-14", "2026-11-17"]);

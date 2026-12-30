@@ -150,7 +150,7 @@ fn migrated(config: &str) -> [Vec<(String, String)>; 2] {
     "schema_version = 2\n[vocabulary]\npath = \"deploy.toml\"\n[categories]\nste-words = \"off\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n[overrides.categories]\nste-words = \"error\"\n",
     &[("error", "deploy")], &[]
 )]
-fn a_moved_blocklist_reports_at_the_2x_level_in_every_file(
+fn nightly_a_moved_blocklist_reports_at_the_2x_level_in_every_file(
     #[case] config: &str,
     #[case] inside: &[(&str, &str)],
     #[case] outside: &[(&str, &str)],
@@ -287,7 +287,7 @@ fn measured_2x(name: &str) -> Result<(String, Findings), Box<dyn std::error::Err
 /// A later `off` category is the E4 guard case: the rule keeps its level outside the override
 /// and is off inside it, as in 2.x.
 #[test]
-fn a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level()
+fn nightly_a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level()
 -> Result<(), Box<dyn std::error::Error>> {
     let (config, levels) = measured_2x("top-rule-then-an-override-category-off")?;
     assert_eq!(migrated(&config), levels, "{config}");

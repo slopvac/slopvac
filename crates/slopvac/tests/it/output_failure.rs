@@ -78,7 +78,7 @@ impl Write for FlushFails {
 }
 
 #[test]
-fn lint_report_write_and_flush_failures_exit_2_with_a_code() {
+fn nightly_lint_report_write_and_flush_failures_exit_2_with_a_code() {
     let dir = tempfile::tempdir().expect("tempdir");
     let doc = dir.path().join("doc.md");
     std::fs::write(&doc, "one two\n").expect("write");

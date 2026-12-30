@@ -94,7 +94,7 @@ fn assert_acme_loaded(run: &(Option<i32>, Value, String), rule: &str) {
 /// files, with the trusted digest in its lock, is untrusted, through the store and through a
 /// `SLOPVAC_TRUST` that names the hash of that digest (plugins.md, section 5).
 #[test]
-fn a_lock_digest_the_user_trusted_does_not_trust_a_directory_plugin() {
+fn heavy_a_lock_digest_the_user_trusted_does_not_trust_a_directory_plugin() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -121,7 +121,7 @@ fn a_lock_digest_the_user_trusted_does_not_trust_a_directory_plugin() {
 /// another project is untrusted there until `plugins trust` runs in it, and the first project
 /// keeps its trust.
 #[test]
-fn a_directory_plugin_trusted_in_one_project_is_untrusted_in_another() {
+fn heavy_a_directory_plugin_trusted_in_one_project_is_untrusted_in_another() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let other = sandbox.dir.path().join("other");
@@ -153,7 +153,7 @@ fn a_moved_directory_plugin_is_untrusted_until_trusted_again() {
 /// The location is canonical: a project reached through a link to it is the same location, and
 /// a link pointed at another copy of the project names that copy, which is untrusted.
 #[test]
-fn a_project_reached_through_a_link_is_trusted_at_the_path_the_link_resolves_to() {
+fn heavy_a_project_reached_through_a_link_is_trusted_at_the_path_the_link_resolves_to() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let link = sandbox.dir.path().join("link");
@@ -203,7 +203,7 @@ fn the_portable_env_hash_trusts_a_directory_plugin_wherever_it_is(#[case] digest
 /// PR-justified: eight binary runs, about 2.8 s on a debug build. It is the regression this
 /// change fixes, and only the binary's output gives the value that a user copies.
 #[test]
-fn the_listed_env_hash_trusts_a_directory_plugin_after_untrust() {
+fn heavy_the_listed_env_hash_trusts_a_directory_plugin_after_untrust() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let (code, stdout, stderr) = sandbox.run(&["--offline", "plugins", "list", "--format", "json"]);
