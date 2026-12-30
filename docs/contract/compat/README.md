@@ -2,17 +2,17 @@
 
 `matrix.md` and `matrix.json` list every 2.x command, option, Action input and output, pre-commit hook ID, and hand-listed behaviour. Each row has a disposition, a 3.0 note, and an owning bead.
 
-The generator reads the click tree (`slopvac.cli:main`), `sources/action-2x.yml`, a frozen copy of the 2.x `action.yml`, and `sources/pre-commit-hooks-2x.yaml`, a frozen copy of the 2.x `.pre-commit-hooks.yaml`. It merges `dispositions.toml`, which is the only file to edit by hand. Behaviour rows exist only in that file, under `behavior:` keys.
+The generator reads three recorded 2.x sources, which no longer change: `sources/click-2x.json`, the 2.x click tree recorded at the `slopvac-2x-oracle-final` tag, `sources/action-2x.yml`, a frozen copy of the 2.x `action.yml`, and `sources/pre-commit-hooks-2x.yaml`, a frozen copy of the 2.x `.pre-commit-hooks.yaml`. It merges `dispositions.toml`, the hand-written file that gives each row its disposition, note and owner. Behaviour rows exist only in that file, under `behavior:` keys. It also reads the compat test tags of the Rust and pytest tests, which fill the `test` column. Two other files here are hand-written too: `pending.toml`, the pending rows, and `removed-rules.toml`, the 2.x rules that 3.0 removes. `profiles/` holds the recorded legacy styles ([profiles.md](../profiles.md)).
 
 Row IDs use these prefixes: `cmd:`, `opt:<command>:<flag>`, `action:input:`, `action:output:`, `hook:`, and `behavior:`.
 
-Regenerate after changing the CLI, the Action, the hooks, or the dispositions:
+Regenerate after changing the dispositions, a compat test tag or `pending.toml`:
 
 ```sh
-uv run python scripts/contract/compat_matrix.py
+python3 scripts/generated.py --write --only compat-matrix
 ```
 
-`--check` exits 1 when the committed files are stale. `tests/contract/test_compat_matrix.py` makes the same comparison. It also fails on rows without a disposition or owner, and on keys with no matching source row.
+`uv run python scripts/contract/compat_matrix.py --check` exits 1 when the committed files are stale. `tests/contract/test_compat_matrix.py` makes the same comparison. It also fails on rows without a disposition or owner, and on keys with no matching source row.
 
 Dispositions are `preserve`, `migrate`, and `remove`. `migrate` means `slopvac migrate` rewrites
 the item (config keys, directive IDs, steering blocks). 3.0 has no compatibility mode: removed

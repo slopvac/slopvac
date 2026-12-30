@@ -590,7 +590,7 @@
       "summary": "reference --check.",
       "detail": {},
       "disposition": "preserve",
-      "note": "reference --check exits non-zero when the file is stale.",
+      "note": "reference --write FILE --check compares FILE with the reference and writes nothing: exit 0 when it matches, 1 when it is missing or differs, 2 without --write FILE.",
       "owner": "slopvac-8l4.12.10",
       "test": [
         "crates/slopvac/tests/it/reference.rs::compat::preserve::check_fails_on_a_stale_file"
@@ -602,7 +602,7 @@
       "summary": "reference --write.",
       "detail": {},
       "disposition": "preserve",
-      "note": "reference --write regenerates the rules reference.",
+      "note": "reference --write FILE writes the rules reference to FILE (exit 0); without FILE it exits 2.",
       "owner": "slopvac-8l4.12.10",
       "test": [
         "crates/slopvac/tests/it/reference.rs::compat::preserve::write_names_the_file_and_the_number_of_rules"
@@ -710,6 +710,16 @@
       "disposition": "remove",
       "note": "Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0.",
       "owner": "slopvac-8l4.3.43",
+      "test": "n/a"
+    },
+    {
+      "id": "behavior:rule:ste-words.spelling",
+      "source": "behavior",
+      "summary": "Rule ste-words.spelling.",
+      "detail": {},
+      "disposition": "remove",
+      "note": "Removed in 3.0, which has no spelling rule. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0.",
+      "owner": "slopvac-8l4.26",
       "test": "n/a"
     },
     {

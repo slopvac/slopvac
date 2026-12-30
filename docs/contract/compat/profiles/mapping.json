@@ -21,7 +21,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 123,
+      "rule_entries": 124,
       "severity_shift": 0,
       "style": "core:legacy-normal",
       "thresholds": {
@@ -42,7 +42,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 162,
+      "rule_entries": 161,
       "severity_shift": 0,
       "style": "core:legacy-relaxed",
       "thresholds": {
@@ -64,7 +64,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 94,
+      "rule_entries": 95,
       "severity_shift": 0,
       "style": "core:legacy-strict",
       "thresholds": {
@@ -84,6 +84,7 @@
       "ste-safety.safety-block-missing-consequence": "user decision, 2026-11-16, see slopvac-8l4.3.43",
       "ste-sentences.vertical-list-item-punctuation": "user decision, 2026-11-16, see slopvac-8l4.3.43",
       "ste-sentences.vertical-list-lead-in-missing-colon": "user decision, 2026-11-16, see slopvac-8l4.3.43",
+      "ste-verbs.nominalized-action": "owner rule review 2026-12-25 (rule 31 into rule 78), see slopvac-sc49.19",
       "ste-words.inconsistent-term-for-same-thing": "user decision, 2026-11-16, see slopvac-8l4.3.43",
       "ste-words.spelling": "owner rule review, 2026-12-25, see slopvac-sc49.20 and slopvac-8l4.26"
     }
