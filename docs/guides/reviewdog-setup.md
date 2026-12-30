@@ -18,20 +18,20 @@ Pick the row that matches where your pull requests come from:
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
-In every setup, the reporters do not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A reporter failure only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one.
+In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one. A `reporter` value that the action does not know, or a report that cannot be written, fails the job.
 
 ## One workflow
 
 When all pull requests come from the same repository, one workflow lints and posts the review:
 <!-- embed: file/workflow-reviewdog -->
 
-These examples need the stable 3.0 release. An empty `version` installs a 2.x package, so both snippets set the `version:` input to the CLI version to use.
+Both workflows on this page are templates: replace the SHA placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints. [github-action.md](../ci/github-action.md) gives the `git ls-remote` form. They set the `version` input to the CLI version to install. An empty `version` installs the latest stable release, and the action refuses one older than 3.0.
 
-The gate lints only the files that the pull request changed, because `changed-files-only: true` overrides `paths`. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs. The workflow is a template: replace the placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
+The gate lints only the changed prose files (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`), because `changed-files-only: true` overrides `paths`. When none changed, the job passes with zero documents. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
 
-The token step runs only for a pull request from the same repository that Dependabot did not open. A same-repository Renovate pull request therefore gets the App token too. For a fork or Dependabot pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
+The token step runs only for a pull request from the same repository that Dependabot or Renovate did not open, which is when the action posts a review. For every other pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
 
-The action picks the reporter from the pull request, and the token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations, so a Renovate pull request gets annotations even though it has the App token. If posting the review fails, for example because the token is read-only, the action warns and falls back to annotations.
+The action picks the reporter from the pull request, and the token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, for example because the token is read-only, the action warns and falls back to annotations.
 
 ## Two workflows for forks
 
@@ -150,8 +150,8 @@ jobs:
           timeout 120 gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/findings.zip"
           python3 scripts/fork_review.py extract "$RUNNER_TEMP/findings.zip" "$RUNNER_TEMP/findings"
           echo "pr=$EXPECTED_PR" >> "$GITHUB_OUTPUT"
-      # Minted after the artifact is handled, so no step that reads untrusted content
-      # runs with it in scope. The App needs only pull requests: write.
+      # Minted after the archive is unpacked and validated. The posting step then holds
+      # the token and reads the validated report. The App needs only pull requests: write.
       - name: Mint the review comment token
         id: comment-token
         if: ${{ steps.findings.outputs.pr != '' }}
@@ -191,7 +191,9 @@ jobs:
 
 This second workflow is an adaptation of the `comment-v3` job of the `reviewdog.yml` that this repository used to run. It has not been run as written, so test it on a pull request before you rely on it. The original job also checked that the pull request was ready for review before it downloaded anything.
 
-The write token is a GitHub App installation token with only `pull-requests: write`. The workflow mints it in its own step after the artifact is handled (see [engineering.md](../engineering.md)), so no step that reads untrusted content can see it. To set it up, create an App with that permission and install it on the repository. Store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App, the comment job does not post, and the lint job still gates the pull request.
+The write token is a GitHub App installation token with only `pull-requests: write`. The workflow mints it in its own step after the artifact is handled (see [engineering.md](../engineering.md)), so the steps that unpack and validate the archive run without it. The posting step holds it and reads the validated report, which is still data that the pull request author wrote. The pinned reviewdog binary consumes that report.
+
+To set it up, create an App with that permission and install it on the repository. Store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App, the comment job does not post, and the lint job still gates the pull request.
 
 Three more properties of the second workflow matter:
 
@@ -207,5 +209,6 @@ When the comments do not appear as expected, find the symptom in the table:
 | --- | --- |
 | No comments, annotations instead | The token is read-only, as on a fork, or the pull request is from a bot. Use two workflows. |
 | `changed-files-only` fails under `pull_request_target` | The checkout holds only the base branch. See "Pull requests from forks" in github-action.md. |
-| The comment job finds no artifact | The lint job found no findings and wrote no report, or the artifact expired. |
-| Lint passes but the job fails | `plugins sync` failed. Run `slopvac plugins sync` outside CI and commit `.slopvac/plugins.lock`. |
+| The comment job finds no artifact | The lint job wrote no report: no prose file changed, or the lint step never ran. The artifact can also have expired. |
+| The comment job runs and posts nothing | The report is empty, because the lint found nothing on the files it checked. |
+| The job fails and there is no lint output | `plugins sync` failed, so lint never ran. Run `slopvac plugins sync` outside CI and commit `.slopvac/plugins.lock`. |
