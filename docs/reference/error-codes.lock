@@ -2331,6 +2331,7 @@ plugins-trust-phrase-secure-file text
 plugins-trust-phrase-store-invalid text
 plugins-trust-phrase-store-over-cap text
 plugins-trust-phrase-store-pin-duplicate text
+plugins-trust-phrase-store-pin-fingerprint text
 plugins-trust-phrase-store-pin-key text
 plugins-trust-phrase-store-pin-no-host text
 plugins-trust-phrase-store-record-hash text

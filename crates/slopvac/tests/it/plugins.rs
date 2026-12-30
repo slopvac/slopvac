@@ -594,6 +594,7 @@ mod conformance {
         PinDuplicate,
         UnknownField,
         PinKey,
+        PinFingerprint,
         RecordHash,
     }
 
@@ -622,6 +623,8 @@ mod conformance {
                     .to_owned()
             }
             Damage::PinKey => store("", &pin_json("ghcr.io", "LEAKME-SECRET-123")),
+            // A valid key under a fingerprint that is not its own.
+            Damage::PinFingerprint => store("", &pin_json("ghcr.io", &fresh_key())),
             Damage::RecordHash => store(
                 "{\"hash\":\"sha256:LEAKME-SECRET-123\",\"name\":\"fmt\",\"version\":null,\"source\":\"test\",\
                  \"key_fingerprint\":null,\"declaration\":{\"network\":false,\"hooks\":[],\
@@ -647,6 +650,11 @@ mod conformance {
         Damage::PinKey,
         &["status"],
         "a key pin holds a key that is not a minisign public key"
+    )]
+    #[case::pin_fingerprint(
+        Damage::PinFingerprint,
+        &["status"],
+        "a key pin holds a key that its fingerprint does not name"
     )]
     #[case::record_hash(
         Damage::RecordHash,
@@ -3364,6 +3372,41 @@ mod conformance {
             .assert()
             .code(2);
         assert_eq!(stderr_code(&after), "signature-invalid");
+    }
+
+    /// A pin holds the key and the fingerprint that the user confirmed. A pin whose key is not
+    /// the key of its fingerprint is a damaged store: `sync` stops before it installs the cached
+    /// entry, and the store keeps every byte.
+    #[test]
+    fn sync_refuses_a_pin_whose_key_does_not_match_its_fingerprint_and_installs_nothing() {
+        let sandbox = Sandbox::new();
+        let (signer, other) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &signer);
+        let before = format!(
+            "{{\"schema_version\":2,\"records\":[],\"pins\":[{{\"registry\":\"{SIGNED_REGISTRY}\",\"namespace\":\"acme\",\"fingerprint\":\"{}\",\"key\":\"{}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}]}}",
+            other.public().fingerprint(),
+            signer.public().to_base64()
+        );
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &before).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(stderr_code(&out), "plugins-store-failed");
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        let trees = plugin_store(&sandbox).join("trees");
+        assert!(
+            fs::read_dir(&trees).map_or(true, |mut d| d.next().is_none()),
+            "sync installed a tree under the damaged pin"
+        );
     }
 
     /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that

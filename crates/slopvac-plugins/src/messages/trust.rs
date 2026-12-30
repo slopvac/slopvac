@@ -461,6 +461,10 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-store-pin-key")]
     #[text("a key pin holds a key that is not a minisign public key")]
     StorePinKey,
+    /// A key pin whose key is not the key that its fingerprint names.
+    #[code("plugins-trust-phrase-store-pin-fingerprint")]
+    #[text("a key pin holds a key that its fingerprint does not name")]
+    StorePinFingerprint,
     /// A trust record whose hash is not a content hash.
     #[code("plugins-trust-phrase-store-record-hash")]
     #[text("a trust record holds a hash that is not a content hash")]

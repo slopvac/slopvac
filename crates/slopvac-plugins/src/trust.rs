@@ -218,10 +218,12 @@ pub enum TrustError {
 
 impl TrustError {
     /// Whether this is a damaged store whose damage is a pin holding a key that is not a
-    /// minisign public key.
+    /// minisign public key, or a key that its fingerprint does not name.
     #[must_use]
     pub fn is_invalid_pin_key(&self) -> bool {
-        matches!(self, Self::Corrupt { why, .. } if why == TrustPhrase::StorePinKey.as_static())
+        matches!(self, Self::Corrupt { why, .. }
+            if why == TrustPhrase::StorePinKey.as_static()
+                || why == TrustPhrase::StorePinFingerprint.as_static())
     }
 
     /// The stable error code (policies.md section 3.5) where one exists.
@@ -957,12 +959,19 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     }
     // Every pin and every record is checked on each read, so no snapshot and no change goes
     // ahead on a store that is damaged outside the entry it touches.
-    if file
-        .pins
+    let mut keys = Vec::with_capacity(file.pins.len());
+    for pin in &file.pins {
+        let key = PublicKey::from_base64(&pin.key)
+            .map_err(|_| corrupt(TrustPhrase::StorePinKey.as_static().into()))?;
+        keys.push((pin, key));
+    }
+    // The fingerprint is what the user confirmed, and the key is what verifies: a pin whose
+    // key is not the key of its fingerprint would authorize a key that nobody confirmed.
+    if keys
         .iter()
-        .any(|p| PublicKey::from_base64(&p.key).is_err())
+        .any(|(pin, key)| key.fingerprint() != pin.fingerprint)
     {
-        return Err(corrupt(TrustPhrase::StorePinKey.as_static().into()));
+        return Err(corrupt(TrustPhrase::StorePinFingerprint.as_static().into()));
     }
     if file.records.iter().any(|r| Digest::parse(&r.hash).is_err()) {
         return Err(corrupt(TrustPhrase::StoreRecordHash.as_static().into()));
@@ -980,6 +989,7 @@ pub(crate) fn is_fixed_store_reason(why: &str) -> bool {
         TrustPhrase::StorePinDuplicate,
         TrustPhrase::StoreInvalid,
         TrustPhrase::StorePinKey,
+        TrustPhrase::StorePinFingerprint,
         TrustPhrase::StoreRecordHash,
     ]
     .iter()
