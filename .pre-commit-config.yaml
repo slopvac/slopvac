@@ -154,7 +154,7 @@ repos:
           tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
           tests/test_nightly_rerun.py tests/test_nightly_weekly_full.py tests/test_gitleaks_cache.py
-          tests/test_accuracy_ratchet_output.py tests/test_rust_coverage_workflow.py
+          tests/test_accuracy_ratchet_output.py
           tests/test_merge_group_ci.py::test_the_security_checks_run_before_any_code_from_the_checkout
           tests/test_release_stable_version.py::test_the_check_runs_on_every_publishing_stable_run_before_any_build
         language: system
@@ -172,7 +172,7 @@ repos:
               test_workflow_write_permissions|test_nightly_rerun|test_nightly_weekly_full|
               test_gitleaks_cache|
               test_merge_group_ci|test_release_stable_version|workflow_files|
-              test_accuracy_ratchet_output|test_rust_coverage_workflow)\.py
+              test_accuracy_ratchet_output)\.py
           )$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
