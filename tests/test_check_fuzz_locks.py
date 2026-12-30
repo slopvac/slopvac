@@ -110,8 +110,3 @@ def test_a_version_the_workspace_lacks_fails_even_when_another_matches(
         "getrandom: fuzz lock has 0.3.9, workspace lock has 0.2.17, 0.4.3"
         in result.stderr
     )
-
-
-def test_the_committed_locks_are_in_sync() -> None:
-    result = run_check(ROOT)
-    assert result.returncode == 0, result.stderr

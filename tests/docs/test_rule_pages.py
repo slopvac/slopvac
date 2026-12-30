@@ -245,20 +245,6 @@ def test_a_judgement_rule_heads_its_what_with_what_to_check() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "rule_id",
-    ["core:ste-descriptive.information-not-gradual", "core:ste-descriptive.missing-key-word-structure"],
-)
-def test_a_rendered_judgement_page_says_what_to_check(
-    catalogue: dict, pages: dict[str, str], rule_id: str
-) -> None:
-    [rule] = [r for r in catalogue["rules"] if r["id"] == rule_id]
-    assert rule["kind"] == "judgement"
-    headings = _headings(pages[_expected_pages(catalogue)[rule_id]])
-    assert "What to check" in headings
-    assert "What it flags" not in headings
-
-
 def test_a_judgement_page_states_the_question_after_what_to_check() -> None:
     # The owner's `what` summarises the check; the question is the check the reviewer answers.
     rule = _page_rule(

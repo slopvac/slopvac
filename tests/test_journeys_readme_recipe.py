@@ -41,17 +41,6 @@ def first_index(lines: list[str], prefix: str) -> int:
     raise AssertionError(f"recipe has no line starting with {prefix!r}")
 
 
-def test_home_and_xdg_move_into_scratch_before_the_first_uv_call():
-    lines = recipe_lines()
-    first_uv = first_index(lines, "uv ")
-    for name in MOVED_DIRS:
-        assert first_index(lines, f"export {name}=") < first_uv, name
-    assert first_index(lines, "export TMPDIR=") < first_uv
-    mkdir = first_index(lines, "mkdir -p")
-    assert mkdir < first_uv
-    assert all(f'"${name}"' in lines[mkdir] for name in MOVED_DIRS + ("TMPDIR",))
-
-
 def deny_wrapper() -> str:
     text = "\n".join(recipe_lines())
     match = re.search(

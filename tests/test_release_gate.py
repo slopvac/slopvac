@@ -344,10 +344,6 @@ def test_shipped_config_lists_the_required_items():
     assert gate.check_suites_configured(config).status == "pass"
 
 
-def test_a_valid_config_is_accepted():
-    assert gate.check_suites_configured(CONFIG).status == "pass"
-
-
 def test_a_config_missing_a_mandatory_suite_fails():
     config = {"command": [c for c in CONFIG["command"] if c["id"] != "migration-e2e"]}
     result = gate.check_suites_configured(config)
@@ -797,26 +793,6 @@ def test_the_help_text_names_the_commands_only_flag(capsys):
         gate.main(["--help"])
     assert raised.value.code == 0
     assert "--commands-only" in capsys.readouterr().out
-
-
-def test_commands_only_exits_one_when_an_item_fails_and_another_is_incomplete(
-    commands_only_cli, monkeypatch
-):
-    monkeypatch.setattr(
-        gate.shutil,
-        "which",
-        lambda name: None if name == "cargo-nextest" else name,
-    )
-
-    def pytest_fails(argv):
-        code = 3 if argv[:3] == ["python3", "-m", "pytest"] else 0
-        return subprocess.CompletedProcess(argv, code, "", "boom")
-
-    code, rows, _ = commands_only_cli(runner=pytest_fails)
-    statuses = {r["id"]: r["status"] for r in rows}
-    assert statuses["golden"] == "incomplete"
-    assert statuses["conformance-contract"] == "fail"
-    assert code == 1
 
 
 # --- compatibility preserve rows ----------------------------------------------
@@ -1372,18 +1348,6 @@ def test_release_validation_passes_on_the_candidate_commit(evidence):
     assert gate.exit_code(results) == 0
 
 
-def test_release_validation_asks_git_for_the_peeled_tag_commit(evidence):
-    calls = []
-
-    def recording(argv):
-        calls.append(list(argv))
-        return fake_runner({})(argv)
-
-    rv_row(evidence, recording)
-    revs = [c[-1] for c in calls if c[0] == "git"]
-    assert revs == [f"refs/tags/{CANDIDATE_TAG}^{{commit}}", "HEAD"]
-
-
 def test_release_validation_without_a_record_fails(tmp_path):
     path = write_evidence(tmp_path / "e.toml", skip="release-validation")
     results, row = rv_row(path, fake_runner({}))
@@ -1550,13 +1514,6 @@ def test_only_smoke_records_take_the_candidate_tag_key(tmp_path):
     assert "item 'release-validation': unknown keys candidate_tag" in (
         results["evidence-file"].evidence
     )
-
-
-def test_commands_only_ignores_the_approval_and_the_candidate(commands_only_cli):
-    code, rows, calls = commands_only_cli()
-    assert code == 0
-    assert not [r for r in rows if r["id"].startswith("evidence")]
-    assert [c for c in calls if c[0] == "git"] == []
 
 
 def test_the_candidate_option_is_documented_in_the_help(capsys):

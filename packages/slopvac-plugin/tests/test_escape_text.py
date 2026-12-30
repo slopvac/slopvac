@@ -1,17 +1,13 @@
 """`escape_text` and its table agree with the Rust crate `slopvac-sanitize`."""
 
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
-
-from slopvac_plugin.conformance._unsafe_ranges import UNSAFE_RANGES
 from slopvac_plugin.conformance.runner import escape_text
 
 REPO = Path(__file__).resolve().parents[3]
 GENERATOR = REPO / "crates/slopvac-sanitize/tools/gen_tables.py"
-RUST_TABLE = REPO / "crates/slopvac-sanitize/src/tables.rs"
 
 
 def load_generator():
@@ -95,15 +91,6 @@ def test_a_literal_backslash_is_doubled(text, want):
 )
 def test_workflow_command_introducers_are_escaped(text, want):
     assert escape_text(text) == want
-
-
-def test_the_rust_and_python_tables_hold_the_same_ranges():
-    text = RUST_TABLE.read_text()
-    rust = tuple(
-        (int(low.replace("_", ""), 16), int(high.replace("_", ""), 16))
-        for low, high in re.findall(r"\((0x[0-9a-f_]+), (0x[0-9a-f_]+)\),", text)
-    )
-    assert rust == UNSAFE_RANGES
 
 
 def test_the_generator_refuses_data_that_differs_from_its_pinned_digest(tmp_path):

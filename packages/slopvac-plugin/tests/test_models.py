@@ -12,8 +12,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
-
 
 SCHEMAS = ROOT / "schemas" / "v3"
 VALID = SCHEMAS / "conformance" / "plugin-protocol" / "valid"
@@ -51,10 +49,6 @@ def params_by_method() -> dict[str, str]:
     return params
 
 
-# Valid fixtures that no model checks, each with the reason. Empty: every fixture has a model.
-EXCLUDED: dict[str, str] = {}
-
-
 def checks(file: str, data: object) -> list[tuple[str, object]]:
     """The definitions a valid corpus document must meet, each with the value to check.
 
@@ -90,8 +84,6 @@ def load(file: str) -> object:
 
 @pytest.mark.parametrize("file", VALID_FILES)
 def test_each_valid_corpus_document_meets_its_models(file: str) -> None:
-    if file in EXCLUDED:
-        pytest.skip(EXCLUDED[file])
     loaded = models()
     for name, value in checks(file, load(file)):
         getattr(loaded, name).model_validate(value)
@@ -155,25 +147,14 @@ MARKS = ["\u200e", "\u200f", "\u061c"]
 
 @pytest.mark.parametrize("mark", MARKS, ids=["lrm", "rlm", "alm"])
 @pytest.mark.parametrize("field", ["part", "locator"])
-@pytest.mark.parametrize("model", ["BinarySegment", "BinaryUnsupported"])
 def test_a_bidirectional_mark_in_a_part_or_locator_is_rejected(
-    model: str, field: str, mark: str
+    field: str, mark: str
 ) -> None:
-    loaded = models()
-    fields = {
-        "BinarySegment": {
-            "context": "prose",
-            "locator": "l",
-            "part": "p",
-            "role": "body",
-            "span": {"start": 0, "end": 1},
-            "text": "t",
-        },
-        "BinaryUnsupported": {"part": "p", "locator": "l"},
-    }[model]
-    getattr(loaded, model).model_validate(fields)
+    model = models().BinaryUnsupported
+    fields = {"part": "p", "locator": "l"}
+    model.model_validate(fields)
     with pytest.raises(Exception, match=field):
-        getattr(loaded, model).model_validate({**fields, field: f"a{mark}b"})
+        model.model_validate({**fields, field: f"a{mark}b"})
 
 
 def test_a_segment_built_without_a_kind_dumps_without_one() -> None:

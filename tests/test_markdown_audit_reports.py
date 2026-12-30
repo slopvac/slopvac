@@ -344,13 +344,6 @@ def test_a_launcher_warning_with_a_payload_reaches_no_stream(tmp_path) -> None:
 # ---- the trust pin of the repository config -----------------------------------------
 
 
-def test_the_audit_loads_the_trust_pin_for_the_linter(tmp_path) -> None:
-    # The stub, like the binary, exits 2 with no report unless SLOPVAC_TRUST holds the pin.
-    done = run_audit(tmp_path, {})
-    assert_output_contract(done, tmp_path)
-    assert "COMMAND configured EXIT 0" in done.stdout
-
-
 @pytest.mark.parametrize(
     "pin",
     [

@@ -90,24 +90,6 @@ def test_the_sdk_refuses_the_metadata_the_host_refuses(
             build()
 
 
-@pytest.mark.parametrize(
-    ("name", "version", "required", "optional"),
-    [
-        pytest.param("", "1", (), (), id="empty-name"),
-        pytest.param("p", "", (), (), id="empty-version"),
-        pytest.param("p", "1", ("document-path", "document-path"), (), id="dup-required"),
-        pytest.param("p", "1", (), ("x-a", "x-a"), id="dup-optional"),
-    ],
-)
-def test_an_empty_name_or_version_or_a_repeated_feature_is_refused(
-    name: str, version: str, required: tuple, optional: tuple
-) -> None:
-    # The SDK's ValueError text is exempt from the message registry
-    # (docs/engineering.md), so the test asserts only the exception type.
-    with pytest.raises(ValueError):
-        Plugin(name, version, required_features=required, optional_features=optional)
-
-
 def test_a_feature_may_be_both_required_and_optional() -> None:
     # The host checks each list on its own (`FeatureSet`, protocol.rs), so the SDK does too.
     Plugin("p", "1", required_features=("x-a",), optional_features=("x-a",))

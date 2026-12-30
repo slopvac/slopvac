@@ -1,11 +1,7 @@
-"""test.yml routing: path classes, job conditions and the Tests gate behave as classified.
+"""test.yml routing: the Tests gate's plan and the workflow's shell steps behave as classified.
 
-Three layers are exercised by behaviour, not by text:
-
-* path classes in .github/ci-paths.yml, evaluated against sample paths;
-* each routed job's `if:` expression, evaluated as a truth table;
-* the gate's plan (scripts/ci/ci_plan.py), run as a subprocess, against each gated
-  job's own condition and the shared ci-gate's inputs.
+The plan (scripts/ci/ci_plan.py) and the `run:` steps run as subprocesses. Other test modules
+import the path-class and `if:` helpers defined here.
 """
 
 from __future__ import annotations
@@ -145,25 +141,6 @@ def evaluate(
 def job_step(job: str, name: str) -> dict:
     (found,) = [s for s in JOBS[job]["steps"] if s.get("name") == name]
     return found
-
-
-# The jobs that hold parts, with a check step of each part and the `changes` outputs that
-# must all be true to select it (none: the part runs whenever its job does). The SDK and
-# contracts parts read the plan's lane outputs.
-PARTS = {
-    ("fast-checks", "Ruff"): (),
-    ("fast-checks", "hooks: prek"): (),
-    ("fast-checks", "markdownlint"): ("lint", "docs"),
-    ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
-    ("fast-checks", "generated: regenerate and compare"): ("generated",),
-    ("fast-checks", "release-workflow: install dist"): ("release-workflow",),
-    ("fast-checks", "release-workflow: regenerate and compare"): ("release-workflow",),
-    ("rust-build-checks", "musl: build"): ("rust",),
-    ("rust-build-checks", "macOS: check"): ("rust",),
-    ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
-    ("pytest", "Run the contracts pytest lane"): ("test-contracts",),
-    ("pytest", "Run the live diagram adapter test"): ("diagram-adapter",),
-}
 
 
 def classes_of(paths: list[str]) -> set[str]:
@@ -391,7 +368,7 @@ def test_the_plan_selects_the_jobs_of_each_matched_class(flags, jobs):
     assert selected(flags) == ALWAYS | jobs
 
 
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "push", "workflow_dispatch"])
 def test_a_forced_run_selects_every_gated_job_of_its_event(event):
     assert selected({"force_all"}, event) == every_suite(event)
     for job, only in EVENT_ONLY.items():
@@ -506,13 +483,6 @@ def test_force_all_is_set_for_the_queue_main_and_routing_edits(
     event, routing_changed, expected, tmp_path
 ):
     assert force_all_for(event, routing_changed, tmp_path) == expected
-
-
-@pytest.mark.parametrize("event", ["merge_group", "push", "workflow_dispatch"])
-def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
-    forced = force_all_for(event, False, tmp_path) == "force_all=true"
-    assert forced
-    assert selected({"force_all"}, event) == every_suite(event)
 
 
 # --- Rust scope in the plan ------------------------------------------------
@@ -675,15 +645,6 @@ def test_a_shard_refuses_a_selection_it_does_not_know(mode, packages):
     code, calls = shard_test_run(mode, "rdeps(=a)", packages)
     assert code != 0
     assert calls == []
-
-
-def selection_jobs() -> dict[str, dict]:
-    """The Rust shards, with `changes` as their only producer."""
-    jobs = {"changes": {}}
-    for name in ("rust",):
-        job = JOBS[name]
-        jobs[name] = {"needs": job["needs"], "if": job["if"]}
-    return jobs
 
 
 @pytest.mark.parametrize(
@@ -1189,17 +1150,6 @@ def test_the_plan_and_stages_are_written_side_by_side():
     assert written["stages"] == json.dumps(
         json.loads(written["stages"]), separators=(",", ":"), sort_keys=True
     )
-
-
-def test_ci_gate_needs_every_plan_key_and_the_planner():
-    assert len(GATE_NEEDS) == len(set(GATE_NEEDS))
-    # PLAN_KEYS comes from GATE_NEEDS, so compare with the plan the script writes.
-    plan, printed = plan_for({"force_all"})
-    assert plan is not None, printed
-    assert set(GATE_NEEDS) == set(plan) | {"changes"}
-
-
-HEAVY_TIER = {"heavy"}
 
 
 CHECK = ROOT / "scripts" / "check_release_workflow.sh"

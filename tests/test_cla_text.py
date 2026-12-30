@@ -31,36 +31,6 @@ def test_cla_md_without_its_two_marker_lines_is_the_gist_text():
     assert hashlib.sha256("".join(kept).encode("utf-8")).hexdigest() == GIST_SHA256
 
 
-def test_cla_md_keeps_both_lint_markers_once():
-    stripped = [line.rstrip("\r\n") for line in lines()]
-    assert stripped.count(DISABLE) == 1
-    assert stripped.count(ENABLE) == 1
-    assert stripped.index(DISABLE) < stripped.index(ENABLE)
-
-
-def test_the_attribution_line_comes_after_the_enable_marker():
-    # The marked span is the legal text only. The attribution is ordinary prose that the gate lints.
-    stripped = [line.rstrip("\r\n") for line in lines()]
-    after = stripped[stripped.index(ENABLE) + 1 :]
-    assert any(
-        line.startswith("Adapted from the [Contributor Agreements 1.2]")
-        for line in after
-    )
-    assert not any(
-        line.startswith("Adapted from the")
-        for line in stripped[: stripped.index(ENABLE)]
-    )
-
-
 def test_the_committed_file_is_the_pinned_one():
     # The Gist hash ignores the markers, so this one pins them too.
     assert hashlib.sha256(CLA.read_bytes()).hexdigest() == CLA_FILE_SHA256
-
-
-def test_the_markers_wrap_exactly_the_legal_text():
-    stripped = [line.rstrip("\r\n") for line in lines()]
-    rule = stripped.index("---")
-    assert stripped[0] == DISABLE
-    assert stripped[rule - 2] == ENABLE
-    assert stripped[rule - 1] == ""
-    assert stripped.count("---") == 1

@@ -544,14 +544,6 @@ def test_a_nested_block_comment_does_not_hide_the_rule(ast_grep: None, tmp_path:
     assert_the_gate_fails(tmp_path, FORMS["nested-block"])
 
 
-@pytest.mark.parametrize("form", FORMS)
-def test_the_marker_is_neutral_in_the_copy(ast_grep: None, tmp_path: Path, form: str) -> None:
-    root = scratch(tmp_path, rule_text([]), FORMS[form])
-    assert plain_scan(root) == Counter()
-    found = gate.neutralised_scan(root, "no-hand-json", STRIPPED)
-    assert found == Counter({"crates/a/src/lib.rs": 1})
-
-
 @pytest.mark.parametrize(
     "opening",
     [

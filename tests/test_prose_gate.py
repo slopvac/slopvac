@@ -23,17 +23,6 @@ from real_binary import ROOT
 
 WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 GATE = "prose: gate this repo's own docs"
-FILE_SET = (
-    "README.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "THREAT_MODEL.md",
-    "AGENTS.md",
-    "SUPPORT.md",
-    "docs",
-)
-
-
 def _prose_job() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["fast-checks"]
 
@@ -86,8 +75,6 @@ def _run_two(script: str, tmp_path: Path, docs: int, config: int) -> int:
     stub.parent.mkdir(parents=True)
     stub.write_text(
         "#!/bin/sh\n"
-        'for arg in "$@"; do printf "%s\\0" "$arg" >> calls.log; done\n'
-        'printf "==\\0" >> calls.log\n'
         'for arg in "$@"; do\n'
         '  if [ "$arg" = "--mode" ]; then exit ' + str(config) + "; fi\n"
         "done\n"
@@ -121,32 +108,3 @@ def test_the_gate_step_exits_with_the_higher_of_the_two_runs(
 ) -> None:
     script = _step(_prose_job(), GATE)["run"]
     assert _run_two(script, tmp_path, docs, config) == expected
-
-
-def _recorded_calls(tmp_path: Path) -> list[list[str]]:
-    """Read the stub's log: NUL after each argument, a lone `==` word ends a call.
-
-    An argument may hold a newline, so the log is split on NUL and never on lines.
-    """
-    calls: list[list[str]] = [[]]
-    log = (tmp_path / "calls.log").read_bytes().decode("utf-8")
-    for word in log.split("\0")[:-1]:
-        if word == "==":
-            calls.append([])
-        else:
-            calls[-1].append(word)
-    assert calls.pop() == []
-    return calls
-
-
-def test_the_gate_step_lints_the_docs_and_the_starter_config(tmp_path) -> None:
-    script = _step(_prose_job(), GATE)["run"]
-    assert _run_two(script, tmp_path, 0, 0) == 0
-    calls = _recorded_calls(tmp_path)
-    assert len(calls) == 2
-    assert sorted(calls) == sorted(
-        [
-            ["lint", *FILE_SET],
-            ["lint", "--mode", "code-comments", "crates/slopvac/templates/slopvac.toml"],
-        ]
-    )

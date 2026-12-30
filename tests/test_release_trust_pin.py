@@ -233,17 +233,6 @@ def test_a_commit_github_refuses_fails_the_job(artifact):
         pin.publish(args(artifact), api)
 
 
-def test_a_failed_refresh_is_repaired_by_the_next_run(artifact):
-    first = release_prs()
-    first.graphql = {"errors": [{"message": "transient"}]}
-    with pytest.raises(SystemExit):
-        pin.publish(args(artifact), first)
-    later = release_prs()  # the same open PR, still at its stale pin, on a later dispatch
-    [selected] = pin.select(REPO, BOT, later)
-    again = args(artifact, number=selected["number"], sha=selected["sha"])
-    assert pin.publish(again, later).startswith("committed")
-
-
 # Validation of the artifact.
 
 

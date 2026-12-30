@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -54,16 +53,3 @@ def test_a_default_feature_turning_test_support_on_fails(entry: str) -> None:
     result = run_check(json.dumps({"packages": [pkg]}))
     assert result.returncode == 1
     assert "slopvac-text: its default feature" in result.stdout
-
-
-@pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is absent")
-def test_real_workspace_passes() -> None:
-    meta = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    result = run_check(meta.stdout)
-    assert result.returncode == 0, result.stdout

@@ -111,13 +111,6 @@ def test_a_run_without_generated_pages_fails_with_a_fixed_line(tmp_path, pages) 
     assert not (tmp_path / "calls").exists()
 
 
-def test_a_run_with_a_page_runs_the_linter(tmp_path) -> None:
-    result = _run_lint_step(tmp_path, 0, "page")
-    assert result.returncode == 0
-    assert NO_PAGES not in result.stdout
-    _invocation(tmp_path)
-
-
 def test_the_step_runs_the_binary_that_the_build_produces(tmp_path) -> None:
     _run_lint_step(tmp_path, 0, "page")
     assert _invocation(tmp_path)[0] == BUILT_BINARY

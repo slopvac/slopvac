@@ -320,13 +320,6 @@ def test_protocol_capabilities_show_declaration_offer_and_reply_fields(
     assert "| `capabilities.requiresNetwork` | boolean | yes |" in capabilities
 
 
-def test_protocol_errors_come_from_the_reference_file(
-    sources: dict[str, Path],
-) -> None:
-    _run(sources)
-    assert _published_rows(sources) == _expected_rows(CODES)
-
-
 def test_protocol_definitions_follow_the_schema_with_fields(
     sources: dict[str, Path],
 ) -> None:

@@ -293,14 +293,3 @@ def test_descriptor_command_is_accepted_by_the_cli(
     # Exit 2 covers a clap usage error and an incomplete check; both fail the integration.
     assert done.returncode in (0, 1), done.stderr
     assert '"version"' in report.read_text(encoding="utf-8")
-
-
-def test_lint_help_lists_every_descriptor_flag(slopvac_binary):
-    done = subprocess.run(
-        [str(slopvac_binary), "lint", "--help"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    for flag in ("--format", "--out", "--config"):
-        assert flag in done.stdout

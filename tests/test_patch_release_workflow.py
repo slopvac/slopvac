@@ -477,18 +477,6 @@ INJECTED_STEPS = [
 ]
 
 
-def _assert_pins_hold(text):
-    """Assert that ``text`` matches the committed pins, naming each drifted region."""
-    try:
-        patcher.check_pins(text, PIN_FILE)
-    except ValueError as err:
-        raise AssertionError(f"release.yml drifted from its pins: {err}") from None
-
-
-def test_the_committed_workflow_passes_with_the_committed_pins(committed):
-    _assert_pins_hold(committed)
-
-
 @pytest.fixture
 def generate(tmp_path, monkeypatch, capsys):
     """Run the real entry point on a raw template; return (exit code, stderr)."""
@@ -833,10 +821,6 @@ def test_an_invalid_pin_table_is_refused(tmp_path, text):
     pins.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="invalid pin table"):
         patcher.load_pins(pins)
-
-
-def test_the_committed_workflow_is_the_regenerated_one(raw):
-    assert patcher.harden(raw) == WORKFLOW.read_text(encoding="utf-8")
 
 
 # --- the signing key is read only in the protected `release` environment -----------

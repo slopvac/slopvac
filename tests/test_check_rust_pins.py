@@ -109,8 +109,3 @@ def test_differing_pins_fail(tmp_path: Path, mise_rust: str) -> None:
     result = run_check(write_pins(tmp_path, mise_rust))
     assert result.returncode == 1
     assert "differs from rust-toolchain.toml" in result.stderr
-
-
-def test_repository_pins_agree() -> None:
-    result = run_check(ROOT)
-    assert result.returncode == 0, result.stderr

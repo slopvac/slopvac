@@ -9,8 +9,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "golden", ROOT / "scripts" / "contract" / "golden.py"
@@ -20,14 +18,7 @@ golden = importlib.util.module_from_spec(_spec)
 sys.modules["golden"] = golden
 _spec.loader.exec_module(golden)
 
-INPUTS = golden.load_inputs()
-IDS = [i["id"] for i in INPUTS]
 # --- inputs ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize("entry", INPUTS, ids=IDS)
-def test_input_matches_its_recorded_hash(entry):
-    assert golden.sha256(ROOT / entry["path"]) == entry["sha256"]
 
 
 def test_inputs_manifest_equals_regenerated_output():

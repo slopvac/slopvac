@@ -2,9 +2,10 @@
 
 The lock reader refuses any character that ``slopvac_sanitize::is_unsafe`` flags. The expected
 ranges here come from the Python SDK's table (``escape_text``), which the same script generates
-from the same Unicode data as the Rust table and a test compares the two. The generator for the
-schema reads the Rust table, so this test checks the generated file against a second copy and
-shares no code with the generator. It reads the committed schema, not a copy of the regex.
+from the same Unicode data as the Rust table, and ``scripts/generated.py`` checks both. The
+generator for the schema reads the Rust table, so this test checks the generated file against
+a second copy and shares no code with the generator. It reads the committed schema, not a copy
+of the regex.
 """
 
 from __future__ import annotations
