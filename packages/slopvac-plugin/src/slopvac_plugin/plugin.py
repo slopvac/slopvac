@@ -11,8 +11,6 @@ from typing import Any, BinaryIO, NoReturn
 from . import _core
 from ._bridge import BRIDGES
 
-log = logging.getLogger("slopvac_plugin")
-
 DEFAULT_MAX_BATCH_DOCUMENTS = 64
 DEFAULT_MAX_IN_FLIGHT = 1
 DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024 * 1024
@@ -136,15 +134,15 @@ class Plugin:
         frames, and descriptor 1 and ``sys.stdout`` point at standard error, so
         ``print``, logging to stdout, C extensions and child processes cannot corrupt
         a frame. The process exits without interpreter teardown: 0 after ``shutdown``
-        and then ``exit`` or end of input, 1 otherwise.
+        and then ``exit`` or end of input, 1 otherwise. It never returns. It raises
+        ``OSError`` when standard output cannot be taken, and ``RuntimeError`` when the
+        plugin already served or failed to register a hook.
         """
         sys.stdout.flush()
         sys.stdout = sys.stderr
         logging.basicConfig(stream=sys.stderr, level=logging.INFO)
         self._core.run()
-        # run() returns only when standard output cannot be taken.
-        log.error("cannot take standard output for frames")
-        sys.stderr.flush()
+        # Unreachable: run() exits or raises. This keeps NoReturn for type checkers.
         os._exit(1)
 
     def serve(self, stdin: BinaryIO, stdout: BinaryIO) -> int:
