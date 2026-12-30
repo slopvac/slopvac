@@ -46,9 +46,11 @@ scripts/validation-plugins/stage.sh --lang data       # data, rust, ts or python
 scripts/validation-plugins/stage.sh --all --out /tmp/vp
 ```
 
-The TypeScript packs need `node`, `npm` and `bun`, and the Python packs need `uv`. Outside CI, a
-missing tool makes the script skip those packs with a notice, so check that each pack you asked for
-has `<out>/<id>/bin/probe`, and each Python pack also `<out>/managed/<id>`.
+The TypeScript packs need `node`, `npm` and `bun`, the Python packs need `uv`, and the Rust packs
+need `cargo`. Outside CI, a missing tool makes the script skip those packs: it prints a `skipping`
+line and stages the other packs. So check that each pack you asked for has `<out>/<id>/bin/probe`
+(without `--out`, `<out>` is `$VP_STAGED`, else `target/validation-plugins`), and each Python pack also
+`<out>/managed/<id>`.
 
 ## Install a pack and reset
 
@@ -66,7 +68,8 @@ env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST HOME=$SCRATCH/home \
     XDG_STATE_HOME=$SCRATCH/state XDG_CACHE_HOME=$SCRATCH/cache fish
 ```
 
-Then, in that shell:
+`SLOPVAC_CACHE_DIR` and `SLOPVAC_TRUST` would otherwise carry over from your shell. Then, in that
+shell:
 
 ```fish
 set P (mktemp -d -p $SCRATCH); cd $P; echo 'schema_version = 3' > slopvac.toml
