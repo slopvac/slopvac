@@ -11,11 +11,11 @@ Evaluated 2026-12-20.
 
 | Rank | Model | Family | Tier | Success rate | Tasks | Runs |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `claude-haiku-5-5` | anthropic | fast | 1.00 | 5 | 15 |
-| 2 | `claude-sonnet-5-5` | anthropic | frontier | 1.00 | 5 | 15 |
-| 3 | `gpt-6-luna` | openai | fast | 1.00 | 5 | 15 |
-| 4 | `gpt-6.1-sol` | openai | frontier | 1.00 | 5 | 15 |
-| 5 | `mistral-large-3` | mistral | frontier | 0.87 | 5 | 15 |
+| 1 | `claude-haiku-5-5` | `anthropic` | fast | 1.00 | 5 | 15 |
+| 1 | `claude-sonnet-5-5` | `anthropic` | frontier | 1.00 | 5 | 15 |
+| 1 | `gpt-6-luna` | `openai` | fast | 1.00 | 5 | 15 |
+| 1 | `gpt-6.1-sol` | `openai` | frontier | 1.00 | 5 | 15 |
+| 5 | `mistral-large-3` | `mistral` | frontier | 0.87 | 5 | 15 |
 
 ## update
 
@@ -23,11 +23,11 @@ Evaluated 2026-12-20.
 
 | Rank | Model | Family | Tier | Success rate | Tasks | Runs |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `claude-haiku-5-5` | anthropic | fast | 1.00 | 7 | 21 |
-| 2 | `gpt-6-luna` | openai | fast | 1.00 | 7 | 21 |
-| 3 | `gpt-6.1-sol` | openai | frontier | 1.00 | 7 | 21 |
-| 4 | `mistral-large-3` | mistral | frontier | 1.00 | 7 | 21 |
-| 5 | `claude-sonnet-5-5` | anthropic | frontier | 0.95 | 7 | 21 |
+| 1 | `claude-haiku-5-5` | `anthropic` | fast | 1.00 | 7 | 21 |
+| 1 | `gpt-6-luna` | `openai` | fast | 1.00 | 7 | 21 |
+| 1 | `gpt-6.1-sol` | `openai` | frontier | 1.00 | 7 | 21 |
+| 1 | `mistral-large-3` | `mistral` | frontier | 1.00 | 7 | 21 |
+| 5 | `claude-sonnet-5-5` | `anthropic` | frontier | 0.95 | 7 | 21 |
 
 ## rewrite
 
@@ -35,7 +35,7 @@ Evaluated 2026-11-14 and 2026-11-17, rescored 2026-12-21.
 
 | Rank | Model | Family | Tier | Success rate | Tasks | Runs |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `gpt-6.1-sol` | openai | frontier | 0.82 | 11 | 33 |
-| 2 | `claude-sonnet-5-5` | anthropic | frontier | 0.70 | 11 | 33 |
-| 3 | `gpt-6-luna` | openai | fast | 0.58 | 11 | 33 |
-| 4 | `claude-haiku-5-5` | anthropic | fast | 0.45 | 11 | 33 |
+| 1 | `gpt-6.1-sol` | `openai` | frontier | 0.82 | 11 | 33 |
+| 2 | `claude-sonnet-5-5` | `anthropic` | frontier | 0.70 | 11 | 33 |
+| 3 | `gpt-6-luna` | `openai` | fast | 0.58 | 11 | 33 |
+| 4 | `claude-haiku-5-5` | `anthropic` | fast | 0.45 | 11 | 33 |

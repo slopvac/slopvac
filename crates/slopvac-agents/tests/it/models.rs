@@ -66,8 +66,10 @@ fn markdown_table_lists_each_type_with_ranks_and_empty_types_say_so() {
     // No per-type dates in the data: each table is dated with the file's date.
     assert!(md.contains(&sample().dated(ReviewType::Update)));
     assert!(sample().dated(ReviewType::Update).contains("2026-11-14"));
-    assert!(md.contains("| 1 | `model-a` | alpha | frontier | 0.95 | 4 | 15 |"));
-    assert!(md.contains("| 3 | `model-c` | alpha | small | 0.80 | 4 | 12 |"));
+    assert!(md.contains("| 1 | `model-a` | `alpha` | frontier | 0.95 | 4 | 15 |"));
+    // model-b and model-c tie, so they share rank 2.
+    assert!(md.contains("| 2 | `model-b` | `beta` | mid | 0.80 | 4 | 12 |"));
+    assert!(md.contains("| 2 | `model-c` | `alpha` | small | 0.80 | 4 | 12 |"));
     let mechanical = md
         .split("## mechanical")
         .nth(1)
