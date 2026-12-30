@@ -2033,6 +2033,19 @@ def test_an_unreadable_jobs_reply_is_incomplete_while_all_else_passes(
     assert gate.exit_code(results) == 2
 
 
+@pytest.mark.parametrize(
+    ("tag", "status"), [("rc/v3.0.0-rc.2", "pass"), ("v3.0.0", "fail")], ids=["rc", "stable"]
+)
+def test_a_red_nightly_blocks_only_a_stable_tag(evidence, tmp_path, tag, status):
+    results = gate.run_gate(
+        {}, fake_nightly("failure", ["audit"]), evidence, commands_only=True, tag=tag, nightly_repo="o/r",
+        waivers=write_waivers(tmp_path, (1, "heavy", "b-1", "an older run")),
+    )
+    row = by_id(results)["nightly-green"]
+    # The candidate still reports what failed, so the cut shows it.
+    assert (row.status, "audit" in row.evidence) == (status, True)
+
+
 def test_run_gate_adds_the_nightly_item_only_when_asked(evidence, tmp_path):
     runner = fake_nightly("success")
     results = gate.run_gate(

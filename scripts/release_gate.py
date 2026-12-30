@@ -1173,6 +1173,18 @@ def check_nightly(
     )
 
 
+def _report_only_on_a_candidate(kind: str | None, result: Result) -> Result:
+    """Keep a red or unreadable nightly from blocking a release candidate.
+
+    A candidate runs the whole suite itself (`heavy` with `scope: full`), so the nightly
+    item only reports there, with its status in the evidence. A stable tag still blocks.
+    """
+    if kind != "rc" or result.status == PASS:
+        return result
+    evidence = f"reported, not blocking a candidate: {result.status}: {result.evidence}"
+    return Result(result.id, result.title, PASS, evidence)
+
+
 _LATEST_ID = "latest-release"
 _LATEST_TITLE = "GitHub's latest release is a stable app release (vX.Y.Z)"
 
@@ -1237,13 +1249,12 @@ def run_gate(
     ]
     if nightly_repo:
         repo = nightly_repo
-        checked.append(
-            _guard(
-                _NIGHTLY_ID,
-                _NIGHTLY_TITLE,
-                lambda: check_nightly(runner, repo, waivers),
-            )
+        nightly = _guard(
+            _NIGHTLY_ID,
+            _NIGHTLY_TITLE,
+            lambda: check_nightly(runner, repo, waivers),
         )
+        checked.append(_report_only_on_a_candidate(kind, nightly))
     if release_repo:
         owner = release_repo
         checked.append(
