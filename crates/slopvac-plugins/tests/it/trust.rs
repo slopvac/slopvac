@@ -4469,3 +4469,55 @@ fn pin_refuses_a_fifo_key_file_without_waiting_for_a_writer() {
     assert!(std::error::Error::source(source).is_none(), "{source:?}");
     assert!(!format!("{source:?}").contains("acme.pub"), "{source:?}");
 }
+
+/// What sits at the store's path, for the tests of how a read treats it.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy)]
+enum AtStorePath {
+    Absent,
+    DanglingLink,
+    Unreadable,
+    Malformed,
+}
+
+/// Put `what` at `file`, in a directory that exists.
+#[cfg(unix)]
+fn place_at(file: &Path, what: AtStorePath) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    match what {
+        AtStorePath::Absent => {}
+        AtStorePath::DanglingLink => {
+            std::os::unix::fs::symlink(file.with_extension("gone"), file).unwrap();
+        }
+        AtStorePath::Unreadable => {
+            fs::write(file, "{\"schema_version\":2,\"records\":[],\"pins\":[]}").unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        AtStorePath::Malformed => fs::write(file, "{not json").unwrap(),
+    }
+}
+
+/// Only an absent store reads as a store with nothing in it: a dangling link, a file that cannot
+/// be read and a file that is not a store all fail the read.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::absent(AtStorePath::Absent)]
+#[case::dangling_link(AtStorePath::DanglingLink)]
+#[case::unreadable(AtStorePath::Unreadable)]
+#[case::malformed(AtStorePath::Malformed)]
+fn only_an_absent_trust_store_reads_as_empty(#[case] what: AtStorePath) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = TrustStore::open(dir.path().join("state"));
+    place_at(&store.path(), what);
+
+    let read = store.pinned_map();
+
+    match what {
+        AtStorePath::Absent => assert!(read.unwrap().is_empty()),
+        AtStorePath::Malformed => {
+            assert!(matches!(read, Err(TrustError::Corrupt { .. })), "{read:?}");
+        }
+        _ => assert!(matches!(read, Err(TrustError::Io { .. })), "{read:?}"),
+    }
+}

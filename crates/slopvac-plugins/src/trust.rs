@@ -1120,9 +1120,10 @@ impl TrustStore {
 
     fn read(&self) -> Result<StoreFile, TrustError> {
         let path = self.path();
-        let file = match File::open(&path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        // A dangling link is not a missing store.
+        let file = match crate::extract::open_state_file(&path) {
+            Ok(Some(f)) => f,
+            Ok(None) => {
                 return Ok(StoreFile {
                     schema_version: SCHEMA_VERSION,
                     ..StoreFile::default()

@@ -1707,6 +1707,28 @@ fn is_executable(_: &File) -> bool {
     false
 }
 
+/// Open the state file `path` for reading, following a link. `None` when nothing is at `path`.
+///
+/// A link whose target does not exist is not a missing file: it fails, so a read that treats a
+/// missing file as first use cannot be fooled by one.
+///
+/// # Errors
+/// An [`io::ErrorKind::InvalidInput`] error when `path` is a dangling link, or the open's own
+/// error.
+pub(crate) fn open_state_file(path: &Path) -> io::Result<Option<File>> {
+    match File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if std::fs::symlink_metadata(path).is_ok() {
+                Err(not_regular())
+            } else {
+                Ok(None)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Open `path` for reading and require that the opened handle is a regular file.
 ///
 /// A path checked a moment ago may have been swapped for a FIFO or a link to a device. The open
