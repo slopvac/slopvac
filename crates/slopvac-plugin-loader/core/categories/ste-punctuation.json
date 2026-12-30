@@ -231,8 +231,8 @@
       ],
       "examples": [
         {
-          "bad": "Before you promote the release candidate to production, make sure that each of the following six preconditions holds true without exception:",
-          "good": "Check these preconditions before you promote the release candidate:"
+          "bad": "Before you promote the new build to production, make sure that each of the following six preconditions holds true without exception:",
+          "good": "Check these preconditions before you promote the new build:"
         },
         {
           "bad": "The following settings, which you can change in the admin console or in the config file if you have shell access, control retries:",

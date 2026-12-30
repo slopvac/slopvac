@@ -71,6 +71,7 @@ Delete chat-session leakage
 - **Why.** A cutoff disclaimer or a tool citation token is residue of the generating session, and it shows the page was not read before it shipped.
 - **Fix.** Delete the artifact, then re-read the surrounding paragraphs, which came from the same session.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-residue/chat-leakage/>
 - **AI register signal.** `none` (unmeasured)
 
 ### AI tells -- agentic slogan formulae (`core:ai-tells-agentic`)
@@ -89,6 +90,7 @@ Replace a universal slogan with a title
 - **What.** Flags a slogan used as a heading.
 - **Why.** A slogan heading makes a sweeping claim and names no topic, so a reader scanning the headings can't find the section they need.
 - **Fix.** Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-agentic/formulaic-universal-heading/>
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- content shape (`core:ai-tells-content-shape`)
@@ -107,6 +109,7 @@ Cut decorative modifiers
 - **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.
 - **Why.** When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.
 - **Fix.** Keep adjectives that change what the reader does. Cut decoration.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/adjective-per-noun-spray/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.durable-vocabulary-habits`
@@ -120,6 +123,7 @@ Use the concrete verb
 - **Why.** `Serves as`, `is designed to` and `features` stand in for a plain `is`, `does` or `has`. They add length and blur the action.
 - **Fix.** Replace it with the concrete verb or noun.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/durable-vocabulary-habits/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.fabricated-citations-core`
@@ -133,6 +137,7 @@ Strip citation junk
 - **Why.** A tracking parameter such as `utm_source=chatgpt.com` shows the link was pasted from a chat session without being read. The reader cannot trust that the page says what the sentence claims.
 - **Fix.** Open the reference and confirm it supports the claim, then strip the tracking parameters from the URL.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/fabricated-citations-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.fake-specificity`
@@ -145,6 +150,7 @@ Give the number or drop the quantifier
 - **What.** Flags a number or range word that sounds exact and names nothing.
 - **Why.** `Over 100+` sounds exact and contradicts itself, and `a wide range of` sounds broad and names nothing. The reader gets false precision they cannot check.
 - **Fix.** Give the count, list the items, or delete the quantifier.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/fake-specificity/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.superficial-ing-analysis`
@@ -157,6 +163,7 @@ State the analysis as a fact or delete it
 - **What.** Flags a trailing clause that claims significance and states no fact.
 - **Why.** A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check.
 - **Fix.** If the clause hides a fact, state the fact. If it does not, delete the clause.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/superficial-ing-analysis/>
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- figurative verbs (`core:ai-tells-figurative`)
@@ -176,6 +183,7 @@ State the assessment directly
 - **Why.** "is the move" or "what really matters" states a judgement with no criterion, so the reader can't check it or apply it elsewhere.
 - **Fix.** Name the criterion, then say which option meets it and by how much.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/colloquial-assessment/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-casts`
@@ -189,6 +197,7 @@ State the doubt or the effect
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "casts doubt" names neither what was observed nor what is now uncertain, so the reader can't weigh it.
 - **Fix.** Name the observation and the claim it puts in doubt.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-casts/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-draws`
@@ -202,6 +211,7 @@ Name the source or the comparison
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "draws on" hides the source a claim rests on, and "draws a distinction" hides the distinction itself.
 - **Fix.** Cite the source, or state both things and how they differ.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-draws/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-falls`
@@ -215,6 +225,7 @@ Name the shortfall or the membership
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "falls short" gives no size for the gap, and "falls under" is a longer way to write "is".
 - **Fix.** Give the number it misses by, or name the set and its owner.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-falls/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-lends`
@@ -228,6 +239,7 @@ State what it adds or enables
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "lends itself to" hides the property or the capability, so the reader can't tell what they can now do.
 - **Fix.** Name the property, or say what the reader can now do.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-lends/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-loud`
@@ -241,6 +253,7 @@ Name the behaviour, not the volume
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "fails loudly" is a design claim with nothing observable in it. The reader needs the exit code, the stream and the log level.
 - **Fix.** Say which channel it writes to, at what level, and with what exit code.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-loud/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-rides`
@@ -254,6 +267,7 @@ Name the dependency or the mechanism
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "rides on" hides a dependency. A stated condition tells the reader when the thing breaks.
 - **Fix.** State the dependency as a condition: what must hold for the thing to work.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-rides/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-runs`
@@ -267,6 +281,7 @@ Name the actual behaviour
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "runs deeper" or "runs counter to" hides whether the sentence means a disagreement, a contradiction or an assumption.
 - **Fix.** State what happens, or which assumption the code makes.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-runs/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-sits`
@@ -280,6 +295,7 @@ Name the literal relation
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "sits" can mean is located, is owned by, is idle or is a priority, and the sentence doesn't say which.
 - **Fix.** Write the literal relation: where the thing is, who owns it, or what state it's in. If the sentence holds no fact, delete it.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-sits/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-strikes`
@@ -293,6 +309,7 @@ State the effect or the tradeoff
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "strikes the right tone" or "strikes at the core" names no effect the reader can check.
 - **Fix.** Name the effect, or what is traded and which side this takes.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-strikes/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.figurative-wins`
@@ -306,6 +323,7 @@ State the benefit or the outcome
 - **Why.** The metaphor stands where a fact belongs, so the reader has to guess the fact. "an easy win" claims a benefit with no size, so the reader can't set it against the cost.
 - **Fix.** Replace the win with the measurement that makes it one.
 - **Suppressible with.** `quotation`, `dead-metaphor`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/figurative-wins/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-figurative.resonate-overuse`
@@ -319,6 +337,7 @@ Name what connects and why
 - **Why.** The metaphor stands where a fact belongs. "Resonates" claims agreement without naming who agreed or offering evidence, so the reader can't tell who agreed with what.
 - **Fix.** State who agreed with what and how you know, or delete the sentence.
 - **Suppressible with.** `quotation`, `domain-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-figurative/resonate-overuse/>
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- formatting and punctuation (`core:ai-tells-formatting`)
@@ -337,6 +356,7 @@ Bold at most the first definitional use
 - **What.** Flags a document with more than 20 bold spans per 1,000 words. A bold span that opens a table cell is the key of its row and is not counted.
 - **Why.** When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose.
 - **Fix.** Keep bold on the first definitional use of a term and delete the rest.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/bold-spray/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.cross-reference-signposting`
@@ -349,6 +369,7 @@ Delete the cross-reference signpost
 - **What.** Flags a phrase that points at other text in the document.
 - **Why.** A document with a table of contents is not read in order, so `as mentioned above` points at text the reader may not have seen.
 - **Fix.** Delete the signpost, or link the named section.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/cross-reference-signposting/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.em-dash-density`
@@ -362,6 +383,7 @@ Keep only the em dashes that mark a real aside
 - **Why.** Heavy dash use is a measured trait of generated prose, and each dash replaces a sentence boundary or a clause relation the reader needs. The count includes `--`, because swapping the glyph keeps the habit.
 - **Fix.** Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.
 - **Reference.** <https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/em-dash-density/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.emoji-list-markers`
@@ -374,6 +396,7 @@ Delete emoji used as list markers
 - **What.** Flags an emoji directly after a list marker.
 - **Why.** An emoji before a list item adds decoration, and a screen reader reads its name aloud.
 - **Fix.** Delete the emoji and use a plain list marker.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/emoji-list-markers/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.heading-hierarchy`
@@ -386,6 +409,7 @@ Fix a skipped heading level
 - **What.** Flags a skipped heading level.
 - **Why.** A skipped heading level breaks screen-reader navigation and table-of-contents generators.
 - **Fix.** Use the next level down.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/heading-hierarchy/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.inline-header-list`
@@ -398,6 +422,7 @@ Convert a repeated bold-colon bullet run to prose or a table
 - **What.** Flags a run of four or more bold-colon bullets.
 - **Why.** A run of bold-colon bullets gives prose the look of structure. The reader scans for columns that are absent and gets sentences in a list.
 - **Fix.** Rewrite as prose when the bullets are sentences. Use a table when the items share real columns, and a numbered list for steps.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/inline-header-list/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.italicised-copula`
@@ -410,6 +435,7 @@ Delete manufactured emphasis
 - **What.** Flags an italic copula or helper verb used for stress.
 - **Why.** Italic `is` or `are` stresses a contrast the text never states. The reader is told something matters and not why.
 - **Fix.** Delete the emphasis. If the contrast is real, state it in words.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/italicised-copula/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.title-case-heading`
@@ -423,6 +449,7 @@ Use sentence case in headings
 - **Why.** Headings in mixed casing make the page look unedited. Sentence case also keeps proper nouns visible, because they are the only capitalized words.
 - **Fix.** Lower-case every word but the first and any proper noun.
 - **Suppressible with.** `declared-term`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-formatting/title-case-heading/>
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- the chat-assistant register (`core:ai-tells-register`)
@@ -442,6 +469,7 @@ State the measured property, not the desert
 - **Why.** `Load-bearing` and `pulls its weight` give a component merit with no evidence. The reader gets a verdict where a measured property belongs.
 - **Fix.** State the measured property that would justify the claim.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/anthropomorphised-justification-core/>
 - **AI register signal.** `strong` (measured)
 
 #### `core:ai-tells-register.corporate-analytic-filler-core`
@@ -454,6 +482,7 @@ Delete the analysis wrapper and keep the noun
 - **What.** Flags a consultant-style wrapper around a plain noun.
 - **Why.** A wrapper such as `it's worth noting that, at its core,` adds length and a consultant's tone, and carries nothing beyond the noun inside it.
 - **Fix.** Delete the wrapper and keep the noun it packaged.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/corporate-analytic-filler-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.disclaimed-claim-core`
@@ -468,6 +497,7 @@ Say what was checked, not what the artifact claims
 - **Why.** A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.
 - **Fix.** Name the check and its result, such as `This branch does not test X`, or delete the sentence.
 - **Suppressible with.** `quotation`, `legal-force`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/disclaimed-claim-core/>
 - **AI register signal.** `weak` (unmeasured)
 
 #### `core:ai-tells-register.faux-candor-core`
@@ -481,6 +511,7 @@ Cut the intimacy performance
 - **Why.** A candor frame (`let's be real`) performs honesty in place of making the claim.
 - **Fix.** Delete the frame and make the claim it was protecting.
 - **Reference.** <https://tropes.fyi/>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/faux-candor-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.figurative-verb-verdict-core`
@@ -493,6 +524,7 @@ State the judgement literally
 - **What.** Flags a verdict delivered by a figurative verb.
 - **Why.** A metaphor such as `earns its keep` carries the verdict, so no evidence has to.
 - **Fix.** State the judgment as a claim, with the observation that supports it.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/figurative-verb-verdict-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.intensifier-tics-core`
@@ -506,6 +538,7 @@ Drop the unearned intensifier
 - **Why.** `Genuinely` and `deeply` announce a feeling and give the reader no claim to check.
 - **Fix.** Delete the adverb and add the claim that would have justified it.
 - **Reference.** <https://github.com/conorbronsdon/avoid-ai-writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/intensifier-tics-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.organic-consequence-core`
@@ -518,6 +551,7 @@ Say the choice was made, and why
 - **What.** Flags a decision presented as something that happened on its own.
 - **Why.** `Falls out naturally` presents a choice as something that happened, and the person who chose disappears.
 - **Fix.** Name the person who chose it and the constraint that drove the choice.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/organic-consequence-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.sycophantic-meta-residue`
@@ -530,6 +564,7 @@ Delete the approval residue and audit the surrounding text
 - **What.** Flags praise left over from a chat session.
 - **Why.** Praise such as `Great question!` is residue of the generating session and shows the page was not read.
 - **Fix.** Delete the phrase, then re-read the surrounding prose, which came from the same session.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/sycophantic-meta-residue/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.urgency-inflation-core`
@@ -542,6 +577,7 @@ Name what breaks, or drop the framing
 - **What.** Flags asserted stakes with no named consequence.
 - **Why.** Asserted stakes stand in for the consequence, and the reader still does not know what breaks.
 - **Fix.** Name the consequence, or delete the framing.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-register/urgency-inflation-core/>
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- rhetorical structure (`core:ai-tells-structure`)
@@ -561,6 +597,7 @@ State the claim with its actual scope
 - **Why.** "the only way" and "every project needs" overclaim. The reader trusts the claim until one counterexample, then distrusts the page.
 - **Fix.** Narrow the claim to the cases the evidence covers, and name them.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/absolute-assertion-core/>
 - **AI register signal.** `strong` (measured)
 
 #### `core:ai-tells-structure.audience-straddle-core`
@@ -573,6 +610,7 @@ Write for the one audience the doc has
 - **What.** Flags text pitched at beginners and experts at once.
 - **Why.** Text pitched at two levels of reader serves neither. Experts skim the basics, and beginners hit terms the page never defines.
 - **Fix.** Name the audience the page serves and write for it. Say what the reader must know before starting.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/audience-straddle-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.cataphoric-lead-in-core`
@@ -586,6 +624,7 @@ Cut the count forecast
 - **Why.** A count before a list makes the reader check the count, and adds a sentence the list already implies.
 - **Fix.** Delete the count and let the list carry its own length.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/cataphoric-lead-in-core/>
 - **AI register signal.** `strong` (measured)
 
 #### `core:ai-tells-structure.contrastive-appositive`
@@ -600,6 +639,7 @@ Check the negated half of an appositive contrast
 - **Why.** The negated half is often a real scope limit, and then it helps. When it names something nobody would assume, it spends the reader's attention on an alternative that never existed.
 - **Fix.** If a reader would assume the negated thing, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`) or the way around it (`For FTP, use the sync tool.`). Otherwise, delete it.
 - **Suppressible with.** `negated-antecedent`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/contrastive-appositive/>
 - **AI register signal.** `weak` (measured)
 
 #### `core:ai-tells-structure.contrastive-inversion-frames`
@@ -613,6 +653,7 @@ Cut the strawman half of a contrastive frame
 - **Why.** The negated half answers a claim nobody made, so the reader reads a strawman before the fact.
 - **Fix.** Delete the negated half and state what the thing is. If the negated half is a real limit, state it as a fact in the form that fits: `The parser reads JSON only.`, `YAML input fails with exit 2.` or `Convert YAML files to JSON before you run the parser.`
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/contrastive-inversion-frames/>
 - **AI register signal.** `strong` (measured)
 
 #### `core:ai-tells-structure.definitional-negation-pair`
@@ -627,6 +668,7 @@ Cut a cross-sentence definitional contrast
 - **Fix.** Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client supports HTTP. For FTP, use the sync tool.`
 - **Suppressible with.** `quotation`, `factual-correction`. Any other reason is reported, not honoured.
 - **Reference.** <https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/definitional-negation-pair/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.false-suspense-frames`
@@ -640,6 +682,7 @@ Delete the drumroll
 - **Why.** A drumroll such as "Here's the thing:" delays the point and adds nothing to it. The phrases change with each model generation, but the move stays a tell.
 - **Fix.** Delete the phrase and open on the point.
 - **Reference.** <https://tropes.fyi/>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/false-suspense-frames/>
 - **AI register signal.** `weak` (measured)
 
 #### `core:ai-tells-structure.fragment-question-pivot`
@@ -653,6 +696,7 @@ Replace a question-answer fragment pair with a declarative
 - **Why.** A question fragment followed by a one-word answer performs drama, and gives a verdict where the reader needs the result.
 - **Fix.** Write the result as a statement. A question a reader would really ask, in an FAQ, stays.
 - **Reference.** <https://tropes.fyi/>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/fragment-question-pivot/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.meta-narration-frames`
@@ -666,6 +710,7 @@ Delete the navigation announcement
 - **Why.** A sentence about the document's route spends the reader's attention on navigation that the table of contents already gives.
 - **Fix.** Delete the sentence. The table of contents carries navigation.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/meta-narration-frames/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.negative-guarantee-core`
@@ -680,6 +725,7 @@ State what a component does, not what it never does
 - **Why.** A promise about what a component never does gives the reader no way to check it, unless the text names what enforces the limit.
 - **Fix.** State what the component does. Where the limit matters and the text names nothing that enforces it, name what does: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/negative-guarantee-core/>
 - **AI register signal.** `weak` (measured)
 
 #### `core:ai-tells-structure.negative-inventory-core`
@@ -694,6 +740,7 @@ Cut low-value negative inventory
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step. A later requirement in the same sentence sets the match aside. For must, shall, should, or is, are or be required, it starts within the next 200 characters. For do not, don't or never, a colon, semicolon or comma opens it, and that mark is within the next 200 characters. At most three whitespace characters separate two of its words or follow that mark. At most three introducers (please, then, and, also, always, but) come before do not, don't or never.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/negative-inventory-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.rhetorical-question-transition`
@@ -707,6 +754,7 @@ Answer directly instead of asking
 - **Why.** A rhetorical question on its own line makes the reader wait for an answer the writer already has.
 - **Fix.** Delete the question and state the answer. A heading that is a real reader question can stay in an FAQ.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/rhetorical-question-transition/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.staccato-negative-parallel-frames`
@@ -720,6 +768,7 @@ Replace a staccato negative run with one sentence
 - **Why.** A run of negated fragments is a cadence generated prose reaches for, and the reader has to assemble one fact from the pieces.
 - **Fix.** Write the fact the fragments point at as one complete sentence.
 - **Reference.** <https://tropes.fyi/>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/staccato-negative-parallel-frames/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.summary-closer-frames`
@@ -734,6 +783,7 @@ End on the last fact
 - **Fix.** Delete the closer. The last fact ends the section.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/summary-closer-frames/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.think-of-it-as-core`
@@ -747,6 +797,7 @@ Explain the mechanism instead of the metaphor
 - **Why.** "think of it as" hands the reader a metaphor where they need the mechanism, and each reader maps the metaphor differently.
 - **Fix.** State the mechanism once and delete the analogy.
 - **Reference.** <https://medium.com/@tdoherty_96508/a-field-guide-to-terrible-ai-writing-6a83ddb6a141>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/think-of-it-as-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.tricolon-abuse-core`
@@ -760,6 +811,7 @@ Cut a three-item list to the items that carry load
 - **Why.** Three adjectives in a row are chosen for rhythm. The reader can't tell which claim carries weight, and none comes with evidence.
 - **Fix.** Keep the claim that carries the load, and give its evidence. Two items or four are as fine as one, if each has substance. Write it the way that fits. Don't copy one shape.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/tricolon-abuse-core/>
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-structure.vague-attribution-core`
@@ -774,6 +826,7 @@ Name the source or own the claim
 - **Fix.** Cite the source, or state the claim in your own voice with its evidence.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
+- **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/vague-attribution-core/>
 - **AI register signal.** `weak` (catalog)
 
 ### Diagram labels (`core:diagram`)
@@ -792,6 +845,7 @@ Keep a diagram label to a short noun phrase
 - **What.** Flags a diagram label of seven or more words.
 - **Why.** A label of seven or more words is hard to read inside a shape and buries the component name the reader looks for.
 - **Fix.** Cut the label to a noun phrase of at most four words. Put the rest in the text around the diagram.
+- **Examples.** <https://slopvac.dev/v3/rules/diagram/label-run-on/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.label-title-plus-gloss`
@@ -804,6 +858,7 @@ Keep the name in the label and the description in the text
 - **What.** Flags a diagram label that holds a name and its description.
 - **Why.** A name plus a description in one label makes the diagram dense, and the reader must separate the name from the gloss in every shape.
 - **Fix.** Keep the component name in the label and move the description to the text.
+- **Examples.** <https://slopvac.dev/v3/rules/diagram/label-title-plus-gloss/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.meta-reference`
@@ -816,6 +871,7 @@ Do not point at the diagram
 - **What.** Flags a sentence that talks about the diagram and not the system.
 - **Why.** `As shown in the diagram` spends words on the figure and none on the system. The reader learns where to look and not what happens.
 - **Fix.** Say what the system does and let the diagram show the shape.
+- **Examples.** <https://slopvac.dev/v3/rules/diagram/meta-reference/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.note-long`
@@ -828,6 +884,7 @@ Keep a diagram note to a few words
 - **What.** Flags a long note in a diagram.
 - **Why.** A long note crowds the diagram and competes with the text beside it.
 - **Fix.** Name the component, or cut the note to a few words and move the rest to the text.
+- **Examples.** <https://slopvac.dev/v3/rules/diagram/note-long/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.prose-restates-labels`
@@ -840,6 +897,7 @@ Add what the diagram cannot show
 - **What.** Flags text that names most of the labels in the diagram next to it.
 - **Why.** Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.
 - **Fix.** If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.
+- **Examples.** <https://slopvac.dev/v3/rules/diagram/prose-restates-labels/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Docs discipline (`core:docs-discipline`)
@@ -859,6 +917,7 @@ Keep commit, PR and ticket references out of a doc body
 - **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
 - **Fix.** State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/history-internal-reference/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.history-narration`
@@ -873,6 +932,7 @@ Keep deltas out of a doc body
 - **Why.** A delta in a doc body describes the past, and the reader came for the current behavior.
 - **Fix.** Delete the delta. A changelog or release note carries it.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/history-narration/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.internal-refs`
@@ -886,6 +946,7 @@ Keep internal references out of consumer docs
 - **Why.** A pointer to an internal spec or process is something the consumer cannot open or act on.
 - **Fix.** State the behavior and drop the pointer to internal process.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/internal-refs/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.no-longer-change`
@@ -899,6 +960,7 @@ Keep "no longer" change claims out of a doc body
 - **Why.** `No longer` before a change verb describes the old behavior, and the reader came for the current one.
 - **Fix.** State the current behavior. A changelog or release note carries the delta.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/no-longer-change/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.prerelease-reference`
@@ -909,10 +971,11 @@ Keep prerelease pins out of user docs
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
-- **What.** Flags a prerelease version pin, the `--pre` install flag or the words `release candidate` in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
+- **What.** Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
 - **Why.** User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.
-- **Fix.** Describe the released product, and name no candidate. A changelog or release note carries the prerelease history.
+- **Fix.** Describe the released product, and name no prerelease. A changelog or release note carries that history.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/prerelease-reference/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.status-language`
@@ -926,6 +989,7 @@ State what the artifact does at HEAD
 - **Why.** Status words such as `coming soon` and `not yet implemented` go stale as soon as the code changes, and the reader cannot tell whether the page describes the version they run.
 - **Fix.** Delete the passage, or state the behavior the code has now. A plan belongs in a roadmap or a change note with its target.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/status-language/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:docs-discipline.superseded-document-reference`
@@ -940,6 +1004,7 @@ Keep pointers to superseded documents out of a doc body
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
 - **Fix.** State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/superseded-document-reference/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Orwell's rules, modernized (`core:orwell`)
@@ -960,6 +1025,7 @@ Use the single preposition
 - **Fix.** Use the single word where it keeps the meaning. Rewrite the sentence for `used in order to`, `prior to and including` and `with regard to`.
 - **Suppressible with.** `quotation`, `normative-keyword`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
+- **Examples.** <https://slopvac.dev/v3/rules/orwell/compound-preposition/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:orwell.not-un`
@@ -974,6 +1040,7 @@ Drop the not-un formation
 - **Fix.** State the positive adjective. If the double negative hides a weaker claim, say the weaker claim plainly.
 - **Suppressible with.** `quotation`, `grammatical-requirement`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
+- **Examples.** <https://slopvac.dev/v3/rules/orwell/not-un/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:orwell.stale-figure`
@@ -988,6 +1055,7 @@ Cut the stale figure
 - **Fix.** Delete the figure and state the underlying fact.
 - **Suppressible with.** `dead-metaphor`, `domain-term`, `quotation`, `named-entity`, `fresh-figure`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule stale-figure
+- **Examples.** <https://slopvac.dev/v3/rules/orwell/stale-figure/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose agency (`core:prose-agency`)
@@ -1007,6 +1075,7 @@ Name who acted in a passive
 - **Why.** `It was decided` and `mistakes were made` remove the actor on purpose. The reader cannot tell who decided, who erred, or whom to ask.
 - **Fix.** Put the actor in the subject slot.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-agency/agentless-passive/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.anthropomorphism`
@@ -1019,6 +1088,7 @@ Name the mechanism, not a mind
 - **What.** Flags a machine that is said to think, know or want.
 - **Why.** A cognition verb gives a machine a mind and hides the mechanism the reader needs.
 - **Fix.** Replace the cognition verb with the mechanism: matches, requires, selects, branches.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-agency/anthropomorphism/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.false-agency`
@@ -1031,6 +1101,7 @@ Name who acted
 - **What.** Flags a sentence where an abstraction acts and the person who acted disappears.
 - **Why.** When an abstraction acts (`the data tells us`, `the complaint becomes a fix`), the person who decided or acted disappears. The reader cannot tell who to ask or who is responsible.
 - **Fix.** Name the person or team who acted, or address the reader as `you` when the reader acts.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-agency/false-agency/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.narrator-distance`
@@ -1043,6 +1114,7 @@ Put the reader in the scene
 - **What.** Flags a sentence that talks about the reader from outside the scene.
 - **Why.** A lecturer opener (`Look, developers tend to`) talks about the reader from outside. The reader cannot tell whether the point applies to them or what to do.
 - **Fix.** Name the actor, or address the reader directly with the concrete action or condition.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-agency/narrator-distance/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.unattributed-recommendation`
@@ -1055,6 +1127,7 @@ Name who recommends it
 - **What.** Flags advice that comes from nobody.
 - **Why.** `It is recommended` hides who recommends. The reader cannot weigh the advice or tell whether it is a requirement.
 - **Fix.** Drop the frame and state the step, or name the recommender.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-agency/unattributed-recommendation/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose craft (`core:prose-craft`)
@@ -1073,6 +1146,7 @@ Write an initialism unpunctuated
 - **What.** Flags an initialism written with periods.
 - **Why.** Periods inside an initialism (`A.P.I.`) break sentence splitting in every downstream tool, this linter included, and break search for the plain form.
 - **Fix.** Delete the periods.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/acronym-periods/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.ambiguity`
@@ -1085,6 +1159,7 @@ Pick the reading you meant
 - **What.** Flags a word or time with two or more readings.
 - **Why.** `And/or` has three readings, and `bi-weekly` means twice a week or every two weeks. The reader cannot tell which one the writer meant.
 - **Fix.** State the reading you meant: "a and b", "a or b", or "a, b, or both".
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/ambiguity/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.articles`
@@ -1097,6 +1172,7 @@ Match the article to the initialism's pronunciation
 - **What.** Flags a wrong article before a listed initialism.
 - **Why.** The article follows how the initialism is spoken: `an HTML file`, `a URL`. The wrong article reads as text assembled without being read aloud.
 - **Fix.** Use the article that the initialism's spoken form takes.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/articles/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.command-prompt`
@@ -1109,6 +1185,7 @@ Drop the shell prompt from a command
 - **What.** Flags a command shown with its prompt character.
 - **Why.** A prompt character in a command block gets copied with the command and breaks it when pasted.
 - **Fix.** Show the command alone. Name the shell in the fence's language tag if it matters.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/command-prompt/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.conflict-markers`
@@ -1121,6 +1198,7 @@ Resolve the merge conflict
 - **What.** Flags a leftover merge conflict marker.
 - **Why.** A merge conflict marker is a broken file, and the rendered view can hide it.
 - **Fix.** Resolve the conflict and delete the markers.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/conflict-markers/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.dead-opener`
@@ -1133,6 +1211,7 @@ Start the sentence with its real subject
 - **What.** Flags a sentence that opens with filler before the real subject.
 - **Why.** `There is` and `It is important to note that` push the real subject back. The reader reads filler before the sentence starts.
 - **Fix.** Move the real subject into the subject slot and delete the opener.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/dead-opener/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.directional-ref`
@@ -1147,6 +1226,7 @@ Link the heading by name instead of by position
 - **Fix.** Name or link the target section, table or element. A sentence in a table cell that says `above` or `below` stays silent unless the same sentence names a side, such as `on the right`, so in a cell name the target when it is not the text right before or after the table.
 - **Suppressible with.** `quotation`, `table-pointer`. Any other reason is reported, not honoured.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics>
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/directional-ref/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.first-person-plural`
@@ -1160,6 +1240,7 @@ Name the artifact, not the vendor
 - **Why.** In product documentation `we` hides which artifact or team acts. The reader cannot tell whether the tool does it or a person does.
 - **Fix.** Put the artifact in the subject slot. In a commit, a decision record or CONTRIBUTING, `we` is correct voice.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/first-person-plural/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.future-tense`
@@ -1172,6 +1253,7 @@ Describe what it does now
 - **What.** Flags a verb in the future tense.
 - **Why.** A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise.
 - **Fix.** Put the verb in the present tense. If the behavior does not exist yet, move it to the roadmap with its target.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/future-tense/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.gerund-heading`
@@ -1185,6 +1267,7 @@ Use the imperative in a task heading
 - **What.** Flags a task heading written as a gerund.
 - **Why.** A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.
 - **Fix.** Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/gerund-heading/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.hyphens`
@@ -1197,6 +1280,7 @@ Drop the hyphen after an -ly adverb
 - **What.** Flags a hyphen after an `-ly` adverb.
 - **Why.** An `-ly` adverb can only modify the word after it, so a hyphen there adds nothing.
 - **Fix.** Delete the hyphen.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/hyphens/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.latinisms`
@@ -1210,6 +1294,7 @@ Use the English phrase
 - **Why.** `E.g.` and `i.e.` are often swapped for each other, and a screen reader reads them letter by letter. `Etc.` means the writer stopped a list.
 - **Fix.** Write the English phrase. For `etc.`, finish the list or delete the tail.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/latinisms/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.link-text`
@@ -1223,6 +1308,7 @@ Name the destination in the link text
 - **Why.** A screen reader can list a page's links on their own, so `here` becomes an entry with no destination. A scanning eye lands on link text first.
 - **Fix.** Replace the label with the target's name.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context>
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/link-text/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.misnomer`
@@ -1235,6 +1321,7 @@ Drop the word the initialism already contains
 - **What.** Flags an initialism followed by a word it already contains.
 - **Why.** The initialism already contains the trailing word, so `API interface` says interface twice.
 - **Fix.** Delete the trailing noun.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/misnomer/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.negative-requirement`
@@ -1247,6 +1334,7 @@ State what is required
 - **What.** Flags a requirement written as a prohibition.
 - **Why.** A requirement stated as a prohibition makes the reader invert it to find what to do, and a non-native reader may need more than one pass.
 - **Fix.** Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/negative-requirement/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.optional-plural`
@@ -1259,6 +1347,7 @@ Use the plural
 - **What.** Flags a plural written as an option.
 - **Why.** `File(s)` makes the reader resolve the parenthetical, and the answer never matters. It also breaks search and translation.
 - **Fix.** Write the plural.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/optional-plural/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.ordinals`
@@ -1271,6 +1360,7 @@ Write the word ordinal, or let the list carry the order
 - **What.** Flags an ordinal adverb or a numeral ordinal.
 - **Why.** `Firstly` adds `-ly` to a word that is already the ordinal, and `1st` reads like a date fragment in running prose. A list marker can carry the order.
 - **Fix.** Use `first`, or drop the ordinal and let a numbered list carry the order.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/ordinals/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.plural-abbreviation`
@@ -1283,6 +1373,7 @@ Drop the apostrophe from a plural initialism
 - **What.** Flags an apostrophe in a plural initialism.
 - **Why.** An apostrophe in a plural initialism (`API's`) reads as a possessive, and the reader looks for the thing the API owns.
 - **Fix.** Delete the apostrophe.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/plural-abbreviation/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.politeness`
@@ -1295,6 +1386,7 @@ State the step, not a request
 - **What.** Flags a courtesy word in an instruction.
 - **Why.** `Please` in a procedure reads as doubt about whether the step is required.
 - **Fix.** Delete the courtesy word and state the step.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/politeness/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.redundancy`
@@ -1307,6 +1399,7 @@ Cut the repeated half
 - **What.** Flags a phrase whose second word repeats the first.
 - **Why.** The repeated half says what the other half already says.
 - **Fix.** Delete the repeated half.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/redundancy/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.relative-date`
@@ -1319,6 +1412,7 @@ Give the absolute date or version
 - **What.** Flags a date word that is right only on the day it is written.
 - **Why.** `Recently` and `last month` are right on the day they are written and wrong every day after. The doc does not carry its own write date, so a later reader cannot resolve them.
 - **Fix.** Give the absolute date or the version number.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/relative-date/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.self-reference`
@@ -1331,6 +1425,7 @@ Start with the first new fact
 - **What.** Flags a sentence that announces its own section.
 - **Why.** A clause that names the section repeats the heading and delays the first fact.
 - **Fix.** Delete the navigation clause.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/self-reference/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.sentence-length`
@@ -1343,6 +1438,7 @@ Split a long sentence
 - **What.** Flags a sentence of more than 34 words.
 - **Why.** Past 34 words the reader holds too many clauses at once, and a sentence this long often holds two sentences or a list. The cap sits above Microsoft's 30 and Red Hat's 32, chosen by measurement.
 - **Fix.** Find what makes the sentence long. A series becomes a list, a second idea gets its own sentence, and a parenthetical aside may go.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/sentence-length/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.spacing`
@@ -1355,6 +1451,7 @@ Use one space after a period
 - **What.** Flags a sentence break with no space or with two spaces.
 - **Why.** No space after a period is a paste artifact, and two spaces are a typewriter habit. Both show in the source and diff, and the zero-space form can break sentence splitting.
 - **Fix.** Use exactly one space after the period.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/spacing/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.unclear-antecedent`
@@ -1367,6 +1464,7 @@ Name the noun the demonstrative points at
 - **What.** Flags a demonstrative that points at nothing named.
 - **Why.** `This is why` makes the reader guess what `this` points at.
 - **Fix.** Add the noun after the demonstrative.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/unclear-antecedent/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.versions`
@@ -1379,6 +1477,7 @@ State version order, not magnitude
 - **What.** Flags a version range written with higher, lower, newer or older.
 - **Why.** `3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order. `--fix` leaves `or newer` and `or older` as written: a noun after them can make `newer` an adjective, as in `Node 18 or newer supported builds`, and the pattern cannot tell.
 - **Fix.** Use `and later` or `and earlier`.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/versions/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.wordiness`
@@ -1392,6 +1491,7 @@ Use the short word
 - **Why.** The long phrase says what the short word says, so the reader spends words for no meaning.
 - **Fix.** Use the short word.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-craft/wordiness/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose discipline (`core:prose-discipline`)
@@ -1412,6 +1512,7 @@ Do not hedge both ways
 - **Fix.** Keep the direction the evidence supports and state its magnitude. Where both hold, give both numbers rather than both hedges.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`, `safety-critical`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/bidirectional-hedge/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.frozen-verb`
@@ -1426,6 +1527,7 @@ Put the action in the verb
 - **Fix.** Promote the noun to a finite verb and delete the general-purpose verb and its article.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `legal-force`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.7
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/frozen-verb/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.hedged-hedge`
@@ -1440,6 +1542,7 @@ One hedge or none
 - **Fix.** Delete the hedging verbs and the quantifier, then name what changes.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/hedged-hedge/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.marketing-lexicon`
@@ -1453,6 +1556,7 @@ Cut the marketing adjective
 - **Why.** A word from advertising signals selling, and the reader discounts the sentence around it.
 - **Fix.** Delete the adjective and state what the reader can measure.
 - **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name`, `proper-noun`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/marketing-lexicon/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.phrasal-verb`
@@ -1467,6 +1571,7 @@ Use the plain verb
 - **Fix.** Replace it with the plain verb the list names. Names of real operations such as `set up` and `log in` stay.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `api-name`, `ui-label`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.5
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/phrasal-verb/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-discipline.run-on`
@@ -1481,6 +1586,7 @@ Split the run-on
 - **Fix.** Split at the clause boundary that carries the least shared context.
 - **Suppressible with.** `quotation`, `code-span`, `vertical-list`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 4.1
+- **Examples.** <https://slopvac.dev/v3/rules/prose-discipline/run-on/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose format (`core:prose-format`)
@@ -1499,6 +1605,7 @@ Delete emoji from a heading
 - **What.** Flags an emoji inside a heading.
 - **Why.** An emoji in a heading gives the anchor an odd slug, and a screen reader reads its name aloud. It adds decoration and no meaning.
 - **Fix.** Delete the emoji. The heading text carries the meaning.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-format/emoji-heading/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-format.no-unicode-dash`
@@ -1511,6 +1618,7 @@ Write ASCII double-hyphen instead of an em or en dash
 - **What.** Flags a Unicode em dash or en dash.
 - **Why.** A Unicode dash is the strongest single sign of generated text: 6.79 per 1,000 words in unguided model prose against 0.28 in human prose. It also pastes as the wrong glyph in terminals and source.
 - **Fix.** Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-format/no-unicode-dash/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-format.prose-block`
@@ -1523,6 +1631,7 @@ Convert a long paragraph to a list or table
 - **What.** Flags a long paragraph that hides a series of items.
 - **Why.** A paragraph over the word cap that strings a series through three or more sentences hides the items. The reader cannot scan or compare them.
 - **Fix.** Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-format/prose-block/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose inclusive (`core:prose-inclusive`)
@@ -1541,6 +1650,7 @@ Replace a disability metaphor with the plainer word
 - **What.** Flags a disability word used as a metaphor or label.
 - **Why.** A disability used as a metaphor for a shortcoming insults readers, and it is less exact than the word the writer meant.
 - **Fix.** Use the plainer word that was meant.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inclusive/ableist/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inclusive.device-assumption`
@@ -1554,6 +1664,7 @@ Do not assume the reader's input device
 - **Why.** `Click` and `hover` assume a mouse, so keyboard, touch and screen-reader users are left out. The neutral verb costs the same number of words.
 - **Fix.** Use the device-neutral verb.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/>
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inclusive/device-assumption/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inclusive.exclusive`
@@ -1566,6 +1677,7 @@ Replace an exclusionary term with its settled form
 - **What.** Flags a term with exclusionary history that has a settled replacement.
 - **Why.** Terms like `whitelist` and `master/slave` carry exclusionary history, and the Linux kernel, IETF and Google style guides document replacements that are as clear.
 - **Fix.** Use the settled replacement. An identifier such as a branch name or an API field stays as written.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inclusive/exclusive/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose inflation (`core:prose-inflation`)
@@ -1584,6 +1696,7 @@ Keep the claim that carries load
 - **What.** Flags the "not only X but also Y" frame.
 - **Why.** The frame claims both halves and uses the negation to inflate the second. The reader gets two loose claims where one specific claim would do.
 - **Fix.** Keep the half that carries the claim and state it directly. If both halves matter, state both as plain facts.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/additive-hedge/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.apologizing`
@@ -1596,6 +1709,7 @@ Answer the question or cut the passage
 - **What.** Flags a passage that raises a question and defers the answer.
 - **Why.** "further work is needed" raises a question and leaves it open, so the reader keeps the doubt with no answer and no next step.
 - **Fix.** Answer the question, say where the answer lives, or delete the passage that raises it.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/apologizing/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.borderline-hype`
@@ -1609,6 +1723,7 @@ Back the claim with a number or example
 - **Why.** "obviously" and "easy" tell the reader how to feel and give no fact. A reader who found it hard is told that they're the problem.
 - **Fix.** Delete the word, or add the number or example that justifies it.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/borderline-hype/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.business-jargon`
@@ -1622,6 +1737,7 @@ Use the plain verb
 - **Why.** These idioms hide the plain action, and a reader who learned English elsewhere may have to look them up.
 - **Fix.** Use the plain verb: "double down" is "commit", and "circle back" is "return to".
 - **Suppressible with.** `proper-noun`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/business-jargon/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.document-preamble`
@@ -1634,6 +1750,7 @@ Start with the first fact
 - **What.** Flags a sentence that announces what the document is about.
 - **Why.** A sentence announcing what the document is about repeats the title and delays the first fact.
 - **Fix.** Delete the sentence. The document starts on its first fact.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/document-preamble/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.hedge-stack`
@@ -1646,6 +1763,7 @@ One hedge or none
 - **What.** Flags two hedges stacked on the same claim.
 - **Why.** One hedge can be accurate. Two on the same claim make it impossible to disprove, and the reader can't tell what the writer believes.
 - **Fix.** Keep one hedge or none. Commit to the claim and show the evidence, or cut it.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/hedge-stack/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.intensifier`
@@ -1658,6 +1776,7 @@ Delete the degree adverb
 - **What.** Flags an intensifier adverb.
 - **Why.** "very" and "extremely" assert degree with no measure, so the reader gets emphasis where they need a size.
 - **Fix.** Delete the adverb, or replace the adjective with a measurement.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/intensifier/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.nominalized-verb`
@@ -1671,6 +1790,7 @@ Use the verb, not the noun
 - **Why.** "perform validation" buries the action in a noun and adds a word. The verb is shorter and puts the actor next to the action.
 - **Fix.** Move the action back into the verb slot.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/nominalized-verb/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.slop-lexicon`
@@ -1684,6 +1804,7 @@ Replace a marketing adjective with a measurable claim
 - **Why.** Words like "robust" and "comprehensive" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them.
 - **Fix.** Delete the word, or replace it with the number, benchmark or feature list that backs it.
 - **Suppressible with.** `quotation`, `proper-noun`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.uncomparables`
@@ -1697,6 +1818,7 @@ Drop the intensifier from an absolute
 - **Why.** An absolute adjective such as "unique" has no degrees, so an intensifier in front of it is noise.
 - **Fix.** Delete the intensifier. The adjective already means the maximum.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/uncomparables/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.vague-declarative`
@@ -1710,6 +1832,7 @@ Name the specific thing
 - **Why.** "the tradeoffs are significant" claims weight for something it never names. The reader learns that a fact exists, but not what it is.
 - **Fix.** Replace the significance claim with the specific thing it refers to.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/vague-declarative/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-inflation.vague-quantifier`
@@ -1723,6 +1846,7 @@ Give the count
 - **Why.** "several" and "usually" hide the count or the condition the reader needs to judge scale. Human writers use them often too, so this is a warning that prompts for the number.
 - **Fix.** Give the count, or name the cases. Where the count is unknown, say so.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-inflation/vague-quantifier/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose promotion (`core:prose-promotion`)
@@ -1742,6 +1866,7 @@ Cut the promotional adjective
 - **Why.** An adjective like "intricate" or "pivotal" claims a quality the reader can't measure.
 - **Fix.** Delete the adjective. If the claim matters, replace it with the number behind it.
 - **Suppressible with.** `quotation`, `quantified`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-promotion/promotional-adjective-noun/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-promotion.promotional-puffery`
@@ -1755,6 +1880,7 @@ Use neutral, specific language
 - **Why.** Phrases like "emerged as a hub" or "lasting impact" sell the subject. A documentation reader wants a fact they can check, and praise they can't check costs the page their trust.
 - **Fix.** Delete the phrase, or replace it with the number or fact behind it.
 - **Suppressible with.** `quotation`, `named-entity`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-promotion/promotional-puffery/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-promotion.promotional-verbs`
@@ -1768,6 +1894,7 @@ Use the direct verb
 - **Why.** "showcase", "spearhead" and "embark on" dress a plain action as an event. The page reads as marketing, and the action gets vaguer.
 - **Fix.** Use the plain verb: "showcase" is "show", "embark on" is "start", "foster" is "encourage" or "cause", and "spearhead" is "lead".
 - **Suppressible with.** `quotation`, `domain-term`, `proper-noun`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-promotion/promotional-verbs/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-promotion.strategy-buzzwords`
@@ -1781,6 +1908,7 @@ Describe the mechanism
 - **Why.** "moat" and "flywheel" name a strategy without saying how it works, so the reader can't test whether the loop or the barrier holds.
 - **Fix.** Name the loop or the barrier and what makes it hold.
 - **Suppressible with.** `quotation`, `defined-term-of-art`, `proper-noun`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-promotion/strategy-buzzwords/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose scope (`core:prose-scope`)
@@ -1799,6 +1927,7 @@ Cut the closing flourish
 - **What.** Flags a quotable flourish built on parallel sentences.
 - **Why.** A closing epigram repeats the point the section already made, in a form chosen to sound quotable.
 - **Fix.** Delete it. The paragraph or table above already carried the content.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-scope/epigram/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.formulaic-subject-verb-slogan`
@@ -1811,6 +1940,7 @@ Replace a paired subject-verb slogan with a title
 - **What.** Flags a two-clause slogan used as a title or paragraph.
 - **Why.** A two-clause title slogan (`The Harness Reports, The Customer Decides`) sounds conclusive and states no fact. A scanning reader cannot tell what the section covers.
 - **Fix.** Name the section with a noun phrase, or state the one fact the two clauses gesture at.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-scope/formulaic-subject-verb-slogan/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.implementation-leak`
@@ -1824,6 +1954,7 @@ Move a benchmark result out of the doc
 - **Why.** A benchmark figure without its conditions gives the reader nothing to act on and goes stale with the code.
 - **Fix.** Delete the measurement, or move it to a benchmarks page that carries its conditions and a reproduction command.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-scope/implementation-leak/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.rejected-alternative`
@@ -1836,6 +1967,7 @@ Move the decision to an ADR, spec, or commit
 - **What.** Flags the road not taken.
 - **Why.** The road not taken is decision history. In a doc body it delays the behavior and goes stale. A decision record, spec or commit keeps it where readers look for decisions.
 - **Fix.** Cut to the behavior. Move the decision to a decision record, a spec, or the commit that made it.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-scope/rejected-alternative/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.unrequested-reassurance`
@@ -1848,6 +1980,7 @@ State the positive, or say nothing
 - **What.** Flags a sentence that answers a worry the reader did not raise.
 - **Why.** Reassurance such as `no configuration required` answers a worry the reader did not raise. It reads as sales copy and invites the reader to doubt the claim.
 - **Fix.** Keep the positive statement alone, or delete the sentence. If the reader has nothing to configure, leave configuration out of the page.
+- **Examples.** <https://slopvac.dev/v3/rules/prose-scope/unrequested-reassurance/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Descriptive Writing (`core:ste-descriptive`)
@@ -1869,6 +2002,7 @@ Keep a paragraph to six sentences
 - **Fix.** Split the paragraph where one group of facts ends. When the sentences are steps or items, use a list.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 6.6
+- **Examples.** <https://slopvac.dev/v3/rules/ste-descriptive/paragraph-too-many-sentences/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-descriptive.sentence-too-long-descriptive`
@@ -1884,6 +2018,7 @@ Keep an explanatory sentence to twenty-five words
 - **Fix.** Cut the sentence where one clause ends and the next begins. When it carries a series, a list may read better.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 6.3
+- **Examples.** <https://slopvac.dev/v3/rules/ste-descriptive/sentence-too-long-descriptive/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Multi-word Nouns (`core:ste-nouns`)
@@ -1904,6 +2039,7 @@ Keep a noun stack to three words
 - **Fix.** Break the stack with a preposition such as of, for or in, or define a short form once and use it.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`, `registered-domain-term`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 2.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-nouns/multiword-noun-too-long/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Writing Practices (`core:ste-practices`)
@@ -1924,6 +2060,7 @@ Avoid a false friend
 - **Fix.** Replace the word with the one that matches your intended sense.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-5
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/false-friend-term/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.gendered-or-exclusionary-language`
@@ -1938,6 +2075,7 @@ Use inclusive language
 - **Fix.** Replace the term with the inclusive one. An identifier, such as a branch name or an API field, stays as written.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-7
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/gendered-or-exclusionary-language/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.latin-abbreviation`
@@ -1952,6 +2090,7 @@ Do not use a Latin abbreviation
 - **Fix.** Replace the abbreviation with English words. A trailing "etc." means the rest of the list doesn't matter, so delete it or finish the list.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `citation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-6
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/latin-abbreviation/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.omitted-conjunction-that`
@@ -1966,6 +2105,7 @@ Keep the conjunction
 - **Fix.** Insert "that" after the reporting verb.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/omitted-conjunction-that/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.phrasal-verb`
@@ -1980,6 +2120,7 @@ Do not use a phrasal verb
 - **Fix.** Replace the phrasal verb with the single verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 9.3
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/phrasal-verb/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.possessive-form-unclear`
@@ -1994,6 +2135,7 @@ Use the possessive only when it is clear
 - **Fix.** Rewrite with "of the" or "for each", or split the sentence so each possessive stands alone.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-8
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/possessive-form-unclear/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.unclear-demonstrative-this`
@@ -2008,6 +2150,7 @@ Give the referent for a bare demonstrative
 - **Fix.** Replace the demonstrative with the noun phrase it refers to, or add the noun after it.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-4
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/unclear-demonstrative-this/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-practices.unclear-pronoun`
@@ -2022,6 +2165,7 @@ Replace an unclear pronoun with the noun
 - **Fix.** Replace the pronoun with the noun it refers to.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule GR-3
+- **Examples.** <https://slopvac.dev/v3/rules/ste-practices/unclear-pronoun/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Procedural Writing (`core:ste-procedural`)
@@ -2043,6 +2187,7 @@ Put the condition before the command
 - **Fix.** Move the condition clause to the front and follow it with a comma.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.4
+- **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/condition-after-command/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-procedural.instruction-not-imperative`
@@ -2057,6 +2202,7 @@ Write instructions in the imperative
 - **Fix.** Rewrite the step as a direct command to the reader.
 - **Suppressible with.** `quotation`, `code-span`, `note-block`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.3
+- **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/instruction-not-imperative/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-procedural.multiple-instructions-per-sentence`
@@ -2072,6 +2218,7 @@ Write one instruction per sentence
 - **Fix.** Give each instruction its own sentence or step.
 - **Suppressible with.** `quotation`, `code-span`, `simultaneous-actions`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/multiple-instructions-per-sentence/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-procedural.note-gives-instruction`
@@ -2087,6 +2234,7 @@ Keep notes free of instructions
 - **Fix.** Move the instruction into a step, and leave only information in the note.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.5
+- **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/note-gives-instruction/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-procedural.sentence-too-long-procedural`
@@ -2102,6 +2250,7 @@ Keep an instruction to twenty words
 - **Fix.** Split the instruction where one action ends. Each action can be its own numbered step, or a short sentence inside one step.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/sentence-too-long-procedural/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Punctuation and Word Count (`core:ste-punctuation`)
@@ -2122,6 +2271,7 @@ Count a list lead-in as its own sentence
 - **Fix.** Cut the lead-in to what the reader needs to read the list. Detail that belongs to one item moves into that item.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 8.4
+- **Examples.** <https://slopvac.dev/v3/rules/ste-punctuation/colon-terminates-sentence-for-count/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-punctuation.hyphen-group-too-long`
@@ -2136,6 +2286,7 @@ Do not hyphenate more than three words
 - **Fix.** Break the group with a preposition so the head noun stands alone, or register it as a domain term when it's a fixed name.
 - **Suppressible with.** `code-span`, `identifier-fidelity`, `quotation`, `api-name`, `registered-domain-term`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 8.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-punctuation/hyphen-group-too-long/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-punctuation.hyphen-missing-in-compound-modifier`
@@ -2150,6 +2301,7 @@ Hyphenate a compound modifier before a noun
 - **Fix.** Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out ("the traffic is read only").
 - **Suppressible with.** `code-span`, `identifier-fidelity`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 8.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-punctuation/hyphen-missing-in-compound-modifier/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-punctuation.semicolon-used`
@@ -2164,6 +2316,7 @@ Do not use a semicolon
 - **Fix.** Pick the form that shows how the clauses relate: a full stop, a conjunction that names the relation, or a list when the clauses are parallel items. Write it the way that fits. Don't copy one shape.
 - **Suppressible with.** `code-span`, `quotation`, `identifier-fidelity`, `table-cell`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 8.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-punctuation/semicolon-used/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Safety Instructions (`core:ste-safety`)
@@ -2185,6 +2338,7 @@ Start a safety block with the command or the condition
 - **Fix.** Move the instruction or the condition to the first sentence of the block, with the explanation after it.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 7.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-safety/safety-block-does-not-start-with-command/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Sentences (`core:ste-sentences`)
@@ -2205,6 +2359,7 @@ Use a vertical list for complex content
 - **Fix.** Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 4.3
+- **Examples.** <https://slopvac.dev/v3/rules/ste-sentences/complex-text-not-in-vertical-list/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-sentences.missing-article-or-determiner`
@@ -2219,6 +2374,7 @@ Use an article or a demonstrative before a noun
 - **Fix.** Add the article or demonstrative that says which one you mean.
 - **Suppressible with.** `quotation`, `code-span`, `api-name`, `identifier-fidelity`, `heading`, `general-statement`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 4.5
+- **Examples.** <https://slopvac.dev/v3/rules/ste-sentences/missing-article-or-determiner/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-sentences.omitted-subject`
@@ -2233,6 +2389,7 @@ Do not omit the subject after If, When, or Once
 - **Fix.** Put the subject back into the opening clause.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 4.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-sentences/omitted-subject/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Verbs (`core:ste-verbs`)
@@ -2253,6 +2410,7 @@ Do not stack auxiliaries
 - **Fix.** Rewrite as a command, or name the actor and use the active voice.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.4
+- **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/auxiliary-stacking/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-verbs.complex-tense`
@@ -2267,6 +2425,7 @@ Use simple tenses only
 - **Fix.** Rewrite the verb in the simple present, past or future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/complex-tense/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-verbs.passive-voice`
@@ -2281,20 +2440,22 @@ Use the active voice
 - **Fix.** Make the actor the subject, or write a command when the reader is the actor.
 - **Suppressible with.** `quotation`, `code-span`, `unknown-agent`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.6
+- **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/passive-voice/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-verbs.verb-form-not-listed`
 
 Use only listed verb forms
 
-- **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
+- **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Flags a verb form that the vocabulary doesn't list.
-- **Why.** The vocabulary lists only some forms of each verb, and a non-native reader or a translator may not recognise the others.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
+- **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Use a listed form of the verb. The simple past or present often does the job.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/verb-form-not-listed/>
 - **AI register signal.** `none` (unmeasured)
 
 ### STE Words (`core:ste-words`)
@@ -2315,6 +2476,7 @@ Use the controlled replacement word
 - **Fix.** Replace the word with the listed one. When the swap reads badly, rewrite the sentence around it.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/approved-word-substitution/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.noun-used-as-verb`
@@ -2329,6 +2491,7 @@ Do not use a domain noun as a verb
 - **Fix.** Rewrite with a verb, and keep the noun as a noun.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.7
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/noun-used-as-verb/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.obligation-word-substitution`
@@ -2343,6 +2506,7 @@ Use one obligation word
 - **Fix.** Write "must" where the requirement is real, and "optional" or "you can" where it isn't. In a document that uses RFC 2119 keywords, write them in capitals.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `normative-keyword`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/obligation-word-substitution/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.slang-or-jargon-term`
@@ -2357,20 +2521,22 @@ Do not use slang or jargon as a domain term
 - **Fix.** Replace the slang with a plain description of the behaviour.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.10
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/slang-or-jargon-term/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.verb-or-adjective-form-not-permitted`
 
 Use only permitted word forms
 
-- **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
+- **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Flags an inflected form of a verb or adjective that the vocabulary doesn't list.
-- **Why.** The vocabulary lists only some forms of each word, and a reader who learned the listed forms may not recognise the others.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
+- **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Use a listed form of the word. If none fits, rewrite the sentence around a different word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.4
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/verb-or-adjective-form-not-permitted/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.verb-used-as-noun`
@@ -2385,34 +2551,37 @@ Do not use a domain verb as a noun
 - **Fix.** Replace the word with its noun form, or rewrite the sentence around the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.13
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/verb-used-as-noun/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.word-outside-controlled-vocabulary`
 
 Do not use a word this project refuses
 
-- **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
+- **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **What.** Flags a word that the project's word list refuses.
-- **Why.** The project keeps a list of words it refuses, so every reader meets only words the project has chosen. Each refused word comes with a plainer one.
+- **Why.** The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word.
 - **Fix.** Use the replacement the list names. If it names none, say the plain action or thing.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `registered-domain-term`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.1
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/word-outside-controlled-vocabulary/>
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:ste-words.word-used-in-wrong-part-of-speech`
 
 Use the word only in its permitted part of speech
 
-- **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
+- **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Flags a controlled word used as a different part of speech than the one the vocabulary lists, such as a noun used as a verb.
-- **Why.** The vocabulary records each word for one part of speech. Used as another, the word carries a meaning the reader never learned for it, and a tagger or translator can misread it.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
+- **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.2
+- **Examples.** <https://slopvac.dev/v3/rules/ste-words/word-used-in-wrong-part-of-speech/>
 - **AI register signal.** `none` (unmeasured)
 
 ### Project terms (`core:terms`)
@@ -2425,12 +2594,13 @@ Weight **1.0**. Recommended for `consumer`.
 
 Spell a term the way its owner does
 
-- **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
+- **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** warning
 - **Scope.** prose
 - **What.** Flags a term spelled differently from the way its owner writes it.
 - **Why.** A product name with a second spelling makes the reader ask whether a second product exists, and a search for one spelling misses the other.
 - **Fix.** Use the canonical spelling from the terms list. Declare a variant for a spelling the project accepts.
+- **Examples.** <https://slopvac.dev/v3/rules/terms/casing/>
 - **AI register signal.** `none` (unmeasured)
 
 <!-- slopvac-enable -->

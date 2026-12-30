@@ -90,6 +90,9 @@ def _absolute_links(text: str, source: str, pages: Pages, base: str, api: str) -
     The body is read at the site base, so a link that is relative to the source route
     would resolve in the wrong place. A page keeps its fragment and title.
     """
+    for link in reversed(mdlinks.find_fragments(text)):
+        url = _url(base, api, source)
+        text = text[: link.start] + f"]({url}{link.fragment}{link.title})" + text[link.end :]
     for link in reversed(mdlinks.find_links(text)):
         resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), link.target))
         if resolved not in pages:
@@ -181,6 +184,11 @@ def generate_llms(
         index += [f"- [{label}]({_url(site_url, api_version, page)})" for label, page in SDK_SECTIONS if page in sdk]
     index += ["", "## Optional", "", f"- [llms-full.txt]({site_url}llms-full.txt): the guides, the command line index, the error codes and the configuration reference in one file"]
     full = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
+    full += [
+        "This file inlines the guides, the command line index, the error codes and the "
+        f"configuration reference. The page of each command is under {_url(site_url, api_version, 'cli/index.md')}.",
+        "",
+    ]
     for page in covered:
         body = _absolute_links(pages[page].rstrip("\n"), page, pages, site_url, api_version)
         body = _API_LINK.sub(f"]({site_url}api/", body)

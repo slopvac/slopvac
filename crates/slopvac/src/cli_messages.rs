@@ -670,7 +670,9 @@ pub(crate) enum CliPhrase {
     HelpLintOut,
     /// Help for `lint --stdin`.
     #[code("cli-help-lint-stdin")]
-    #[text("Lint one document from standard input.")]
+    #[text(
+        "Lint one document from standard input. It is read as Markdown unless --language names another parser, and --mode code-comments needs --language. It takes no path, --diff-base, --diff-working-tree, --fix or --open. The input is UTF-8 and at most 64 MiB."
+    )]
     HelpLintStdin,
     /// Help for `lint --stdin-filename`.
     #[code("cli-help-lint-stdin-filename")]

@@ -787,7 +787,9 @@ pub(crate) enum ConfigPhrase {
     ValidateConfig,
     /// Help for the `--schema` option.
     #[code("config-validate-schema")]
-    #[text("Print a JSON Schema for editors and exit")]
+    #[text(
+        "Print a JSON Schema for editors and exit. Its `$ref`s are relative to its `$id`, so fetch the files they name from the same place"
+    )]
     ValidateSchema,
     /// Help for the `--quiet` flag.
     #[code("config-validate-quiet")]

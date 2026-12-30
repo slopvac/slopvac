@@ -24,6 +24,8 @@ _TAIL = r"""(#[^)\s]*)?(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\
 _DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+\.(?:md|json))" + _TAIL)
 # Any relative destination, including directories and other file types.
 _ANY_DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+)" + _TAIL)
+# A link to a heading of its own page: ``](#f)``. The target group is empty.
+_FRAGMENT_DESTINATION = re.compile(r"\]\(()(?=#)" + _TAIL)
 # An angle-bracket destination may hold spaces: ``](<my notes.md>)``. The brackets are
 # not part of the target. Only ``any_target`` reads it.
 _ANGLE_DESTINATION = re.compile(r"\]\(<(?!/)([^<>#:\n]+)>" + _TAIL)
@@ -77,12 +79,21 @@ def _scan(unit: str, base: int, destinations: tuple[re.Pattern[str], ...]) -> li
     return links
 
 
+def find_fragments(text: str) -> list[Link]:
+    """Every link to a heading of its own page, in order. Code is skipped as by ``find_links``."""
+    return _find(text, (_FRAGMENT_DESTINATION,))
+
+
 def find_links(text: str, *, any_target: bool = False) -> list[Link]:
     """Every relative ``.md`` or ``.json`` link in ``text``, in order.
 
     With ``any_target`` a relative link to any path counts, such as a directory.
     """
     destination = (_ANGLE_DESTINATION, _ANY_DESTINATION) if any_target else (_DESTINATION,)
+    return _find(text, destination)
+
+
+def _find(text: str, destination: tuple[re.Pattern[str], ...]) -> list[Link]:
     links: list[Link] = []
     fence: tuple[str, int] | None = None
     unit_start = 0

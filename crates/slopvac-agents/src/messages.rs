@@ -721,7 +721,9 @@ pub(crate) enum AgentsPhrase {
     SetupNoSkill,
     /// Help for the setup --agent flag.
     #[code("agents-help-setup-agent")]
-    #[text("Install the reviewer agent file, which runs only when `slopvac prime review` calls it")]
+    #[text(
+        "Install the reviewer agent file. `slopvac prime review` prints the instructions that tell your harness to call it; slopvac does not call it"
+    )]
     SetupAgent,
     /// Help for the setup --reviewer-model option.
     #[code("agents-help-setup-reviewer-model")]

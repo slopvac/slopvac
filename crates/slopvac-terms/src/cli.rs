@@ -41,88 +41,134 @@ pub fn command() -> Command {
     Command::new("terms")
         .about(TermsPhrase::About.as_static())
         .subcommand_required(true)
-        .subcommand(
-            Command::new("list")
-                .about(TermsPhrase::ListAbout.as_static())
-                .arg(Arg::new("kind").long("kind").value_name("KIND"))
-                .arg(
-                    Arg::new("builtin")
-                        .long("builtin")
-                        .action(ArgAction::SetTrue)
-                        .help(TermsPhrase::BuiltinHelp.as_static()),
-                )
-                .arg(
-                    Arg::new("patterns")
-                        .long("patterns")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["kind", "builtin"])
-                        .help(TermsPhrase::PatternsHelp.as_static()),
-                )
-                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
-        )
-        .subcommand(
-            Command::new("search")
-                .about(TermsPhrase::SearchAbout.as_static())
-                .arg(Arg::new("query").required(true))
-                .arg(files_arg_help(TermsPhrase::FilesReadHelp)),
-        )
+        .subcommand(list_command())
+        .subcommand(search_command())
         .subcommand(add_command())
-        .subcommand(
-            Command::new("remove")
-                .about(TermsPhrase::RemoveAbout.as_static())
-                .arg(Arg::new("term").required(true))
-                .arg(files_arg()),
+        .subcommand(remove_command())
+        .subcommand(check_command())
+        .subcommand(suggest_command())
+        .subcommand(import_command())
+}
+
+/// `terms list`.
+fn list_command() -> Command {
+    Command::new("list")
+        .about(TermsPhrase::ListAbout.as_static())
+        .arg(
+            Arg::new("kind")
+                .long("kind")
+                .value_name("KIND")
+                .help(TermsPhrase::ListKindHelp.as_static()),
         )
-        .subcommand(
-            Command::new("check")
-                .about(TermsPhrase::CheckAbout.as_static())
-                .arg(Arg::new("paths").required(true).num_args(1..))
-                .arg(files_arg()),
+        .arg(
+            Arg::new("builtin")
+                .long("builtin")
+                .action(ArgAction::SetTrue)
+                .help(TermsPhrase::BuiltinHelp.as_static()),
         )
-        .subcommand(
-            Command::new("suggest")
-                .about(TermsPhrase::SuggestAbout.as_static())
-                .arg(
-                    Arg::new("paths")
-                        .required(true)
-                        .num_args(1..)
-                        .help(TermsPhrase::SuggestPathsHelp.as_static()),
-                )
-                .arg(
-                    Arg::new("min")
-                        .long("min")
-                        .value_name("N")
-                        .default_value("2")
-                        .value_parser(clap::value_parser!(usize))
-                        .help(TermsPhrase::MinHelp.as_static()),
-                )
-                .arg(
-                    Arg::new("accept")
-                        .long("accept")
-                        .value_name("TERM")
-                        .action(ArgAction::Append)
-                        .help(TermsPhrase::AcceptHelp.as_static()),
-                )
-                .arg(files_arg()),
+        .arg(
+            Arg::new("patterns")
+                .long("patterns")
+                .action(ArgAction::SetTrue)
+                .conflicts_with_all(["kind", "builtin"])
+                .help(TermsPhrase::PatternsHelp.as_static()),
         )
-        .subcommand(
-            Command::new("import")
-                .about(TermsPhrase::ImportAbout.as_static())
-                .arg(Arg::new("from").long("from").required(true).value_parser([
-                    "vale",
-                    "cspell",
-                    "codespell",
-                ]))
-                .arg(Arg::new("file").required(true))
-                .arg(files_arg()),
+        .arg(files_arg_help(TermsPhrase::FilesReadHelp))
+}
+
+/// `terms search`.
+fn search_command() -> Command {
+    Command::new("search")
+        .about(TermsPhrase::SearchAbout.as_static())
+        .arg(
+            Arg::new("query")
+                .required(true)
+                .help(TermsPhrase::QueryHelp.as_static()),
         )
+        .arg(files_arg_help(TermsPhrase::FilesReadHelp))
+}
+
+/// `terms remove`.
+fn remove_command() -> Command {
+    Command::new("remove")
+        .about(TermsPhrase::RemoveAbout.as_static())
+        .arg(
+            Arg::new("term")
+                .required(true)
+                .help(TermsPhrase::RemoveTermHelp.as_static()),
+        )
+        .arg(files_arg())
+}
+
+/// `terms check`.
+fn check_command() -> Command {
+    Command::new("check")
+        .about(TermsPhrase::CheckAbout.as_static())
+        .arg(
+            Arg::new("paths")
+                .required(true)
+                .num_args(1..)
+                .help(TermsPhrase::CheckPathsHelp.as_static()),
+        )
+        .arg(files_arg())
+}
+
+/// `terms suggest`.
+fn suggest_command() -> Command {
+    Command::new("suggest")
+        .about(TermsPhrase::SuggestAbout.as_static())
+        .arg(
+            Arg::new("paths")
+                .required(true)
+                .num_args(1..)
+                .help(TermsPhrase::SuggestPathsHelp.as_static()),
+        )
+        .arg(
+            Arg::new("min")
+                .long("min")
+                .value_name("N")
+                .default_value("2")
+                .value_parser(clap::value_parser!(usize))
+                .help(TermsPhrase::MinHelp.as_static()),
+        )
+        .arg(
+            Arg::new("accept")
+                .long("accept")
+                .value_name("TERM")
+                .action(ArgAction::Append)
+                .help(TermsPhrase::AcceptHelp.as_static()),
+        )
+        .arg(files_arg())
+}
+
+/// `terms import`.
+fn import_command() -> Command {
+    Command::new("import")
+        .about(TermsPhrase::ImportAbout.as_static())
+        .arg(
+            Arg::new("from")
+                .long("from")
+                .required(true)
+                .value_parser(["vale", "cspell", "codespell"])
+                .help(TermsPhrase::FromHelp.as_static()),
+        )
+        .arg(
+            Arg::new("file")
+                .required(true)
+                .help(TermsPhrase::ImportFileHelp.as_static()),
+        )
+        .arg(files_arg())
 }
 
 /// `terms add`: one entry, with its kind, variants and casing.
 fn add_command() -> Command {
     Command::new("add")
         .about(TermsPhrase::AddAbout.as_static())
-        .arg(Arg::new("term").required(true))
+        .arg(
+            Arg::new("term")
+                .required(true)
+                .help(TermsPhrase::TermHelp.as_static()),
+        )
         .arg(
             Arg::new("kind")
                 .long("kind")
@@ -135,13 +181,15 @@ fn add_command() -> Command {
             Arg::new("variant")
                 .long("variant")
                 .value_name("SPELLING")
-                .action(ArgAction::Append),
+                .action(ArgAction::Append)
+                .help(TermsPhrase::VariantHelp.as_static()),
         )
         .arg(
             Arg::new("ignore-case")
                 .long("ignore-case")
                 .action(ArgAction::SetTrue)
-                .conflicts_with("case-sensitive"),
+                .conflicts_with("case-sensitive")
+                .help(TermsPhrase::IgnoreCaseHelp.as_static()),
         )
         .arg(
             Arg::new("case-sensitive")

@@ -38,7 +38,9 @@ Pick a channel from the table. uv is the default.
 | Release archive or installer | Downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page |
 
 Release archives carry minisign signatures and GitHub attestations, so you can check that a
-download came from the slopvac release pipeline before you run it.
+download came from the slopvac release pipeline before you run it. See
+[verify a download](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
+for the command, and [the release public key](https://github.com/slopvac/slopvac/blob/main/keys/slopvac-release.pub).
 
 Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows is supported through
 WSL: inside a WSL distribution, install the Linux build through one of these channels.

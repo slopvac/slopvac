@@ -79,7 +79,7 @@ pub enum ReportError {
     /// `--unattended` ran on a build that is not a release candidate.
     #[code("report-unattended-stable")]
     #[message(
-        "--unattended files only from a release candidate, and this build is not one. Nothing was filed. File the report after the user approves the exact post."
+        "this build does not file with --unattended. Nothing was filed. Run the command without --unattended to preview the post, and file it after the user approves the exact post."
     )]
     UnattendedStable,
     /// `--unattended` ran while the consent is unset or off.
@@ -163,7 +163,7 @@ pub enum ReportPhrase {
     BodyFileHelp,
     /// Help for `--gh`.
     #[code("cli-report-gh-help")]
-    #[text("Print the exact `gh issue create` command for the body file.")]
+    #[text("Print the exact `gh issue create` command for the body file. It needs --body-file.")]
     GhHelp,
     /// Help for `--yes`.
     #[code("cli-report-yes-help")]
@@ -172,7 +172,7 @@ pub enum ReportPhrase {
     /// Help for `--unattended`.
     #[code("cli-report-unattended-help")]
     #[text(
-        "With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours."
+        "With --gh: file without a preview step. A released build refuses it and files nothing: preview the post and get the user's approval first."
     )]
     UnattendedHelp,
     /// Help for `--open`.

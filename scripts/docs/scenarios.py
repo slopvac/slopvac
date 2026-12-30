@@ -445,7 +445,7 @@ def _input_lines(scenario: Scenario) -> list[str]:
     lines = []
     for name, fixture in scenario.binary_files.items():
         size = (FIXTURES_DIR / fixture).stat().st_size
-        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
+        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{(FIXTURES_DIR / fixture).relative_to(SCENARIOS_DIR.parents[2]).as_posix()}`).", ""]
     for name, text in scenario.files.items():
         mark = " (executable)" if name in scenario.executable else ""
         lang = _lang(name, text)

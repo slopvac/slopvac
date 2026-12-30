@@ -16,8 +16,9 @@ PAGE = "guides/plugin-recipes.md"
 SECTIONS = ("recipe-preview-check", "recipe-apply")
 
 INTRO = (
-    "A plugin recipe plans the files that set up a harness. The plugin writes nothing: the "
-    "host checks each path of the plan and applies it only under `--apply`. Select a recipe "
+    "A plugin recipe plans the files that set up a harness. Without `--apply` the host writes "
+    "none of the planned files, and it checks each path before it writes under `--apply`. A "
+    "preview still runs the plugin program, with your rights and no sandbox. Select a recipe "
     "as `slopvac setup <plugin>:<harness>`. Each section below is a recorded run that the "
     "test suite repeats against the built binary."
 )

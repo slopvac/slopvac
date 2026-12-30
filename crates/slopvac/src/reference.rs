@@ -401,7 +401,9 @@ fn kind_blurb(kind: MatchKind) -> &'static str {
         MatchKind::Metric => "a counted measurement against a threshold",
         MatchKind::Structure => "block-level shape",
         MatchKind::Capitalization => "a capitalization style",
-        MatchKind::Vocabulary => "a lookup in the project blocklist, keyed by part of speech",
+        MatchKind::Vocabulary => {
+            "a lookup in a word list: the project blocklist or the declared terms"
+        }
         MatchKind::Judgement => "a reader or a reviewing agent settles it",
     }
 }
@@ -473,6 +475,18 @@ fn code_span(text: &str) -> String {
         ""
     };
     format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// The link to the page of a checked `core` rule, which shows its examples.
+fn page_line(rule: &LoadedRule) -> Option<String> {
+    if rule.kind() == MatchKind::Judgement {
+        return None;
+    }
+    let base = slopvac_report::RenderOptions::default().docs_base?;
+    let (category, name) = rule.id().as_str().strip_prefix("core:")?.rsplit_once('.')?;
+    Some(format!(
+        "- **Examples.** <{base}v3/rules/{category}/{name}/>"
+    ))
 }
 
 fn reference_line(rule: &LoadedRule) -> Option<String> {
@@ -569,6 +583,9 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     }
     if let Some(reference) = reference_line(rule) {
         lines.push(format!("- **Reference.** {reference}"));
+    }
+    if let Some(page) = page_line(rule) {
+        lines.push(page);
     }
     lines.push(format!(
         "- **AI register signal.** `{}` ({})",
