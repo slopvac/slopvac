@@ -458,7 +458,7 @@ fn terms_never_shows_the_secrets_of_a_url_listed_as_a_file() {
 /// lock, so no lock file and no `.slopvac` directory appear at the root, with or without a
 /// root dictionary.
 #[test]
-fn terms_suggest_accept_refuses_a_file_of_another_dictionary() {
+fn heavy_terms_suggest_accept_refuses_a_file_of_another_dictionary() {
     for existing in [true, false] {
         suggest_accept_refuses_a_file_of_another_dictionary(existing);
     }
@@ -1733,7 +1733,7 @@ const TEXT_ONLY: &str =
 /// `lint` reads a DOCX through its extractor; `genre` classifies plain text only, so it refuses
 /// the file with `input-unsupported` and names why, rather than guess from no text.
 #[test]
-fn genre_refuses_a_docx_that_lint_reads_through_its_extractor() {
+fn heavy_genre_refuses_a_docx_that_lint_reads_through_its_extractor() {
     let work = tempfile::tempdir().unwrap();
     let docx = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-engine/tests/fixtures/deflated-paragraphs.docx");

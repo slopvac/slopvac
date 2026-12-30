@@ -201,7 +201,7 @@ fn a_config_whose_2x_settings_cannot_be_reproduced_makes_the_comparison_incomple
 }
 
 #[test]
-fn a_nested_config_assigns_genres_by_paths_relative_to_its_own_directory()
+fn heavy_a_nested_config_assigns_genres_by_paths_relative_to_its_own_directory()
 -> Result<(), Box<dyn Error>> {
     // The 2.x root config gives the migration something to plan. `sub` already holds a 3.0
     // config, which both sides read from disk.

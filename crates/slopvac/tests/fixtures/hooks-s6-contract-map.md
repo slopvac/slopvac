@@ -31,7 +31,7 @@ Source: `hook-wiring-design-r3.md`, sections 6.1, 6.4 and 6.5, and the recipe ro
 | ... action | `hooks_s6_plan::the_plan_line_shows_the_action` | behavior |
 | ... and a mark for each path that needs `--allow-path`. | `hooks_s6_plan::the_plan_line_marks_a_path_that_needs_allow_path` | behavior |
 | One line per file: action, path, byte count, mark (no content without `--diff`) | `hooks_s6_plan::the_plan_without_diff_prints_no_content` | boundary |
-| `--diff` prints content through `slopvac_sanitize::terminal`. | `hooks_s6_plan::diff_prints_the_content_through_the_terminal_escape` | behavior |
+| `--diff` prints content through `slopvac_sanitize::terminal`. | `hooks_s6_plan::heavy_diff_prints_the_content_through_the_terminal_escape` | behavior |
 | A `write` to an existing file is refused with `recipe-target-exists`, unless a `done` journal entry of the same plugin and harness owns it. (another harness) | `hooks_s6_plan::a_write_to_a_file_another_harness_owns_is_refused_with_recipe_target_exists` | refusal |
 | ... of the same plugin and harness (another plugin) | `hooks_s6_plan::heavy_a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists` | refusal |
 | `remove` in a plan deletes a file or block that a `done` entry of the same plugin and harness owns. Anything else is `recipe-remove-unowned`. | `hooks_s6_plan::a_plan_remove_of_a_file_another_harness_owns_is_refused_with_recipe_remove_unowned` | refusal |

@@ -228,7 +228,7 @@ fn heavy_a_bad_segment_list_makes_the_file_unchecked(#[case] spans: Vec<(usize, 
 #[rstest]
 #[case::adjacent(vec![(0, 5), (5, 10)])]
 #[case::whole_file(vec![(0, 10)])]
-fn touching_segments_and_a_whole_file_segment_are_valid(#[case] spans: Vec<(usize, usize)>) {
+fn heavy_touching_segments_and_a_whole_file_segment_are_valid(#[case] spans: Vec<(usize, usize)>) {
     let world = world();
     world.write("guide.adoc", "0123456789");
     let list: Vec<Value> = spans.into_iter().map(|s| seg(s, "prose")).collect();
@@ -342,7 +342,7 @@ fn heavy_the_file_name_is_lowercased_before_it_is_matched() {
 #[case::binary_docx(".docx")]
 #[case::binary_double(".x.docx")]
 #[case::binary_png(".png")]
-fn a_key_that_a_built_in_reads_is_refused(#[case] key: &str) {
+fn heavy_a_key_that_a_built_in_reads_is_refused(#[case] key: &str) {
     let cfg = config(
         "",
         &format!("[hooks.extractors]\n{key:?} = \"acme:asciidoc\"\n"),
@@ -601,7 +601,7 @@ fn an_untrusted_extractor_plugin_never_starts() {
 #[rstest]
 #[case::hook_not_declared("acme:missing", ".adoc", ".adoc")]
 #[case::suffix_not_claimed("acme:asciidoc", ".asc", ".adoc")]
-fn a_mapping_the_manifest_does_not_claim_is_config_hook_unclaimed(
+fn heavy_a_mapping_the_manifest_does_not_claim_is_config_hook_unclaimed(
     #[case] hook: &str,
     #[case] key: &str,
     #[case] claimed: &str,

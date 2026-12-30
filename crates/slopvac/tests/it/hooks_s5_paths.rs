@@ -145,7 +145,7 @@ fn a_parent_link_that_stays_inside_the_root_is_refused(#[case] path: &str, #[cas
 /// The last component is a link to a file inside the root: a `merge` through it is refused
 /// and the file it names keeps its bytes.
 #[test]
-fn a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes() {
+fn heavy_a_link_as_the_last_component_is_refused_and_its_target_keeps_its_bytes() {
     let world = World::new();
     world.put("real.md", "real\n");
     symlink("real.md", world.project().join("link.md")).unwrap();
@@ -300,7 +300,7 @@ fn a_case_variant_of_a_refuse_row_is_refused() {
 #[rstest]
 #[case(".gitignore")]
 #[case(".claude/other.json")]
-fn a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
+fn heavy_a_name_that_only_shares_a_prefix_with_a_row_is_written(#[case] path: &str) {
     let world = World::new();
     accepted(&world, &[write(path, "x\n")], &[]);
 }
@@ -495,7 +495,7 @@ fn a_file_that_extends_added_after_the_install_is_kept_at_removal() {
 /// > The path rules of 6.3 run again, including the current protected set and the
 /// > `--allow-path` rows, so removing an allow-path target needs the same flag again.
 #[test]
-fn removing_an_allow_path_target_needs_the_flag_again() {
+fn heavy_removing_an_allow_path_target_needs_the_flag_again() {
     let world = World::new();
     world.plan(&[write(".github/CODEOWNERS", "* @me\n")]);
     world

@@ -340,7 +340,7 @@ fn an_rst_conversion_failure_is_reported_with_an_escaped_name(
 #[case::extensionless_esc("\u{1b}]0;x\u{7}b", "'\\u{1b}]0;x\\u{7}b'")]
 #[case::extensionless_newline("a\nb", "'a\\u{a}b'")]
 #[case::extensionless_bidi("a\u{202e}b", "'a\\u{202e}b'")]
-fn an_unsupported_source_is_refused_with_an_escaped_reason(
+fn heavy_an_unsupported_source_is_refused_with_an_escaped_reason(
     #[case] file: &str,
     #[case] shown_reason: &str,
 ) {
@@ -371,7 +371,7 @@ fn an_unsupported_source_is_refused_with_an_escaped_reason(
 }
 
 #[test]
-fn a_notice_is_escaped_once_in_the_text_report_and_raw_in_json() {
+fn heavy_a_notice_is_escaped_once_in_the_text_report_and_raw_in_json() {
     let file = format!("{FORGE_RAW}.md");
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::File::create(dir.path().join(&file))

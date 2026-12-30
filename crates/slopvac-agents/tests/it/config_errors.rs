@@ -66,7 +66,7 @@ fn source_chain_reaches_the_config_failure_and_the_io_error() {
 }
 
 #[test]
-fn a_text_failure_keeps_its_code_and_its_source() {
+fn heavy_a_text_failure_keeps_its_code_and_its_source() {
     // The public Pattern API reaches the same `TextError` that claims propagates with `?`:
     // `(a+)+$` on 64 `a` plus `!` exhausts the PCRE2 match limit. No input to `compare`
     // reaches that failure: the built-in patterns are not exponential, and the quadratic

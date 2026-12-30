@@ -211,7 +211,7 @@ mod conformance {
     /// or panic diagnostic holds the temporary path or the project path.
     /// Conformance: R2
     #[test]
-    fn a_stdin_run_logs_the_stdin_name_and_no_temporary_path() {
+    fn heavy_a_stdin_run_logs_the_stdin_name_and_no_temporary_path() {
         let dir = project("");
         let tmp = dir.path().join("tmp");
         let forbidden = [tmp.display().to_string(), dir.path().display().to_string()];
@@ -382,7 +382,6 @@ mod conformance {
     }
 
     #[rstest]
-    #[case::lint(&["lint", "doc.md"])]
     #[case::doctor(&["doctor"])]
     #[case::plugins_list(&["plugins", "list"])]
     #[case::plugins_sync(&["plugins", "sync", "--offline"])]
@@ -409,6 +408,15 @@ mod conformance {
             let all = everything(&out);
             assert!(!all.contains("SECRET"), "{args:?} leaked: {all}");
         }
+    }
+
+    /// The case of [`a_token_and_registry_credentials_appear_in_no_log_error_or_notice`] that takes 1 s or more, for the merge queue.
+    #[rstest]
+    #[case::lint(&["lint", "doc.md"])]
+    fn heavy_a_token_and_registry_credentials_appear_in_no_log_error_or_notice(
+        #[case] args: &[&str],
+    ) {
+        a_token_and_registry_credentials_appear_in_no_log_error_or_notice(args);
     }
 
     /// Conformance: C1
@@ -516,7 +524,7 @@ mod conformance {
 
     /// Conformance: C4
     #[rstest]
-    fn every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped(
+    fn heavy_every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped(
         #[values("text", "pretty", "full")] format: &str,
         #[values(true, false)] findings: bool,
     ) {

@@ -82,7 +82,7 @@ fn a_target_created_between_validation_and_commit_fails_with_recipe_target_chang
 ///
 /// The entry of the file holds the inode of each directory that setup created.
 #[test]
-fn the_journal_records_each_created_parent_with_its_identity() {
+fn heavy_the_journal_records_each_created_parent_with_its_identity() {
     let world = World::new();
     world.plan(&[write("a/b/new.md", "x\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -370,7 +370,7 @@ fn remove_unmerges_the_block_it_merged() {
 ///
 /// A created directory that gained a foreign file stays with that file.
 #[test]
-fn a_created_directory_that_is_not_empty_is_kept() {
+fn heavy_a_created_directory_that_is_not_empty_is_kept() {
     let world = World::new();
     world.plan(&[write("a/f.md", "x\n")]);
     world.setup(&["--apply"]).assert_ok();
@@ -433,7 +433,7 @@ fn remove_after_a_user_edit_keeps_the_file_and_the_entry() {
 ///
 /// A file replaced between the removal's `pending` record and its unlink survives.
 #[test]
-fn a_file_swapped_before_the_unlink_survives_the_removal() {
+fn heavy_a_file_swapped_before_the_unlink_survives_the_removal() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup(&["--apply"]).assert_ok();

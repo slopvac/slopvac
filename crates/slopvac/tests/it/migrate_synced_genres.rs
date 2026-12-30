@@ -148,7 +148,7 @@ fn lint_refuses_the_bare_genre_that_the_core_and_the_plugin_define() {
 /// not load the plugin that the root config lists, so it stops as incomplete, exits 2 and
 /// names the config. With `--write` it writes nothing.
 #[test]
-fn migrate_stops_as_incomplete_instead_of_using_the_core_genre() {
+fn heavy_migrate_stops_as_incomplete_instead_of_using_the_core_genre() {
     let sandbox = Sandbox::new();
 
     for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {

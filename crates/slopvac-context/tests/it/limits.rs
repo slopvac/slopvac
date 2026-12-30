@@ -27,7 +27,7 @@ fn a_heading_pattern_is_not_run_for_blocks_the_block_kind_excludes() {
 }
 
 #[test]
-fn a_heading_pattern_that_hits_the_match_limit_is_an_error_for_a_block_it_could_tag() {
+fn heavy_a_heading_pattern_that_hits_the_match_limit_is_an_error_for_a_block_it_could_tag() {
     let doc = PlainDocument::from_markdown("a.md", &format!("{}\nText.\n", catastrophic_heading()));
     let t = tagger(&format!(
         "  block_kind: paragraph\n  heading_path: '{CATASTROPHIC}'\n"

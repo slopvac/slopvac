@@ -112,7 +112,7 @@ fn the_plan_without_diff_reports_no_content() {
 
 /// "`--diff` prints content through `slopvac_sanitize::terminal`."
 #[test]
-fn diff_prints_the_content_through_the_terminal_escape() {
+fn heavy_diff_prints_the_content_through_the_terminal_escape() {
     let w = acme();
     let content = "plain-line-91c2\nred \u{1b}[31mtext\n::warning::forged\n##[group]forged\n";
     w.plan("acme", "kit", &[write("docs/a.md", content)]);

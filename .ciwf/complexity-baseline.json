@@ -264,7 +264,6 @@
     "crates/slopvac/tests/it/conformance_output.rs::strip_escapes": 21,
     "crates/slopvac/tests/it/hooks_s5/mod.rs::find": 18,
     "crates/slopvac/tests/it/inspect_lint_agreement.rs::every_refusal_lists_the_legacy_styles": 19,
-    "crates/slopvac/tests/it/lint_synced_plugins.rs::a_plugin_genre_that_a_document_names_is_reported_qualified": 16,
     "crates/slopvac/tests/it/lint_synced_plugins.rs::a_synced_tagger_tag_turns_on_the_plugin_rule_it_gates": 38,
     "crates/slopvac/tests/it/migration_e2e.rs::write_produces_the_reviewed_tree": 41,
     "crates/slopvac/tests/it/support/lsp.rs::spawn": 18,

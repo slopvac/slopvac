@@ -67,7 +67,7 @@ fn nightly_julia_strings_inside_deeply_nested_blocks_extract() {
 }
 
 #[test]
-fn a_huge_comment_extracts() {
+fn heavy_a_huge_comment_extracts() {
     let source = format!("// {}\n", "word ".repeat(2_000_000));
     let fragments = fragments(Language::Rust, &source);
     assert_eq!(fragments.len(), 1);

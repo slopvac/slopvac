@@ -85,7 +85,7 @@ fn a_source_over_the_size_limit_is_refused_before_parsing() {
 /// fragments or with a typed budget error, never another error. The Scala and F#
 /// scanners rescan on garbage and on deep nesting, so they may hit the read budget.
 #[test]
-fn awkward_input_ends_in_fragments_or_a_typed_budget_error() {
+fn heavy_awkward_input_ends_in_fragments_or_a_typed_budget_error() {
     let deep = "(".repeat(5_000);
     let noise = "}{)(][ @#$ ".repeat(2_000);
     let strings = "\"\"\"'''`".repeat(2_000);
@@ -152,7 +152,7 @@ fn a_read_budget_that_is_too_small_returns_a_typed_error() {
 /// Real code is read about once. This is a C-style file of ordinary code, comments and
 /// strings; the budget is 64 reads per byte.
 #[test]
-fn realistic_files_read_each_byte_about_once() {
+fn heavy_realistic_files_read_each_byte_about_once() {
     let block = "/* Compute the total. */\nint total(int a, int b) { // add\n    char *s = \"x // y\";\n    return a + b;\n}\n";
     let source = block.repeat(2_000);
     for language in [Language::C, Language::Go, Language::Java] {

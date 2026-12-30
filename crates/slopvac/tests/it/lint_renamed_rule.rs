@@ -89,7 +89,7 @@ fn config_with_rule(key: &str, level: &str) -> String {
 #[rstest]
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
-fn a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case] key: &str) {
+fn heavy_a_config_key_with_the_old_id_turns_the_rule_off_and_reports_the_rename(#[case] key: &str) {
     let on = project(ONLY_NEW, BODY);
     assert_eq!(rule_ids(&lint(on.path(), &[])), [NEW, NEW]);
     let dir = project(&config_with_rule(key, "off"), BODY);
@@ -302,7 +302,7 @@ const NOMINALIZED: Merged = Merged {
 #[case::proper_noun(EVALUATIVE, "proper-noun")]
 #[case::api_name(NOMINALIZED, "api-name")]
 #[case::code_span(NOMINALIZED, "code-span")]
-fn an_allow_directive_with_a_merged_id_keeps_the_reasons_of_the_old_rule(
+fn heavy_an_allow_directive_with_a_merged_id_keeps_the_reasons_of_the_old_rule(
     #[case] merged: Merged,
     #[case] reason: &str,
 ) {
@@ -370,7 +370,7 @@ fn assert_one_flag_notice(report: &Value, old: &str) {
 #[rstest]
 #[case::qualified(OLD)]
 #[case::bare(OLD_BARE)]
-fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
+fn heavy_the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
     let dir = project(ONLY_NEW, BODY);
     assert_eq!(rule_ids(&lint(dir.path(), &[])), [NEW, NEW]);
     let report = lint(dir.path(), &["--disable", old]);

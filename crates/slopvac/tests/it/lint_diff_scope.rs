@@ -427,7 +427,7 @@ fn an_oversized_changed_file_is_document_too_large_and_the_rest_is_reported() ->
 
 #[cfg(unix)]
 #[test]
-fn a_named_symlink_is_scoped_by_the_changed_lines_of_its_target() -> TestResult {
+fn heavy_a_named_symlink_is_scoped_by_the_changed_lines_of_its_target() -> TestResult {
     let Some((repo, _)) = repo_with(BASE) else {
         return Ok(());
     };

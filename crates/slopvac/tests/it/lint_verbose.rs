@@ -97,7 +97,7 @@ const ZERO: &str = "0 findings, 0 errors, 0 warnings, -, score 100.0";
 const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
 
 #[test]
-fn text_verbose_prints_each_documents_table_between_its_findings_and_its_gate_reasons() {
+fn heavy_text_verbose_prints_each_documents_table_between_its_findings_and_its_gate_reasons() {
     let (code, out) = lint(&["--format", "text", "--verbose"]);
     assert_eq!(code, Some(1));
     assert_table(&out, "bad.md");
@@ -145,7 +145,9 @@ fn text_default_output_has_no_table() {
 #[rstest::rstest]
 #[case::pretty("pretty")]
 #[case::full("full")]
-fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case] format: &str) {
+fn heavy_pretty_and_full_verbose_print_each_documents_table_under_its_findings(
+    #[case] format: &str,
+) {
     let (code, out) = lint(&["--format", format, "--verbose"]);
     assert_eq!(code, Some(1));
     let bad = out.find("FAIL  bad.md: ").expect("bad header");

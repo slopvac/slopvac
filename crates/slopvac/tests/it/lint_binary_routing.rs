@@ -144,7 +144,7 @@ fn nightly_a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules(
 /// Markdown file: diagram findings while the diagram rules are on, as they ship, and
 /// `diagram-unchecked` once a config turns them off.
 #[test]
-fn a_diagram_fence_inside_a_png_label_is_handled_as_prose_markdown() {
+fn heavy_a_diagram_fence_inside_a_png_label_is_handled_as_prose_markdown() {
     let png = drawio_png(
         "```mermaid&#10;graph TD&#10;  A[Receives the incoming request from the user and then parses it carefully] --> B&#10;```",
     );

@@ -55,7 +55,7 @@ fn a_piped_run_quotes_the_line_without_a_control_byte() {
 }
 
 #[test]
-fn forced_colour_styles_the_snippet_and_no_colour_removes_it() {
+fn heavy_forced_colour_styles_the_snippet_and_no_colour_removes_it() {
     let styled = lint(
         &[("CLICOLOR_FORCE", "1")],
         &["--format", "full", "page.html"],

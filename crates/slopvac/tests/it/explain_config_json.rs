@@ -880,7 +880,7 @@ const UNREGISTERED: &str = "zzsecretgenre";
     "<!-- slopvac: genre=zzsecretgenre -->\n# Title\n\nText.\n",
     "a.md:1:15"
 )]
-fn an_unregistered_genre_is_refused_by_lint_and_explain_without_its_value(
+fn heavy_an_unregistered_genre_is_refused_by_lint_and_explain_without_its_value(
     #[case] text: &str,
     #[case] location: &str,
 ) {

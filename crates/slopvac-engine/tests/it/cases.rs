@@ -387,7 +387,7 @@ fn a_failed_case_outranks_an_incomplete_one_in_the_exit_code() {
 }
 
 #[test]
-fn a_rule_that_exhausts_the_match_limit_cannot_abort_another_rules_cases() {
+fn heavy_a_rule_that_exhausts_the_match_limit_cannot_abort_another_rules_cases() {
     // `^(a|aa)+$` on 64 a's and a b exhausts the PCRE2 match limit (slopvac-text pattern.rs).
     let bomb = common::rule(
         "bomb",

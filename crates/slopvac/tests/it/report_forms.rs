@@ -195,7 +195,7 @@ const CATEGORY_KEYS: [&str; 8] = [
 ];
 
 #[test]
-fn the_code_comments_invocation_a_form_documents_runs_and_reports()
+fn heavy_the_code_comments_invocation_a_form_documents_runs_and_reports()
 -> Result<(), Box<dyn std::error::Error>> {
     use snapbox::cmd::{Command, cargo_bin};
 

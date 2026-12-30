@@ -228,7 +228,7 @@ fn names_of_one_file_take_the_mode_of_its_config(#[case] operands: [&str; 2], #[
 #[rstest]
 #[case::prose("prose", None, "# Title\n\nA sentence.\n")]
 #[case::code_comments("code-comments", Some("python"), "# A comment.\nx = 1\n")]
-fn stdin_takes_the_root_config_mode(
+fn heavy_stdin_takes_the_root_config_mode(
     #[case] mode: &str,
     #[case] language: Option<&str>,
     #[case] text: &str,
@@ -434,7 +434,7 @@ fn alias_project(config: &str) -> tempfile::TempDir {
 #[case::prose_alias_last("prose", ["real.md", "alias.py"])]
 #[case::comments_alias_first("code-comments", ["alias.py", "real.md"])]
 #[case::comments_alias_last("code-comments", ["real.md", "alias.py"])]
-fn named_operands_that_share_a_file_behave_as_with_the_flag(
+fn heavy_named_operands_that_share_a_file_behave_as_with_the_flag(
     #[case] mode: &str,
     #[case] operands: [&str; 2],
 ) {
@@ -825,7 +825,7 @@ fn plugin_rules(root: &Path, args: &[&str], stdin: Option<&str>) -> Vec<String> 
 #[case::flag(BARE, &["--mode", "code-comments", "."], true)]
 #[case::prose_key(PROSE, &["."], false)]
 #[case::prose_flag(COMMENTS, &["--mode", "prose", "."], false)]
-fn a_rule_restricted_to_comments_follows_the_mode(
+fn heavy_a_rule_restricted_to_comments_follows_the_mode(
     #[case] config: &str,
     #[case] args: &[&str],
     #[case] fires: bool,
@@ -839,7 +839,7 @@ fn a_rule_restricted_to_comments_follows_the_mode(
 #[case::key(COMMENTS, &["--stdin", "--language", "python"], true)]
 #[case::flag(BARE, &["--mode", "code-comments", "--stdin", "--language", "python"], true)]
 #[case::prose_key(PROSE, &["--stdin", "--language", "markdown"], false)]
-fn a_stdin_rule_restricted_to_comments_follows_the_mode(
+fn heavy_a_stdin_rule_restricted_to_comments_follows_the_mode(
     #[case] config: &str,
     #[case] args: &[&str],
     #[case] fires: bool,

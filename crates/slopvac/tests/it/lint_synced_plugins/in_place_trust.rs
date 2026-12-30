@@ -138,7 +138,7 @@ fn heavy_a_directory_plugin_trusted_in_one_project_is_untrusted_in_another() {
 /// A trusted directory plugin that moves, with its project, is untrusted at the new location
 /// until it is trusted there, and trusted again once it is back.
 #[test]
-fn a_moved_directory_plugin_is_untrusted_until_trusted_again() {
+fn heavy_a_moved_directory_plugin_is_untrusted_until_trusted_again() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let moved = sandbox.dir.path().join("moved");

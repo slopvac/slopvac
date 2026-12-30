@@ -444,7 +444,7 @@ fn rule_ids(report: &Value) -> Vec<String> {
 /// A listed data plugin's rule takes part in the run: its finding carries the qualified id
 /// `<plugin>:<category>.<rule>` (plugins.md, section 2).
 #[test]
-fn a_synced_data_plugin_rule_reports_its_finding() {
+fn heavy_a_synced_data_plugin_rule_reports_its_finding() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -1474,7 +1474,7 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
 /// lint: the run reports nothing about it, and its exit code and stderr are those of the same
 /// run with no plugin listed (plugin-protocol.md, section 1; plugins.md, section 3).
 #[test]
-fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
+fn heavy_an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
     let sandbox = Sandbox::new();
     sandbox.install_with(
         "code",
@@ -1616,7 +1616,7 @@ fn a_plugin_rule_with_the_core_term_casing_id_is_refused() {
 /// id `terms.casing`. `alpha:terms.casing` sorts before `zeta:ai-residue.chat-leakage`, so the
 /// run exits 2 naming `alpha` and `terms.casing`.
 #[test]
-fn a_built_in_clash_and_a_core_plugin_clash_name_the_lowest_qualified_id() {
+fn heavy_a_built_in_clash_and_a_core_plugin_clash_name_the_lowest_qualified_id() {
     let sandbox = Sandbox::new();
     sandbox.install_data(&[
         (
@@ -1965,7 +1965,7 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 /// file and the tagger, and a style only when `styles` lists it. Its rule still reports, the
 /// report fits the published schema, stderr carries the notice's text, and the run exits 2.
 #[test]
-fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
+fn heavy_a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
     let (provides, files) = every_kind();
     sandbox.install("data", provides, &files);
@@ -2035,7 +2035,7 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
 /// that runs `only` in that context report. The run is complete, so the exit code follows the
 /// gate, not the run-incomplete exit 2.
 #[test]
-fn a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() {
+fn heavy_a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() {
     let sandbox = Sandbox::new();
     let gated = format!(
         r#"{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}"#
@@ -2100,7 +2100,7 @@ fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_n
 /// A plugin whose only `provides` glob outside its rule categories matches no file gets no
 /// notice, and the exit code follows the gate, not the run-incomplete exit 2.
 #[test]
-fn a_plugin_whose_only_other_glob_matches_no_file_gets_no_notice() {
+fn heavy_a_plugin_whose_only_other_glob_matches_no_file_gets_no_notice() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -2209,7 +2209,7 @@ fn explain_config_json_leaves_the_key_out_when_nothing_is_dropped() {
 /// gives a `plugin-setting-ignored` warning naming it, and `acme:c.hit` still reports its one
 /// finding on `doc.md`.
 #[test]
-fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs()
+fn heavy_tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs()
  {
     let sandbox = Sandbox::new();
     sandbox.install_data(&[
@@ -2339,7 +2339,8 @@ fn a_plugin_genre_that_extends_a_core_genre_is_refused() {
 /// the key `core:prose-craft` loses that setting. The run gives a `plugin-setting-ignored`
 /// warning, and the core rule still reports on a document of the genre.
 #[test]
-fn tm59_a_plugin_genre_that_turns_off_a_core_category_gives_the_notice_and_the_rule_still_runs() {
+fn heavy_tm59_a_plugin_genre_that_turns_off_a_core_category_gives_the_notice_and_the_rule_still_runs()
+ {
     let sandbox = acme_with(
         "",
         &[(
@@ -2431,7 +2432,7 @@ fn tm59_a_plugin_genre_that_turns_off_a_foreign_rule_gives_the_notice_and_the_ru
 /// A plugin style applies only when `styles` lists it, as a core style does, so a plugin that
 /// provides a style the config does not list gets no notice, and the run is complete.
 #[test]
-fn a_plugin_style_that_the_config_does_not_list_gives_no_notice() {
+fn heavy_a_plugin_style_that_the_config_does_not_list_gives_no_notice() {
     let sandbox = acme_with("", &[("styles/s.toml", STYLE.to_owned())]);
 
     let (code, report, stderr) = sandbox.lint();
@@ -2453,7 +2454,7 @@ enum Damage {
 /// `revocation-cache-invalid`, the plugin adds no rule, and the output names no absolute path,
 /// although the cache sits in the state directory (policies.md, section 1.7). A list that was
 /// never fetched is not damaged: with none cached, the plugins load, as
-/// `a_synced_data_plugin_rule_reports_its_finding` and
+/// `heavy_a_synced_data_plugin_rule_reports_its_finding` and
 /// `a_trusted_code_plugin_rule_reports_its_finding` show.
 #[rstest]
 #[case::data_with_an_unverified_list("data", Damage::Unverified)]
@@ -2519,7 +2520,9 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
 #[rstest]
 #[case::an_unverified_list(Damage::Unverified)]
 #[case::an_unreadable_list(Damage::Unreadable)]
-fn a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(#[case] damage: Damage) {
+fn heavy_a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(
+    #[case] damage: Damage,
+) {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -2858,12 +2861,6 @@ fn rule_entries_in_place(sandbox: &Sandbox) -> String {
 /// rule file. The budget name is the one `PluginBudget::as_str` gives, and the report validates
 /// against the published schema, which holds the code's `data` to `budget` and `limit`.
 #[rstest]
-#[case::per_plugin_files_store(
-    per_plugin_files_store as fn(&Sandbox) -> String,
-    "plugin-files",
-    slopvac_rules::PluginBudget::Files,
-    256
-)]
 #[case::per_run_rules_in_place(
     per_run_rules_in_place as fn(&Sandbox) -> String,
     "plugin-run-rules",
@@ -2917,6 +2914,23 @@ fn a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
+/// The case of [`a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path`] that takes 1 s or more, for the merge queue.
+#[rstest]
+#[case::per_plugin_files_store(
+    per_plugin_files_store as fn(&Sandbox) -> String,
+    "plugin-files",
+    slopvac_rules::PluginBudget::Files,
+    256
+)]
+fn heavy_a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
+    #[case] install: fn(&Sandbox) -> String,
+    #[case] budget: &str,
+    #[case] named: slopvac_rules::PluginBudget,
+    #[case] limit: u64,
+) {
+    a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(install, budget, named, limit);
+}
+
 // The cases of `a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path` that run in the nightly tier.
 #[rstest]
 #[case::per_run_rules_store(
@@ -2943,7 +2957,7 @@ fn nightly_a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
 /// An untrusted code plugin whose content hash `SLOPVAC_TRUST` names loads, and its rule
 /// reports. `CI` is unset, so the variable applies outside CI too (policies.md, section 1.4).
 #[test]
-fn a_code_plugin_named_in_slopvac_trust_loads_and_its_rule_reports() {
+fn heavy_a_code_plugin_named_in_slopvac_trust_loads_and_its_rule_reports() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "code",
@@ -3083,7 +3097,7 @@ fn a_bad_slopvac_trust_entry_stops_plugins_status_with_trust_env_invalid_and_sho
 /// A run that lists no plugin needs no trust answer, so a bad entry changes nothing: `lint`
 /// exits as it does without the variable.
 #[test]
-fn a_bad_slopvac_trust_entry_leaves_lint_with_no_listed_plugin_unchanged() {
+fn heavy_a_bad_slopvac_trust_entry_leaves_lint_with_no_listed_plugin_unchanged() {
     let sandbox = Sandbox::new();
     fs::write(sandbox.project().join("doc.md"), "# Title\n\nPlain text.\n").unwrap();
 
@@ -3368,7 +3382,7 @@ fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_plugins_status() 
 #[rstest]
 #[case::provider_only("", "[{ kind = \"provider\", id = \"review\" }]", &["bin/acme"])]
 #[case::prime_only("prime = [\"prime/n0.md\"]", "[]", &["prime/n0.md", "bin/acme"])]
-fn a_bad_slopvac_trust_entry_leaves_lint_unchanged_for_a_code_plugin_lint_never_reads(
+fn heavy_a_bad_slopvac_trust_entry_leaves_lint_unchanged_for_a_code_plugin_lint_never_reads(
     #[case] provides: &str,
     #[case] hooks: &str,
     #[case] names: &[&str],
@@ -3574,8 +3588,10 @@ fn explained_genre(sandbox: &Sandbox) -> Value {
 #[rstest]
 #[case::qualified("acme:g")]
 #[case::bare("g")]
-fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &str) {
-    let sandbox = genre_sandbox("g", Some(named));
+fn heavy_a_plugin_genre_that_a_document_names_is_reported_qualified(
+    #[case] named_in_the_document: &str,
+) {
+    let sandbox = genre_sandbox("g", Some(named_in_the_document));
 
     let (code, report, stderr) = sandbox.lint();
 
@@ -3606,7 +3622,7 @@ fn a_bare_genre_name_that_two_plugins_define_is_refused_as_ambiguous() {
 /// `plugin-name-ambiguous` at the block, does not lint the document and exits 2 (config.md,
 /// section 1.3.1).
 #[test]
-fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_genre() {
+fn heavy_an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_genre() {
     let sandbox = genre_sandbox("security", Some("core:consumer"));
     let config = sandbox.project().join("slopvac.toml");
     let mut text = fs::read_to_string(&config).unwrap();
@@ -3634,7 +3650,7 @@ fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_g
 #[case::bare(Some("reference"), "reference")]
 #[case::qualified(Some("core:reference"), "reference")]
 #[case::default(None, "consumer")]
-fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
+fn heavy_a_core_genre_stays_bare_in_a_run_with_plugin_genres(
     #[case] named: Option<&str>,
     #[case] expected: &str,
 ) {
@@ -3651,7 +3667,7 @@ fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
 /// core genre `informal` keeps that genre's chain: its `relaxed` profile applies, the plugin
 /// genre's `categories` do not, and the report names the genre by its bare id.
 #[test]
-fn a_detected_core_genre_keeps_its_chain_when_a_plugin_shares_its_name() {
+fn heavy_a_detected_core_genre_keeps_its_chain_when_a_plugin_shares_its_name() {
     let sandbox = acme_with(
         "",
         &[
@@ -4043,7 +4059,7 @@ fn nightly_a_bare_style_name_that_two_plugins_define_is_refused_as_ambiguous(
 #[rstest]
 #[case::config("[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"acme:g\"\n", None)]
 #[case::front_matter("", Some("acme:g"))]
-fn a_plugin_genre_applies_its_categories_and_its_profile_is_ignored(
+fn heavy_a_plugin_genre_applies_its_categories_and_its_profile_is_ignored(
     #[case] config: &str,
     #[case] named: Option<&str>,
 ) {
@@ -4219,7 +4235,7 @@ fn casing_fixes(report: &Value) -> Vec<(String, String)> {
 /// A terms file of a listed plugin applies: its term flags a spelling that differs from it,
 /// and the plugin gets no `plugin-content-not-applied` notice.
 #[test]
-fn a_plugin_term_flags_a_wrong_spelling() {
+fn heavy_a_plugin_term_flags_a_wrong_spelling() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -4243,7 +4259,7 @@ fn a_plugin_term_flags_a_wrong_spelling() {
 /// A listed plugin that provides only a terms file gets no notice, and a run with no finding
 /// exits 0.
 #[test]
-fn a_terms_only_plugin_gets_no_notice_and_a_clean_run_exits_0() {
+fn heavy_a_terms_only_plugin_gets_no_notice_and_a_clean_run_exits_0() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
@@ -4430,7 +4446,7 @@ fn install_alpha_requiring_beta(sandbox: &Sandbox, list_beta: bool, beta_terms: 
 #[rstest]
 #[case::unlisted(false)]
 #[case::listed(true)]
-fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
+fn heavy_only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
     let sandbox = Sandbox::new();
     install_alpha_requiring_beta(
         &sandbox,
@@ -4540,7 +4556,7 @@ fn a_plugin_terms_file_over_the_cap_is_refused() {
 /// A plugin style that names the active legacy style in `conflicts` gives one `style-conflict`
 /// notice, as two ordinary conflicting styles do.
 #[test]
-fn a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() {
+fn heavy_a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() {
     let sandbox = acme_with(
         "styles = [\"core:legacy-normal\", \"acme:s\"]",
         &[(

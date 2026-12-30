@@ -220,7 +220,7 @@ fn a_code_tagger_may_not_emit_a_reserved_kind(#[case] kind: &str) {
 /// Reserved kinds. A reused tagger id is refused: a code tagger's `<plugin>:tagger/<id>` may
 /// not repeat the id of a declarative tagger of the same plugin.
 #[test]
-fn a_code_tagger_may_not_reuse_a_declarative_tagger_id() {
+fn heavy_a_code_tagger_may_not_reuse_a_declarative_tagger_id() {
     let yaml = "schema_version: 3\nid: domain\ntag: acme-decl\nmatch:\n  - pattern: 'zq-nothing'\n";
     let world = World::with_files(
         &[tagger("domain", &["acme-sentinel"])],
@@ -250,7 +250,7 @@ fn a_code_tagger_may_not_reuse_a_declarative_tagger_id() {
 #[case::span_inside_a_character(json!({"kind": "acme-sentinel", "span": {"start": 2, "end": 5}, "confidence": 1.0, "evidence": "x"}))]
 #[case::confidence_above_one(json!({"kind": "acme-sentinel", "span": {"start": 0, "end": 3}, "confidence": 1.5, "evidence": "x"}))]
 #[case::confidence_below_zero(json!({"kind": "acme-sentinel", "span": {"start": 0, "end": 3}, "confidence": -0.5, "evidence": "x"}))]
-fn one_bad_tag_rejects_the_whole_reply_for_that_document(#[case] bad: Value) {
+fn heavy_one_bad_tag_rejects_the_whole_reply_for_that_document(#[case] bad: Value) {
     // `ü` is two bytes, so the span 2..5 starts inside it.
     let doc = format!("Zürich: {SENT1}\n\nAlso quuxblat.\n");
     let world = world();
@@ -286,7 +286,7 @@ fn one_bad_tag_rejects_the_whole_reply_for_that_document(#[case] bad: Value) {
 #[case::confidence_one(1.0, false)]
 #[case::confidence_zero(0.0, false)]
 #[case::whole_text(1.0, true)]
-fn the_edges_of_the_valid_range_are_accepted(#[case] confidence: f64, #[case] whole: bool) {
+fn heavy_the_edges_of_the_valid_range_are_accepted(#[case] confidence: f64, #[case] whole: bool) {
     let world = world();
     let doc = text();
     let span = if whole {
@@ -385,7 +385,7 @@ fn nightly_every_document_is_sent_and_nothing_is_cached_across_runs() {
 /// Failure. A per-document error leaves the document without the plugin's tags, with the code
 /// in `unchecked`. The incomplete gate reason then fails it, and the run exits 2.
 #[test]
-fn a_per_document_tagger_error_leaves_that_document_unchecked_and_fails_the_gate() {
+fn heavy_a_per_document_tagger_error_leaves_that_document_unchecked_and_fails_the_gate() {
     let world = world();
     let bad = format!("{SENT1} marker-bad\n\nAlso quuxblat.\n");
     world.write("bad.md", &bad);
@@ -514,7 +514,7 @@ fn each_extracted_segment_goes_to_the_tagger_as_its_own_document() {
 /// Negotiated claims. A reply that adds `tags` outside the manifest's list for that hook is
 /// `plugin-declaration-mismatch`, and the plugin is killed.
 #[test]
-fn a_reply_that_adds_a_tag_kind_is_a_declaration_mismatch() {
+fn heavy_a_reply_that_adds_a_tag_kind_is_a_declaration_mismatch() {
     let world = world();
     world.script(&json!({"init_hooks": [
         {"kind": "tagger", "id": "domain", "tags": ["acme-sentinel", "acme-extra"]},
@@ -538,7 +538,7 @@ fn a_reply_that_adds_a_tag_kind_is_a_declaration_mismatch() {
 /// Negotiated claims. A routed hook that the reply omits fails each route to it with
 /// `plugin-hook-missing`.
 #[test]
-fn a_routed_tagger_that_the_reply_omits_is_plugin_hook_missing() {
+fn heavy_a_routed_tagger_that_the_reply_omits_is_plugin_hook_missing() {
     let world = world();
     world.script(&json!({"init_omit": ["domain"]}));
 

@@ -226,7 +226,7 @@ const OWN_EXCLUDE: &str = "schema_version = 3\nexclude = [\"third_party/**\"]\n"
 #[rstest::rstest]
 #[case::built_in_list(None, "vendor")]
 #[case::config_exclude(Some(OWN_EXCLUDE), "third_party")]
-fn a_stdin_filename_under_an_exclude_is_not_linted(
+fn heavy_a_stdin_filename_under_an_exclude_is_not_linted(
     #[case] config: Option<&str>,
     #[case] excluded: &str,
 ) {

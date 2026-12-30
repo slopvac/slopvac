@@ -100,7 +100,7 @@ fn a_clean_file_passes_with_a_full_score() {
 }
 
 #[test]
-fn findings_that_do_not_exceed_a_threshold_leave_the_exit_code_at_zero() {
+fn heavy_findings_that_do_not_exceed_a_threshold_leave_the_exit_code_at_zero() {
     let (_dir, path) = project("mild.md", MILD, None);
     let report = json_report(&path, &[]);
     assert_eq!(rule_ids(&report), ["core:prose-craft.first-person-plural"]);
@@ -306,7 +306,7 @@ fn gate_with(path: &Path, flags: &[&str]) -> (Option<i32>, Vec<String>) {
 }
 
 #[test]
-fn the_baseline_gate_of_the_warning_document_passes() {
+fn heavy_the_baseline_gate_of_the_warning_document_passes() {
     let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
     let report = json_report(&path, &[]);
     assert_eq!(rule_ids(&report), ["core:prose-craft.dead-opener"]);
@@ -322,7 +322,7 @@ fn relaxed_numeric_options_replace_the_profile_thresholds() {
 }
 
 #[test]
-fn disable_and_category_select_rules() {
+fn heavy_disable_and_category_select_rules() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
     let ids = rule_ids(&json_report(&path, &["--disable", "prose-inflation"]));
     assert!(
@@ -880,7 +880,7 @@ const VOCABULARY_ON: &str =
 #[rstest::rstest]
 #[case::info_notice_keeps_the_run_complete(CLEAN.as_bytes(), VOCABULARY_ON, "info", 0)]
 #[case::unreadable_input_is_incomplete(&[0xff, 0xfe], "schema_version = 3\n", "warning", 2)]
-fn the_exit_code_follows_the_level_of_the_unchecked_notices(
+fn heavy_the_exit_code_follows_the_level_of_the_unchecked_notices(
     #[case] contents: &[u8],
     #[case] config: &str,
     #[case] level: &str,
@@ -1028,7 +1028,7 @@ fn a_directory_target_lints_every_markdown_file_in_it() {
 }
 
 #[test]
-fn a_built_in_style_in_config_applies_and_an_unknown_one_is_an_error() {
+fn heavy_a_built_in_style_in_config_applies_and_an_unknown_one_is_an_error() {
     let (_dir, path) = project(
         "ok.md",
         CLEAN,
@@ -1072,7 +1072,7 @@ fn a_missing_absolute_config_is_reported_without_its_directories() {
 }
 
 #[test]
-fn a_refused_config_value_that_is_a_path_is_redacted_in_stderr_and_notices() {
+fn heavy_a_refused_config_value_that_is_a_path_is_redacted_in_stderr_and_notices() {
     let config = format!("schema_version = 3\nlocale = \"{SENTINEL_HOME}/secret dir\"\n");
     let (_dir, path) = project("ok.md", CLEAN, Some(&config));
     for format in ["text", "json", "sarif"] {
@@ -1122,7 +1122,7 @@ fn an_excluded_file_is_never_read_so_bad_bytes_in_it_do_not_matter() {
 /// A named input that `exclude` covers gets one `input-excluded` info notice that names the
 /// pattern. The same file found by a directory walk is dropped without one.
 #[test]
-fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_not() {
+fn heavy_a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_not() {
     let config = "schema_version = 3\nexclude = [\"skip*.md\"]\n";
     let (dir, _) = project("ok.md", CLEAN, Some(config));
     fs::write(dir.path().join("skipped.md"), CLEAN).expect("write");
@@ -1168,7 +1168,7 @@ fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_no
 }
 
 #[test]
-fn a_local_file_named_like_a_renamed_external_identity_keeps_its_own_name_in_sarif() {
+fn heavy_a_local_file_named_like_a_renamed_external_identity_keeps_its_own_name_in_sarif() {
     let (a, _) = outside();
     let (b, _) = outside();
     fs::write(a.path().join("doc.md"), CLEAN).expect("write");

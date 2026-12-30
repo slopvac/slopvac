@@ -598,7 +598,7 @@ fn nightly_a_replacement_whose_target_became_a_third_state_is_abandoned() {
 ///
 /// `--remove` resolves a pending write first: a committed one is then removed.
 #[test]
-fn remove_resolves_a_pending_write_first() {
+fn heavy_remove_resolves_a_pending_write_first() {
     let world = World::new();
     world.plan(&[write("f.md", "x\n")]);
     world.setup_hooked(&["--apply"], &Hook::new().stop_at("renamed", "f.md"));

@@ -264,10 +264,10 @@ inherits = "ci"
 default-filter = '''
 (binary_id(slopvac-rules::it) & test(/^core_rules::/)) | (binary_id(slopvac-rules::it) & test(/^token_spans::/)) |
 (binary_id(slopvac::it) & (test(=cli::version_json_snapshot) |
-  test(/^conformance_output::conformance::every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped::/) |
+  test(/^conformance_output::conformance::heavy_every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped::/) |
   test(=format_shorthands::help_lists_each_shorthand_with_its_description) |
   test(/^golden::/) |
-  test(/^migration_e2e::migration_e2e::write_produces_the_reviewed_tree::/) |
+  test(/^migration_e2e::migration_e2e::(heavy_)?write_produces_the_reviewed_tree::/) |
   test(/^rules_output_bytes::/) |
   test(=testing_toolkit::help_text_snapshot)))
 '''

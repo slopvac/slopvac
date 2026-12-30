@@ -112,7 +112,7 @@ fn diff_gate(repo: &Repo) -> (Option<i32>, Value) {
 }
 
 #[test]
-fn a_diff_scope_counts_only_the_dashes_on_changed_lines() {
+fn heavy_a_diff_scope_counts_only_the_dashes_on_changed_lines() {
     // A missing git is a failure, not a skip: this is the only test of the scope boundary.
     let repo = Repo::new().expect("the diff-scope fixture needs git on PATH");
     repo.write("slopvac.toml", RULES_OFF);

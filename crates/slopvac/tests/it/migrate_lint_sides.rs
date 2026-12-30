@@ -75,8 +75,8 @@ fn a_word_blocklist_is_loaded_on_both_sides() -> Result<(), Box<dyn Error>> {
 /// A document that no 2.x config covered ran under the `normal` profile, which reports the
 /// substitution that the 3.0 core defaults leave out.
 #[test]
-fn a_document_under_no_config_reads_as_the_2x_normal_profile_before() -> Result<(), Box<dyn Error>>
-{
+fn heavy_a_document_under_no_config_reads_as_the_2x_normal_profile_before()
+-> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     write(root, "sub/slopvac.toml", "profile = \"normal\"\n")?;
@@ -195,7 +195,7 @@ fn an_excluded_document_that_cannot_be_read_does_not_stop_the_comparison()
 /// A document under a config above the migration root reads that config on both sides. The
 /// 2.x `normal` fallback is for a document that no config covers.
 #[test]
-fn a_document_under_a_parent_config_keeps_it_on_both_sides() -> Result<(), Box<dyn Error>> {
+fn heavy_a_document_under_a_parent_config_keeps_it_on_both_sides() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let parent = dir.path();
     write(
