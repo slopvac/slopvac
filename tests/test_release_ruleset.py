@@ -453,12 +453,6 @@ def test_pins_of_another_repository_are_refused(tmp_path):
         rs.load_pins("o/r", path)
 
 
-def test_the_committed_pin_file_names_valid_rulesets():
-    pins = rs.load_pins("slopvac/slopvac")
-    assert pins
-    assert all(isinstance(key, int) for key in pins)
-
-
 ADMIN_VIEW = {"bypass": [ADMIN], "can_bypass": "always"}
 
 

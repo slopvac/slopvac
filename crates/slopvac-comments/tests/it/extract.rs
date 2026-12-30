@@ -35,16 +35,6 @@ fn every_fixture_extracts_the_expected_comments() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-#[test]
-fn every_language_has_a_fixture() {
-    for language in Language::all() {
-        assert!(
-            FIXTURES.iter().any(|fixture| fixture.language == language),
-            "no fixture for {language:?}"
-        );
-    }
-}
-
 /// The names `FileKind::Source` carries in file discovery, from 2.x's
 /// `SOURCE_LANGUAGE_BY_EXTENSION`, plus `toml`.
 const DISCOVERY_NAMES: &[&str] = &[

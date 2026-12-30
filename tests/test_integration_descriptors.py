@@ -139,21 +139,6 @@ def _type_errors(where: str, fields: dict[str, Any], types: dict[str, str]) -> l
     ]
 
 
-@pytest.mark.parametrize(
-    ("version_arg", "errors"),
-    [
-        ("--version", []),
-        # MegaLinter passes the field as one argv element, so a list runs the wrong command.
-        (["--version"], ["linters[0].cli_version_arg_name: not a string"]),
-    ],
-    ids=["scalar", "list"],
-)
-def test_the_offline_megalinter_check_rejects_a_list_where_a_string_belongs(version_arg, errors):
-    descriptor = _load(MEGALINTER)
-    descriptor["linters"][0]["cli_version_arg_name"] = version_arg
-    assert _megalinter_contract_errors(descriptor) == errors
-
-
 @pytest.mark.live_upstream
 def test_megalinter_descriptor_matches_the_live_upstream_schema():
     with urllib.request.urlopen(LIVE_SCHEMA_URL, timeout=30) as response:

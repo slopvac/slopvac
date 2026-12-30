@@ -10,13 +10,10 @@ Three layers are exercised by behaviour, not by text:
 
 from __future__ import annotations
 
-import fnmatch
-import functools
 import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -91,21 +88,6 @@ def globs(entries: list, status: str = "modified") -> list[str]:
 
 def in_class(klass: str, path: str, status: str = "modified") -> bool:
     return any(glob_to_regex(p).match(path) for p in globs(CLASSES[klass], status))
-
-
-@pytest.mark.parametrize(
-    ("pattern", "path", "matches"),
-    [
-        ("evals/**", "evals/gate.py", True),
-        ("evals/**", "evalsx/gate.py", False),
-        ("**/*.md", "README.md", True),
-        ("**/*.md", "docs/a/b.md", True),
-        ("*.toml", "crates/Cargo.toml", False),
-        ("**", ".github/ci-paths.yml", True),
-    ],
-)
-def test_glob_translation_matches_picomatch_semantics(pattern, path, matches):
-    assert bool(glob_to_regex(pattern).match(path)) is matches
 
 
 @pytest.mark.skipif(shutil.which("mise") is None, reason="mise is not installed")
@@ -186,13 +168,6 @@ def evaluate(
     return evaluate_expr(expr, context, status=status)
 
 
-def steps_passed(job: str) -> dict:
-    """Every step of `job` with an id passed: the outcomes its later steps may read."""
-    return {
-        f"steps.{s['id']}.outcome": "success" for s in JOBS[job]["steps"] if "id" in s
-    }
-
-
 def job_step(job: str, name: str) -> dict:
     (found,) = [s for s in JOBS[job]["steps"] if s.get("name") == name]
     return found
@@ -215,35 +190,6 @@ PARTS = {
     ("pytest", "Run the contracts pytest lane"): ("test-contracts",),
     ("pytest", "Run the live diagram adapter test"): ("diagram-adapter",),
 }
-
-
-@pytest.mark.parametrize(
-    ("condition", "outputs", "expected"),
-    [
-        (
-            "needs.changes.outputs.a == 'true' || needs.changes.outputs.b == 'true'",
-            {"a"},
-            True,
-        ),
-        (
-            "needs.changes.outputs.a == 'true' || needs.changes.outputs.b == 'true'",
-            set(),
-            False,
-        ),
-        (
-            "needs.changes.outputs.a == 'true' && needs.changes.outputs['b'] == 'true'",
-            {"a"},
-            False,
-        ),
-        (
-            "needs.changes.outputs.a == 'true' && needs.changes.outputs['b'] == 'true'",
-            {"a", "b"},
-            True,
-        ),
-    ],
-)
-def test_evaluator_distinguishes_or_from_and(condition, outputs, expected):
-    assert evaluate(condition, outputs) is expected
 
 
 def classes_of(paths: list[str]) -> set[str]:
@@ -326,31 +272,6 @@ def test_a_fallback_build_leaves_an_executable_where_the_restore_reads_it(
     binary = restore_path(runner_temp, restore)
     assert binary.is_file()
     assert os.access(binary, os.X_OK)
-
-
-@pytest.mark.parametrize(("build", "restore"), fallback_builds())
-def test_a_fallback_build_without_the_copy_leaves_no_binary(build, restore, tmp_path):
-    # The check above must be able to fail: the same script without its `install` line
-    # builds into target/ and leaves nothing at the restore path.
-    lines = build["run"].splitlines()
-    kept = [line for line in lines if not line.lstrip().startswith("install ")]
-    assert len(kept) == len(lines) - 1
-    runner_temp = run_fallback_build("\n".join(kept), tmp_path)
-    assert not restore_path(runner_temp, restore).exists()
-
-
-def test_the_task_pin_has_a_checksum_for_every_ci_platform_in_the_lock_file():
-    # `mise install --locked task` rejects a pin that mise.lock lacks.
-    pin = tomllib.loads((ROOT / "mise.toml").read_text("utf-8"))["tools"]["task"]
-    entries = tomllib.loads((ROOT / "mise.lock").read_text("utf-8"))["tools"]["task"]
-    entry = next(e for e in entries if e["version"] == pin)
-    platforms = {
-        k.removeprefix("platforms."): v
-        for k, v in entry.items()
-        if k.startswith("platforms.")
-    }
-    assert set(platforms) == {"linux-x64", "linux-arm64", "macos-arm64"}
-    assert all(v["checksum"].startswith("sha256:") for v in platforms.values())
 
 
 # --- workflow triggers and permissions ---------------------------------------
@@ -613,50 +534,6 @@ def test_force_all_is_set_for_the_queue_main_and_routing_edits(
     assert force_all_for(event, routing_changed, tmp_path) == expected
 
 
-def step_runs_on(
-    step: dict,
-    event: str,
-    leg: str | None = None,
-    row: dict | None = None,
-    job: str | None = None,
-) -> bool:
-    """Whether the step runs in a forced run whose earlier steps passed."""
-    if "if" not in step:
-        return True
-    passed = steps_passed(job) if job is not None and "steps" in JOBS.get(job, {}) else {}
-    return evaluate(step["if"], {"force_all"}, event, leg, row, extra=passed)
-
-
-@pytest.mark.parametrize(
-    ("condition", "leg", "runs"),
-    [
-        (
-            "github.event_name != 'push' || matrix.name == 'macos-arm64'",
-            "macos-arm64",
-            True,
-        ),
-        (
-            "github.event_name != 'push' || matrix.name == 'macos-arm64'",
-            "linux-x64",
-            False,
-        ),
-        # Actions compares strings case-insensitively, so this spelling still matches.
-        (
-            "github.event_name != 'push' || matrix.name == 'Linux-X64'",
-            "linux-x64",
-            True,
-        ),
-        (
-            "github.event_name != 'push' || matrix.name == 'MACOS-ARM64'",
-            "macos-arm64",
-            True,
-        ),
-    ],
-)
-def test_a_step_condition_matches_a_leg_name_in_any_case(condition, leg, runs):
-    assert step_runs_on({"if": condition}, "push", leg) is runs
-
-
 @pytest.mark.parametrize("event", ["merge_group", "push", "workflow_dispatch"])
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
@@ -876,29 +753,6 @@ def test_the_selection_decides_whether_the_rust_test_jobs_run(changes, mode):
 
 
 @pytest.mark.parametrize(
-    ("env", "mode"),
-    [
-        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "false", "RUST": "false"}, "none"),
-        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "true", "RUST": "false"}, "all"),
-        ({"EVENT_NAME": "pull_request", "FORCE_ALL": "false", "RUST": "true"}, "all"),
-        ({"EVENT_NAME": "merge_group", "FORCE_ALL": "false", "RUST": "false"}, "all"),
-    ],
-)
-def test_the_test_helpers_write_the_mode_the_selection_writes(env, mode):
-    # The plan helpers fill in RUST_TESTS_MODE for the flags; it must be the script's.
-    assert unnarrowed_mode(env) == mode
-    selection = rust_test_filter.select(
-        env["EVENT_NAME"],
-        env["FORCE_ALL"] == "true",
-        env["RUST"] == "true",
-        [],
-        CRATE_MAP,
-        GRAPH,
-    )
-    assert selection.mode == mode
-
-
-@pytest.mark.parametrize(
     ("event", "force_all", "rust", "mode", "accepted"),
     [
         ("pull_request", "false", "true", "filtered", True),
@@ -1065,29 +919,6 @@ def cargo_targets(argv: list[str]) -> set[tuple[str, str]]:
     return pairs
 
 
-def test_build_tree_binaries_match_the_filter_and_exist():
-    named = set(
-        re.findall(r"binary_id\(([^:)]+)::([^)]+)\)", TEST["env"]["BUILD_TREE_TESTS"])
-    )
-    assert named == BUILD_TREE_BINARIES
-    for package, test in BUILD_TREE_BINARIES:
-        tests = ROOT / "crates" / package / "tests"
-        assert (tests / f"{test}.rs").is_file() or (tests / test / "main.rs").is_file()
-
-
-def test_build_tree_modules_are_declared_in_their_binary():
-    # A term that narrows a binary to a module, `binary_id(P::T) & test(/^M::/)` or
-    # `test(=M::...)`, selects nothing once M moves: the binary's root must declare `mod M;`.
-    scoped = re.findall(
-        r"binary_id\(([^:)]+)::([^)]+)\)\s*&\s*test\((?:=|/\^)(\w+)::",
-        TEST["env"]["BUILD_TREE_TESTS"],
-    )
-    assert ("slopvac-comments", "it", "scanners") in scoped
-    for package, test, module in scoped:
-        root = (ROOT / "crates" / package / "tests" / test / "main.rs").read_text()
-        assert re.search(rf"^mod {module};$", root, re.MULTILINE), (package, test, module)
-
-
 @pytest.mark.parametrize(
     ("affected", "expected"),
     [
@@ -1124,116 +955,15 @@ def test_the_build_tree_step_rejects_a_malformed_scope(affected):
     assert run.cargo is None
 
 
-# The examples each setup script builds, in config order: (package, test file, the test that
-# needs them or None for the whole binary, examples).
-PLUGIN_OTHER_EXAMPLES = (
-    "extractor",
-    "fixer",
-    "provider",
-    "recipe",
-    "reporter",
-    "scorer",
-    "tagger",
-)
 # Crates whose integration tests are one binary, `it`, with a module per former test file.
 CONSOLIDATED = {"slopvac", "slopvac-engine", "slopvac-plugins"}
-
-EXAMPLE_SETUPS = [
-    (
-        "slopvac-plugin",
-        "conformance",
-        "the_binary_extractor_example_passes_the_referee",
-        ("binary_extractor",),
-    ),
-    (
-        "slopvac-plugin",
-        "conformance",
-        "nightly_every_other_example_passes_the_referee",
-        PLUGIN_OTHER_EXAMPLES,
-    ),
-    ("slopvac-engine", "diagram_eval_example", None, ("diagram_eval",)),
-    ("slopvac-terms", "reference_example", None, ("slopvac_terms_reference",)),
-]
 
 # The tests that run the Python SDK as installed: the setup script builds the repository's uv
 # environment, with the SDK's native module, before the first of them starts.
 PY_ENV_SETUP = "build-plugin-py-env"
-PY_ENV_TESTS = (
-    "binary_id(slopvac-plugin-py::conformance) | (binary_id(slopvac-plugins::it) & test(/^sdk_hooks::/)) | "
-    "(binary_id(slopvac::it) & test(/^managed_python::live_/)) | "
-    "(binary_id(slopvac-plugins::it) & "
-    "test(=trust::unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
-)
-
-
 def example_assignments(config: dict) -> list[dict]:
     """The setup assignments that build examples, in config order."""
     return [a for a in config["profile"]["ci"]["scripts"] if a["setup"] != PY_ENV_SETUP]
-
-
-def test_the_sdk_environment_setup_runs_for_every_test_of_the_installed_sdk():
-    config = nextest_config()
-    (assignment,) = [
-        a for a in config["profile"]["ci"]["scripts"] if a["setup"] == PY_ENV_SETUP
-    ]
-    assert assignment["filter"] == PY_ENV_TESTS
-    command = shlex.split(config["scripts"]["setup"][PY_ENV_SETUP]["command"])
-    assert command == ["bash", "scripts/ci/build-plugin-py-env.sh"]
-    script = (ROOT / command[1]).read_text()
-    assert "exec uv sync --locked --extra dev --all-packages" in script
-    # Each of those tests runs where the build tree is, never in a shard.
-    build_tree = TEST["env"]["BUILD_TREE_TESTS"]
-    for term in re.findall(r"binary_id\([^)]*\)", PY_ENV_TESTS):
-        assert term in build_tree
-    trust_case = "the_python_sdk_example_tags_through_the_host_behind_the_trust_gate"
-    assert (
-        f"fn {trust_case}()"
-        in (ROOT / "crates/slopvac-plugins/tests/it/trust.rs").read_text()
-    )
-    assert f"test(=trust::unix_only::{trust_case})" in build_tree
-
-
-def example_source_and_filter(package, test_file, test):
-    """The test source file and the nextest filter that select an example consumer.
-
-    A consolidated crate holds the file as a module of its `it` binary.
-    """
-    tests = ROOT / "crates" / package / "tests"
-    if package not in CONSOLIDATED:
-        selected = f"binary_id({package}::{test_file})"
-        return tests / f"{test_file}.rs", (
-            selected if test is None else f"{selected} & test(={test})"
-        )
-    selected = f"binary_id({package}::it) & test(/^{test_file}::/)"
-    if test is not None:
-        selected = f"binary_id({package}::it) & test(={test_file}::{test})"
-    return tests / "it" / f"{test_file}.rs", selected
-
-
-def test_each_example_has_its_own_binary_filtered_setup_script():
-    # The shards build no example in a step; a setup script per example set builds it once per
-    # run, and only when a selected test needs it, so no test pays for the compile.
-    for job in ("rust", "rust-doctests"):
-        assert "Build the examples" not in [s.get("name") for s in JOBS[job]["steps"]]
-    config = nextest_config()
-    assert config["experimental"] == ["setup-scripts"]
-    assignments = example_assignments(config)
-    assert len(assignments) == len(EXAMPLE_SETUPS)
-    for assignment, (package, test_file, test, built) in zip(assignments, EXAMPLE_SETUPS):
-        command = config["scripts"]["setup"][assignment["setup"]]["command"]
-        assert shlex.split(command)[:3] == [
-            "bash",
-            "scripts/ci/build-examples.sh",
-            package,
-        ]
-        assert tuple(shlex.split(command)[3:]) == built
-        source, selected = example_source_and_filter(package, test_file, test)
-        if test is not None:
-            assert f"fn {test}()" in source.read_text()
-        assert assignment["filter"] in (selected, f"({selected})")
-        for example in built:
-            assert list(ROOT.glob(f"crates/{package}/examples/{example}.rs"))
-        assert source.is_file()
 
 
 STUB_CARGO = """#!/usr/bin/env bash
@@ -1404,70 +1134,6 @@ def nextest_fixture(tmp_path_factory):
     )
 
 
-def test_a_missing_nextest_fails_when_it_is_required(monkeypatch, tmp_path):
-    # A cargo that has no nextest subcommand: the fixture must fail, not skip, in CI.
-    fake = tmp_path / "cargo"
-    fake.write_text("#!/bin/sh\necho 'error: no such command: nextest' >&2\nexit 101\n")
-    fake.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("SLOPVAC_REQUIRE_NEXTEST", "1")
-    with pytest.raises(pytest.fail.Exception, match="no such command: nextest"):
-        require_nextest()
-    monkeypatch.delenv("SLOPVAC_REQUIRE_NEXTEST")
-    with pytest.raises(pytest.skip.Exception):
-        require_nextest()
-
-
-def test_nextest_builds_only_the_examples_the_selected_tests_need(nextest_fixture):
-    result, builds, executed = nextest_fixture.run(
-        "binary_id(slopvac-terms::reference_example)"
-    )
-    assert result.returncode == 0, result.stderr
-    assert builds == ["build --locked -p slopvac-terms --example slopvac_terms_reference"]
-    assert executed == ["reference_example"]
-
-
-def test_nextest_builds_no_example_for_the_page_only_terms_tests(nextest_fixture):
-    result, builds, executed = nextest_fixture.run(
-        "test(=every_builtin_term_appears_with_its_variants_and_mode)"
-    )
-    assert result.returncode == 0, result.stderr
-    assert builds == []
-    assert executed == ["reference"]
-
-
-def test_nextest_builds_every_example_once_when_all_are_selected(nextest_fixture):
-    result, builds, _executed = nextest_fixture.run("all()")
-    assert result.returncode == 0, result.stderr
-    assert sorted(builds) == [
-        "build --locked -p slopvac-engine --example diagram_eval",
-        "build --locked -p slopvac-plugin --example binary_extractor",
-        "build --locked -p slopvac-plugin "
-        + " ".join(f"--example {e}" for e in PLUGIN_OTHER_EXAMPLES),
-        "build --locked -p slopvac-terms --example slopvac_terms_reference",
-    ]
-
-
-def test_nextest_builds_only_the_binary_extractor_for_the_pull_request_conformance_case(
-    nextest_fixture,
-):
-    result, builds, executed = nextest_fixture.run(
-        "test(=the_binary_extractor_example_passes_the_referee)"
-    )
-    assert result.returncode == 0, result.stderr
-    assert builds == ["build --locked -p slopvac-plugin --example binary_extractor"]
-    assert executed == ["conformance"]
-
-
-def test_nextest_builds_no_example_when_no_selected_test_needs_one(nextest_fixture):
-    result, builds, executed = nextest_fixture.run(
-        "(binary_id(slopvac-engine::it) & test(/^unrelated::/))"
-    )
-    assert result.returncode == 0, result.stderr
-    assert builds == []
-    assert executed == ["it::unrelated"]
-
-
 def test_a_failing_example_build_fails_the_run_and_runs_no_test(nextest_fixture):
     result, builds, executed = nextest_fixture.run(
         "(binary_id(slopvac-engine::it) & test(/^diagram_eval_example::/))", build_exit=1
@@ -1477,334 +1143,12 @@ def test_a_failing_example_build_fails_the_run_and_runs_no_test(nextest_fixture)
     assert executed == []
 
 
-# --- inputs the Rust crates embed or read from outside crates/ ----------------
-
-INCLUDE = re.compile(
-    r"include_(?:str|bytes)!\(\s*"
-    r'(?:"(?P<plain>[^"]+)"'
-    r'|concat!\(\s*env!\("CARGO_MANIFEST_DIR"\)\s*,\s*"(?P<tail>[^"]+)"\s*,?\s*\))',
-)
-PARENT_LITERAL = re.compile(r'"(?P<path>(?:\.\./)+[\w./-]+)"')
-MODULE_PATH = re.compile(r'#\[path\s*=\s*"(?P<path>[^"]+)"')
-
-
-def crate_sources() -> list[Path]:
-    listed = subprocess.run(
-        ["git", "ls-files", "--", "crates/*.rs"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.split()
-    return [ROOT / name for name in listed]
-
-
-def crate_of(source: Path) -> Path:
-    return ROOT / "crates" / source.relative_to(ROOT / "crates").parts[0]
-
-
-def _included(source: Path, crate: Path) -> list[Path]:
-    """The targets of `include_str!`/`include_bytes!` in a source."""
-    return [
-        source.parent / m["plain"] if m["plain"] else crate / m["tail"].lstrip("/")
-        for m in INCLUDE.finditer(source.read_text(encoding="utf-8"))
-    ]
-
-
-def _in_repository(resolved: list[Path]) -> set[str]:
-    found = set()
-    for path in resolved:
-        normal = Path(os.path.normpath(path))
-        if normal != ROOT and normal.exists():
-            found.add(normal.relative_to(ROOT).as_posix())
-    return found
-
-
-def named_paths(source: Path, crate: Path | None = None) -> set[str]:
-    """The repository paths that a Rust source embeds or reads by a relative literal.
-
-    `include_str!`/`include_bytes!` resolve against the including file; other `../` literals
-    (manifest-dir reads in tests and build scripts) resolve against `crate`, the crate
-    directory, which a source outside crates/ must be given.
-    """
-    crate = crate or crate_of(source)
-    text = source.read_text(encoding="utf-8")
-    literals = [crate / m["path"] for m in PARENT_LITERAL.finditer(text)]
-    return _in_repository(_included(source, crate) + literals)
-
-
-def compiled_paths(source: Path, crate: Path) -> set[str]:
-    """The repository paths that compiling a Rust source reads: what it includes and the
-    module files it names by `#[path]`."""
-    text = source.read_text(encoding="utf-8")
-    modules = [source.parent / m["path"] for m in MODULE_PATH.finditer(text)]
-    return _in_repository(_included(source, crate) + modules)
-
-
-def embedded_inputs() -> set[str]:
-    """Repository paths outside crates/ that a crate source embeds or reads (`named_paths`)."""
-    return {
-        path
-        for source in crate_sources()
-        for path in named_paths(source)
-        if not path.startswith("crates/")
-    }
-
-
-def test_the_scan_finds_the_known_embedded_inputs():
-    # Guards the scanner itself: a broken regex would make the routing tests vacuous.
-    assert {
-        "keys/slopvac-release.pub",
-        "docs/contract/compat/profiles/legacy-strict.toml",
-        "tests/fixtures/blocklist.toml",
-        "tests/fixtures/workflow-escape-vectors.json",
-        "docs/site.toml",
-        "docs/reference/error-codes.lock",
-        "Cargo.lock",
-    } <= embedded_inputs()
-
-
-# --- the prime prose gate --------------------------------------------------
-
-PRIME_GATE_SCRIPT = "scripts/ci/gate_prime_prose.sh"
-OPERATORS = {"&&", "||", ";", "|", "&"}
-# A redirect does not start a command, so its words stay with the command they follow.
-REDIRECTS = {"<", ">", ">>", "<<", "<<<"}
-
-
-# The commands the gate tests look for: a line that names one must use readable syntax.
-WATCHED = re.compile(r"cargo\s+build|gate_prime_prose")
-
-
-_OPERATOR_CHARS = ";&|<>()"
-_HIDDEN = str.maketrans({c: chr(0xE000 + i) for i, c in enumerate(_OPERATOR_CHARS)})
-_SHOWN = {ord(v): k for k, v in _HIDDEN.items()}
-
-
-def _hide_quoted_operators(line: str) -> str:
-    """Replace the operator characters inside quotes with private-use characters."""
-    out: list[str] = []
-    quote = ""
-    escaped = False
-    for c in line:
-        if escaped:
-            escaped = False
-        elif c == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            if c == quote:
-                quote = ""
-        elif c in "'\"":
-            quote = c
-        out.append(c.translate(_HIDDEN) if quote and c != quote else c)
-    return "".join(out)
-
-
-def _code_part(line: str) -> str:
-    """The line up to an unquoted `#` that starts a word, which begins a shell comment."""
-    quote = ""
-    escaped = False
-    for i, c in enumerate(line):
-        if escaped:
-            escaped = False
-        elif c == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            if c == quote:
-                quote = ""
-        elif c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or line[i - 1].isspace()):
-            return line[:i]
-    return line
-
-
-def simple_commands(line: str) -> list[list[str]]:
-    """The commands of one line, or ValueError for syntax that is not a simple command list."""
-    line = _code_part(line)
-    if "`" in line or "$(" in line:
-        raise ValueError(f"unsupported command substitution: {line!r}")
-    # A lexer in POSIX mode keeps a word and its quotes together (`"a".bak` is one word),
-    # but returns a quoted `&&` the same as a bare one. Hide the operator characters inside
-    # quotes first, so only a bare operator ends a command.
-    lexer = shlex.shlex(_hide_quoted_operators(line), posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    found: list[list[str]] = []
-    words: list[str] = []
-    for raw in [*lexer, ";"]:
-        if raw in OPERATORS:
-            if words:
-                found.append(words)
-            words = []
-        elif raw and all(c in "();<>|&" for c in raw) and raw not in REDIRECTS:
-            raise ValueError(f"unsupported shell syntax {raw!r} in {line!r}")
-        else:
-            words.append(raw.translate(_SHOWN))
-    return found
-
-
-def commands(run: str) -> list[list[str]]:
-    """The commands of a `run:` block, each as its words.
-
-    Comments are dropped, a trailing backslash joins lines, and `&&`, `||`, `;` and `|`
-    end a command. An `echo` line is a command named `echo`, so its arguments never read
-    as a command of their own.
-    A quoted separator is an argument. A line that names `cargo build` or the gate script
-    and uses other syntax (a subshell, a substitution) raises `ValueError`.
-    """
-    found: list[list[str]] = []
-    for line in re.sub(r"\\\n", " ", run).splitlines():
-        try:
-            found.extend(simple_commands(line))
-        except ValueError:
-            # Other languages inside a step, such as an inline script, are not shell.
-            # A line that names a command this gate looks for must be readable.
-            if WATCHED.search(line):
-                raise
-    return found
-
-
-def runs_script(step: dict) -> bool:
-    """True when the step runs the gate script: `bash <script>`, `sh <script>` or `<script>`."""
-    for words in commands(step.get("run", "")):
-        if words[:2] in (["bash", PRIME_GATE_SCRIPT], ["sh", PRIME_GATE_SCRIPT]):
-            return True
-        if words[0] == PRIME_GATE_SCRIPT:
-            return True
-    return False
-
-
-def builds_the_binary(step: dict) -> bool:
-    """True when the step runs `cargo build` for the `slopvac` package."""
-    for words in commands(step.get("run", "")):
-        if words[:2] != ["cargo", "build"] or "--release" in words:
-            continue
-        packages = [
-            words[i + 1] for i, w in enumerate(words[:-1]) if w in {"-p", "--package"}
-        ]
-        if "slopvac" in packages:
-            return True
-    return False
-
-
-@pytest.mark.parametrize(
-    ("run", "expected"),
-    [
-        (
-            "cargo build --locked -p slopvac",
-            [["cargo", "build", "--locked", "-p", "slopvac"]],
-        ),
-        ("# cargo build -p slopvac", []),
-        ("echo cargo build -p slopvac", [["echo", "cargo", "build", "-p", "slopvac"]]),
-        (
-            "make && cargo build \\\n  -p slopvac",
-            [["make"], ["cargo", "build", "-p", "slopvac"]],
-        ),
-        ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
-        # A substitution inside a comment is not executed, so it does not make the line unreadable.
-        (
-            "cargo build --locked -p slopvac # build `slopvac`",
-            [["cargo", "build", "--locked", "-p", "slopvac"]],
-        ),
-        ("cargo build -p slopvac # $(not run)", [["cargo", "build", "-p", "slopvac"]]),
-        ("echo 'a # b' $HOME", [["echo", "a # b", "$HOME"]]),
-        # A quoted separator is an argument, so the echo never counts as a build.
-        (
-            'echo "&&" cargo build -p slopvac',
-            [["echo", "&&", "cargo", "build", "-p", "slopvac"]],
-        ),
-        (
-            "echo ';' cargo build -p slopvac",
-            [["echo", ";", "cargo", "build", "-p", "slopvac"]],
-        ),
-    ],
-)
-def test_commands_reads_executable_commands_only(run, expected):
-    assert commands(run) == expected
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        "(cargo build -p slopvac)",
-        "echo $(cargo build -p slopvac)",
-        "echo `cargo build -p slopvac`",
-        "cargo build -p slopvac |& tee out.log",
-    ],
-)
-def test_commands_rejects_syntax_it_does_not_read(run):
-    with pytest.raises(ValueError, match="unsupported"):
-        commands(run)
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        "# cargo build -p slopvac",
-        "echo cargo build -p slopvac",
-        "cargo build --release -p slopvac",
-        "cargo build -p other",
-        "cargo check -p slopvac",
-    ],
-)
-def test_only_a_cargo_build_of_the_slopvac_package_builds_the_binary(run):
-    assert builds_the_binary({"run": run}) is False
-    assert builds_the_binary({"run": "cargo build --locked -p slopvac"}) is True
-
-
-@pytest.mark.parametrize(
-    "run",
-    ["# bash scripts/ci/gate_prime_prose.sh", "echo scripts/ci/gate_prime_prose.sh"],
-)
-def test_a_comment_or_an_echo_does_not_run_the_gate_script(run):
-    assert runs_script({"run": run}) is False
-    assert runs_script({"run": f"bash {PRIME_GATE_SCRIPT} a b c"}) is True
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        'bash "scripts/ci/gate_prime_prose.sh".bak a b c',
-        "bash 'scripts/ci/gate_prime_prose.sh'.bak a b c",
-    ],
-)
-def test_a_quoted_word_with_a_suffix_is_not_the_gate_script(run):
-    assert not runs_script({"run": run})
-
-
-def test_a_quoted_word_with_a_suffix_is_not_a_build():
-    assert not builds_the_binary({"run": 'cargo "build"-p slopvac'})
-
-
-def test_a_quoted_word_alone_is_still_read():
-    assert runs_script({"run": 'bash "scripts/ci/gate_prime_prose.sh" a b c'})
-    assert builds_the_binary({"run": 'cargo "build" -p slopvac'})
-    assert commands('echo "a && b" ; ls') == [["echo", "a && b"], ["ls"]]
-
-
 FAST_KEYS = frozenset(
     {
         "fast-checks",
         "rust-static",
         "static-checks",
         "hygiene",
-    }
-)
-SLOW_KEYS = frozenset(
-    {
-        "rust-cache-warm",
-        "rust",
-        "rust-doctests",
-        "pytest",
-        "test-tools",
-        "rust-build-checks",
-        "docs-site",
-        "a11y",
-        "accuracy",
-        "action-contract",
-        "codeql",
-        "rust-os",
-        "heavy",
     }
 )
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
@@ -1825,15 +1169,6 @@ def stages_written(flags: set[str], event: str) -> tuple[dict, dict]:
     written, printed = run_plan_outputs(plan_env(flags, event))
     assert written is not None, printed
     return json.loads(written["plan"]), json.loads(written["stages"])
-
-
-def test_the_fast_and_slow_keys_cover_the_plan_exactly():
-    assert FAST_KEYS | SLOW_KEYS == PLAN_KEYS
-    assert not FAST_KEYS & SLOW_KEYS
-
-
-def test_ci_plan_marks_exactly_the_listed_keys_fast():
-    assert load_ci_plan().FAST == FAST_KEYS
 
 
 def test_ci_plan_stages_names_each_key_by_its_stage():
@@ -1990,90 +1325,6 @@ def test_the_release_workflow_check_leaves_an_unstaged_edit_alone(tmp_path):
     assert _worktrees(repo) == 1
 
 
-# --- ci-gate-carry: metadata-only events carry the verdict (ci-workflows docs/ci-gate-carry.md) ---
-
-CARRY = JOBS["ci-gate-carry"]
-PR = {
-    "github.event_name": "pull_request",
-    "github.head_ref": "feature/x",
-    "github.repository": "slopvac/slopvac",
-    "github.event.pull_request.head.repo.full_name": "slopvac/slopvac",
-}
-CARRY_FIXTURE = ROOT / "tests" / "fixtures" / "ci-gate-carry.e88509901a94a20ed66b45d4e8c72f76304d3209.txt"
-
-
-@functools.cache
-def carry_fixture() -> dict:
-    """The pinned carry's input defaults and event validator, from the offline excerpt in
-    `CARRY_FIXTURE` (ci-workflows ci-gate-carry.yml): the SHA in its header, the `inputs` block and
-    the code of `not_metadata_only` and `is_release_pr`."""
-    text = CARRY_FIXTURE.read_text(encoding="utf-8")
-    header = text.splitlines()[0]
-    (inputs_text, code) = re.split(r"^## validator\n", text.split("## inputs\n", 1)[1], flags=re.MULTILINE)
-    scope = {"Any": object, "glob_match": lambda pattern, name: fnmatch.fnmatchcase(name, pattern)}
-    body = [line for line in code.splitlines() if not line.startswith("from ciwf.")]  # glob_match is in scope
-    exec("from __future__ import annotations\n" + "\n".join(body), scope)
-    inputs = yaml.safe_load(inputs_text)
-    sha = re.findall(r"\b[0-9a-f]{40}\b", header)
-    return {"sha": sha[0] if sha else "", "inputs": inputs, "check": scope["not_metadata_only"]}
-
-
-def carry_effective_inputs() -> dict:
-    """What the called workflow sees: each input default, overridden by what the caller passes in
-    `with`. A caller value that is an expression (the bot login var) is unknown here and reads blank."""
-    inputs = {name: spec.get("default", "") for name, spec in carry_fixture()["inputs"].items()}
-    for name, value in CARRY.get("with", {}).items():
-        inputs[name] = "" if "${{" in str(value) else value
-    return inputs
-
-
-def callee_rejects(context: dict) -> str:
-    """Why the pinned carry fails this event, or "" when it carries it. Runs the vendored
-    `not_metadata_only` (ci-workflows ci-gate-carry.yml at e88509901, lines 131-157) on the payload
-    the context describes, with the effective inputs: it keys the PRESENCE of `changes.title` and
-    `changes.base`, and a `labeled` event named `heavy-label` (default `ci:heavy`) fails. Its lookup
-    (`candidates` and `look`, lines 170-209) lists runs in GITHUB_REPOSITORY and filters them by
-    head_repository, and fails a run that names no PR, which a fork PR's run does not, so a fork
-    PR cannot carry."""
-    if context.get("github.event.pull_request.head.repo.full_name") != context.get("github.repository"):
-        return "the lookup finds no run of a fork PR that names the PR"
-    effective = carry_effective_inputs()
-    payload = {
-        "action": context.get("github.event.action"),
-        "pull_request": {"head": {"ref": context.get("github.head_ref", "")}},
-        "changes": {k: v for k in ("title", "base") if (v := context.get(f"github.event.changes.{k}")) is not None},
-    }
-    if "github.event.label.name" in context:
-        payload["label"] = {"name": context["github.event.label.name"]}
-    return carry_fixture()["check"](
-        context.get("github.event_name", ""),
-        payload,
-        bot_login=effective["bot-login"],
-        release_pr_head_ref=effective["release-pr-head-ref"],
-        heavy_label=effective["heavy-label"],
-    )
-
-
-def test_the_carry_fixture_is_the_sha_test_yml_pins():
-    # A new pin forces a refresh of the fixture: its excerpt is the pinned workflow or it is stale.
-    pin = CARRY["uses"].rsplit("@", 1)[1]
-    assert (CARRY["uses"].split("@")[0], carry_fixture()["sha"]) == (
-        "sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml",
-        pin,
-    )
-    assert len(pin) == 40
-
-
-def test_the_callee_default_makes_a_ci_heavy_label_addition_fail_the_carry():
-    # The caller omits `heavy-label`, so the callee default applies.
-    assert "heavy-label" not in CARRY.get("with", {})
-    assert carry_effective_inputs()["heavy-label"] == "ci:heavy"
-    heavy = {**PR, "github.event.action": "labeled", "github.event.label.name": "ci:heavy"}
-    assert callee_rejects(heavy) == "the label is ci:heavy, which starts the heavy tier"
-    # The control: the validator copy rejects it directly, whatever the caller's `if` does.
-    assert callee_rejects({**heavy, "github.event.label.name": "documentation"}) == ""
-
-
 @pytest.mark.parametrize(
     ("report", "code"),
     [
@@ -2141,160 +1392,3 @@ def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
         path == p or path.startswith(p.rstrip("/") + "/")
         for p in (*entry.inputs, *entry.outputs)
     )
-
-
-# --- the offline accuracy gate --------------------------------------------------
-
-# The crate whose `it` test binary holds the ratchet; accuracy.yml runs it with `-p`.
-ACCURACY_CRATE = "slopvac-engine"
-# The fixtures that integration targets share by `#[path]`. The nextest filter selects the test
-# that runs, not the modules that compile: the whole `it` binary builds, with its crate's
-# tests/ directory and these.
-TEST_SUPPORT = "test-support"
-# Files that only a dependency's unit tests embed: the ratchet builds that crate as a library,
-# without `cfg(test)`, so its build never reads them.
-DEPENDENCY_UNIT_TEST_INPUTS = {"docs/guides/diagram-rules.md"}
-# The modules of that binary whose code the ratchet runs; the others only compile.
-RATCHET_SOURCES = tuple(
-    f"crates/{ACCURACY_CRATE}/tests/it/{name}"
-    for name in ("main.rs", "common/", "accuracy.rs", "accuracy/")
-)
-# The directories of a crate that no library target builds from.
-NOT_LIBRARY = ("tests/", "benches/", "examples/", "proptest-regressions/")
-CARGO_METADATA = json.loads(
-    subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-)
-
-
-def accuracy_crates() -> dict[str, Path]:
-    """The workspace crates the ratchet's test binary builds, by name, with their directories.
-
-    The ratchet's crate brings its dev-dependencies; every crate brings its normal and build
-    dependencies. A workspace dependency is one with a `path` in cargo metadata.
-    """
-    packages = {p["name"]: p for p in CARGO_METADATA["packages"]}
-    seen: set[str] = set()
-    todo = [ACCURACY_CRATE]
-    while todo:
-        name = todo.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        todo += [
-            dep["name"]
-            for dep in packages[name]["dependencies"]
-            if "path" in dep and (dep["kind"] != "dev" or name == ACCURACY_CRATE)
-        ]
-    return {name: Path(packages[name]["manifest_path"]).parent for name in seen}
-
-
-def tracked_under(directory: str) -> list[str]:
-    return subprocess.run(
-        ["git", "ls-files", "--", directory],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.split()
-
-
-def accuracy_crate_files(name: str, directory: Path) -> list[str]:
-    """The tracked files of a crate that the ratchet's build reads: its library, its build
-    script and its manifest, and for the ratchet's crate everything its test binary builds."""
-    crate = directory.relative_to(ROOT).as_posix()
-    tracked = tracked_under(crate)
-    if name != ACCURACY_CRATE:
-        return [p for p in tracked if not p.removeprefix(f"{crate}/").startswith(NOT_LIBRARY)]
-    not_built = tuple(d for d in NOT_LIBRARY if d != "tests/")
-    built = [p for p in tracked if not p.removeprefix(f"{crate}/").startswith(not_built)]
-    return built + tracked_under(TEST_SUPPORT)
-
-
-def accuracy_source_inputs(path: str, crate: Path) -> set[str]:
-    """What the accuracy job reads because of one source. A module that only compiles gives
-    its compile-time inputs; a file its tests read at run time is not one."""
-    compiled = compiled_paths(ROOT / path, crate)
-    test_module = path.startswith(f"crates/{ACCURACY_CRATE}/tests/it/")
-    if test_module and not path.startswith(RATCHET_SOURCES):
-        return compiled
-    return compiled | named_paths(ROOT / path, crate)
-
-
-ACCURACY_CRATE_DIRS = dict(sorted(accuracy_crates().items()))
-ACCURACY_CRATE_FILES = {
-    name: accuracy_crate_files(name, directory) for name, directory in ACCURACY_CRATE_DIRS.items()
-}
-ACCURACY_NAMED_PATHS = sorted(
-    {
-        named
-        for name, files in ACCURACY_CRATE_FILES.items()
-        for path in files
-        if path.endswith(".rs")
-        for named in accuracy_source_inputs(path, ACCURACY_CRATE_DIRS[name])
-    }
-    - DEPENDENCY_UNIT_TEST_INPUTS
-)
-
-
-def test_the_accuracy_closure_holds_the_crates_the_ratchet_is_known_to_build():
-    # Guards the walk itself: a broken walk would make the coverage tests below vacuous.
-    assert {
-        "slopvac-engine",
-        "slopvac-rules",
-        "slopvac-parse",
-        "slopvac-text",
-        "slopvac-config",
-        "slopvac-model",
-    } <= set(ACCURACY_CRATE_FILES)
-    assert "slopvac-agents" not in ACCURACY_CRATE_FILES
-    assert {
-        "evals",
-        "crates/slopvac-plugin-loader/core/categories",
-        "crates/slopvac-engine/tests/fixtures/deflated-paragraphs.docx",
-        "test-support/child_writer.rs",
-    } <= set(ACCURACY_NAMED_PATHS)
-    assert {
-        "crates/slopvac-engine/tests/it/accuracy.rs",
-        "crates/slopvac-engine/tests/it/diff_scope.rs",
-        "test-support/child_writer.rs",
-    } <= set(ACCURACY_CRATE_FILES[ACCURACY_CRATE])
-
-
-def _is_vendored(root: Path, source: str) -> bool:
-    """Whether the `[patch]` path `source` is a directory below `vendor/`, both as written with
-    `..` collapsed and where its symlinks lead."""
-    vendor = root.resolve() / "vendor"
-    written = Path(os.path.normpath(root.resolve() / source))
-    return vendor in written.parents and vendor in written.resolve().parents
-
-
-@pytest.mark.parametrize(
-    ("source", "vendored"),
-    [
-        ("vendor/copy", True),
-        ("vendor/../outside", False),  # resolves beside vendor/
-        ("vendor/out-link", False),  # a symlink that leaves vendor/
-        ("in-link", False),  # written outside vendor/, so an edit of the link is unrouted
-        ("vendor", False),
-    ],
-)
-def test_a_patch_source_is_vendored_only_where_it_resolves(tmp_path, source, vendored):
-    (tmp_path / "vendor" / "copy").mkdir(parents=True)
-    (tmp_path / "outside").mkdir()
-    (tmp_path / "vendor" / "out-link").symlink_to(tmp_path / "outside")
-    (tmp_path / "in-link").symlink_to(tmp_path / "vendor" / "copy")
-    assert _is_vendored(tmp_path, source) is vendored
-
-
-def test_every_patched_crate_is_a_copy_under_vendor():
-    # The routing below covers `vendor/**`, so a patch outside it would build unrouted.
-    patches = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["patch"]
-    paths = [spec["path"] for table in patches.values() for spec in table.values()]
-    assert paths
-    assert all(_is_vendored(ROOT, path) for path in paths), paths

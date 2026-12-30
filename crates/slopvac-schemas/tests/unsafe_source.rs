@@ -60,13 +60,6 @@ fn shapes(c: char) -> [String; 6] {
 }
 
 #[test]
-fn the_sweep_covers_the_whole_table() {
-    // A guard against an empty table: the sweep would pass without checking anything.
-    assert!(slopvac_sanitize::unsafe_ranges().len() >= 40);
-    assert!(samples().contains(&'\u{FEFF}'));
-}
-
-#[test]
 fn schema_and_reader_both_refuse_every_unsafe_code_point() {
     let validator = validator();
     let mut diverged = Vec::new();

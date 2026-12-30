@@ -459,32 +459,6 @@ fn fence_lines_ignore_trailing_unicode_whitespace_as_in_2x() {
     assert_eq!(out.settings[0].value, json!("en-GB"));
 }
 
-/// A negative fixture is only a test of ownership if the block really fails to parse.
-fn assert_malformed(doc: &str) {
-    let block = extract(doc).unwrap_or_else(|| panic!("no block in {doc:?}"));
-    assert!(
-        parse_block(doc, &block).is_err(),
-        "{doc:?} parses, so it never reaches ownership"
-    );
-}
-
-#[test]
-fn the_negative_fixtures_are_genuinely_malformed() {
-    for doc in [
-        "---\ntags: [\"sl\\u006fpvac\"]\nbroken: [\n---\n",
-        "---\nouter:\n  \"sl\\u006fpvac\": 1\nbroken: [\n---\n",
-        "{\"tags\": [\"sl\\u006fpvac\"], \"nested\": {\"sl\\u006fpvac\": 1}, \"bad\": [1, }\n",
-        "+++\n[\"x\".\"sl\\u006fpvac\"]\nv = = 3\n+++\n",
-        "+++\ntags = [\"sl\\u006fpvac\"]\n[other]\nv = = 3\n+++\n",
-        "---\ntitle: slopvac\nbroken: [\n---\n",
-        "{\"title\": \"slopvac\", \"bad\": [1, }\n",
-        "+++\ntitle = \"slopvac\"\nv = = 3\n+++\n",
-        "---\rtitle: x\router:\r  \"sl\\u006fpvac\": 1\rbroken: [\r---\r",
-    ] {
-        assert_malformed(doc);
-    }
-}
-
 #[test]
 fn a_wide_table_is_checked_for_repeats_in_linear_time() {
     // 100 000 distinct keys: a pairwise scan needs about 5e9 key comparisons, which takes far

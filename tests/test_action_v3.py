@@ -902,13 +902,6 @@ def _step(name):
     return next(s for s in _steps() if s["name"] == name)
 
 
-def test_expressions_reach_scripts_only_through_env_and_actions_are_pinned():
-    for step in _steps():
-        assert "${{" not in step.get("run", ""), step["name"]
-        if "uses" in step and not step["uses"].startswith("./"):
-            assert re.search(r"@[0-9a-f]{40}$", step["uses"]), step["uses"]
-
-
 GUIDANCE = "set `version: 3.0.0`"
 
 

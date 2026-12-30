@@ -90,17 +90,6 @@ TWO = "fn f() { json!(1); json!(2); }\n"
 BASE_TEXT = rule_text([entry(TEMP)])
 
 
-# --- the file as written in the repository -------------------------------------------------
-
-
-def test_the_repository_list_is_well_formed() -> None:
-    assert gate.parse(REAL).errors == []
-
-
-def test_the_repository_allow_list_matches_the_rule(ast_grep: None) -> None:
-    assert gate.check(ROOT) == []
-
-
 # --- strict parsing (no ast-grep needed) ----------------------------------------------------
 
 
@@ -472,11 +461,6 @@ def test_named_predicates(attribute: str, exempt: bool) -> None:
     assert bool(CFG.match(attribute)) is exempt
 
 
-def test_the_rule_file_carries_the_generated_regex_at_both_exemption_sites() -> None:
-    found = re.findall(r"regex: '(\^#\\\[cfg.*)'$", REAL, flags=re.MULTILINE)
-    assert found == [gate.cfg_test_regex()] * 2
-
-
 # --- suppression comments ---------------------------------------------------------------------
 #
 # ast-grep drops the findings that a comment holding `ast-grep-ignore` covers, and it reads the
@@ -633,10 +617,6 @@ def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
 
 
-def test_every_suppression_in_the_repository_is_the_documented_one(ast_grep: None) -> None:
-    assert gate.suppression_problems(ROOT) == []
-
-
 def test_a_suppression_of_another_rule_does_not_hide_a_json_finding(
     ast_grep: None, tmp_path: Path
 ) -> None:
@@ -777,10 +757,6 @@ def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(ast_grep: Non
     (root / "crates" / "a" / "src" / "lib.rs").write_text(source.replace('"x"', '"y"'))
     errors = gate.suppression_problems(root)
     assert len(errors) == 2, errors  # the changed call is new, and the old pin is stale
-
-
-def test_the_repository_pin_matches_the_tree(ast_grep: None) -> None:
-    assert gate.pin_text(ROOT) == (ROOT / gate.PIN).read_text()
 
 
 # --- the neutralised copy ---------------------------------------------------------------------

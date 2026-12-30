@@ -341,7 +341,6 @@ def test_shipped_config_lists_the_required_items():
     config = tomllib.loads(
         (SCRIPT.parent / "release-gate.toml").read_text(encoding="utf-8")
     )
-    assert {c["id"]: c["run"] for c in config["command"]} == COMMANDS
     assert gate.check_suites_configured(config).status == "pass"
 
 

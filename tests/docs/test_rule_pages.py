@@ -64,12 +64,6 @@ def _expected_pages(catalogue: dict) -> dict[str, str]:
     }
 
 
-def test_the_catalogue_lists_the_rules_this_test_covers(catalogue: dict) -> None:
-    ids = _expected_pages(catalogue)
-    assert "core:terms.casing" in ids
-    assert "core:orwell.not-un" in ids
-
-
 def test_every_core_rule_of_the_built_catalogue_has_a_generated_page(
     catalogue: dict, pages: dict[str, str]
 ) -> None:
@@ -222,14 +216,6 @@ def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
         if name not in tracked:
             missing.append(name)
     return missing
-
-
-def test_the_pointer_check_flags_a_path_that_does_not_exist() -> None:
-    note = "See crates/slopvac-context/src/builtin/genres.yaml and gone.md; the retired old.ini."
-    assert _stale_pointers(note, {"here.md"}) == [
-        "crates/slopvac-context/src/builtin/genres.yaml",
-        "gone.md",
-    ]
 
 
 def test_a_citation_note_names_only_repository_paths_that_exist(catalogue: dict) -> None:

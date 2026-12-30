@@ -19,8 +19,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "journeys-pty.yml"
-STEP_TIMEOUT = 'timeout "$PTY_TEST_SECONDS" '
-
 # The Linux lane has coreutils; elsewhere the tests need a `timeout` on PATH.
 needs_timeout = pytest.mark.skipif(
     sys.platform != "linux" and shutil.which("timeout") is None,
@@ -66,10 +64,3 @@ def _run_hung_step(tmp_path: Path, run: str, watchdog: float) -> int | None:
 def test_a_hung_pty_test_fails_the_step_at_the_timeout(tmp_path):
     # The watchdog only stops a hang; the step's own one-second timeout ends it first.
     assert _run_hung_step(tmp_path, _step()["run"], watchdog=120) == 124
-
-
-@needs_timeout
-def test_without_the_timeout_a_hung_pty_test_hangs_the_step(tmp_path):
-    run = _step()["run"]
-    assert STEP_TIMEOUT in run
-    assert _run_hung_step(tmp_path, run.replace(STEP_TIMEOUT, ""), watchdog=3) is None

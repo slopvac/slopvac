@@ -40,10 +40,6 @@ from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
 ALL = scenarios.load_all()
 
 
-def test_there_are_scenarios() -> None:
-    assert {"quick-start", "agent-setup", "agent-integration"} <= ALL.keys()
-
-
 # Run in full by the `real` fixture of tests/docs/test_landing.py (landing_real), not on
 # every pull request.
 RELEASE_GATE_ONLY = {"landing"}

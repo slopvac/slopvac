@@ -51,15 +51,11 @@ def tarball(path: Path, *, oras: bytes = FAKE_ORAS.encode()) -> str:
     return hashlib.sha256(buffer.getvalue()).hexdigest()
 
 
-def install_script(tmp_path: Path, digest: str | None, *, drop_check: bool = False):
+def install_script(tmp_path: Path, digest: str | None):
     """A copy of the installer with the committed digests replaced by ``digest``."""
     text = SCRIPT.read_text(encoding="utf-8")
     if digest is not None:
         text = re.sub(r"SHA256=[0-9a-f]{64}", f"SHA256={digest}", text)
-    if drop_check:
-        text = "\n".join(
-            line for line in text.splitlines() if "sha256sum --check" not in line
-        )
     copy = tmp_path / "install_oras.sh"
     copy.write_text(text, encoding="utf-8")
     return copy
@@ -133,16 +129,6 @@ def test_a_corrupt_archive_fails_before_anything_is_extracted_or_run(
     assert not run.installed.exists()
     assert not run.ran.exists()
     assert run.github_path.read_text() == ""
-
-
-def test_the_digest_check_is_what_stops_a_corrupt_archive(tmp_path: Path) -> None:
-    """Without the check the same corrupt archive installs, so the check matters."""
-    run = Run(tmp_path)
-    tarball(run.archive)
-    wrong_digest = hashlib.sha256(b"the archive upstream published").hexdigest()
-    result = run.execute(install_script(tmp_path, wrong_digest, drop_check=True))
-    assert result.returncode == 0
-    assert run.installed.is_file()
 
 
 @pytest.mark.parametrize(

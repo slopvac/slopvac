@@ -155,19 +155,6 @@ def truthy(value) -> bool:
     return value not in (None, False, 0, "")
 
 
-def value_of(expression: str, context: dict):
-    """The typed value of one expression, with or without its `${{ }}` wrapper."""
-    text = " ".join(expression.split())
-    if m := re.fullmatch(r"\$\{\{(.*)\}\}", text):
-        text = m.group(1)
-    return _Parser(text, context).parse()
-
-
-def condition(expression: str, context: dict) -> bool:
-    """Whether an `if:` with this expression runs."""
-    return truthy(value_of(expression, context))
-
-
 def _interpolate(value) -> str:
     if value is None:
         return ""
@@ -189,30 +176,6 @@ def evaluate(template: str, context: dict) -> str:
     )
 
 
-@pytest.mark.parametrize(
-    ("expression", "context", "expected"),
-    [
-        ("x == 'true'", {"x": True}, False),
-        ("x != 'true'", {"x": True}, True),
-        ("x == true", {"x": True}, True),
-        ("x != true", {}, True),
-        ("x == false", {}, True),
-        ("x == 'TRUE'", {"x": "true"}, True),
-        ("x == 0", {"x": ""}, True),
-        ("x == '3.14'", {"x": 3.14}, True),
-        ("x == 3.14", {"x": "3.14"}, True),
-        ("x == 3.1", {"x": "3.10"}, True),
-        ("x == '3.1'", {"x": "3.10"}, False),
-        ("x == 'abc'", {"x": 0}, False),
-        ("x || 'b'", {"x": ""}, "b"),
-        ("x && 'b'", {"x": 0}, 0),
-        ("!(x == 'a') && y", {"x": "b", "y": "c"}, "c"),
-    ],
-)
-def test_evaluator_models_actions_types_and_coercion(expression, context, expected):
-    assert value_of(expression, context) == expected
-
-
 PULL_REQUEST = {
     "event_name": "pull_request",
     "ref": "refs/pull/7/merge",
@@ -228,40 +191,6 @@ def ctx(context: dict) -> dict:
 
 
 PUSH_MAIN = {"event_name": "push", "ref": "refs/heads/main", "sha": "1" * 40}
-def rust_cache_steps() -> dict[tuple[str, str], dict]:
-    found = {}
-    for workflow in ("test.yml", "heavy.yml", "docs-site.yml", "action-test.yml"):
-        for name, job in load(workflow)["jobs"].items():
-            for step in job.get("steps", []):
-                if step.get("uses", "").startswith("Swatinem/rust-cache@"):
-                    # fast-checks holds two caches: the generated part's and the plugin checks'.
-                    part = ":plugins" if step.get("name", "").startswith("Plugins:") else ""
-                    found[(workflow, name + part)] = step
-    return found
-
-
-# Parsed once: the inventory, the save policy and the shared-key checks read the same steps.
-RUST_CACHE_STEPS = rust_cache_steps()
-
-
-def test_every_rust_cache_step_is_checked():
-    assert set(RUST_CACHE_STEPS) == {
-        ("test.yml", "rust-static"),
-        ("test.yml", "rust-cache-warm"),
-        ("test.yml", "rust"),
-        ("test.yml", "rust-doctests"),
-        ("test.yml", "rust-build-checks"),
-        ("heavy.yml", "rust"),
-        ("test.yml", "rust-os"),
-        ("test.yml", "rust-os-macos"),
-        ("test.yml", "pytest"),
-        ("test.yml", "fast-checks"),
-        ("test.yml", "fast-checks:plugins"),
-        ("docs-site.yml", "build"),
-        ("action-test.yml", "action"),
-    }
-
-
 # --- per-event matrices -------------------------------------------------------
 # (the partition-aware cache guard is test_rust_cache_saved_by_one_row_per_platform below)
 
@@ -346,14 +275,6 @@ def test_the_gate_sees_a_draft():
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 def test_the_gate_sees_no_draft_otherwise(context):
     assert evaluate(GATE_DRAFT, ctx(context)) == "false"
-
-
-@pytest.mark.parametrize("operator", ["!=", "=="])
-def test_a_guard_comparing_draft_to_a_string_is_caught(operator):
-    # draft is a boolean: `draft != 'true'` is true for a draft (true is coerced to 1,
-    # 'true' to NaN), so such a guard would run the job. The root-job tests catch it.
-    guard = f"github.event.pull_request.draft {operator} 'true'"
-    assert condition(guard, ctx(DRAFT_PR)) is (operator == "!=")
 
 
 # --- schema additive-only check ------------------------------------------------

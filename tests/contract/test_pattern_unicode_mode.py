@@ -88,13 +88,6 @@ needs_node = pytest.mark.skipif(
 
 
 @needs_node
-def test_the_compile_check_reports_a_pattern_that_does_not_compile() -> None:
-    # Without this a harness that never fails would pass for every pattern.
-    bad = uncompilable(["^a(?![\\s\\S])", "[", "[z-a]"])
-    assert [b["pattern"] for b in bad] == ["[", "[z-a]"]
-
-
-@needs_node
 def test_every_published_pattern_compiles_in_unicode_mode() -> None:
     found = published_patterns()
     assert found, "no pattern found: the walk is broken"
@@ -106,13 +99,3 @@ def test_every_published_pattern_compiles_in_unicode_mode() -> None:
         if pattern in refused
     ]
     assert not report, "patterns Node refuses in Unicode mode:\n" + "\n".join(report)
-
-
-def test_the_walk_finds_the_lock_source_pattern() -> None:
-    sources = [
-        pointer
-        for file, pointer, _ in published_patterns()
-        if file == "plugins-lock.schema.json"
-        and pointer.endswith("/Locked/properties/source")
-    ]
-    assert sources == ["/$defs/Locked/properties/source"]

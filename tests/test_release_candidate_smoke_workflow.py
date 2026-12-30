@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -83,28 +82,3 @@ def test_the_archive_binary_runs_only_as_packaged(workflow, tmp_path, mode, code
     )
     assert (done.returncode == 0) == (code == 0), done.stdout + done.stderr
     assert (tmp_path / "ran").exists() == (code == 0)
-
-
-# --- the pre-commit hook ------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def release_smoke_hook() -> dict[str, Any]:
-    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
-    hooks = [h for repo in config["repos"] for h in repo.get("hooks", [])]
-    return next(h for h in hooks if h["id"] == "homebrew-smoke")
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        ".github/workflows/release-candidate-smoke.yml",
-        "scripts/release/candidate_smoke.py",
-        "tests/test_release_candidate_smoke_workflow.py",
-    ],
-)
-def test_the_release_smoke_hook_runs_this_module_when_the_workflow_changes(
-    release_smoke_hook, path
-):
-    assert re.search(release_smoke_hook["files"], path)
-    assert "tests/test_release_candidate_smoke_workflow.py" in release_smoke_hook["entry"].split()

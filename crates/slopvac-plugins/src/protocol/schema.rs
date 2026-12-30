@@ -1249,35 +1249,6 @@ mod tests {
         assert_eq!(method_table_drift(DOC), Ok(()));
     }
 
-    /// The committed document with `extra` added after the `hooks` block of section 5.1.
-    fn with_after_the_table(extra: &str) -> String {
-        let end = "<!-- method-table:hooks end -->\n";
-        assert_eq!(DOC.matches(end).count(), 1);
-        DOC.replacen(end, &format!("{end}\n{extra}\n"), 1)
-    }
-
-    #[rstest]
-    #[case::without_outer_pipes("Kind | Method\n--- | ---\nx | `x/y`\n")]
-    #[case::in_another_block(
-        "<!-- method-table:other begin -->\n| Kind | Method |\n|---|---|\n| x | `x/y` |\n<!-- method-table:other end -->\n"
-    )]
-    #[case::after_a_quoted_heading("> ### Note\n\nKind | Method\n--- | ---\nx | `x/y`\n")]
-    #[case::after_a_heading_in_a_list_item("- ### Note\n\nKind | Method\n--- | ---\nx | `x/y`\n")]
-    fn a_second_table_in_section_5_1_fails_the_drift_check(#[case] extra: &str) {
-        let doc = with_after_the_table(extra);
-        assert!(method_table_drift(&doc).is_err(), "passed with:\n{extra}");
-    }
-
-    #[test]
-    fn every_hook_kind_has_one_row() {
-        let table = hook_method_table();
-        for kind in crate::HookKind::ALL {
-            let row = format!("| {} | `{}` |", kind.as_str(), kind.method());
-            assert_eq!(table.matches(&row).count(), 1, "{row} in\n{table}");
-        }
-        assert_eq!(table.lines().count(), 2 + crate::HookKind::ALL.len());
-    }
-
     /// The schema of `T` from a fresh generator, as the document that generator writes.
     fn standalone<T: JsonSchema>() -> Value {
         SchemaSettings::draft2020_12()

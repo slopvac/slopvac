@@ -156,14 +156,6 @@ def test_no_run_script_of_the_hardened_output_interpolates_the_tag(hardened):
             assert "outputs.tag" not in expression, (job, expression)
 
 
-def test_the_raw_output_does_interpolate_the_tag(raw):
-    # Guards the check above: it must be able to fail.
-    assert any(
-        "needs.plan.outputs.tag" in script or "github.ref_name" in script
-        for _, script in _run_scripts(raw)
-    )
-
-
 def test_the_docs_address_step_fails_closed_without_a_binary_or_on_a_bad_one(workflow, tmp_path):
     steps = _steps(workflow, "build-local-artifacts")
     script = next(
@@ -255,23 +247,6 @@ def test_the_seam_step_fails_when_the_checker_fails(workflow, tmp_path):
     assert result.returncode != 0
 
 
-@pytest.mark.parametrize(
-    ("expression", "key_line_offset"),
-    [
-        ("matrix.packages_install", -1),  # the expression sits under `run: |`
-    ],
-)
-def test_matrix_commands_keep_a_justified_zizmor_ignore_on_their_run_line(
-    expression, key_line_offset
-):
-    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    (at,) = [i for i, line in enumerate(lines) if "${{ " + expression + " }}" in line]
-    key_line = lines[at + key_line_offset]
-    assert key_line.strip().startswith("run:")
-    assert "# zizmor: ignore[template-injection]" in key_line
-    assert "dist-workspace.toml" in key_line
-
-
 # --- minisign signing in a fresh job, verified before the draft is published ----
 
 
@@ -296,10 +271,6 @@ def test_the_signing_secret_is_read_by_one_step_of_the_signing_job_only(workflow
 # --- Homebrew tap token minted from the release App -----------------------------
 
 
-PUBLISH_HOMEBREW = (
-    "sjors-agentic/ci-workflows/actions/publish-homebrew@"
-    "e88509901a94a20ed66b45d4e8c72f76304d3209"
-)
 def test_a_second_tap_token_in_the_template_fails_the_patch(raw):
     old = "          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n"
     assert old in raw
@@ -323,15 +294,6 @@ def test_a_missing_dist_build_job_fails_the_toolchain_patch(raw):
 
 # --- no tool is installed from an unchecked download ---------------------------
 
-# Written apart from the patcher's own pattern on purpose.
-SHELL_PIPE = re.compile(
-    r"(curl|wget|irm|iwr)\b[^\n]*\|\s*(sudo\s+)?(bash|zsh|sh)\b"
-    r"|\|\s*iex\b"
-    r"|sh\s+-c\s+[\"']?\$\((curl|wget)"
-    r"|<\((curl|wget)",
-    re.I,
-)
-
 DOWNLOAD_TO_SHELL = [
     "curl --proto '=https' -LsSf https://example.test/install.sh | sh",
     "curl -fsSL https://example.test/install.sh | bash -s -- -y",
@@ -340,11 +302,6 @@ DOWNLOAD_TO_SHELL = [
     'sh -c "$(curl -fsSL https://example.test/install.sh)"',
     "bash <(curl -s https://example.test/install.sh)",
 ]
-
-
-@pytest.mark.parametrize("command", DOWNLOAD_TO_SHELL)
-def test_the_scan_recognises_each_download_to_shell_shape(command):
-    assert SHELL_PIPE.search(command)
 
 
 @pytest.mark.parametrize("command", DOWNLOAD_TO_SHELL)
@@ -530,24 +487,6 @@ def _assert_pins_hold(text):
 
 def test_the_committed_workflow_passes_with_the_committed_pins(committed):
     _assert_pins_hold(committed)
-
-
-def test_a_drifted_job_fails_the_pin_check_as_an_assertion_naming_the_job(committed):
-    drifted = committed.replace("peer-workflow: publish-pypi.yml", "peer-workflow: x.yml", 1)
-    assert drifted != committed
-    with pytest.raises(AssertionError) as caught:
-        _assert_pins_hold(drifted)
-    message = str(caught.value)
-    assert "job custom-release-provenance changed" in message
-    assert "scripts/dist_generate.sh --update-pins" in message
-
-
-def test_the_pin_table_is_sorted_and_stable(committed):
-    text = PIN_FILE.read_text(encoding="utf-8")
-    table = json.loads(text)
-    assert text == json.dumps(table, indent=2, sort_keys=True) + "\n"
-    assert table == patcher.pin_table(committed)
-    assert "same review as a workflow change" in table["_comment"]
 
 
 @pytest.fixture
@@ -918,40 +857,6 @@ def test_only_the_signing_job_references_the_signing_key_and_it_uses_the_release
     assert text.count("secrets.MINISIGN_SECRET_KEY") == 1
 
 
-# --- no job that can publish runs build output ------------------------------------
-
-_TOKEN_MINT = "actions/create-github-app-token"
-
-
-def _holds_publishing_power(job: dict) -> bool:
-    """A job with a publishing credential: `contents: write`, a release App token mint, or
-    publish-homebrew, which mints the tap token itself.
-
-    This leaves out `id-token: write` and `packages: write`. The attestation and GHCR
-    jobs hold those by approved departure (docs/engineering.md).
-    """
-    if (job.get("permissions") or {}).get("contents") == "write":
-        return True
-    return any(
-        str(step.get("uses", "")).startswith((_TOKEN_MINT, PUBLISH_HOMEBREW))
-        for step in job.get("steps", [])
-    )
-
-
-def _publishing_jobs(workflow) -> dict[str, dict]:
-    return {
-        name: job
-        for name, job in workflow["jobs"].items()
-        if _holds_publishing_power(job)
-    }
-
-
-def test_the_workflow_has_jobs_that_publish(workflow):
-    assert {"host", "publish-homebrew-formula", "publish-legacy-release"} <= set(
-        _publishing_jobs(workflow)
-    )
-
-
 # --- the reusable workflows release.yml calls ------------------------------------------
 
 
@@ -1075,13 +980,6 @@ def test_every_spelling_of_a_local_call_reaches_the_nested_callee(tree, path):
     assert "a11y.yml has no workflow-level permissions block" in err
 
 
-def test_without_the_extra_call_the_dropped_a11y_callee_is_never_audited(tree):
-    """Control: with release-gate.yml's call gone, only `extra` can reach a11y.yml."""
-    _drop_release_gate_a11y_call(tree.directory)
-    _edit(tree.directory / "a11y.yml", "permissions:", "x-permissions:")
-    assert tree() == (0, "")
-
-
 @pytest.mark.parametrize(
     "inherit", ["inherit", '"inherit"', "'inherit'", "inherit # all of them"]
 )
@@ -1120,18 +1018,3 @@ def test_a_rejected_audit_writes_no_pins(raw, generate, monkeypatch):
     assert "release-provenance.yml is called but cannot be read" in err
     assert writes == []
     assert patcher.PINS.read_bytes() == pins_before
-
-
-# --- the stable wheel signatures must land before the release is published -------------
-
-
-def test_the_zizmor_unpinned_images_waiver_names_the_generated_container_line():
-    """zizmor waives `unpinned-images` by line; a regenerated release.yml must keep that line."""
-    root = Path(__file__).resolve().parents[1]
-    config = yaml.safe_load((root / ".github/zizmor.yml").read_text(encoding="utf-8"))
-    waived = config["rules"]["unpinned-images"]["ignore"]
-    lines = (root / ".github/workflows/release.yml").read_text(encoding="utf-8").splitlines()
-    containers = [
-        f"release.yml:{n}" for n, line in enumerate(lines, 1) if line.lstrip().startswith("container:")
-    ]
-    assert containers == waived

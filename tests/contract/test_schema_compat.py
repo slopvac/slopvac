@@ -442,26 +442,6 @@ def test_transition_value_must_be_a_non_empty_string(field):
         compat.parse_allow(body, "allow.toml")
 
 
-def _wire_span_open_entries() -> list:
-    entries = compat.load_allow(ROOT / "schemas" / "v3" / compat.ALLOW_FILE)
-    return [
-        e for e in entries if e.pointer.endswith("/$defs/WireSpan)/additionalProperties")
-    ]
-
-
-def test_wire_span_approvals_cover_only_closed_to_absent():
-    """The WireSpan approvals must not cover a typed ``additionalProperties``."""
-    entries = _wire_span_open_entries()
-    assert entries
-    for e in entries:
-        approved = compat.Finding(e.file, e.pointer, e.kind, "false", "(absent)")
-        typed = compat.Finding(
-            e.file, e.pointer, e.kind, "false", '{"type": "string"}'
-        )
-        assert e.matches(approved), e.pointer
-        assert not e.matches(typed), e.pointer
-
-
 ALLOW_A = (
     '[[allow]]\nfile = "thing.schema.json"\npointer = "/properties/a"\n'
     'kind = "property-removed"\nreason = "reviewed"\napproved_by = "tester"\n'

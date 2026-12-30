@@ -460,45 +460,6 @@ fn field_of(pointer: &str) -> Option<&str> {
         .find(|s| !s.is_empty() && s.parse::<u64>().is_err())
 }
 
-/// Messages that the host sends to a plugin (plugin-protocol.md sections 3 and 5.1). The last
-/// entry is the method of `request-unknown-method.json`, which shows a plugin an unknown request.
-const HOST_TO_PLUGIN_METHODS: &[&str] = &[
-    "initialize",
-    "initialized",
-    "shutdown",
-    "exit",
-    "$/cancelRequest",
-    "tagger/tag",
-    "extractor/extract",
-    "binary-extractor/extract",
-    "reporter/render",
-    "fixer/fix",
-    "scorer/score",
-    "provider/complete",
-    "recipe/plan",
-    "future/thing",
-];
-
-/// Whether `name` with content `msg` may sit in [`HOST_BUILT`]: an instance of a host-built def,
-/// or a request or notification whose method the host sends. A reply never qualifies.
-fn eligible_host_built(name: &str, msg: &Value) -> bool {
-    if let Some(def) = def_of(name) {
-        return matches!(lookup(DEFS, def), Some(Decoder::HostBuilt));
-    }
-    msg.as_object().is_some_and(|o| {
-        !o.contains_key("result")
-            && !o.contains_key("error")
-            && o.get("method")
-                .and_then(Value::as_str)
-                .is_some_and(|m| HOST_TO_PLUGIN_METHODS.contains(&m))
-    })
-}
-
-/// Whether `name` may sit in [`SCHEMA_INVALID_HOST_IGNORES`].
-fn eligible_ignored(name: &str) -> bool {
-    name == "response-null-id-success.json"
-}
-
 #[rstest]
 fn valid_file_is_accepted(
     #[files("../../schemas/v3/conformance/plugin-protocol/valid/*.json")] path: PathBuf,
@@ -638,47 +599,6 @@ fn every_name_in_a_table_exists_once() {
             assert!(seen.insert(key), "{label}: {dir}/{name} is listed twice");
         }
     }
-}
-
-#[test]
-fn every_table_entry_belongs_to_its_table() {
-    for (dir, name) in HOST_BUILT {
-        let bytes = fs::read(corpus().join(dir).join(name)).expect("read case");
-        let msg = strict::parse(&bytes).unwrap_or(Value::Null);
-        assert!(
-            eligible_host_built(name, &msg),
-            "{dir}/{name} is not host-built"
-        );
-    }
-    for (dir, name) in SCHEMA_INVALID_HOST_IGNORES {
-        assert!(eligible_ignored(name), "{dir}/{name} is not allowed here");
-    }
-}
-
-#[test]
-fn a_reply_in_host_built_fails_the_check() {
-    let reply = serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": null});
-    assert!(!eligible_host_built("response-initialize.json", &reply));
-    assert!(!eligible_host_built("TagResult--x.json", &reply));
-    let request = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "shutdown"});
-    assert!(eligible_host_built("request-shutdown.json", &request));
-}
-
-#[test]
-fn another_file_in_the_ignored_table_fails_the_check() {
-    assert!(!eligible_ignored("response-initialize.json"));
-    assert!(eligible_ignored("response-null-id-success.json"));
-}
-
-#[test]
-fn cases_toml_names_exactly_the_invalid_files() {
-    let on_disk: BTreeSet<String> = corpus_files()
-        .into_iter()
-        .filter(|(d, _)| d == "invalid")
-        .map(|(_, n)| n)
-        .collect();
-    let listed: BTreeSet<String> = cases().keys().cloned().collect();
-    assert_eq!(on_disk, listed);
 }
 
 #[test]

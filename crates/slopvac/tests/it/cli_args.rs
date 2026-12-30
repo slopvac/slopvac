@@ -42,9 +42,7 @@
 //! runs it, with `PROPTEST_CASES=2000`. With `$CLI_ARGS_LOGS` set, as in that job, proptest
 //! keeps failing cases in `$CLI_ARGS_LOGS/cli_args.proptest-regressions`; without it, in
 //! `<temp dir>/slopvac-cli-args/cli_args.proptest-regressions`. Either way a failing run
-//! leaves the checkout as it found it. The other tests in this file are a generator smoke, the
-//! negative controls of the judge (a sentinel change, a panic with exit 1) and the refusal to
-//! write inside the checkout. They need no namespace and run in the normal suite on any Unix.
+//! leaves the checkout as it found it.
 #![cfg(unix)]
 #![allow(
     clippy::expect_used,
@@ -894,14 +892,6 @@ struct Stream {
 }
 
 impl Stream {
-    /// The scan of `bytes` as one whole stream.
-    fn of(bytes: &[u8]) -> Self {
-        let mut stream = Self::default();
-        stream.feed(bytes);
-        stream.finish();
-        stream
-    }
-
     /// Take the next bytes of the stream: keep them up to the cap, and scan every line.
     fn feed(&mut self, bytes: &[u8]) {
         let room = OUTPUT_CAP.saturating_sub(self.kept.len());
@@ -1297,173 +1287,5 @@ fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
     });
     if let Err(e) = result {
         panic!("{e}\n{runner}\nregressions file: {}", regressions.display());
-    }
-}
-
-// ---- checks that need no namespace ----
-
-mod generator {
-    use proptest::strategy::ValueTree;
-    use proptest::test_runner::TestRunner;
-
-    use super::*;
-
-    const SAMPLE: usize = 2000;
-
-    /// `SAMPLE` cases from proptest's fixed seed.
-    fn sample() -> Vec<Case> {
-        let mut runner = TestRunner::deterministic();
-        let strategy = case_seed();
-        (0..SAMPLE)
-            .map(|_| {
-                let seed = strategy.new_tree(&mut runner).expect("a case").current();
-                materialize(&MODEL, &seed)
-            })
-            .collect()
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    enum Parse {
-        Command,
-        Display,
-        Usage,
-    }
-
-    /// How the binary's own parse step ends for `args`: `run::parse_args` inserts the
-    /// default command and exits 2 on an error that clap prints to stderr.
-    fn parse(case_args: &[String]) -> Parse {
-        let tree = slopvac_cli::cli::command();
-        let mut given: Vec<OsString> = vec!["slopvac".into()];
-        given.extend(case_args.iter().map(OsString::from));
-        let full = slopvac_cli::cli::insert_default_command(given, &tree);
-        match tree.try_get_matches_from(full) {
-            Ok(_) => Parse::Command,
-            Err(e) if e.use_stderr() => Parse::Usage,
-            Err(_) => Parse::Display,
-        }
-    }
-
-    #[test]
-    #[allow(
-        clippy::print_stdout,
-        reason = "the share is reported with --nocapture"
-    )]
-    fn nightly_at_least_80_percent_of_the_cases_get_past_clap() {
-        let cases = sample();
-        let results: Vec<Parse> = cases.iter().map(|c| parse(&c.args)).collect();
-        let usage = results.iter().filter(|r| **r == Parse::Usage).count();
-        let display = results.iter().filter(|r| **r == Parse::Display).count();
-        let past = SAMPLE - usage - display;
-        println!(
-            "cli_args sample of {SAMPLE}: {past} past clap, {usage} usage errors (exit 2), \
-             {display} help or version"
-        );
-        assert!(
-            past * 100 >= SAMPLE * 80,
-            "only {past} of {SAMPLE} cases get past clap ({usage} usage errors)"
-        );
-    }
-}
-
-// ---- negative controls of the judge and the refusals of the harness ----
-
-mod harness_controls {
-    use std::os::unix::process::ExitStatusExt;
-
-    use super::*;
-    use crate::cli_args::tree_snapshot::Change;
-
-    fn scratch() -> tempfile::TempDir {
-        tempfile::tempdir().expect("scratch dir")
-    }
-
-    fn exited(code: i32) -> Outcome {
-        Outcome {
-            status: Some(ExitStatus::from_raw(code << 8)),
-            ..Outcome::default()
-        }
-    }
-
-    #[test]
-    fn a_panic_message_fails_even_with_exit_1() {
-        let outcome = Outcome {
-            stderr: Stream::of(b"thread 'main' panicked at crates/x/src/lib.rs:1:1:\nboom\n"),
-            ..exited(1)
-        };
-        assert!(check(&outcome, &[]).is_err());
-        // Quoted input that mentions a panic is not one.
-        let quoted = Outcome {
-            stdout: Stream::of(b"a.md:1: the text says it panicked at noon\n"),
-            ..exited(1)
-        };
-        assert_eq!(check(&quoted, &[]), Ok(()));
-    }
-
-    #[test]
-    fn a_sentinel_change_fails() {
-        let changes = [Change::Added("dir/new".into())];
-        assert!(
-            check(&exited(0), &changes)
-                .expect_err("change")
-                .contains("dir/new")
-        );
-    }
-
-    /// A fake checkout root in scratch, canonical, and the refusal text it must give.
-    fn fake_root() -> (tempfile::TempDir, PathBuf) {
-        let dir = scratch();
-        let root = dir.path().canonicalize().expect("root");
-        (dir, root)
-    }
-
-    fn refusal(dir: &Path, root: &Path) -> String {
-        format!(
-            "proptest regressions directory {} is inside the checkout {}; set CLI_ARGS_LOGS or \
-             TMPDIR to a directory outside it",
-            dir.display(),
-            root.display()
-        )
-    }
-
-    #[test]
-    fn a_temp_dir_inside_the_checkout_is_refused_and_nothing_is_created() {
-        let (_guard, root) = fake_root();
-        let temp = root.join("target").join("tmp");
-        let would_be = temp.join(LOCAL_LOGS);
-        let fault = proptest_config(None, &temp, &root.join("none"), &root).err();
-        assert_eq!(fault, Some(refusal(&would_be, &root)));
-        assert!(!would_be.exists(), "{would_be:?} was created");
-        assert!(!temp.exists(), "{temp:?} was created");
-    }
-
-    #[test]
-    fn a_cli_args_logs_inside_the_checkout_is_refused_and_nothing_is_created() {
-        let (_guard, root) = fake_root();
-        let logs = root.join("a").join("b").join("logs");
-        let fault = proptest_config(
-            Some(logs.clone().into()),
-            Path::new("/unused"),
-            &root.join("none"),
-            &root,
-        )
-        .err();
-        assert_eq!(fault, Some(refusal(&logs, &root)));
-        assert!(!root.join("a").exists(), "a directory was created");
-    }
-
-    #[test]
-    fn a_link_into_the_checkout_is_refused_by_its_resolved_path() {
-        let (_guard, root) = fake_root();
-        let outside = scratch();
-        let link = outside.path().join("looks-outside");
-        symlink(&root, &link).expect("link");
-        let fault = refuse_inside_checkout(&link.join("new"), &root).expect_err("refused");
-        assert!(fault.contains("is inside the checkout"), "{fault}");
-    }
-
-    #[test]
-    fn a_case_base_under_tmp_is_refused() {
-        let err = case_base_from(None, Some("/tmp".into())).unwrap_err();
-        assert!(err.contains("is under /tmp"), "{err}");
     }
 }

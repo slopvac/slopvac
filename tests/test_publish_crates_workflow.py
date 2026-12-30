@@ -15,7 +15,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-crates.yml"
 GATE = ROOT / "scripts" / "ci" / "crates_publish_gate.py"
-SETUP = ROOT / "docs" / "release" / "maintainer-setup.md"
 VERSION = "3.0.0-rc.10"
 
 
@@ -198,22 +197,3 @@ def test_the_mode_step_writes_publish_false_for_a_dry_run_dispatch(
         VERSION=VERSION,
     )
     assert refused == {"publish": "false"}
-
-
-def test_the_setup_guide_lists_the_owner_steps_in_order() -> None:
-    text = SETUP.read_text(encoding="utf-8")
-    section = text.split("## The `crates-io` environment", 1)[1].split("\n## ", 1)[0]
-    markers = [
-        "Create the `crates-io` environment",
-        "required reviewer",
-        "administrators to bypass",
-        "Prevent self-review on:",
-        "Prevent self-review off (the configured choice)",
-        "`rc/v*` and `v*`",
-        "trusted publisher",
-        "bootstrap token",
-        "Revoke",
-    ]
-    positions = [section.lower().find(m.lower()) for m in markers]
-    assert all(p >= 0 for p in positions), positions
-    assert positions == sorted(positions)

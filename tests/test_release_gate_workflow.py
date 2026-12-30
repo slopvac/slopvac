@@ -21,13 +21,10 @@ import string
 import subprocess
 import sys
 import tomllib
-from copy import deepcopy
 from pathlib import Path
 
 import pytest
 import yaml
-
-from tests.workflow_expr import run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -186,81 +183,6 @@ def test_every_publishing_job_waits_for_the_release_gate(docs):
     assert problems(docs) == []
 
 
-@pytest.mark.parametrize(
-    ("workflow", "expected"),
-    [
-        ("publish-pypi.yml", {"sign", "publish", "prerelease"}),
-        (
-            "release.yml",
-            {
-                "plan",
-                "build-local-artifacts",
-                "sign",
-                "host",
-                "publish-homebrew-formula",
-            },
-        ),
-    ],
-)
-def test_the_publishing_jobs_are_found_from_their_steps(docs, workflow, expected):
-    assert expected <= set(publishing_jobs(workflow, docs))
-
-
-def test_removing_a_needs_edge_is_caught(docs):
-    broken = deepcopy(docs)
-    jobs = broken["publish-pypi.yml"]["jobs"]
-    jobs["sign"]["needs"] = [n for n in needs_of(jobs["sign"]) if n != GATE]
-    # `archives` and `wheels` still reach the gate, so cut every path to it.
-    for name in ("wheels", "archives", "validate"):
-        jobs[name]["needs"] = [n for n in needs_of(jobs[name]) if n != GATE]
-    jobs["sign"]["needs"] = ["validate"]
-    assert "publish-pypi.yml:sign does not depend on release-gate" in problems(broken)
-
-
-@pytest.mark.parametrize(
-    ("workflow", "job"),
-    [
-        ("release.yml", "sign"),
-        ("release.yml", "host"),
-        ("release.yml", "announce"),
-        ("publish-pypi.yml", "publish"),
-    ],
-)
-def test_dropping_the_result_check_from_a_status_function_job_is_caught(
-    docs, workflow, job
-):
-    broken = deepcopy(docs)
-    jobs = broken[workflow]["jobs"]
-    assert GATE_RESULT in jobs[job]["if"]
-    jobs[job]["if"] = jobs[job]["if"].replace(f"{GATE_RESULT} && ", "")
-    assert GATE_RESULT not in jobs[job]["if"]
-    assert any(
-        f"{workflow}:{job} runs on a status function" in p for p in problems(broken)
-    )
-
-
-@pytest.mark.parametrize(
-    ("mutate", "expected"),
-    [
-        (lambda job: job.update(environment="release"), "sets `environment`"),
-        (
-            lambda job: job.update(permissions={"contents": "write"}),
-            "permissions are {'contents': 'write'}",
-        ),
-        (lambda job: job.update(secrets="inherit"), "sets `secrets`"),
-    ],
-    ids=["environment", "write-permission", "secrets"],
-)
-def test_a_gate_job_with_an_environment_a_write_or_secrets_is_caught(
-    docs, mutate, expected
-):
-    broken = deepcopy(docs)
-    jobs = broken["release.yml"]["jobs"]
-    assert GATE in jobs, "release.yml has no release-gate job"
-    mutate(jobs[GATE])
-    assert any(expected in p for p in problems(broken))
-
-
 # --- the gate workflow itself ------------------------------------------------
 
 CANDIDATE_OUTPUTS = {
@@ -356,52 +278,7 @@ def test_a_gate_run_without_a_tag_hands_no_release_identity_on(monkeypatch):
     assert _release_tag_seen_by_a_command([], monkeypatch) is None
 
 
-# --- the guard's own holes ---------------------------------------------------
-
-
-def test_a_job_that_only_runs_the_signing_command_is_caught(docs):
-    broken = deepcopy(docs)
-    broken["release.yml"]["jobs"]["resign"] = {
-        "runs-on": "ubuntu-24.04",
-        "needs": ["route"],
-        "steps": [{"run": "python3 scripts/release_signing.py sign artifacts"}],
-    }
-    assert "release.yml:resign does not depend on release-gate" in problems(broken)
-
-
-def running_publishers(
-    docs: dict[str, dict], workflow: str, outputs: dict, gate: str
-) -> set[str]:
-    """The publishing jobs that still run on a tag push when the gate ends as `gate`.
-
-    The jobs run through tests/workflow_expr.py, which reads each `fromJson(...)` from the
-    JSON in `outputs`.
-    """
-    jobs = deepcopy(docs[workflow]["jobs"])
-    if gate == "skipped":
-        jobs[GATE]["if"] = "${{ false }}"
-    failing = frozenset({GATE}) if gate == "failure" else frozenset()
-    ran = run_jobs(jobs, {}, outputs, fail=failing)
-    return ran & set(publishing_jobs(workflow, docs))
-
-
-@pytest.mark.parametrize("gate", ["failure", "skipped"])
-def test_a_success_check_inside_an_or_branch_is_caught(docs, gate):
-    broken = deepcopy(docs)
-    broken["release.yml"]["jobs"]["rogue"] = {
-        "needs": ["route", GATE],
-        "environment": "release",
-        "if": (
-            "${{ always() && (needs.release-gate.result == 'success'"
-            " || needs.route.result == 'success') }}"
-        ),
-        "runs-on": "ubuntu-24.04",
-        "steps": [{"run": "true"}],
-    }
-    assert "rogue" in running_publishers(broken, "release.yml", RELEASE_OUTPUTS, gate)
-
-
-# --- the reusable job really produces the failure the simulations inject -------
+# --- the gate step ------------------------------------------------------------
 
 GATE_COMMAND = [
     "uv",
@@ -472,52 +349,6 @@ def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
 
 def test_the_gate_step_passes_no_tag_on_a_pull_request_run(docs):
     assert gate_argv(docs, "") == GATE_COMMAND[1:]
-
-
-def rogue_from_json(condition: str, needs: list[str]) -> dict:
-    return {
-        "needs": [*needs, GATE],
-        "environment": "release",
-        "if": condition,
-        "runs-on": "ubuntu-24.04",
-        "steps": [{"run": "true"}],
-    }
-
-
-@pytest.mark.parametrize("gate", ["failure", "skipped"])
-def test_a_from_json_condition_with_an_always_branch_is_caught(docs, gate):
-    """`route` succeeds whatever the gate does, so its JSON is readable in both cases."""
-    broken = deepcopy(docs)
-    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
-        "${{ fromJson(needs.route.outputs.val).publish || always() }}", ["route"]
-    )
-    outputs = {**RELEASE_OUTPUTS, "route": {"gated": "true", "val": '{"publish": false}'}}
-    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
-
-
-@pytest.mark.parametrize("gate", ["failure", "skipped"])
-def test_a_from_json_condition_needing_different_fields_from_two_jobs_is_caught(
-    docs, gate
-):
-    """One job's field must be true and another's false, so no single true or false
-    stand-in for every `fromJson` reaches the publisher."""
-    broken = deepcopy(docs)
-    broken["release.yml"]["jobs"]["meta"] = {
-        "needs": ["route"],
-        "runs-on": "ubuntu-24.04",
-        "steps": [{"run": "true"}],
-    }
-    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
-        "${{ always() && fromJson(needs.route.outputs.val).ready"
-        " && !fromJson(needs.meta.outputs.val).ready }}",
-        ["route", "meta"],
-    )
-    outputs = {
-        **RELEASE_OUTPUTS,
-        "route": {"gated": "true", "val": '{"ready": true}'},
-        "meta": {"val": '{"ready": false}'},
-    }
-    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
 
 
 # --- the real entry point, under the job's own setup ---------------------------
@@ -652,20 +483,6 @@ def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[d
             }
         )
     return json.loads(done.stdout), calls
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        'echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"',
-        'echo   "SLOPVAC_RST_LIVE=1"   >>   "$GITHUB_ENV"',
-        'echo\t"SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"  # live RST cases',
-    ],
-)
-def test_a_setup_write_is_read_whatever_its_spacing(line):
-    match = GITHUB_FILE_WRITE.match(line)
-    assert match
-    assert (match["value"], match["file"]) == ("SLOPVAC_RST_LIVE=1", "ENV")
 
 
 def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_path):

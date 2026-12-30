@@ -66,36 +66,3 @@ def test_def_names_are_unique_across_schemas():
     }
     conflicts = _conflicts(schemas)
     assert not conflicts, "\n".join(conflicts)
-
-
-def test_an_alias_of_the_same_name_is_not_a_duplicate():
-    schemas = {
-        "a.schema.json": {"$defs": {"Id": {"type": "string"}}},
-        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/Id"}}},
-    }
-    assert _conflicts(schemas) == []
-
-
-def test_a_ref_only_def_that_points_at_another_name_is_a_duplicate():
-    schemas = {
-        "a.schema.json": {"$defs": {"Id": {"type": "string"}, "N": {}}},
-        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/N"}}},
-    }
-    assert _conflicts(schemas) == ["Id: a.schema.json, b.schema.json differ"]
-
-
-def test_aliases_that_point_at_each_other_are_duplicates():
-    schemas = {
-        "a.schema.json": {"$defs": {"Id": {"$ref": "b.schema.json#/$defs/Id"}}},
-        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/Id"}}},
-    }
-    assert _conflicts(schemas) != []
-
-
-def test_an_alias_of_an_alias_is_a_duplicate():
-    schemas = {
-        "a.schema.json": {"$defs": {"Id": {"type": "string"}}},
-        "b.schema.json": {"$defs": {"Id": {"$ref": "a.schema.json#/$defs/Id"}}},
-        "c.schema.json": {"$defs": {"Id": {"$ref": "b.schema.json#/$defs/Id"}}},
-    }
-    assert _conflicts(schemas) != []

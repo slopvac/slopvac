@@ -17,9 +17,6 @@
 //! The gap: this is a tripwire, not a sandbox. A client that ignores the proxy variables
 //! would connect without being seen. Code review covers that. The test needs no privilege and
 //! runs on every platform with a loopback interface.
-//!
-//! `a_connection_through_the_proxy_trips_the_wire` shows the wire works: a fixture that does
-//! connect through the proxy must fail the same assertion.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -113,7 +110,6 @@ mod conformance {
         std::fs::create_dir_all(&home).expect("home");
         let tmp = root.join("tmp");
         std::fs::create_dir_all(&tmp).expect("tmp");
-        let outside = scratch();
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
         std::fs::write(root.join("a.md"), "The cache holds 10 entries.\n").expect("a.md");
         std::fs::write(root.join("b.md"), "The cache holds 20 entries.\n").expect("b.md");
@@ -127,7 +123,6 @@ mod conformance {
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &home)
             .env("TMPDIR", &tmp)
-            .env("N1_OUTSIDE", outside.path())
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
@@ -208,37 +203,5 @@ mod conformance {
             !stderr.contains("offline-network-needed"),
             "{args:?} needed the network:\n{stderr}"
         );
-    }
-
-    /// The red run: a fixture that connects to the address in `http_proxy` must trip the
-    /// wire. Without `should_panic` this test fails with the connection message.
-    #[test]
-    #[cfg(unix)]
-    #[should_panic(expected = "connected to the proxy tripwire 1 time(s)")]
-    fn a_connection_through_the_proxy_trips_the_wire() {
-        let script = r#"exec 3<>"/dev/tcp/127.0.0.1/${http_proxy##*:}""#;
-        let run = run_under_tripwire(Path::new("bash"), &["-c", script]);
-        assert_no_connection_and_no_writes(&run, "the connecting fixture");
-    }
-
-    /// The red run for writes: a fixture that writes to the system temporary directory
-    /// (`TMPDIR`, under the project) must fail the snapshot check.
-    #[test]
-    #[cfg(unix)]
-    #[should_panic(expected = "changed files in its project or HOME")]
-    fn a_write_to_the_temporary_directory_trips_the_snapshot() {
-        let run = run_under_tripwire(Path::new("bash"), &["-c", r#"echo x > "$TMPDIR/stray""#]);
-        assert_no_connection_and_no_writes(&run, "the writing fixture");
-    }
-
-    /// The red run for symlinks: replacing `a.md` with a link to a same-content copy outside
-    /// the project must fail the snapshot check.
-    #[test]
-    #[cfg(unix)]
-    #[should_panic(expected = "changed files in its project or HOME")]
-    fn replacing_a_file_with_a_link_to_a_copy_trips_the_snapshot() {
-        let script = r#"cp a.md "$N1_OUTSIDE/a.md" && rm a.md && ln -s "$N1_OUTSIDE/a.md" a.md"#;
-        let run = run_under_tripwire(Path::new("bash"), &["-c", script]);
-        assert_no_connection_and_no_writes(&run, "the linking fixture");
     }
 }

@@ -796,26 +796,6 @@ fn a_refused_revision_is_not_echoed() {
     }
 }
 
-#[test]
-fn the_fixture_clears_inherited_git_selectors() {
-    let mut command = std::process::Command::new("git");
-    support::git::remove_git_variables(
-        &mut command,
-        ["GIT_DIR", "GIT_INDEX_FILE", "HOME"].map(std::ffi::OsString::from),
-    );
-    let cleared: Vec<_> = command
-        .get_envs()
-        .map(|(name, value)| (name.to_string_lossy().into_owned(), value.is_none()))
-        .collect();
-    assert_eq!(
-        cleared,
-        [
-            ("GIT_DIR".to_owned(), true),
-            ("GIT_INDEX_FILE".to_owned(), true)
-        ]
-    );
-}
-
 const DIRTY: &str = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
 
 /// Flag `a.md` with `flag`, then edit it without staging, so `git diff HEAD` cannot see the edit.

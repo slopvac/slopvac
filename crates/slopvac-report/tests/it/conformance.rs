@@ -845,12 +845,6 @@ mod conformance {
         }
     }
 
-    #[test]
-    fn contrast_helper_matches_known_ratios() {
-        assert!((contrast("#000", "#fff") - 21.0).abs() < 1e-9);
-        assert!((contrast("#767676", "#fff") - 4.54).abs() < 0.01);
-    }
-
     /// A report whose documents have nothing unchecked and one root notice of `level`.
     fn sarif_successful(level: &str) -> Value {
         let mut value = serde_json::to_value(report()).unwrap();

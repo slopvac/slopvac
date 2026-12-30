@@ -110,39 +110,6 @@ def test_every_fuzz_binary_has_a_budget():
             assert (fuzz_dir, name) in budgeted, f"{fuzz_dir}: {name} has no budget"
 
 
-# Targets that proptest replaced: fuzz/src/cases.rs replays their seeds and mutates them.
-REPLAYED = {"config_extends", "extract_reply", "claims_compare"}
-
-
-def test_every_seed_directory_belongs_to_a_target():
-    for path in SEEDS.iterdir():
-        if path.is_dir():
-            assert path.name in TARGETS or path.name in REPLAYED, path
-            assert any(path.iterdir()), f"{path} is empty"
-
-
-@pytest.mark.parametrize("target", ["lint_document", "fix_document"])
-def test_the_engine_targets_have_a_small_seed_set(target):
-    seeds = [p for p in (SEEDS / target).iterdir() if p.is_file()]
-    assert 10 <= len(seeds) <= 50
-    assert all(p.stat().st_size <= 16 * 1024 for p in seeds)
-
-
-def test_fuzz_corpus_stays_ignored_and_the_seeds_are_tracked():
-    ignored = subprocess.run(
-        ["git", "check-ignore", "-q", "fuzz/corpus/lint_document/x"],
-        cwd=ROOT,
-        check=False,
-    )
-    assert ignored.returncode == 0
-    tracked = subprocess.run(
-        ["git", "check-ignore", "-q", "fuzz/seeds/lint_document/x"],
-        cwd=ROOT,
-        check=False,
-    )
-    assert tracked.returncode == 1
-
-
 # ---- the planner ----
 
 

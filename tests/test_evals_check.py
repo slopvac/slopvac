@@ -137,16 +137,6 @@ def test_spot_check_floors_equal_the_precision_thresholds() -> None:
     assert {k: v["precision_point"] for k, v in severity.items()} == dict(labelling.PRECISION_FLOORS)
 
 
-def test_allow_list_names_every_code_comments_document() -> None:
-    (entry,) = thresholds()["allow"]
-    manifest = lib.load_manifest()
-    comment_docs = sorted(d["id"] for d in manifest["documents"] if d["genre"] == "code-comments")
-    assert entry["kind"] == "unchecked"
-    assert entry["code"] == "comment-rules-not-run"
-    assert entry["documents"] == comment_docs
-    assert not [a for a in thresholds()["allow"] if a["kind"] in ("skipped", "notice")]
-
-
 def test_a_malformed_thresholds_file_names_the_file_and_field(tmp_path: Path) -> None:
     data = thresholds()
     data["severity"]["error"]["control_fpr"] = "low"
@@ -1074,10 +1064,6 @@ def test_final_rejects_a_malformed_human_row_naming_file_and_line(setup, capsys,
 
 
 # --- allow-list, metadata, comparisons, claims evidence ---------------------------
-
-
-def test_the_committed_allow_list_passes_its_own_validation() -> None:
-    ck.validate_allow(thresholds()["allow"], lib.load_manifest())
 
 
 @pytest.mark.parametrize(

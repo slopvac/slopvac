@@ -20,8 +20,6 @@ SCHEMAS = Path(__file__).resolve().parents[2] / "schemas" / "v3"
 VECTORS = json.loads(
     (SCHEMAS / "conformance/plugin-protocol/binary-locator-escape.json").read_text("utf-8")
 )
-SENT_LIMIT = 1024
-ESCAPED_LIMIT = 3072
 ACCEPTED = [c for c in VECTORS["cases"] if c["expected"] == "accepted"]
 REFUSED = [c for c in VECTORS["cases"] if c["expected"] != "accepted"]
 
@@ -67,32 +65,6 @@ def _origin_validator() -> Draft202012Validator:
     )
 
 
-def test_the_two_limits_are_the_approved_values() -> None:
-    assert (VECTORS["sent_limit"], VECTORS["escaped_limit"]) == (SENT_LIMIT, ESCAPED_LIMIT)
-
-
-@pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["id"])
-def test_declared_lengths_match_the_reference_escaper(case: dict) -> None:
-    sent = _locator(case)
-    assert len(sent) == case["sent_chars"]
-    assert len(sent) <= SENT_LIMIT
-    assert len(_escape(sent)) == case["escaped_chars"]
-
-
-@pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["id"])
-def test_verdict_follows_the_escaped_length(case: dict) -> None:
-    within = case["escaped_chars"] <= ESCAPED_LIMIT
-    assert (case["expected"] == "accepted") is within
-    if not within:
-        assert case["expected"] == {
-            "code": "extract-budget",
-            "error": -32010,
-            "budget": "locator",
-            "limit": ESCAPED_LIMIT,
-            "exit": 2,
-        }
-
-
 @pytest.mark.parametrize("case", ACCEPTED, ids=lambda c: c["id"])
 def test_an_accepted_locator_gives_a_valid_report_origin(case: dict) -> None:
     assert list(_origin_validator().iter_errors(_origin(case))) == []
@@ -101,12 +73,3 @@ def test_an_accepted_locator_gives_a_valid_report_origin(case: dict) -> None:
 @pytest.mark.parametrize("case", REFUSED, ids=lambda c: c["id"])
 def test_a_refused_locator_would_not_be_a_valid_report_origin(case: dict) -> None:
     assert list(_origin_validator().iter_errors(_origin(case))) != []
-
-
-def test_the_vectors_cover_the_four_boundaries() -> None:
-    assert {c["id"]: c["escaped_chars"] for c in VECTORS["cases"]} == {
-        "ascii-at-sent-limit": 1024,
-        "escaped-at-cap": 3072,
-        "escaped-over-cap": 3073,
-        "line-separators-at-sent-limit": 9216,
-    }

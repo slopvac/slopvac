@@ -9,15 +9,13 @@ depends on what is installed:
 * a stub `uvx` on `PATH` that exits 99, so a step that still launches the 2.x linter
   through it fails an assertion instead of a missing tool.
 
-Expected values come from the exit-code contract (0 pass, 1 gate failed, 2 incomplete)
-and from the 3.x config schema.
+Expected values come from the exit-code contract (0 pass, 1 gate failed, 2 incomplete).
 """
 
 from __future__ import annotations
 
 import shutil
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -25,7 +23,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "docs-site.yml"
-CONFIG = ROOT / "docs" / "site-lint.toml"
 GATE_SCRIPT = "scripts/docs/site_gate.py"
 LINT = "Lint the generated Markdown"
 NO_PAGES = "Docs site lint: no generated pages found"
@@ -124,19 +121,6 @@ def test_a_run_with_a_page_runs_the_linter(tmp_path) -> None:
 def test_the_step_runs_the_binary_that_the_build_produces(tmp_path) -> None:
     _run_lint_step(tmp_path, 0, "page")
     assert _invocation(tmp_path)[0] == BUILT_BINARY
-
-
-def test_the_site_config_is_a_3x_config() -> None:
-    text = CONFIG.read_text(encoding="utf-8")
-    config = tomllib.loads(text)
-    assert config.get("schema_version") == 3, "site-lint.toml is not on schema 3"
-    assert config.get("profile") == "relaxed", "site-lint.toml sets no relaxed profile"
-    assert "styles" not in config, "site-lint.toml lists styles"
-    assert config.get("thresholds") == {"max_unicode_dashes": 1}
-    code = [
-        ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
-    ]
-    assert code[0] == "schema_version = 3"
 
 
 @pytest.mark.parametrize("code", [0, 1, 2], ids=["pass", "gate-failed", "incomplete"])

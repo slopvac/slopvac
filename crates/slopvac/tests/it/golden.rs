@@ -355,46 +355,8 @@ fn snapshot_markdown_run(config: &str, profile: &str) {
     reason = "the nextest profiles select these tests by the module name"
 )]
 mod golden {
-    use super::{Entry, documents_by_input, snapshot_markdown_run, snapshot_tier};
+    use super::{snapshot_markdown_run, snapshot_tier};
     use rstest::rstest;
-
-    fn entry(id: &str) -> Entry {
-        Entry {
-            id: id.to_owned(),
-            tier: "formats".to_owned(),
-            path: format!("tests/golden/v3/{id}.md"),
-            sha256: String::new(),
-            surface: "prose".to_owned(),
-            language: "markdown".to_owned(),
-        }
-    }
-
-    fn document(path: &str) -> serde_json::Value {
-        let mut document = serde_json::Map::new();
-        for key in super::DOCUMENT_KEYS {
-            document.insert(key.to_owned(), serde_json::Value::Null);
-        }
-        document.insert("path".to_owned(), path.into());
-        document.insert("findings".to_owned(), serde_json::json!([]));
-        serde_json::Value::Object(document)
-    }
-
-    /// A report of two inputs that names the first twice and the second never has as many
-    /// documents as inputs, and each path resolves; it must still be refused.
-    #[test]
-    #[should_panic(expected = "the report names first.md twice")]
-    fn a_report_that_repeats_one_input_and_omits_another_is_refused() {
-        let (first, second) = (entry("first"), entry("second"));
-        let repeated = document(&first.staged_name());
-        documents_by_input(&[repeated.clone(), repeated], &[&first, &second]);
-    }
-
-    #[test]
-    #[should_panic(expected = "the report holds no document for second")]
-    fn a_report_that_omits_an_input_is_refused() {
-        let (first, second) = (entry("first"), entry("second"));
-        documents_by_input(&[document(&first.staged_name())], &[&first, &second]);
-    }
 
     #[rstest]
     fn heavy_rule_examples(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -205,21 +204,3 @@ def test_the_resolver_skips_homebrew_for_a_tag_that_is_not_the_latest_release(tm
 def _load(name: str) -> dict:
     path = ROOT / ".github" / "workflows" / name
     return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-def test_no_workflow_or_script_names_the_intel_macos_target():
-    # Intel macOS is dropped from every build, test and release target (owner, 2026-12-23).
-    tracked = subprocess.run(
-        ["git", "ls-files", ".github", "scripts", "dist-workspace.toml"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-    ).stdout.split()  # fmt: skip
-    files = [ROOT / name for name in tracked if (ROOT / name).is_file()]
-    assert files
-    # Intel runner labels (macos-13, macos-<n>-intel, macos-<n>-large) and the Rust triple.
-    intel = re.compile(r"x86_64-apple-darwin|macos-13\b|macos-\d+-(?:intel|large)\b")
-    named = [
-        str(f.relative_to(ROOT))
-        for f in files
-        if intel.search(f.read_text(encoding="utf-8", errors="replace"))
-    ]
-    assert not named

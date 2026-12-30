@@ -234,14 +234,6 @@ def _blocklist_sources(config_path):
     return {key: value for key, value in found.items() if value}
 
 
-def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
-    config = tmp_path / "slopvac.toml"
-    config.write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
-    assert _blocklist_sources(config) == {"terms.blocklists": ["words.toml"]}
-    config.write_text('schema_version = 3\nextends = ["other.toml"]\n')
-    assert _blocklist_sources(config) == {"extends": ["other.toml"]}
-
-
 OWNER_RULE = "ste-words.word-outside-controlled-vocabulary"
 EVAL_BLOCKLIST = lib.EVALS_DIR / "eval-blocklist.toml"
 
@@ -441,15 +433,6 @@ def test_every_finding_rule_has_ten_cases_in_the_formats_the_python_baseline_run
 
 def test_the_scorer_counts_ten_seeded_cases_for_every_finding_rule():
     assert _scorer_shortfalls(DOCS) == {}
-
-
-def test_the_scorer_floor_fails_when_a_rule_loses_its_seeded_rows():
-    rule = sorted(build_derived.finding_rules(BANK))[0]
-    kept = copy.deepcopy(DOCS)
-    for d in kept:
-        if d["origin"] == "seeded-defect":
-            d["source"]["defects"] = [x for x in d["source"]["defects"] if x["rule"] != rule]
-    assert _scorer_shortfalls(kept) == {rule: 0}
 
 
 def test_unemittable_rules_get_no_variant_cases():

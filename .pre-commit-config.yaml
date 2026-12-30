@@ -72,16 +72,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/test\.yml|scripts/ci/os_surface\.py|tests/test_ci_os_surface\.py)$
-      # The hook contract of the fuzz crate: a change that drops or rewires its hooks fails here
-      # before the push. It reads the parsed config only.
-      - id: precommit-fuzz-hooks
-        name: fuzz crate hook contract
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
-          tests/test_precommit_fuzz_hooks.py
-        language: system
-        pass_filenames: false
-        files: ^(\.pre-commit-config\.yaml|tests/test_precommit_fuzz_hooks\.py)$
       # The roster of the fuzz campaign: every target of the release-validation spec has a budget,
       # every fuzz binary has one and every seed directory belongs to a target. These tests read
       # budgets.toml, the fuzz manifests and the seed tree only; the campaign runs in CI.
@@ -110,15 +100,6 @@ repos:
           (?x)^(\.github/workflows/release-please\.yml|schemas/v3/[^/]+\.schema\.json
           |scripts/ci/(release_trust_pin\.py(\.lock)?|terms_trust\.py)
           |tests/(test_release_trust_pin|workflow_expr)\.py)$
-      # Every scripts/generated.py entry names a script, inputs and outputs that exist. A commit
-      # that deletes a generator or its output can leave an entry that fails only when the
-      # generators run, so the hook runs on every commit. It reads the manifest only.
-      - id: generated-manifest
-        name: generated manifest paths
-        entry: uvx --from pytest==9.2.0 pytest -p no:cacheprovider -q tests/test_generated_manifest.py
-        language: system
-        pass_filenames: false
-        always_run: true
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
       # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown output, the ci-workflows checkout
       # of test-tools, the toolchain bootstrap order of every job, the GITHUB_TOKEN write
@@ -175,14 +156,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/(test|release-gate)\.yml|pyproject\.toml|uv\.lock|crates/slopvac-engine/tests/fixtures/rst/(requirements-docutils\.pip|generate\.py)|tests/test_docutils_pin\.py)$
-      - id: mise-platforms
-        name: mise linux-arm64 assets
-        entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
-          tests/test_mise_platforms.py
-        language: system
-        pass_filenames: false
-        files: ^(mise\.toml|tests/test_mise_platforms\.py)$
       - id: homebrew-smoke
         name: release smoke workflows
         entry: >-

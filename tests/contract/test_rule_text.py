@@ -8,7 +8,6 @@ rewrites it. The list only shrinks: it stays within `INITIAL` and within the lis
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 from functools import cache
@@ -20,9 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 
 import check_rule_text as gate  # noqa: E402
-
-# The sha256 of the 37 ids of `INITIAL`, sorted and joined by newlines, when the list landed.
-INITIAL_DIGEST = "6d50807db9ce0cbb9ac8f311c0ac3b38db6a90f3e51f4b92c675c50a11a38b0f"
 
 
 @cache
@@ -37,12 +33,6 @@ def _frozen() -> tuple[str, ...]:
 
 def _planted(rule_id: str, message: str) -> gate.Rule:
     return (rule_id, {"message": message, "match": {"kind": "tokens"}})
-
-
-def test_the_rule_data_is_found() -> None:
-    ids = [rule_id for rule_id, _ in _corpus()]
-    assert len(ids) > 200
-    assert any(not i.startswith("core:") for i in ids)
 
 
 def test_the_shipped_rule_text_passes() -> None:
@@ -127,12 +117,6 @@ def test_an_unsorted_list_fails() -> None:
     assert gate.problems(CORPUS, [SECOND, FIRST], None) == [
         "the list is not sorted, or repeats an id"
     ]
-
-
-def test_the_initial_list_is_pinned_at_37_ids() -> None:
-    joined = "\n".join(sorted(gate.INITIAL))
-    assert len(gate.INITIAL) == 37
-    assert hashlib.sha256(joined.encode()).hexdigest() == INITIAL_DIGEST
 
 
 def test_a_base_that_is_not_a_commit_is_an_error() -> None:

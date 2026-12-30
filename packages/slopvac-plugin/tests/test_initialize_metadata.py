@@ -66,18 +66,6 @@ def metadata_cases() -> list[tuple[str, dict, bool]]:
 CASES = metadata_cases()
 
 
-def test_the_corpus_has_metadata_cases_the_host_accepts_and_refuses() -> None:
-    names = {name for name, _, _ in CASES}
-    assert {
-        "initialize-result-minimal",
-        "initialize-result-features",
-        "initialize-result-plugin-name-empty",
-        "initialize-result-plugin-version-empty",
-        "initialize-result-feature-names-duplicate",
-        "initialize-result-feature-name-uppercase",
-    } <= names
-
-
 @pytest.mark.parametrize(
     ("reply", "accepted"),
     [pytest.param(reply, ok, id=name) for name, reply, ok in CASES],

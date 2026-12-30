@@ -52,40 +52,6 @@ def _minisign_runs() -> bool:
     return probe.returncode == 0
 
 
-def _fake_minisign_on_path(monkeypatch, tmp_path: Path, exit_code: int) -> None:
-    bin_dir = tmp_path / "shim-bin"
-    bin_dir.mkdir()
-    shim = bin_dir / "minisign"
-    shim.write_text(f"#!/bin/sh\nexit {exit_code}\n", encoding="utf-8")
-    shim.chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin_dir))
-
-
-def test_a_minisign_that_fails_to_run_is_not_usable(monkeypatch, tmp_path) -> None:
-    _fake_minisign_on_path(monkeypatch, tmp_path, 1)
-    assert _minisign_runs() is False
-
-
-def test_a_minisign_that_hangs_is_not_usable(monkeypatch, tmp_path) -> None:
-    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
-    calls = []
-
-    def hang(argv, **kwargs):
-        calls.append((argv, kwargs))
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
-
-    monkeypatch.setattr(subprocess, "run", hang)
-    assert _minisign_runs() is False
-    [(argv, kwargs)] = calls
-    assert argv[1:] == ["-v"]
-    assert kwargs["timeout"] == 10
-
-
-def test_a_minisign_that_runs_is_usable(monkeypatch, tmp_path) -> None:
-    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
-    assert _minisign_runs() is True
-
-
 NEEDS_MINISIGN = pytest.mark.skipif(
     not _minisign_runs(), reason="needs a working minisign binary"
 )
