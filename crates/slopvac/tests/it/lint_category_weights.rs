@@ -122,7 +122,7 @@ fn heavy_disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str)
 #[rstest]
 #[case::qualified("core:orwell")]
 fn nightly_disabling_a_category_gives_it_no_share_of_the_score(#[case] name: &str) {
-    heavy_disabling_a_category_gives_it_no_share_of_the_score(name)
+    heavy_disabling_a_category_gives_it_no_share_of_the_score(name);
 }
 
 // With `--category orwell --category prose-craft`, every other category is off and has no

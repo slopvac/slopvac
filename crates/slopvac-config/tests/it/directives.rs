@@ -1009,7 +1009,7 @@ fn nightly_a_multi_line_block_directive_read_line_by_line_keeps_every_field(
     #[case] file: &str,
     #[case] doc: String,
 ) {
-    a_multi_line_block_directive_read_line_by_line_keeps_every_field(file, doc)
+    a_multi_line_block_directive_read_line_by_line_keeps_every_field(file, doc);
 }
 
 /// A block comment read line by line is one comment: a line marker inside it opens no
@@ -1028,7 +1028,7 @@ fn nightly_a_line_marker_inside_a_block_comment_is_no_directive(
     #[case] file: &str,
     #[case] doc: String,
 ) {
-    a_line_marker_inside_a_block_comment_is_no_directive(file, doc)
+    a_line_marker_inside_a_block_comment_is_no_directive(file, doc);
 }
 
 #[test]

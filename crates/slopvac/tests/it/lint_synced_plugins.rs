@@ -2937,7 +2937,7 @@ fn nightly_a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
     #[case] named: slopvac_rules::PluginBudget,
     #[case] limit: u64,
 ) {
-    a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(install, budget, named, limit)
+    a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(install, budget, named, limit);
 }
 
 /// An untrusted code plugin whose content hash `SLOPVAC_TRUST` names loads, and its rule
@@ -4854,7 +4854,7 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
         with_tagger,
         with_prose,
         exit,
-    )
+    );
 }
 
 /// The prose split, table cells included, and the composite text that a plugin lexical rule

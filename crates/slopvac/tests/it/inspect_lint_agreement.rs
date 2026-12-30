@@ -1562,7 +1562,7 @@ fn every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
 ) {
     nightly_every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
         source, level, shift, floor, expected, credit, cmd,
-    )
+    );
 }
 
 // profiles.md, section 3, item 4, and config.md, section 1.2: a floor never raises an `off`

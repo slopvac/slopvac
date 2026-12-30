@@ -188,7 +188,7 @@ fn nightly_declared_tags_count_against_the_tag_ceiling(
     #[case] structural_over: usize,
     #[case] fits: bool,
 ) {
-    declared_tags_count_against_the_tag_ceiling(structural_over, fits)
+    declared_tags_count_against_the_tag_ceiling(structural_over, fits);
 }
 
 /// `count` copies of one tag: a kind and the end of its span, from byte 0.

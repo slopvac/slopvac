@@ -258,7 +258,7 @@ fn nightly_a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     #[case] padding: Option<usize>,
     #[case] want: &str,
 ) {
-    a_failure_of_the_mapped_hook_leaves_its_document_unchecked(script, padding, want)
+    a_failure_of_the_mapped_hook_leaves_its_document_unchecked(script, padding, want);
 }
 
 /// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it

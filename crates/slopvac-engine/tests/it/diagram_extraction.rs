@@ -198,7 +198,7 @@ fn nightly_a_budget_notice_names_the_cap_and_its_limit(
     #[case] cap: &str,
     #[case] limit: u64,
 ) {
-    heavy_a_budget_notice_names_the_cap_and_its_limit(source, format, cap, limit)
+    heavy_a_budget_notice_names_the_cap_and_its_limit(source, format, cap, limit);
 }
 
 #[test]

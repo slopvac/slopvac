@@ -494,7 +494,7 @@ mod conformance {
         #[case] args: &[&str],
         #[case] env: &[(&str, &str)],
     ) {
-        heavy_colour_off_removes_every_escape_from_both_streams_with_logging_on(args, env)
+        heavy_colour_off_removes_every_escape_from_both_streams_with_logging_on(args, env);
     }
 
     /// Conformance: C3

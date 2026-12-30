@@ -366,7 +366,7 @@ fn nightly_a_docx_part_with_a_hostile_shape_is_a_budget_failure(
     #[case] document: String,
     #[case] budget: &str,
 ) {
-    a_docx_part_with_a_hostile_shape_is_a_budget_failure(document, budget)
+    a_docx_part_with_a_hostile_shape_is_a_budget_failure(document, budget);
 }
 
 // --- C11: prose where the extractor does not look (TM-76) ---
