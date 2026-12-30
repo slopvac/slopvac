@@ -201,7 +201,7 @@ byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 
 | Target | Entry points | Input |
 | --- | --- | --- |
-| `pack_load` | `LoadedPack::load` over a `MemorySource`, once for each of `Source::Pack`, `Source::Plugin` and `Source::Core`, and `Manifest::parse` | A bundle of the pack files. `slopvac-plugin.toml` is the manifest. |
+| `pack_load` | `LoadedPlugin::load` over a `MemorySource`, once for each of `Source::Data`, `Source::Plugin` and `Source::Core`, and `Manifest::parse` | A bundle of the pack files. `slopvac-plugin.toml` is the manifest. |
 | `lockfile` | `Lockfile::parse` | One fill byte, then the lock text. The byte modulo 16 picks: 0 fills with spaces to exactly 1 MiB, 1 to one byte over, and 2 to 15 leave the text as it is. The 1 MiB is a literal of `slopvac_fuzz::contract` (`docs/contract/policies.md:224`), not the constant of the parser. A text over it must give exactly the `larger than 1048576 bytes` error. A text at or under it must not, and a text that parses without the fill parses to the same lock with it. |
 | `plugin_index` | `Index::parse` and `index::verify_index` | A bundle. `document` is the index and takes the fill of a first byte as in `lockfile`, with a 32 MiB cap. `manifest` is an OCI manifest as JSON, and `statement` and `minisig` are the signed statement and its signature. `verify_index` runs with the first test key of `crates/slopvac-plugins/tests/it/signed_fixture/mod.rs` and with the compiled key, under no floor, a low floor and a high floor. It also runs with a signed empty revocation list (`fixtures/`), without which it stops before the signature. |
 | `trust_store` | `trust::parse_store` | One fill byte, as in `lockfile` with an 8 MiB cap, then the `trust.json` bytes. |

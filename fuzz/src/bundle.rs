@@ -1,6 +1,6 @@
 //! Several named files in one fuzz input.
 //!
-//! The `config_extends` property, `plugin_load` and `plugin_index` targets use it. An input is a list of
+//! The `config_extends` property, `pack_load` and `plugin_index` targets use it. An input is a list of
 //! records. A record is a file name, the byte [`FIELD`] and the file content, and the byte
 //! [`RECORD`] ends it. No length field is involved, so a mutation that edits one file never
 //! breaks the framing of the others, and a seed is a plain `printf` and `cat`:

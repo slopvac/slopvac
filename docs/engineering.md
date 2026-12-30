@@ -86,7 +86,7 @@ Each heading names the crate or edge that a rule covers.
 
 #### slopvac-agents to slopvac-plugin-loader
 
-`slopvac-agents` depends on `slopvac-plugin-loader` for `Packs`, and `slopvac-plugin-loader` depends on `slopvac-config`, so the edges run agents, then packs, then config. `Guidance::load` builds `Packs::core()` to read the project's `slopvac.toml`. Tests that need real packs live in `slopvac-agents`, because `slopvac-config` cannot depend on the loader above it. Its `tests/pack_presets.rs` checks the layer stack against the embedded core plugin. `slopvac prime` builds `Packs::core()` once, so the guidance loader keeps no cache of it. Source: [`guidance.rs`](../crates/slopvac-agents/src/guidance.rs), [`pack_presets.rs`](../crates/slopvac-agents/tests/it/pack_presets.rs).
+`slopvac-agents` depends on `slopvac-plugin-loader` for `Plugins`, and `slopvac-plugin-loader` depends on `slopvac-config`, so the edges run agents, then plugins, then config. `Guidance::load` builds `Plugins::core()` to read the project's `slopvac.toml`. Tests that need real packs live in `slopvac-agents`, because `slopvac-config` cannot depend on the loader above it. Its `tests/plugin_presets.rs` checks the layer stack against the embedded core plugin. `slopvac prime` builds `Plugins::core()` once, so the guidance loader keeps no cache of it. Source: [`guidance.rs`](../crates/slopvac-agents/src/guidance.rs), [`plugin_presets.rs`](../crates/slopvac-agents/tests/it/plugin_presets.rs).
 
 #### slopvac-lsp to slopvac-fs
 
@@ -141,8 +141,8 @@ Each heading names the crate or edge that a rule covers.
 - A synced plugin's taggers register after the core's, under the same pattern cap, and its patterns count toward the run's compiled-pattern budget.
 - A tagger that takes the id of another tagger, or emits a tag that a core tagger emits, is refused.
 - The built-in ids and tags include the declared-context tagger's id and the context tags of the built-in genres, which `slopvac-context` reports.
-- Every `Packs` constructor that can take a plugin (`new`, `new_within`, `with_synced`, `with_synced_within` and `with_synced_charging`) requires a reserved set of the context tags that the caller's config declares for its genres.
-- Every one of these refusals is `PackError::TaggerCollision`, with the code `plugin-tagger-collision`, and its message names the plugin and the tagger id, never a pattern.
+- Every `Plugins` constructor that can take a plugin (`new`, `new_within`, `with_synced`, `with_synced_within` and `with_synced_charging`) requires a reserved set of the context tags that the caller's config declares for its genres.
+- Every one of these refusals is `PluginLoadError::TaggerCollision`, with the code `plugin-tagger-collision`, and its message names the plugin and the tagger id, never a pattern.
 - A plugin whose rule has the id of a core one, or whose qualified rule id another plugin supplies, is refused with `plugin-rule-id-collision`.
 - A plugin category may share a bare id with a core category, because the engine keys categories by plugin and id, so the code `plugin-category-id-collision` is retired.
 - The core rule ids are collected before any plugin is checked.
@@ -163,10 +163,10 @@ Each heading names the crate or edge that a rule covers.
 
 - `slopvac lint` loads the plugins that the root config lists, once per run, and hands their rules to the engine.
 - In a data-plugin run (config.md, section 1.3.5) it loads the plugins of each input's nearest config instead, once per config.
-- Every load of the run charges one rule-load budget. `Packs::with_synced_charging` takes it, and charges the embedded core once.
+- Every load of the run charges one rule-load budget. `Plugins::with_synced_charging` takes it, and charges the embedded core once.
 - The reserved tags are the context tags that the run's genres declare.
 - The trust store decides whether each code plugin loads.
-- `Packs::tag_registry` hands the run's taggers to the engine.
+- `Plugins::tag_registry` hands the run's taggers to the engine.
 - It lists the built-in taggers first, then each synced plugin's declarative taggers in load order, under their bare ids.
 - Each plugin tagger is the one that the load compiled.
 - When the run lists a synced plugin, the binary keeps that registry in the run's `RunContext`, and every lint engine, genre probe and language server engine of that load shares it.
@@ -474,7 +474,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 - `validate` and `test` load the plugin in place.
 - `build` loads the files it captured and hands them to `author.rs`.
 - The library has no loader for plugin files.
-- [`plugin_author.rs`](../crates/slopvac/src/plugin_author.rs) loads the plugin through `Packs::with_dir_within` (`with_source_within` for `build`), with the built-in rule sets of the rule catalogue.
+- [`plugin_author.rs`](../crates/slopvac/src/plugin_author.rs) loads the plugin through `Plugins::with_dir_within` (`with_source_within` for `build`), with the built-in rule sets of the rule catalogue.
 - The `test` command runs `slopvac_engine::cases::run_cases` over the plugin's rule set.
 - The `build` command reads the plugin files and hands them to [`author.rs`](../crates/slopvac-plugins/src/author.rs), which writes the pack layer, the unsigned manifest and the statement as an OCI image layout.
 - It uses that crate's OCI and signing types.
@@ -608,7 +608,7 @@ The crates `slopvac-plugins` and `slopvac-plugin-loader` each list themselves as
 
 #### slopvac-migrate and slopvac-plugin-loader
 
-`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Packs::core` to resolve each file under every genre of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/it/preserve_2x.rs).
+`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Plugins::core` to resolve each file under every genre of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/it/preserve_2x.rs).
 
 #### slopvac-migrate and slopvac-agents to slopvac-parse
 
