@@ -411,3 +411,5 @@ expression: out
 5885	core:ai-tells-structure.staccato-negative-parallel-frames	10090..10130	"not be confirmed. No issue was filed.\n  "
 5885	core:ai-tells-structure.negative-guarantee-core	16438..16468	"A category level never reaches"
 5895	core:ai-tells-structure.contrastive-appositive	4127..4188	"The error is a parser failure, not a syntax error in the file"
+5971	core:ai-tells-structure.staccato-negative-parallel-frames	10623..10663	"not be confirmed. No issue was filed.\n  "
+5971	core:ai-tells-structure.negative-guarantee-core	16971..17001	"A category level never reaches"
