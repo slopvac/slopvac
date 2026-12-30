@@ -122,7 +122,6 @@
     "crates/slopvac-migrate/src/walk.rs::walk": 24,
     "crates/slopvac-migrate/tests/it/preserve.rs::a_blocklist_layout_the_companion_style_cannot_keep_is_refused": 39,
     "crates/slopvac-migrate/tests/it/preserve_2x.rs::bundled": 26,
-    "crates/slopvac-migrate/tests/it/preserve_2x.rs::nightly_every_migrated_config_resolves_to_the_measured_2x_levels": 16,
     "crates/slopvac-model/src/schema.rs::absent_not_null": 16,
     "crates/slopvac-model/tests/it/safety_net.rs::apply": 17,
     "crates/slopvac-office/src/odf/text.rs::inline": 23,
