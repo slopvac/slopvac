@@ -76,7 +76,7 @@ pub enum ReportError {
         "issue reporting is not available in CI (`CI` or `GITHUB_ACTIONS` is set): the consent cannot be changed and no unattended report is filed. Nothing was changed or filed. Run the command on your own machine."
     )]
     CiRefused,
-    /// `--unattended` ran on a build that is not a release candidate.
+    /// `--unattended` ran on a build that does not file without approval, such as a release.
     #[code("report-unattended-stable")]
     #[message(
         "this build does not file with --unattended. Nothing was filed. Run the command without --unattended and --yes to preview the post, and file it after the user approves the exact post."
