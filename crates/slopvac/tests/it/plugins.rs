@@ -552,6 +552,70 @@ mod conformance {
         assert!(!trust_file(&sandbox).exists());
     }
 
+    /// The `.error` object of a `--json` run of the `plugins` group.
+    fn json_error(cmd: &mut Command) -> (Option<i32>, serde_json::Value) {
+        let out = cmd.output().unwrap();
+        let doc = serde_json::from_slice::<serde_json::Value>(&out.stdout);
+        assert!(doc.is_ok(), "{}", String::from_utf8_lossy(&out.stdout));
+        (out.status.code(), doc.unwrap()["error"].clone())
+    }
+
+    /// The failures of `plugins add` and `plugins sync` whose cause names no path outside the
+    /// project show that cause, not the withheld sentence: a path plugin whose manifest the
+    /// loader refuses names its manifest, and a data directory whose `slopvac` entry is a file
+    /// names the plugin store, both without an absolute path.
+    #[test]
+    fn add_and_sync_failures_with_a_path_free_cause_show_it() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let plugin = project.join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}homepage = \"https://example.com/a b\"\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let root = sandbox.dir.path().to_string_lossy().into_owned();
+        let (exit, error) = json_error(sandbox.slopvac().args([
+            "--offline",
+            "plugins",
+            "add",
+            "style",
+            "--source",
+            "plugins/style",
+            "--json",
+        ]));
+        assert_eq!(exit, Some(2), "{error}");
+        assert_eq!(error["code"], "sync-failed", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("slopvac-plugin.toml"), "{message}");
+        assert!(!message.contains(&root), "{message}");
+
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
+        let data = sandbox.dir.path().join("data-file");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("slopvac"), "").unwrap();
+        let (exit, error) = json_error(sandbox.slopvac().env("XDG_DATA_HOME", &data).args([
+            "--offline",
+            "plugins",
+            "sync",
+            "--json",
+        ]));
+        assert_eq!(exit, Some(2), "{error}");
+        assert_eq!(error["code"], "sync-failed", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("plugin store"), "{message}");
+        assert!(!message.contains(&root), "{message}");
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")

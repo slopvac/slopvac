@@ -168,6 +168,25 @@ fn extract(
     extract_targz(bytes, store.path(), Limits::default())
 }
 
+/// An archive made with `tar -C dir -czf out.tar.gz ./` starts with an entry for the root
+/// directory itself, `./`. It names the tree's root, so it is accepted, and the archive extracts
+/// as the same archive without that entry. A file entry that names the root is still refused.
+#[test]
+fn the_root_directory_entry_of_a_dot_archive_names_the_tree_root() {
+    let with_root = Store::new("dot-root");
+    let without = Store::new("dot-root-none");
+    let files = [
+        file("./slopvac-plugin.toml", b"kind = 'data'\n"),
+        file("./docs/readme.md", b"hi"),
+    ];
+    let mut entries = vec![kind("./", b'5', "")];
+    entries.extend(files.iter().map(|e| Entry { ..*e }));
+    let a = extract(&with_root, &archive(&entries)).unwrap();
+    let b = extract(&without, &archive(&files)).unwrap();
+    assert_eq!((a.files, a.hash), (b.files, b.hash));
+    assert_refused_cleanly("dot-root-file", &archive(&[file("./", b"x")]));
+}
+
 fn assert_refused_cleanly(name: &str, bytes: &[u8]) {
     let store = Store::new(name);
     let err = extract(&store, bytes).expect_err(name);

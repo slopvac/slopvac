@@ -304,6 +304,10 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
             cache_unreadable(id, Path::new(&under(path, root)), cause)
         }
         SyncError::StoreMoved { path } => store_moved(Path::new(&under(path, root))),
+        // A fixed phrase and the kind of the failure, never the directory.
+        SyncError::StoreUnprepared { kind, .. } => {
+            crate::messages::sync::store_unprepared(*kind)
+        }
         SyncError::DownloadReplaced
         | SyncError::OfflinePluginMissing { .. }
         | SyncError::ManifestMismatch { .. }
@@ -316,6 +320,11 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::LockMismatch(_)
         // The path is the source as the lock writes it, under the project root.
         | SyncError::PathLink { .. }
+        // The manifest by its file name and a fixed reason of the closed `RuntimeError` list.
+        | SyncError::PythonEnv {
+            source: PyEnvError::Manifest { .. },
+            ..
+        }
         // Catalog sentences that name no path: the install hint, the interpreter directory
         // by its variable only, and the interpreter request, which `is_python_request`
         // limited to a version specifier before any build ran.

@@ -702,7 +702,7 @@ fn bytes_that_break_the_contract_name_no_detail() {
     );
     assert!(
         err.to_string().ends_with(
-            "it does not meet the plugin manifest contract; `slopvac lint` names the problem"
+            "it does not meet the plugin manifest contract; `slopvac plugins validate` on the plugin directory names the problem"
         ),
         "{err}"
     );

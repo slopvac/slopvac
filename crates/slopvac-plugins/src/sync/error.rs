@@ -341,6 +341,18 @@ pub enum SyncError {
     /// The data directory could not be prepared or written.
     #[error("{}", messages::data_dir(.0))]
     Store(String),
+    /// The plugin store under the data directory could not be prepared: one of its directories
+    /// is a link, is not a directory or belongs to another user, or could not be created or
+    /// opened. The text names the directory, as [`Self::Store`] does; the command line shows
+    /// the path-free form that `kind` gives.
+    #[error("{}", messages::data_dir(.detail))]
+    StoreUnprepared {
+        /// What went wrong, with the directory.
+        detail: String,
+        /// The kind of the failed operation, or `None` for a directory that is a link, is not a
+        /// directory or belongs to another user.
+        kind: Option<std::io::ErrorKind>,
+    },
     /// The store root was replaced after sync took its lock. The path is redacted when the
     /// error is made, so no text of the error holds an absolute path.
     #[error("{}", messages::store_moved(path))]

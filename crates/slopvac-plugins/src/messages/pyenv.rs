@@ -777,7 +777,9 @@ pub(crate) enum PyenvPhrase {
     ZipNameNotUtf8,
     /// The manifest breaks the plugin manifest contract.
     #[code("plugins-pyenv-manifest-invalid")]
-    #[text("it does not meet the plugin manifest contract; `slopvac lint` names the problem")]
+    #[text(
+        "it does not meet the plugin manifest contract; `slopvac plugins validate` on the plugin directory names the problem"
+    )]
     ManifestInvalid,
     /// `python` is not a version request.
     #[code("plugins-pyenv-python-not-a-request")]

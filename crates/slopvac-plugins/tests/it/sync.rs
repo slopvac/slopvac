@@ -1696,7 +1696,7 @@ fn a_planted_trees_link_cannot_redirect_extraction_outside_the_store() {
     std::os::unix::fs::symlink(outside.path(), env.data.path().join("slopvac/trees")).unwrap();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
     let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
-    assert!(matches!(err, SyncError::Store(_)), "{err:?}");
+    assert!(matches!(err, SyncError::StoreUnprepared { .. }), "{err:?}");
     let entries: Vec<_> = fs::read_dir(outside.path()).unwrap().flatten().collect();
     assert!(entries.is_empty(), "wrote outside the store: {entries:?}");
 }

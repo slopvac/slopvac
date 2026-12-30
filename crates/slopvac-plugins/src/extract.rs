@@ -390,6 +390,23 @@ impl<R: Read> Read for Guarded<R> {
     }
 }
 
+/// Claim the tar entry named `raw` in `names`, and give its plugin-relative path when it is a
+/// file to write. A directory is claimed and gives `None`. The entry `./` or `.` that
+/// `tar -czf out.tar.gz ./` writes for the root directory names the root of the tree, which
+/// extraction creates, so it claims nothing.
+fn claim_entry(
+    names: &mut HashMap<String, (String, bool)>,
+    raw: &[u8],
+    is_dir: bool,
+) -> Result<Option<String>, ExtractError> {
+    if is_dir && matches!(raw, b"./" | b".") {
+        return Ok(None);
+    }
+    let rel = normalise_entry_path(raw)?;
+    claim_with_parents(names, &rel, is_dir)?;
+    Ok((!is_dir).then_some(rel))
+}
+
 fn normalise_entry_path(raw: &[u8]) -> Result<String, ExtractError> {
     let s = std::str::from_utf8(raw)
         .map_err(|_| refused(TransportPhrase::ExtractPathUtf8.as_static()))?;
@@ -1209,11 +1226,9 @@ fn scan_archive(
         let raw_name = pending_name
             .take()
             .unwrap_or_else(|| entry.path_bytes().into_owned());
-        let rel = normalise_entry_path(&raw_name)?;
-        claim_with_parents(&mut names, &rel, is_dir)?;
-        if is_dir {
+        let Some(rel) = claim_entry(&mut names, &raw_name, is_dir)? else {
             continue;
-        }
+        };
         let parents = new_parents(&dirs, &rel);
         budget.charge(parents.len() + 1)?;
         dirs.extend(parents);
