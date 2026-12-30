@@ -65,7 +65,7 @@ To publish from a dispatch, turn `dry-run` off and start the run on the candidat
 
 ## Promote to stable
 
-The provenance gate (`check_stable` in `scripts/release_provenance.py`) accepts a stable tag when a passed candidate has the same tree, or a tree that differs only in the version that release-please promotes. The gate conditions below list the accepted differences. The steps below cut the final candidate from the tree of the stable release PR, so its tree equals the stable tag's tree.
+The provenance gate (`check_stable` in `scripts/release_provenance.py`) accepts a stable tag when a passed candidate has the same tree, or a tree that differs only in the version that release-please promotes. A passed candidate is a successful push run of `publish-pypi.yml` on the candidate tag whose `heavy / heavy-gate` and "Heavy tier suites" jobs both succeeded. The stable tag inherits that heavy result, because `publish-pypi.yml` runs the heavy tier on candidates only. The gate conditions below list the accepted differences. The steps below cut the final candidate from the tree of the stable release PR, so its tree equals the stable tag's tree.
 
 To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 1 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
 

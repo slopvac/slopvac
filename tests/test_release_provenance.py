@@ -10,8 +10,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 prov = importlib.util.module_from_spec(SPEC)
@@ -67,6 +69,7 @@ def test_release_tags_map_to_versions_and_say_whether_pypi_publishing_applies(
 
 def good_run(candidate: str, **overrides):
     run = {
+        "id": 1,
         "conclusion": "success",
         "status": "completed",
         "event": "push",
@@ -75,6 +78,53 @@ def good_run(candidate: str, **overrides):
         "path": ".github/workflows/publish-pypi.yml",
     }
     return {**run, **overrides}
+
+
+# The candidate run's jobs a stable tag inherits: heavy.yml's gate (called from the job
+# `heavy`) and publish-pypi.yml's suite check.
+HEAVY_GATE_JOB = "heavy / heavy-gate"
+HEAVY_SUITES_JOB = "Heavy tier suites"
+
+
+def heavy_jobs(**conclusions: str | None) -> list[dict]:
+    """The jobs of a candidate run: a build job, the heavy gate and the suite check.
+
+    ``conclusions`` maps ``gate`` or ``suites`` to that job's conclusion, or None to leave
+    the job out.
+    """
+    jobs = [{"name": "Wheels / build (x86_64)", "status": "completed", "conclusion": "success"}]
+    for key, name in (("gate", HEAVY_GATE_JOB), ("suites", HEAVY_SUITES_JOB)):
+        conclusion = conclusions.get(key, "success")
+        if conclusion is not None:
+            jobs.append({"name": name, "status": "completed", "conclusion": conclusion})
+    return jobs
+
+
+def jobs_answer(url: str, jobs: dict[int, list[dict]]) -> str:
+    """The Actions API's paged answer for ``repos/o/r/actions/runs/ID/jobs?...``."""
+    found = re.fullmatch(r"repos/o/r/actions/runs/(?P<id>\d+)/jobs\?(?P<q>.*)", url)
+    assert found, url
+    query = dict(part.split("=") for part in found["q"].split("&"))
+    assert query["filter"] == "latest", url
+    page, per_page = int(query["page"]), int(query["per_page"])
+    listed = [
+        {"id": n, **job}
+        for n, job in enumerate(jobs.get(int(found["id"]), heavy_jobs()), start=1)
+    ]
+    return json.dumps(
+        {"total_count": len(listed), "jobs": listed[(page - 1) * per_page : page * per_page]}
+    )
+
+
+def with_jobs_endpoint(runner: Callable, jobs: dict[int, list[dict]] | None) -> Callable:
+    """``runner`` with the Actions jobs endpoint answered from ``jobs`` (see jobs_answer)."""
+
+    def answer(argv):
+        if argv[:2] == ["gh", "api"] and "/jobs?" in argv[2]:
+            return jobs_answer(argv[2], jobs or {})
+        return runner(argv)
+
+    return answer
 
 
 def _blob_id(content: str) -> str:
@@ -111,8 +161,11 @@ def make_runner(
     runs: dict[str, list[dict]],
     files: dict[str, dict] | None = None,
     fail: tuple[str, ...] = (),
+    jobs: dict[int, list[dict]] | None = None,
 ):
     """Fake git and gh. ``runs`` maps a candidate commit sha to workflow run objects.
+
+    ``jobs`` maps a run id to its jobs; a run it does not name has a passed heavy tier.
 
     ``files`` maps a tree id to its files, for the diff of a candidate and a
     stable tree. A git subcommand in ``fail``, or one without data, raises the
@@ -163,7 +216,7 @@ def make_runner(
             {"workflow_runs": batch[(page - 1) * per_page : page * per_page]}
         )
 
-    return runner
+    return with_jobs_endpoint(runner, jobs)
 
 
 STABLE_SHA = "sha-v3.0.0"
@@ -222,6 +275,73 @@ def test_a_run_must_be_the_candidate_workflow_push_run_of_that_tag_and_commit(ov
     )
     with pytest.raises(ValueError, match="no successful"):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+# A stable tag runs no heavy tier of its own; it inherits the proving candidate's. A candidate
+# run that concluded success with its heavy tier or suite check skipped, failed, cancelled or
+# missing proves nothing.
+@pytest.mark.parametrize("job", ["gate", "suites"])
+@pytest.mark.parametrize("conclusion", ["skipped", "failure", "cancelled", "neutral", None])
+def test_a_candidate_run_without_a_passed_heavy_tier_does_not_prove_the_stable_tag(
+    job, conclusion
+):
+    runner = make_runner(
+        {"v3.0.0": "T1", RC1: "T1"},
+        [RC1],
+        {f"sha-{RC1}": [good_run(RC1)]},
+        jobs={1: heavy_jobs(**{job: conclusion})},
+    )
+    name = HEAVY_GATE_JOB if job == "gate" else HEAVY_SUITES_JOB
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: {name}")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_a_later_run_with_a_passed_heavy_tier_still_proves_the_candidate():
+    runner = make_runner(
+        {"v3.0.0": "T1", RC1: "T1"},
+        [RC1],
+        {f"sha-{RC1}": [good_run(RC1), good_run(RC1, id=2)]},
+        jobs={1: heavy_jobs(suites="skipped")},
+    )
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC1
+
+
+def test_a_candidate_run_with_two_heavy_gate_jobs_does_not_prove_the_stable_tag():
+    jobs = heavy_jobs()
+    runner = make_runner(
+        {"v3.0.0": "T1", RC1: "T1"},
+        [RC1],
+        {f"sha-{RC1}": [good_run(RC1)]},
+        jobs={1: [*jobs, jobs[1]]},
+    )
+    with pytest.raises(ValueError, match=re.escape(f"run 1: {HEAVY_GATE_JOB} is listed 2 times")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_a_candidate_job_list_shorter_than_its_total_fails_closed():
+    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1)]})
+
+    def runner(argv):
+        text = inner(argv)
+        if argv[0] != "gh" or "/jobs?" not in argv[2]:
+            return text
+        body = json.loads(text)
+        body["total_count"] = len(body["jobs"]) + 1
+        return json.dumps(body)
+
+    with pytest.raises(ValueError, match="total_count"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_the_inherited_job_names_are_the_ones_the_candidate_run_lists():
+    # A reusable call lists its jobs as "<caller job> / <job>": publish-pypi.yml calls
+    # heavy.yml from the job `heavy`, which has no name of its own.
+    doc = yaml.load((WORKFLOWS / "publish-pypi.yml").read_text(), Loader=yaml.BaseLoader)
+    heavy = yaml.load((WORKFLOWS / "heavy.yml").read_text(), Loader=yaml.BaseLoader)
+    assert "name" not in doc["jobs"]["heavy"]
+    assert "name" not in heavy["jobs"]["heavy-gate"]
+    assert doc["jobs"]["heavy-suites"]["name"] == HEAVY_SUITES_JOB
+    assert prov.CANDIDATE_JOBS == (HEAVY_GATE_JOB, HEAVY_SUITES_JOB)
 
 
 @pytest.mark.parametrize("tag", ["v03.0.0", "v3.00.0", "v3.0.00"])
@@ -1019,7 +1139,7 @@ def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
         runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
         return json.dumps({"workflow_runs": runs})
 
-    return runner
+    return with_jobs_endpoint(runner, {})
 
 
 @pytest.fixture

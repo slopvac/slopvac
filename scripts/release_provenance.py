@@ -5,7 +5,9 @@ A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
 may publish only when a passed candidate for the same version tested the tree
 being promoted: the same tree, or one that differs only in the changelog and in
 the files release-please versions, where each changed line swaps the
-candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml.
+candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml. A stable tag
+runs no heavy tier and inherits the candidate's: the passed run must list a successful
+``heavy / heavy-gate`` and ``Heavy tier suites`` job (CANDIDATE_JOBS).
 
 Subcommands:
   parse-tag TAG
@@ -14,7 +16,8 @@ Subcommands:
       candidate, or a stable tag of major 3 or later)
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
-      passed candidate tested that tree, up to the version swap described above
+      passed candidate tested that tree, up to the version swap described above,
+      with its heavy tier and suite check successful, not skipped
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
@@ -465,6 +468,59 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
     )
 
 
+# The jobs of the proving candidate run that must each be listed once in its latest attempt and
+# have concluded success. A stable tag runs no heavy tier of its own: it inherits the
+# candidate's. `heavy / heavy-gate` is heavy.yml's gate (scope full, every shipped target),
+# called from publish-pypi.yml's job `heavy`; "Heavy tier suites" is that workflow's check
+# that each Rust suite the release gate once ran passed a test there. A run concludes success
+# with a skipped job, so the run's own conclusion does not show either.
+CANDIDATE_JOBS = ("heavy / heavy-gate", "Heavy tier suites")
+
+
+def _inherited_job_problems(run: dict[str, Any], repo: str, runner: Runner) -> list[str]:
+    """Why ``run`` lacks a successful job of each name in CANDIDATE_JOBS; empty when not.
+
+    Raises ``ValueError`` when the run's job list cannot be read in full.
+    """
+    run_id = run.get("id")
+    if type(run_id) is not int:
+        raise ValueError(f"cannot read a candidate run: its id is {run_id!r}")
+    jobs = _read_pages(
+        lambda argv, timeout=None: runner(argv),
+        f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest",
+        "jobs",
+        f"the jobs of run {run_id}",
+        _Budget(lambda: 0.0, float("inf")),
+    )
+    problems: list[str] = []
+    for name in CANDIDATE_JOBS:
+        found = [job for job in jobs if job.get("name") == name]
+        if len(found) != 1:
+            problems.append(f"run {run_id}: {name} is listed {len(found)} times, not once")
+        elif found[0].get("conclusion") != "success":
+            problems.append(
+                f"run {run_id}: {name} concluded {found[0].get('conclusion')}, not success"
+            )
+    return problems
+
+
+def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner) -> list[str]:
+    """Why no run of the candidate workflow proves ``candidate`` at ``sha``; empty when one does.
+
+    A run proves it when it is that tag's successful push run (``_run_proves``) and it lists a
+    successful job of each name in CANDIDATE_JOBS.
+    """
+    passed = [
+        run for run in _candidate_runs(repo, sha, runner) if _run_proves(run, candidate, sha)
+    ]
+    if not passed:
+        return [f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"]
+    inherited = [_inherited_job_problems(run, repo, runner) for run in passed]
+    if any(not found for found in inherited):
+        return []
+    return [f"{candidate}: {found}" for found in inherited[0]]
+
+
 def _collect_pages(fetch_page: Callable[[int], list], what: str) -> list:
     """Every item of a paged list: ``fetch_page(n)`` returns page ``n``, a short page ends it.
 
@@ -819,14 +875,10 @@ def check_stable(
                 )
                 continue
         sha = runner(["git", "rev-parse", f"{candidate}^{{commit}}"]).strip()
-        if any(
-            _run_proves(run, candidate, sha)
-            for run in _candidate_runs(repo, sha, runner)
-        ):
+        unproven = _candidate_run_problems(candidate, sha, repo, runner)
+        if not unproven:
             return candidate
-        problems.append(
-            f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"
-        )
+        problems.extend(unproven)
     raise ValueError(
         "no passed candidate matches the stable tag: " + "; ".join(problems)
     )

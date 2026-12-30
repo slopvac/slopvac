@@ -194,6 +194,7 @@ def test_a_real_dispatch_run_must_start_on_the_input_tag(tmp_path, ref_type, ref
 def run_the_workflow_would_record(event: str = "push") -> dict:
     """The fields of the API run that a pushed candidate tag produces."""
     return {
+        "id": 7,
         "event": event,
         "status": "completed",
         "conclusion": "success",
@@ -210,6 +211,11 @@ def gate_runner(runs: list[dict]):
         if argv[:2] == ["git", "rev-parse"]:
             return "tree1" if argv[2].endswith("^{tree}") else SHA
         assert argv[:2] == ["gh", "api"]
+        if "/jobs?" in argv[2]:
+            # The jobs this workflow lists for a passed candidate that a stable tag inherits.
+            names = [JOBS["heavy-suites"]["name"], "heavy / heavy-gate"]
+            jobs = [{"id": n, "name": name, "conclusion": "success"} for n, name in enumerate(names)]
+            return json.dumps({"total_count": len(jobs), "jobs": jobs})
         return json.dumps({"workflow_runs": runs})
 
     return runner
