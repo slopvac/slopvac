@@ -3554,6 +3554,9 @@ fn run_trust_data(
     if revoked(&plugin, &current.list, tree.opened.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
+    // The signature is checked as a load checks it, from the cached files and the pins as they
+    // are now, so an entry that no pinned key verifies gets no approval (threat model E8).
+    verify_data_signature(runner, &plugin)?;
     // A project directory read in place pins no content, so what the store would record is a
     // location whatever the tree holds: the tree is checked as a load checks it first, so no
     // trust is recorded for a manifest the load refuses (cli.md, `plugins trust`).
@@ -3608,6 +3611,36 @@ fn run_trust_data(
         },
     )?;
     Ok(0)
+}
+
+/// Check the signature of the data plugin `plugin` as a load checks it
+/// ([`crate::sync::verified_signer`]): an OCI entry needs a signature that a key pinned for its
+/// pair, or the compiled key of the first-party namespace, verifies from the cached files. Any
+/// other source has no signature to check.
+///
+/// # Errors
+/// The load's signature refusal with its own code, such as `signature-invalid` or
+/// `sync-unsigned`. `plugins-trust-inputs` when a cached file is not what its name says, and
+/// the sync failure when the store cannot be read.
+fn verify_data_signature(runner: &Runner<'_>, plugin: &LockedPlugin) -> Result<(), RunError> {
+    let store = Store::new(&runner.dirs.data_dir);
+    match crate::sync::verified_signer(plugin, &store, runner.policy) {
+        Ok(_) => Ok(()),
+        Err(
+            e @ (SyncError::Unsigned { .. }
+            | SyncError::Sign { .. }
+            | SyncError::SignatureDiffersFromLock { .. }),
+        ) => Err(RunError::Failed {
+            source: cause::load_signature(&e),
+        }),
+        Err(e @ SyncError::DigestMismatch { .. }) => Err(RunError::TrustInputs {
+            id: line(plugin.id.as_str()),
+            detail: line(&cause::sync(&runner.dirs.project_root, &e).to_string()),
+        }),
+        Err(e) => Err(RunError::Failed {
+            source: cause::sync(&runner.dirs.project_root, &e),
+        }),
+    }
 }
 
 /// Check that the installed tree of the data plugin `plugin` is the one the lock pins, as a load

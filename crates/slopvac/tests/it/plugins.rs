@@ -4530,6 +4530,36 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// A data plugin's approval follows the same signature gate as a load: after a rotation the
+    /// pair pins only the new key, so the installed tree that the old key signed gets no trust
+    /// record, and the trust store keeps every byte.
+    #[test]
+    fn trust_of_a_data_plugin_after_a_rotation_refuses_the_entry_the_old_key_signed() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &old);
+        pin_through_the_binary(&sandbox, &old);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        rotate_acme(&sandbox, &old, &new);
+        let before = fs::read(trust_file(&sandbox)).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "style"])
+            .assert()
+            .code(2);
+
+        assert_eq!(stderr_code(&out), "signature-invalid");
+        assert_eq!(fs::read(trust_file(&sandbox)).unwrap(), before);
+    }
+
     /// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id
     /// `claimed` in the namespace `namespace`, and no key the policy holds for that namespace has
     /// that id. The tree is installed and every blob matches its name. Sync would refuse the
