@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -226,3 +227,20 @@ def test_the_sidebar_is_the_navigation_tree_in_its_order(tmp_path: Path) -> None
         ("Guides", [("All guides", "v3/guides"), ("C", "v3/guides/c")]),
     ]
     assert not (tmp_path / "site/public/nav.json").exists()
+
+
+def test_real_guide_links_to_the_repository_name_tracked_paths() -> None:
+    # A link with no site route falls back to the file at the release tag, so the file
+    # must be in the tree.
+    pages = build_site.build(build_site.load_site())
+    prefix = f"{build_site.REPO_URL}/blob/{build_site.RELEASE_TAG}/"
+    missing = sorted(
+        {
+            (name, path)
+            for name, page in pages.items()
+            if name.startswith("guides/")
+            for path in re.findall(re.escape(prefix) + r"([^)#?\s]+)", page)
+            if not (ROOT / path).exists()
+        }
+    )
+    assert missing == []

@@ -478,7 +478,7 @@ def test_committed_schemas_contract_and_example_pack_render() -> None:
     import plugin_pages
 
     schemas = plugin_pages.SchemaSet(REAL_SCHEMAS)
-    protocol = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference")
+    protocol = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference", "https://x.test/contract.md")
     assert "| -32002 | `required-feature-missing` |" in protocol["plugins/protocol.md"]
     packs = plugin_pages.generate_packs(
         schemas,
@@ -1021,7 +1021,7 @@ def test_the_real_reference_file_is_published_row_for_row() -> None:
 
     codes = json.loads((ROOT / "docs/reference" / CODES_FILE).read_text())
     schemas = plugin_pages.SchemaSet(REAL_SCHEMAS)
-    page = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference")
+    page = plugin_pages.generate_protocol(schemas, ROOT / "docs" / "reference", "https://x.test/contract.md")
     errors = page["plugins/protocol.md"].split("## Errors")[1].split("## Definitions")[0]
     published = [
         line

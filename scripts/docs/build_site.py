@@ -94,7 +94,11 @@ ACTION_YML = ROOT / "action.yml"
 ROUTES = {
     "docs/reference/cli.md": "cli/index.md",
     "docs/reference/error-codes.md": "reference/error-codes.md",
-    "docs/contract/plugin-protocol.md": "plugins/protocol.md",
+    "README.md": "guides/install.md",
+    "docs/reference/error-codes.json": "reference/error-codes.md",
+    "docs/genres/index.md": "genres/index.md",
+    "docs/plugins/bundled/index.md": "plugins/bundled/index.md",
+    "docs/config/index.md": "config/index.md",
 }
 # Files of the repository that a guide may embed whole, by embed id.
 FILE_EMBEDS = {

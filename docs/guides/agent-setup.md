@@ -34,7 +34,7 @@ A plugin recipe supports a harness that slopvac does not ship. The recipe plans 
 3. Run the command again with `--apply` to write the plan. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
 4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 
-The [CLI reference](../reference/cli.md) lists every flag of setup, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.md) name each refusal.
+The [CLI reference](../reference/cli.md) lists every flag of setup, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.json) name each refusal.
 
 ## Read setup from a script
 
