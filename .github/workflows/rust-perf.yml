@@ -2,8 +2,9 @@ name: Rust performance
 
 # Measures the installed release binary (startup, lint time, peak RSS, size) and
 # uploads the numbers. On ubuntu-24.04, the reference platform of
-# scripts/perf/binary-budgets.toml, the run fails when a value is over its
-# budget. The other platforms report only.
+# scripts/perf/binary-budgets.toml, a peak RSS over its reference gets a note and
+# the run fails only when a scenario did not measure. The other platforms report
+# only.
 
 on:
   schedule:

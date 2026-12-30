@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8"))
 RATCHET = "test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
+# A test name under the wrong binary matches nothing, so the whole selector is compared.
+SELECTOR = f"binary_id(slopvac-engine::it) & {RATCHET}"
 
 
 def test_every_override_that_selects_the_ratchet_shows_its_passing_output() -> None:
@@ -23,4 +25,5 @@ def test_every_override_that_selects_the_ratchet_shows_its_passing_output() -> N
     selecting = {profile: found for profile, found in overrides.items() if found}
     assert set(selecting) >= {"default", "ci"}
     for profile, found in selecting.items():
+        assert [o["filter"] for o in found] == [SELECTOR] * len(found), profile
         assert [o.get("success-output") for o in found] == ["final"] * len(found), profile

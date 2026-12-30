@@ -140,7 +140,7 @@ repos:
         pass_filenames: false
         always_run: true
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
-      # filters, the heavy legs' nightly steps, the coverage tiers, the ci-workflows checkout
+      # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown output, the ci-workflows checkout
       # of test-tools, the CodSpeed profile, the toolchain bootstrap order of every job, the
       # GITHUB_TOKEN write policy, the Nightly re-run rule and weekly full-suite schedule, the
       # gitleaks archive cache, the order of fast-checks' security checks before the checkout,
@@ -154,6 +154,7 @@ repos:
           tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
           tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
           tests/test_nightly_rerun.py tests/test_nightly_weekly_full.py tests/test_gitleaks_cache.py
+          tests/test_accuracy_ratchet_output.py tests/test_rust_coverage_workflow.py
           tests/test_merge_group_ci.py::test_the_security_checks_run_before_any_code_from_the_checkout
           tests/test_release_stable_version.py::test_the_check_runs_on_every_publishing_stable_run_before_any_build
         language: system
@@ -170,7 +171,8 @@ repos:
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
               test_workflow_write_permissions|test_nightly_rerun|test_nightly_weekly_full|
               test_gitleaks_cache|
-              test_merge_group_ci|test_release_stable_version|workflow_files)\.py
+              test_merge_group_ci|test_release_stable_version|workflow_files|
+              test_accuracy_ratchet_output|test_rust_coverage_workflow)\.py
           )$
       # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
       # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
