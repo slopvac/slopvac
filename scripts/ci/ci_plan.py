@@ -129,6 +129,10 @@ def lane_plan(environ: dict[str, str]) -> dict[str, bool]:
 
 # The branch prefix of release-please's pull requests, which it writes in lower case.
 RELEASE_BRANCH_PREFIX = "release-please--"
+# The release-please branch of the 3.x candidate (component `rc`). Merging its pull request creates
+# the rc/vX.Y.Z-rc.N tag that starts publish-pypi.yml, so that pull request runs the workflow's dry
+# run first (the `release-preflight` job).
+RC_RELEASE_BRANCH = "release-please--branches--main--components--rc"
 
 
 def release_pr(environ: dict[str, str]) -> bool:
@@ -146,6 +150,11 @@ def release_pr(environ: dict[str, str]) -> bool:
         and head_repo == environ.get("REPO", "")
         and environ.get("HEAD_REF", "").startswith(RELEASE_BRANCH_PREFIX)
     )
+
+
+def release_preflight(environ: dict[str, str]) -> bool:
+    """The rc release pull request from this repository, whose merge creates an rc tag."""
+    return release_pr(environ) and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
 
 
 def plan(environ: dict[str, str]) -> dict[str, bool]:
@@ -189,6 +198,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
         "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
+        # The rc release pull request dispatches publish-pypi.yml's dry run on its head and waits.
+        "release-preflight": release_preflight(environ),
     }
 
 
@@ -281,6 +292,7 @@ def main() -> int:
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
             out.write(f"rust-os={'true' if result['rust-os'] else 'false'}\n")
             out.write(f"release-pr={json.dumps(release_pr(environ))}\n")
+            out.write(f"release-preflight={json.dumps(result['release-preflight'])}\n")
             for key, runs in lane_plan(environ).items():
                 out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")

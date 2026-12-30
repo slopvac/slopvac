@@ -166,6 +166,8 @@ jobs:
       # `true` when `os_legs` holds a leg: the plan's `rust-os` entry, for the job condition.
       rust-os: ${{ steps.plan.outputs.rust-os }}
       release-pr: ${{ steps.plan.outputs.release-pr }}
+      # `true` on the rc release pull request: the plan's `release-preflight` entry.
+      release-preflight: ${{ steps.plan.outputs.release-preflight }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2295,6 +2297,30 @@ jobs:
     permissions:
       contents: read
 
+  # The release preflight (sjors-agentic/ci-workflows docs/release-preflight.md). Merging the rc
+  # release-please pull request creates the rc/vX.Y.Z-rc.N tag, and that tag starts
+  # publish-pypi.yml. So that pull request, and no other run, first dispatches publish-pypi.yml's
+  # dry run on its own head branch and waits for it; ci-gate fails unless the run succeeds. The tag
+  # is `rc/v` and the head's `.release-please-manifest.json` version, which no tag has yet. On a
+  # branch the dry run builds and tests and never publishes: publish-pypi.yml publishes only on a
+  # tag push, or on a dispatch with dry-run false that starts on the tag itself. release.yml starts
+  # only on a stable vX.Y.Z tag, so an rc tag never runs it.
+  release-preflight:
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.release-preflight == 'true'
+    # yamllint disable-line rule:line-length
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-preflight.yml@48f8135bf65306d73c5760c40f1e4e5877c1189a # feat/release-preflight
+    permissions:
+      actions: write
+      contents: read
+    with:
+      workflows: '[{"workflow": "publish-pypi.yml", "inputs": {"tag": "{tag}", "dry-run": true}}]'
+      tag-format: rc/v{version}
+      # A candidate's dry run takes 75 to 95 minutes (the heavy tier in full).
+      timeout-minutes: 180
+
   # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
   # `changes` succeeded with its plan, every job the plan selected succeeded, and every
   # other gated job skipped; a draft pull request fails it. There is no fast gate: `heavy`
@@ -2322,6 +2348,7 @@ jobs:
       - rust-os
       - action-contract
       - docs-site
+      - release-preflight
     if: >-
       ${{ always() && github.event_name != 'push' && !(
       github.event_name == 'pull_request' &&

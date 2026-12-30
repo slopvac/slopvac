@@ -45,9 +45,16 @@ on:
 # Every job declares its own permissions; the default grants none.
 permissions: {}
 
+# A dry-run dispatch has a group per branch that cancels the dry run in progress there: the release
+# preflight (test.yml `release-preflight`) dispatches one per head of the release pull request, and
+# a stale one would hold back the new one. A tag push and a real dispatch keep the group per tag,
+# which no dry run joins or cancels.
 concurrency:
-  group: publish-pypi-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run &&
+    format('publish-pypi-dry-run-{0}', github.ref) ||
+    format('publish-pypi-{0}', inputs.tag || github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
 
 jobs:
   validate:

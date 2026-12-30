@@ -276,11 +276,14 @@ DIFF_ROUTED = {"rust-os"}
 # Gated jobs that only their own path class routes: a forced run does not select them. A dispatch
 # has no diff, so it skips them, and the heavy tier runs the accuracy ratchet there.
 CLASS_ROUTED = {"accuracy"}
+# Gated jobs that the head branch routes, forced or not: the rc release pull request alone runs the
+# release preflight.
+BRANCH_ROUTED = {"release-preflight"}
 
 
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
-    jobs = set(PLAN_KEYS) - DIFF_ROUTED - CLASS_ROUTED
+    jobs = set(PLAN_KEYS) - DIFF_ROUTED - CLASS_ROUTED - BRANCH_ROUTED
     jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
     return jobs
 
@@ -1140,6 +1143,7 @@ def test_the_plan_and_stages_are_written_side_by_side():
         "heavy",
         "rust-os",
         "release-pr",
+        "release-preflight",
         *LANES,
         "rust_parts",
         "rust_parts_total",
@@ -1344,3 +1348,25 @@ def test_no_job_of_the_release_pr_exception_reads_the_branch_name_itself():
         dict.fromkeys(readers, False)
     )
     assert JOBS["changes"]["outputs"]["release-pr"] == "${{ steps.plan.outputs.release-pr }}"
+
+
+@pytest.mark.parametrize(
+    ("head_ref", "head_repo", "planned"),
+    [
+        ("release-please--branches--main--components--rc", "slopvac/slopvac", True),
+        ("release-please--branches--main--components--slopvac-plugin", "slopvac/slopvac", False),
+        ("release-please--branches--main--components--rc", "someone/slopvac", False),
+        ("feat/x", "slopvac/slopvac", False),
+    ],
+)
+def test_only_the_rc_release_pull_request_runs_the_release_preflight(head_ref, head_repo, planned):
+    context = release_pr_context("pull_request", head_ref, head_repo)
+    env = {key: render(PLAN_STEP["env"][key], context) for key in ("HEAD_REF", "HEAD_REPO", "REPO")}
+    written, printed = run_plan_outputs({**env, "EVENT_NAME": "pull_request", "FORCE_ALL": "false"})
+    assert written is not None, printed
+    assert json.loads(written["plan"])["release-preflight"] is planned
+    needs = {
+        "needs.changes.result": "success",
+        "needs.changes.outputs.release-preflight": written["release-preflight"],
+    }
+    assert evaluate_expr(JOBS["release-preflight"]["if"], {**context, **needs}) is planned
