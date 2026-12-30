@@ -5,7 +5,7 @@
 # No key reads a clock: `median_ms` and `p95_ms` are unknown keys, and the run
 # reports the times without budgeting them.
 #
-# peak_rss_kb and binary_size_bytes: GitHub runner ubuntu-24.04, linux-x86_64,
+# peak_rss_kb: GitHub runner ubuntu-24.04, linux-x86_64,
 # 4 CPUs. Release build of aee8595828 (main), 20 runs after 3 warm-ups,
 # rust-perf.yml runs 47688060627 and 47688809584, 2026-12-06. Each base is the
 # worse of the two runs.
@@ -22,15 +22,16 @@
 # The comments source row was re-measured on 0d4409da6, after #1763: the diagram rules
 # ship on by default (owner decision sc49.21), so the comment-rules-not-run notice
 # names five more rules.
+# The two lint README rows were re-measured at 1567 bytes on 49137eeae, in
+# rust-perf.yml runs 52673591003 and 52675772001, 2026-12-30, after #1867: the
+# fixture's "release candidate" line now gives a prerelease-reference finding.
+# The binary size has no budget (owner 2026-12-30); each run still reports it.
 # Each `# measured` comment gives the base.
 # Budget = factor x base, rounded up:
 #   peak_rss_kb       = 1.25 x base, rounded up to 1024
-#   binary_size_bytes = 1.25 x base, rounded up to 1048576
 #   output_bytes      = 1.25 x base, rounded up to 64
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
-
-binary_size_bytes = 30408704 # measured 24053800
 
 [scenario."startup --version"]
 peak_rss_kb = 12288 # measured 9708
@@ -58,11 +59,11 @@ output_bytes = 320  # measured 232
 
 [scenario."lint README warm"]
 peak_rss_kb = 31744 # measured 24816
-output_bytes = 1536 # measured 1185
+output_bytes = 1984 # measured 1567
 
 [scenario."lint README cold"]
 peak_rss_kb = 31744 # measured 24828
-output_bytes = 1536 # measured 1185
+output_bytes = 1984 # measured 1567
 
 [scenario."lint comments source"]
 peak_rss_kb = 31744 # measured 24616

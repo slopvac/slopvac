@@ -68,24 +68,26 @@ FULL_LIMITS = {"peak_rss_kb": 5000, "output_bytes": 500}
 
 
 def test_budget_lists_only_exceeded_limits():
-    budgets = {
-        "binary_size_bytes": 500,
-        "scenario": {"s": {**FULL_LIMITS, "peak_rss_kb": 800}},
-    }
+    budgets = {"scenario": {"s": {**FULL_LIMITS, "peak_rss_kb": 800}}}
     over = bb.check_budgets(result(60.0), budgets)
-    assert over == ["binary size 1000 > 500 bytes", "s: peak_rss_kb 900 > 800"]
+    assert over == ["s: peak_rss_kb 900 > 800"]
+
+
+def test_the_binary_size_is_not_budgeted():
+    budgets = {"scenario": {"s": FULL_LIMITS}}
+    assert bb.check_budgets(result(60.0, size=10**12), budgets) == []
 
 
 @pytest.mark.parametrize("key", ["median_ms", "p95_ms"])
 def test_a_time_budget_is_an_unknown_key(key):
-    budgets = {"binary_size_bytes": 5000, "scenario": {"s": {**FULL_LIMITS, key: 1.0}}}
+    budgets = {"scenario": {"s": {**FULL_LIMITS, key: 1.0}}}
     assert bb.check_budgets(result(60.0), budgets) == [
         f"budgets: s: unknown budget key {key}"
     ]
 
 
 def test_output_over_its_budget_is_a_violation():
-    budgets = {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    budgets = {"scenario": {"s": FULL_LIMITS}}
     assert bb.check_budgets(result(60.0, output_bytes=500), budgets) == []
     assert bb.check_budgets(result(60.0, output_bytes=501), budgets) == [
         "s: output_bytes 501 > 500"
@@ -93,19 +95,19 @@ def test_output_over_its_budget_is_a_violation():
 
 
 def test_a_scenario_without_an_output_budget_checks_only_its_peak_rss():
-    budgets = {"binary_size_bytes": 5000, "scenario": {"s": {"peak_rss_kb": 5000}}}
+    budgets = {"scenario": {"s": {"peak_rss_kb": 5000}}}
     assert bb.check_budgets(result(60.0, output_bytes=10**9), budgets) == []
 
 
 def test_a_measured_scenario_without_a_budget_entry_is_a_violation():
-    over = bb.check_budgets(result(60.0), {"binary_size_bytes": 5000, "scenario": {}})
+    over = bb.check_budgets(result(60.0), {"scenario": {}})
     assert over == ["s: no budget entry"]
 
 
 def test_an_unbudgeted_scenario_that_failed_is_a_violation():
     failed = result(0, status="error")
     failed["scenarios"][0]["exit_code"] = 3
-    over = bb.check_budgets(failed, {"binary_size_bytes": 5000})
+    over = bb.check_budgets(failed, {})
     assert over == ["s: no budget entry", "s: no measurement (exit 3)"]
 
 
@@ -113,7 +115,7 @@ def test_a_budgeted_scenario_that_failed_is_a_violation():
     failed = result(0, status="error")
     failed["scenarios"][0]["exit_code"] = 3
     over = bb.check_budgets(
-        failed, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+        failed, {"scenario": {"s": FULL_LIMITS}}
     )
     assert over == ["s: no measurement (exit 3)"]
 
@@ -122,14 +124,13 @@ def test_a_missing_measurement_value_is_a_violation():
     partial = result(60.0)
     del partial["scenarios"][0]["output_bytes"]
     over = bb.check_budgets(
-        partial, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+        partial, {"scenario": {"s": FULL_LIMITS}}
     )
     assert over == ["s: output_bytes not measured"]
 
 
 def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
     budgets = {
-        "binary_size_bytes": 5000,
         "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
     }
     assert bb.check_budgets(result(60.0), budgets, full_run=False) == []
@@ -137,7 +138,6 @@ def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
 
 def test_a_full_run_that_misses_a_budgeted_scenario_is_a_violation():
     budgets = {
-        "binary_size_bytes": 5000,
         "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
     }
     assert bb.check_budgets(result(60.0), budgets) == [
@@ -147,7 +147,7 @@ def test_a_full_run_that_misses_a_budgeted_scenario_is_a_violation():
 
 def test_a_full_run_with_no_scenarios_is_a_violation():
     empty = {"binary_size_bytes": 1000, "scenarios": []}
-    budgets = {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    budgets = {"scenario": {"s": FULL_LIMITS}}
     assert bb.check_budgets(empty, budgets) == [
         "no scenario measured",
         "s: budgeted but not measured",
@@ -156,7 +156,7 @@ def test_a_full_run_with_no_scenarios_is_a_violation():
 
 def test_a_full_run_with_no_scenarios_and_no_budgets_is_a_violation():
     empty = {"binary_size_bytes": 1000, "scenarios": []}
-    assert bb.check_budgets(empty, {"binary_size_bytes": 5000}) == [
+    assert bb.check_budgets(empty, {}) == [
         "no scenario measured"
     ]
 
@@ -196,8 +196,8 @@ def test_a_full_run_with_no_scenarios_and_no_budgets_is_a_violation():
     ],
 )
 def test_a_malformed_scenario_budget_is_an_error_and_nothing_is_compared(limits, error):
-    budgets = {"binary_size_bytes": 1, "scenario": {"s": limits}}
-    # The size budget of 1 byte would be exceeded, but no comparison runs on a bad schema.
+    budgets = {"scenario": {"s": limits}}
+    # No violation list beside the schema error: nothing is compared on a bad schema.
     assert bb.check_budgets(result(60.0), budgets) == [f"budgets: {error}"]
 
 
@@ -206,38 +206,27 @@ def test_a_malformed_scenario_budget_is_an_error_and_nothing_is_compared(limits,
     [
         (
             {
-                "binary_size_bytes": 5000,
                 "scenarios": {},
                 "scenario": {"s": FULL_LIMITS},
             },
             "unknown key scenarios",
         ),
         (
-            {"binary_size_bytes": float("nan"), "scenario": {"s": FULL_LIMITS}},
-            "binary_size_bytes nan is not a positive finite number",
+            {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}},
+            "unknown key binary_size_bytes",
         ),
         (
-            {"binary_size_bytes": 0, "scenario": {"s": FULL_LIMITS}},
-            "binary_size_bytes 0 is not a positive finite number",
-        ),
-        (
-            {"binary_size_bytes": 5000, "scenario": {"s": 5}},
+            {"scenario": {"s": 5}},
             "s: budget is not a table",
         ),
         (
-            {"binary_size_bytes": 5000, "scenario": [FULL_LIMITS]},
+            {"scenario": [FULL_LIMITS]},
             "scenario is not a table",
         ),
     ],
 )
 def test_a_malformed_budget_file_is_an_error(budgets, error):
     assert bb.check_budgets(result(60.0), budgets) == [f"budgets: {error}"]
-
-
-def test_a_missing_binary_size_budget_is_a_violation():
-    assert bb.check_budgets(result(60.0), {"scenario": {"s": FULL_LIMITS}}) == [
-        "binary size: no budget entry"
-    ]
 
 
 def test_run_measures_a_real_command_and_records_failures(tmp_path, capsys):
@@ -301,7 +290,6 @@ def enforced_run_of_slow(tmp_path, monkeypatch, peak_rss_limit_kb):
     monkeypatch.setattr(bb, "measure", lambda *args: dict(SLOW))
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        "binary_size_bytes = 1000000000\n"
         f'[scenario."slow"]\npeak_rss_kb = {peak_rss_limit_kb}\noutput_bytes = 100\n'
     )
     scenarios = tmp_path / "s.toml"
@@ -396,8 +384,7 @@ def test_a_job_summary_fifo_without_a_reader_keeps_the_verdict_and_does_not_bloc
     os.mkfifo(summary)
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        "binary_size_bytes = 1\n"
-        '[scenario."ok"]\npeak_rss_kb = 100000000\noutput_bytes = 100000000\n'
+        '[scenario."ok"]\npeak_rss_kb = 1\noutput_bytes = 100000000\n'
     )
     scenarios = tmp_path / "s.toml"
     scenarios.write_text('[[scenario]]\nname = "ok"\nargs = ["-c", "pass"]\n')
@@ -432,9 +419,9 @@ def test_a_job_summary_fifo_without_a_reader_keeps_the_verdict_and_does_not_bloc
     )
     err = done.stderr.splitlines()
     assert done.returncode == 1, done.stderr
-    assert [line for line in err if line.startswith("over budget")] == [
-        f"over budget: binary size {binary.stat().st_size} > 1 bytes"
-    ]
+    over = [line for line in err if line.startswith("over budget")]
+    assert len(over) == 1
+    assert over[0].startswith("over budget: ok: peak_rss_kb ")
     assert [line for line in err if line.startswith("note: cannot add")] == [
         f"note: cannot add the report to the job summary {summary}: "
         f"[Errno {errno.ENXIO}] {os.strerror(errno.ENXIO)}: '{summary}'"
@@ -590,7 +577,7 @@ def test_a_shim_record_without_its_final_newline_is_a_launcher_error(
 
 def test_enforce_fails_when_over_budget(tmp_path):
     budgets = tmp_path / "b.toml"
-    budgets.write_text("binary_size_bytes = 1\n")
+    budgets.write_text('[scenario."ok"]\npeak_rss_kb = 1\n')
     scenarios = tmp_path / "s.toml"
     scenarios.write_text('[[scenario]]\nname = "ok"\nargs = ["-c", "pass"]\n')
     argv = [
@@ -615,7 +602,6 @@ def test_enforce_fails_when_over_budget(tmp_path):
 def test_enforce_fails_on_a_scenario_with_no_budget_entry(tmp_path, capsys):
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        "binary_size_bytes = 1000000000\n"
         '[scenario."budgeted"]\n'
         "peak_rss_kb = 100000000\noutput_bytes = 100000000\n"
     )
@@ -650,7 +636,6 @@ def test_only_an_explicit_scenario_run_skips_the_budgets_it_did_not_select(
     limits = "peak_rss_kb = 100000000\noutput_bytes = 100000000\n"
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        "binary_size_bytes = 1000000000\n"
         f'[scenario."chosen"]\n{limits}'
         f'[scenario."gone"]\n{limits}'
     )
@@ -695,7 +680,6 @@ def test_every_shipped_scenario_has_a_complete_budget():
         budgets = tomllib.load(handle)
     names = {s["name"] for s in bb.load_scenarios()}
     assert set(budgets["scenario"]) == names
-    assert budgets["binary_size_bytes"] > 0
     for name, limits in budgets["scenario"].items():
         assert set(limits) == BUDGET_KEYS, name
         assert all(value > 0 for value in limits.values()), name
@@ -728,10 +712,9 @@ def test_real_binary_accepts_every_shipped_scenario():
     assert failures == []
 
 
-# The peak RSS and binary size limits of the budgets file before the output budgets.
+# The peak RSS limits of the budgets file before the output budgets.
 # Adding a budget does not raise these; raising one needs the rule in "Installed binary
 # budgets" in docs/release/readiness-gate.md.
-SHIPPED_BINARY_SIZE_BYTES = 30408704
 SHIPPED_PEAK_RSS_KB = {
     "startup --version": 12288,
     "startup rules json": 27648,
@@ -752,7 +735,7 @@ def shipped_budgets() -> dict[str, Any]:
 
 
 def at_the_limits(budgets: dict[str, Any], over: int) -> dict[str, Any]:
-    """A result `over` above each peak RSS and size limit, and at each output limit."""
+    """A result `over` above each peak RSS limit, and at each output limit."""
     scenarios = [
         {
             "name": name,
@@ -762,22 +745,18 @@ def at_the_limits(budgets: dict[str, Any], over: int) -> dict[str, Any]:
         }
         for name, limits in budgets["scenario"].items()
     ]
-    return {"binary_size_bytes": budgets["binary_size_bytes"] + over, "scenarios": scenarios}
+    return {"binary_size_bytes": 1, "scenarios": scenarios}
 
 
-def test_the_shipped_peak_rss_and_size_limits_are_unchanged_and_enforced():
+def test_the_shipped_peak_rss_limits_are_unchanged_and_enforced():
     budgets = shipped_budgets()
-    assert budgets["binary_size_bytes"] == SHIPPED_BINARY_SIZE_BYTES
     assert {
         name: limits["peak_rss_kb"] for name, limits in budgets["scenario"].items()
     } == SHIPPED_PEAK_RSS_KB
     assert bb.check_budgets(at_the_limits(budgets, 0), budgets) == []
     assert bb.check_budgets(at_the_limits(budgets, 1), budgets) == [
-        f"binary size {SHIPPED_BINARY_SIZE_BYTES + 1} > {SHIPPED_BINARY_SIZE_BYTES} bytes",
-        *(
-            f"{name}: peak_rss_kb {limit + 1} > {limit}"
-            for name, limit in SHIPPED_PEAK_RSS_KB.items()
-        ),
+        f"{name}: peak_rss_kb {limit + 1} > {limit}"
+        for name, limit in SHIPPED_PEAK_RSS_KB.items()
     ]
 
 
@@ -788,7 +767,7 @@ def test_a_budget_file_that_breaks_the_schema_stops_the_run_before_it_measures(
     marker = tmp_path / "ran"
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        'binary_size_bytes = 1000000000\n[scenario."s"]\npeak_rss_kb = 1\nmedian_ms = 1\n'
+        '[scenario."s"]\npeak_rss_kb = 1\nmedian_ms = 1\n'
     )
     scenarios = tmp_path / "s.toml"
     scenarios.write_text(
@@ -930,7 +909,6 @@ HUGE = 10**309
 
 def test_a_huge_negative_integer_limit_is_a_budget_error_not_a_traceback():
     budgets = {
-        "binary_size_bytes": 1,
         "scenario": {"s": {**FULL_LIMITS, "output_bytes": -HUGE}},
     }
     assert bb.budget_errors(budgets) == [
@@ -940,7 +918,6 @@ def test_a_huge_negative_integer_limit_is_a_budget_error_not_a_traceback():
 
 def test_a_huge_positive_integer_limit_is_a_valid_limit_not_a_traceback():
     budgets = {
-        "binary_size_bytes": HUGE,
         "scenario": {"s": {**FULL_LIMITS, "output_bytes": HUGE}},
     }
     assert bb.budget_errors(budgets) == []
@@ -1165,7 +1142,6 @@ def enforced_quiet_run_without_io_counts(tmp_path, capsys) -> str:
     """
     budgets = tmp_path / "b.toml"
     budgets.write_text(
-        "binary_size_bytes = 1000000000\n"
         '[scenario."quiet"]\npeak_rss_kb = 100000000\noutput_bytes = 100\n'
     )
     scenarios = tmp_path / "s.toml"
