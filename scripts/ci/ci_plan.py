@@ -127,6 +127,27 @@ def lane_plan(environ: dict[str, str]) -> dict[str, bool]:
     }
 
 
+# The branch prefix of release-please's pull requests, which it writes in lower case.
+RELEASE_BRANCH_PREFIX = "release-please--"
+
+
+def release_pr(environ: dict[str, str]) -> bool:
+    """A release-please pull request from this repository.
+
+    It reads EVENT_NAME, HEAD_REF (the event's head branch), HEAD_REPO (the head repository)
+    and REPO (this repository). A fork's branch never counts, whatever its name, and the prefix
+    must match in case. GitHub's `startsWith` ignores case, so the jobs and steps that skip on a
+    release pull request read this answer, the `release-pr` output, instead of testing the ref.
+    """
+    head_repo = environ.get("HEAD_REPO", "")
+    return (
+        environ.get("EVENT_NAME", "") == "pull_request"
+        and head_repo != ""
+        and head_repo == environ.get("REPO", "")
+        and environ.get("HEAD_REF", "").startswith(RELEASE_BRANCH_PREFIX)
+    )
+
+
 def plan(environ: dict[str, str]) -> dict[str, bool]:
     """One boolean per gated job: true when the job must run and succeed."""
     force_all = environ.get("FORCE_ALL", "") == "true"
@@ -139,11 +160,6 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         return force_all or any(flag(environ, n) for n in names)
 
     heavy = event == "workflow_dispatch"
-    # A release-please pull request bumps versions and changelogs only. Its run of the Action
-    # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
-    release_pr = event == "pull_request" and environ.get("HEAD_REF", "").startswith(
-        "release-please--"
-    )
     lanes = lane_plan(environ)
     # The test build and the shards follow the one Rust test selection
     # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
@@ -169,7 +185,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "rust-build-checks": on("rust"),
         # The OS-surface legs that scripts/ci/os_surface.py planned from the changed files.
         "rust-os": environ.get("OS_LEGS", "") not in ("", "[]"),
-        "action-contract": on("action") and not release_pr,
+        # A release-please pull request bumps versions and changelogs only. Its run of the Action
+        # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
+        "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
     }
 
@@ -262,6 +280,7 @@ def main() -> int:
             out.write(f"stages={stage_text}\n")
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
             out.write(f"rust-os={'true' if result['rust-os'] else 'false'}\n")
+            out.write(f"release-pr={json.dumps(release_pr(environ))}\n")
             for key, runs in lane_plan(environ).items():
                 out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")

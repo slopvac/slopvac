@@ -165,6 +165,7 @@ jobs:
       os_legs: ${{ steps.os.outputs.os_legs }}
       # `true` when `os_legs` holds a leg: the plan's `rust-os` entry, for the job condition.
       rust-os: ${{ steps.plan.outputs.rust-os }}
+      release-pr: ${{ steps.plan.outputs.release-pr }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -313,9 +314,11 @@ jobs:
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
           OS_LEGS: ${{ steps.os.outputs.os_legs }}
-          # Only a pull request from this repository passes its branch: a fork cannot name one
-          # `release-please--…` to drop a check.
-          HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+          # The one release-please classification (ci_plan.py `release_pr`): a fork's branch
+          # never counts, and the prefix matches in case, which `startsWith` here would not.
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: python3 scripts/ci/ci_plan.py
 
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
@@ -590,16 +593,13 @@ jobs:
         id: hooks-tree
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
+          # The `changes` job's one release-please classification (scripts/ci/ci_plan.py).
+          RELEASE_PR: ${{ needs.changes.outputs.release-pr }}
         run: |
           set -euo pipefail
           ref=HEAD
-          if [ "$EVENT_NAME" = pull_request ] && [[ "$HEAD_REF" == release-please--* ]] &&
-            [ "$HEAD_REPO" = "$REPO" ]; then
+          if [ "$RELEASE_PR" = true ]; then
             # The merge commit's second parent is the head this run tested. The bot force-pushes
             # its branch, so the event's head SHA can name a commit the fetch no longer has.
             ref="$(git rev-parse HEAD^2)"
@@ -1224,9 +1224,7 @@ jobs:
       # A release-please pull request from this repository skips it: it bumps versions and
       # changelogs only, and the merge queue checks the merged tree.
       - name: No-hand-json allow list
-        if: >-
-          ${{ !(startsWith(github.head_ref, 'release-please--') &&
-          github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ needs.changes.outputs.release-pr != 'true' }}
         env:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -2161,12 +2159,12 @@ jobs:
   action-contract:
     name: Composite action contract
     needs: changes
-    # A release-please pull request skips it, as the plan does (scripts/ci/ci_plan.py); only a
-    # pull request has a head ref, so the queue and a push still run it.
+    # A release-please pull request skips it, as the plan does: both read the `changes` job's
+    # one classification (scripts/ci/ci_plan.py `release_pr`), which the queue and a push never
+    # match.
     if: >-
       !cancelled() && needs.changes.result == 'success' &&
-      !(startsWith(github.head_ref, 'release-please--') &&
-        github.event.pull_request.head.repo.full_name == github.repository) && (
+      needs.changes.outputs.release-pr != 'true' && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.action == 'true'
       )
