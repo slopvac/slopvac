@@ -423,6 +423,12 @@ pub(crate) enum AgentsText {
     #[code("setup-usage-model-invalid")]
     #[text("invalid reviewer model {model}.")]
     ModelInvalid { model: String },
+    /// The reviewer model is not valid for an `OpenCode` agent file.
+    #[code("setup-reviewer-model-opencode")]
+    #[text(
+        "reviewer model {model} is not valid for opencode; use provider/model, with an optional #variant, such as anthropic/claude-sonnet-5-5#high."
+    )]
+    ModelOpencode { model: String },
     /// The reviewer model is not valid for a Claude Code agent file.
     #[code("setup-reviewer-model-claude")]
     #[text(

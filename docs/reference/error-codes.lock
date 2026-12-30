@@ -2672,6 +2672,7 @@ setup-picks-opencode text
 setup-recipe-only error
 setup-reviewer-model-claude text
 setup-reviewer-model-format error
+setup-reviewer-model-opencode text
 setup-reviewer-model-unset notice
 setup-state-current text
 setup-state-disabled text

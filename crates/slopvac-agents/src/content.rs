@@ -91,17 +91,30 @@ pub const INHERIT: &str = "inherit";
 /// The commented placeholder written when no reviewer model is set.
 pub const MODEL_PLACEHOLDER: &str = "# model: <a model from a different family than the author's>";
 
+/// Whether `model` has the `OpenCode` form `provider/model`, with an optional `#variant`: a
+/// provider and a model id, neither empty.
+fn is_provider_model(model: &str) -> bool {
+    let name = model.split_once('#').map_or(model, |(name, _)| name);
+    name.split_once('/')
+        .is_some_and(|(provider, id)| !provider.is_empty() && !id.is_empty())
+}
+
 /// Check a reviewer model against the dialect of the agent file.
 ///
 /// Claude Code takes an alias, a `claude-*` model ID or `inherit`. `OpenCode` takes
-/// `provider/model` with an optional `#variant` and has no `inherit`; the caller
-/// treats `inherit` as unset before it gets here.
+/// `provider/model` with an optional `#variant` and has no `inherit`, which stands for no
+/// model there, so it passes and the caller writes the placeholder.
 ///
 /// # Errors
 /// A message that names the accepted forms.
 pub fn check_model_format(format: AgentFormat, model: &str) -> Result<(), String> {
     match format {
-        AgentFormat::Opencode => Ok(()),
+        // `inherit` reaches here and stands for no model, which writes the placeholder.
+        AgentFormat::Opencode if model == INHERIT || is_provider_model(model) => Ok(()),
+        AgentFormat::Opencode => Err(AgentsText::ModelOpencode {
+            model: quoted(model),
+        }
+        .to_string()),
         AgentFormat::Claude => {
             if model == INHERIT
                 || CLAUDE_MODEL_ALIASES.contains(&model)
