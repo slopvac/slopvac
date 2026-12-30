@@ -102,6 +102,7 @@ FILE_EMBEDS = {
     "file/fence-tagger-plugin": ("packages/slopvac-plugin/examples/fence-tagger/plugin.py", "python"),
     "file/workflow-lint": ("examples/github-workflow-lint.yml", "yaml"),
     "file/workflow-reviewdog": ("examples/github-workflow-reviewdog.yml", "yaml"),
+    "file/workflow-fork-comment": ("examples/github-workflow-fork-comment.yml", "yaml"),
     "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
     "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
 }
