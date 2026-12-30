@@ -245,15 +245,25 @@ fn an_intact_entry_loads_under_the_key_pinned_for_its_namespace() {
 }
 
 /// The lock is project text, so a `signature` table that someone deleted does not turn a
-/// signed artifact into one that needs no signature.
-#[test]
-fn an_entry_whose_lock_records_no_signature_is_refused_as_unsigned_and_loads_nothing() {
+/// signed artifact into one that needs no signature. That holds with no key pinned for the
+/// pair too: `sync` installs no unsigned OCI entry, so no load reads one either.
+#[rstest::rstest]
+#[case::with_a_pinned_key(true)]
+#[case::with_no_key_pinned_for_the_pair(false)]
+fn an_entry_whose_lock_records_no_signature_is_refused_as_unsigned_and_loads_nothing(
+    #[case] pin: bool,
+) {
     let old = signed_fixture::Key::primary();
     let w = World::signed_by(&old);
     let lock = w.lock("");
     let before = w.store_bytes();
+    let policy = if pin {
+        pinned(&[old.public()])
+    } else {
+        KeyPolicy::default()
+    };
 
-    let result = load(&w, &lock, &pinned(&[old.public()]));
+    let result = load(&w, &lock, &policy);
 
     assert_eq!(result.as_ref().ok(), None, "nothing from the entry loads");
     let err = result.unwrap_err();

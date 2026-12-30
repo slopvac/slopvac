@@ -177,21 +177,23 @@ pub fn pinned_signer<'p>(
         })
 }
 
-/// The key that signed `plugin`, for a load. For an OCI entry whose registry host and namespace
-/// have a key in `policy`, the cached statement and signature that sync stored must verify
-/// against that key, with the checks of [`Syncer::verify_cached_signature`], and the key comes
-/// from the verified bytes. An entry with no key for its pair is checked as [`pinned_signer`]
-/// checks it. `None` for a source that is not OCI, and for an unsigned entry with no key for its
-/// pair.
+/// The key that signed `plugin`, for a load. An OCI entry whose lock records no signature is
+/// refused first, whatever the policy holds: `sync` installs no unsigned OCI entry, so a load
+/// reads none either. For an OCI entry whose registry host and namespace have a key in `policy`,
+/// the cached statement and signature that sync stored must verify against that key, with the
+/// checks of [`Syncer::verify_cached_signature`], and the key comes from the verified bytes. A
+/// signed entry with no key for its pair is checked as [`pinned_signer`] checks it. `None` for a
+/// source that is not OCI.
 ///
 /// Every load of a synced plugin calls this before it reads the plugin's tree. It reads the
 /// cache only, and never the network.
 ///
 /// # Errors
-/// As [`pinned_signer`], and for a pair with a key: [`SyncError::Unsigned`] when the lock
-/// records no signature, [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the
-/// cached signature is missing or does not verify, or names another key than the lock, and the
-/// cache failures of [`Syncer::verify_cached_signature`].
+/// [`SyncError::Unsigned`] when the lock of an OCI entry records no signature. As
+/// [`pinned_signer`], and for a pair with a key: [`SyncError::Sign`] or
+/// [`SyncError::SignatureDiffersFromLock`] when the cached signature is missing or does not
+/// verify, or names another key than the lock, and the cache failures of
+/// [`Syncer::verify_cached_signature`].
 pub fn verified_signer<'p>(
     plugin: &LockedPlugin,
     store: &Store,
@@ -200,6 +202,12 @@ pub fn verified_signer<'p>(
     let SourceKind::Oci(text) = plugin.source.kind() else {
         return Ok(None);
     };
+    // Checked before the policy: an entry with no key for its pair is no less unsigned.
+    if plugin.signature.is_none() {
+        return Err(SyncError::Unsigned {
+            id: plugin.id.clone(),
+        });
+    }
     let reference =
         Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
             SyncError::Fetch {
@@ -210,11 +218,6 @@ pub fn verified_signer<'p>(
     let namespace = reference.repository.split('/').next().unwrap_or_default();
     if !policy.holds_keys_for(&reference.registry, namespace) {
         return pinned_signer(plugin, policy);
-    }
-    if plugin.signature.is_none() {
-        return Err(SyncError::Unsigned {
-            id: plugin.id.clone(),
-        });
     }
     // The key id the lock names must be pinned for the pair, before any cached file is read.
     pinned_signer(plugin, policy)?;
