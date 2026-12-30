@@ -50,7 +50,19 @@ PR_URIS = [
 ]
 
 
-def bench_uris() -> list[str]:
+def display(item: str) -> str:
+    """The `Display` text of one `args` item: a `&str` literal or a decimal integer literal,
+    whose `_` separators are not part of the value."""
+    if re.fullmatch(r"\d[\d_]*", item):
+        return item.replace("_", "")
+    return item.strip('"')
+
+
+def bench_sources() -> dict[str, str]:
+    return {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in BENCH_FILES}
+
+
+def bench_uris(sources: dict[str, str] | None = None) -> list[str]:
     """Every case of the two benchmark files, named `file::function[argument]` as the runtime does.
 
     Read from the sources, so a new benchmark or argument joins the list without an edit here.
@@ -58,8 +70,7 @@ def bench_uris() -> list[str]:
     crates/divan_compat/src/compat/uri.rs); a top-level function has no module part.
     """
     uris = []
-    for rel in BENCH_FILES:
-        text = (ROOT / rel).read_text(encoding="utf-8")
+    for rel, text in (sources or bench_sources()).items():
         for bench in re.finditer(
             r"#\[divan::bench\((?P<attrs>.*?)\)\]\s*fn (?P<name>\w+)", text, re.S
         ):
@@ -73,7 +84,7 @@ def bench_uris() -> list[str]:
                 assert const, items
                 items = const[1]
             for item in items.strip("[]").split(","):
-                uris.append(f"{rel}::{bench['name']}[{item.strip().strip(chr(34))}]")
+                uris.append(f"{rel}::{bench['name']}[{display(item.strip())}]")
     return uris
 
 
@@ -132,6 +143,15 @@ def test_the_benchmark_sources_name_the_cases_the_runtime_ran():
     uris = bench_uris()
     assert sorted(uris) == sorted(RUNTIME_URIS)
     assert set(PR_URIS) <= set(uris)
+
+
+@pytest.mark.parametrize(("literal", "recorded"), [("1_000", True), ("1000", True), ("1_001", False)])
+def test_an_integer_argument_is_compared_by_value_not_spelling(literal, recorded):
+    sources = bench_sources()
+    rel = "crates/slopvac-engine/benches/lint.rs"
+    sources[rel], count = re.subn(r"args = \[250, 500, [\d_]+\]", f"args = [250, 500, {literal}]", sources[rel])
+    assert count == 1
+    assert (sorted(bench_uris(sources)) == sorted(RUNTIME_URIS)) is recorded
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch", "release"])

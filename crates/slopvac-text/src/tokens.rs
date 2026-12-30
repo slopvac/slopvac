@@ -430,7 +430,7 @@ mod tests {
         PROPER_NAME_SRC, Pass, QUOTED_SPAN, QUOTED_SPAN_SRC, URL_OR_PATH, URL_OR_PATH_SRC,
         find_all, number_with_unit_src, tokens,
     };
-    use crate::pattern::Pattern;
+    use crate::pattern::{Pattern, scans_during};
     use crate::rewrite::compat;
 
     /// The pattern before it learned to skip a failed chain. It is the reference for
@@ -713,35 +713,64 @@ mod tests {
         }
     }
 
-    /// The passes with a precondition, each with a text that holds it and one that does not.
+    /// Counting the words of a text scans it for paths only when it holds a `/`.
     #[rstest]
-    #[case::slash_missing(Pass::needing(&URL_OR_PATH, Needs::Slash), "no path, only words\n\n", false)]
-    #[case::slash_present(Pass::needing(&URL_OR_PATH, Needs::Slash), "a/b", true)]
-    #[case::digit_missing(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "words and\n\n blanks.", false)]
-    #[case::ascii_digit(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "words 5", true)]
-    #[case::digit_of_another_script(Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit), "\u{663}", true)]
-    #[case::no_precondition(Pass::of(&PAREN_SPAN), "", true)]
-    fn a_pass_runs_on_a_text_that_may_hold_its_match(
-        #[case] pass: Pass,
+    #[case::slash_missing("no path, only words\n\n", 0)]
+    #[case::slash_present("see a/b now", 1)]
+    fn tokens_scans_for_paths_only_with_a_slash(
         #[case] text: &str,
-        #[case] runs: bool,
-    ) {
-        assert_eq!(pass.can_match(text), runs);
+        #[case] expected: usize,
+    ) -> TestResult {
+        let (words, scans) = scans_during(&URL_OR_PATH, || tokens(text));
+        words?;
+        assert_eq!(scans, expected);
+        Ok(())
+    }
+
+    /// Counting the words of a text scans it for numbers only when it may hold a digit.
+    #[rstest]
+    #[case::digit_missing("words and\n\n blanks.", 0)]
+    #[case::ascii_digit("words 5", 1)]
+    #[case::digit_of_another_script("words \u{663}", 1)]
+    fn tokens_scans_for_numbers_only_with_a_digit(
+        #[case] text: &str,
+        #[case] expected: usize,
+    ) -> TestResult {
+        let (words, scans) = scans_during(&NUMBER_WITH_UNIT, || tokens(text));
+        words?;
+        assert_eq!(scans, expected);
+        Ok(())
+    }
+
+    /// The stream the quoted spans are read in skips the path scan as the count does.
+    #[rstest]
+    #[case::slash_missing("say 'two words'\n\n", 0)]
+    #[case::slash_present("say 'see a/b' now", 1)]
+    fn the_quote_stream_scans_for_paths_only_with_a_slash(
+        #[case] text: &str,
+        #[case] expected: usize,
+    ) -> TestResult {
+        let (stream, scans) = scans_during(&URL_OR_PATH, || super::quote_stream(text));
+        assert!(stream?.is_some(), "a quoted text has a stream");
+        assert_eq!(scans, expected);
+        Ok(())
     }
 
     /// The precondition is a promise: a pass that is skipped would have found nothing.
-    fn skipped_passes_find_nothing(text: &str) -> Result<(), String> {
+    /// Returns, for the path pass and the number pass, whether `text` skipped it.
+    fn skipped_passes_find_nothing(text: &str) -> Result<[bool; 2], String> {
         let passes = [
             Pass::needing(&URL_OR_PATH, Needs::Slash),
             Pass::needing(&NUMBER_WITH_UNIT, Needs::Digit),
         ];
-        for pass in passes.into_iter().filter(|pass| !pass.can_match(text)) {
+        let skipped = passes.map(|pass| !pass.can_match(text));
+        for (pass, _) in passes.into_iter().zip(skipped).filter(|&(_, skip)| skip) {
             let found = find_all(pass.regex, text).map_err(|e| e.to_string())?;
             if !found.is_empty() {
                 return Err(format!("skipped, but found {found:?} in {text:?}"));
             }
         }
-        Ok(())
+        Ok(skipped)
     }
 
     #[test]
@@ -751,12 +780,20 @@ mod tests {
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/corpus"),
             &mut files,
         )?;
+        let mut skips = [0_usize; 2];
         for path in files.iter().step_by(40) {
             // Cut each file into lines, so that some lines hold no slash and no digit.
             for line in std::fs::read_to_string(path)?.lines() {
-                skipped_passes_find_nothing(line)?;
+                for (count, skip) in skips.iter_mut().zip(skipped_passes_find_nothing(line)?) {
+                    *count += usize::from(skip);
+                }
             }
         }
+        // Without a skipped line the loop above checks nothing for that pass.
+        assert!(
+            skips.iter().all(|&count| count > 0),
+            "skipped lines: {skips:?}"
+        );
         Ok(())
     }
 
@@ -765,7 +802,7 @@ mod tests {
         fn a_skipped_pass_finds_nothing_on_random_text(
             pieces in proptest::collection::vec(proptest::sample::select(SCAN_PIECES), 0..60)
         ) {
-            prop_assert_eq!(skipped_passes_find_nothing(&pieces.concat()), Ok(()));
+            prop_assert!(skipped_passes_find_nothing(&pieces.concat()).is_ok());
         }
     }
 

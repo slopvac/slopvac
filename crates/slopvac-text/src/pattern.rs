@@ -280,11 +280,29 @@ impl MeteredPattern {
 
 /// Byte ranges of every non-overlapping match.
 pub(crate) fn find_all(re: &Regex, text: &str) -> Result<Vec<(usize, usize)>, TextError> {
+    #[cfg(test)]
+    SCANNED.with_borrow_mut(|scanned| scanned.push(std::ptr::from_ref(re).addr()));
     Ok(re
         .find_all(text)?
         .into_iter()
         .map(|m| (m.start, m.end))
         .collect())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The address of the pattern of each [`find_all`] call on this thread.
+    static SCANNED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How many times [`find_all`] scans with `re` while `run` runs on this thread.
+#[cfg(test)]
+pub(crate) fn scans_during<T>(re: &Regex, run: impl FnOnce() -> T) -> (T, usize) {
+    SCANNED.with_borrow_mut(Vec::clear);
+    let out = run();
+    let address = std::ptr::from_ref(re).addr();
+    let scans = SCANNED.with_borrow(|scanned| scanned.iter().filter(|&&a| a == address).count());
+    (out, scans)
 }
 
 /// Whether `re` matches in `text`. Patterns passed here begin with `^`.
