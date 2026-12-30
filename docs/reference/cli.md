@@ -759,7 +759,7 @@ Usage: slopvac plugins new [OPTIONS] <name>
 | Argument | Description |
 | --- | --- |
 | `<NAME>` | The id of the new plugin. Required. |
-| `--kind` | The kind of the new plugin: data or code. Default: data. Values: `data`, `code`. Default: `data`. |
+| `--kind` | The kind of the new plugin. Default: data, the one kind this command creates. Values: `data`. Default: `data`. |
 | `--dir` | The directory to create the plugin in. Default: a directory named after the id. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |

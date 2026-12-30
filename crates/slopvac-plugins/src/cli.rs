@@ -1116,7 +1116,12 @@ pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
                     Arg::new("kind")
                         .long("kind")
                         .value_name("KIND")
-                        .value_parser(["data", "code"])
+                        // `code` parses so that `new` refuses it with its own code
+                        // (plugins.md, section 8), but help offers only what `new` creates.
+                        .value_parser([
+                            clap::builder::PossibleValue::new("data"),
+                            clap::builder::PossibleValue::new("code").hide(true),
+                        ])
                         .default_value("data")
                         .help(render(&CliText::ArgKind)),
                 )

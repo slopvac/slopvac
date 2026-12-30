@@ -213,6 +213,29 @@ fn new_refuses_a_destination_that_is_a_link_and_leaves_its_target_alone() {
     );
 }
 
+/// Each kind that `plugins new --help` offers creates a plugin: a kind that `new` refuses is
+/// hidden from the possible values that help lists.
+#[test]
+fn every_kind_that_help_offers_is_created() {
+    let tree = slopvac_cli::cli::command();
+    let new = tree
+        .find_subcommand("plugins")
+        .and_then(|p| p.find_subcommand("new"))
+        .unwrap();
+    let kind = new.get_arguments().find(|a| a.get_id() == "kind").unwrap();
+    let offered: Vec<String> = kind
+        .get_possible_values()
+        .into_iter()
+        .filter(|v| !v.is_hide_set())
+        .map(|v| v.get_name().to_owned())
+        .collect();
+    assert_ne!(offered, Vec::<String>::new());
+    for name in offered {
+        let sandbox = Sandbox::new();
+        sandbox.plugins(&["new", "acme", "--kind", &name]).code(0);
+    }
+}
+
 #[rstest::rstest]
 #[case::reserved(&["new", "core"], "plugin-id-invalid")]
 #[case::not_a_slug(&["new", "Acme"], "plugin-id-invalid")]
