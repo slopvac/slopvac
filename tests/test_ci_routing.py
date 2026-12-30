@@ -186,14 +186,10 @@ def run_fallback_build(script: str, tmp: Path) -> Path:
 
 
 def fallback_builds() -> list:
-    """The three fallback build steps, each with the binary restore step of its job."""
+    """The two fallback build steps, each with the binary restore step of its job."""
     jobs = [
         (JOBS["fast-checks"]["steps"], "docs: build the slopvac binary"),
         (load("markdown-audit.yml")["jobs"]["warm-cache"]["steps"], "Build the slopvac binary"),
-        (
-            load("markdown-audit.yml")["jobs"]["inventory-and-audit"]["steps"],
-            "Build the slopvac binary",
-        ),
     ]
     found = []
     for position, (steps, build_name) in enumerate(jobs):
@@ -350,8 +346,8 @@ RUST_JOBS = {
         ({"plugins"}, set()),
         ({"a11y"}, {"a11y"}),
         ({"accuracy"}, {"accuracy"}),
-        # The fuzz-lock check, the generated files, the lint suites and the Markdown audit
-        # are parts of fast-checks, which always runs.
+        # The fuzz-lock check, the generated files and the lint suites are parts of
+        # fast-checks, which always runs.
         ({"fuzz-locks"}, set()),
         ({"generated"}, set()),
         ({"docs"}, set()),

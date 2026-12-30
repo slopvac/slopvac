@@ -3,8 +3,7 @@
 rules:
   # self-repository flags every `uses: ./...`. These workflows call this repository's
   # own reusable workflows and the product action on purpose (action-test.yml tests it).
-  # markdown-audit.yml:124 calls the composite action of this repository, and accuracy.yml,
-  # heavy.yml and rust-coverage.yml call the pinned-docutils one. The `$/...` syntax
+  # accuracy.yml, heavy.yml and rust-coverage.yml call the pinned-docutils action. The `$/...` syntax
   # that zizmor 1.33.1 suggests fails actionlint (it reads the path as a missing ref) and the
   # hash-pin audit of the pinned zizmor, so the call keeps `./...`.
   self-repository:
@@ -18,7 +17,6 @@ rules:
       - release.yml
       - test.yml
       - ts-sdk.yml
-      - markdown-audit.yml:124
       - accuracy.yml:60
       - heavy.yml:147
       - rust-coverage.yml:49

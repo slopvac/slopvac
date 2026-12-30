@@ -325,8 +325,8 @@ jobs:
   #   the merge-group dependency review and the first-party plugin checks;
   # - hooks: the repository's prek hooks (.pre-commit-config.yaml);
   # - lint suites: the agnix steering gate, lychee, markdownlint, the complexity budget,
-  #   shellcheck, pinact's version-comment check and this repository's own prose gate;
-  # - markdown audit: every tracked Markdown document (.github/actions/markdown-audit);
+  #   shellcheck, pinact's version-comment check and this repository's own prose gate,
+  #   which lints the whole tree on a forced run;
   # - generated: every committed generated file, regenerated and compared.
   #
   # Each part keeps the routing of the job it replaced: a step whose part the change did not
@@ -779,12 +779,11 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning {} +
 
-      # The prose gate and the Markdown audit both run the 3.x binary built from this checkout.
-      # No release exists to pin before 3.0.0, so the checkout is the version, and neither needs
-      # Vale. The binary comes from the cache that the `warm-cache` job of markdown-audit.yml
-      # writes on main; a change to Rust, a schema or a contract file misses it and builds. The
-      # audit runs on the `docs` class and the prose gate on `lint` and `docs`, so the `docs`
-      # class restores the binary for both. It lives under the runner's temp directory, not
+      # The prose gate runs the 3.x binary built from this checkout. No release exists to pin
+      # before 3.0.0, so the checkout is the version, and it needs no Vale. The binary comes from
+      # the cache that the `warm-cache` job of markdown-audit.yml writes on main; a change to
+      # Rust, a schema or a contract file misses it and builds. The prose gate runs on `lint` and
+      # `docs`, so the `docs` class restores the binary. It lives under the runner's temp directory, not
       # target/: the `generated` class runs rust-cache after this restore, and rust-cache
       # rewrites target/, which deleted a binary restored there (run 51649934902).
       - name: "docs: restore the trusted-main debug binary"
@@ -899,18 +898,6 @@ jobs:
           fi
           echo "slopvac exited $status"
           exit "$status"
-
-      # --- markdown audit ------------------------------------------------------------------
-      - name: "markdown audit: audit tracked Markdown"
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') &&
-          steps.history.outcome == 'success' && steps.uv.outcome == 'success' &&
-          steps.binary.outcome == 'success' &&
-          (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
-        uses: ./.github/actions/markdown-audit
-        with:
-          slopvac-bin: ${{ runner.temp }}/slopvac-bin/slopvac
 
       # --- generated -----------------------------------------------------------------------
       # Every committed generated file has one check: regenerate it in place, then fail on a git

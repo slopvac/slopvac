@@ -1,10 +1,10 @@
-name: Markdown audit
-# test.yml runs the audit as a part of its `fast-checks` job (.github/actions/markdown-audit). This
-# workflow keeps the cache writer and a manual run of the audit alone.
+name: Docs binary cache
+# The trusted writer of the debug binary and cargo cache that the `prose` gate of test.yml's
+# `fast-checks` job restores. The Markdown audit this workflow once ran is gone: the prose gate
+# lints the whole tree on a forced run, and lychee checks the links. The file keeps its name so
+# the cache writer's history stays in one place.
 on:
-  workflow_dispatch:
-  # The trusted writer of the debug binary and cargo cache that this audit and the `prose`
-  # gate of test.yml's `fast-checks` job restore (job `warm-cache`). test.yml runs those for pull
+  # The writer job is `warm-cache`. test.yml runs those for pull
   # requests and the merge queue only, so a push to main needs a trigger of its own. A pull request
   # never writes the cache.
   push:
@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   # Builds the debug binary on main and saves it, and the cargo artifacts, under keys that
-  # hold every input of the build. The audit and the prose gate restore them on a pull request
+  # hold every input of the build. The prose gate restores them on a pull request
   # and the queue, and build only on a miss: a change to Rust, a schema or a contract file.
   warm-cache:
     if: ${{ github.event_name == 'push' }}
@@ -77,51 +77,3 @@ jobs:
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'vendor/**', 'schemas/**', 'keys/**',
             'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
-
-  inventory-and-audit:
-    if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # Two commits: `HEAD^1` of a pull request's merge commit is its base.
-          fetch-depth: 2
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.14.0"
-          enable-cache: true
-      - name: Restore the trusted-main debug binary
-        id: binary
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/slopvac-bin/slopvac
-          key: >-
-            slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
-            hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
-            'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'vendor/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
-      # Restore only: the `warm-cache` job writes it, on main.
-      - name: Cache cargo artifacts
-        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: docs-debug
-          add-job-id-key: "false"
-          save-if: "false"
-      # The cached binary lives outside target/, where rust-cache cannot remove it
-      # (test.yml's `fast-checks` runs rust-cache after it restores the binary).
-      - name: Build the slopvac binary
-        if: ${{ steps.binary.outputs.cache-hit != 'true' }}
-        run: |
-          cargo build --locked -p slopvac
-          install -D -m 0755 target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"
-      - name: Audit tracked Markdown
-        uses: ./.github/actions/markdown-audit
-        with:
-          slopvac-bin: ${{ runner.temp }}/slopvac-bin/slopvac

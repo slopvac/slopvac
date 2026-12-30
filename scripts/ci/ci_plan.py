@@ -23,8 +23,8 @@ own; the `pytest` job holds the other two lanes and the live diagram adapter as 
 its key is true when any of the three is selected. Each lane is also an output of its own, which
 the `pytest` job's steps read.
 
-Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites, the
-Markdown audit and the generated files) runs on every gated event, and `rust-build-checks`
+Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites and
+the generated files) runs on every gated event, and `rust-build-checks`
 (the musl build and the macOS cross-check) runs on the `rust` class. A part the
 change did not select skips inside its job, which still passes.
 

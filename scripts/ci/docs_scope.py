@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Decide how much of the documentation a docs gate lints on this event.
 
-The prose gate and the Markdown audit (both parts of test.yml's `fast-checks` job) lint
-the whole tree. On a pull request that costs minutes for a diff of a few files, so they
-lint the changed documents there. Anything else keeps the whole tree: the merge queue, a
+The prose gate (part of test.yml's `fast-checks` job) lints the whole tree. On a pull
+request that costs minutes for a diff of a few files, so it lints the changed documents
+there. Anything else keeps the whole tree: the merge queue, a
 push, a schedule and a manual run are the checks that cover what a pull request leaves out.
 A change to routing or lint config also keeps the whole tree, because it moves findings in
 documents that the diff does not touch. The impact decision sees both sides of a deletion or a
@@ -35,21 +35,19 @@ from pathlib import Path
 
 DOCUMENT_SUFFIXES = (".md", ".markdown", ".mdx")
 # The suffixes the CLI's directory walk lints (crates/slopvac-fs/src/walk.rs, `PROSE`). The
-# prose gate lints all of them; the Markdown audit reads Markdown only.
+# prose gate lints all of them.
 PROSE_SUFFIXES = (*DOCUMENT_SUFFIXES, ".txt", ".rst", ".html")
 # The starter config, which the prose gate lints in code-comments mode.
 TEMPLATE = "crates/slopvac/templates/slopvac.toml"
 # Paths whose change moves findings in documents the diff does not touch: the routing and
-# lint config, the core rules, the audit and its checks.
+# lint config, the core rules and the gate's own scope.
 WHOLE_TREE_PREFIXES = (
     ".slopvac",
     # The plugin changes findings in documents the diff does not touch.
     "plugins/terms/",
     "crates/slopvac-plugin-loader/core/",
     ".github/workflows/markdown-audit.yml",
-    ".github/actions/markdown-audit/",
     ".github/workflows/test.yml",
-    "scripts/ci/markdown_audit_reports.py",
     "scripts/ci/docs_scope.py",
     TEMPLATE,
 )

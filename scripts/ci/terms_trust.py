@@ -26,8 +26,7 @@ Usage: python3 scripts/ci/terms_trust.py [--check]
 so the file must hold exactly one `sha256:<64 lowercase hex>` line: a split, a comma-separated
 or a second digest fails here, before any lint runs. That line must also be the trust hash the
 binary computes for the directory plugin (`portable_pin`), so a stale pin fails here as well.
-The gate step of test.yml, the composite Markdown audit and `scripts/docs/lint_guides.py` all
-read the pin through it.
+The gate step of test.yml and `scripts/docs/lint_guides.py` both read the pin through it.
 """
 
 from __future__ import annotations
