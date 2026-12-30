@@ -139,6 +139,11 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         return force_all or any(flag(environ, n) for n in names)
 
     heavy = event == "workflow_dispatch"
+    # A release-please pull request bumps versions and changelogs only. Its run of the Action
+    # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
+    release_pr = event == "pull_request" and environ.get("HEAD_REF", "").startswith(
+        "release-please--"
+    )
     lanes = lane_plan(environ)
     # The test build and the shards follow the one Rust test selection
     # (scripts/ci/rust_test_filter.py), as their own `if:` conditions do.
@@ -164,7 +169,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "rust-build-checks": on("rust"),
         # The OS-surface legs that scripts/ci/os_surface.py planned from the changed files.
         "rust-os": environ.get("OS_LEGS", "") not in ("", "[]"),
-        "action-contract": on("action"),
+        "action-contract": on("action") and not release_pr,
         "docs-site": on("docs-site"),
     }
 

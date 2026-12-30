@@ -313,6 +313,9 @@ jobs:
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
           OS_LEGS: ${{ steps.os.outputs.os_legs }}
+          # Only a pull request from this repository passes its branch: a fork cannot name one
+          # `release-please--…` to drop a check.
+          HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
         run: python3 scripts/ci/ci_plan.py
 
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
@@ -599,7 +602,12 @@ jobs:
           ref=HEAD
           if [ "$EVENT_NAME" = pull_request ] && [[ "$HEAD_REF" == release-please--* ]] &&
             [ "$HEAD_REPO" = "$REPO" ]; then
-            ref="$HEAD_SHA"
+            # The merge commit's second parent is the head this run tested. The bot force-pushes
+            # its branch, so the event's head SHA can name a commit the fetch no longer has.
+            ref="$(git rev-parse HEAD^2)"
+            if [ "$ref" != "$HEAD_SHA" ]; then
+              echo "::notice::hooks: the event's head $HEAD_SHA moved; reading the merged head"
+            fi
             echo "::notice::hooks: the release pull request's head $ref, not the merge commit"
           fi
           dir="$RUNNER_TEMP/hooks-tree"
@@ -1241,7 +1249,12 @@ jobs:
       # A merge_group event has no labels and no PR payload, so the queue skips only the
       # growth comparison: the PR run enforced it at the reviewed head, and the queue requires
       # that run. Event data reaches the script through env vars, never inline.
+      # A release-please pull request from this repository skips it: it bumps versions and
+      # changelogs only, and the merge queue checks the merged tree.
       - name: No-hand-json allow list
+        if: >-
+          ${{ !(startsWith(github.head_ref, 'release-please--') &&
+          github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -2176,8 +2189,12 @@ jobs:
   action-contract:
     name: Composite action contract
     needs: changes
+    # A release-please pull request skips it, as the plan does (scripts/ci/ci_plan.py); only a
+    # pull request has a head ref, so the queue and a push still run it.
     if: >-
-      !cancelled() && needs.changes.result == 'success' && (
+      !cancelled() && needs.changes.result == 'success' &&
+      !(startsWith(github.head_ref, 'release-please--') &&
+        github.event.pull_request.head.repo.full_name == github.repository) && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.action == 'true'
       )

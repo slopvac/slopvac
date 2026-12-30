@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two guards on pull requests that steer a release version.
+"""Three guards on pull requests that steer a release version.
 
 The rc.13 cut went wrong when a plugin commit with a `Release-As: 0.1.1` footer also
 touched a root path, and release-please retargeted the root release PR to 0.1.1.
@@ -9,6 +9,8 @@ touched a root path, and release-please retargeted the root release PR to 0.1.1.
   candidate series, a base of `X.Y.Z-rc.N` allows `X.Y.Z-rc.N+1` or the stable `X.Y.Z`. A
   stable base `X.Y.Z` allows only the first candidate `A.B.C-rc.1` of a later version, the
   start of the next cycle in docs/release/candidates.md. No other version passes.
+* Any other PR: the root entry must be a candidate, `X.Y.Z-rc.N`, the resting state between
+  releases. A release PR changes it, so only this guard on other PRs reads it.
 * Any PR whose body has a `Release-As:` line: the changed paths must fall in one package of
   `release-please-config.json`. A path outside every package belongs to the root package.
   This check is advisory: release-please reads the footers of the commits on main, and a
@@ -81,6 +83,24 @@ def check_release_version(base: object, head: object) -> list[str]:
     ]
 
 
+def check_resting_version(head: object) -> list[str]:
+    """Outside a release PR, the root entry holds the last candidate, `X.Y.Z-rc.N`.
+
+    The prerelease strategy bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1; a stable version at rest would
+    restart the count at rc.1 and reuse a published PyPI version. A release PR moves the
+    version on purpose, so check_release_version judges it instead.
+    """
+    version, errors = _version(head, "head")
+    if version is None:
+        return errors
+    if version["n"] is None:
+        return [
+            f"the root release version is {version[0]}, not a candidate; outside a release "
+            "PR the manifest holds the last X.Y.Z-rc.N, so the next release PR bumps N"
+        ]
+    return []
+
+
 def package_of(path: str, packages: list[str]) -> str:
     best = ROOT_PACKAGE
     for package in packages:
@@ -116,11 +136,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     errors: list[str] = []
+    head = json.loads(args.head_manifest.read_text(encoding="utf-8"))
     if args.head_ref.startswith(RELEASE_BRANCH):
         errors += check_release_version(
-            json.loads(args.base_manifest.read_text(encoding="utf-8")),
-            json.loads(args.head_manifest.read_text(encoding="utf-8")),
+            json.loads(args.base_manifest.read_text(encoding="utf-8")), head
         )
+    else:
+        errors += check_resting_version(head)
     packages = [
         p
         for p in json.loads(args.config.read_text(encoding="utf-8"))["packages"]

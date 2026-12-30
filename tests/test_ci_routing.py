@@ -1276,3 +1276,11 @@ def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code
         check=False,
     )
     assert (done.returncode != 0) == bool(code)
+
+
+@pytest.mark.parametrize(("head_ref", "runs"), [("release-please--branches--main", False), ("feat/x", True)])
+def test_a_release_pull_request_plans_no_action_contract_run(head_ref, runs):
+    # A release-please pull request only bumps versions and changelogs; the merge queue still
+    # runs the contract on the merged tree.
+    plan, _ = run_plan({"EVENT_NAME": "pull_request", "HEAD_REF": head_ref, "ACTION": "true"})
+    assert plan["action-contract"] is runs

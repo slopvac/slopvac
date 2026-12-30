@@ -124,11 +124,19 @@ def _inputs(tmp_path: Path, head: str, body: str, files: list[str]) -> list[str]
     ("head", "head_ref", "body", "files", "code"),
     [
         ("0.1.1", "release-please--branches--main", "", ["docs/a.md"], 1),
-        ("0.1.1", "feat/x", "", ["docs/a.md"], 0),
+        ("3.0.0-rc.13", "feat/x", "", ["docs/a.md"], 0),
+        # Between releases main holds the last candidate, so the next release PR bumps rc.N.
+        ("3.0.0", "feat/x", "", ["docs/a.md"], 1),
         ("3.0.0-rc.13", "feat/x", "Release-As: 0.1.1", ["plugins/terms/a", "docs/a.md"], 1),
         ("3.0.0-rc.13", "feat/x", "Release-As: 0.1.1", ["plugins/terms/a\ndocs.md"], 0),
     ],
-    ids=["release-pr-version", "not-a-release-pr", "footer-two-packages", "nul-separated"],
+    ids=[
+        "release-pr-version",
+        "not-a-release-pr",
+        "a-stable-manifest-at-rest",
+        "footer-two-packages",
+        "nul-separated",
+    ],
 )
 def test_main_reads_files_and_sets_the_exit_code(
     tmp_path: Path, head: str, head_ref: str, body: str, files: list[str], code: int
