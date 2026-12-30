@@ -296,8 +296,9 @@ def test_llms_pair_has_canonical_links_and_v3_pages_only(
     out = llms.generate_llms(_pages(), "https://x.org/base/", "v3", docs_base=docs_base)
     assert set(out) == {"llms.txt", "llms-full.txt"}
     links = re.findall(r"\]\((\S+)\)", out["llms.txt"])
-    assert links
-    assert all(link.startswith(f"{root}v3/") for link in links)
+    # The full text export sits beside the index, at the site base; every other link is v3.
+    assert f"{root}llms-full.txt" in links
+    assert all(link.startswith(f"{root}v3/") for link in links if not link.endswith(".txt"))
     assert f"{root}v3/guides/quick-start/" in links
     assert f"Source: {root}v3/guides/quick-start/" in out["llms-full.txt"]
     assert "/base/" not in out["llms-full.txt"] or root.endswith("/base/")

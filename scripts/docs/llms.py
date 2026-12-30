@@ -179,6 +179,7 @@ def generate_llms(
     if sdk:
         index += ["", "## SDKs", ""]
         index += [f"- [{label}]({_url(site_url, api_version, page)})" for label, page in SDK_SECTIONS if page in sdk]
+    index += ["", "## Optional", "", f"- [llms-full.txt]({site_url}llms-full.txt): the guides, the command line index, the error codes and the configuration reference in one file"]
     full = ["# slopvac", "", "> Lint prose and source comments for AI writing patterns and general prose quality.", ""]
     for page in covered:
         body = _absolute_links(pages[page].rstrip("\n"), page, pages, site_url, api_version)

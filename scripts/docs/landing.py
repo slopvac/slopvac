@@ -73,9 +73,11 @@ HOUSE_FILES = ("slopvac.toml", ".slopvac/terms.toml", ".slopvac/banned.toml")
 HOUSE_RULES = ("core:ste-words.word-outside-controlled-vocabulary", "core:terms.casing")
 
 # Link targets the copy may use that are not pages of the neutral tree.
-API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/"})
+API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/", "llms.txt", "llms-full.txt"})
 EXTERNAL = frozenset({
     "https://github.com/slopvac/slopvac",
+    "https://github.com/slopvac/slopvac/blob/main/docs/hooks.md",
+    "https://github.com/slopvac/slopvac/blob/main/docs/ci/megalinter-trunk.md",
     "https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts",
 })
 
