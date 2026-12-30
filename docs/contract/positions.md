@@ -299,7 +299,7 @@ Every format derives from the span and the original bytes. The vectors pin each 
 | Format | Line | Column unit | End | Notes |
 | --- | --- | --- | --- | --- |
 | `text` | 1-based | code points | not shown | `path:line:col` |
-| `json` | 1-based | code points | exclusive | `span` in bytes, plus `start` and `end` as `LineCol` |
+| `json` | 1-based | code points | exclusive | flat `line`, `column`, `end_line` and `end_column`, plus an optional `span` with `start` and `end` byte offsets; see [A finding without a span](#a-finding-without-a-span) and [Binary hosts](#binary-hosts) |
 | SARIF | 1-based | UTF-16 code units | exclusive | `startLine`, `startColumn`, `endLine`, `endColumn`, with `columnKind` set to `utf16CodeUnits` |
 | `rdjsonl` | 1-based | UTF-8 bytes | exclusive | `range.start`, `range.end`; suggestions carry the same range |
 | `codeclimate` | 1-based | none | inclusive | `lines` only |

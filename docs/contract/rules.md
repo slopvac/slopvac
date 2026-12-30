@@ -407,14 +407,21 @@ Rule ids are unique within a category; the loader checks that.
 
 ## Converting 2.x rules
 
-`scripts/contract/convert_rules_v2_to_v3.py` converts a directory of 2.x rule files.
+`scripts/contract/convert_rules_v2_to_v3.py` converts a directory of 2.x rule files. For the core categories it reads four inputs:
+
+- the recorded 2.x YAML rules in `tests/fixtures/rules-2x/` (`--rules-dir` names another directory);
+- `scripts/contract/v3_rule_overrides.json`, the 3.x changes to a converted rule;
+- `scripts/contract/v3_added_rules.json`, the rules that 3.x ships and 2.x never had;
+- `docs/contract/compat/removed-rules.toml`, the 2.x rules that 3.0 drops, which the converter skips.
+
+To change a core rule, edit its entry in the overrides or added-rules file, never a category file under `crates/slopvac-plugin-loader/core/categories/` and never the recorded YAML, then run `python3 scripts/generated.py --write --only core-categories`.
 
 ```sh
 python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--tiers-out FILE] [--prune] [--check]
 ```
 
 It writes one `<category>.json` per category. `--prune` deletes every other `*.json` in `OUT_DIR`.
-`--check` writes nothing: it converts into a temporary directory and exits 1 when the `*.json` files in `OUT_DIR` differ from that output by name or by bytes. `scripts/generated.py` runs it this way when it checks for drift.
+`--check` writes nothing: it converts into a temporary directory and exits 1 when a `*.json` file that the conversion writes is missing from `OUT_DIR` or differs by bytes. An extra file in `OUT_DIR` fails the check only with `--check --prune`, which reports it as obsolete and deletes nothing. `scripts/generated.py` runs `--check --prune` when it checks for drift.
 `tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
@@ -440,6 +447,5 @@ The mapping:
 3.0 removes `tiers`.
 The converter drops the field from every instance.
 With `--tiers-out` it writes the 2.x per-profile dispositions as one JSON file keyed by `<category>.<rule>`.
-That file is the input for the profile mapping, which turns each disposition into a profile threshold or a severity shift.
-Slopvac-8l4.2.10 owns that mapping and its spec.
-This page does not define it.
+The profile mapping turns each disposition into a rule entry of the legacy style for that profile (`core:legacy-strict`, `core:legacy-normal` or `core:legacy-relaxed`), and every profile's `severity_shift` is 0.
+[profiles.md](profiles.md), section 1, defines that mapping.
