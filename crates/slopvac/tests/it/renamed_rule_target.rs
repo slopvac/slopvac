@@ -1,6 +1,6 @@
 //! The alias table for merged rule ids points at rules that ship, and nothing shipped uses it.
 
-/// The table in `slopvac-model` cannot see the core pack, so this pins its targets.
+/// The table in `slopvac-model` cannot see the core plugin, so this pins its targets.
 #[test]
 fn every_alias_target_is_a_shipped_core_rule() {
     let catalog = slopvac_cli::rule_catalog::Catalog::load().expect("catalogue");
@@ -20,7 +20,7 @@ fn old_id_keys<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
 
 /// A core style or genre file reads a bare key as a core rule, so the alias would apply there.
 /// No shipped file names an old id, which keeps that path unused. The files are those the core
-/// pack embeds in the binary, so a file added to that pack alone is checked too.
+/// plugin embeds in the binary, so a file added to that plugin alone is checked too.
 #[test]
 fn no_shipped_core_style_or_genre_names_an_old_rule_id() {
     let (mut styles, mut genres) = (0, 0);

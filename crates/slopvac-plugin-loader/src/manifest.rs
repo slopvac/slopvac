@@ -11,7 +11,7 @@ use crate::messages::PackMessage;
 use schemars::{JsonSchema, Schema, json_schema};
 use semver::{Version, VersionReq};
 use serde_json::Value as Json;
-use slopvac_model::{ApiVersion, PackId, absent_not_null, if_then, number_at_most, x_extensions};
+use slopvac_model::{ApiVersion, PluginId, absent_not_null, if_then, number_at_most, x_extensions};
 use slopvac_plugins::sign::RESERVED_ID;
 use toml::{Table, Value};
 
@@ -89,11 +89,11 @@ fn err(pointer: &str, message: impl Into<String>) -> ManifestError {
     }
 }
 
-/// What a pack is: data only, or data plus a plugin command.
+/// What a plugin is: data only, or data plus a plugin command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema)]
 #[schemars(rename_all = "lowercase", inline)]
 #[non_exhaustive]
-pub enum PackKind {
+pub enum PluginKind {
     /// Rules, styles, genres, terms and taggers. No code.
     Data,
     /// Adds a command for the host to run.
@@ -102,19 +102,20 @@ pub enum PackKind {
 
 /// A path inside a plugin: relative, with forward slashes and no `..` segment. A glob is allowed.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, JsonSchema)]
-// The pattern refuses what `PackPath::parse` refuses: a leading `/`, a drive letter, a backslash
+// The pattern refuses what `PluginPath::parse` refuses: a leading `/`, a drive letter, a backslash
 // anywhere and a `..` segment. Negated classes stand for "any character", newline included,
 // because the engines disagree on what `.` matches.
 #[schemars(
+    rename = "PackPath",
     with = "String",
     extend(
         "minLength" = 1,
         "pattern" = r"^(?![/\\])(?![A-Za-z]:)(?=[^\\]*(?![\s\S]))(?!([^/]*/)*\.\.(/|(?![\s\S])))"
     )
 )]
-pub struct PackPath(String);
+pub struct PluginPath(String);
 
-impl PackPath {
+impl PluginPath {
     /// The path as written.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -143,7 +144,7 @@ impl PackPath {
     }
 }
 
-impl fmt::Display for PackPath {
+impl fmt::Display for PluginPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&slopvac_sanitize::line(&self.0))
     }
@@ -152,7 +153,7 @@ impl fmt::Display for PackPath {
 /// A list of plugin paths with no repeats.
 #[derive(JsonSchema)]
 // Schema only. The reader checks the repeats itself in `Obj::strings`.
-#[schemars(with = "Vec<PackPath>", extend("uniqueItems" = true))]
+#[schemars(with = "Vec<PluginPath>", extend("uniqueItems" = true))]
 struct PathList;
 
 /// Version requirement: comma-separated comparators, each an optional operator (^ ~ = > >= < <=)
@@ -260,31 +261,31 @@ fn provides_schema(schema: &mut Schema) {
 pub struct Provides {
     /// Category files (category.schema.json).
     #[schemars(with = "PathList")]
-    pub categories: Vec<PackPath>,
+    pub categories: Vec<PluginPath>,
     /// Style files (style.schema.json).
     #[schemars(with = "PathList")]
-    pub styles: Vec<PackPath>,
+    pub styles: Vec<PluginPath>,
     /// Genre files (genre.schema.json).
     #[schemars(with = "PathList")]
-    pub genres: Vec<PackPath>,
+    pub genres: Vec<PluginPath>,
     /// Terms files (terms.schema.json).
     #[schemars(with = "PathList")]
-    pub terms: Vec<PackPath>,
+    pub terms: Vec<PluginPath>,
     /// Declarative tagger files (tagger.schema.json).
     #[schemars(with = "PathList")]
-    pub taggers: Vec<PackPath>,
+    pub taggers: Vec<PluginPath>,
     /// Config files that a project may extend as `<plugin>:<name>` (config.schema.json).
     #[schemars(
         description = "Config files that a project may extend as <plugin>:<name> (config.schema.json)."
     )]
     #[schemars(with = "PathList")]
-    pub configs: Vec<PackPath>,
+    pub configs: Vec<PluginPath>,
     /// Markdown snippets that `slopvac prime` appends to a topic.
     #[schemars(with = "PathList")]
-    pub prime: Vec<PackPath>,
+    pub prime: Vec<PluginPath>,
     /// Word blocklist files (blocklist.schema.json).
     #[schemars(with = "PathList")]
-    pub blocklists: Vec<PackPath>,
+    pub blocklists: Vec<PluginPath>,
 }
 
 impl Provides {
@@ -319,7 +320,7 @@ impl Provides {
 #[non_exhaustive]
 pub struct Requirement {
     /// The required plugin.
-    pub id: PackId,
+    pub id: PluginId,
     /// The versions that satisfy the requirement.
     #[schemars(with = "VersionRequest")]
     pub version: VersionReq,
@@ -328,7 +329,7 @@ pub struct Requirement {
 impl Requirement {
     /// Require `id` at the versions `version` allows.
     #[must_use]
-    pub fn new(id: PackId, version: VersionReq) -> Self {
+    pub fn new(id: PluginId, version: VersionReq) -> Self {
         Self { id, version }
     }
 }
@@ -426,10 +427,10 @@ pub const BINARY_FORMATS: &[&str] = &[
 #[schemars(rename_all = "lowercase", inline)]
 #[non_exhaustive]
 pub enum PluginRuntime {
-    /// A program from the pack, or a bare name the plugin's own environment provides.
+    /// A program from the plugin, or a bare name the plugin's own environment provides.
     #[default]
     Native,
-    /// A script of the pack, run by a managed Python interpreter.
+    /// A script of the plugin, run by a managed Python interpreter.
     Python,
 }
 
@@ -654,7 +655,7 @@ pub struct Manifest {
     /// Plugin id. It prefixes every rule id the plugin provides. `core` is reserved for the
     /// built-in plugin.
     #[schemars(transform = plugin_id)]
-    pub id: PackId,
+    pub id: PluginId,
     /// Plugin version.
     #[schemars(with = "String", transform = semver)]
     pub version: Version,
@@ -664,7 +665,7 @@ pub struct Manifest {
     /// data: a data plugin, which holds declarative files only and forbids a plugin table. code:
     /// a code plugin, which requires the plugin table and runs as a subprocess. Either kind may
     /// provide data files.
-    pub kind: PackKind,
+    pub kind: PluginKind,
     /// One-line description.
     #[schemars(length(min = 1), transform = absent_not_null)]
     pub description: Option<String>,
@@ -690,8 +691,12 @@ pub struct Manifest {
     pub provides: Provides,
     /// Plugins this plugin needs. The host resolves them before it loads this one.
     pub requires: Vec<Requirement>,
-    /// The plugin table; present exactly when `kind` is [`PackKind::Code`].
-    #[schemars(transform = absent_not_null)]
+    /// The plugin table; present exactly when `kind` is [`PluginKind::Code`].
+    // The published schema keeps its wording: it has not been reworded to plugin yet.
+    #[schemars(
+        description = "The plugin table; present exactly when `kind` is [`PackKind::Code`].",
+        transform = absent_not_null
+    )]
     pub plugin: Option<PluginTable>,
 }
 
@@ -837,7 +842,7 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
             ));
         }
     }
-    let id = pack_id(root.string("id")?).map_err(|m| err("/id", m))?;
+    let id = parse_plugin_id(root.string("id")?).map_err(|m| err("/id", m))?;
     if id.as_str() == RESERVED_ID && !allow_core {
         return Err(err("/id", "`core` is reserved for the built-in plugin"));
     }
@@ -849,8 +854,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         .and_then(|n| ApiVersion::new(n).ok())
         .ok_or_else(|| err("/slopvac_api", "must be an integer of at least 1"))?;
     let kind = match root.string("kind")? {
-        "data" => PackKind::Data,
-        "code" => PackKind::Code,
+        "data" => PluginKind::Data,
+        "code" => PluginKind::Code,
         _ => {
             return Err(err("/kind", "not a plugin kind (`data` or `code`)"));
         }
@@ -880,10 +885,10 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         .map(|v| parse_plugin(v, "/plugin".to_owned()))
         .transpose()?;
     match (kind, &plugin) {
-        (PackKind::Code, None) => {
+        (PluginKind::Code, None) => {
             return Err(err("", "a code plugin needs a `[plugin]` table"));
         }
-        (PackKind::Data, Some(_)) => {
+        (PluginKind::Data, Some(_)) => {
             return Err(err("", "a data plugin must not have a `[plugin]` table"));
         }
         _ => {}
@@ -904,8 +909,8 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
     })
 }
 
-fn pack_id(s: &str) -> std::result::Result<PackId, String> {
-    PackId::new(s).map_err(|_| {
+fn parse_plugin_id(s: &str) -> std::result::Result<PluginId, String> {
+    PluginId::new(s).map_err(|_| {
         "not a plugin id (lowercase letters, digits and `-`, starting with a letter)".to_owned()
     })
 }
@@ -1055,7 +1060,7 @@ fn parse_provides(value: &Value, pointer: String) -> Result<Provides> {
             "blocklists",
         ],
     )?;
-    let list = |key| obj.strings(key, PackPath::parse);
+    let list = |key| obj.strings(key, PluginPath::parse);
     Ok(Provides {
         categories: list("categories")?,
         styles: list("styles")?,
@@ -1080,7 +1085,7 @@ fn parse_requires(root: &Obj<'_>) -> Result<Vec<Requirement>> {
         .enumerate()
         .map(|(i, item)| {
             let obj = Obj::new(item, format!("/requires/{i}"), &["id", "version"])?;
-            let id = pack_id(obj.string("id")?).map_err(|m| err(&obj.at("id"), m))?;
+            let id = parse_plugin_id(obj.string("id")?).map_err(|m| err(&obj.at("id"), m))?;
             let version = parse_requirement(obj.string("version")?)
                 .map_err(|m| err(&obj.at("version"), m))?;
             Ok(Requirement { id, version })
@@ -1168,7 +1173,7 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
                 ));
             }
             parse_requirement(request).map_err(|m| err(&obj.at("python"), m))?;
-            PackPath::parse(command).map_err(|m| err(&obj.at("command"), m))?;
+            PluginPath::parse(command).map_err(|m| err(&obj.at("command"), m))?;
             if command.starts_with('-') {
                 return Err(err(
                     &obj.at("command"),

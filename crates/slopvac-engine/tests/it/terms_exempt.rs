@@ -12,8 +12,8 @@
 use crate::common;
 
 use common::{core_set, settings};
-use slopvac_engine::{CORE_PACK, Engine, Input, terms_rule_set};
-use slopvac_model::{Document, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, terms_rule_set};
+use slopvac_model::{Document, PluginId};
 use slopvac_terms::TermEntry;
 
 fn term(text: &str) -> TermEntry {
@@ -28,7 +28,7 @@ fn term(text: &str) -> TermEntry {
 
 /// The core rules and the casing rule, with `terms` as the project's terms.
 fn engine(terms: &[&str]) -> Engine {
-    let casing = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let casing = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     Engine::new(vec![core_set(), casing], settings())
         .unwrap()
         .with_term_entries(terms.iter().map(|t| term(t)).collect())
@@ -176,7 +176,7 @@ fn an_ignore_case_term_does_not_exempt_a_lowercase_single_word(
     #[case] text: &str,
     #[case] matched: &str,
 ) {
-    let casing = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let casing = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let engine = Engine::new(vec![core_set(), casing], settings())
         .unwrap()
         .with_term_entries(vec![TermEntry {

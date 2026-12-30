@@ -159,8 +159,8 @@ impl ContentChecks for RunLoaders {
             let Some(id) = entry.get("id").and_then(Json::as_str) else {
                 continue;
             };
-            let pack = match slopvac_plugins::config_id(index + 1, id) {
-                Ok(pack) => pack,
+            let plugin = match slopvac_plugins::config_id(index + 1, id) {
+                Ok(plugin) => plugin,
                 Err(message) => {
                     out.push(invalid(message));
                     continue;
@@ -179,7 +179,7 @@ impl ContentChecks for RunLoaders {
             let SourceKind::Path(rel) = source.kind() else {
                 continue;
             };
-            let dir = match slopvac_plugins::sync::in_place_dir(root, &pack, rel) {
+            let dir = match slopvac_plugins::sync::in_place_dir(root, &plugin, rel) {
                 Ok(Some(dir)) => dir,
                 // Not a directory: an archive in the project, or nothing yet.
                 Ok(None) => continue,
@@ -188,13 +188,13 @@ impl ContentChecks for RunLoaders {
                 // refusal (policies.md, section 1.9).
                 Err(e) => {
                     let refusal = LoadRefusal::Synced(SyncedError::StoreUnreadable {
-                        id: pack.to_string(),
+                        id: plugin.to_string(),
                         source: Box::new(e),
                     });
                     let error = CliError::escaping(refusal.code(), &refusal.to_string());
                     self.reported.borrow_mut().push(Unreadable {
                         root: root.clone(),
-                        id: pack.to_string(),
+                        id: plugin.to_string(),
                     });
                     out.push(finding(declaring_file.clone(), &error, true));
                     continue;

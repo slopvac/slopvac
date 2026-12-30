@@ -24,7 +24,7 @@ mod whole;
 
 pub use edit::{Edit, EditError, apply_edits};
 pub use ids::{
-    ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PackId,
+    ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PluginId,
     RENAMED_RULES, RuleId, SchemaVersion, Severity, is_slug, renamed_rule,
     renamed_rule_allow_reasons,
 };

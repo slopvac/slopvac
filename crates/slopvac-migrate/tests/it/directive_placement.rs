@@ -12,7 +12,7 @@ use proptest::test_runner::RngSeed;
 use serde_json::{Value, json};
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_migrate::{RenameTable, rewrite_directives};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn rule(id: &str, token: &str) -> Value {
@@ -31,7 +31,7 @@ fn engine() -> Engine {
         "rules": [rule("one", "alpha"), rule("two", "beta")]
     });
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         vec![(PathBuf::from("cat.json"), category.to_string())],
         &CompileOptions::default(),
     )

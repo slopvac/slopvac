@@ -13,8 +13,8 @@ use common::{engine, id, rule, tokens};
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, run_cases};
-use slopvac_engine::{CORE_PACK, Engine, diagram_rule_set};
-use slopvac_model::{NoticeLevel, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, diagram_rule_set};
+use slopvac_model::{NoticeLevel, PluginId};
 use slopvac_terms::Blocklist;
 
 /// A rule of `kind` whose only check is one example pair.
@@ -267,16 +267,16 @@ fn judgement() -> Value {
     )
 }
 
-/// The shipped diagram pack, switched on, with a category of its own beside it.
-fn diagram_pack_engine() -> Engine {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+/// The shipped diagram plugin, switched on, with a category of its own beside it.
+fn diagram_plugin_engine() -> Engine {
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let other = common::ruleset(vec![common::category("cat", &[])]);
-    Engine::new(vec![other, pack], common::settings()).unwrap()
+    Engine::new(vec![other, plugin], common::settings()).unwrap()
 }
 
 #[test]
-fn every_example_of_the_shipped_diagram_pack_runs_and_passes() {
-    let report = run_cases(&diagram_pack_engine(), None).unwrap();
+fn every_example_of_the_shipped_diagram_plugin_runs_and_passes() {
+    let report = run_cases(&diagram_plugin_engine(), None).unwrap();
     assert!(report.is_clean(), "{report}");
     // label-run-on has four pairs, and the other four signal rules three pairs each.
     assert_eq!(report.passed(), 32, "{report}");

@@ -8,7 +8,7 @@
 //!
 //! The other modules: the OCI client ([`oci`]), the `.slopvac/plugins.lock`
 //! model ([`lock`]: strict reader, canonical writer, drift diff and the
-//! `outdated` query), [`sync`] (install the lock, status, CI check), the pack
+//! `outdated` query), [`sync`] (install the lock, status, CI check), the plugin
 //! [`index`] reader, builder and search, the [`trust`] store and spawn
 //! gate, the signed revocation list with its cache ([`revoke`]), managed
 //! Python environments for plugins ([`pyenv`]), [`update`], which moves the

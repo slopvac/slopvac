@@ -34,7 +34,7 @@ fn a_match_reports_its_position_span_severity_and_message() {
     assert_eq!(doc.findings.len(), 1);
     let f = &doc.findings[0];
     assert_eq!(*f.rule_id(), id("core:cat.dull"));
-    assert_eq!(f.pack().as_str(), "core");
+    assert_eq!(f.plugin().as_str(), "core");
     assert_eq!(f.category().as_str(), "cat");
     assert_eq!((f.start().line(), f.start().column()), (1, 8));
     let extent = f.extent().unwrap();
@@ -562,9 +562,9 @@ fn a_greek_final_sigma_does_not_defeat_an_allowlisted_phrase() {
 }
 
 #[test]
-fn a_pack_rule_that_matches_one_byte_is_refused_when_the_pack_loads() {
+fn a_plugin_rule_that_matches_one_byte_is_refused_when_the_plugin_loads() {
     // `\C\K\C` on "é" would give a span that starts inside the character. The pattern layer
-    // refuses `\C`, so the pack fails to load with the file and rule named, and no span can
+    // refuses `\C`, so the plugin fails to load with the file and rule named, and no span can
     // reach the code that slices the document.
     let r = rule(
         "bytes",
@@ -573,7 +573,7 @@ fn a_pack_rule_that_matches_one_byte_is_refused_when_the_pack_loads() {
     );
     let (path, source) = common::category("cat", &[r]);
     let err = slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new("core").unwrap(),
+        &slopvac_model::PluginId::new("core").unwrap(),
         vec![(path, source)],
         &slopvac_rules::CompileOptions::default(),
     )
@@ -595,7 +595,7 @@ fn a_match_reset_reports_spans_that_are_safe_to_slice() {
 }
 
 #[test]
-fn a_match_reset_inside_a_lookahead_is_refused_when_the_pack_loads() {
+fn a_match_reset_inside_a_lookahead_is_refused_when_the_plugin_loads() {
     // PCRE2 10.46 rejects `\K` in a lookaround, the only way to leave a start after the end.
     let r = rule(
         "odd",
@@ -604,7 +604,7 @@ fn a_match_reset_inside_a_lookahead_is_refused_when_the_pack_loads() {
     );
     let (path, source) = common::category("cat", &[r]);
     let err = slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new("core").unwrap(),
+        &slopvac_model::PluginId::new("core").unwrap(),
         vec![(path, source)],
         &slopvac_rules::CompileOptions::default(),
     )

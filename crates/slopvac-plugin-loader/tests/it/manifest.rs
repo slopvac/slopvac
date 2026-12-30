@@ -2,7 +2,7 @@
 //! which defect each corpus pointer stands for, and how errors print.
 
 use rstest::rstest;
-use slopvac_plugin_loader::{Manifest, ManifestError, PackKind, PackPath};
+use slopvac_plugin_loader::{Manifest, ManifestError, PluginKind, PluginPath};
 
 const ROOT: &str =
     "schema_version = 3\nid = \"tiny\"\nversion = \"0.1.0\"\nslopvac_api = 1\nkind = \"data\"\n";
@@ -52,10 +52,10 @@ fn a_data_manifest_holds_what_the_file_says() {
     assert_eq!(m.id.as_str(), "acme-docs");
     assert_eq!(m.version.to_string(), "1.2.0");
     assert_eq!(m.slopvac_api.get(), 2);
-    assert_eq!(m.kind, PackKind::Data);
+    assert_eq!(m.kind, PluginKind::Data);
     assert_eq!(m.description.as_deref(), Some("House style."));
     assert_eq!(m.homepage.as_deref(), Some("https://example.com/acme"));
-    let styles: Vec<_> = m.provides.styles.iter().map(PackPath::as_str).collect();
+    let styles: Vec<_> = m.provides.styles.iter().map(PluginPath::as_str).collect();
     assert_eq!(styles, ["styles/acme.toml", "styles/*.toml"]);
     assert_eq!(m.provides.blocklists.len(), 1);
     assert_eq!(m.provides.genres.len(), 0);
@@ -69,7 +69,7 @@ fn a_data_manifest_holds_what_the_file_says() {
 #[test]
 fn a_plugin_manifest_holds_the_declaration() {
     let m = Manifest::parse(PLUGIN).unwrap();
-    assert_eq!(m.kind, PackKind::Code);
+    assert_eq!(m.kind, PluginKind::Code);
     let p = m.plugin.unwrap();
     assert_eq!(p.command, "bin/acme");
     assert_eq!(p.args, ["--stdio"]);

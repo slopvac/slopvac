@@ -26,8 +26,8 @@ use flate2::write::GzEncoder;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::lock::{
-    ConfiguredPack, ConfiguredSource, Lockfile, PackId, PackKind, SourceKind, Version, VersionReq,
-    parse_version_req,
+    ConfiguredPlugin, ConfiguredSource, Lockfile, PluginId, PluginKind, SourceKind, Version,
+    VersionReq, parse_version_req,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::revoke::Revocations;
@@ -35,7 +35,7 @@ use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, PinScope,
     PublicKey, SignError, Statement,
 };
-use slopvac_plugins::sync::{Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer};
+use slopvac_plugins::sync::{Change, MEDIA_PLUGIN_LAYER, Network, Store, SyncError, Syncer};
 use slopvac_plugins::update::{
     GUARD_PATH, Outcome, RequiresChange, UpdateError, UpdateReport, Updater,
 };
@@ -129,8 +129,8 @@ fn release_with(
     not_before: &str,
     plugin_manifest: Option<&str>,
 ) -> Release {
-    let pack = format!("version = \"{version}\"\n");
-    let mut files: Vec<(&str, &[u8])> = vec![("pack.toml", pack.as_bytes())];
+    let plugin = format!("version = \"{version}\"\n");
+    let mut files: Vec<(&str, &[u8])> = vec![("pack.toml", plugin.as_bytes())];
     if let Some(text) = plugin_manifest {
         files.push(("slopvac-plugin.toml", text.as_bytes()));
     }
@@ -140,7 +140,7 @@ fn release_with(
         media_type: Some(MEDIA_MANIFEST.into()),
         artifact_type: Some(artifact_type.into()),
         config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
-        layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
+        layers: vec![Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &layer)],
         subject: None,
         annotations: BTreeMap::from([
             (ANNOTATION_ID.to_owned(), id.to_owned()),
@@ -252,14 +252,14 @@ fn policy(registry: &str, keys: &[&Key]) -> KeyPolicy {
     }
 }
 
-fn pack_id(s: &str) -> PackId {
+fn plugin_id(s: &str) -> PluginId {
     s.parse().unwrap()
 }
 
-fn ranges(entries: &[(&str, &str)]) -> BTreeMap<PackId, VersionReq> {
+fn ranges(entries: &[(&str, &str)]) -> BTreeMap<PluginId, VersionReq> {
     entries
         .iter()
-        .map(|(id, req)| (pack_id(id), parse_version_req(req).unwrap()))
+        .map(|(id, req)| (plugin_id(id), parse_version_req(req).unwrap()))
         .collect()
 }
 
@@ -356,8 +356,8 @@ impl Env {
         &self,
         network: Network<'_>,
         policy: &KeyPolicy,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
     ) -> Result<UpdateReport, UpdateError> {
         self.update_at(self.dir.path(), network, policy, ranges, only)
     }
@@ -366,8 +366,8 @@ impl Env {
         project: &Path,
         network: Network<'_>,
         policy: &KeyPolicy,
-        ranges: &BTreeMap<PackId, VersionReq>,
-        only: &[PackId],
+        ranges: &BTreeMap<PluginId, VersionReq>,
+        only: &[PluginId],
     ) -> Result<UpdateReport, UpdateError> {
         let revocations = self.revocations();
         Updater::new(&self.store(), network, policy, &revocations).update(project, ranges, only)
@@ -404,20 +404,20 @@ fn an_in_range_update_writes_the_newest_version_to_the_lock() {
     assert_eq!(report.exit_code(), 0);
     assert!(report.wrote_lock);
     assert!(
-        matches!(&report.packs[0].outcome, Outcome::Updated { to } if *to == version("1.4.0")),
+        matches!(&report.plugins[0].outcome, Outcome::Updated { to } if *to == version("1.4.0")),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     let lock = env.lock();
-    let pack = lock.get(&pack_id("style")).unwrap();
-    assert_eq!(pack.version, version("1.4.0"));
-    assert_eq!(pack.digest.as_str(), v140.digest);
+    let plugin = lock.get(&plugin_id("style")).unwrap();
+    assert_eq!(plugin.version, version("1.4.0"));
+    assert_eq!(plugin.digest.as_str(), v140.digest);
     assert_eq!(
-        pack.source.to_string(),
+        plugin.source.to_string(),
         format!("oci://{reg}/acme/style:1.4.0")
     );
-    assert!(matches!(pack.source.kind(), SourceKind::Oci(_)));
-    let sig = pack.signature.as_ref().unwrap();
+    assert!(matches!(plugin.source.kind(), SourceKind::Oci(_)));
+    let sig = plugin.signature.as_ref().unwrap();
     assert_eq!(sig.key_id.as_str(), v140.key_id);
     assert_eq!(sig.not_before.as_str(), LATER);
     // Canonical text on disk.
@@ -427,13 +427,13 @@ fn an_in_range_update_writes_the_newest_version_to_the_lock() {
 /// A new version whose signed type names another kind updates, and the lock records the kind
 /// that the verified type names.
 #[rstest::rstest]
-#[case::data_to_code("data", DATA_TYPE, CODE_TYPE, PackKind::Code)]
-#[case::code_to_data("code", CODE_TYPE, DATA_TYPE, PackKind::Data)]
+#[case::data_to_code("data", DATA_TYPE, CODE_TYPE, PluginKind::Code)]
+#[case::code_to_data("code", CODE_TYPE, DATA_TYPE, PluginKind::Data)]
 fn an_update_across_a_kind_change_records_the_new_kind(
     #[case] old_kind: &str,
     #[case] old_type: &str,
     #[case] new_type: &str,
-    #[case] new_kind: PackKind,
+    #[case] new_kind: PluginKind,
 ) {
     let key = Key::new();
     let v120 = release_as(old_type, &key, "style", "1.2.0", FLOOR);
@@ -457,10 +457,10 @@ fn an_update_across_a_kind_change_records_the_new_kind(
     assert_eq!(report.exit_code(), 0);
     assert!(report.wrote_lock);
     let lock = env.lock();
-    let pack = lock.get(&pack_id("style")).unwrap();
-    assert_eq!(pack.version, version("1.3.0"));
-    assert_eq!(pack.digest.as_str(), v130.digest);
-    assert_eq!(pack.kind, new_kind);
+    let plugin = lock.get(&plugin_id("style")).unwrap();
+    assert_eq!(plugin.version, version("1.3.0"));
+    assert_eq!(plugin.digest.as_str(), v130.digest);
+    assert_eq!(plugin.kind, new_kind);
 }
 
 #[test]
@@ -485,9 +485,9 @@ fn a_newer_version_outside_the_range_is_reported_and_not_taken() {
         )
         .unwrap();
 
-    assert_eq!(report.packs[0].outside_range, Some(version("2.0.0")));
-    assert!(matches!(report.packs[0].outcome, Outcome::Updated { .. }));
-    assert_eq!(env.lock().packs()[0].version, version("1.3.0"));
+    assert_eq!(report.plugins[0].outside_range, Some(version("2.0.0")));
+    assert!(matches!(report.plugins[0].outcome, Outcome::Updated { .. }));
+    assert_eq!(env.lock().plugins()[0].version, version("1.3.0"));
 }
 
 #[test]
@@ -511,8 +511,8 @@ fn only_a_newer_version_outside_the_range_leaves_the_lock_alone() {
         )
         .unwrap();
 
-    assert!(matches!(report.packs[0].outcome, Outcome::Unchanged));
-    assert_eq!(report.packs[0].outside_range, Some(version("2.0.0")));
+    assert!(matches!(report.plugins[0].outcome, Outcome::Unchanged));
+    assert_eq!(report.plugins[0].outside_range, Some(version("2.0.0")));
     assert!(!report.wrote_lock);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
@@ -537,12 +537,12 @@ fn a_prerelease_is_not_taken_unless_the_range_names_it() {
             &[],
         )
         .unwrap();
-    assert!(matches!(plain.packs[0].outcome, Outcome::Unchanged));
+    assert!(matches!(plain.plugins[0].outcome, Outcome::Unchanged));
     assert_eq!(
-        plain.packs[0].outside_range, None,
+        plain.plugins[0].outside_range, None,
         "never advertises a prerelease"
     );
-    assert_eq!(env.lock().packs()[0].version, version("1.3.0"));
+    assert_eq!(env.lock().plugins()[0].version, version("1.3.0"));
 
     let named = env
         .update(
@@ -552,8 +552,8 @@ fn a_prerelease_is_not_taken_unless_the_range_names_it() {
             &[],
         )
         .unwrap();
-    assert!(matches!(named.packs[0].outcome, Outcome::Updated { .. }));
-    assert_eq!(env.lock().packs()[0].version, version("1.4.0-rc.1"));
+    assert!(matches!(named.plugins[0].outcome, Outcome::Updated { .. }));
+    assert_eq!(env.lock().plugins()[0].version, version("1.4.0-rc.1"));
 }
 
 #[test]
@@ -577,28 +577,28 @@ fn a_key_that_is_not_pinned_is_refused_and_the_lock_stays() {
 
     assert!(
         matches!(
-            &report.packs[0].outcome,
+            &report.plugins[0].outcome,
             Outcome::Refused(SyncError::Sign {
                 source: SignError::KeyNotPinned { .. },
                 ..
             })
         ),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     assert_eq!(report.exit_code(), 2);
     assert!(!report.wrote_lock);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
-/// The hex digest of the pack layer of `r`.
+/// The hex digest of the plugin layer of `r`.
 fn layer_hex(r: &Release) -> String {
     let manifest: Manifest = serde_json::from_slice(&r.manifest).unwrap();
     let digest = manifest.layers[0].digest.to_string();
     digest.split_once(':').unwrap().1.to_owned()
 }
 
-/// Nothing fetched the pack layer of `r`, and the plugin store holds no copy of it.
+/// Nothing fetched the plugin layer of `r`, and the plugin store holds no copy of it.
 fn assert_no_payload(server: &Server, env: &Env, r: &Release) {
     let layer = layer_hex(r);
     let fetched: Vec<String> = server
@@ -635,11 +635,11 @@ fn a_revoked_artifact_is_refused() {
 
     assert!(
         matches!(
-            &report.packs[0].outcome,
+            &report.plugins[0].outcome,
             Outcome::Refused(SyncError::Revoked { .. })
         ),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     assert_eq!(report.exit_code(), 2);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
@@ -670,11 +670,11 @@ fn a_revoked_signing_key_is_refused() {
 
     assert!(
         matches!(
-            &report.packs[0].outcome,
+            &report.plugins[0].outcome,
             Outcome::Refused(SyncError::Revoked { .. })
         ),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
     assert_no_payload(&server, &env, &v130);
@@ -702,14 +702,14 @@ fn a_statement_older_than_the_locks_floor_is_refused() {
 
     assert!(
         matches!(
-            &report.packs[0].outcome,
+            &report.plugins[0].outcome,
             Outcome::Refused(SyncError::Sign {
                 source: SignError::Rollback(_),
                 ..
             })
         ),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
@@ -759,13 +759,13 @@ fn a_second_update_changes_nothing() {
 
     assert!(first.wrote_lock);
     assert!(!second.wrote_lock);
-    assert!(matches!(second.packs[0].outcome, Outcome::Unchanged));
+    assert!(matches!(second.plugins[0].outcome, Outcome::Unchanged));
     assert_eq!(second.exit_code(), 0);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), after_first);
 }
 
 #[test]
-fn a_named_pack_updates_alone() {
+fn a_named_plugin_updates_alone() {
     let key = Key::new();
     let (s120, s130) = (
         release(&key, "style", "1.2.0", FLOOR),
@@ -789,24 +789,24 @@ fn a_named_pack_updates_alone() {
             Network::Online(&c),
             &policy(&reg, &[&key]),
             &ranges(&[("style", "^1.2"), ("other", "^1.0")]),
-            &[pack_id("style")],
+            &[plugin_id("style")],
         )
         .unwrap();
 
-    assert_eq!(report.packs.len(), 1);
+    assert_eq!(report.plugins.len(), 1);
     let lock = env.lock();
     assert_eq!(
-        lock.get(&pack_id("style")).unwrap().version,
+        lock.get(&plugin_id("style")).unwrap().version,
         version("1.3.0")
     );
     assert_eq!(
-        lock.get(&pack_id("other")).unwrap().version,
+        lock.get(&plugin_id("other")).unwrap().version,
         version("1.0.0")
     );
 }
 
 #[test]
-fn a_refused_pack_does_not_block_the_others() {
+fn a_refused_plugin_does_not_block_the_others() {
     let (key, rogue) = (Key::new(), Key::new());
     let (s120, s130) = (
         release(&key, "style", "1.2.0", FLOOR),
@@ -837,11 +837,11 @@ fn a_refused_pack_does_not_block_the_others() {
     assert_eq!(report.exit_code(), 2);
     let lock = env.lock();
     assert_eq!(
-        lock.get(&pack_id("style")).unwrap().version,
+        lock.get(&plugin_id("style")).unwrap().version,
         version("1.2.0")
     );
     assert_eq!(
-        lock.get(&pack_id("other")).unwrap().version,
+        lock.get(&plugin_id("other")).unwrap().version,
         version("1.1.0")
     );
 }
@@ -860,7 +860,7 @@ fn a_plugin_not_in_the_lock_reports_update_plugin_unknown() {
             Network::Online(&c),
             &policy(&server.registry(), &[&key]),
             &ranges(&[("style", "^1.2")]),
-            &[pack_id("ghost")],
+            &[plugin_id("ghost")],
         )
         .unwrap_err();
 
@@ -890,7 +890,7 @@ fn an_invalid_lock_still_reports_update_failed() {
 }
 
 #[test]
-fn a_pack_not_in_the_lock_is_an_error() {
+fn a_plugin_not_in_the_lock_is_an_error() {
     let key = Key::new();
     let v120 = release(&key, "style", "1.2.0", FLOOR);
     let server = registry(&[("style", &[&v120])]);
@@ -903,7 +903,7 @@ fn a_pack_not_in_the_lock_is_an_error() {
             Network::Online(&c),
             &policy(&server.registry(), &[&key]),
             &ranges(&[("style", "^1.2")]),
-            &[pack_id("ghost")],
+            &[plugin_id("ghost")],
         )
         .unwrap_err();
 
@@ -931,13 +931,13 @@ fn an_unsigned_entry_is_signed_by_update_once_the_key_is_pinned() {
     .unwrap();
 
     let lock = env.lock();
-    let sig = lock.packs()[0].signature.as_ref().unwrap();
+    let sig = lock.plugins()[0].signature.as_ref().unwrap();
     assert_eq!(sig.key_id.as_str(), v130.key_id);
     assert_eq!(sig.not_before.as_str(), LATER);
 }
 
 #[test]
-fn a_pack_without_a_range_is_left_alone() {
+fn a_plugin_without_a_range_is_left_alone() {
     let key = Key::new();
     let (v120, v130) = (
         release(&key, "style", "1.2.0", FLOOR),
@@ -957,7 +957,7 @@ fn a_pack_without_a_range_is_left_alone() {
         )
         .unwrap();
 
-    assert!(matches!(report.packs[0].outcome, Outcome::Unchanged));
+    assert!(matches!(report.plugins[0].outcome, Outcome::Unchanged));
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
@@ -1070,7 +1070,7 @@ fn a_lock_over_the_size_limit_is_refused_and_left_alone() {
     assert_eq!(fs::read(env.lock_path()).unwrap(), huge);
 }
 
-fn two_packs(key: &Key) -> (Vec<Release>, Vec<Release>) {
+fn two_plugins(key: &Key) -> (Vec<Release>, Vec<Release>) {
     (
         vec![
             release(key, "style", "1.2.0", FLOOR),
@@ -1090,7 +1090,7 @@ fn open_guard(env: &Env) -> fs::File {
 #[test]
 fn an_update_gives_up_when_another_holds_the_guard() {
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0], &style[1]])]);
     let env = Env::new();
     let before = env.write_lock(&[entry("style", &server.registry(), &style[0], true)]);
@@ -1122,7 +1122,7 @@ fn an_update_gives_up_when_another_holds_the_guard() {
 #[test]
 fn a_second_update_cannot_run_while_the_first_is_resolving() {
     let key = Key::new();
-    let (style, other) = two_packs(&key);
+    let (style, other) = two_plugins(&key);
     // The first tag-list request announces itself, then waits to be released.
     let (reached_tx, reached_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
@@ -1154,7 +1154,7 @@ fn a_second_update_cannot_run_while_the_first_is_resolving() {
                 Network::Online(&c),
                 &pol,
                 &ranges(&[("style", "^1.2")]),
-                &[pack_id("style")],
+                &[plugin_id("style")],
             )
         });
         reached_rx.recv().unwrap();
@@ -1171,7 +1171,7 @@ fn a_second_update_cannot_run_while_the_first_is_resolving() {
             .update(
                 env.dir.path(),
                 &ranges(&[("other", "^1.0")]),
-                &[pack_id("other")],
+                &[plugin_id("other")],
             );
         assert!(
             matches!(second, Err(UpdateError::Busy { .. })),
@@ -1183,11 +1183,11 @@ fn a_second_update_cannot_run_while_the_first_is_resolving() {
 
     let lock = env.lock();
     assert_eq!(
-        lock.get(&pack_id("style")).unwrap().version,
+        lock.get(&plugin_id("style")).unwrap().version,
         version("1.3.0")
     );
     assert_eq!(
-        lock.get(&pack_id("other")).unwrap().version,
+        lock.get(&plugin_id("other")).unwrap().version,
         version("1.0.0")
     );
 }
@@ -1195,7 +1195,7 @@ fn a_second_update_cannot_run_while_the_first_is_resolving() {
 #[test]
 fn a_second_update_waits_for_the_first_and_both_changes_survive() {
     let key = Key::new();
-    let (style, other) = two_packs(&key);
+    let (style, other) = two_plugins(&key);
     let (reached_tx, reached_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let gate = Mutex::new(Some((reached_tx, release_rx)));
@@ -1228,7 +1228,7 @@ fn a_second_update_waits_for_the_first_and_both_changes_survive() {
                 Network::Online(&c),
                 &pol,
                 &ranges(&[("style", "^1.2")]),
-                &[pack_id("style")],
+                &[plugin_id("style")],
             )
         });
         // The first update is inside resolution and holds the guard.
@@ -1243,7 +1243,7 @@ fn a_second_update_waits_for_the_first_and_both_changes_survive() {
                 .update(
                     env.dir.path(),
                     &ranges(&[("other", "^1.0")]),
-                    &[pack_id("other")],
+                    &[plugin_id("other")],
                 )
         });
         // The second update has found the guard held and is waiting on it.
@@ -1256,11 +1256,11 @@ fn a_second_update_waits_for_the_first_and_both_changes_survive() {
 
     let lock = env.lock();
     assert_eq!(
-        lock.get(&pack_id("style")).unwrap().version,
+        lock.get(&plugin_id("style")).unwrap().version,
         version("1.3.0")
     );
     assert_eq!(
-        lock.get(&pack_id("other")).unwrap().version,
+        lock.get(&plugin_id("other")).unwrap().version,
         version("1.1.0")
     );
 }
@@ -1268,11 +1268,11 @@ fn a_second_update_waits_for_the_first_and_both_changes_survive() {
 #[test]
 fn repeated_sources_list_the_repository_once() {
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0], &style[1]])]);
     let reg = server.registry();
     let env = Env::new();
-    // Four packs, one repository.
+    // Four plugins, one repository.
     let many: Vec<String> = ["a", "b", "c", "d"]
         .iter()
         .map(|id| entry(id, &reg, &style[0], true).replace(&format!("acme/{id}:"), "acme/style:"))
@@ -1309,14 +1309,14 @@ fn oversized_tags_are_ignored_before_they_reach_semver() {
         )
         .unwrap();
 
-    assert!(matches!(report.packs[0].outcome, Outcome::Unchanged));
+    assert!(matches!(report.plugins[0].outcome, Outcome::Unchanged));
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
 #[test]
 fn the_listing_budget_is_shared_across_repositories() {
     let key = Key::new();
-    let (style, other) = two_packs(&key);
+    let (style, other) = two_plugins(&key);
     let server = registry(&[
         ("style", &[&style[0], &style[1]]),
         ("other", &[&other[0], &other[1]]),
@@ -1343,16 +1343,16 @@ fn the_listing_budget_is_shared_across_repositories() {
         .unwrap();
 
     assert_eq!(report.exit_code(), 2);
-    let by_id = |id: &str| report.packs.iter().find(|p| p.id.as_str() == id).unwrap();
+    let by_id = |id: &str| report.plugins.iter().find(|p| p.id.as_str() == id).unwrap();
     assert!(matches!(by_id("other").outcome, Outcome::Updated { .. }));
     assert!(matches!(by_id("style").outcome, Outcome::Refused(_)));
     let lock = env.lock();
     assert_eq!(
-        lock.get(&pack_id("other")).unwrap().version,
+        lock.get(&plugin_id("other")).unwrap().version,
         version("1.1.0")
     );
     assert_eq!(
-        lock.get(&pack_id("style")).unwrap().version,
+        lock.get(&plugin_id("style")).unwrap().version,
         version("1.2.0")
     );
 }
@@ -1425,7 +1425,7 @@ fn assert_one_listing_uses_up_the_budget(
     budget: u64,
 ) {
     let key = Key::new();
-    let (style, other) = two_packs(&key);
+    let (style, other) = two_plugins(&key);
     let (port, seen) = scripted_registry(serve);
     let reg = format!("127.0.0.1:{port}");
     let env = Env::new();
@@ -1450,7 +1450,7 @@ fn assert_one_listing_uses_up_the_budget(
     assert_eq!(report.exit_code(), 2);
     assert!(
         report
-            .packs
+            .plugins
             .iter()
             .all(|p| matches!(p.outcome, Outcome::Refused(_))),
         "{report:?}"
@@ -1540,7 +1540,7 @@ fn bytes_read_before_a_late_page_failure_still_count_against_the_budget() {
     assert_eq!(report.exit_code(), 2);
     assert!(
         report
-            .packs
+            .plugins
             .iter()
             .all(|p| matches!(p.outcome, Outcome::Refused(_))),
         "{report:?}"
@@ -1552,7 +1552,7 @@ fn bytes_read_before_a_late_page_failure_still_count_against_the_budget() {
 #[test]
 fn a_lock_that_grows_during_resolution_is_refused_without_reading_it_whole() {
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let env = Env::new();
     let lock_path = env.lock_path();
     let server = registry_with(&[("style", &[&style[0], &style[1]])], move || {
@@ -1584,7 +1584,7 @@ fn windows_refusal(
     run: impl FnOnce(&Env, &Client, &KeyPolicy) -> Result<UpdateReport, UpdateError>,
 ) {
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0], &style[1]])]);
     let env = Env::new();
     let before = env.write_lock(&[entry("style", &server.registry(), &style[0], true)]);
@@ -1625,7 +1625,7 @@ fn native_windows_update_refuses_to_write_the_lock() {
 #[test]
 fn off_windows_the_same_update_writes_the_lock() {
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0], &style[1]])]);
     let env = Env::new();
     env.write_lock(&[entry("style", &server.registry(), &style[0], true)]);
@@ -1645,7 +1645,7 @@ fn off_windows_the_same_update_writes_the_lock() {
 fn the_guard_file_is_created_private() {
     use std::os::unix::fs::PermissionsExt;
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0]])]);
     let env = Env::new();
     env.write_lock(&[entry("style", &server.registry(), &style[0], true)]);
@@ -1671,7 +1671,7 @@ fn the_guard_file_is_created_private() {
 fn a_guard_file_that_others_can_open_is_refused() {
     use std::os::unix::fs::PermissionsExt;
     let key = Key::new();
-    let (style, _) = two_packs(&key);
+    let (style, _) = two_plugins(&key);
     let server = registry(&[("style", &[&style[0], &style[1]])]);
     let env = Env::new();
     let before = env.write_lock(&[entry("style", &server.registry(), &style[0], true)]);
@@ -1728,10 +1728,10 @@ fn a_synced_updated_lock_installs_the_new_content_and_stays_unchanged() {
     .sync(&lock)
     .unwrap();
 
-    assert_eq!(report.packs[0].change, Change::Installed);
-    assert_eq!(report.packs[0].version, version("1.3.0"));
+    assert_eq!(report.plugins[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].version, version("1.3.0"));
     assert_eq!(
-        fs::read(report.packs[0].tree.join("pack.toml")).unwrap(),
+        fs::read(report.plugins[0].tree.join("pack.toml")).unwrap(),
         b"version = \"1.3.0\"\n"
     );
     assert_eq!(fs::read(env.lock_path()).unwrap(), written);
@@ -1815,17 +1815,17 @@ fn an_update_records_the_requires_of_the_new_manifest_and_reports_the_change() {
 
     let (env, _, report) = update_style(&v130, &key, 1);
 
-    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
-    let pack = env.lock().get(&pack_id("style")).unwrap().clone();
-    assert_eq!(pack.requires, vec![pack_id("b")]);
+    assert_eq!(report.exit_code(), 0, "{:?}", report.plugins);
+    let plugin = env.lock().get(&plugin_id("style")).unwrap().clone();
+    assert_eq!(plugin.requires, vec![plugin_id("b")]);
     assert_eq!(
-        report.packs[0].requires_change,
+        report.plugins[0].requires_change,
         Some(RequiresChange {
-            added: vec![pack_id("b")],
+            added: vec![plugin_id("b")],
             removed: vec![],
         })
     );
-    assert_eq!(report.packs[0].api_change, None);
+    assert_eq!(report.plugins[0].api_change, None);
 }
 
 #[test]
@@ -1839,8 +1839,8 @@ fn a_new_version_for_an_api_this_build_lacks_is_refused_and_the_lock_stays() {
     let (env, before, report) = update_style(&v130, &key, 1);
 
     assert_eq!(report.exit_code(), 2);
-    let Outcome::Refused(e) = &report.packs[0].outcome else {
-        panic!("{:?}", report.packs[0]);
+    let Outcome::Refused(e) = &report.plugins[0].outcome else {
+        panic!("{:?}", report.plugins[0]);
     };
     assert_eq!(e.code(), "plugin-api-unsupported");
     assert_eq!(
@@ -1862,8 +1862,8 @@ fn a_new_version_at_the_api_cap_is_refused_as_unsupported_when_the_host_is_lower
     let (env, before, report) = update_style(&v130, &key, 1);
 
     assert_eq!(report.exit_code(), 2);
-    let Outcome::Refused(e) = &report.packs[0].outcome else {
-        panic!("{:?}", report.packs[0]);
+    let Outcome::Refused(e) = &report.plugins[0].outcome else {
+        panic!("{:?}", report.plugins[0]);
     };
     assert_eq!(e.code(), "plugin-api-unsupported");
     assert_eq!(
@@ -1884,9 +1884,9 @@ fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
 
     let (env, _, report) = update_style(&v130, &key, 2);
 
-    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
-    assert_eq!(env.lock().get(&pack_id("style")).unwrap().slopvac_api, 2);
-    assert_eq!(report.packs[0].api_change, Some((1, 2)));
+    assert_eq!(report.exit_code(), 0, "{:?}", report.plugins);
+    assert_eq!(env.lock().get(&plugin_id("style")).unwrap().slopvac_api, 2);
+    assert_eq!(report.plugins[0].api_change, Some((1, 2)));
 }
 
 /// A manifest that does not match what update verified, or whose lock fields no entry can hold,
@@ -1952,8 +1952,8 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
     let (env, before, report) = update_style(&v130, &key, 1);
 
     assert_eq!(report.exit_code(), 2);
-    let Outcome::Refused(e) = &report.packs[0].outcome else {
-        panic!("{:?}", report.packs[0]);
+    let Outcome::Refused(e) = &report.plugins[0].outcome else {
+        panic!("{:?}", report.plugins[0]);
     };
     assert_eq!((e.code(), e.to_string().as_str()), (code, text));
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
@@ -1973,12 +1973,12 @@ fn update_applies_the_manifest_size_limit(#[case] total: usize, #[case] accepted
     let (env, before, report) = update_style(&v130, &key, 1);
 
     if accepted {
-        assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+        assert_eq!(report.exit_code(), 0, "{:?}", report.plugins);
         assert_ne!(fs::read_to_string(env.lock_path()).unwrap(), before);
     } else {
         assert_eq!(report.exit_code(), 2);
-        let Outcome::Refused(e) = &report.packs[0].outcome else {
-            panic!("{:?}", report.packs[0]);
+        let Outcome::Refused(e) = &report.plugins[0].outcome else {
+            panic!("{:?}", report.plugins[0]);
         };
         assert_eq!(e.code(), "plugin-manifest-mismatch");
         assert_eq!(
@@ -2002,14 +2002,14 @@ fn update_command_line(env: &Env, server: &Server, key: &Key) -> (u8, String) {
         root,
     )
     .unwrap();
-    let packs = vec![ConfiguredPack::new(
-        pack_id("style"),
+    let plugins = vec![ConfiguredPlugin::new(
+        plugin_id("style"),
         source,
         Some(parse_version_req("^1.2").unwrap()),
     )];
     let dirs = Dirs::new(root, root.join("store"), root.join("state"));
     let runner = Runner::new(dirs, Network::Online(&c), &pol, &revocations, NOW)
-        .with_configured_packs(packs)
+        .with_configured_plugins(plugins)
         .with_host_api(1);
     let matches = command()
         .try_get_matches_from(["plugins", "update"])
@@ -2088,8 +2088,8 @@ fn the_reason_for_a_field_never_quotes_the_manifest(#[case] field_text: &str, #[
 
     let (_, _, report) = update_style(&v130, &key, 1);
 
-    let Outcome::Refused(e) = &report.packs[0].outcome else {
-        panic!("{:?}", report.packs[0]);
+    let Outcome::Refused(e) = &report.plugins[0].outcome else {
+        panic!("{:?}", report.plugins[0]);
     };
     let text = e.to_string();
     assert!(
@@ -2119,11 +2119,11 @@ fn update_caches_the_verified_layer_so_an_offline_sync_installs_it() {
             &[],
         )
         .unwrap();
-    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    assert_eq!(report.exit_code(), 0, "{:?}", report.plugins);
     drop(server);
 
     // The manifest and its signature files are cached as an earlier sync would have left them.
-    // The pack layer is not: only update can have stored it.
+    // The plugin layer is not: only update can have stored it.
     let store = env.store();
     let blobs = store.root().join("blobs");
     let hex = |d: &str| d.split_once(':').unwrap().1.to_owned();
@@ -2140,9 +2140,9 @@ fn update_caches_the_verified_layer_so_an_offline_sync_installs_it() {
         .sync(&env.lock())
         .unwrap();
 
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
     assert_eq!(
-        fs::read(report.packs[0].tree.join("pack.toml")).unwrap(),
+        fs::read(report.plugins[0].tree.join("pack.toml")).unwrap(),
         b"version = \"1.3.0\"\n"
     );
 }
@@ -2168,9 +2168,9 @@ fn a_refused_signature_leaves_no_layer_in_the_store() {
         .unwrap();
 
     assert!(
-        matches!(report.packs[0].outcome, Outcome::Refused(_)),
+        matches!(report.plugins[0].outcome, Outcome::Refused(_)),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     let manifest: Manifest = serde_json::from_slice(&v130.manifest).unwrap();
     let layer = manifest.layers[0].digest.to_string();
@@ -2201,11 +2201,11 @@ fn update_leaves_a_damaged_cached_layer_in_place_and_updates_from_a_fresh_fetch(
         )
         .unwrap();
 
-    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    assert_eq!(report.exit_code(), 0, "{:?}", report.plugins);
     assert!(
-        matches!(&report.packs[0].outcome, Outcome::Updated { to } if *to == version("1.3.0")),
+        matches!(&report.plugins[0].outcome, Outcome::Updated { to } if *to == version("1.3.0")),
         "{:?}",
-        report.packs[0]
+        report.plugins[0]
     );
     assert_eq!(fs::read(&damaged).unwrap(), b"not the pack layer");
     assert_eq!(

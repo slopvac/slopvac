@@ -1,28 +1,28 @@
-//! Where a pack's files come from: the binary, or a directory.
+//! Where a plugin's files come from: the binary, or a directory.
 
 use std::path::{Path, PathBuf};
 
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 
-use crate::PackPath;
+use crate::PluginPath;
 use crate::messages::{PackMessage, code_of};
 
-/// File name of the manifest at the root of a pack.
+/// File name of the manifest at the root of a plugin.
 pub const MANIFEST_FILE: &str = "slopvac-plugin.toml";
 
 /// Largest plugin file the directory source reads, in bytes: the cap of a rule or category file
 /// (policies, section 1.9), which is also the largest file a plugin may ship.
 const MAX_FILE_BYTES: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 
-/// Why a pack file could not be read.
+/// Why a plugin file could not be read.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SourceError {
-    /// The pack has no such file.
+    /// The plugin has no such file.
     #[error("the plugin has no file `{}`", slopvac_sanitize::line(.path))]
     Missing {
-        /// The pack-relative path.
+        /// The plugin-relative path.
         path: String,
     },
     /// The file exists but could not be read.
@@ -46,7 +46,7 @@ pub enum SourceError {
     /// A config file is over the config cap. The code and the text are those of `slopvac-config`.
     #[error("{}", slopvac_config::config_size_message(slopvac_sanitize::line(.path), *.cap))]
     ConfigTooLarge {
-        /// The pack-relative path of the config.
+        /// The plugin-relative path of the config.
         path: String,
         /// The cap the file went over, in bytes.
         cap: u64,
@@ -54,19 +54,19 @@ pub enum SourceError {
     /// A file that must be text is not valid UTF-8. The cause keeps the offset only, never the bytes.
     #[error("{}", PackMessage::FileNotText { path: slopvac_sanitize::line(.path) })]
     NotText {
-        /// The pack-relative path of the file.
+        /// The plugin-relative path of the file.
         path: String,
         /// Where the text stops being UTF-8.
         #[source]
         cause: std::str::Utf8Error,
     },
-    /// The pack holds a link.
+    /// The plugin holds a link.
     #[error("{}", PackMessage::FileLink { path: slopvac_sanitize::line(.path) })]
     Link {
-        /// The pack-relative path of the link, or of the listed file whose path runs through one.
+        /// The plugin-relative path of the link, or of the listed file whose path runs through one.
         path: String,
     },
-    /// The pack holds more entries or levels than a pack may.
+    /// The plugin holds more entries or levels than a plugin may.
     #[error("{}", PackMessage::TooManyEntries { limit: MAX_ENTRIES })]
     TooManyEntries,
 }
@@ -91,20 +91,20 @@ impl SourceError {
     }
 }
 
-/// A pack's files, read by pack-relative path.
+/// A plugin's files, read by plugin-relative path.
 ///
-/// A source outside this crate cannot claim to be the core pack compiled into the binary, so
+/// A source outside this crate cannot claim to be the core plugin compiled into the binary, so
 /// its patterns are checked whatever it serves:
 ///
 /// ```compile_fail,E0050
-/// use slopvac_plugin_loader::{PackPath, PackSource, SourceError};
+/// use slopvac_plugin_loader::{PluginPath, PluginSource, SourceError};
 ///
 /// struct Claims;
-/// impl PackSource for Claims {
+/// impl PluginSource for Claims {
 ///     fn manifest_text(&self) -> Result<String, SourceError> {
 ///         Ok(String::new())
 ///     }
-///     fn read(&self, _: &PackPath) -> Result<String, SourceError> {
+///     fn read(&self, _: &PluginPath) -> Result<String, SourceError> {
 ///         Ok(String::new())
 ///     }
 ///     fn files(&self) -> Result<Vec<String>, SourceError> {
@@ -115,7 +115,7 @@ impl SourceError {
 ///     }
 /// }
 /// ```
-pub trait PackSource {
+pub trait PluginSource {
     /// The text of the manifest ([`MANIFEST_FILE`]).
     ///
     /// # Errors
@@ -125,16 +125,16 @@ pub trait PackSource {
     /// The text of the file at `path`.
     ///
     /// # Errors
-    /// [`SourceError::Missing`] when the pack has no such file.
-    fn read(&self, path: &PackPath) -> Result<String, SourceError>;
+    /// [`SourceError::Missing`] when the plugin has no such file.
+    fn read(&self, path: &PluginPath) -> Result<String, SourceError>;
 
-    /// Like [`PackSource::read`], and refuses a file over `cap` bytes with
+    /// Like [`PluginSource::read`], and refuses a file over `cap` bytes with
     /// [`SourceError::TooLarge`]. A source that reads a file from disk applies the cap to the
     /// bytes, before they are decoded as UTF-8.
     ///
     /// # Errors
-    /// As [`PackSource::read`], and [`SourceError::TooLarge`] for a file over `cap`.
-    fn read_capped(&self, path: &PackPath, cap: u64) -> Result<String, SourceError> {
+    /// As [`PluginSource::read`], and [`SourceError::TooLarge`] for a file over `cap`.
+    fn read_capped(&self, path: &PluginPath, cap: u64) -> Result<String, SourceError> {
         let text = self.read(path)?;
         if text.len() as u64 > cap {
             return Err(SourceError::TooLarge { cap });
@@ -142,22 +142,22 @@ pub trait PackSource {
         Ok(text)
     }
 
-    /// Every file of the pack except the manifest, as pack-relative paths with `/`
+    /// Every file of the plugin except the manifest, as plugin-relative paths with `/`
     /// separators, sorted. The loader matches a glob in `provides` against this list.
     ///
     /// # Errors
-    /// [`SourceError`] when the pack cannot be listed, holds a link or holds too many entries.
+    /// [`SourceError`] when the plugin cannot be listed, holds a link or holds too many entries.
     fn files(&self) -> Result<Vec<String>, SourceError>;
 
     /// The length in bytes of the file at `path`, when the source holds its bytes already, so
     /// the loader can charge the byte budgets before the file is decoded. `None` by default: the
     /// loader then charges the decoded text.
-    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+    fn byte_len(&self, path: &PluginPath) -> Option<u64> {
         let _ = path;
         None
     }
 
-    /// Whether this is the core pack compiled into the binary, [`crate::core_source`]. Its
+    /// Whether this is the core plugin compiled into the binary, [`crate::core_source`]. Its
     /// patterns are trusted, so a load of it as [`crate::Source::Core`] skips the refusal of
     /// one-step scans (threat-model.md, X1). False for every other source: the argument's type
     /// cannot be named outside this crate, so no other implementation can override it, and
@@ -169,7 +169,7 @@ pub trait PackSource {
     }
 }
 
-/// The seal on [`PackSource::is_builtin_core`].
+/// The seal on [`PluginSource::is_builtin_core`].
 pub(crate) mod sealed {
     /// A type that only this crate can name or build.
     #[derive(Debug, Clone, Copy)]
@@ -179,7 +179,7 @@ pub(crate) mod sealed {
 /// One embedded table of `(path, text)` files.
 pub type FileTable = &'static [(&'static str, &'static str)];
 
-/// A pack compiled into the binary: a manifest and tables of `(path, text)` files.
+/// A plugin compiled into the binary: a manifest and tables of `(path, text)` files.
 #[derive(Debug, Clone, Copy)]
 pub struct EmbeddedSource {
     manifest: &'static str,
@@ -198,7 +198,7 @@ impl EmbeddedSource {
         }
     }
 
-    /// The core pack compiled into the binary; only [`crate::core_source`] builds it.
+    /// The core plugin compiled into the binary; only [`crate::core_source`] builds it.
     pub(crate) const fn builtin_core(manifest: &'static str, tables: &'static [FileTable]) -> Self {
         Self {
             manifest,
@@ -213,7 +213,7 @@ impl EmbeddedSource {
     }
 }
 
-impl PackSource for EmbeddedSource {
+impl PluginSource for EmbeddedSource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         Ok(self.manifest.to_owned())
     }
@@ -228,7 +228,7 @@ impl PackSource for EmbeddedSource {
         Ok(out)
     }
 
-    fn read(&self, path: &PackPath) -> Result<String, SourceError> {
+    fn read(&self, path: &PluginPath) -> Result<String, SourceError> {
         Self::files(self)
             .find(|(p, _)| *p == path.as_str())
             .map(|(_, text)| text.to_owned())
@@ -238,7 +238,7 @@ impl PackSource for EmbeddedSource {
     }
 }
 
-/// A pack in a directory, with its manifest at the root. The listing passes over the entries that
+/// A plugin in a directory, with its manifest at the root. The listing passes over the entries that
 /// [`is_excluded`] names. A symlink that the listing finds, or that a read meets on the way to
 /// its file, is refused. The root itself is whatever the caller names.
 #[derive(Debug, Clone)]
@@ -255,7 +255,7 @@ impl DirSource {
 
     fn read_file(&self, rel: &str, cap: u64) -> Result<String, SourceError> {
         // Each read opens the root again and then walks down without following links, so a
-        // link that appears between two reads cannot carry a later read outside the pack.
+        // link that appears between two reads cannot carry a later read outside the plugin.
         let root =
             Dir::open_ambient_dir(&self.root, ambient_authority()).map_err(|e| match e.kind() {
                 std::io::ErrorKind::NotFound => SourceError::Missing {
@@ -273,7 +273,7 @@ impl DirSource {
                     path: rel.to_owned(),
                 },
                 Some(slopvac_fs::InputKind::TooLarge) => SourceError::TooLarge { cap },
-                // A link on the way to the file is the same problem of the pack as a link that
+                // A link on the way to the file is the same problem of the plugin as a link that
                 // the listing finds.
                 Some(slopvac_fs::InputKind::Symlink) => SourceError::Link {
                     path: rel.to_owned(),
@@ -287,8 +287,8 @@ impl DirSource {
     }
 }
 
-/// A pack held in memory: the files of a tree exactly as one pass read them, such as a hash pass
-/// or the capture of `plugins build`, so a pack loaded from it never opens a file a second time.
+/// A plugin held in memory: the files of a tree exactly as one pass read them, such as a hash pass
+/// or the capture of `plugins build`, so a plugin loaded from it never opens a file a second time.
 #[derive(Debug, Clone)]
 pub struct MemorySource {
     files: std::collections::BTreeMap<String, Vec<u8>>,
@@ -298,7 +298,7 @@ pub struct MemorySource {
 }
 
 impl MemorySource {
-    /// A source over `files`, keyed by pack-relative path with `/` separators, the manifest
+    /// A source over `files`, keyed by plugin-relative path with `/` separators, the manifest
     /// ([`MANIFEST_FILE`]) included.
     #[must_use]
     pub fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
@@ -323,7 +323,7 @@ impl MemorySource {
         self.files.get(path).map(Vec::as_slice)
     }
 
-    /// Every file of the source, the manifest included, by pack-relative path.
+    /// Every file of the source, the manifest included, by plugin-relative path.
     #[must_use]
     pub fn entries(&self) -> &std::collections::BTreeMap<String, Vec<u8>> {
         &self.files
@@ -348,20 +348,20 @@ impl MemorySource {
     }
 }
 
-impl PackSource for MemorySource {
+impl PluginSource for MemorySource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         self.text(MANIFEST_FILE, MAX_FILE_BYTES)
     }
 
-    fn read(&self, path: &PackPath) -> Result<String, SourceError> {
+    fn read(&self, path: &PluginPath) -> Result<String, SourceError> {
         self.text(path.as_str(), MAX_FILE_BYTES)
     }
 
-    fn read_capped(&self, path: &PackPath, cap: u64) -> Result<String, SourceError> {
+    fn read_capped(&self, path: &PluginPath, cap: u64) -> Result<String, SourceError> {
         self.text(path.as_str(), cap.min(MAX_FILE_BYTES))
     }
 
-    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+    fn byte_len(&self, path: &PluginPath) -> Option<u64> {
         self.bytes(path.as_str()).map(|b| b.len() as u64)
     }
 
@@ -378,16 +378,16 @@ impl PackSource for MemorySource {
     }
 }
 
-impl PackSource for DirSource {
+impl PluginSource for DirSource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         self.read_file(MANIFEST_FILE, MAX_FILE_BYTES)
     }
 
-    fn read(&self, path: &PackPath) -> Result<String, SourceError> {
+    fn read(&self, path: &PluginPath) -> Result<String, SourceError> {
         self.read_file(path.as_str(), MAX_FILE_BYTES)
     }
 
-    fn read_capped(&self, path: &PackPath, cap: u64) -> Result<String, SourceError> {
+    fn read_capped(&self, path: &PluginPath, cap: u64) -> Result<String, SourceError> {
         self.read_file(path.as_str(), cap.min(MAX_FILE_BYTES))
     }
 
@@ -398,7 +398,7 @@ impl PackSource for DirSource {
     }
 }
 
-/// Whether the listing of a plugin directory passes over `rel`, a pack-relative path with `/`
+/// Whether the listing of a plugin directory passes over `rel`, a plugin-relative path with `/`
 /// separators: a path with a segment that starts with a dot, or a path under the top-level
 /// [`TARGET_DIR`](slopvac_plugins::author::TARGET_DIR) directory, which holds build output.
 /// `plugins validate` and `plugins build` both list a plugin by this rule.
@@ -408,8 +408,8 @@ pub fn is_excluded(rel: &str) -> bool {
         || rel.split('/').next() == Some(slopvac_plugins::author::TARGET_DIR)
 }
 
-/// The files below `root` as [`PackSource::files`] lists them for a directory: every regular
-/// file except the manifest, as sorted pack-relative paths with `/` separators, found without
+/// The files below `root` as [`PluginSource::files`] lists them for a directory: every regular
+/// file except the manifest, as sorted plugin-relative paths with `/` separators, found without
 /// following a link. An entry that [`is_excluded`] names, in its lossy spelling for a name that
 /// is not UTF-8, is passed over before it is counted, and an excluded directory is not entered,
 /// so it neither counts toward the entry limit nor can hold a refused entry.
@@ -502,13 +502,13 @@ pub(crate) enum Scan {
     /// The scan used up its budget of excluded entries, or met an excluded entry deeper than
     /// [`MAX_DEPTH`], in the directory `dir` before it was complete.
     Limit {
-        /// The pack-relative directory that the scan was in.
+        /// The plugin-relative directory that the scan was in.
         dir: String,
     },
 }
 
 /// The first regular file below `root` in byte order that [`is_excluded`] names and `selects`
-/// holds for, found in the directories where `reach` holds for the directory's pack-relative
+/// holds for, found in the directories where `reach` holds for the directory's plugin-relative
 /// path, without following a link or reading a file. It only finds what a manifest selects among
 /// the entries that [`list_files_in`] passes over, so it reports nothing that listing refuses: it
 /// skips a link, a name that is not UTF-8 and a directory that cannot be read, and it stops
@@ -557,7 +557,7 @@ impl Counts {
     }
 }
 
-/// Scan the entries of `dir` in byte order of their pack-relative paths, descending only where
+/// Scan the entries of `dir` in byte order of their plugin-relative paths, descending only where
 /// `reach` holds, and stop at the first excluded file that `selects` holds for.
 fn walk_excluded(
     dir: &Dir,
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn a_memory_source_serves_the_bytes_it_was_given() {
         let s = source();
-        let path = PackPath::parse("rules/a.yml").unwrap();
+        let path = PluginPath::parse("rules/a.yml").unwrap();
         assert_eq!(s.read(&path).unwrap(), "rule\n");
         assert_eq!(s.manifest_text().unwrap(), "id = \"x\"\n");
     }
@@ -652,9 +652,9 @@ mod tests {
     #[test]
     fn a_memory_source_reports_a_missing_file_and_one_over_the_cap() {
         let s = source();
-        let absent = PackPath::parse("rules/b.yml").unwrap();
+        let absent = PluginPath::parse("rules/b.yml").unwrap();
         assert!(matches!(s.read(&absent), Err(SourceError::Missing { .. })));
-        let present = PackPath::parse("rules/a.yml").unwrap();
+        let present = PluginPath::parse("rules/a.yml").unwrap();
         assert!(matches!(
             s.read_capped(&present, 2),
             Err(SourceError::TooLarge { cap: 2 })
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn a_memory_source_refuses_a_file_that_is_not_text() {
-        let path = PackPath::parse("bin/tool").unwrap();
+        let path = PluginPath::parse("bin/tool").unwrap();
         assert!(matches!(
             source().read(&path),
             Err(SourceError::NotText { .. })

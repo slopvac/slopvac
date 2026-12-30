@@ -14,7 +14,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_plugin_loader::{
     SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced,
 };
@@ -184,7 +184,7 @@ struct NoTrust;
 impl TrustQuery for NoTrust {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         Ok(
-            if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+            if subject.locked.kind == slopvac_plugins::lock::PluginKind::Data {
                 Trust::Trusted
             } else {
                 Trust::Untrusted
@@ -215,7 +215,7 @@ fn load_with(
     revocations: &Revocations,
 ) -> Result<Vec<String>, SyncedError> {
     load_synced(
-        &[PackId::new("rulepack").unwrap()],
+        &[PluginId::new("rulepack").unwrap()],
         lock,
         w.dir.path(),
         &w.store(),
@@ -225,7 +225,12 @@ fn load_with(
         // A record that does not exist holds no floor, and the load writes none.
         &slopvac_plugins::provenance::ProvenanceStore::open(w.dir.path().join("no-state")),
     )
-    .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
+    .map(|plugins| {
+        plugins
+            .iter()
+            .map(|p| p.manifest().id.to_string())
+            .collect()
+    })
 }
 
 #[test]
@@ -709,7 +714,7 @@ fn a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place
     );
 
     let result = load_synced(
-        &[PackId::new("rulepack").unwrap()],
+        &[PluginId::new("rulepack").unwrap()],
         &lock,
         &project,
         &Store::new(dir.path().join("store")),
@@ -718,8 +723,8 @@ fn a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place
         &revocations,
         &slopvac_plugins::provenance::ProvenanceStore::open(dir.path().join("no-state")),
     )
-    .map(|packs| {
-        packs
+    .map(|plugins| {
+        plugins
             .iter()
             .map(|p| p.manifest().id.to_string())
             .collect::<Vec<_>>()

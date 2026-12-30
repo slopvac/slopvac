@@ -79,7 +79,7 @@ fn compound_preposition_fix_writes(
     );
 }
 
-/// The withheld shapes stay as written under the whole core pack: `prose-craft.wordiness`
+/// The withheld shapes stay as written under the whole core plugin: `prose-craft.wordiness`
 /// lists `in order to`, `prior to` and the `regard` phrases too, and its fix would write the
 /// swap this rule withholds.
 #[rstest]
@@ -96,7 +96,7 @@ fn compound_preposition_fix_writes(
 #[case::with_regard_to("It differs with regard to the type.", "with regard to")]
 #[case::in_regard_to("It differs in regard to the type.", "in regard to")]
 #[case::with_reference_to("See the notes with reference to the type.", "with reference to")]
-fn compound_preposition_withheld_under_the_core_pack(
+fn compound_preposition_withheld_under_the_core_plugin(
     #[case] text: &str,
     #[case] want_matched: &str,
 ) {

@@ -135,7 +135,7 @@ impl Configure for MigrateConfigure {
         // A lint run loads the plugins that its root config lists, and in a per-config run
         // those that each input's own config lists (config.md, section 1.3.5). The comparison
         // loads none, so it cannot resolve genres, styles and rules as that run does. It stops
-        // as incomplete instead of reading the documents with the core packs alone. The
+        // as incomplete instead of reading the documents with the core plugins alone. The
         // comparison checks the root config and each config that covers a document this way.
         let plugins = RunPlugins::of(Some(&loaded), None).map_err(lint_error)?;
         if plugins.is_empty() {

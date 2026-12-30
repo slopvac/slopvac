@@ -1,13 +1,13 @@
-//! The `cases` command: run a pack's rule test cases and report corpus coverage.
+//! The `cases` command: run a plugin's rule test cases and report corpus coverage.
 //!
 //! `command()` returns the clap tree and `run()` executes a parsed match. The CLI crate
-//! mounts them (as `pack test`); nothing here owns `main`.
+//! mounts them (as `plugin test`); nothing here owns `main`.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId, RuleId};
 use slopvac_rules::{CompileOptions, LoadErrors, RuleSet};
 
 use super::{coverage, run_cases};
@@ -20,7 +20,7 @@ pub enum CasesError {
     /// An argument is not a valid value.
     #[error("{}", crate::messages::git_error(.0))]
     Argument(String),
-    /// The pack did not load.
+    /// The plugin did not load.
     #[error(transparent)]
     Load(#[from] LoadErrors),
     /// The engine failed.
@@ -88,7 +88,7 @@ pub fn command() -> Command {
 /// Unmatched rules in a coverage report do not change the code.
 pub fn run(matches: &ArgMatches, out: &mut dyn Write) -> Result<i32, CasesError> {
     let text = |name: &str| matches.get_one::<String>(name);
-    let pack = PackId::new(text("plugin").map_or("core", String::as_str)).map_err(|e| {
+    let plugin = PluginId::new(text("plugin").map_or("core", String::as_str)).map_err(|e| {
         CasesError::Argument(
             crate::messages::EngineDetails::CaseArgument {
                 argument: "--plugin".into(),
@@ -110,7 +110,7 @@ pub fn run(matches: &ArgMatches, out: &mut dyn Write) -> Result<i32, CasesError>
             )
         })?;
     let dir = PathBuf::from(text("dir").map_or("", String::as_str));
-    let set = RuleSet::load_dir(&pack, &dir, &CompileOptions::default())?;
+    let set = RuleSet::load_dir(&plugin, &dir, &CompileOptions::default())?;
     let engine = Engine::new(vec![set], default_settings()?)?;
 
     let report = run_cases(&engine, only.as_ref())?;

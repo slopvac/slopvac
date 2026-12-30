@@ -24,7 +24,7 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::HookFailure;
 use slopvac_extract::{BinaryFormat, Reply};
 use slopvac_plugin_loader::{
-    BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Packs, RECIPE_KIND, TAGGER_KIND,
+    BINARY_EXTRACTOR_KIND, EXTRACTOR_KIND, Plugins, RECIPE_KIND, TAGGER_KIND,
 };
 use slopvac_plugins::hooks::{Document, FindingsDocument, FixEdit, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
@@ -385,17 +385,18 @@ pub(crate) fn check_scorers(routes: &[Route]) -> Result<(), CliError> {
     Ok(())
 }
 
-/// The declared hook of `packs` that `route` names, when the plugin is loaded and declares a
+/// The declared hook of `plugins` that `route` names, when the plugin is loaded and declares a
 /// hook with that id and the route's kind.
 pub(crate) fn declared<'p>(
-    packs: Option<&'p Packs>,
+    plugins: Option<&'p Plugins>,
     route: &Route,
 ) -> Option<&'p slopvac_plugin_loader::HookDecl> {
-    let pack = packs?
-        .packs()
+    let plugin = plugins?
+        .plugins()
         .iter()
         .find(|p| p.manifest().id.as_str() == route.plugin)?;
-    pack.manifest()
+    plugin
+        .manifest()
         .plugin
         .iter()
         .flat_map(|p| &p.hooks)
@@ -408,11 +409,11 @@ pub(crate) fn declared<'p>(
 ///
 /// # Errors
 /// `config-hook-unclaimed` for the first route that fails, in route order.
-pub(crate) fn check_claims(routes: &[Route], packs: Option<&Packs>) -> Result<(), CliError> {
+pub(crate) fn check_claims(routes: &[Route], plugins: Option<&Plugins>) -> Result<(), CliError> {
     for route in routes {
-        let hooks = packs
+        let hooks = plugins
             .into_iter()
-            .flat_map(Packs::packs)
+            .flat_map(Plugins::plugins)
             .filter(|p| p.manifest().id.as_str() == route.plugin)
             .flat_map(|p| p.manifest().plugin.iter().flat_map(|p| &p.hooks))
             .map(|h| (h.kind.as_str(), h.id.as_str(), h.claims()));
@@ -517,7 +518,7 @@ impl RouteStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExpectedLaunch {
     /// The lock entry of the plugin, as the preflight read it.
-    entry: slopvac_plugins::lock::LockedPack,
+    entry: slopvac_plugins::lock::LockedPlugin,
     /// The trust hash of the launch that the preflight prepared.
     launch: slopvac_plugins::oci::Digest,
 }
@@ -534,8 +535,8 @@ impl ExpectedLaunch {
     pub(crate) fn unchanged(
         &self,
         id: &str,
-        entry: Option<slopvac_plugins::lock::LockedPack>,
-    ) -> Result<slopvac_plugins::lock::LockedPack, PluginError> {
+        entry: Option<slopvac_plugins::lock::LockedPlugin>,
+    ) -> Result<slopvac_plugins::lock::LockedPlugin, PluginError> {
         match entry {
             Some(locked) if locked == self.entry => Ok(locked),
             _ => Err(PluginError::LockChanged(id.to_owned())),
@@ -560,7 +561,7 @@ impl ExpectedLaunch {
         ))
         .expect("the stub lock parses");
         Self {
-            entry: lock.packs()[0].clone(),
+            entry: lock.plugins()[0].clone(),
             launch: slopvac_plugins::oci::Digest::of(id.as_bytes()),
         }
     }
@@ -724,7 +725,7 @@ fn inspect_with(
         TrustState::Untrusted { .. } => {
             let target = TrustTarget::new(slopvac_sanitize::line(id));
             let refusal =
-                PluginError::Untrusted(match id.parse::<slopvac_plugins::lock::PackId>() {
+                PluginError::Untrusted(match id.parse::<slopvac_plugins::lock::PluginId>() {
                     Ok(listed) => target.with_command(listed),
                     Err(_) => target,
                 });

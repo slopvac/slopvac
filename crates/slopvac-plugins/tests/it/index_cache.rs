@@ -10,7 +10,7 @@ use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexCacheError, IndexEntry, IndexError, IndexEvidence, IndexFloor,
-    MAX_DESCRIPTION_CHARS, MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey,
+    MAX_DESCRIPTION_CHARS, MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PluginKind, PublisherKey,
     listings_for_id, merge_search,
 };
 
@@ -24,7 +24,7 @@ fn entry(namespace: &str, id: &str, source: &str, fingerprint: char) -> IndexEnt
         name: id.into(),
         description: "A plugin.".into(),
         version: Version::new(1, 0, 0),
-        kind: PackKind::Data,
+        kind: PluginKind::Data,
         slopvac_api: 1,
         source: source.into(),
         publisher_key: PublisherKey {

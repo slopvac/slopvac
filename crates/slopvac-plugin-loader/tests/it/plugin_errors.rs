@@ -1,4 +1,4 @@
-//! A pack error never repeats text from a pack file. File text can hold a credential or hostile
+//! A plugin error never repeats text from a plugin file. File text can hold a credential or hostile
 //! text, so an error carries a location and a fixed reason only
 //! (docs/contract/policies.md section 1.7).
 #![allow(
@@ -13,11 +13,11 @@ use std::fs;
 use std::path::Path;
 
 use rstest::rstest;
-use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, PackError, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPlugin, MANIFEST_FILE, PluginLoadError, Source};
 
 const SENTINEL: &str = "SENTINEL-t0ken";
 
-fn pack(provides: &str, files: &[(&str, String)]) -> tempfile::TempDir {
+fn plugin(provides: &str, files: &[(&str, String)]) -> tempfile::TempDir {
     plugin_dir("acme", provides, files)
 }
 
@@ -36,8 +36,8 @@ fn plugin_dir(id: &str, provides: &str, files: &[(&str, String)]) -> tempfile::T
     dir
 }
 
-fn load(dir: &Path) -> PackError {
-    LoadedPack::load(&DirSource::new(dir), Source::Pack).expect_err("the pack is invalid")
+fn load(dir: &Path) -> PluginLoadError {
+    LoadedPlugin::load(&DirSource::new(dir), Source::Data).expect_err("the pack is invalid")
 }
 
 fn every_text(error: &(dyn Error + 'static)) -> Vec<String> {
@@ -80,11 +80,11 @@ fn tokens_rule(id: &str, examples: &str) -> String {
     tokens_rule(SENTINEL, "[{\"bad\": \"We leverage it.\", \"good\": \"Use it.\"}]")
 )))]
 fn a_rules_error_never_repeats_the_category_text(#[case] text: String) {
-    let dir = pack("categories = [\"c.json\"]", &[("c.json", text)]);
+    let dir = plugin("categories = [\"c.json\"]", &[("c.json", text)]);
 
     let error = load(dir.path());
 
-    assert!(matches!(error, PackError::Rules { .. }), "{error}");
+    assert!(matches!(error, PluginLoadError::Rules { .. }), "{error}");
     for text in every_text(&error) {
         assert!(!text.contains(SENTINEL), "{text}");
     }
@@ -95,11 +95,11 @@ fn a_rules_error_never_repeats_the_category_text(#[case] text: String) {
 #[case::wrong_type(format!("schema_version: 3\nid: g\nprofile: {SENTINEL}\n"))]
 #[case::wrong_shape(format!("schema_version: 3\nid: g\nextends: {SENTINEL}\n"))]
 fn an_artifact_error_never_repeats_the_genre_text(#[case] text: String) {
-    let dir = pack("genres = [\"g.yaml\"]", &[("g.yaml", text)]);
+    let dir = plugin("genres = [\"g.yaml\"]", &[("g.yaml", text)]);
 
     let error = load(dir.path());
 
-    assert!(matches!(error, PackError::Artifact { .. }), "{error}");
+    assert!(matches!(error, PluginLoadError::Artifact { .. }), "{error}");
     for text in every_text(&error) {
         assert!(!text.contains(SENTINEL), "{text}");
     }
@@ -110,7 +110,7 @@ fn an_artifact_error_never_repeats_the_genre_text(#[case] text: String) {
 /// same file in a plugin keeps the fixed reason.
 #[rstest]
 #[case::core("core", Source::Core, true)]
-#[case::plugin("acme", Source::Pack, false)]
+#[case::plugin("acme", Source::Data, false)]
 fn only_a_core_rules_error_keeps_the_compiler_cause(
     #[case] id: &str,
     #[case] origin: Source,
@@ -120,7 +120,7 @@ fn only_a_core_rules_error_keeps_the_compiler_cause(
     let file = category(rule);
     // The cause as the rules loader words it, from the rules crate itself.
     let loaded = slopvac_rules::RuleSet::from_sources(
-        &slopvac_model::PackId::new(id).unwrap(),
+        &slopvac_model::PluginId::new(id).unwrap(),
         vec![(std::path::PathBuf::from("c.json"), file.clone())],
         &slopvac_rules::CompileOptions::default(),
     )
@@ -129,7 +129,7 @@ fn only_a_core_rules_error_keeps_the_compiler_cause(
     assert_eq!(loaded.errors()[0].rule.as_deref(), Some("cat.broken"));
     let dir = plugin_dir(id, "categories = [\"c.json\"]", &[("c.json", file)]);
 
-    let shown = LoadedPack::load(&DirSource::new(dir.path()), origin)
+    let shown = LoadedPlugin::load(&DirSource::new(dir.path()), origin)
         .expect_err("the pattern does not compile")
         .to_string();
 
@@ -147,7 +147,7 @@ fn only_a_core_rules_error_keeps_the_compiler_cause(
 
 #[test]
 fn a_rules_error_names_the_file_and_line() {
-    let dir = pack(
+    let dir = plugin(
         "categories = [\"c.json\"]",
         &[("c.json", "{\n\"id\": 1 oops\n}".to_owned())],
     );
@@ -160,7 +160,7 @@ fn a_rules_error_names_the_file_and_line() {
 
 #[test]
 fn an_artifact_syntax_error_names_the_file_and_line() {
-    let dir = pack(
+    let dir = plugin(
         "genres = [\"g.yaml\"]",
         &[("g.yaml", "schema_version: 3\nid: [oops\n".to_owned())],
     );
@@ -173,7 +173,7 @@ fn an_artifact_syntax_error_names_the_file_and_line() {
 
 /// A plugin pattern that scans a long run inside one counted step is refused with a fault that
 /// names the construct and its offset, never the pattern (threat-model.md, X1). Only the core
-/// pack built into the binary is trusted: the same file on disk loaded as `Source::Core` is
+/// plugin built into the binary is trusted: the same file on disk loaded as `Source::Core` is
 /// refused too.
 #[test]
 fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
@@ -182,11 +182,11 @@ fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
         r#"{{"id": "scan", "name": "n", "message": "m", "match": {{"kind": "pattern", "pattern": "{pattern}"}}, "citation": {{"source": "s"}}}}"#
     );
     let file = category(&rule);
-    let dir = pack("categories = [\"c.json\"]", &[("c.json", file.clone())]);
+    let dir = plugin("categories = [\"c.json\"]", &[("c.json", file.clone())]);
 
     let error = load(dir.path());
 
-    let PackError::Rules { problems } = &error else {
+    let PluginLoadError::Rules { problems } = &error else {
         panic!("a rules error: {error}");
     };
     assert_eq!(
@@ -206,7 +206,7 @@ fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
         assert!(!text.contains(SENTINEL), "{text}");
     }
     let core = plugin_dir("core", "categories = [\"c.json\"]", &[("c.json", file)]);
-    let Err(core_error) = LoadedPack::load(&DirSource::new(core.path()), Source::Core) else {
+    let Err(core_error) = LoadedPlugin::load(&DirSource::new(core.path()), Source::Core) else {
         panic!("a core pack from disk is not trusted");
     };
     assert_eq!(
@@ -216,18 +216,18 @@ fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
     );
 }
 
-/// A rule whose scope does not fit its check keeps the loader's stable code through the pack
+/// A rule whose scope does not fit its check keeps the loader's stable code through the plugin
 /// error, and the error repeats no authored text.
 #[test]
 fn a_rule_whose_scope_does_not_fit_its_check_keeps_its_refusal_code() {
     let rule = format!(
         "{{\"id\": \"long\", \"name\": \"{SENTINEL}\", \"message\": \"{SENTINEL}\", \"scope\": \"prose\", \"match\": {{\"kind\": \"structure\", \"check\": \"diagram-label-run-on\"}}, \"citation\": {{\"source\": \"s\"}}}}"
     );
-    let dir = pack("categories = [\"c.json\"]", &[("c.json", category(&rule))]);
+    let dir = plugin("categories = [\"c.json\"]", &[("c.json", category(&rule))]);
 
     let error = load(dir.path());
 
-    assert!(matches!(error, PackError::Rules { .. }), "{error}");
+    assert!(matches!(error, PluginLoadError::Rules { .. }), "{error}");
     assert_eq!(error.code(), Some("rules-label-check-scope"), "{error}");
     for text in every_text(&error) {
         assert!(!text.contains(SENTINEL), "{text}");

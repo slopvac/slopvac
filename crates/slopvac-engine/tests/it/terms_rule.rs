@@ -16,17 +16,17 @@ use crate::common;
 
 use common::{matched, settings};
 use serde_json::{Value, json};
-use slopvac_engine::{CORE_PACK, Engine, Input, fix_document, terms_rule_set};
-use slopvac_model::PackId;
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, fix_document, terms_rule_set};
+use slopvac_model::PluginId;
 
 const PROJECT_TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"AcmeCloud\"\n\n[[terms]]\nterm = \"Zorbix\"\nvariants = [\"Zx\"]\n";
 
-fn pack() -> PackId {
-    PackId::new(CORE_PACK).unwrap()
+fn plugin() -> PluginId {
+    PluginId::new(CORE_PLUGIN).unwrap()
 }
 
 fn base() -> Engine {
-    Engine::new(vec![terms_rule_set(&pack()).unwrap()], settings()).unwrap()
+    Engine::new(vec![terms_rule_set(&plugin()).unwrap()], settings()).unwrap()
 }
 
 fn project_engine() -> Engine {
@@ -54,7 +54,7 @@ fn a_fix_writes_the_canonical_spelling_whatever_the_case_found() {
 #[test]
 fn isolating_a_rule_keeps_the_project_terms() {
     let engine = project_engine();
-    let id = terms_rule_set(&pack())
+    let id = terms_rule_set(&plugin())
         .unwrap()
         .rules()
         .next()
@@ -105,13 +105,14 @@ fn a_missing_terms_file_is_an_error() {
 }
 
 fn engine_with_rule(extra: &Value) -> Engine {
-    let mut pack: Value = serde_json::from_str(include_str!("../../data/terms-pack.json")).unwrap();
+    let mut plugin: Value =
+        serde_json::from_str(include_str!("../../data/terms-plugin.json")).unwrap();
     for (k, v) in extra.as_object().unwrap() {
-        pack["rules"][0][k] = v.clone();
+        plugin["rules"][0][k] = v.clone();
     }
     let set = common::ruleset(vec![(
         std::path::PathBuf::from("terms.json"),
-        pack.to_string(),
+        plugin.to_string(),
     )]);
     Engine::new(vec![set], settings()).unwrap()
 }

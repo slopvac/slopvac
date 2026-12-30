@@ -35,7 +35,7 @@ pub struct Discovery<'p> {
 }
 
 impl<'p> Discovery<'p> {
-    /// A discovery that reads pack-supplied layers from `presets`.
+    /// A discovery that reads plugin-supplied layers from `presets`.
     #[must_use]
     pub fn new(presets: &'p dyn Presets) -> Self {
         Self {
@@ -425,10 +425,10 @@ mod tests {
     }
 
     use super::*;
-    use crate::presets::PackFile;
+    use crate::presets::PluginFile;
     use crate::source::Setting;
 
-    /// No packs behind the discovery.
+    /// No plugins behind the discovery.
     struct NoPresets;
 
     impl Presets for NoPresets {
@@ -440,7 +440,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }

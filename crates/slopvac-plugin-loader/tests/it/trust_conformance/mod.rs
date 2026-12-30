@@ -17,7 +17,7 @@ use slopvac_plugin_loader::{
     MANIFEST_FILE, Manifest, Trust, TrustQuery, TrustQueryError, TrustSubject,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash_as};
-use slopvac_plugins::lock::{LockedPack, Lockfile};
+use slopvac_plugins::lock::{LockedPlugin, Lockfile};
 use slopvac_plugins::sign::PublicKey;
 
 /// A trust store that a case can fill.
@@ -36,7 +36,7 @@ const KEY: &str = "RWRxKYFmhTOTlF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY";
 /// One code plugin, `acme`, installed with the same files at two roots.
 struct Installs {
     _dirs: [tempfile::TempDir; 2],
-    locked: LockedPack,
+    locked: LockedPlugin,
     manifest: Manifest,
     roots: [PathBuf; 2],
     hashes: [TreeHash; 2],
@@ -64,7 +64,7 @@ impl Installs {
         assert_eq!(hashes[0], hashes[1], "the same content at both roots");
         Self {
             _dirs: dirs,
-            locked: lock.packs()[0].clone(),
+            locked: lock.plugins()[0].clone(),
             manifest: Manifest::parse(MANIFEST).unwrap(),
             roots,
             hashes,

@@ -8,11 +8,11 @@ use crate::messages::sync::{self as messages, SyncPhrase};
 
 /// Largest lock file the reader accepts, in bytes. Checked before parsing.
 pub const MAX_LOCK_BYTES: usize = 1024 * 1024;
-/// Most packs in one lock file.
-pub const MAX_PACKS: usize = 1000;
+/// Most plugins in one lock file.
+pub const MAX_PLUGINS: usize = 1000;
 /// Largest `slopvac_api` value: [`slopvac_model::ApiVersion::MAX`], the bound the manifest and the index share.
 pub const MAX_API_VERSION: u64 = slopvac_model::ApiVersion::MAX as u64;
-/// Most `requires` entries in one pack.
+/// Most `requires` entries in one plugin.
 pub const MAX_REQUIRES: usize = 256;
 /// Longest string value, in bytes.
 pub const MAX_STRING_BYTES: usize = 4096;
@@ -140,8 +140,8 @@ macro_rules! string_newtype {
 }
 
 string_newtype!(
-    /// A pack id: `^[a-z][a-z0-9-]*$`.
-    PackId
+    /// A plugin id: `^[a-z][a-z0-9-]*$`.
+    PluginId
 );
 string_newtype!(
     /// A content digest: `sha256:` plus 64 lowercase hex digits.
@@ -157,7 +157,7 @@ string_newtype!(
     NotBefore
 );
 
-impl FromStr for PackId {
+impl FromStr for PluginId {
     type Err = ValueError;
 
     fn from_str(s: &str) -> Result<Self, ValueError> {
@@ -268,14 +268,14 @@ impl FromStr for NotBefore {
 
 /// What a plugin is: a data plugin, or a code plugin that also runs a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum PackKind {
+pub enum PluginKind {
     /// A data plugin: rules, styles, genres, terms and taggers. No code.
     Data,
     /// A code plugin: adds a command for the host to run as a subprocess.
     Code,
 }
 
-impl PackKind {
+impl PluginKind {
     /// The spelling in the file.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -286,7 +286,7 @@ impl PackKind {
     }
 }
 
-impl FromStr for PackKind {
+impl FromStr for PluginKind {
     type Err = ValueError;
 
     fn from_str(s: &str) -> Result<Self, ValueError> {
@@ -316,7 +316,7 @@ pub enum SourceKind {
     Path(String),
 }
 
-/// Where a locked pack came from. Built only by parsing, so every value obeys
+/// Where a locked plugin came from. Built only by parsing, so every value obeys
 /// the contract: no `http://`, no user-info, git pinned to a commit, paths
 /// relative. Display gives the string stored in the file.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -450,29 +450,29 @@ pub struct Signature {
     pub not_before: NotBefore,
 }
 
-/// One locked pack.
+/// One locked plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockedPack {
-    /// Pack id.
-    pub id: PackId,
+pub struct LockedPlugin {
+    /// Plugin id.
+    pub id: PluginId,
     /// Data or plugin.
-    pub kind: PackKind,
+    pub kind: PluginKind,
     /// Semantic version without build metadata.
     pub version: Version,
-    /// The extension API the pack targets (at least 1, no upper bound).
+    /// The extension API the plugin targets (at least 1, no upper bound).
     pub slopvac_api: u64,
     /// Where the bytes came from.
     pub source: Source,
-    /// Content digest of the pack. A path source that names a project directory pins no content:
+    /// Content digest of the plugin. A path source that names a project directory pins no content:
     /// the lock holds the path alone, and this is [`Digest::of_path_source`] of it.
     pub digest: Digest,
     /// Present when the host verified a signature.
     pub signature: Option<Signature>,
-    /// Ids of locked packs this one needs, sorted and unique.
-    pub requires: Vec<PackId>,
+    /// Ids of locked plugins this one needs, sorted and unique.
+    pub requires: Vec<PluginId>,
 }
 
-impl LockedPack {
+impl LockedPlugin {
     /// Whether the lock pins no content for this entry: a path source whose digest is the
     /// stand-in of [`Digest::of_path_source`]. A lock written before the path alone was
     /// recorded can hold a content digest for a path source. That digest is not a stand-in, but
@@ -504,75 +504,75 @@ impl LockedPack {
 
 /// A parsed `.slopvac/plugins.lock`.
 ///
-/// `packs` is sorted by id and ids are unique, so the model is already in
+/// `plugins` is sorted by id and ids are unique, so the model is already in
 /// canonical form: `Lockfile::parse(&lock.to_toml()) == Ok(lock)`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Lockfile {
-    packs: Vec<LockedPack>,
+    plugins: Vec<LockedPlugin>,
 }
 
 impl Lockfile {
     /// Builds a lock file from entries and checks every invariant the reader
     /// enforces, so [`Lockfile::to_toml`] always writes text that
     /// [`Lockfile::parse`] accepts. Sorts the entries by id and each `requires`.
-    /// Error pointers use the positions in `packs` as given.
+    /// Error pointers use the positions in `plugins` as given.
     ///
     /// No entry may have the id `core`: that is the built-in plugin, which the
     /// binary compiles in and never locks (`plugins.md`, section 9). `requires`
     /// may name any valid id, locked or not, including `core`.
-    pub fn new(mut packs: Vec<LockedPack>) -> Result<Self, LockError> {
-        if packs.len() > MAX_PACKS {
+    pub fn new(mut plugins: Vec<LockedPlugin>) -> Result<Self, LockError> {
+        if plugins.len() > MAX_PLUGINS {
             return Err(LockError::new(
                 "/plugins",
-                messages::too_many_plugins(MAX_PACKS),
+                messages::too_many_plugins(MAX_PLUGINS),
             ));
         }
-        let mut seen = HashSet::with_capacity(packs.len());
-        for (i, pack) in packs.iter().enumerate() {
+        let mut seen = HashSet::with_capacity(plugins.len());
+        for (i, plugin) in plugins.iter().enumerate() {
             let at = |key: &str| format!("/plugins/{i}/{key}");
-            if pack.id.as_str() == crate::sign::RESERVED_ID {
-                return Err(LockError::new(at("id"), messages::reserved(&pack.id)));
+            if plugin.id.as_str() == crate::sign::RESERVED_ID {
+                return Err(LockError::new(at("id"), messages::reserved(&plugin.id)));
             }
-            if !seen.insert(&pack.id) {
-                return Err(LockError::new(at("id"), messages::locked_twice(&pack.id)));
+            if !seen.insert(&plugin.id) {
+                return Err(LockError::new(at("id"), messages::locked_twice(&plugin.id)));
             }
-            if !pack.version.build.is_empty() {
+            if !plugin.version.build.is_empty() {
                 return Err(LockError::new(
                     at("version"),
-                    messages::build_metadata(&pack.version),
+                    messages::build_metadata(&plugin.version),
                 ));
             }
-            if pack.version.to_string().len() > MAX_STRING_BYTES {
+            if plugin.version.to_string().len() > MAX_STRING_BYTES {
                 return Err(LockError::new(
                     at("version"),
                     messages::version_too_long(MAX_STRING_BYTES),
                 ));
             }
-            if !(1..=MAX_API_VERSION).contains(&pack.slopvac_api) {
+            if !(1..=MAX_API_VERSION).contains(&plugin.slopvac_api) {
                 return Err(LockError::new(
                     at("slopvac_api"),
                     messages::api_range(MAX_API_VERSION),
                 ));
             }
-            if pack.requires.len() > MAX_REQUIRES {
+            if plugin.requires.len() > MAX_REQUIRES {
                 return Err(LockError::new(
                     at("requires"),
                     messages::too_many_requires(MAX_REQUIRES),
                 ));
             }
-            let mut ids = HashSet::with_capacity(pack.requires.len());
-            if let Some(j) = pack.requires.iter().position(|r| !ids.insert(r)) {
+            let mut ids = HashSet::with_capacity(plugin.requires.len());
+            if let Some(j) = plugin.requires.iter().position(|r| !ids.insert(r)) {
                 return Err(LockError::new(
                     format!("{}/{j}", at("requires")),
-                    messages::listed_twice(&pack.requires[j]),
+                    messages::listed_twice(&plugin.requires[j]),
                 ));
             }
         }
-        packs.sort_by(|a, b| a.id.cmp(&b.id));
-        for pack in &mut packs {
-            pack.requires.sort();
+        plugins.sort_by(|a, b| a.id.cmp(&b.id));
+        for plugin in &mut plugins {
+            plugin.requires.sort();
         }
-        let lock = Self { packs };
+        let lock = Self { plugins };
         // Escaping can make the canonical text longer than the entries suggest.
         if lock.to_toml().len() > MAX_LOCK_BYTES {
             return Err(LockError::new(
@@ -585,17 +585,17 @@ impl Lockfile {
 
     /// The entries, sorted by id.
     #[must_use]
-    pub fn packs(&self) -> &[LockedPack] {
-        &self.packs
+    pub fn plugins(&self) -> &[LockedPlugin] {
+        &self.plugins
     }
 
     /// The entry for `id`.
     #[must_use]
-    pub fn get(&self, id: &PackId) -> Option<&LockedPack> {
-        self.packs
+    pub fn get(&self, id: &PluginId) -> Option<&LockedPlugin> {
+        self.plugins
             .binary_search_by(|p| p.id.cmp(id))
             .ok()
-            .map(|i| &self.packs[i])
+            .map(|i| &self.plugins[i])
     }
 
     /// Reads `.slopvac/plugins.lock` text. Unknown keys are errors and `x-` keys

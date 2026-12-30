@@ -6,15 +6,15 @@
 
 use std::path::PathBuf;
 
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, LoadErrors, RuleSet, VocabularyMatch};
 
 /// The `check` name of the vocabulary rule that runs the term casing check.
 pub(crate) const CHECK: &str = "term-casing";
 
-const PACK: &str = include_str!("../data/terms-pack.json");
+const PLUGIN: &str = include_str!("../data/terms-plugin.json");
 
-/// The term rule pack as a rule set under `pack`: `terms.casing`, which is `core:terms.casing` under the core pack id [`crate::CORE_PACK`].
+/// The term rule plugin as a rule set under `plugin`: `terms.casing`, which is `core:terms.casing` under the core plugin id [`crate::CORE_PLUGIN`].
 ///
 /// Pass this set to [`crate::Engine::new`] with the other sets. The engine runs the rule on
 /// the prose of each document, never inside code, and applies its level, category and
@@ -22,11 +22,11 @@ const PACK: &str = include_str!("../data/terms-pack.json");
 /// the canonical way.
 ///
 /// # Errors
-/// The shipped pack fails to load, which the tests rule out.
-pub fn terms_rule_set(pack: &PackId) -> Result<RuleSet, LoadErrors> {
+/// The shipped plugin fails to load, which the tests rule out.
+pub fn terms_rule_set(plugin: &PluginId) -> Result<RuleSet, LoadErrors> {
     RuleSet::from_sources(
-        pack,
-        [(PathBuf::from("terms.json"), PACK.to_owned())],
+        plugin,
+        [(PathBuf::from("terms.json"), PLUGIN.to_owned())],
         &CompileOptions::default(),
     )
 }

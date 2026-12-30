@@ -293,12 +293,12 @@ mod tests {
 
     fn finding(rule: &str, extent: Option<(usize, usize)>) -> Finding {
         use slopvac_model::{
-            AiSignal, CategoryName, Extent, LineCol, NonEmptyString, PackId, RuleId,
+            AiSignal, CategoryName, Extent, LineCol, NonEmptyString, PluginId, RuleId,
         };
         let at = LineCol::new(1, 1).unwrap();
         Finding::new(
             RuleId::new(rule).unwrap(),
-            PackId::new("core").unwrap(),
+            PluginId::new("core").unwrap(),
             CategoryName::new("cat").unwrap(),
             Severity::Warning,
             NonEmptyString::new("m").unwrap(),

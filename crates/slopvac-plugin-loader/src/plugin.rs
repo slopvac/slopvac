@@ -1,4 +1,4 @@
-//! A loaded pack, and the packs a run knows.
+//! A loaded plugin, and the plugins a run knows.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use semver::Version;
-use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
+use slopvac_config::{Code as ConfigCode, PluginFile, PresetFailure, Presets, Setting};
 use slopvac_context::{
     BudgetStop, CompiledGenre, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec,
     PatternBudget, Tag, TagRegistry, TagSink, Tagger, TaggerSpec,
 };
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_plugins::sign::RESERVED_ID;
-use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, PackBudget, RuleSet};
+use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, PluginBudget, RuleSet};
 use slopvac_styles::{Style, StyleError, StyleFile, StylePresets, StyleSource};
 
 use crate::budget::{Budget, Limits, refusal};
@@ -21,36 +21,36 @@ use crate::expand::expand;
 use crate::genre_layer::{GenreFile, display_path, settings};
 use crate::name::is_local;
 use crate::{
-    ArtifactFault, Manifest, PackError, PackPath, PackSource, Provenance, Provides, QualifiedName,
-    Reference, Registry, RegistryError, RuleFault, RuleProblem, Source, SourceError,
+    ArtifactFault, Manifest, PluginLoadError, PluginPath, PluginSource, Provenance, Provides,
+    QualifiedName, Reference, Registry, RegistryError, RuleFault, RuleProblem, Source, SourceError,
 };
 
-/// One pack with its files read and checked.
+/// One plugin with its files read and checked.
 #[derive(Debug)]
-pub struct LoadedPack {
+pub struct LoadedPlugin {
     manifest: Manifest,
     origin: Source,
     rules: Arc<RuleSet>,
-    genres: Vec<(PackPath, GenreFile)>,
+    genres: Vec<(PluginPath, GenreFile)>,
     /// Each genre of a synced plugin as the load compiled its signals under the run budget, so
-    /// the run's genre registry compiles nothing again. Empty for the core pack, whose genres
+    /// the run's genre registry compiles nothing again. Empty for the core plugin, whose genres
     /// the binary compiles.
     compiled_genres: Vec<CompiledGenre>,
     taggers: Vec<TaggerSpec>,
     /// Each tagger of [`Self::taggers`] as the load compiled it under the run budget, so the
     /// run's tag registry compiles nothing again.
     compiled: Vec<Compiled>,
-    styles: Vec<(PackPath, String)>,
-    configs: Vec<(PackPath, String)>,
-    prime: Vec<(PackPath, String)>,
+    styles: Vec<(PluginPath, String)>,
+    configs: Vec<(PluginPath, String)>,
+    prime: Vec<(PluginPath, String)>,
     /// The terms and blocklist files, read by the authoring load only.
-    terms: Vec<(PackPath, String)>,
-    blocklists: Vec<(PackPath, String)>,
+    terms: Vec<(PluginPath, String)>,
+    blocklists: Vec<(PluginPath, String)>,
     pub(crate) bytes: u64,
     pub(crate) pattern_bytes: u64,
 }
 
-/// A tagger that a pack load compiled, shared between the pack and the run's tag registry.
+/// A tagger that a plugin load compiled, shared between the plugin and the run's tag registry.
 #[derive(Clone)]
 struct Compiled(Arc<DeclarativeTagger>);
 
@@ -87,10 +87,10 @@ impl Tagger for Compiled {
 /// The compiled genre carries only the rule levels of `spec` that `plugin` may set.
 fn compile_genre(
     spec: &GenreSpec,
-    plugin: &PackId,
+    plugin: &PluginId,
     budget: &mut Budget,
-    (path, text): (&PackPath, &str),
-) -> Result<CompiledGenre, PackError> {
+    (path, text): (&PluginPath, &str),
+) -> Result<CompiledGenre, PluginLoadError> {
     let mut charging = Charging { budget, hit: None };
     let built =
         crate::genre_layer::owned_spec(plugin, spec).compile_within(plugin.as_str(), &mut charging);
@@ -141,9 +141,9 @@ impl PatternBudget for Uncharged {
     }
 }
 
-/// Reads a pack's files and counts the bytes against the per-pack and the run budget.
+/// Reads a plugin's files and counts the bytes against the per-plugin and the run budget.
 struct Reader<'a> {
-    source: &'a dyn PackSource,
+    source: &'a dyn PluginSource,
     budget: &'a mut Budget,
     bytes: u64,
 }
@@ -162,7 +162,10 @@ enum FileCap {
 }
 
 impl Reader<'_> {
-    fn read_all(&mut self, paths: &[PackPath]) -> Result<Vec<(PackPath, String)>, PackError> {
+    fn read_all(
+        &mut self,
+        paths: &[PluginPath],
+    ) -> Result<Vec<(PluginPath, String)>, PluginLoadError> {
         self.read_files(paths, FileCap::None)
     }
 
@@ -170,8 +173,8 @@ impl Reader<'_> {
     fn read_when(
         &mut self,
         read: bool,
-        paths: &[PackPath],
-    ) -> Result<Vec<(PackPath, String)>, PackError> {
+        paths: &[PluginPath],
+    ) -> Result<Vec<(PluginPath, String)>, PluginLoadError> {
         if read {
             self.read_all(paths)
         } else {
@@ -182,9 +185,9 @@ impl Reader<'_> {
     /// Read `paths` and refuse a file over the cap of its kind, before it is decoded.
     fn read_files(
         &mut self,
-        paths: &[PackPath],
+        paths: &[PluginPath],
         cap: FileCap,
-    ) -> Result<Vec<(PackPath, String)>, PackError> {
+    ) -> Result<Vec<(PluginPath, String)>, PluginLoadError> {
         paths
             .iter()
             .map(|p| {
@@ -235,21 +238,24 @@ impl Reader<'_> {
             .collect()
     }
 
-    /// Count `len` bytes against the per-pack and the run byte budget.
-    fn charge(&mut self, len: u64) -> Result<(), PackError> {
+    /// Count `len` bytes against the per-plugin and the run byte budget.
+    fn charge(&mut self, len: u64) -> Result<(), PluginLoadError> {
         self.bytes = self.bytes.saturating_add(len);
-        if self.bytes > self.budget.limits().pack_bytes {
-            return Err(refusal(PackBudget::Bytes, self.budget.limits().pack_bytes));
+        if self.bytes > self.budget.limits().plugin_bytes {
+            return Err(refusal(
+                PluginBudget::Bytes,
+                self.budget.limits().plugin_bytes,
+            ));
         }
         self.budget.charge_bytes(len)
     }
 }
 
 /// Reduce a parse failure of `text` to a location and a fixed reason.
-fn artifact(path: &PackPath, text: &str, source: &slopvac_context::Error) -> PackError {
+fn artifact(path: &PluginPath, text: &str, source: &slopvac_context::Error) -> PluginLoadError {
     use slopvac_context::Error as E;
     if let E::PatternTooLong { len, max } = source {
-        return PackError::TaggerPatternTooLong {
+        return PluginLoadError::TaggerPatternTooLong {
             path: path.as_str().to_owned(),
             len: *len,
             max: *max,
@@ -269,21 +275,25 @@ fn artifact(path: &PackPath, text: &str, source: &slopvac_context::Error) -> Pac
     artifact_fault(path, fault)
 }
 
-fn artifact_fault(path: &PackPath, fault: ArtifactFault) -> PackError {
-    PackError::Artifact {
+fn artifact_fault(path: &PluginPath, fault: ArtifactFault) -> PluginLoadError {
+    PluginLoadError::Artifact {
         path: path.as_str().to_owned(),
         fault,
     }
 }
 
 /// A YAML syntax error in `text`, as a line and column.
-fn syntax(path: &PackPath, text: &str, error: &slopvac_config::tree::ParseError) -> PackError {
+fn syntax(
+    path: &PluginPath,
+    text: &str,
+    error: &slopvac_config::tree::ParseError,
+) -> PluginLoadError {
     let at = error.span.as_ref().map_or(0, |s| s.start);
     let (line, column) = slopvac_config::tree::LineIndex::new(text).line_col(at);
     artifact_fault(path, ArtifactFault::Syntax { line, column })
 }
 
-fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackError {
+fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PluginLoadError {
     use slopvac_rules::LoadErrorKind as K;
     // A budget the loader refused, per plugin or per run, outranks the problems found before it
     // and keeps its code and data (`rules-budget-exceeded`, `data.budget`, `data.limit`). A
@@ -291,7 +301,7 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackErro
     let crossed = errors.errors().iter().find_map(|e| match &e.kind {
         K::BudgetExceeded { budget, limit, .. } => {
             let refused = refusal(*budget, *limit);
-            Some(if *budget == PackBudget::RuleEntries {
+            Some(if *budget == PluginBudget::RuleEntries {
                 refused.at_file(&e.file)
             } else {
                 refused
@@ -302,7 +312,7 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackErro
     if let Some(refusal) = crossed {
         return refusal;
     }
-    PackError::Rules {
+    PluginLoadError::Rules {
         problems: errors
             .errors()
             .iter()
@@ -328,22 +338,22 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackErro
 }
 
 /// The embedded core compiled for the interpreter, shared by the presets, the catalogue and the
-/// synced-plugin loads ([`LoadedPack::embedded_core`]).
+/// synced-plugin loads ([`LoadedPlugin::embedded_core`]).
 static INTERPRETED_CORE: SharedCore = SharedCore::new();
 /// The embedded core compiled for the JIT, shared by the callers that match documents.
 static JIT_CORE: SharedCore = SharedCore::new();
 
 /// One compiled embedded core, shared by every load for its purpose once a load has compiled it.
 struct SharedCore {
-    core: Mutex<Option<LoadedPack>>,
+    core: Mutex<Option<LoadedPlugin>>,
 }
 
 /// Whether [`SharedCore::get_or_load`] took the shared core or loaded it.
 enum Taken {
     /// A copy of the core that an earlier load compiled.
-    Shared(LoadedPack),
+    Shared(LoadedPlugin),
     /// The core that this call loaded, which the cell now shares.
-    Loaded(LoadedPack),
+    Loaded(LoadedPlugin),
 }
 
 impl SharedCore {
@@ -359,8 +369,8 @@ impl SharedCore {
     /// shares nothing, and the next caller loads afresh.
     fn get_or_load(
         &self,
-        load: impl FnOnce() -> Result<LoadedPack, PackError>,
-    ) -> Result<Taken, PackError> {
+        load: impl FnOnce() -> Result<LoadedPlugin, PluginLoadError>,
+    ) -> Result<Taken, PluginLoadError> {
         let mut shared = self.lock();
         if let Some(core) = shared.as_ref() {
             return Ok(Taken::Shared(core.share()));
@@ -372,49 +382,49 @@ impl SharedCore {
 
     /// The cell's lock. A load that panicked poisons it with nothing shared, so the next caller
     /// takes the lock and loads afresh.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<LoadedPack>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<LoadedPlugin>> {
         self.core.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-impl LoadedPack {
-    /// Read the pack in `source` and check its rules, genres and styles.
+impl LoadedPlugin {
+    /// Read the plugin in `source` and check its rules, genres and styles.
     ///
-    /// `origin` says who supplies the pack. The core pack takes the binary's version, whatever
+    /// `origin` says who supplies the plugin. The core plugin takes the binary's version, whatever
     /// its manifest says. Every plugin's declarative taggers load, each pattern charged to the
     /// run's compiled-pattern budget and capped at 8,192 bytes as written.
     ///
     /// # Errors
-    /// [`PackError`] for a manifest that breaks the contract, a missing file, a rule that does
-    /// not compile, a genre that does not parse, a glob entry, the id `core` in another pack,
-    /// or a core pack with another id.
-    pub fn load(source: &dyn PackSource, origin: Source) -> Result<Self, PackError> {
+    /// [`PluginLoadError`] for a manifest that breaks the contract, a missing file, a rule that does
+    /// not compile, a genre that does not parse, a glob entry, the id `core` in another plugin,
+    /// or a core plugin with another id.
+    pub fn load(source: &dyn PluginSource, origin: Source) -> Result<Self, PluginLoadError> {
         Self::load_within(source, origin, &mut Budget::default())
     }
 
-    /// Like [`LoadedPack::load`], and charges what the pack uses to `budget` as it goes: file
+    /// Like [`LoadedPlugin::load`], and charges what the plugin uses to `budget` as it goes: file
     /// bytes as each file is read, rules before any is compiled, and pattern bytes after. A
-    /// pack that crosses a budget stops the load at once.
+    /// plugin that crosses a budget stops the load at once.
     ///
     /// # Errors
-    /// As [`LoadedPack::load`], and [`PackError::Budget`] when the
-    /// pack crosses a budget.
+    /// As [`LoadedPlugin::load`], and [`PluginLoadError::Budget`] when the
+    /// plugin crosses a budget.
     pub fn load_within(
-        source: &dyn PackSource,
+        source: &dyn PluginSource,
         origin: Source,
         budget: &mut Budget,
-    ) -> Result<Self, PackError> {
+    ) -> Result<Self, PluginLoadError> {
         Self::load_compiled(source, origin, budget, &CompileOptions::default())
     }
 
-    /// Like [`LoadedPack::load_within`], with the rules compiled under `options`.
+    /// Like [`LoadedPlugin::load_within`], with the rules compiled under `options`.
     fn load_compiled(
-        source: &dyn PackSource,
+        source: &dyn PluginSource,
         origin: Source,
         budget: &mut Budget,
         options: &CompileOptions,
-    ) -> Result<Self, PackError> {
-        // The manifest counts toward both byte budgets like any pack file, before it is parsed.
+    ) -> Result<Self, PluginLoadError> {
+        // The manifest counts toward both byte budgets like any plugin file, before it is parsed.
         let (text, bytes) = Self::manifest_text(source, budget)?;
         budget.charge_bytes(bytes)?;
         let manifest = Self::parse_manifest(&text, origin)?;
@@ -429,16 +439,16 @@ impl LoadedPack {
         )
     }
 
-    /// The core pack built into the binary, its rules compiled under `options`. It loads without
+    /// The core plugin built into the binary, its rules compiled under `options`. It loads without
     /// the example check (`CompileOptions::skip_example_check`), whatever `options` says: a load
-    /// cannot change the embedded pack, and `slopvac-rules`' `core_rules.rs` runs that check on
+    /// cannot change the embedded plugin, and `slopvac-rules`' `core_rules.rs` runs that check on
     /// the same files. The check costs about a fifth of the core load. A rule shaped by the
     /// caller's options, such as an `allowed-words` placeholder filled from `allowed_words`,
     /// is still checked, because the caller's words can break its examples.
     pub(crate) fn load_embedded_core(
         budget: &mut Budget,
         options: &CompileOptions,
-    ) -> Result<Self, PackError> {
+    ) -> Result<Self, PluginLoadError> {
         let options = CompileOptions {
             skip_example_check: true,
             ..options.clone()
@@ -452,7 +462,7 @@ impl LoadedPack {
     /// and the synced-plugin loads of a run share one compiled core per purpose. Two cases
     /// compile the core afresh: options other than those two, and a budgeted synced-plugin load
     /// that cannot take the shared core ([`Self::embedded_core_within`]).
-    pub(crate) fn embedded_core(options: &CompileOptions) -> Result<Self, PackError> {
+    pub(crate) fn embedded_core(options: &CompileOptions) -> Result<Self, PluginLoadError> {
         let jit = CompileOptions {
             jit: true,
             ..CompileOptions::default()
@@ -469,8 +479,8 @@ impl LoadedPack {
         }
     }
 
-    /// A copy of this pack that shares its compiled rule set and taggers. Only the embedded core
-    /// cache shares a pack, so no caller outside the crate holds two packs over one rule set.
+    /// A copy of this plugin that shares its compiled rule set and taggers. Only the embedded core
+    /// cache shares a plugin, so no caller outside the crate holds two plugins over one rule set.
     fn share(&self) -> Self {
         Self {
             manifest: self.manifest.clone(),
@@ -497,12 +507,12 @@ impl LoadedPack {
     /// ([`Self::embedded_core`]) when `budget`'s per-plugin caps are no tighter than the defaults
     /// and the charge fits the run's limits. Otherwise the core loads afresh under `budget`, so a
     /// refusal names the same budget, limit and plugin as a fresh load.
-    pub(crate) fn embedded_core_within(budget: &mut Budget) -> Result<Self, PackError> {
+    pub(crate) fn embedded_core_within(budget: &mut Budget) -> Result<Self, PluginLoadError> {
         Self::embedded_core_in(&INTERPRETED_CORE, budget)
     }
 
     /// [`Self::embedded_core_within`], with the compiled core shared through `cell`.
-    fn embedded_core_in(cell: &SharedCore, budget: &mut Budget) -> Result<Self, PackError> {
+    fn embedded_core_in(cell: &SharedCore, budget: &mut Budget) -> Result<Self, PluginLoadError> {
         let interpreted = CompileOptions::default();
         // An interpreter load that succeeds under any budget compiles the same core as one under
         // the defaults, so the cell can share it.
@@ -512,9 +522,11 @@ impl LoadedPack {
         };
         let defaults = Limits::default();
         let limits = budget.limits();
-        if limits.pack_files >= defaults.pack_files && limits.pack_bytes >= defaults.pack_bytes {
+        if limits.plugin_files >= defaults.plugin_files
+            && limits.plugin_bytes >= defaults.plugin_bytes
+        {
             let mut charged = budget.clone();
-            if charged.charge_pack(&core).is_ok() {
+            if charged.charge_plugin(&core).is_ok() {
                 *budget = charged;
                 return Ok(core);
             }
@@ -522,12 +534,12 @@ impl LoadedPack {
         Self::load_embedded_core(budget, &interpreted)
     }
 
-    /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
+    /// Like [`LoadedPlugin::load_within`], and `check` sees the parsed manifest first. `check` runs
     /// before the load charges `budget` and before it reads any other file. A manifest that
     /// `check` refuses leaves the budget as it was. With [`LoadFor::Prime`] the load also expands,
     /// counts and reads the `prime` snippets.
-    pub(crate) fn load_checked<E: From<PackError>>(
-        source: &dyn PackSource,
+    pub(crate) fn load_checked<E: From<PluginLoadError>>(
+        source: &dyn PluginSource,
         origin: Source,
         budget: &mut Budget,
         load_for: LoadFor,
@@ -550,28 +562,31 @@ impl LoadedPack {
     }
 
     /// The manifest text and its length, refused over the per-plugin byte cap.
-    fn manifest_text(source: &dyn PackSource, budget: &Budget) -> Result<(String, u64), PackError> {
+    fn manifest_text(
+        source: &dyn PluginSource,
+        budget: &Budget,
+    ) -> Result<(String, u64), PluginLoadError> {
         let text = source.manifest_text()?;
         let bytes = text.len() as u64;
-        if bytes > budget.limits().pack_bytes {
-            return Err(refusal(PackBudget::Bytes, budget.limits().pack_bytes));
+        if bytes > budget.limits().plugin_bytes {
+            return Err(refusal(PluginBudget::Bytes, budget.limits().plugin_bytes));
         }
         Ok((text, bytes))
     }
 
     /// Parse the manifest and check its id against `origin`. The core takes the binary's
     /// version.
-    fn parse_manifest(text: &str, origin: Source) -> Result<Manifest, PackError> {
+    fn parse_manifest(text: &str, origin: Source) -> Result<Manifest, PluginLoadError> {
         let mut manifest = Manifest::parse_allowing_core(text)?;
         let is_core = manifest.id.as_str() == RESERVED_ID;
         match (origin, is_core) {
-            (Source::Core, false) => return Err(PackError::NotCore),
-            (Source::Pack | Source::Plugin, true) => return Err(PackError::ReservedId),
+            (Source::Core, false) => return Err(PluginLoadError::NotCore),
+            (Source::Data | Source::Plugin, true) => return Err(PluginLoadError::ReservedId),
             _ => {}
         }
         if origin == Source::Core {
-            manifest.version =
-                Version::parse(env!("CARGO_PKG_VERSION")).map_err(|_| PackError::BinaryVersion)?;
+            manifest.version = Version::parse(env!("CARGO_PKG_VERSION"))
+                .map_err(|_| PluginLoadError::BinaryVersion)?;
         }
         Ok(manifest)
     }
@@ -579,16 +594,16 @@ impl LoadedPack {
     /// Load the files of a charged manifest, with the rules compiled under `options`, and name
     /// the plugin in any refusal.
     fn load_rest(
-        source: &dyn PackSource,
+        source: &dyn PluginSource,
         origin: Source,
         budget: &mut Budget,
         manifest: Manifest,
         bytes: u64,
         load_for: LoadFor,
         options: &CompileOptions,
-    ) -> Result<Self, PackError> {
+    ) -> Result<Self, PluginLoadError> {
         let id = manifest.id.clone();
-        // Only the core pack compiled into the binary is trusted, so only its load skips the
+        // Only the core plugin compiled into the binary is trusted, so only its load skips the
         // refusal of one-step scans (`CompileOptions::trusted_patterns`, threat-model.md X1).
         // Files from disk loaded as `Source::Core` are checked like any plugin's, and no
         // source outside this crate can claim to be the embedded core.
@@ -604,21 +619,21 @@ impl LoadedPack {
     /// Read and check the files the manifest lists, once the manifest is in and charged, and
     /// compile the rules under `options`.
     fn load_files(
-        source: &dyn PackSource,
+        source: &dyn PluginSource,
         origin: Source,
         budget: &mut Budget,
         mut manifest: Manifest,
         manifest_bytes: u64,
         load_for: LoadFor,
         options: &CompileOptions,
-    ) -> Result<Self, PackError> {
+    ) -> Result<Self, PluginLoadError> {
         let with_prime = matches!(load_for, LoadFor::Prime | LoadFor::Author);
         manifest.provides = expand(source, &manifest.provides, with_prime)?;
         let provides = &manifest.provides;
-        if file_count(provides, with_prime) > budget.limits().pack_files {
+        if file_count(provides, with_prime) > budget.limits().plugin_files {
             return Err(refusal(
-                PackBudget::Files,
-                budget.limits().pack_files as u64,
+                PluginBudget::Files,
+                budget.limits().plugin_files as u64,
             ));
         }
         let patterns_before = budget.pattern_used();
@@ -721,15 +736,15 @@ impl LoadedPack {
         })
     }
 
-    /// Count the JIT code of the pack's patterns against `budget`, and compile each pattern it
-    /// does not admit again for the interpreter. The packs may come from a load under another
+    /// Count the JIT code of the plugin's patterns against `budget`, and compile each pattern it
+    /// does not admit again for the interpreter. The plugins may come from a load under another
     /// budget ([`crate::load_synced_within`]), so registration counts their JIT code again
     /// under the run's own limits (slopvac-8l4.14.95).
-    fn fit_jit(&mut self, budget: &mut Budget) -> Result<(), PackError> {
+    fn fit_jit(&mut self, budget: &mut Budget) -> Result<(), PluginLoadError> {
         let Some(rules) = Arc::get_mut(&mut self.rules) else {
             // The shared embedded core ([`Self::embedded_core`]) keeps its JIT code when
             // `budget` admits every pattern's, in the order `RuleSet::fit_jit` offers them, and
-            // then nothing compiles again. Otherwise a pack's rules are shared only once its run
+            // then nothing compiles again. Otherwise a plugin's rules are shared only once its run
             // has registered it, so this does not happen; a shared set would keep JIT code that
             // this budget did not count.
             let mut admitted = budget.clone();
@@ -743,7 +758,7 @@ impl LoadedPack {
                 *budget = admitted;
                 return Ok(());
             }
-            return Err(PackError::Rules {
+            return Err(PluginLoadError::Rules {
                 problems: Vec::new(),
             });
         };
@@ -752,7 +767,7 @@ impl LoadedPack {
             .map_err(|errors| rule_problems(&errors, self.origin))
     }
 
-    /// The number of rules the pack supplies.
+    /// The number of rules the plugin supplies.
     pub(crate) fn rule_count(&self) -> usize {
         self.rules
             .categories()
@@ -761,13 +776,13 @@ impl LoadedPack {
             .sum()
     }
 
-    /// The pack's manifest.
+    /// The plugin's manifest.
     #[must_use]
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
-    /// The pack's rules.
+    /// The plugin's rules.
     #[must_use]
     pub fn rules(&self) -> &RuleSet {
         &self.rules
@@ -780,22 +795,22 @@ impl LoadedPack {
     }
 
     /// The plugin's terms files and their text, in `provides` order. A run's load of a plugin
-    /// that the config lists and the authoring load of [`Packs::with_dir_within`] read them. For
+    /// that the config lists and the authoring load of [`Plugins::with_dir_within`] read them. For
     /// a plugin that a run loads only as a dependency, and for the prime command's load, this is
     /// empty.
     #[must_use]
-    pub fn terms(&self) -> &[(PackPath, String)] {
+    pub fn terms(&self) -> &[(PluginPath, String)] {
         &self.terms
     }
 
     /// The plugin's blocklist files and their text, in `provides` order. Only the authoring load
-    /// of [`Packs::with_dir_within`] reads them. For any other load this is empty.
+    /// of [`Plugins::with_dir_within`] reads them. For any other load this is empty.
     #[must_use]
-    pub fn blocklists(&self) -> &[(PackPath, String)] {
+    pub fn blocklists(&self) -> &[(PluginPath, String)] {
         &self.blocklists
     }
 
-    fn provenance(&self, file: &PackPath) -> Provenance {
+    fn provenance(&self, file: &PluginPath) -> Provenance {
         Provenance::new(
             self.manifest.id.clone(),
             self.manifest.version.clone(),
@@ -821,12 +836,12 @@ pub(crate) enum LoadFor {
     Author,
 }
 
-/// One `prime` snippet of a loaded plugin, read by [`Packs::with_synced_for_prime`].
+/// One `prime` snippet of a loaded plugin, read by [`Plugins::with_synced_for_prime`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PrimeSnippet<'a> {
     /// The plugin that ships the snippet.
-    pub plugin: &'a PackId,
+    pub plugin: &'a PluginId,
     /// The snippet file, relative to the plugin root.
     pub path: &'a str,
     /// The snippet text, as UTF-8.
@@ -852,24 +867,27 @@ fn file_count(p: &Provides, with_prime: bool) -> usize {
         .sum::<usize>()
 }
 
-/// The files that the `provides` table of the pack in `source` names once the loader has expanded
-/// its globs, the `prime` list included, as [`LoadedPack`] reads them. It reads the manifest and
-/// lists the pack, and reads no other file, so it checks nothing else about the pack and runs
+/// The files that the `provides` table of the plugin in `source` names once the loader has expanded
+/// its globs, the `prime` list included, as [`LoadedPlugin`] reads them. It reads the manifest and
+/// lists the plugin, and reads no other file, so it checks nothing else about the plugin and runs
 /// none of its code. `origin` decides which ids the manifest may use, as for a load.
 ///
 /// # Errors
-/// [`PackError`] for a manifest that does not parse, an id that `origin` refuses, a glob over
-/// the limits or that does not parse, and a pack that cannot be listed.
-pub fn expanded_provides(source: &dyn PackSource, origin: Source) -> Result<Provides, PackError> {
+/// [`PluginLoadError`] for a manifest that does not parse, an id that `origin` refuses, a glob over
+/// the limits or that does not parse, and a plugin that cannot be listed.
+pub fn expanded_provides(
+    source: &dyn PluginSource,
+    origin: Source,
+) -> Result<Provides, PluginLoadError> {
     let text = source.manifest_text()?;
-    let manifest = LoadedPack::parse_manifest(&text, origin)?;
+    let manifest = LoadedPlugin::parse_manifest(&text, origin)?;
     expand(source, &manifest.provides, true)
 }
 
-/// The name that lint gives a file a pack provides: its file name without the last dotted
+/// The name that lint gives a file a plugin provides: its file name without the last dotted
 /// suffix. A dotfile such as `.first` gives the empty name.
 #[must_use]
-pub fn stem(path: &PackPath) -> &str {
+pub fn stem(path: &PluginPath) -> &str {
     let file = path.as_str().rsplit('/').next().unwrap_or_default();
     file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
@@ -912,11 +930,11 @@ fn built_in_taggers() -> &'static BuiltIn {
 /// core tagger emits. A synced plugin may add tags and taggers, never stand in for the core's:
 /// the core rules read those tags, so a plugin that set `procedure` could turn them on or off.
 /// The tags in `reserved`, which a config declares for its genres, are held back the same way.
-/// Each refusal is [`PackError::TaggerCollision`], which names the plugin and the tagger id.
-fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackError> {
+/// Each refusal is [`PluginLoadError::TaggerCollision`], which names the plugin and the tagger id.
+fn check_taggers(plugins: &[LoadedPlugin], reserved: &[String]) -> Result<(), PluginLoadError> {
     // The core's taggers first, wherever the core sits in the list.
     let core_taggers = || {
-        packs
+        plugins
             .iter()
             .filter(|p| p.origin == Source::Core)
             .flat_map(|p| p.taggers.iter())
@@ -927,11 +945,11 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
     core_tags.extend(reserved.iter().map(String::as_str));
     let mut ids: HashSet<&str> = core_taggers().map(|t| t.id.as_str()).collect();
     ids.extend(built_in.ids.iter().map(String::as_str));
-    for pack in packs.iter().filter(|p| p.origin != Source::Core) {
-        for spec in &pack.taggers {
+    for plugin in plugins.iter().filter(|p| p.origin != Source::Core) {
+        for spec in &plugin.taggers {
             if core_tags.contains(spec.tag.as_str()) || !ids.insert(spec.id.as_str()) {
-                return Err(PackError::TaggerCollision {
-                    plugin: pack.manifest.id.to_string(),
+                return Err(PluginLoadError::TaggerCollision {
+                    plugin: plugin.manifest.id.to_string(),
                     tagger: spec.id.clone(),
                 });
             }
@@ -939,14 +957,14 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
         // A code tagger is held to the same reserved kinds, and its id may not repeat a
         // declarative tagger of its plugin. Two plugins may emit one plugin tag, and code
         // taggers are qualified by plugin, so their ids never meet.
-        let declared: HashSet<&str> = pack.taggers.iter().map(|t| t.id.as_str()).collect();
-        let hooks = pack.manifest.plugin.iter().flat_map(|p| &p.hooks);
+        let declared: HashSet<&str> = plugin.taggers.iter().map(|t| t.id.as_str()).collect();
+        let hooks = plugin.manifest.plugin.iter().flat_map(|p| &p.hooks);
         for hook in hooks.filter(|h| h.kind == crate::TAGGER_KIND) {
             if hook.tags.iter().any(|t| core_tags.contains(t.as_str()))
                 || declared.contains(hook.id.as_str())
             {
-                return Err(PackError::TaggerCollision {
-                    plugin: pack.manifest.id.to_string(),
+                return Err(PluginLoadError::TaggerCollision {
+                    plugin: plugin.manifest.id.to_string(),
                     tagger: hook.id.clone(),
                 });
             }
@@ -955,7 +973,7 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
     Ok(())
 }
 
-/// Refuse a plugin that supplies a rule with the local id of one the core pack supplies, and any
+/// Refuse a plugin that supplies a rule with the local id of one the core plugin supplies, and any
 /// rule whose qualified id another plugin supplies. Rule ids are qualified by plugin
 /// (`<plugin>:<category>.<rule>`, docs/contract/plugins.md, section 2), so two plugins may share
 /// a bare id. The core is different: a bare key reads as the first plugin with that rule, so a
@@ -968,16 +986,17 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
 /// whether the entries are plugins or the categories inside them. A plugin loaded twice counts
 /// as two entries. Nothing from the plugin loads.
 ///
-/// `built_in` holds rule sets that the caller ships beside the core pack, such as the
+/// `built_in` holds rule sets that the caller ships beside the core plugin, such as the
 /// term-casing rules. Their ids count as the core's.
-fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), PackError> {
+fn check_rule_ids(plugins: &[LoadedPlugin], built_in: &[&RuleSet]) -> Result<(), PluginLoadError> {
     // Each rule of each plugin or core, with the id of the plugin that supplies it.
-    let rules_of = |pack: &LoadedPack| -> Vec<(String, slopvac_model::RuleId)> {
-        pack.rules
+    let rules_of = |plugin: &LoadedPlugin| -> Vec<(String, slopvac_model::RuleId)> {
+        plugin
+            .rules
             .categories()
             .iter()
             .flat_map(slopvac_rules::LoadedCategory::rules)
-            .map(|r| (pack.manifest.id.to_string(), r.id().clone()))
+            .map(|r| (plugin.manifest.id.to_string(), r.id().clone()))
             .collect()
     };
     let built_in_rules = built_in
@@ -985,20 +1004,21 @@ fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), Pac
         .flat_map(|set| set.categories().iter())
         .flat_map(slopvac_rules::LoadedCategory::rules)
         .map(|r| r.id().local().to_owned());
-    let refusal = |(plugin, id): &(String, slopvac_model::RuleId)| PackError::RuleIdCollision {
-        plugin: plugin.clone(),
-        rule: id.local().to_owned(),
-    };
+    let refusal =
+        |(plugin, id): &(String, slopvac_model::RuleId)| PluginLoadError::RuleIdCollision {
+            plugin: plugin.clone(),
+            rule: id.local().to_owned(),
+        };
     // The core's ids first, wherever the core sits in the list, so no plugin escapes the check
     // by coming before it.
-    let core_rules: HashSet<String> = packs
+    let core_rules: HashSet<String> = plugins
         .iter()
         .filter(|p| p.origin == Source::Core)
         .flat_map(rules_of)
         .map(|(_, id)| id.local().to_owned())
         .chain(built_in_rules)
         .collect();
-    let core_clash = packs
+    let core_clash = plugins
         .iter()
         .filter(|p| p.origin != Source::Core)
         .flat_map(rules_of)
@@ -1007,7 +1027,7 @@ fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), Pac
     if let Some(found) = &core_clash {
         return Err(refusal(found));
     }
-    let all: Vec<(String, slopvac_model::RuleId)> = packs.iter().flat_map(rules_of).collect();
+    let all: Vec<(String, slopvac_model::RuleId)> = plugins.iter().flat_map(rules_of).collect();
     let mut seen: HashSet<&str> = HashSet::new();
     let duplicate = all
         .iter()
@@ -1019,93 +1039,94 @@ fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), Pac
     Ok(())
 }
 
-/// The packs a run knows, with their genres and styles by qualified name.
+/// The plugins a run knows, with their genres and styles by qualified name.
 #[derive(Debug)]
-pub struct Packs {
-    loaded: Vec<LoadedPack>,
+pub struct Plugins {
+    loaded: Vec<LoadedPlugin>,
     genres: Registry<GenreFile>,
     styles: Registry<String>,
 }
 
-impl Packs {
-    /// Register the genres and styles of `packs`, in order. A plugin tagger may not emit any tag
+impl Plugins {
+    /// Register the genres and styles of `plugins`, in order. A plugin tagger may not emit any tag
     /// in `reserved`, the context tags that the project's config declares for its genres (see
     /// `GenreRegistry::declared_context_tags`). A caller with no such contexts passes `&[]`.
     ///
     /// # Errors
-    /// [`PackError::Budget`] when the packs together pass a cap (X3),
-    /// [`PackError::Registry`] when two packs supply the same qualified name,
-    /// [`PackError::MissingParent`] for a genre that extends one no pack supplies,
-    /// [`PackError::GenreCycle`] for a genre that extends itself through its parents,
-    /// [`PackError::PresetParentForeign`] for a plugin genre or style that extends one another
-    /// pack supplies, the core included,
-    /// [`PackError::Style`] for a plugin style that does not load as a plugin style, and
-    /// [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
+    /// [`PluginLoadError::Budget`] when the plugins together pass a cap (X3),
+    /// [`PluginLoadError::Registry`] when two plugins supply the same qualified name,
+    /// [`PluginLoadError::MissingParent`] for a genre that extends one no plugin supplies,
+    /// [`PluginLoadError::GenreCycle`] for a genre that extends itself through its parents,
+    /// [`PluginLoadError::PresetParentForeign`] for a plugin genre or style that extends one another
+    /// plugin supplies, the core included,
+    /// [`PluginLoadError::Style`] for a plugin style that does not load as a plugin style, and
+    /// [`PluginLoadError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
     /// `reserved` supplies.
-    pub fn new(packs: Vec<LoadedPack>, reserved: &[String]) -> Result<Self, PackError> {
-        Self::new_within(packs, Limits::default(), reserved)
+    pub fn new(plugins: Vec<LoadedPlugin>, reserved: &[String]) -> Result<Self, PluginLoadError> {
+        Self::new_within(plugins, Limits::default(), reserved)
     }
 
-    /// Like [`Packs::new`], under `limits` for the run.
+    /// Like [`Plugins::new`], under `limits` for the run.
     ///
     /// # Errors
-    /// As [`Packs::new`].
+    /// As [`Plugins::new`].
     pub fn new_within(
-        packs: Vec<LoadedPack>,
+        plugins: Vec<LoadedPlugin>,
         limits: Limits,
         reserved: &[String],
-    ) -> Result<Self, PackError> {
-        Self::new_checked(packs, limits, reserved, &[])
+    ) -> Result<Self, PluginLoadError> {
+        Self::new_checked(plugins, limits, reserved, &[])
     }
 
-    /// Like [`Packs::new_within`], with the rules of `built_in`, the sets the caller ships beside
-    /// the core pack, counted as the core's in the one rule id check.
+    /// Like [`Plugins::new_within`], with the rules of `built_in`, the sets the caller ships beside
+    /// the core plugin, counted as the core's in the one rule id check.
     pub(crate) fn new_checked(
-        packs: Vec<LoadedPack>,
+        plugins: Vec<LoadedPlugin>,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<Self, PackError> {
-        let mut packs = packs;
+    ) -> Result<Self, PluginLoadError> {
+        let mut plugins = plugins;
         let mut budget = Budget::new(limits);
-        for pack in &mut packs {
+        for plugin in &mut plugins {
             budget
-                .charge_pack(pack)
-                .map_err(|e| e.in_plugin(&pack.manifest.id))?;
-            pack.fit_jit(&mut budget)
-                .map_err(|e| e.in_plugin(&pack.manifest.id))?;
+                .charge_plugin(plugin)
+                .map_err(|e| e.in_plugin(&plugin.manifest.id))?;
+            plugin
+                .fit_jit(&mut budget)
+                .map_err(|e| e.in_plugin(&plugin.manifest.id))?;
         }
-        check_taggers(&packs, reserved)?;
-        check_rule_ids(&packs, built_in)?;
+        check_taggers(&plugins, reserved)?;
+        check_rule_ids(&plugins, built_in)?;
         let mut genres = Registry::new();
         let mut styles = Registry::new();
-        for pack in &packs {
-            for (path, file) in &pack.genres {
+        for plugin in &plugins {
+            for (path, file) in &plugin.genres {
                 // The load already checked the id, so a refusal here is a defect upstream; it
                 // still reports the file and never the id.
-                let name = QualifiedName::new(pack.manifest.id.clone(), file.spec.id.clone())
+                let name = QualifiedName::new(plugin.manifest.id.clone(), file.spec.id.clone())
                     .map_err(|_| artifact_fault(path, ArtifactFault::Invalid))?;
-                genres.insert(name, file.clone(), pack.provenance(path))?;
+                genres.insert(name, file.clone(), plugin.provenance(path))?;
             }
-            for (path, text) in &pack.styles {
-                let name = QualifiedName::new(pack.manifest.id.clone(), stem(path))?;
-                if pack.origin != Source::Core {
-                    check_plugin_style(pack, path, text)?;
+            for (path, text) in &plugin.styles {
+                let name = QualifiedName::new(plugin.manifest.id.clone(), stem(path))?;
+                if plugin.origin != Source::Core {
+                    check_plugin_style(plugin, path, text)?;
                 }
-                styles.insert(name, text.clone(), pack.provenance(path))?;
+                styles.insert(name, text.clone(), plugin.provenance(path))?;
             }
         }
         check_genre_graph(&genres)?;
         check_style_parents(&styles)?;
         Ok(Self {
-            loaded: packs,
+            loaded: plugins,
             genres,
             styles,
         })
     }
 
-    /// The core pack followed by the plugin whose files are in the directory `dir`, checked as
+    /// The core plugin followed by the plugin whose files are in the directory `dir`, checked as
     /// a lint run checks a synced plugin: the same `slopvac_api` check before anything past the
     /// manifest is read, the same budgets under `limits`, the same tagger rule for `reserved`,
     /// the same rule id check, with the rules of `built_in` counted as the core's, and the same
@@ -1117,8 +1138,8 @@ impl Packs {
     ///
     /// # Errors
     /// [`crate::SyncedError::ApiUnsupported`] and [`crate::SyncedError::RequirementUnmet`], and
-    /// [`crate::SyncedError::Pack`] as [`LoadedPack::load_within`] for either pack and as
-    /// [`Packs::new_within`].
+    /// [`crate::SyncedError::Plugin`] as [`LoadedPlugin::load_within`] for either plugin and as
+    /// [`Plugins::new_within`].
     pub fn with_dir_within(
         dir: &std::path::Path,
         limits: Limits,
@@ -1128,23 +1149,23 @@ impl Packs {
         Self::with_source_within(&crate::DirSource::new(dir), limits, reserved, built_in)
     }
 
-    /// Like [`Packs::with_dir_within`], with the plugin's files read from `source`, such as a
+    /// Like [`Plugins::with_dir_within`], with the plugin's files read from `source`, such as a
     /// [`crate::MemorySource`] over the files that `plugins build` captured, so the files that
-    /// the load checks are the ones that the build packs.
+    /// the load checks are the ones that the build plugins.
     ///
     /// # Errors
-    /// As [`Packs::with_dir_within`].
+    /// As [`Plugins::with_dir_within`].
     pub fn with_source_within(
-        source: &dyn PackSource,
+        source: &dyn PluginSource,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, crate::SyncedError> {
         let mut budget = Budget::new(limits);
-        let core = LoadedPack::embedded_core_within(&mut budget)?;
-        let plugin = LoadedPack::load_checked(
+        let core = LoadedPlugin::embedded_core_within(&mut budget)?;
+        let plugin = LoadedPlugin::load_checked(
             source,
-            Source::Pack,
+            Source::Data,
             &mut budget,
             LoadFor::Author,
             crate::synced::check_api,
@@ -1158,16 +1179,16 @@ impl Packs {
         )?)
     }
 
-    /// The core pack from the copy inside the binary, its patterns compiled for the
+    /// The core plugin from the copy inside the binary, its patterns compiled for the
     /// interpreter.
     ///
     /// # Errors
-    /// [`PackError`] when the embedded pack does not load.
-    pub fn core() -> Result<Self, PackError> {
+    /// [`PluginLoadError`] when the embedded plugin does not load.
+    pub fn core() -> Result<Self, PluginLoadError> {
         Self::core_with(&CompileOptions::default())
     }
 
-    /// The core pack from the copy inside the binary, its patterns compiled under `options`.
+    /// The core plugin from the copy inside the binary, its patterns compiled under `options`.
     /// A caller that matches documents asks for the JIT (`CompileOptions::jit`), which runs the
     /// core patterns several times faster. A caller that only lists or describes rules keeps
     /// the default, because JIT code adds to peak memory. A plugin load takes the JIT from its
@@ -1178,26 +1199,26 @@ impl Packs {
     /// caps are tighter than the defaults or whose run limits the core's charge does not fit.
     ///
     /// # Errors
-    /// [`PackError`] when the embedded pack does not load.
-    pub fn core_with(options: &CompileOptions) -> Result<Self, PackError> {
-        let core = LoadedPack::embedded_core(options)?;
+    /// [`PluginLoadError`] when the embedded plugin does not load.
+    pub fn core_with(options: &CompileOptions) -> Result<Self, PluginLoadError> {
+        let core = LoadedPlugin::embedded_core(options)?;
         // The core cannot collide with itself, so it reserves nothing.
         Self::new(vec![core], &[])
     }
 
-    /// The loaded packs, in load order.
+    /// The loaded plugins, in load order.
     #[must_use]
-    pub fn packs(&self) -> &[LoadedPack] {
+    pub fn plugins(&self) -> &[LoadedPlugin] {
         &self.loaded
     }
 
     /// Every plugin's rule set, in load order.
     pub fn rule_sets(&self) -> impl Iterator<Item = &RuleSet> {
-        self.loaded.iter().map(LoadedPack::rules)
+        self.loaded.iter().map(LoadedPlugin::rules)
     }
 
     /// The `prime` snippets of every plugin, in load order and then in the order of the
-    /// expanded `prime` list. Only [`Packs::with_synced_for_prime`] reads snippets: any other
+    /// expanded `prime` list. Only [`Plugins::with_synced_for_prime`] reads snippets: any other
     /// load yields none.
     pub fn prime_snippets(&self) -> impl Iterator<Item = PrimeSnippet<'_>> {
         self.loaded.iter().flat_map(|p| {
@@ -1210,7 +1231,7 @@ impl Packs {
     }
 
     /// Every plugin's rule set, in load order, shared. A rule set does not clone, so a caller
-    /// that builds several engines shares each one, and the packs keep their genres, styles and
+    /// that builds several engines shares each one, and the plugins keep their genres, styles and
     /// configs for the run's presets.
     #[must_use]
     pub fn shared_rule_sets(&self) -> Vec<Arc<RuleSet>> {
@@ -1229,7 +1250,7 @@ impl Packs {
         self.loaded.iter().flat_map(|p| p.taggers.iter())
     }
 
-    /// The taggers of a run over these packs: the engine's built-in taggers, then each
+    /// The taggers of a run over these plugins: the engine's built-in taggers, then each
     /// synced plugin's declarative taggers in load order, under their bare ids. The load has
     /// already refused a plugin tagger id that another tagger has, so no id is qualified.
     /// The core's declarative taggers are among the built-in ones, and the plugins' are those
@@ -1240,15 +1261,15 @@ impl Packs {
     /// load rules out.
     pub fn tag_registry(&self) -> Result<TagRegistry, slopvac_context::Error> {
         let mut registry = slopvac_context::builtin_registry()?;
-        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
-            for tagger in &pack.compiled {
+        for plugin in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            for tagger in &plugin.compiled {
                 registry.register(Box::new(tagger.clone()))?;
             }
         }
         Ok(registry)
     }
 
-    /// The genres of a run over these packs: the built-in genres under their bare ids, in the
+    /// The genres of a run over these plugins: the built-in genres under their bare ids, in the
     /// order the binary ships them, then each synced plugin's under `<plugin>:<genre>`, as the
     /// load compiled them. A run with plugins therefore reports a built-in genre as a run
     /// without them does. The default genre is the built-in `consumer`.
@@ -1261,13 +1282,13 @@ impl Packs {
     /// The registry's refusal of a genre, which the load has already checked.
     pub fn genre_registry(
         &self,
-        listed: &[PackId],
+        listed: &[PluginId],
     ) -> Result<GenreRegistry, slopvac_context::Error> {
         let mut genres = Vec::new();
         for (_, text) in slopvac_context::GENRE_FILES {
             genres.push(GenreSpec::from_yaml(text)?.compile_within(RESERVED_ID, &mut Uncharged)?);
         }
-        let mut plugins: Vec<&LoadedPack> = self
+        let mut plugins: Vec<&LoadedPlugin> = self
             .loaded
             .iter()
             .filter(|p| p.origin != Source::Core)
@@ -1278,14 +1299,14 @@ impl Packs {
                 .position(|id| *id == p.manifest.id)
                 .map_or(0, |at| at + 1)
         });
-        for pack in plugins {
-            genres.extend(pack.compiled_genres.iter().cloned());
+        for plugin in plugins {
+            genres.extend(plugin.compiled_genres.iter().cloned());
         }
         GenreRegistry::from_compiled_with_bare(genres, "consumer", RESERVED_ID)
     }
 
-    /// The genre names of these packs with who supplies each, for resolving a name that a
-    /// config or a document writes as [`Packs::resolve_genre`] does, after the packs are gone.
+    /// The genre names of these plugins with who supplies each, for resolving a name that a
+    /// config or a document writes as [`Plugins::resolve_genre`] does, after the plugins are gone.
     #[must_use]
     pub fn genre_names(&self) -> Registry<()> {
         self.genres.names()
@@ -1297,15 +1318,15 @@ impl Packs {
     /// order and then file order. The genre chain and the style layers leave those keys out
     /// (threat-model.md, X6). A style file that does not parse sets none.
     #[must_use]
-    pub fn ignored_settings(&self) -> Vec<(PackId, String)> {
+    pub fn ignored_settings(&self) -> Vec<(PluginId, String)> {
         let mut out = Vec::new();
-        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
-            let id = &pack.manifest.id;
-            let genres = pack
+        for plugin in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            let id = &plugin.manifest.id;
+            let genres = plugin
                 .genres
                 .iter()
                 .flat_map(|(_, genre)| crate::genre_layer::foreign_keys(id, genre));
-            let styles = pack.styles.iter().flat_map(|(path, text)| {
+            let styles = plugin.styles.iter().flat_map(|(path, text)| {
                 Style::parse_plugin(stem(path), StyleFile::new(id.as_str(), path.as_str()), text)
                     .map_or_default(|style| style.ignored_keys(id.as_str()))
             });
@@ -1314,13 +1335,13 @@ impl Packs {
         out
     }
 
-    /// Resolve a genre name written at `at`: `<pack>:<genre>` names one genre, and a bare name
-    /// needs exactly one pack to define it.
+    /// Resolve a genre name written at `at`: `<plugin>:<genre>` names one genre, and a bare name
+    /// needs exactly one plugin to define it.
     ///
     /// # Errors
-    /// [`RegistryError::Ambiguous`] with the code `plugin-name-ambiguous` when two packs (the core
+    /// [`RegistryError::Ambiguous`] with the code `plugin-name-ambiguous` when two plugins (the core
     /// included) define the bare name. The error names both qualified ids and points at `at`.
-    /// [`RegistryError::Unknown`] when no pack defines it.
+    /// [`RegistryError::Unknown`] when no plugin defines it.
     pub fn resolve_genre(
         &self,
         name: &str,
@@ -1330,16 +1351,16 @@ impl Packs {
         Ok((&entry.value.spec, &entry.provenance))
     }
 
-    /// Like [`Packs::resolve_genre`], for a style name.
+    /// Like [`Plugins::resolve_genre`], for a style name.
     ///
     /// # Errors
-    /// As for [`Packs::resolve_genre`].
+    /// As for [`Plugins::resolve_genre`].
     pub fn resolve_style(&self, name: &str, at: &Reference) -> Result<&Provenance, RegistryError> {
         Ok(&self.styles.resolve_at(name, at)?.provenance)
     }
 
     /// Check that resolving each name of the `styles` list `listed` meets no bare style name that
-    /// two packs, the core included, define: neither a listed name nor the `extends` parent of a
+    /// two plugins, the core included, define: neither a listed name nor the `extends` parent of a
     /// style that it reaches. Each listed name resolves on its own, so an unknown name earlier in
     /// the list does not hide an ambiguity after it.
     ///
@@ -1350,7 +1371,7 @@ impl Packs {
         listed: &[String],
         at: Option<&Reference>,
     ) -> Result<(), RegistryError> {
-        let source = PackStyles(&self.styles);
+        let source = PluginStyles(&self.styles);
         let Some(name) = listed.iter().find_map(|one| {
             match slopvac_styles::resolve(std::slice::from_ref(one), &source) {
                 Err(StyleError::Ambiguous { name, .. }) => Some(name),
@@ -1366,14 +1387,14 @@ impl Packs {
         .map(|_| ())
     }
 
-    /// The styles of the loaded packs, as a source for the style resolver.
+    /// The styles of the loaded plugins, as a source for the style resolver.
     #[must_use]
-    pub const fn style_source(&self) -> PackStyles<'_> {
-        PackStyles(&self.styles)
+    pub const fn style_source(&self) -> PluginStyles<'_> {
+        PluginStyles(&self.styles)
     }
 
-    fn style_presets(&self) -> StylePresets<PackStyles<'_>> {
-        StylePresets(PackStyles(&self.styles))
+    fn style_presets(&self) -> StylePresets<PluginStyles<'_>> {
+        StylePresets(PluginStyles(&self.styles))
     }
 
     /// The genre and its ancestors, lowest first, each once.
@@ -1382,34 +1403,34 @@ impl Packs {
             return;
         };
         let p = &entry.provenance;
-        if !seen.insert(format!("{}:{}", p.pack, entry.value.spec.id)) {
+        if !seen.insert(format!("{}:{}", p.plugin, entry.value.spec.id)) {
             return;
         }
         for parent in &entry.value.spec.extends {
-            self.chain(&parent_name(&p.pack, parent), seen, out);
+            self.chain(&parent_name(&p.plugin, parent), seen, out);
         }
-        out.push(settings(&p.pack, &p.file, &entry.value));
+        out.push(settings(&p.plugin, &p.file, &entry.value));
     }
 }
 
-/// A parent written `<pack>:<name>` names a pack; a bare one means the child's pack.
-fn parent_name(pack: &PackId, parent: &str) -> String {
+/// A parent written `<plugin>:<name>` names a plugin; a bare one means the child's plugin.
+fn parent_name(plugin: &PluginId, parent: &str) -> String {
     if parent.contains(':') {
         parent.to_owned()
     } else {
-        format!("{pack}:{parent}")
+        format!("{plugin}:{parent}")
     }
 }
 
 /// Refuse a genre whose parents are missing or lead back to it.
-fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
+fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PluginLoadError> {
     /// Qualified names of the genres on the path from the root of this walk, and the done ones.
     fn visit(
         genres: &Registry<GenreFile>,
         name: &str,
         walking: &mut Vec<String>,
         done: &mut HashSet<String>,
-    ) -> Result<(), PackError> {
+    ) -> Result<(), PluginLoadError> {
         if done.contains(name) {
             return Ok(());
         }
@@ -1419,7 +1440,7 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
         };
         let (line, column) = entry.value.locate(&["extends"]);
         if walking.iter().any(|w| w == name) {
-            return Err(PackError::GenreCycle {
+            return Err(PluginLoadError::GenreCycle {
                 path: entry.provenance.file.clone(),
                 line,
                 column,
@@ -1427,10 +1448,10 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
         }
         walking.push(name.to_owned());
         for parent in &entry.value.spec.extends {
-            let qualified = parent_name(&entry.provenance.pack, parent);
+            let qualified = parent_name(&entry.provenance.plugin, parent);
             check_parent_owner(&entry.provenance, namespace(&qualified))?;
             if genres.resolve(&qualified).is_err() {
-                return Err(PackError::MissingParent {
+                return Err(PluginLoadError::MissingParent {
                     path: entry.provenance.file.clone(),
                     line,
                     column,
@@ -1449,17 +1470,17 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
     Ok(())
 }
 
-/// Refuse a plugin style whose `extends` names a style of another pack, the core included. A
-/// qualified parent is judged by its namespace, whether or not a loaded pack registers it, and a
-/// bare one by the pack it resolves to. A bare parent that no pack supplies, or that two packs
+/// Refuse a plugin style whose `extends` names a style of another plugin, the core included. A
+/// qualified parent is judged by its namespace, whether or not a loaded plugin registers it, and a
+/// bare one by the plugin it resolves to. A bare parent that no plugin supplies, or that two plugins
 /// supply, is left to the style resolution, which skips it as before.
-fn check_style_parents(styles: &Registry<String>) -> Result<(), PackError> {
+fn check_style_parents(styles: &Registry<String>) -> Result<(), PluginLoadError> {
     for (name, entry) in styles.iter() {
         if entry.provenance.source == Source::Core {
             continue;
         }
         // The load already parsed the style as a plugin style, so a failure here sets nothing.
-        let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
+        let file = StyleFile::new(entry.provenance.plugin.as_str(), &entry.provenance.file);
         let Ok(style) = Style::parse_plugin(name.name(), file, &entry.value) else {
             continue;
         };
@@ -1467,7 +1488,7 @@ fn check_style_parents(styles: &Registry<String>) -> Result<(), PackError> {
             if parent.contains(':') {
                 check_parent_owner(&entry.provenance, namespace(parent))?;
             } else if let Ok(found) = styles.resolve(parent) {
-                check_parent_owner(&entry.provenance, found.provenance.pack.as_str())?;
+                check_parent_owner(&entry.provenance, found.provenance.plugin.as_str())?;
             }
         }
     }
@@ -1480,16 +1501,16 @@ fn namespace(qualified: &str) -> &str {
 }
 
 /// Refuse a plugin genre or style, supplied as `child`, whose parent is in the namespace
-/// `parent` of another pack, the core included. A plugin's preset may extend only its own
+/// `parent` of another plugin, the core included. A plugin's preset may extend only its own
 /// plugin's presets, since a parent's settings would otherwise apply past the rule that a
 /// plugin's preset sets only its own plugin's keys (threat-model.md, X6). A core preset may
 /// extend any core preset.
-fn check_parent_owner(child: &Provenance, parent: &str) -> Result<(), PackError> {
-    if child.source == Source::Core || child.pack.as_str() == parent {
+fn check_parent_owner(child: &Provenance, parent: &str) -> Result<(), PluginLoadError> {
+    if child.source == Source::Core || child.plugin.as_str() == parent {
         return Ok(());
     }
-    Err(PackError::PresetParentForeign {
-        plugin: child.pack.to_string(),
+    Err(PluginLoadError::PresetParentForeign {
+        plugin: child.plugin.to_string(),
         path: child.file.clone(),
     })
 }
@@ -1499,8 +1520,12 @@ fn check_parent_owner(child: &Provenance, parent: &str) -> Result<(), PackError>
 /// config names it, so without this check the refusal would vanish and the style would add
 /// nothing. The error keeps the code of the first problem, such as `config-unknown-key`, and
 /// names the plugin and the file, never file text.
-fn check_plugin_style(pack: &LoadedPack, path: &PackPath, text: &str) -> Result<(), PackError> {
-    let file = StyleFile::new(pack.manifest.id.as_str(), path.as_str());
+fn check_plugin_style(
+    plugin: &LoadedPlugin,
+    path: &PluginPath,
+    text: &str,
+) -> Result<(), PluginLoadError> {
+    let file = StyleFile::new(plugin.manifest.id.as_str(), path.as_str());
     let Err(error) = Style::parse_plugin(stem(path), file, text) else {
         return Ok(());
     };
@@ -1514,8 +1539,8 @@ fn check_plugin_style(pack: &LoadedPack, path: &PackPath, text: &str) -> Result<
         StyleError::Io { .. } => ConfigCode::Io,
         _ => ConfigCode::Parse,
     };
-    Err(PackError::Style {
-        plugin: pack.manifest.id.to_string(),
+    Err(PluginLoadError::Style {
+        plugin: plugin.manifest.id.to_string(),
         path: path.as_str().to_owned(),
         code: code.as_str(),
     })
@@ -1532,16 +1557,16 @@ const STYLE_CODES: &[ConfigCode] = &[
     ConfigCode::UnsupportedVersion,
 ];
 
-/// The styles of loaded packs, as a [`StyleSource`].
-pub struct PackStyles<'a>(&'a Registry<String>);
+/// The styles of loaded plugins, as a [`StyleSource`].
+pub struct PluginStyles<'a>(&'a Registry<String>);
 
-impl StyleSource for PackStyles<'_> {
+impl StyleSource for PluginStyles<'_> {
     fn canonical(&self, name: &str) -> String {
         self.0.resolve(name).map_or_else(
             |_| name.to_owned(),
             |entry| {
                 let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
-                format!("{}:{bare}", entry.provenance.pack)
+                format!("{}:{bare}", entry.provenance.plugin)
             },
         )
     }
@@ -1555,21 +1580,21 @@ impl StyleSource for PackStyles<'_> {
             _ => StyleError::NotFound(name.to_owned()),
         })?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
-        let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
+        let file = StyleFile::new(entry.provenance.plugin.as_str(), &entry.provenance.file);
         // Only a core style may set a core-only key such as `genre_settings`. A bare category or
-        // rule key names the one of the pack that supplies the style, and a plugin style sets no
+        // rule key names the one of the plugin that supplies the style, and a plugin style sets no
         // key of another plugin and no `terms` setting.
-        let pack = entry.provenance.pack.as_str();
+        let plugin = entry.provenance.plugin.as_str();
         Ok(match entry.provenance.source {
-            Source::Core => Style::parse_at(bare, file, &entry.value)?.scoped_to(pack),
-            Source::Pack | Source::Plugin => {
-                Style::parse_plugin(bare, file, &entry.value)?.scoped_to_plugin(pack)
+            Source::Core => Style::parse_at(bare, file, &entry.value)?.scoped_to(plugin),
+            Source::Data | Source::Plugin => {
+                Style::parse_plugin(bare, file, &entry.value)?.scoped_to_plugin(plugin)
             }
         })
     }
 }
 
-impl Presets for Packs {
+impl Presets for Plugins {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         self.style_presets().style(name)
     }
@@ -1592,12 +1617,12 @@ impl Presets for Packs {
         out
     }
 
-    fn pack_config(&self, name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, name: &str) -> Option<PluginFile> {
         let (id, local) = name.split_once(':')?;
-        let id = PackId::new(id).ok()?;
-        let pack = self.loaded.iter().find(|p| p.manifest.id == id)?;
-        let (path, text) = pack.configs.iter().find(|(p, _)| stem(p) == local)?;
-        Some(PackFile {
+        let id = PluginId::new(id).ok()?;
+        let plugin = self.loaded.iter().find(|p| p.manifest.id == id)?;
+        let (path, text) = plugin.configs.iter().find(|(p, _)| stem(p) == local)?;
+        Some(PluginFile {
             display: display_path(&id, path.as_str()),
             text: text.clone(),
         })
@@ -1633,11 +1658,15 @@ mod tests {
         )
     }
 
-    fn prime_load(limits: Limits) -> PackError {
+    fn prime_load(limits: Limits) -> PluginLoadError {
         let mut budget = Budget::new(limits);
-        match LoadedPack::load_checked(&source(), Source::Pack, &mut budget, LoadFor::Prime, |_| {
-            Ok::<(), PackError>(())
-        }) {
+        match LoadedPlugin::load_checked(
+            &source(),
+            Source::Data,
+            &mut budget,
+            LoadFor::Prime,
+            |_| Ok::<(), PluginLoadError>(()),
+        ) {
             Err(e) => e,
             Ok(_) => panic!("the snippet loaded"),
         }
@@ -1648,16 +1677,16 @@ mod tests {
     #[test]
     fn a_snippet_over_a_remaining_byte_budget_is_refused_before_it_is_decoded() {
         let room = MANIFEST.len() as u64 + 10;
-        let pack = prime_load(Limits {
-            pack_bytes: room,
+        let plugin = prime_load(Limits {
+            plugin_bytes: room,
             ..Limits::default()
         });
         assert_eq!(
-            pack.budget().map(|(b, _)| b),
-            Some(PackBudget::Bytes),
-            "{pack:?}"
+            plugin.budget().map(|(b, _)| b),
+            Some(PluginBudget::Bytes),
+            "{plugin:?}"
         );
-        assert_eq!(pack.code(), Some("rules-budget-exceeded"));
+        assert_eq!(plugin.code(), Some("rules-budget-exceeded"));
 
         let run = prime_load(Limits {
             run_bytes: room,
@@ -1665,7 +1694,7 @@ mod tests {
         });
         assert_eq!(
             run.budget().map(|(b, _)| b),
-            Some(PackBudget::RunBytes),
+            Some(PluginBudget::RunBytes),
             "{run:?}"
         );
         assert_eq!(run.code(), Some("rules-budget-exceeded"));
@@ -1678,12 +1707,14 @@ mod tests {
         assert_eq!(err.code(), Some("plugin-file-not-text"), "{err:?}");
     }
 
-    fn counted_load(loads: &std::sync::atomic::AtomicUsize) -> Result<LoadedPack, PackError> {
+    fn counted_load(
+        loads: &std::sync::atomic::AtomicUsize,
+    ) -> Result<LoadedPlugin, PluginLoadError> {
         loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        LoadedPack::load(&source(), Source::Pack)
+        LoadedPlugin::load(&source(), Source::Data)
     }
 
-    fn taken(taken: Taken) -> LoadedPack {
+    fn taken(taken: Taken) -> LoadedPlugin {
         match taken {
             Taken::Shared(core) | Taken::Loaded(core) => core,
         }
@@ -1732,14 +1763,14 @@ mod tests {
         let cell = SharedCore::new();
         let loads = std::sync::atomic::AtomicUsize::new(0);
 
-        let failed = cell.get_or_load(|| Err(PackError::NotCore));
+        let failed = cell.get_or_load(|| Err(PluginLoadError::NotCore));
         let panicked = std::thread::scope(|s| {
             s.spawn(|| cell.get_or_load(|| panic!("the load panicked")))
                 .join()
         });
         let loaded = cell.get_or_load(|| counted_load(&loads)).unwrap();
 
-        assert!(matches!(failed, Err(PackError::NotCore)));
+        assert!(matches!(failed, Err(PluginLoadError::NotCore)));
         assert!(panicked.is_err());
         assert!(matches!(loaded, Taken::Loaded(_)));
         assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1754,14 +1785,14 @@ mod tests {
             ..Limits::default()
         };
         let fresh =
-            LoadedPack::load_embedded_core(&mut Budget::new(tight), &CompileOptions::default())
+            LoadedPlugin::load_embedded_core(&mut Budget::new(tight), &CompileOptions::default())
                 .unwrap_err();
         let cell = SharedCore::new();
         let mut budget = Budget::new(tight);
 
-        let refused = LoadedPack::embedded_core_in(&cell, &mut budget).unwrap_err();
+        let refused = LoadedPlugin::embedded_core_in(&cell, &mut budget).unwrap_err();
 
-        assert_eq!(refused.budget(), Some((PackBudget::RunRules, 0)));
+        assert_eq!(refused.budget(), Some((PluginBudget::RunRules, 0)));
         assert_eq!(refused.budget(), fresh.budget());
         assert_eq!(refused.budget_plugin(), fresh.budget_plugin());
         assert_eq!(refused.tree(), fresh.tree());

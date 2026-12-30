@@ -9,7 +9,7 @@ use std::path::Path;
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_config::{ConfigLayer, Presets};
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 
 const BASE: &str = "https://slopvac.dev/schemas/v3/";
 
@@ -33,7 +33,7 @@ fn config_source() -> jsonschema::Validator {
 #[case::google("google")]
 fn a_built_in_style_value_source_validates_and_names_the_core_file(#[case] name: &str) {
     let validator = config_source();
-    let settings = Packs::core().unwrap().style(name).unwrap();
+    let settings = Plugins::core().unwrap().style(name).unwrap();
     assert!(!settings.is_empty(), "the style sets something");
     for setting in &settings {
         let source = serde_json::to_value(&setting.source).unwrap();

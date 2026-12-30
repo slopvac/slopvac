@@ -44,7 +44,7 @@ pub use messages::{
     config_size_message, document_size_message, error_entries, help_migrate, phrase_entries,
     text_entries,
 };
-pub use presets::{PackFile, PresetFailure, Presets};
+pub use presets::{PluginFile, PresetFailure, Presets};
 pub use prune::{WalkPruner, is_default_skipped, reincludes_dir};
 pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,

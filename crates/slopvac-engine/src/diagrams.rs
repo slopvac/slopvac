@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use slopvac_diagrams::{Extraction, ProseAnalysis, ProseBlock, Signal, SignalHit};
-use slopvac_model::{PackId, RuleId, Severity};
+use slopvac_model::{PluginId, RuleId, Severity};
 use slopvac_rules::{CompileOptions, LoadErrors, RuleSet, StructureMatch};
 
 /// A rule a checker reports.
@@ -62,21 +62,21 @@ pub trait DiagramChecker: Send + Sync {
     fn check(&self, input: &DiagramInput<'_>) -> Vec<DiagramHit>;
 }
 
-/// The diagram rule pack that ships with `slopvac-diagrams` as a rule set under `pack`:
+/// The diagram rule plugin that ships with `slopvac-diagrams` as a rule set under `plugin`:
 /// `diagram.label-run-on`, `diagram.label-title-plus-gloss`, `diagram.note-long`,
 /// `diagram.meta-reference` and `diagram.prose-restates-labels`, plus three judgement rules.
 ///
-/// No default pack of the engine includes them. Pass this set to
+/// No default plugin of the engine includes them. Pass this set to
 /// [`crate::Engine::new`] with the other sets. The engine runs each rule whose
 /// `match.check` names a [`Signal`], and applies its level, `applies_to`, category and
 /// suppression settings to it like any other rule.
 ///
 /// # Errors
-/// The shipped pack fails to load, which the tests rule out.
-pub fn diagram_rule_set(pack: &PackId) -> Result<RuleSet, LoadErrors> {
+/// The shipped plugin fails to load, which the tests rule out.
+pub fn diagram_rule_set(plugin: &PluginId) -> Result<RuleSet, LoadErrors> {
     RuleSet::from_sources(
-        pack,
-        slopvac_diagrams::PACK
+        plugin,
+        slopvac_diagrams::PLUGIN
             .iter()
             .map(|&(file, text)| (PathBuf::from(file), text.to_owned())),
         &CompileOptions::default(),

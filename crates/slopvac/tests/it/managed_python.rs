@@ -3,8 +3,8 @@
 //! `pylock.toml` and its wheels, offline, `plugins trust` verifies it, and `lint` runs the plugin
 //! with the environment's interpreter.
 //!
-//! The live test builds a pack around the Python SDK of `packages/slopvac-plugin` as installed in
-//! the repository's uv environment, with its native module, as a wheel the pack ships. It needs
+//! The live test builds a plugin around the Python SDK of `packages/slopvac-plugin` as installed in
+//! the repository's uv environment, with its native module, as a wheel the plugin ships. It needs
 //! uv and that environment, skips without them, and fails instead of skipping when
 //! `SLOPVAC_PYENV_LIVE` is set. It builds an environment with uv, which takes over a second, so
 //! it runs in the `ci` profile (nightly, merge queue and release candidates), not on pull
@@ -33,13 +33,13 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use snapbox::cmd::{Command, cargo_bin};
 
-/// The wheel the pack ships, as `pylock.toml` locks it.
+/// The wheel the plugin ships, as `pylock.toml` locks it.
 const WHEEL: &str = "wheels/slopvac_plugin-0.2.0-py3-none-any.whl";
 
-/// The interpreter request of the pack. The SDK needs 3.11 or later.
+/// The interpreter request of the plugin. The SDK needs 3.11 or later.
 const PYTHON: &str = "3.12";
 
-/// The category the pack provides: one rule that finds [`WORD`]. A lint run loads it only when
+/// The category the plugin provides: one rule that finds [`WORD`]. A lint run loads it only when
 /// the trust answer for the plugin's managed launch is trusted.
 const CATEGORY: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#;
 
@@ -69,7 +69,7 @@ if __name__ == "__main__":
     plugin.run()
 "#;
 
-/// The manifest of the pack.
+/// The manifest of the plugin.
 const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
      kind = \"code\"\n[provides]\ncategories = [\"categories/c.json\"]\n[plugin]\nruntime = \"python\"\npython = \"3.12\"\n\
      command = \"plugin.py\"\nnetwork = false\n\
@@ -252,7 +252,7 @@ fn unseal(dir: &Path) {
     }
 }
 
-/// A project with the pack `acme` in `plugins/acme`, not yet added, and per-user directories of
+/// A project with the plugin `acme` in `plugins/acme`, not yet added, and per-user directories of
 /// its own.
 struct World {
     dir: Scratch,
@@ -417,7 +417,7 @@ fn failure(out: &Output) -> (String, String) {
     (text("code"), text("message"))
 }
 
-/// The live world: the SDK's wheel in a pack, uv in a trusted `PATH` directory, and its managed
+/// The live world: the SDK's wheel in a plugin, uv in a trusted `PATH` directory, and its managed
 /// interpreters.
 fn live() -> Option<World> {
     let uv = live_uv()?;
@@ -573,7 +573,7 @@ fn small_wheel() -> Vec<u8> {
     sdk_wheel(module.path())
 }
 
-/// A world with a valid pack and wheel and no uv on `PATH`, with `pythons` as
+/// A world with a valid plugin and wheel and no uv on `PATH`, with `pythons` as
 /// `UV_PYTHON_INSTALL_DIR`, made from the world's directory.
 fn without_uv(pythons: impl FnOnce(&Path) -> Option<PathBuf>) -> (World, tempfile::TempDir) {
     let empty = tempfile::tempdir().unwrap();
@@ -602,10 +602,10 @@ fn has_trees(world: &World) -> bool {
 }
 
 /// The pull-request case: with no uv on `PATH`, `add` and `sync` cannot build the environment
-/// that the pack's manifest asks for. Each fails with the code of that cause and its install
+/// that the plugin's manifest asks for. Each fails with the code of that cause and its install
 /// hint, instead of installing a plugin that cannot run.
 #[test]
-fn sync_without_uv_fails_closed_for_a_python_pack() {
+fn sync_without_uv_fails_closed_for_a_python_plugin() {
     let (world, _empty) = without_uv(|_| None);
 
     for out in [world.add(), world.slopvac(&["plugins", "sync", "--json"])] {

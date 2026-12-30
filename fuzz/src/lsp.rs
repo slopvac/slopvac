@@ -60,7 +60,7 @@ use serde_json::Value;
 use slopvac_engine::{Engine, Settings};
 use slopvac_lsp::{EngineLinter, Exit, Linter, Server, ServerError, exception_names};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 
 /// The document cap, 64 MiB. `docs/design/0003-release-validation.md` part 3 ("Boundaries" and
 /// "Properties and differential checks", `document-too-large`) and
@@ -209,8 +209,8 @@ fn harness() -> &'static Harness {
 /// The linter of the shipped core rules, as `slopvac lsp` builds it for a project without a
 /// config file.
 fn core_linter() -> EngineLinter {
-    let packs = Packs::core().expect("the embedded core rules load");
-    let sets = packs.shared_rule_sets();
+    let plugins = Plugins::core().expect("the embedded core rules load");
+    let sets = plugins.shared_rule_sets();
     let reasons = exception_names(sets.iter().map(Arc::as_ref));
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("the profile name is not empty"),

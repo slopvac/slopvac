@@ -20,9 +20,9 @@ use crate::index::{
     IndexSpec, MergedHit, SearchHit, listings_for_id, merge_search,
 };
 use crate::lock::{
-    ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, OutdatedPack, PackId,
-    PackKind, Source, SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
-    read_project_lock,
+    ConfiguredPlugin, ConfiguredSource, LockReadError, LockedPlugin, Lockfile,
+    OutdatedLockedPlugin, PluginId, PluginKind, Source, SourceKind, VersionReq, config_drift,
+    entry_drift, outdated as lock_outdated, read_project_lock,
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
@@ -39,8 +39,8 @@ use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
-    Change, InspectedDir, Network, PackState, PackStatus, PythonBuild, PythonState, Store,
-    SyncError, SyncReport, Syncer, coded_update_notices, pack_notices, status, status_each,
+    Change, InspectedDir, Network, PluginState, PluginStatus, PythonBuild, PythonState, Store,
+    SyncError, SyncReport, Syncer, coded_update_notices, plugin_notices, status, status_each,
     status_with_python,
 };
 use crate::trust::{
@@ -56,7 +56,7 @@ use crate::update::{
 ///
 /// # Errors
 /// The sentence that names the entry and never the value, when the id is not a valid plugin id.
-pub fn config_id(position: usize, text: &str) -> Result<PackId, String> {
+pub fn config_id(position: usize, text: &str) -> Result<PluginId, String> {
     text.parse()
         .map_err(|_| render(&CliText::ConfigIdInvalid { position }))
 }
@@ -157,7 +157,7 @@ pub trait PluginLoader {
     /// # Errors
     /// The reason the plugin cannot be loaded, as one sentence with no document text and no
     /// path outside the project, and the stable code of the refusal when it has one.
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
 
     /// The verified plugin and the spec it would start with, for the lock entry `locked` of a
     /// project directory that `plugins status` read in place as `inspected`. The plugin is built
@@ -172,7 +172,7 @@ pub trait PluginLoader {
     /// As [`PluginLoader::load`].
     fn load_inspected(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         inspected: &crate::sync::InspectedDir,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         let _ = (locked, inspected);
@@ -181,7 +181,7 @@ pub trait PluginLoader {
     /// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of its
     /// revocation, provenance, signature and trust, which `plugins trust` checks itself: one pass
     /// reads the tree under the load's cap, and the manifest is parsed and compared with the lock
-    /// entry and the pack's files are read as a load reads them. `plugins trust` runs it for a
+    /// entry and the plugin's files are read as a load reads them. `plugins trust` runs it for a
     /// project directory read in place, whose lock pins no content, before it records trust.
     ///
     /// `tree` is the value that `plugins trust` resolved once and derives the recorded key from,
@@ -195,7 +195,7 @@ pub trait PluginLoader {
     /// As [`PluginLoader::load`].
     fn check_data(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         tree: &crate::sync::VerifiedTree,
     ) -> Result<(), LoadError> {
         let _ = (locked, tree);
@@ -203,26 +203,26 @@ pub trait PluginLoader {
     }
 }
 
-/// Names the files that a pack provides, for `plugins list --format json`. The binary implements
+/// Names the files that a plugin provides, for `plugins list --format json`. The binary implements
 /// it over the loader, so the lists are the ones that a load would use: the library never
 /// expands a glob of its own.
 pub trait Inventory {
-    /// The files of the built-in core pack, or the refusal when the loader cannot list them.
+    /// The files of the built-in core plugin, or the refusal when the loader cannot list them.
     ///
     /// # Errors
     /// The failure that kept the loader from listing them.
     fn core(&self) -> Result<ListedProvides, ListedFailure>;
 
     /// The files of the installed plugin `locked`, or the refusal when its tree does not hash to
-    /// the lock, cannot be read or holds a manifest or a glob that the loader refuses. A pack
+    /// the lock, cannot be read or holds a manifest or a glob that the loader refuses. A plugin
     /// that provides nothing is `Ok` with empty lists.
     ///
     /// # Errors
     /// The failure that kept the loader from listing the files.
-    fn provides(&self, locked: &LockedPack) -> Result<ListedProvides, ListedFailure>;
+    fn provides(&self, locked: &LockedPlugin) -> Result<ListedProvides, ListedFailure>;
 
     /// The compat styles of the core, as `styles` names them. They have no file in the core
-    /// pack, so [`Inventory::core`] does not list them. The default lists none.
+    /// plugin, so [`Inventory::core`] does not list them. The default lists none.
     fn compat_styles(&self) -> Vec<String> {
         Vec::new()
     }
@@ -238,14 +238,14 @@ pub enum LoadError {
     #[error("{}", render(&CliText::LoadStoreUnreadable { id: id.as_str().to_owned() }))]
     StoreUnreadable {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
-        id: PackId,
+        id: PluginId,
     },
     /// The installed manifest differs from the lock entry in `field`: `id`, `version`, `kind`,
     /// `slopvac_api` or `requires`. The code is `plugin-manifest-mismatch`.
     #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
     ManifestMismatch {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
-        id: PackId,
+        id: PluginId,
         /// The field that differs.
         field: &'static str,
     },
@@ -274,13 +274,13 @@ pub enum LoadError {
 impl LoadError {
     /// The cached files of plugin `id` cannot be read.
     #[must_use]
-    pub fn store_unreadable(id: &PackId) -> Self {
+    pub fn store_unreadable(id: &PluginId) -> Self {
         Self::StoreUnreadable { id: id.clone() }
     }
 
     /// The installed manifest of plugin `id` differs from its lock entry in `field`.
     #[must_use]
-    pub fn manifest_mismatch(id: &PackId, field: &'static str) -> Self {
+    pub fn manifest_mismatch(id: &PluginId, field: &'static str) -> Self {
         Self::ManifestMismatch {
             id: id.clone(),
             field,
@@ -340,7 +340,7 @@ pub struct Runner<'a> {
     policy: &'a KeyPolicy,
     revocations: &'a Revocations,
     now: String,
-    configured: Vec<ConfiguredPack>,
+    configured: Vec<ConfiguredPlugin>,
     core_version: String,
     trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
@@ -436,8 +436,8 @@ impl<'a> Runner<'a> {
     /// version requirements (a plugin with none is never updated), and `sync` in CI compares
     /// them with the lock.
     #[must_use]
-    pub fn with_configured_packs(mut self, packs: Vec<ConfiguredPack>) -> Self {
-        self.configured = packs;
+    pub fn with_configured_plugins(mut self, plugins: Vec<ConfiguredPlugin>) -> Self {
+        self.configured = plugins;
         self
     }
 
@@ -480,7 +480,7 @@ impl<'a> Runner<'a> {
     }
 
     /// The version requirement of each configured plugin that sets one, by plugin id.
-    fn ranges(&self) -> BTreeMap<PackId, VersionReq> {
+    fn ranges(&self) -> BTreeMap<PluginId, VersionReq> {
         self.configured
             .iter()
             .filter_map(|p| Some((p.id.clone(), p.range.clone()?)))
@@ -526,7 +526,7 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The lister of the files that a pack provides, for `plugins list --format json`.
+    /// The lister of the files that a plugin provides, for `plugins list --format json`.
     #[must_use]
     pub fn with_inventory(mut self, inventory: &'a dyn Inventory) -> Self {
         self.inventory = Some(inventory);
@@ -675,15 +675,15 @@ impl<'a> Runner<'a> {
         lock: &Lockfile,
         id: &str,
         allow_downgrade: bool,
-    ) -> Result<(LockedPack, HeldRecord), RunError> {
-        let pack = locked_code_in(lock, id)?;
+    ) -> Result<(LockedPlugin, HeldRecord), RunError> {
+        let plugin = locked_code_in(lock, id)?;
         let held = self
             .provenance_store()
             .hold()
             .map_err(|e| provenance_failed(&e))?;
-        held.check(&self.dirs.project_root, [&pack], allow_downgrade)
+        held.check(&self.dirs.project_root, [&plugin], allow_downgrade)
             .map_err(|e| provenance_failed(&e))?;
-        Ok((pack, held))
+        Ok((plugin, held))
     }
 
     /// The gate that the host spawns through, built over `vp`, and the spec to hash. A managed
@@ -723,7 +723,7 @@ impl<'a> Runner<'a> {
     /// The lock cannot be read or is invalid (`plugins-lock-unreadable`,
     /// `plugins-lock-invalid`), the lock has no plugin `id` (`plugins-unknown-plugin`), or the
     /// plugin is a data plugin (`plugin-not-code`).
-    pub fn locked_code(&self, id: &str) -> Result<LockedPack, RunError> {
+    pub fn locked_code(&self, id: &str) -> Result<LockedPlugin, RunError> {
         locked_code_in(&read_lock(self, false)?, id)
     }
 
@@ -732,7 +732,7 @@ impl<'a> Runner<'a> {
     ///
     /// # Errors
     /// As [`Self::locked_code`], after the read.
-    pub fn locked_code_of(&self, lock: &Lockfile, id: &str) -> Result<LockedPack, RunError> {
+    pub fn locked_code_of(&self, lock: &Lockfile, id: &str) -> Result<LockedPlugin, RunError> {
         locked_code_in(lock, id)
     }
 
@@ -744,18 +744,18 @@ impl<'a> Runner<'a> {
     /// # Errors
     /// The lock cannot be read or is invalid (`plugins-lock-unreadable`,
     /// `plugins-lock-invalid`).
-    pub fn lock_entry(&self, id: &str) -> Result<Option<LockedPack>, RunError> {
+    pub fn lock_entry(&self, id: &str) -> Result<Option<LockedPlugin>, RunError> {
         let lock = read_lock(self, false)?;
         Ok(id
-            .parse::<PackId>()
+            .parse::<PluginId>()
             .ok()
-            .and_then(|pack_id| lock.get(&pack_id).cloned()))
+            .and_then(|plugin_id| lock.get(&plugin_id).cloned()))
     }
 
     /// The id of the plugin `id` when the config lists it, as the trust command of a refusal
     /// names it. A plugin that only a listed plugin requires has none.
     #[must_use]
-    pub fn configured_id(&self, id: &str) -> Option<&PackId> {
+    pub fn configured_id(&self, id: &str) -> Option<&PluginId> {
         self.configured
             .iter()
             .map(|p| &p.id)
@@ -770,8 +770,8 @@ impl<'a> Runner<'a> {
     /// The lock cannot be read.
     pub fn loads(&self, id: &str) -> Result<bool, RunError> {
         let lock = read_lock(self, false)?;
-        let mut pending: Vec<&PackId> = self.configured.iter().map(|p| &p.id).collect();
-        let mut seen: BTreeSet<&PackId> = BTreeSet::new();
+        let mut pending: Vec<&PluginId> = self.configured.iter().map(|p| &p.id).collect();
+        let mut seen: BTreeSet<&PluginId> = BTreeSet::new();
         while let Some(next) = pending.pop() {
             if !seen.insert(next) {
                 continue;
@@ -875,16 +875,16 @@ impl<'a> Runner<'a> {
 ///
 /// # Errors
 /// As [`Runner::locked_code`], after the read.
-fn locked_code_in(lock: &Lockfile, id: &str) -> Result<LockedPack, RunError> {
+fn locked_code_in(lock: &Lockfile, id: &str) -> Result<LockedPlugin, RunError> {
     match locked_kind(lock, id) {
         None => return Err(RunError::UnknownPlugin { id: line(id) }),
-        Some(PackKind::Data) => return Err(RunError::NotCode { id: line(id) }),
-        Some(PackKind::Code) => {}
+        Some(PluginKind::Data) => return Err(RunError::NotCode { id: line(id) }),
+        Some(PluginKind::Code) => {}
     }
-    let pack_id = id
-        .parse::<PackId>()
+    let plugin_id = id
+        .parse::<PluginId>()
         .map_err(|_| RunError::UnknownPlugin { id: line(id) })?;
-    lock.get(&pack_id)
+    lock.get(&plugin_id)
         .cloned()
         .ok_or_else(|| RunError::UnknownPlugin { id: line(id) })
 }
@@ -1631,7 +1631,7 @@ fn read_lock(runner: &Runner<'_>, required: bool) -> Result<Lockfile, RunError> 
     read_project_lock(&runner.dirs.project_root, required).map_err(LockReadError::into_run_error)
 }
 
-fn kind_name(kind: PackKind) -> String {
+fn kind_name(kind: PluginKind) -> String {
     kind.as_str().to_owned()
 }
 
@@ -1687,12 +1687,13 @@ fn revocation_failed(e: &RevocationError) -> RunError {
     }
 }
 
-/// Whether `list` names `pack`: its signing key, or its lock digest unless `in_place` says that
+/// Whether `list` names `plugin`: its signing key, or its lock digest unless `in_place` says that
 /// its path source is a project directory read in place, the same rule as sync and the load.
-fn revoked(pack: &LockedPack, list: &crate::revoke::RevocationList, in_place: bool) -> bool {
-    pack.revocable_digest(in_place)
+fn revoked(plugin: &LockedPlugin, list: &crate::revoke::RevocationList, in_place: bool) -> bool {
+    plugin
+        .revocable_digest(in_place)
         .is_some_and(|digest| list.revokes_digest(digest.as_str()))
-        || pack
+        || plugin
             .signature
             .as_ref()
             .is_some_and(|s| list.revokes_key(s.key_id.as_str()))
@@ -1702,25 +1703,25 @@ fn revoked(pack: &LockedPack, list: &crate::revoke::RevocationList, in_place: bo
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-/// The trust state of the code plugin `pack` for `plugins status`. A directory that the status
+/// The trust state of the code plugin `plugin` for `plugins status`. A directory that the status
 /// read in place is built from `inspected`, that read, and is not resolved again. Any other entry
 /// is loaded: when that load reads a directory in place, which the inspection did not, the trust
 /// state would describe another tree than the install and revocation states, so none is given.
 fn trust_part(
     runner: &Runner<'_>,
     env: &[Digest],
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     inspected: Option<&InspectedDir>,
 ) -> Result<CliText, RunError> {
-    let id = pack.id.clone();
+    let id = plugin.id.clone();
     let Some(loader) = runner.loader else {
         return Ok(CliText::PartTrustUnknown {
             why: render(&CliText::WhyNoLoader),
         });
     };
     let result = match inspected {
-        Some(inspected) => loader.load_inspected(pack, inspected),
-        None => loader.load(pack),
+        Some(inspected) => loader.load_inspected(plugin, inspected),
+        None => loader.load(plugin),
     };
     let result = match result {
         // An unreadable trust store is a store failure, never an unknown state.
@@ -1733,7 +1734,7 @@ fn trust_part(
     if inspected.is_none() {
         let changed = match &result {
             Ok((vp, _)) => vp.in_place.is_some(),
-            Err(_) => !source_unchanged(&runner.dirs.project_root, pack, None)?,
+            Err(_) => !source_unchanged(&runner.dirs.project_root, plugin, None)?,
         };
         if changed {
             return Ok(CliText::PartSourceChanged);
@@ -1770,7 +1771,7 @@ fn trust_part(
     })
 }
 
-/// Whether the path source of `pack` still names the tree that the status inspected: the walk
+/// Whether the path source of `plugin` still names the tree that the status inspected: the walk
 /// from the project root reaches the directory `inspected`, with the device and inode of the
 /// handle that the inspection read, or, when the inspection read an archive, no directory. A
 /// read-only look at the end of the entry, so a trust state is not given for a tree that another
@@ -1780,17 +1781,18 @@ fn trust_part(
 /// `sync-failed` for a source that the walk refuses, as the inspection refuses it.
 fn source_unchanged(
     project_root: &Path,
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     inspected: Option<&InspectedDir>,
 ) -> Result<bool, RunError> {
     use cap_std::fs::MetadataExt as _;
-    let SourceKind::Path(rel) = pack.source.kind() else {
+    let SourceKind::Path(rel) = plugin.source.kind() else {
         return Ok(true);
     };
-    let now =
-        crate::sync::in_place_tree(project_root, &pack.id, rel).map_err(|e| RunError::Failed {
+    let now = crate::sync::in_place_tree(project_root, &plugin.id, rel).map_err(|e| {
+        RunError::Failed {
             source: cause::sync(project_root, &e),
-        })?;
+        }
+    })?;
     Ok(match (now, inspected) {
         (None, None) => true,
         (Some((_, now)), Some(inspected)) => {
@@ -1803,15 +1805,15 @@ fn source_unchanged(
     })
 }
 
-fn state_part(s: &PackStatus) -> CliText {
+fn state_part(s: &PluginStatus) -> CliText {
     match s.state {
-        PackState::Recorded(_) | PackState::InPlace(_) => CliText::PartInstalled,
-        PackState::NotInstalled => CliText::PartNotInstalled,
-        PackState::Tampered(_) => CliText::PartChanged,
+        PluginState::Recorded(_) | PluginState::InPlace(_) => CliText::PartInstalled,
+        PluginState::NotInstalled => CliText::PartNotInstalled,
+        PluginState::Tampered(_) => CliText::PartChanged,
     }
 }
 
-fn statuses(runner: &Runner<'_>, lock: &Lockfile) -> Result<Vec<PackStatus>, RunError> {
+fn statuses(runner: &Runner<'_>, lock: &Lockfile) -> Result<Vec<PluginStatus>, RunError> {
     let store = Store::new(&runner.dirs.data_dir);
     let root = &runner.dirs.project_root;
     match runner.envs {
@@ -1835,7 +1837,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
     let lock = read_lock(runner, false)?;
     // A trust state is reported for each plugin, so a bad `SLOPVAC_TRUST` stops the report
     // before the install is read and before it prints a line.
-    let env: &[Digest] = if lock.packs().is_empty() {
+    let env: &[Digest] = if lock.plugins().is_empty() {
         &[]
     } else {
         runner.trusted_hashes()?
@@ -1858,11 +1860,11 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
         let (s, inspected) = read.map_err(|e| RunError::Failed {
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
-        let Some(pack) = lock.get(&s.id) else {
+        let Some(plugin) = lock.get(&s.id) else {
             continue;
         };
         let (text, entry_complete) =
-            status_line(runner, env, &current.list, pack, &s, inspected.as_ref())?;
+            status_line(runner, env, &current.list, plugin, &s, inspected.as_ref())?;
         complete &= entry_complete;
         lines.push(text);
     }
@@ -1873,7 +1875,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
     Ok(if complete { 0 } else { 2 })
 }
 
-/// The status line of the lock entry `pack`, as `s` and `inspected` read it, and whether the entry
+/// The status line of the lock entry `plugin`, as `s` and `inspected` read it, and whether the entry
 /// is complete: installed, not revoked, its trust read from the inspected tree, and its Python
 /// environment present and intact. The tree that the status inspected decides the revocation
 /// exemption and the trust state: a later look at the path could find a directory where the
@@ -1882,24 +1884,24 @@ fn status_line(
     runner: &Runner<'_>,
     env: &[Digest],
     list: &crate::revoke::RevocationList,
-    pack: &LockedPack,
-    s: &PackStatus,
+    plugin: &LockedPlugin,
+    s: &PluginStatus,
     inspected: Option<&InspectedDir>,
 ) -> Result<(CliText, bool), RunError> {
     let mut parts = vec![state_part(s)];
-    let is_revoked = revoked(pack, list, inspected.is_some());
+    let is_revoked = revoked(plugin, list, inspected.is_some());
     if is_revoked {
         parts.push(CliText::PartRevoked);
     }
-    let trust = match pack.kind {
-        PackKind::Code => trust_part(runner, env, pack, inspected)?,
-        PackKind::Data if is_revoked => CliText::PartTrustRevoked,
-        PackKind::Data => data_trust_part(runner, env, pack, inspected),
+    let trust = match plugin.kind {
+        PluginKind::Code => trust_part(runner, env, plugin, inspected)?,
+        PluginKind::Data if is_revoked => CliText::PartTrustRevoked,
+        PluginKind::Data => data_trust_part(runner, env, plugin, inspected),
     };
     // A trust state of a tree that is no longer at the path is stale: the line says the source
     // changed. The look ends every entry, archive or directory, and a source it refuses fails
     // the status. After a look that succeeds, an unknown state claims nothing and stays.
-    let unchanged = source_unchanged(&runner.dirs.project_root, pack, inspected)?;
+    let unchanged = source_unchanged(&runner.dirs.project_root, plugin, inspected)?;
     let trust = if unchanged
         || matches!(
             trust,
@@ -1911,7 +1913,7 @@ fn status_line(
     };
     let source_changed = matches!(trust, CliText::PartSourceChanged);
     parts.push(trust);
-    if let Some(hash) = inspected.and_then(|_| in_place_env_hash(pack)) {
+    if let Some(hash) = inspected.and_then(|_| in_place_env_hash(plugin)) {
         parts.push(CliText::EnvHash {
             hash: hash.to_string(),
         });
@@ -1929,7 +1931,7 @@ fn status_line(
     let text = CliText::Line {
         id: line(s.id.as_str()),
         version: s.version.to_string(),
-        kind: kind_name(pack.kind),
+        kind: kind_name(plugin.kind),
         parts: join(&parts),
     };
     Ok((text, complete))
@@ -2293,7 +2295,7 @@ fn render_merged(hit: &MergedHit<'_>, reads: &[IndexRead]) -> String {
     text
 }
 
-/// The listing and the failure of one pack: neither when no inventory is wired, the lists when
+/// The listing and the failure of one plugin: neither when no inventory is wired, the lists when
 /// the loader produced them, the failure, with its reason on one line, when it could not.
 fn split(
     listed: Option<Result<ListedProvides, ListedFailure>>,
@@ -2315,24 +2317,24 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
     let lock = read_lock(runner, false)?;
     let mut plugins = Vec::new();
     for s in statuses(runner, &lock)? {
-        let Some(pack) = lock.get(&s.id) else {
+        let Some(plugin) = lock.get(&s.id) else {
             continue;
         };
         let state = match s.state {
-            PackState::Recorded(_) | PackState::InPlace(_) => ListedState::Installed,
-            PackState::NotInstalled => ListedState::NotInstalled,
-            PackState::Tampered(_) => ListedState::Changed,
+            PluginState::Recorded(_) | PluginState::InPlace(_) => ListedState::Installed,
+            PluginState::NotInstalled => ListedState::NotInstalled,
+            PluginState::Tampered(_) => ListedState::Changed,
         };
         let (provides, provides_failure) = match state {
-            ListedState::Installed => split(runner.inventory.map(|i| i.provides(pack))),
+            ListedState::Installed => split(runner.inventory.map(|i| i.provides(plugin))),
             ListedState::NotInstalled | ListedState::Changed => (None, None),
         };
         plugins.push(ListedPlugin {
             id: line(s.id.as_str()),
             version: s.version.to_string(),
-            kind: kind_name(pack.kind),
-            env_hash: matches!(s.state, PackState::InPlace(_))
-                .then(|| in_place_env_hash(pack))
+            kind: kind_name(plugin.kind),
+            env_hash: matches!(s.state, PluginState::InPlace(_))
+                .then(|| in_place_env_hash(plugin))
                 .flatten()
                 .map(|hash| hash.to_string()),
             state,
@@ -2343,8 +2345,8 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
     let not_locked = runner
         .configured
         .iter()
-        .filter(|pack| lock.get(&pack.id).is_none())
-        .map(|pack| line(pack.id.as_str()))
+        .filter(|plugin| lock.get(&plugin.id).is_none())
+        .map(|plugin| line(plugin.id.as_str()))
         .collect();
     let (provides, provides_failure) = split(runner.inventory.map(Inventory::core));
     Ok(ListResult {
@@ -2377,7 +2379,7 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
         )?;
     }
     for s in statuses(runner, &lock)? {
-        let Some(pack) = lock.get(&s.id) else {
+        let Some(plugin) = lock.get(&s.id) else {
             continue;
         };
         say(
@@ -2385,17 +2387,17 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             &CliText::Line {
                 id: line(s.id.as_str()),
                 version: s.version.to_string(),
-                kind: kind_name(pack.kind),
+                kind: kind_name(plugin.kind),
                 parts: render(&state_part(&s)),
             },
         )?;
     }
-    for pack in &runner.configured {
-        if lock.get(&pack.id).is_none() {
+    for plugin in &runner.configured {
+        if lock.get(&plugin.id).is_none() {
             say(
                 out,
                 &CliText::ListNotLocked {
-                    id: line(pack.id.as_str()),
+                    id: line(plugin.id.as_str()),
                 },
             )?;
         }
@@ -2409,7 +2411,7 @@ const CONFIG_INVALID_VALUE: &str = "config-invalid-value";
 
 /// The checked arguments of `plugins add` and the project config it edits.
 struct AddRequest<'r> {
-    id: PackId,
+    id: PluginId,
     /// The id as output shows it.
     shown: String,
     source: String,
@@ -2482,7 +2484,7 @@ fn add_request<'r>(
         source: Reported::new(CONFIG_INVALID_VALUE, render(text)),
     };
     let version = arg("version");
-    let id: PackId = arg("id")
+    let id: PluginId = arg("id")
         .unwrap_or_default()
         .parse()
         .map_err(|_| invalid(&CliText::AddIdInvalid))?;
@@ -2569,7 +2571,7 @@ fn holds_config_or_lock(root: &Path, config: &Path, rel: &str) -> bool {
 fn resolve_source(
     runner: &Runner<'_>,
     m: &ArgMatches,
-    id: &PackId,
+    id: &PluginId,
     shown: &str,
     sink: &mut Sink<'_>,
 ) -> Result<String, RunError> {
@@ -2864,7 +2866,7 @@ fn add_install(
         })?;
     unsaid(&mut report.notices);
     let installed = say_sync(sink, &report)?;
-    if kind == PackKind::Code {
+    if kind == PluginKind::Code {
         sink.hint(&CliText::AddTrustNeeded {
             id: shown.to_owned(),
         })?;
@@ -2946,7 +2948,7 @@ fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
 /// One line per installed plugin, then the revocation notices. Returns the same facts.
 fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunError> {
     let mut result = SyncResult::default();
-    for p in &report.packs {
+    for p in &report.plugins {
         let (text, change) = match p.change {
             Change::Installed => (CliText::ChangeInstalled, SyncChange::Installed),
             Change::Unchanged => (CliText::ChangeUnchanged, SyncChange::Unchanged),
@@ -2974,16 +2976,16 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
     Ok(result)
 }
 
-/// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
+/// Call `f` with the key of the data plugin `plugin`'s trust hash: a project directory that its
 /// path source names, found by the walk from `root`, and the lock's digest for any other source.
 /// The lock's digest of a directory is never read (plugins.md, section 7).
 fn with_data_key<T>(
     root: &Path,
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     f: impl FnOnce(&DataKey<'_>) -> T,
 ) -> Result<T, SyncError> {
-    if let SourceKind::Path(rel) = pack.source.kind()
-        && let Some((dir, opened)) = crate::sync::in_place_tree(root, &pack.id, rel)?
+    if let SourceKind::Path(rel) = plugin.source.kind()
+        && let Some((dir, opened)) = crate::sync::in_place_tree(root, &plugin.id, rel)?
     {
         return Ok(f(&DataKey::InPlace {
             rel,
@@ -2991,7 +2993,7 @@ fn with_data_key<T>(
             opened: &opened,
         }));
     }
-    Ok(f(&DataKey::Locked(pack.digest.as_str())))
+    Ok(f(&DataKey::Locked(plugin.digest.as_str())))
 }
 
 /// One notice for each data plugin of `lock` whose content hash has no trust record, so the
@@ -3004,13 +3006,13 @@ fn say_untrusted_data(
 ) -> Result<(), RunError> {
     let env = runner.trusted_hashes().unwrap_or_default();
     let store = runner.trust_store();
-    for pack in lock.packs().iter().filter(|p| p.kind == PackKind::Data) {
-        let state = with_data_key(&runner.dirs.project_root, pack, |key| {
-            crate::trust::data_state(&store, env, pack.id.as_str(), key)
+    for plugin in lock.plugins().iter().filter(|p| p.kind == PluginKind::Data) {
+        let state = with_data_key(&runner.dirs.project_root, plugin, |key| {
+            crate::trust::data_state(&store, env, plugin.id.as_str(), key)
         });
         if let Ok(Ok((_, TrustState::Untrusted { .. }))) = state {
             let text = CliText::SyncUntrusted {
-                id: line(pack.id.as_str()),
+                id: line(plugin.id.as_str()),
             };
             sink.plain_notice(Catalog::code(&text), render(&text))?;
         }
@@ -3026,11 +3028,15 @@ fn say_ignored_path_digests(
     lock: &Lockfile,
     sink: &mut Sink<'_>,
 ) -> Result<(), RunError> {
-    for p in report.packs.iter().filter(|p| p.change == Change::InPlace) {
+    for p in report
+        .plugins
+        .iter()
+        .filter(|p| p.change == Change::InPlace)
+    {
         if lock
-            .packs()
+            .plugins()
             .iter()
-            .any(|pack| pack.id == p.id && !pack.pins_path_only())
+            .any(|plugin| plugin.id == p.id && !plugin.pins_path_only())
         {
             let text = CliText::SyncPathDigestIgnored {
                 id: line(p.id.as_str()),
@@ -3053,7 +3059,7 @@ fn run_sync(
         // configured needs, a configured source that names another source, or a locked
         // version outside the configured requirement. It reads the config and the lock only,
         // before any fetch; the digests are checked by the sync that follows.
-        let configured: Vec<PackId> = runner.configured.iter().map(|p| p.id.clone()).collect();
+        let configured: Vec<PluginId> = runner.configured.iter().map(|p| p.id.clone()).collect();
         let mut drift = config_drift(&lock, &configured);
         let entries = entry_drift(&lock, &runner.configured);
         drift.source_differs = entries.source_differs;
@@ -3073,7 +3079,7 @@ fn run_sync(
         .provenance_store()
         .hold()
         .map_err(|e| sync_provenance_failed(&e))?;
-    held.check(root, lock.packs(), allow_downgrade)
+    held.check(root, lock.plugins(), allow_downgrade)
         .map_err(|e| sync_provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.data_dir);
     // The revocation notices, once the sync has collected them, for a failure after that.
@@ -3087,7 +3093,7 @@ fn run_sync(
             }
         })?;
     // Sync verified the signature of every OCI entry, so each one sets its floor.
-    if let Err(e) = held.record(root, lock.packs(), allow_downgrade, false) {
+    if let Err(e) = held.record(root, lock.plugins(), allow_downgrade, false) {
         sink.revocation_notices_of_a_failure(&report.notices);
         return Err(sync_provenance_failed(&e));
     }
@@ -3115,7 +3121,7 @@ fn run_outdated(
     let outdated = lock_outdated(&lock, &ranges, &listed.available);
     // The newest stable version that the range of `o` does not allow. The text report keeps
     // its own lines, which name any newest stable version other than the update.
-    let outside = |o: &OutdatedPack| {
+    let outside = |o: &OutdatedLockedPlugin| {
         o.newest.clone().filter(|v| {
             Some(v) != o.update.as_ref() && !ranges.get(&o.id).is_some_and(|r| r.matches(v))
         })
@@ -3128,7 +3134,7 @@ fn run_outdated(
         }
         Sink::Json(_) => {
             for o in &outdated {
-                for (code, text) in pack_notices(o, outside(o).as_ref()) {
+                for (code, text) in plugin_notices(o, outside(o).as_ref()) {
                     sink.plain_notice(code, text)?;
                 }
             }
@@ -3169,7 +3175,7 @@ fn run_update(
     let mut ids = Vec::with_capacity(only.len());
     for text in only {
         ids.push(
-            text.parse::<PackId>()
+            text.parse::<PluginId>()
                 .map_err(|_| RunError::UnknownPlugin { id: line(text) })?,
         );
     }
@@ -3202,7 +3208,7 @@ fn run_update(
             });
         }
     };
-    for p in &report.packs {
+    for p in &report.plugins {
         let entry = say_update(sink, &runner.dirs.project_root, p)?;
         result.updates.push(entry);
     }
@@ -3214,7 +3220,7 @@ fn run_update(
 fn say_update(
     sink: &mut Sink<'_>,
     project_root: &Path,
-    p: &crate::update::PackUpdate,
+    p: &crate::update::PluginUpdate,
 ) -> Result<UpdatedPlugin, RunError> {
     let id = line(p.id.as_str());
     let locked = p.locked.to_string();
@@ -3273,7 +3279,7 @@ fn say_update(
     }
     if let Some(change) = &p.requires_change {
         let shown =
-            |ids: &[PackId]| -> Vec<String> { ids.iter().map(|id| line(id.as_str())).collect() };
+            |ids: &[PluginId]| -> Vec<String> { ids.iter().map(|id| line(id.as_str())).collect() };
         entry.requires_added = shown(&change.added);
         entry.requires_removed = shown(&change.removed);
         let list = |ids: &[String]| {
@@ -3320,7 +3326,7 @@ fn say_declaration_changes(
 ) -> Result<Vec<DeclarationChange>, RunError> {
     let store = runner.trust_store();
     let mut said = Vec::new();
-    for p in &report.packs {
+    for p in &report.plugins {
         let (Outcome::Updated { to }, Some(declaration)) = (&p.outcome, &p.declaration) else {
             continue;
         };
@@ -3345,8 +3351,8 @@ fn say_declaration_changes(
 }
 
 /// The locked kind of `id`, or `None` when the lock does not hold it.
-fn locked_kind(lock: &Lockfile, id: &str) -> Option<PackKind> {
-    lock.packs()
+fn locked_kind(lock: &Lockfile, id: &str) -> Option<PluginKind> {
+    lock.plugins()
         .iter()
         .find(|p| p.id.as_str() == id)
         .map(|p| p.kind)
@@ -3359,7 +3365,7 @@ fn run_trust(
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
-    if locked_kind(&lock, id) == Some(PackKind::Data) {
+    if locked_kind(&lock, id) == Some(PluginKind::Data) {
         run_trust_data(runner, &lock, id, allow_downgrade, out)
     } else {
         run_trust_code(runner, &lock, id, allow_downgrade, out)
@@ -3406,8 +3412,8 @@ fn run_trust_code(
     // what the loader loads, and its source is what the output reports.
     // The guard is held until trust is recorded, so no other command moves the floor of this
     // entry in between.
-    let (pack, _floor) = runner.locked_code_above_floor(lock, id, allow_downgrade)?;
-    let pack = &pack;
+    let (plugin, _floor) = runner.locked_code_above_floor(lock, id, allow_downgrade)?;
+    let plugin = &plugin;
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
@@ -3425,7 +3431,7 @@ fn run_trust_code(
     notices(out, &current.notices)?;
     // The signing key, and the digest of a source that is never read in place, come first. A
     // path source's digest is matched once the load shows which tree it read.
-    if revoked(pack, &current.list, true) {
+    if revoked(plugin, &current.list, true) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
@@ -3439,7 +3445,7 @@ fn run_trust_code(
             &runner.dirs.project_root,
             runner.revocations,
         )
-        .verify_cached_signature(pack)
+        .verify_cached_signature(plugin)
         .map_err(|e| {
             let reported = cause::sync(&runner.dirs.project_root, &e);
             match e {
@@ -3453,7 +3459,7 @@ fn run_trust_code(
     // A signature refusal of the load is reported as the load gives it, with its code and its
     // next step. A cached file that is not what its name says is reported first, as for a key
     // with a pin, because the cache is not trusted.
-    let load = match loader.load(pack) {
+    let load = match loader.load(plugin) {
         Err(LoadError::KeyRefused { refusal }) => {
             if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
                 return Err(e);
@@ -3464,7 +3470,7 @@ fn run_trust_code(
     };
     let (vp, spec) = load.map_err(|e| load_refusal(id, e))?;
     // Only the directory that this load read in place is exempt; an archive it read is not.
-    if revoked(pack, &current.list, vp.in_place.is_some()) {
+    if revoked(plugin, &current.list, vp.in_place.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
     let signer = verify_cached()?;
@@ -3487,7 +3493,7 @@ fn run_trust_code(
             hash: record.hash,
         },
     )?;
-    let (kind, source) = provenance(&runner.dirs.project_root, pack);
+    let (kind, source) = provenance(&runner.dirs.project_root, plugin);
     say(
         out,
         &match signer {
@@ -3518,8 +3524,8 @@ fn run_trust_data(
     allow_downgrade: bool,
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
-    let pack = lock
-        .packs()
+    let plugin = lock
+        .plugins()
         .iter()
         .find(|p| p.id.as_str() == id)
         .cloned()
@@ -3529,7 +3535,7 @@ fn run_trust_data(
         .provenance_store()
         .hold()
         .map_err(|e| provenance_failed(&e))?;
-    held.check(&runner.dirs.project_root, [&pack], allow_downgrade)
+    held.check(&runner.dirs.project_root, [&plugin], allow_downgrade)
         .map_err(|e| provenance_failed(&e))?;
     let current = runner
         .revocations
@@ -3537,15 +3543,15 @@ fn run_trust_data(
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
     // A path source's digest is matched once the tree below shows whether it is read in place.
-    if revoked(&pack, &current.list, true) {
+    if revoked(&plugin, &current.list, true) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    // Only this pack is checked, and against the lock: the tree a load reads must hash to what
+    // Only this plugin is checked, and against the lock: the tree a load reads must hash to what
     // the lock pins, from the cached archive or the project directory, never from a store
     // record (threat model E8). Trust that a load cannot verify is not recorded.
-    let tree = verify_data_tree(runner, &pack)?;
+    let tree = verify_data_tree(runner, &plugin)?;
     // Only a directory opened in place is exempt; a path source read from an archive is not.
-    if revoked(&pack, &current.list, tree.opened.is_some()) {
+    if revoked(&plugin, &current.list, tree.opened.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // A project directory read in place pins no content, so what the store would record is a
@@ -3557,17 +3563,17 @@ fn run_trust_data(
             detail: render(&CliText::WhyNoLoader),
         })?;
         loader
-            .check_data(&pack, &tree)
+            .check_data(&plugin, &tree)
             .map_err(|e| load_refusal(id, e))?;
     }
-    let (kind, source) = provenance(&runner.dirs.project_root, &pack);
+    let (kind, source) = provenance(&runner.dirs.project_root, &plugin);
     let record = runner
         .trust_store()
         .record_data(
-            pack.id.as_str(),
-            &pack.version.to_string(),
+            plugin.id.as_str(),
+            &plugin.version.to_string(),
             &format!("{kind}:{source}"),
-            &DataKey::of(&pack, &tree),
+            &DataKey::of(&plugin, &tree),
             &runner.now,
         )
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
@@ -3579,7 +3585,7 @@ fn run_trust_data(
             hash: record.hash,
         },
     )?;
-    if let Some(hash) = DataKey::of(&pack, &tree).portable_env_hash(pack.id.as_str()) {
+    if let Some(hash) = DataKey::of(&plugin, &tree).portable_env_hash(plugin.id.as_str()) {
         say(
             out,
             &CliText::EnvHash {
@@ -3589,7 +3595,7 @@ fn run_trust_data(
     }
     say(
         out,
-        &match &pack.signature {
+        &match &plugin.signature {
             Some(signature) => CliText::TrustedSigned {
                 kind,
                 origin: source,
@@ -3604,7 +3610,7 @@ fn run_trust_data(
     Ok(0)
 }
 
-/// Check that the installed tree of the data plugin `pack` is the one the lock pins, as a load
+/// Check that the installed tree of the data plugin `plugin` is the one the lock pins, as a load
 /// checks it: [`Store::installed_tree`] resolves the tree and its hash from the lock and the
 /// cached archive, and the tree must hash to it.
 ///
@@ -3613,18 +3619,18 @@ fn run_trust_data(
 /// the sync failure when the store cannot be read.
 fn verify_data_tree(
     runner: &Runner<'_>,
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
 ) -> Result<crate::sync::VerifiedTree, RunError> {
     let root = &runner.dirs.project_root;
     let not_installed = || RunError::TrustInputs {
-        id: line(pack.id.as_str()),
+        id: line(plugin.id.as_str()),
         detail: render(&CliText::WhyNotInstalled),
     };
     let failed = |e: &SyncError| RunError::Failed {
         source: cause::sync(root, e),
     };
     let store = Store::new(&runner.dirs.data_dir);
-    let tree = match store.installed_tree(root, pack, crate::extract::Limits::default()) {
+    let tree = match store.installed_tree(root, plugin, crate::extract::Limits::default()) {
         Ok(Some(tree)) => tree,
         Ok(None) | Err(SyncError::DigestMismatch { .. }) => return Err(not_installed()),
         Err(e) => return Err(failed(&e)),
@@ -3638,49 +3644,50 @@ fn verify_data_tree(
         Ok((hash, _)) if tree.holds(&hash) => Ok(tree),
         Ok(_) => Err(not_installed()),
         Err(source) => Err(failed(&SyncError::Extract {
-            id: pack.id.clone(),
+            id: plugin.id.clone(),
             source,
         })),
     }
 }
 
-/// The portable `SLOPVAC_TRUST` hash of the data plugin `pack` from a path source, for a caller
+/// The portable `SLOPVAC_TRUST` hash of the data plugin `plugin` from a path source, for a caller
 /// that found its project directory read in place (policies.md, section 1.6). `None` for a code
 /// plugin or any other source, whose `SLOPVAC_TRUST` value is the hash `plugins trust` records.
-fn in_place_env_hash(pack: &LockedPack) -> Option<Digest> {
-    match (pack.kind, pack.source.kind()) {
-        (PackKind::Data, SourceKind::Path(rel)) => {
-            Some(crate::trust::data_env_hash_in_place(pack.id.as_str(), rel))
-        }
+fn in_place_env_hash(plugin: &LockedPlugin) -> Option<Digest> {
+    match (plugin.kind, plugin.source.kind()) {
+        (PluginKind::Data, SourceKind::Path(rel)) => Some(crate::trust::data_env_hash_in_place(
+            plugin.id.as_str(),
+            rel,
+        )),
         _ => None,
     }
 }
 
-/// The trust state of the data plugin `pack`, for `plugins status`: its trust hash named in `env`
+/// The trust state of the data plugin `plugin`, for `plugins status`: its trust hash named in `env`
 /// or recorded in the store. The key comes from the tree that the status read: a directory read in
 /// place, `inspected`, is keyed on its location through the handle the inspection opened, and the
 /// path is not resolved again.
 fn data_trust_part(
     runner: &Runner<'_>,
     env: &[Digest],
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
     inspected: Option<&InspectedDir>,
 ) -> CliText {
     let store = runner.trust_store();
-    let key = match (inspected, pack.source.kind()) {
+    let key = match (inspected, plugin.source.kind()) {
         (Some(inspected), SourceKind::Path(rel)) => DataKey::InPlace {
             rel,
             dir: &inspected.dir,
             opened: inspected.opened.dir(),
         },
-        _ => DataKey::Locked(pack.digest.as_str()),
+        _ => DataKey::Locked(plugin.digest.as_str()),
     };
-    match crate::trust::data_state(&store, env, pack.id.as_str(), &key) {
+    match crate::trust::data_state(&store, env, plugin.id.as_str(), &key) {
         Ok((_, TrustState::Trusted)) => CliText::PartTrusted,
         Ok((_, TrustState::TrustedByEnv)) => CliText::PartTrustedEnv,
         Ok((_, TrustState::Revoked)) => CliText::PartTrustRevoked,
         Ok((_, TrustState::Untrusted { .. })) => CliText::PartUntrusted {
-            id: pack.id.as_str().to_owned(),
+            id: plugin.id.as_str().to_owned(),
         },
         Err(e) => CliText::PartTrustUnknown {
             why: store_failed(&runner.dirs.project_root, &e).to_string(),
@@ -3690,8 +3697,8 @@ fn data_trust_part(
 
 /// The kind and the redacted source of a lock entry (policies, section 1.7): no user-info, no
 /// query or fragment, and a project path shown relative to the project root.
-fn provenance(project_root: &Path, pack: &LockedPack) -> (String, String) {
-    let kind = pack.source.kind();
+fn provenance(project_root: &Path, plugin: &LockedPlugin) -> (String, String) {
+    let kind = plugin.source.kind();
     let source = match kind {
         SourceKind::Oci(text) | SourceKind::Archive(text) => crate::oci::redact_url(text),
         SourceKind::Git { url, commit } => format!("{}@{commit}", crate::oci::redact_url(url)),

@@ -7,7 +7,7 @@ use crate::{Style, StyleError};
 /// margin.
 pub const MAX_STYLE_BYTES: u64 = 1024 * 1024;
 
-/// Where styles come from. Packs implement this once they exist.
+/// Where styles come from. Plugins implement this once they exist.
 pub trait StyleSource {
     /// Load one style by name.
     ///

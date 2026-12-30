@@ -10,10 +10,10 @@ use rstest::rstest;
 use serde_json::json;
 use slopvac_comments::Language;
 use slopvac_engine::{Engine, Input, fix_document};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
-/// An engine of the plugin pack `acme` whose substitutions write safe text and unsafe text.
+/// An engine of the plugin plugin `acme` whose substitutions write safe text and unsafe text.
 #[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn engine() -> Engine {
     let swap = |id: &str, from: &str, to: &str| {
@@ -32,7 +32,7 @@ fn engine() -> Engine {
         swap("splits", "seamless", "a\nb"),
     ];
     let set = RuleSet::from_sources(
-        &PackId::new("acme").unwrap(),
+        &PluginId::new("acme").unwrap(),
         vec![category("cat", &rules)],
         &CompileOptions::default(),
     )

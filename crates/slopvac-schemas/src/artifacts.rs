@@ -7,13 +7,13 @@ use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
-    ApiVersion, CategoryId, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId,
+    ApiVersion, CategoryId, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PluginId,
     Report, RuleId, RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
 
 use crate::error::{Error, Result};
-use crate::plugin_files::{PackIndex, PluginsLock};
+use crate::plugin_files::{PluginIndex, PluginsLock};
 
 /// One generated file in `schemas/v3`.
 #[derive(Debug, Clone, Copy)]
@@ -429,7 +429,7 @@ fn error_codes() -> Result<Value> {
 fn plugin_index() -> Result<Value> {
     Ok(schema_settings(Contract::Deserialize)
         .into_generator()
-        .into_root_schema_for::<PackIndex>()
+        .into_root_schema_for::<PluginIndex>()
         .to_value())
 }
 
@@ -538,7 +538,7 @@ fn common() -> Result<Value> {
         define::<Span>,
         define::<LineCol>,
         define::<Edit>,
-        define::<PackId>,
+        define::<PluginId>,
         define::<ExternalPluginId>,
         define::<Semver>,
         define::<RuleId>,

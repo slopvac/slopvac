@@ -10,7 +10,7 @@
 use schemars::{JsonSchema, Schema};
 use serde_json::Value;
 use slopvac_model::{
-    ApiVersion, ExternalPluginId, PackId, SchemaVersion, absent_not_null, x_extensions,
+    ApiVersion, ExternalPluginId, PluginId, SchemaVersion, absent_not_null, x_extensions,
 };
 
 use crate::artifacts::Semver;
@@ -26,11 +26,11 @@ const WHITESPACE: &str =
 const INDEX_SOURCE_CHARS: u64 = 2048;
 /// Most entries the index reader accepts.
 const INDEX_ENTRIES: u64 = 100_000;
-/// Longest pack id and namespace the index reader accepts, in characters.
+/// Longest plugin id and namespace the index reader accepts, in characters.
 const INDEX_ID_CHARS: u64 = 64;
-/// Most packs the lock reader accepts.
-const LOCK_PACKS: u64 = 1000;
-/// Most `requires` entries the lock reader accepts in one pack.
+/// Most plugins the lock reader accepts.
+const LOCK_PLUGINS: u64 = 1000;
+/// Most `requires` entries the lock reader accepts in one plugin.
 const LOCK_REQUIRES: u64 = 256;
 /// The lock reader's cap on a source, in bytes. A schema counts characters, so this is the
 /// closest bound it can state.
@@ -124,12 +124,12 @@ enum Kind {
     dead_code,
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
-pub(crate) struct PackIndex {
+pub(crate) struct PluginIndex {
     schema_version: SchemaVersion,
     /// One entry per plugin, sorted by namespace and then id, with no pair repeated. At most
     /// 100000 entries.
     #[schemars(extend("maxItems" = INDEX_ENTRIES))]
-    plugins: Vec<PackIndexEntry>,
+    plugins: Vec<PluginIndexEntry>,
 }
 
 /// Semantic version 2.0.0 without build metadata. Major, minor and patch have at most nine
@@ -137,21 +137,23 @@ pub(crate) struct PackIndex {
 /// the `Semver` definition of `common.schema.json`.
 #[derive(JsonSchema)]
 #[schemars(
+    rename = "PackIndexSemver",
     with = "String",
     extend("pattern" = r"^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])")
 )]
-struct PackIndexSemver;
+struct PluginIndexSemver;
 
 /// Where to fetch the plugin: an oci:// reference, an https:// release archive URL, or a
 /// git+https:// URL pinned to a full commit hash after @. The URL carries no user-info. http://
 /// and path sources are invalid: a public listing has no project root.
 #[derive(JsonSchema)]
 #[schemars(
+    rename = "PackIndexSource",
     with = "String",
     transform = index_source,
     extend("maxLength" = INDEX_SOURCE_CHARS)
 )]
-struct PackIndexSource;
+struct PluginIndexSource;
 
 /// The key the publisher signs with, for display. Never a trust anchor: a first install shows
 /// the fingerprint and waits for the explicit pinning command, and a pinned key wins over this
@@ -174,12 +176,12 @@ struct PublisherKey {
 
 /// One listed plugin.
 #[derive(JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(rename = "PackIndexEntry", transform = x_extensions)]
 #[expect(
     dead_code,
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
-struct PackIndexEntry {
+struct PluginIndexEntry {
     /// Plugin id from the plugin manifest. `core` is reserved and never listed.
     #[schemars(extend("maxLength" = INDEX_ID_CHARS))]
     id: ExternalPluginId,
@@ -196,14 +198,14 @@ struct PackIndexEntry {
     #[schemars(length(min = 1, max = 1024))]
     description: String,
     /// Latest listed version.
-    version: PackIndexSemver,
+    version: PluginIndexSemver,
     /// `data` for a data plugin, `code` for a code plugin. The same values as the manifest kind.
     kind: Kind,
     /// Lowest plugin extension API the host must implement. A host with a lower API cannot load
     /// the plugin. At most 4294967295, the bound the reader enforces. A whole number written with
     /// a fraction, such as 2.0, is an integer here and in the reader.
     slopvac_api: ApiVersion,
-    source: PackIndexSource,
+    source: PluginIndexSource,
     publisher_key: PublisherKey,
 }
 
@@ -217,7 +219,7 @@ struct PackIndexEntry {
 pub(crate) struct PluginsLock {
     schema_version: SchemaVersion,
     /// Locked entries, sorted by id, so diffs stay small. At most 1000 entries.
-    #[schemars(extend("maxItems" = LOCK_PACKS))]
+    #[schemars(extend("maxItems" = LOCK_PLUGINS))]
     plugins: Vec<Locked>,
 }
 
@@ -292,5 +294,5 @@ struct Locked {
     signature: Option<Signature>,
     /// Ids of locked plugins this entry needs. At most 256.
     #[schemars(transform = absent_not_null, extend("uniqueItems" = true, "maxItems" = LOCK_REQUIRES))]
-    requires: Option<Vec<PackId>>,
+    requires: Option<Vec<PluginId>>,
 }

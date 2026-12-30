@@ -99,9 +99,9 @@ impl Sandbox {
         let mut cmd = self.slopvac();
         let hashes: Vec<String> = slopvac_plugins::lock::read_project_lock(&self.project(), false)
             .map_or_default(|lock| {
-                lock.packs()
+                lock.plugins()
                     .iter()
-                    .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
+                    .filter(|p| p.kind == slopvac_plugins::lock::PluginKind::Data)
                     .map(|p| {
                         // A directory read in place is named by its id and path text
                         // (policies.md, section 1.6), any other source by the lock's digest.
@@ -230,7 +230,7 @@ mod conformance {
     }
 
     /// `plugins list --format json` names the files that the loader finds for `provides`: the
-    /// globs expanded once each, a file that no glob matches left out, and the core pack too.
+    /// globs expanded once each, a file that no glob matches left out, and the core plugin too.
     #[test]
     fn list_json_gives_the_files_the_loader_expands_for_provides() {
         let sandbox = Sandbox::new();
@@ -288,7 +288,7 @@ mod conformance {
     }
 
     /// `plugins list --format json` names the compat styles of the core. They are styles that
-    /// `styles` accepts and that no file of the core pack holds, so `provides.styles` omits them.
+    /// `styles` accepts and that no file of the core plugin holds, so `provides.styles` omits them.
     #[test]
     fn list_json_names_the_compat_styles_of_the_core() {
         let sandbox = Sandbox::new();
@@ -2625,7 +2625,7 @@ mod conformance {
         #[case] expected: &str,
     ) {
         use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
-        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+        use slopvac_plugins::sync::MEDIA_PLUGIN_LAYER;
         let sandbox = Sandbox::new();
         let archive = plugin_targz(PLUGIN_MANIFEST);
         let manifest = Manifest {
@@ -2633,7 +2633,7 @@ mod conformance {
             media_type: Some(MEDIA_MANIFEST.to_owned()),
             artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
             config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
-            layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive)],
+            layers: vec![Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &archive)],
             subject: None,
             annotations: std::collections::BTreeMap::new(),
         };
@@ -2679,7 +2679,7 @@ mod conformance {
     fn trust_of_a_registry_plugin_with_a_swapped_signature_file_exits_2_and_changes_nothing() {
         use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
         use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
-        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+        use slopvac_plugins::sync::MEDIA_PLUGIN_LAYER;
         let sandbox = Sandbox::new();
         let archive = plugin_targz(PLUGIN_MANIFEST);
         let statement = b"{}".to_vec();
@@ -2690,7 +2690,7 @@ mod conformance {
             artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
             config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
             layers: vec![
-                Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive),
+                Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &archive),
                 Descriptor::for_bytes(MEDIA_STATEMENT, &statement),
                 Descriptor::for_bytes(MEDIA_MINISIG, &minisig),
             ],
@@ -3102,7 +3102,7 @@ mod conformance {
         p
     }
 
-    /// The hash of the tree in the pack layer that the manifest of `published` names, worked out
+    /// The hash of the tree in the plugin layer that the manifest of `published` names, worked out
     /// from the layer bytes and not from the store.
     fn locked_tree(published: &signed_fixture::Published) -> slopvac_plugins::extract::TreeHash {
         let manifest: serde_json::Value = serde_json::from_slice(&published.manifest).unwrap();
@@ -3178,7 +3178,7 @@ mod conformance {
             sandbox.dir.path().join("home/data/slopvac/trees").is_dir(),
             "sync installed the plugin"
         );
-        // The one installed tree is the tree of the pack layer that the locked manifest names, and
+        // The one installed tree is the tree of the plugin layer that the locked manifest names, and
         // it holds the files that the signed artifact carries, byte for byte. Trees are named
         // relative to the store, so a failure shows no temporary path.
         let trees_dir = plugin_store(&sandbox).join("trees");

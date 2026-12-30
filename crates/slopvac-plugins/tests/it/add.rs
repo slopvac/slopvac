@@ -26,9 +26,9 @@ use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
 use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
+    Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PluginKind as ListedKind, PublisherKey,
 };
-use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
+use slopvac_plugins::lock::{ConfiguredPlugin, ConfiguredSource, Lockfile, PluginKind};
 use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
 use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
@@ -259,17 +259,17 @@ impl Fixture {
             self.base.path().join("state"),
         );
         let root = self.project();
-        let packs = configured
+        let plugins = configured
             .iter()
             .map(|id| {
                 let source =
                     ConfiguredSource::parse(&format!("plugins/{id}"), &root, &root).unwrap();
-                ConfiguredPack::new(id.parse().unwrap(), source, None)
+                ConfiguredPlugin::new(id.parse().unwrap(), source, None)
             })
             .collect();
         let network = remote.client.map_or(Network::Offline, Network::Online);
         let mut runner = Runner::new(dirs, network, &remote.policy, &revocations, NOW)
-            .with_configured_packs(packs)
+            .with_configured_plugins(plugins)
             .with_indexes(self.indexes.clone())
             .with_provenance_hooks(hooks);
         runner = if self.cache_unavailable {
@@ -503,8 +503,8 @@ fn add_writes_the_entry_locks_the_version_and_installs_it(
         )
     );
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
-    let entry = &lock.packs()[0];
-    assert_eq!(lock.packs().len(), 1);
+    let entry = &lock.plugins()[0];
+    assert_eq!(lock.plugins().len(), 1);
     assert_eq!(entry.version.to_string(), locked);
     assert_eq!(entry.digest.as_str(), p.digest);
     assert_eq!(
@@ -538,7 +538,7 @@ fn a_code_plugin_is_added_untrusted_with_a_notice() {
         ran.out
     );
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
-    assert_eq!(lock.packs()[0].kind, PackKind::Code);
+    assert_eq!(lock.plugins()[0].kind, PluginKind::Code);
     assert!(!f.base.path().join("state").join("trust").exists());
 }
 
@@ -903,11 +903,11 @@ fn add_then_sync(f: &Fixture, source: &str, remote: &Remote<'_>, digest: &str) {
     );
     let locked = fs::read_to_string(f.lock_path()).unwrap();
     let lock = Lockfile::parse(&locked).unwrap();
-    let [entry] = lock.packs() else {
+    let [entry] = lock.plugins() else {
         panic!("one entry: {locked}");
     };
     assert_eq!(entry.id.as_str(), "acme");
-    assert_eq!(entry.kind, PackKind::Data);
+    assert_eq!(entry.kind, PluginKind::Data);
     assert_eq!(entry.version.to_string(), "1.2.0");
     assert_eq!(entry.slopvac_api, 1);
     assert_eq!(entry.source.to_string(), source);
@@ -1631,7 +1631,7 @@ fn added_from(f: &Fixture, source: &str) -> bool {
     let entry =
         format!("[[plugins]]\nid = \"style\"\nsource = \"{source}\"\nversion = \"^2.0.0\"\n");
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
-    f.config().contains(&entry) && lock.packs().len() == 1
+    f.config().contains(&entry) && lock.plugins().len() == 1
 }
 
 /// The same listing in one index or in two is one listing, and its source is locked and
@@ -2268,7 +2268,7 @@ fn floor_from(f: &Fixture, project: &Path, id: &str, registry: &str, namespace: 
     );
     let lock = Lockfile::parse(&text).unwrap();
     ProvenanceStore::open(f.base.path().join("state"))
-        .record(project, lock.packs(), false)
+        .record(project, lock.plugins(), false)
         .unwrap();
 }
 
@@ -2369,7 +2369,7 @@ fn a_first_time_signed_add_records_the_floor_that_a_later_sync_enforces() {
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
 
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
-    let mut unsigned = lock.packs()[0].clone();
+    let mut unsigned = lock.plugins()[0].clone();
     unsigned.signature = None;
     fs::write(
         f.lock_path(),
@@ -2569,7 +2569,7 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
         "{config}"
     );
     let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
-    assert_eq!(lock.packs()[0].digest.as_str(), p.digest);
+    assert_eq!(lock.plugins()[0].digest.as_str(), p.digest);
     let style_floor = |pending| {
         vec![(
             canonical(&f.project()),

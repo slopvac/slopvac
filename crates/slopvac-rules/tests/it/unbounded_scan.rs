@@ -1,7 +1,7 @@
 //! A plugin pattern that scans a long run inside one counted step is refused at load
 //! (threat-model.md, X1). The match limit counts such a scan as one step, so one call could
 //! cost time quadratic in the text: each bead example below returned no match after 27 to
-//! 28 s on 256 KiB of letters, on the JIT and the interpreter alike. The core pack's patterns
+//! 28 s on 256 KiB of letters, on the JIT and the interpreter alike. The core plugin's patterns
 //! are trusted and load as before.
 #![allow(
     clippy::expect_used,
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use rstest::rstest;
 use serde_json::{Value, json};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{
     CompileOptions, LoadErrorKind, LoadErrors, RuleSet, ScanConstruct, UncheckedSyntax,
 };
@@ -39,7 +39,7 @@ fn category(matches: &[Value]) -> (PathBuf, String) {
 
 fn load(matches: &[Value], options: &CompileOptions) -> Result<RuleSet, LoadErrors> {
     RuleSet::from_sources(
-        &PackId::new("acme").expect("pack id"),
+        &PluginId::new("acme").expect("pack id"),
         [category(matches)],
         options,
     )

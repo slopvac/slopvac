@@ -16,7 +16,7 @@ pub use leadin::ListLeadInTagger;
 pub use sentence::{EnforcedInvariantTagger, RequirementTagger};
 pub use topic::TopicHeadingTagger;
 
-/// One built-in artifact file: its path in the core pack and its text.
+/// One built-in artifact file: its path in the core plugin and its text.
 pub type BuiltinFile = (&'static str, &'static str);
 
 /// Build a table of the YAML files under `builtin/<dir>/`, keyed `<dir>/<name>.yaml`.
@@ -48,14 +48,14 @@ pub const TAGGER_FILES: &[BuiltinFile] = yaml_files!("taggers":
     "structural-change-note-admonition", "change-note-version-sentence",
 );
 
-/// The built-in genres, which belong to the `core` pack, so `core:consumer` resolves. `consumer`
+/// The built-in genres, which belong to the `core` plugin, so `core:consumer` resolves. `consumer`
 /// is the fallback.
 pub fn builtin_genres() -> Result<GenreRegistry, Error> {
     let genres = GENRE_FILES
         .iter()
         .map(|(_, text)| GenreSpec::from_yaml(text))
         .collect::<Result<Vec<_>, _>>()?;
-    GenreRegistry::new(genres, "consumer")?.in_pack("core")
+    GenreRegistry::new(genres, "consumer")?.in_plugin("core")
 }
 
 /// A registry with every built-in tagger.

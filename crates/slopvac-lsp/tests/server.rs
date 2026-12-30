@@ -17,14 +17,14 @@ use std::time::Duration;
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
 use serde_json::{Value, json};
 use slopvac_config::frontmatter::Policy;
-use slopvac_engine::{CORE_PACK, Settings, diagram_rule_set, terms_rule_set};
+use slopvac_engine::{CORE_PLUGIN, Settings, diagram_rule_set, terms_rule_set};
 use slopvac_lsp::{
     Check, ConfigFailure, Drained, EngineLinter, Exit, FrontMatterCheck, LintError, Linted, Linter,
     Problem, Reloaded, Server, ServerError,
 };
 use slopvac_model::{
     GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel,
-    NoticeMessage, PackId, RuleId, Severity, Span,
+    NoticeMessage, PluginId, RuleId, Severity, Span,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
 
@@ -76,7 +76,7 @@ fn core_rule_set(extra: Vec<Value>) -> RuleSet {
         "schema_version": 3, "id": "cat", "title": "t", "description": "d", "rules": rules
     });
     RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         vec![("cat.json".into(), category.to_string())],
         &CompileOptions::default(),
     )
@@ -597,7 +597,7 @@ fn client_with_term(term: &str) -> Client {
 
 /// A client over an engine with the term-casing rule and one term, `term`, with one `variant`.
 fn client_with_variant(term: &str, variant: &str) -> Client {
-    let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let terms = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let engine = slopvac_engine::Engine::new(vec![terms], engine_settings())
         .unwrap()
         .with_term_entries(vec![slopvac_terms::TermEntry {
@@ -862,7 +862,7 @@ fn a_registered_check_adds_diagnostics_next_to_the_findings() {
 
 /// A client with front-matter validation, over an engine with the built-in term casing rules.
 fn client_with_real_checks() -> Client {
-    let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let terms = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let linter =
         EngineLinter::new(vec![core_rule_set(Vec::new()), terms], engine_settings()).unwrap();
     let server =
@@ -1193,8 +1193,8 @@ fn what_the_engine_did_not_check_shows_as_a_diagnostic() {
 
 /// The engine with the built-in diagram checkers next to the `swap` rule.
 fn diagram_engine_linter() -> EngineLinter {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    EngineLinter::new(vec![core_rule_set(Vec::new()), pack], engine_settings()).unwrap()
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
+    EngineLinter::new(vec![core_rule_set(Vec::new()), plugin], engine_settings()).unwrap()
 }
 
 const UNSUPPORTED_DIAGRAM: &str = "Intro.\n\n```mermaid\ngitGraph\n  commit\n```\n";
@@ -1407,7 +1407,7 @@ fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) 
         "schema_version": 3, "id": "style", "title": "t", "description": "d", "rules": [rule]
     });
     let set = RuleSet::from_sources(
-        &PackId::new("acme").unwrap(),
+        &PluginId::new("acme").unwrap(),
         vec![("style.json".into(), category.to_string())],
         &CompileOptions::default(),
     )

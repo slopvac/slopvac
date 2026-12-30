@@ -6,10 +6,10 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
-use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RuleId};
+use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PluginId, RuleId};
 use slopvac_text::TextError;
 
-use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
+use crate::error::{LoadError, LoadErrorKind, LoadErrors, PluginBudget};
 use crate::matcher::{
     CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
 };
@@ -18,7 +18,7 @@ use crate::parse_error;
 use crate::scan_cost::scan_refusal;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
-/// 2 MiB leaves more than a tenfold margin for a pack.
+/// 2 MiB leaves more than a tenfold margin for a plugin.
 pub const MAX_RULE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The longest authored pattern a rule or category file may carry, in UTF-8 bytes as written,
@@ -27,21 +27,21 @@ pub const MAX_RULE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_AUTHORED_PATTERN_BYTES: usize = 8192;
 
 // Budget names in `docs/contract/policies.md` section 1.9 and their constants:
-// `plugin-files` is `MAX_PACK_FILES`, `plugin-bytes` is `MAX_PACK_BYTES`, `plugin-entries` is
-// `MAX_PACK_ENTRIES`, and `rule-entries` is `MAX_RULE_ENTRIES`.
+// `plugin-files` is `MAX_PLUGIN_FILES`, `plugin-bytes` is `MAX_PLUGIN_BYTES`, `plugin-entries` is
+// `MAX_PLUGIN_ENTRIES`, and `rule-entries` is `MAX_RULE_ENTRIES`.
 
-/// The most rule or category files one pack directory may load, after files that are the same
-/// file under several names count once. The shipped pack has 23, so 256 leaves a wide margin.
-pub const MAX_PACK_FILES: usize = 256;
+/// The most rule or category files one plugin directory may load, after files that are the same
+/// file under several names count once. The shipped plugin has 23, so 256 leaves a wide margin.
+pub const MAX_PLUGIN_FILES: usize = 256;
 
-/// The most directory entries one pack directory may hold, whatever their names. It bounds the
+/// The most directory entries one plugin directory may hold, whatever their names. It bounds the
 /// scan before any file is sorted or resolved, and leaves room for aliases and other files
-/// beside the pack: four times [`MAX_PACK_FILES`].
-pub const MAX_PACK_ENTRIES: usize = 4 * MAX_PACK_FILES;
+/// beside the plugin: four times [`MAX_PLUGIN_FILES`].
+pub const MAX_PLUGIN_ENTRIES: usize = 4 * MAX_PLUGIN_FILES;
 
-/// The most bytes read in total from the files of one pack directory. The shipped pack is about
-/// 450 KiB, so 32 MiB leaves a wide margin and still holds the pack in memory at once.
-pub const MAX_PACK_BYTES: u64 = 32 * 1024 * 1024;
+/// The most bytes read in total from the files of one plugin directory. The shipped plugin is about
+/// 450 KiB, so 32 MiB leaves a wide margin and still holds the plugin in memory at once.
+pub const MAX_PLUGIN_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most tokens, or substitutions, one rule may list. The largest shipped list has 112, so
 /// 4096 leaves a wide margin. A rule over it is refused before any matcher is compiled.
@@ -170,10 +170,10 @@ impl LoadedCategory {
     }
 }
 
-/// Every category of one pack, loaded and compiled.
+/// Every category of one plugin, loaded and compiled.
 #[derive(Debug)]
 pub struct RuleSet {
-    pack: PackId,
+    plugin: PluginId,
     categories: Vec<LoadedCategory>,
     index: HashMap<RuleId, (usize, usize)>,
     /// Whether the load skipped the example check (`CompileOptions::skip_example_check`), so
@@ -212,7 +212,7 @@ pub trait CompileBudget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BudgetHit {
     /// The budget.
-    pub budget: PackBudget,
+    pub budget: PluginBudget,
     /// Its limit.
     pub limit: u64,
 }
@@ -235,13 +235,13 @@ impl RuleSet {
     /// Every problem found, each with its file and line: unreadable or invalid files,
     /// duplicate ids, patterns that do not compile and examples that disagree with their rule.
     pub fn load_dir(
-        pack: &PackId,
+        plugin: &PluginId,
         dir: &Path,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
-        let distinct = pack_files(dir)?;
+        let distinct = plugin_files(dir)?;
         let mut bytes = 0_u64;
-        // Read one file at a time, so the texts of a large pack are never all in memory.
+        // Read one file at a time, so the texts of a large plugin are never all in memory.
         let sources = distinct.into_iter().map(move |p| {
             let read_error = |message: String| LoadError {
                 file: p.clone(),
@@ -250,7 +250,7 @@ impl RuleSet {
                 rule: None,
                 kind: LoadErrorKind::Read(message),
             };
-            // The reader refuses a symlink, and a symlinked pack file is supported, so
+            // The reader refuses a symlink, and a symlinked plugin file is supported, so
             // resolve the link first. A FIFO or device then fails as not regular, without
             // blocking.
             let resolved = fs::canonicalize(&p).map_err(|e| read_error(e.to_string()))?;
@@ -270,12 +270,12 @@ impl RuleSet {
                 _ => read_error(e.to_string()),
             })?;
             bytes += text.len() as u64;
-            if bytes > MAX_PACK_BYTES {
-                return Err(over_budget(dir, PackBudget::Bytes, MAX_PACK_BYTES));
+            if bytes > MAX_PLUGIN_BYTES {
+                return Err(over_budget(dir, PluginBudget::Bytes, MAX_PLUGIN_BYTES));
             }
             Ok(Source::Text(p, text))
         });
-        Self::build(pack, sources, options, None)
+        Self::build(plugin, sources, options, None)
     }
 
     /// Load category files already read into memory. The extension of each path selects the
@@ -284,12 +284,12 @@ impl RuleSet {
     /// # Errors
     /// As [`RuleSet::load_dir`].
     pub fn from_sources(
-        pack: &PackId,
+        plugin: &PluginId,
         sources: impl IntoIterator<Item = (PathBuf, String)>,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
         Self::build(
-            pack,
+            plugin,
             sources
                 .into_iter()
                 .map(|(file, text)| Ok(Source::Text(file, text))),
@@ -312,12 +312,12 @@ impl RuleSet {
     /// # Errors
     /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
     pub fn from_categories(
-        pack: &PackId,
+        plugin: &PluginId,
         categories: impl IntoIterator<Item = (PathBuf, Category)>,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
         Self::build(
-            pack,
+            plugin,
             categories
                 .into_iter()
                 .map(|(label, category)| Ok(Source::Typed(label, category))),
@@ -333,13 +333,13 @@ impl RuleSet {
     /// # Errors
     /// As [`RuleSet::load_dir`], and the budget refusal.
     pub fn from_sources_budgeted(
-        pack: &PackId,
+        plugin: &PluginId,
         sources: impl IntoIterator<Item = (PathBuf, String)>,
         options: &CompileOptions,
         budget: &mut dyn CompileBudget,
     ) -> Result<Self, LoadErrors> {
         Self::build(
-            pack,
+            plugin,
             sources
                 .into_iter()
                 .map(|(file, text)| Ok(Source::Text(file, text))),
@@ -350,7 +350,7 @@ impl RuleSet {
 
     /// Compile sources one at a time. A source that fails to arrive stops the load at once.
     fn build(
-        pack: &PackId,
+        plugin: &PluginId,
         sources: impl IntoIterator<Item = Result<Source, LoadError>>,
         options: &CompileOptions,
         mut budget: Option<&mut dyn CompileBudget>,
@@ -382,7 +382,7 @@ impl RuleSet {
             }
             let rules = std::mem::take(&mut category.rules);
             let (loaded, hit) = load_rules(
-                pack,
+                plugin,
                 &category.id,
                 rules,
                 (&file, &text),
@@ -414,17 +414,17 @@ impl RuleSet {
             })
             .collect();
         Ok(Self {
-            pack: pack.clone(),
+            plugin: plugin.clone(),
             categories,
             index,
             skip_example_check: options.skip_example_check,
         })
     }
 
-    /// The pack these rules belong to.
+    /// The plugin these rules belong to.
     #[must_use]
-    pub fn pack(&self) -> &PackId {
-        &self.pack
+    pub fn plugin(&self) -> &PluginId {
+        &self.plugin
     }
 
     /// Count each pattern's JIT code against `budget` again, in load order, and compile again
@@ -520,11 +520,11 @@ impl RuleSet {
 
 /// The rule and category files of `dir`, each file once, in file-name order.
 ///
-/// The work is bounded before it starts: the scan stops at [`MAX_PACK_ENTRIES`] directory
+/// The work is bounded before it starts: the scan stops at [`MAX_PLUGIN_ENTRIES`] directory
 /// entries, only the bounded set is sorted, and the scan stops at the first distinct file past
-/// [`MAX_PACK_FILES`]. A file reached by several names is read once, under the first name in
+/// [`MAX_PLUGIN_FILES`]. A file reached by several names is read once, under the first name in
 /// file-name order.
-fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
+fn plugin_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     let read_error = |path: &Path, e: &std::io::Error| LoadError {
         file: path.to_path_buf(),
         line: None,
@@ -532,17 +532,17 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
         rule: None,
         kind: LoadErrorKind::Read(e.to_string()),
     };
-    let too_many_files = || over_budget(dir, PackBudget::Files, MAX_PACK_FILES as u64);
+    let too_many_files = || over_budget(dir, PluginBudget::Files, MAX_PLUGIN_FILES as u64);
     let mut files: Vec<PathBuf> = Vec::new();
     for (seen, entry) in fs::read_dir(dir)
         .map_err(|e| read_error(dir, &e))?
         .enumerate()
     {
-        if seen >= MAX_PACK_ENTRIES {
+        if seen >= MAX_PLUGIN_ENTRIES {
             return Err(over_budget(
                 dir,
-                PackBudget::Entries,
-                MAX_PACK_ENTRIES as u64,
+                PluginBudget::Entries,
+                MAX_PLUGIN_ENTRIES as u64,
             ));
         }
         let path = entry.map_err(|e| read_error(dir, &e))?.path();
@@ -556,7 +556,7 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     for p in files {
         let id = fs::canonicalize(&p).map_err(|e| read_error(&p, &e))?;
         if identities.insert(id) {
-            if distinct.len() >= MAX_PACK_FILES {
+            if distinct.len() >= MAX_PLUGIN_FILES {
                 return Err(too_many_files());
             }
             distinct.push(p);
@@ -565,9 +565,9 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     Ok(distinct)
 }
 
-/// The refusal for a pack directory (or rule file) that passes `budget`. It names the directory relative to the
+/// The refusal for a plugin directory (or rule file) that passes `budget`. It names the directory relative to the
 /// working directory, or `<external>/<name>` outside it, never an absolute path.
-fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
+fn over_budget(dir: &Path, budget: PluginBudget, limit: u64) -> LoadError {
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let path = slopvac_fs::display_under_root(dir, &root);
     LoadError {
@@ -592,7 +592,7 @@ enum Source {
 }
 
 fn load_rules(
-    pack: &PackId,
+    plugin: &PluginId,
     category: &CategoryId,
     rules: Vec<Rule>,
     (file, text): (&Path, &str),
@@ -602,14 +602,14 @@ fn load_rules(
 ) -> (Vec<LoadedRule>, Option<BudgetHit>) {
     let mut seen: HashSet<LocalRuleId> = HashSet::new();
     let mut loaded = Vec::new();
-    // Every pack's patterns run on the JIT for a command that matches text
+    // Every plugin's patterns run on the JIT for a command that matches text
     // (`CompileOptions::jit`). A JIT that gives up is redone on the interpreter under its match
     // limit (threat-model.md, X1), and the budget keeps JIT code bounded (X3): a pattern whose
     // JIT code it does not admit compiles again for the interpreter (slopvac-8l4.14.89).
     let jit = options.jit;
     // Every load runs each rule's examples against its pattern, so a set that disagrees with
-    // itself never loads. Only the load of the core pack built into the binary opts out
-    // (`CompileOptions::skip_example_check`): a load cannot change that pack, and
+    // itself never loads. Only the load of the core plugin built into the binary opts out
+    // (`CompileOptions::skip_example_check`): a load cannot change that plugin, and
     // `core_rules.rs` runs the same check. A caller's files under the `core` id stay checked, and
     // so does a rule whose pattern takes caller options (`depends_on_options`), because those
     // options can change what it matches.
@@ -638,7 +638,7 @@ fn load_rules(
             continue;
         }
         if entry_count(&rule.match_) > MAX_RULE_ENTRIES {
-            let mut e = over_budget(file, PackBudget::RuleEntries, MAX_RULE_ENTRIES as u64);
+            let mut e = over_budget(file, PluginBudget::RuleEntries, MAX_RULE_ENTRIES as u64);
             e.line = line;
             e.rule = Some(format!("{category}.{local}"));
             errors.push(e);
@@ -697,7 +697,7 @@ fn load_rules(
                 continue;
             }
         }
-        let id = RuleId::new(format!("{pack}:{category}.{local}"))
+        let id = RuleId::new(format!("{plugin}:{category}.{local}"))
             .expect("plugin, category and rule ids are valid slugs");
         loaded.push(LoadedRule {
             id,

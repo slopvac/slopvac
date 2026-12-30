@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use slopvac_plugins::lock::{
-    LockedPack, Lockfile, MAX_API_VERSION, MAX_LOCK_BYTES, MAX_PACKS, MAX_REQUIRES,
-    MAX_STRING_BYTES, NotBefore, PackId, PackKind, ResolvedPack, Source, Version, diff,
+    LockedPlugin, Lockfile, MAX_API_VERSION, MAX_LOCK_BYTES, MAX_PLUGINS, MAX_REQUIRES,
+    MAX_STRING_BYTES, NotBefore, PluginId, PluginKind, ResolvedPlugin, Source, Version, diff,
     parse_version_req,
 };
 
@@ -11,20 +11,20 @@ const D1: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456
 const D2: &str = "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-fn pack_text(id: &str, source: &str, extra: &str) -> String {
+fn plugin_text(id: &str, source: &str, extra: &str) -> String {
     format!(
         "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\nsource = '{source}'\ndigest = \"{D1}\"\n{extra}"
     )
 }
 
 fn lock_text(source: &str, extra: &str) -> String {
-    format!("schema_version = 3\n{}", pack_text("p", source, extra))
+    format!("schema_version = 3\n{}", plugin_text("p", source, extra))
 }
 
-fn locked(id: &str) -> LockedPack {
-    LockedPack {
+fn locked(id: &str) -> LockedPlugin {
+    LockedPlugin {
         id: id.parse().unwrap(),
-        kind: PackKind::Data,
+        kind: PluginKind::Data,
         version: "1.0.0".parse().unwrap(),
         slopvac_api: 1,
         source: "packs/x".parse().unwrap(),
@@ -47,19 +47,19 @@ fn input_at_the_byte_cap_is_read_and_one_byte_more_is_refused() {
 }
 
 #[test]
-fn pack_count_cap() {
+fn plugin_count_cap() {
     let many = |n: usize| {
-        let packs: String = (0..n)
-            .map(|i| pack_text(&format!("p{i}"), "packs/x", ""))
+        let plugins: String = (0..n)
+            .map(|i| plugin_text(&format!("p{i}"), "packs/x", ""))
             .collect();
-        format!("schema_version = 3\n{packs}")
+        format!("schema_version = 3\n{plugins}")
     };
     assert_eq!(
-        Lockfile::parse(&many(MAX_PACKS)).unwrap().packs().len(),
-        MAX_PACKS
+        Lockfile::parse(&many(MAX_PLUGINS)).unwrap().plugins().len(),
+        MAX_PLUGINS
     );
     assert_eq!(
-        Lockfile::parse(&many(MAX_PACKS + 1)).unwrap_err().pointer,
+        Lockfile::parse(&many(MAX_PLUGINS + 1)).unwrap_err().pointer,
         "/plugins"
     );
 }
@@ -277,19 +277,23 @@ fn a_source_displays_as_the_text_it_was_parsed_from() {
 // ---- the constructor enforces the reader's limits ------------------------------
 
 #[test]
-fn pack_id_and_source_parsers_apply_the_string_cap() {
-    assert!("a".repeat(MAX_STRING_BYTES).parse::<PackId>().is_ok());
-    assert!("a".repeat(MAX_STRING_BYTES + 1).parse::<PackId>().is_err());
+fn plugin_id_and_source_parsers_apply_the_string_cap() {
+    assert!("a".repeat(MAX_STRING_BYTES).parse::<PluginId>().is_ok());
+    assert!(
+        "a".repeat(MAX_STRING_BYTES + 1)
+            .parse::<PluginId>()
+            .is_err()
+    );
     assert!("a".repeat(MAX_STRING_BYTES).parse::<Source>().is_ok());
     assert!("a".repeat(MAX_STRING_BYTES + 1).parse::<Source>().is_err());
 }
 
 #[test]
 fn new_rejects_a_version_over_the_string_cap() {
-    let mut pack = locked("p");
-    pack.version = Version::parse(&format!("1.0.0-{}", "a".repeat(MAX_STRING_BYTES))).unwrap();
+    let mut plugin = locked("p");
+    plugin.version = Version::parse(&format!("1.0.0-{}", "a".repeat(MAX_STRING_BYTES))).unwrap();
     assert_eq!(
-        Lockfile::new(vec![pack]).unwrap_err().pointer,
+        Lockfile::new(vec![plugin]).unwrap_err().pointer,
         "/plugins/0/version"
     );
 }
@@ -311,12 +315,12 @@ fn quoted_source() -> Source {
         .unwrap()
 }
 
-fn packs_with_quoted_sources(n: usize) -> Vec<LockedPack> {
+fn plugins_with_quoted_sources(n: usize) -> Vec<LockedPlugin> {
     (0..n)
         .map(|i| {
-            let mut pack = locked(&format!("p{i}"));
-            pack.source = quoted_source();
-            pack
+            let mut plugin = locked(&format!("p{i}"));
+            plugin.source = quoted_source();
+            plugin
         })
         .collect()
 }
@@ -324,14 +328,14 @@ fn packs_with_quoted_sources(n: usize) -> Vec<LockedPack> {
 #[test]
 fn new_rejects_entries_whose_canonical_text_passes_the_byte_cap() {
     // 150 x 8 KiB of escaped quotes is about 1.2 MB on output.
-    let err = Lockfile::new(packs_with_quoted_sources(150)).unwrap_err();
+    let err = Lockfile::new(plugins_with_quoted_sources(150)).unwrap_err();
     assert_eq!(err.pointer, "");
     assert!(err.message.contains("canonical"), "{err}");
 }
 
 #[test]
 fn a_lock_under_the_canonical_cap_is_accepted_and_re_reads() {
-    let lock = Lockfile::new(packs_with_quoted_sources(100)).unwrap();
+    let lock = Lockfile::new(plugins_with_quoted_sources(100)).unwrap();
     assert!(lock.to_toml().len() <= MAX_LOCK_BYTES);
     assert_eq!(Lockfile::parse(&lock.to_toml()).unwrap(), lock);
 }
@@ -339,13 +343,13 @@ fn a_lock_under_the_canonical_cap_is_accepted_and_re_reads() {
 #[test]
 fn api_version_stops_at_the_largest_u32() {
     assert_eq!(MAX_API_VERSION, 4_294_967_295);
-    let mut pack = locked("p");
-    pack.slopvac_api = MAX_API_VERSION;
-    let lock = Lockfile::new(vec![pack.clone()]).unwrap();
+    let mut plugin = locked("p");
+    plugin.slopvac_api = MAX_API_VERSION;
+    let lock = Lockfile::new(vec![plugin.clone()]).unwrap();
     assert_eq!(Lockfile::parse(&lock.to_toml()).unwrap(), lock);
-    pack.slopvac_api = MAX_API_VERSION + 1;
+    plugin.slopvac_api = MAX_API_VERSION + 1;
     assert_eq!(
-        Lockfile::new(vec![pack]).unwrap_err().pointer,
+        Lockfile::new(vec![plugin]).unwrap_err().pointer,
         "/plugins/0/slopvac_api"
     );
 }
@@ -388,55 +392,57 @@ fn an_at_sign_after_the_authority_is_not_user_info() {
 
 #[test]
 fn new_rejects_build_metadata_in_a_version() {
-    let mut pack = locked("p");
-    pack.version = Version::parse("1.0.0+build").unwrap();
+    let mut plugin = locked("p");
+    plugin.version = Version::parse("1.0.0+build").unwrap();
     assert_eq!(
-        Lockfile::new(vec![pack]).unwrap_err().pointer,
+        Lockfile::new(vec![plugin]).unwrap_err().pointer,
         "/plugins/0/version"
     );
 }
 
 #[test]
 fn new_rejects_api_zero() {
-    let mut pack = locked("p");
-    pack.slopvac_api = 0;
+    let mut plugin = locked("p");
+    plugin.slopvac_api = 0;
     assert_eq!(
-        Lockfile::new(vec![pack]).unwrap_err().pointer,
+        Lockfile::new(vec![plugin]).unwrap_err().pointer,
         "/plugins/0/slopvac_api"
     );
 }
 
 #[test]
 fn new_rejects_repeated_requires() {
-    let mut pack = locked("p");
-    let dep: PackId = "dep".parse().unwrap();
-    pack.requires = vec![dep.clone(), dep];
+    let mut plugin = locked("p");
+    let dep: PluginId = "dep".parse().unwrap();
+    plugin.requires = vec![dep.clone(), dep];
     assert_eq!(
-        Lockfile::new(vec![pack]).unwrap_err().pointer,
+        Lockfile::new(vec![plugin]).unwrap_err().pointer,
         "/plugins/0/requires/1"
     );
 }
 
 #[test]
-fn new_rejects_too_many_packs() {
-    let packs = (0..=MAX_PACKS).map(|i| locked(&format!("p{i}"))).collect();
-    assert_eq!(Lockfile::new(packs).unwrap_err().pointer, "/plugins");
+fn new_rejects_too_many_plugins() {
+    let plugins = (0..=MAX_PLUGINS)
+        .map(|i| locked(&format!("p{i}")))
+        .collect();
+    assert_eq!(Lockfile::new(plugins).unwrap_err().pointer, "/plugins");
 }
 
 #[test]
 fn duplicate_id_pointer_uses_the_position_in_the_input() {
     // Sorted, `z z a` would put the second `z` at index 2.
-    let packs = vec![locked("z"), locked("z"), locked("a")];
-    assert_eq!(Lockfile::new(packs).unwrap_err().pointer, "/plugins/1/id");
+    let plugins = vec![locked("z"), locked("z"), locked("a")];
+    assert_eq!(Lockfile::new(plugins).unwrap_err().pointer, "/plugins/1/id");
 }
 
 #[test]
 fn duplicate_id_in_a_file_names_the_second_entry_in_file_order() {
     let text = format!(
         "schema_version = 3\n{}{}{}",
-        pack_text("z", "packs/x", ""),
-        pack_text("z", "packs/x", ""),
-        pack_text("a", "packs/x", "")
+        plugin_text("z", "packs/x", ""),
+        plugin_text("z", "packs/x", ""),
+        plugin_text("a", "packs/x", "")
     );
     assert_eq!(Lockfile::parse(&text).unwrap_err().pointer, "/plugins/1/id");
 }
@@ -461,7 +467,7 @@ fn new_refuses_an_entry_with_the_id_core() {
 fn parse_refuses_an_entry_with_the_id_core() {
     let err = Lockfile::parse(&format!(
         "schema_version = 3\n{}",
-        pack_text("core", "packs/x", "")
+        plugin_text("core", "packs/x", "")
     ))
     .unwrap_err();
     assert_eq!(err.pointer, "/plugins/0/id");
@@ -469,9 +475,9 @@ fn parse_refuses_an_entry_with_the_id_core() {
 
 #[test]
 fn an_entry_may_require_the_built_in_core_and_round_trips() {
-    let mut pack = locked("p");
-    pack.requires = vec!["core".parse().unwrap()];
-    let lock = Lockfile::new(vec![pack]).unwrap();
+    let mut plugin = locked("p");
+    plugin.requires = vec!["core".parse().unwrap()];
+    let lock = Lockfile::new(vec![plugin]).unwrap();
     assert_eq!(Lockfile::parse(&lock.to_toml()).unwrap(), lock);
 }
 
@@ -486,8 +492,8 @@ fn api_version_above_u32_is_refused_when_parsing() {
 
 // ---- duplicate ids in the resolved set -----------------------------------------
 
-fn resolved(digest: &str) -> ResolvedPack {
-    ResolvedPack {
+fn resolved(digest: &str) -> ResolvedPlugin {
+    ResolvedPlugin {
         id: "p".parse().unwrap(),
         version: Version::new(1, 0, 0),
         source: "packs/x".parse().unwrap(),

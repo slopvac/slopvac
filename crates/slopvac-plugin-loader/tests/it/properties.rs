@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use proptest::prelude::*;
-use slopvac_plugin_loader::{Manifest, ManifestError, PackKind};
+use slopvac_plugin_loader::{Manifest, ManifestError, PluginKind};
 
 const VALID: &str = r#"schema_version = 3
 id = "acme-docs"
@@ -102,8 +102,8 @@ proptest! {
         prop_assert_eq!(m.id.as_str(), id.as_str());
         prop_assert_eq!(m.version.to_string(), format!("{major}.{minor}.{patch}"));
         prop_assert_eq!(m.slopvac_api.get(), api);
-        prop_assert_eq!(m.kind, PackKind::Data);
-        let got: Vec<&str> = m.provides.styles.iter().map(slopvac_plugin_loader::PackPath::as_str).collect();
+        prop_assert_eq!(m.kind, PluginKind::Data);
+        let got: Vec<&str> = m.provides.styles.iter().map(slopvac_plugin_loader::PluginPath::as_str).collect();
         let want: Vec<&str> = styles.iter().map(String::as_str).collect();
         prop_assert_eq!(got, want);
         let got: Vec<&str> = m.requires.iter().map(|r| r.id.as_str()).collect();
@@ -113,7 +113,7 @@ proptest! {
     }
 
     #[test]
-    fn a_path_that_leaves_the_pack_is_always_refused(
+    fn a_path_that_leaves_the_plugin_is_always_refused(
         prefix in "([a-z]{1,5}/){0,3}",
         suffix in "(/[a-z]{1,5}){0,3}",
     ) {

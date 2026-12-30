@@ -136,7 +136,7 @@ pub fn end_record(entries: u16, size: u32) -> Vec<u8> {
 }
 
 /// The entries of an input as `name NUL data NUL name NUL data ...`, which the
-/// `office_extract` target packs with [`stored_zip`].
+/// `office_extract` target plugins with [`stored_zip`].
 ///
 /// A name without data at the end of the input is dropped, and so is a part that is empty
 /// at both ends of the input.

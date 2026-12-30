@@ -599,13 +599,13 @@ fn fit_comments<'a>(
 /// it spells a version comparison or a term as the rule asks. Another core replacement reads
 /// well in prose but can change what a comment says about code, such as "command below" for
 /// "the following one" or "unpacks" for "explain", so in code-comment mode such a finding is
-/// reported with no fix. A fix of a rule from a plugin pack applies.
+/// reported with no fix. A fix of a rule from a plugin plugin applies.
 pub(crate) const CORE_COMMENT_FIXES: &[&str] = &["core:prose-craft.versions", "core:terms.casing"];
 
-/// Whether a fix of `rule` may apply in a code comment: the rule is not from the core pack,
+/// Whether a fix of `rule` may apply in a code comment: the rule is not from the core plugin,
 /// or `allowed` names it.
 pub(crate) fn fixes_in_comments(rule: &RuleId, allowed: &[&str]) -> bool {
-    rule.pack() != "core" || allowed.contains(&rule.as_str())
+    rule.plugin() != "core" || allowed.contains(&rule.as_str())
 }
 
 /// What an edit in the comments of a source file must keep out of.
@@ -1181,9 +1181,9 @@ mod tests {
         SPAN_VISITS.with(std::cell::Cell::get)
     }
 
-    /// An engine of the plugin pack `acme` whose one rule writes `use` over `leverage`.
+    /// An engine of the plugin plugin `acme` whose one rule writes `use` over `leverage`.
     fn swap_engine() -> Result<crate::Engine, Box<dyn std::error::Error>> {
-        use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+        use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
         use slopvac_rules::{CompileOptions, RuleSet};
         let rule = serde_json::json!({
             "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
@@ -1195,7 +1195,7 @@ mod tests {
             "rules": [rule]
         });
         let set = RuleSet::from_sources(
-            &PackId::new("acme")?,
+            &PluginId::new("acme")?,
             vec![(std::path::PathBuf::from("cat.json"), category.to_string())],
             &CompileOptions::default(),
         )?;
@@ -1378,10 +1378,10 @@ mod tests {
         end: usize,
         text: &str,
     ) -> Result<Finding, Box<dyn std::error::Error>> {
-        use slopvac_model::{AiSignal, CategoryName, LineCol, NonEmptyString, PackId, Severity};
+        use slopvac_model::{AiSignal, CategoryName, LineCol, NonEmptyString, PluginId, Severity};
         let finding = Finding::new(
             RuleId::new("acme:cat.swap")?,
-            PackId::new("acme")?,
+            PluginId::new("acme")?,
             CategoryName::new("cat")?,
             Severity::Warning,
             NonEmptyString::new("m")?,
@@ -1634,7 +1634,7 @@ mod tests {
     }
 
     /// A core rule's fix applies in a comment only when the list names it; a rule of another
-    /// pack always may.
+    /// plugin always may.
     #[test]
     fn only_listed_core_rules_fix_comments() -> TestResult {
         let versions = RuleId::new("core:prose-craft.versions")?;

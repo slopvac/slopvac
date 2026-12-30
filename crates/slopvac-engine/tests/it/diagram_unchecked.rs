@@ -14,12 +14,12 @@ use rstest::rstest;
 use serde_json::json;
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{
-    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
+    CORE_PLUGIN, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
     Settings, diagram_rule_set,
 };
 use slopvac_model::{
     CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice,
-    NoticeLevel, PackId, RuleId, Severity,
+    NoticeLevel, PluginId, RuleId, Severity,
 };
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
@@ -145,7 +145,7 @@ fn a_category_that_ships_off_runs_only_when_a_level_names_it(
         let dials = slopvac_engine::CategoryDials::default().with_level(Some(level));
         settings.categories.insert(diagram, dials);
     }
-    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let set = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let engine = Engine::new(vec![set], settings).unwrap();
     let doc = engine.lint(&Input::markdown("a.md", BODY)).unwrap();
     assert_eq!(
@@ -187,7 +187,7 @@ fn a_genre_level_does_not_turn_on_a_rule_that_ships_off(#[case] per_doc: bool) {
             Level::On(Severity::Warning),
         );
     }
-    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let set = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let mut engine = Engine::new(vec![set], settings).unwrap();
     let source = if per_doc {
         format!("---\ngenre: reference\n---\n{RUN_ON_BODY}")

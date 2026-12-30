@@ -19,7 +19,7 @@ use thiserror::Error;
 
 use crate::author::{self, ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
 use crate::extract::{Limits, manifest_of_targz};
-use crate::lock::{PackId, Version};
+use crate::lock::{PluginId, Version};
 use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase, SyncText};
 use crate::oci::{
@@ -75,7 +75,7 @@ pub enum LayoutError {
 /// An unsigned artifact as `plugins build` left it, read back from its layout.
 #[derive(Debug, Clone)]
 pub struct Layout {
-    id: PackId,
+    id: PluginId,
     manifest: Manifest,
     blobs: BTreeMap<Digest, Vec<u8>>,
     statement: Vec<u8>,
@@ -260,8 +260,8 @@ fn read_blob(root: &Dir, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>, L
 
 /// Check the descriptors of the manifest before any blob that it names is read: one layer, a
 /// config that is the empty config that the build writes, within the manifest cap, and a layer
-/// that is a pack layer within the archive size limit that sync uses. So the blobs held in
-/// memory stay within those two caps whatever the layout lists. Returns the pack layer.
+/// that is a plugin layer within the archive size limit that sync uses. So the blobs held in
+/// memory stay within those two caps whatever the layout lists. Returns the plugin layer.
 fn check_unsigned(manifest: &Manifest) -> Result<&Descriptor, LayoutError> {
     let invalid = || LayoutError::Invalid(LayoutFault::Manifest);
     if manifest.layers.len() != 1
@@ -322,7 +322,7 @@ pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
     let bytes = read_blob(&root, entry, cap)?;
     let manifest: Manifest =
         serde_json::from_slice(&bytes).map_err(|_| LayoutError::Invalid(LayoutFault::Manifest))?;
-    let id: PackId = manifest
+    let id: PluginId = manifest
         .annotations
         .get(ANNOTATION_ID)
         .and_then(|id| id.parse().ok())
@@ -408,7 +408,7 @@ impl Layout {
     /// caller publishes to, which the signature does not cover; its tag or digest is not read,
     /// since the tag is the version. Then: the signature over the statement, by a key that
     /// `policy` holds for that registry host and the first segment of that repository, the
-    /// statement against the manifest, the manifest and its pack layer as sync checks them,
+    /// statement against the manifest, the manifest and its plugin layer as sync checks them,
     /// the plugin manifest in that layer as `plugins update` checks it against the verified id,
     /// version and artifact type, and the cached revocation list. Nothing is fetched. The
     /// [`Verified`] value holds the bytes that were checked and the repository and tag they
@@ -419,7 +419,7 @@ impl Layout {
     /// `destination`, before anything else is checked. Otherwise [`VerifyError::Refused`] with
     /// the refusal that sync gives: [`SyncError::Sign`] for a bad signature or an unpinned key,
     /// [`SyncError::Layout`] for a manifest that sync refuses, [`SyncError::Extract`] for a
-    /// pack layer that sync refuses to extract, [`SyncError::ManifestNoKind`],
+    /// plugin layer that sync refuses to extract, [`SyncError::ManifestNoKind`],
     /// [`SyncError::ManifestNotUtf8`], [`SyncError::ManifestField`] or
     /// [`SyncError::ManifestMismatch`] for an absent plugin manifest or one that update
     /// refuses, [`SyncError::Revoked`] for a revoked key or

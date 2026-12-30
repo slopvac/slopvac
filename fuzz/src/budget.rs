@@ -83,7 +83,7 @@ pub enum Shape {
     /// The loader meets an `extends` entry that reaches a file on the way to itself before any
     /// other refusal.
     Cycle,
-    /// The loader meets an entry that names a pack, or a file that does not exist, first.
+    /// The loader meets an entry that names a plugin, or a file that does not exist, first.
     Missing,
     /// The loader meets a file that does not parse or that `validate_config` rejects, first. It
     /// refuses, whatever the file extends.
@@ -209,7 +209,7 @@ struct Node {
 /// The first refusal the loader meets while it walks the graph depth first. The loader stops at
 /// the first one, so a later refusal never shows: a file is validated when it is entered
 /// (`load.rs:466-534`, `load_text`), before its own `extends` are walked, and the entries of a
-/// file are walked in order (`load.rs:895-990`, `extend`): a pack or a missing file is
+/// file are walked in order (`load.rs:895-990`, `extend`): a plugin or a missing file is
 /// `config-extends-missing`, a target on the stack is `config-extends-cycle` (`load.rs:957`).
 /// A file that was loaded before is cached and cannot refuse again (`load.rs:970`).
 #[derive(Default)]
@@ -253,7 +253,7 @@ fn visit(
             break;
         }
         let Some(target) = crate::extends::edge_target(dir, &name) else {
-            // A pack reference: the harness has no pack behind the loader.
+            // A plugin reference: the harness has no plugin behind the loader.
             flags.note(Shape::Missing);
             continue;
         };
@@ -311,7 +311,7 @@ pub fn survey(files: &BTreeMap<PathBuf, Vec<u8>>, root: &Path) -> Shape {
 mod tests {
     use slopvac_config::{
         Code, ConfigError, MAX_CONFIG_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,
-        MAX_EXTENDS_DEPTH, MAX_EXTENDS_FILES, PackFile, Presets, Setting, load,
+        MAX_EXTENDS_DEPTH, MAX_EXTENDS_FILES, PluginFile, Presets, Setting, load,
     };
 
     use super::*;
@@ -328,7 +328,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }

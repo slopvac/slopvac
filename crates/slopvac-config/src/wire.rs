@@ -12,7 +12,7 @@ use schemars::transform::{RecursiveTransform, Transform};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::Value;
 use slopvac_model::{
-    ExternalPluginId, NonEmptyString, PackId, SchemaVersion, absent_not_null, schema_settings,
+    ExternalPluginId, NonEmptyString, PluginId, SchemaVersion, absent_not_null, schema_settings,
     x_extensions,
 };
 
@@ -693,7 +693,7 @@ pub(crate) struct Network {
 )]
 pub(crate) struct Review {
     /// Plugin id of the model provider.
-    provider: Option<PackId>,
+    provider: Option<PluginId>,
     /// Model name the reviewer must report.
     #[schemars(extend("minLength" = MIN_STRING))]
     model: Option<String>,

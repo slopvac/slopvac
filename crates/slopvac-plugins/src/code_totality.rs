@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use crate::PluginError;
 use crate::extract::ExtractError;
-use crate::lock::{LockReadError, PackId, Version, read_project_lock};
+use crate::lock::{LockReadError, PluginId, Version, read_project_lock};
 use crate::oci::OciError;
 use crate::provenance::ProvenanceError;
 use crate::pyenv::PyEnvError;
@@ -39,7 +39,7 @@ fn registered() -> HashSet<String> {
         .collect()
 }
 
-fn id() -> PackId {
+fn id() -> PluginId {
     "acme-a".parse().expect("a valid id")
 }
 
@@ -60,7 +60,7 @@ const LOCK_READ_VARIANTS: usize = 2;
 /// The position of a variant. No wildcard arm: a new variant does not compile until it is here.
 fn sync_index(e: &SyncError) -> usize {
     match e {
-        SyncError::OfflinePackMissing { .. } => 0,
+        SyncError::OfflinePluginMissing { .. } => 0,
         SyncError::Source { .. } => 1,
         SyncError::Git { .. } => 2,
         SyncError::Launcher { .. } => 3,
@@ -124,7 +124,7 @@ fn fetch_cases() -> Vec<(&'static str, SyncError)> {
     vec![
         (
             "OfflinePackMissing",
-            SyncError::OfflinePackMissing {
+            SyncError::OfflinePluginMissing {
                 id: id(),
                 digest: "d".into(),
                 what: "w".into(),

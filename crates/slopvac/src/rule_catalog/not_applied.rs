@@ -5,10 +5,10 @@
 //! count for nothing here.
 
 use slopvac_model::{
-    Notice, NoticeData, NoticeLevel, NoticeMessage, PackId, PluginContentKind,
-    PluginContentNotAppliedNoticeData, PluginEnvNestedIgnoredNoticeData,
+    Notice, NoticeData, NoticeLevel, NoticeMessage, PluginContentKind,
+    PluginContentNotAppliedNoticeData, PluginEnvNestedIgnoredNoticeData, PluginId,
 };
-use slopvac_plugin_loader::LoadedPack;
+use slopvac_plugin_loader::LoadedPlugin;
 
 use super::messages::RuleCatalogNotice;
 use crate::errors::CliError;
@@ -18,16 +18,16 @@ use crate::errors::CliError;
 pub(crate) const MAKES_RUN_INCOMPLETE: bool = true;
 
 /// The plugins of `listed`, in that order, that provide files of a kind the run does not
-/// apply, each with those kinds. `packs` holds the loaded packs, the listed ones among them.
+/// apply, each with those kinds. `plugins` holds the loaded plugins, the listed ones among them.
 pub(crate) fn of(
-    listed: &[PackId],
-    packs: &[LoadedPack],
+    listed: &[PluginId],
+    plugins: &[LoadedPlugin],
 ) -> Vec<PluginContentNotAppliedNoticeData> {
     listed
         .iter()
         .filter_map(|id| {
-            let pack = packs.iter().find(|p| &p.manifest().id == id)?;
-            let provides = &pack.manifest().provides;
+            let plugin = plugins.iter().find(|p| &p.manifest().id == id)?;
+            let provides = &plugin.manifest().provides;
             // The run applies the plugin's taggers (`RunContext::of`) and terms files
             // (`lint_terms::plugin_terms`), so they are not listed.
             let kinds = [(PluginContentKind::Blocklist, &provides.blocklists)]
@@ -81,7 +81,7 @@ fn entry(data: &PluginContentNotAppliedNoticeData) -> RuleCatalogNotice {
 
 /// The warning notice for a key that plugin `plugin`'s genre or style sets for another plugin,
 /// which the run dropped (threat-model.md, X6).
-pub(crate) fn ignored_notice(plugin: &PackId, key: &str) -> Notice {
+pub(crate) fn ignored_notice(plugin: &PluginId, key: &str) -> Notice {
     let entry = RuleCatalogNotice::PluginSettingIgnored {
         plugin: slopvac_sanitize::line(plugin.as_str()),
         key: slopvac_sanitize::line(key),

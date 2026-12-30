@@ -1,4 +1,4 @@
-//! The core pack: the rules, styles, genres and taggers compiled into the binary.
+//! The core plugin: the rules, styles, genres and taggers compiled into the binary.
 
 use crate::source::{EmbeddedSource, FileTable};
 
@@ -26,7 +26,7 @@ const STYLES: FileTable = embed!(
     "styles", "../../slopvac-styles/presets/", "toml": "ste", "google",
 );
 
-/// The core pack as embedded in the binary. Genre and tagger files come from
+/// The core plugin as embedded in the binary. Genre and tagger files come from
 /// `slopvac-context`, which registers the same files for its own built-ins.
 #[must_use]
 pub fn core_source() -> EmbeddedSource {
@@ -41,12 +41,12 @@ pub fn core_source() -> EmbeddedSource {
     )
 }
 
-/// The files that the built-in core pack provides, with the globs of its manifest expanded as
+/// The files that the built-in core plugin provides, with the globs of its manifest expanded as
 /// the loader expands them.
 ///
 /// # Errors
-/// [`crate::PackError`] when the embedded manifest or listing is unusable, which the tests of
-/// the core pack rule out.
-pub fn core_provides() -> Result<crate::Provides, crate::PackError> {
-    crate::pack::expanded_provides(&core_source(), crate::Source::Core)
+/// [`crate::PluginLoadError`] when the embedded manifest or listing is unusable, which the tests of
+/// the core plugin rule out.
+pub fn core_provides() -> Result<crate::Provides, crate::PluginLoadError> {
+    crate::plugin::expanded_provides(&core_source(), crate::Source::Core)
 }

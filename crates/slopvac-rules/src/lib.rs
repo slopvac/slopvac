@@ -1,6 +1,6 @@
 //! Rule definitions and rule loading.
 //!
-//! A pack ships category files (`json`, `yaml`, `yml` or `toml`) in the v3 shape that
+//! A plugin ships category files (`json`, `yaml`, `yml` or `toml`) in the v3 shape that
 //! `schemas/v3/category.schema.json` describes. [`RuleSet::load_dir`] reads them, compiles
 //! every lexical rule with PCRE2 through `slopvac-text`, and checks each rule's examples.
 //! The engine then iterates [`RuleSet::rules`], [`RuleSet::rules_of_kind`] or
@@ -25,14 +25,14 @@ mod scan_cost;
 mod schema;
 mod scope;
 
-pub use error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
+pub use error::{LoadError, LoadErrorKind, LoadErrors, PluginBudget};
 pub use ext::{UniqueVec, ValueError};
 pub use matcher::{CompileError, CompileOptions, LexicalMatcher};
 pub use messages::message_entries;
 pub use model::*;
 pub use ruleset::{
     BudgetHit, CompileBudget, LoadedCategory, LoadedRule, MAX_AUTHORED_PATTERN_BYTES,
-    MAX_PACK_BYTES, MAX_PACK_ENTRIES, MAX_PACK_FILES, MAX_RULE_ENTRIES, MAX_RULE_FILE_BYTES,
+    MAX_PLUGIN_BYTES, MAX_PLUGIN_ENTRIES, MAX_PLUGIN_FILES, MAX_RULE_ENTRIES, MAX_RULE_FILE_BYTES,
     RuleSet, count_rules,
 };
 pub use scan_cost::{ScanConstruct, UncheckedSyntax};

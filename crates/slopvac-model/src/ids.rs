@@ -60,10 +60,10 @@ impl IdError {
 )]
 #[serde(try_from = "String", into = "String")]
 #[schemars(rename = "PluginId", with = "String", extend("pattern" = schema::SLUG))]
-pub struct PackId(String);
+pub struct PluginId(String);
 
-impl PackId {
-    /// Validate and wrap a pack id.
+impl PluginId {
+    /// Validate and wrap a plugin id.
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
         if is_slug(&value) {
@@ -83,20 +83,20 @@ impl PackId {
     }
 }
 
-impl TryFrom<String> for PackId {
+impl TryFrom<String> for PluginId {
     type Error = IdError;
     fn try_from(value: String) -> Result<Self, IdError> {
         Self::new(value)
     }
 }
 
-impl From<PackId> for String {
-    fn from(id: PackId) -> Self {
+impl From<PluginId> for String {
+    fn from(id: PluginId) -> Self {
         id.0
     }
 }
 
-impl fmt::Display for PackId {
+impl fmt::Display for PluginId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -137,7 +137,7 @@ impl CategoryName {
 
     /// The name of `category` in `plugin`: bare for `core`, qualified for any other plugin.
     #[must_use]
-    pub fn of(plugin: &PackId, category: &crate::values::CategoryId) -> Self {
+    pub fn of(plugin: &PluginId, category: &crate::values::CategoryId) -> Self {
         if plugin.as_str() == crate::reserved::RESERVED_ID {
             Self(category.as_str().to_owned())
         } else {
@@ -200,7 +200,7 @@ impl RuleId {
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
         match value.split_once(':') {
-            Some((pack, local)) if is_slug(pack) && is_local(local) => Ok(Self(value)),
+            Some((plugin, local)) if is_slug(plugin) && is_local(local) => Ok(Self(value)),
             _ => Err(IdError {
                 kind: crate::messages::ModelPhrase::RuleId.as_static(),
                 value,
@@ -214,9 +214,9 @@ impl RuleId {
         &self.0
     }
 
-    /// The pack part.
+    /// The plugin part.
     #[must_use]
-    pub fn pack(&self) -> &str {
+    pub fn plugin(&self) -> &str {
         self.0.split_once(':').map_or("", |(p, _)| p)
     }
 
@@ -226,11 +226,11 @@ impl RuleId {
         self.0.split_once(':').map_or("", |(_, l)| l)
     }
 
-    /// The pack part as a [`PackId`]. `RuleId::new` checks the part with the same rule
-    /// as `PackId::new`, so this cannot fail.
+    /// The plugin part as a [`PluginId`]. `RuleId::new` checks the part with the same rule
+    /// as `PluginId::new`, so this cannot fail.
     #[must_use]
-    pub fn pack_id(&self) -> PackId {
-        PackId(self.pack().to_owned())
+    pub fn plugin_id(&self) -> PluginId {
+        PluginId(self.plugin().to_owned())
     }
 }
 

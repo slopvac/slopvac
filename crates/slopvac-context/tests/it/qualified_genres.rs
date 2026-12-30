@@ -1,24 +1,24 @@
-//! Genres from several packs keep qualified keys `<pack>:<genre>`.
+//! Genres from several plugins keep qualified keys `<plugin>:<genre>`.
 
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 use rstest::rstest;
 use slopvac_context::{GenreRegistry, GenreSpec};
 
-fn spec(pack: &str, id: &str, extends: &[&str]) -> GenreSpec {
+fn spec(plugin: &str, id: &str, extends: &[&str]) -> GenreSpec {
     let list = extends
         .iter()
         .map(|e| format!("\"{e}\""))
         .collect::<Vec<_>>()
         .join(", ");
     GenreSpec::from_yaml(&format!(
-        "schema_version: 3\nid: {id}\ndescription: {pack} {id}\nextends: [{list}]\n"
+        "schema_version: 3\nid: {id}\ndescription: {plugin} {id}\nextends: [{list}]\n"
     ))
     .unwrap()
 }
 
 /// `core:base`, `core:howto`, `acme:howto` (extends the bare `base` of core) and `acme:memo`.
 fn registry() -> GenreRegistry {
-    GenreRegistry::from_packs(
+    GenreRegistry::from_plugins(
         vec![
             ("core".into(), spec("core", "base", &[])),
             ("core".into(), spec("core", "howto", &["base"])),
@@ -40,7 +40,7 @@ fn qualified_ids_list_every_genre_in_definition_order() {
 
 /// The genres of [`registry`], with the core's under their bare ids.
 fn bare_core() -> GenreRegistry {
-    GenreRegistry::from_packs_with_bare(
+    GenreRegistry::from_plugins_with_bare(
         vec![
             ("core".into(), spec("core", "base", &[])),
             ("core".into(), spec("core", "howto", &["base"])),
@@ -54,12 +54,12 @@ fn bare_core() -> GenreRegistry {
 }
 
 #[test]
-fn the_bare_pack_keeps_bare_keys_and_the_others_stay_qualified() {
+fn the_bare_plugin_keeps_bare_keys_and_the_others_stay_qualified() {
     assert_eq!(
         bare_core().ids(),
         ["base", "howto", "acme:howto", "acme:memo"]
     );
-    // `acme:memo` extends its own pack's `howto`, which extends the core's `base`.
+    // `acme:memo` extends its own plugin's `howto`, which extends the core's `base`.
     let chain: Vec<_> = bare_core()
         .chain("acme:memo")
         .unwrap()
@@ -82,31 +82,31 @@ fn a_reference_resolves_to_its_registry_key(#[case] reference: &str, #[case] key
 
 #[rstest]
 #[case::core("core:howto", "howto")]
-#[case::other_pack("acme:howto", "howto")]
+#[case::other_plugin("acme:howto", "howto")]
 #[case::unique_bare("memo", "memo")]
 fn a_qualified_or_unique_name_finds_its_genre(#[case] key: &str, #[case] id: &str) {
     assert_eq!(registry().spec(key).unwrap().id, id);
 }
 
 #[rstest]
-#[case::missing_pack("zed:howto")]
+#[case::missing_plugin("zed:howto")]
 #[case::missing_genre("core:memo")]
 #[case::unknown("nothing")]
-#[case::other_pack_than_the_bare_claim("missing:base")]
-#[case::bare_claim_in_another_pack("acme:base")]
+#[case::other_plugin_than_the_bare_claim("missing:base")]
+#[case::bare_claim_in_another_plugin("acme:base")]
 fn an_unknown_name_finds_nothing(#[case] key: &str) {
     assert!(registry().spec(key).is_none());
 }
 
 #[test]
-fn a_bare_name_that_two_packs_define_finds_nothing_and_lists_both_claims() {
+fn a_bare_name_that_two_plugins_define_finds_nothing_and_lists_both_claims() {
     let r = registry();
     assert!(r.spec("howto").is_none());
     assert_eq!(r.claims("howto"), ["core:howto", "acme:howto"]);
 }
 
 #[test]
-fn a_bare_parent_names_a_genre_of_the_same_pack_first() {
+fn a_bare_parent_names_a_genre_of_the_same_plugin_first() {
     // `acme:memo` extends the bare `howto`: acme's own, not core's, though both exist.
     let chain: Vec<Option<String>> = registry()
         .chain("acme:memo")
@@ -119,8 +119,8 @@ fn a_bare_parent_names_a_genre_of_the_same_pack_first() {
 }
 
 #[test]
-fn the_same_genre_twice_in_one_pack_is_refused() {
-    let err = GenreRegistry::from_packs(
+fn the_same_genre_twice_in_one_plugin_is_refused() {
+    let err = GenreRegistry::from_plugins(
         vec![
             ("core".into(), spec("core", "base", &[])),
             ("core".into(), spec("core", "base", &[])),
@@ -133,8 +133,8 @@ fn the_same_genre_twice_in_one_pack_is_refused() {
 }
 
 #[test]
-fn a_parent_no_pack_supplies_is_refused() {
-    let err = GenreRegistry::from_packs(
+fn a_parent_no_plugin_supplies_is_refused() {
+    let err = GenreRegistry::from_plugins(
         vec![("core".into(), spec("core", "base", &["missing"]))],
         "core:base",
     )
@@ -160,7 +160,7 @@ fn contexts_added_for_a_genre_follow_it_under_any_reference(#[case] reference: &
 }
 
 #[test]
-fn contexts_added_to_one_pack_genre_do_not_reach_a_same_named_genre_of_another() {
+fn contexts_added_to_one_plugin_genre_do_not_reach_a_same_named_genre_of_another() {
     let r = registry().with_contexts("acme:howto", &["legal"]).unwrap();
 
     assert_eq!(r.contexts("acme:howto").unwrap(), ["legal"]);
@@ -168,8 +168,8 @@ fn contexts_added_to_one_pack_genre_do_not_reach_a_same_named_genre_of_another()
 }
 
 #[rstest]
-#[case::other_pack("missing:consumer", false)]
-#[case::the_core_pack("core:consumer", true)]
+#[case::other_plugin("missing:consumer", false)]
+#[case::the_core_plugin("core:consumer", true)]
 #[case::bare("consumer", true)]
 fn a_qualified_reference_to_the_builtin_genres_is_exact(
     #[case] reference: &str,
@@ -181,9 +181,9 @@ fn a_qualified_reference_to_the_builtin_genres_is_exact(
 }
 
 #[rstest]
-#[case::any_pack("core:base")]
-#[case::other_pack("acme:base")]
-fn a_registry_that_names_no_pack_resolves_no_qualified_reference(#[case] reference: &str) {
+#[case::any_plugin("core:base")]
+#[case::other_plugin("acme:base")]
+fn a_registry_that_names_no_plugin_resolves_no_qualified_reference(#[case] reference: &str) {
     let r = GenreRegistry::new(vec![spec("core", "base", &[])], "base").unwrap();
 
     assert!(r.spec(reference).is_none());
@@ -191,10 +191,10 @@ fn a_registry_that_names_no_pack_resolves_no_qualified_reference(#[case] referen
 }
 
 #[test]
-fn naming_the_pack_of_a_registry_makes_its_qualified_references_resolve() {
+fn naming_the_plugin_of_a_registry_makes_its_qualified_references_resolve() {
     let r = GenreRegistry::new(vec![spec("core", "base", &[])], "base")
         .unwrap()
-        .in_pack("core")
+        .in_plugin("core")
         .unwrap();
 
     assert!(r.spec("core:base").is_some());

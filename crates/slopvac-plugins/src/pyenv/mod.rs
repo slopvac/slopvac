@@ -11,12 +11,12 @@
 //!
 //! # Wiring
 //!
-//! The pack manifest selects an environment with `runtime = "python"` and a
-//! `python` request in its `[plugin]` table. The pack loader reads it: it sets
+//! The plugin manifest selects an environment with `runtime = "python"` and a
+//! `python` request in its `[plugin]` table. The plugin loader reads it: it sets
 //! [`crate::trust::VerifiedPlugin::runtime`] and implements [`ManifestReader`]
 //! for sync and status, and [`PythonRuntime::from_parts`] builds the runtime.
 //! [`crate::sync::Syncer::with_python`] builds the environment after it
-//! extracts the pack (offline when the sync is offline),
+//! extracts the plugin (offline when the sync is offline),
 //! [`crate::sync::status_with_python`] runs [`ManagedEnv::verify_full`] for
 //! `plugins status` and `doctor`, and
 //! [`crate::trust::TrustGate::with_python_plugins`] wires the environment into
@@ -145,7 +145,7 @@ pub enum PyEnvError {
         /// What is wrong.
         why: String,
     },
-    /// The `[plugin]` table of the pack manifest cannot select an environment.
+    /// The `[plugin]` table of the plugin manifest cannot select an environment.
     Manifest {
         /// The manifest file. Messages and `Debug` show it redacted.
         path: ExternalPath,

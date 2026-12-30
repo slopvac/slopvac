@@ -21,7 +21,7 @@ use std::path::PathBuf;
 
 use common::{generated, manifest, published, spans, texts};
 use serde_json::Value;
-use slopvac_model::{PackId, RuleId};
+use slopvac_model::{PluginId, RuleId};
 use slopvac_rules::{CompileOptions, MatchKind, RuleSet, Scope, category_schema};
 
 fn core_dir() -> PathBuf {
@@ -41,7 +41,7 @@ fn trusted() -> CompileOptions {
 }
 
 fn core() -> RuleSet {
-    RuleSet::load_dir(&PackId::new("core").unwrap(), &core_dir(), &trusted())
+    RuleSet::load_dir(&PluginId::new("core").unwrap(), &core_dir(), &trusted())
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
 }
 
@@ -50,7 +50,7 @@ fn core() -> RuleSet {
 /// is the one that keeps every core `bad` example matching and every `good` one clean.
 #[test]
 fn every_core_example_agrees_with_its_pattern() {
-    let checked = RuleSet::load_dir(&PackId::new("core").unwrap(), &core_dir(), &trusted())
+    let checked = RuleSet::load_dir(&PluginId::new("core").unwrap(), &core_dir(), &trusted())
         .unwrap_or_else(|e| panic!("a core example disagrees with its pattern:\n{e}"));
     // Counted from the JSON, not through the loader, so a rule the loader drops shows here.
     let in_files: usize = std::fs::read_dir(core_dir())
@@ -142,7 +142,7 @@ fn every_core_category_file_validates_against_both_schemas() {
 
 /// Compares with the recorded 2.x rule YAML (`tests/fixtures/rules-2x`, from the `slopvac-2x-oracle-final` tag).
 #[test]
-fn the_core_pack_loads_every_category_and_rule() {
+fn the_core_plugin_loads_every_category_and_rule() {
     let set = core();
     assert_eq!(set.categories().len(), 26);
     let (rules, judgement) = yaml_counts();

@@ -1,4 +1,4 @@
-//! Why a pack failed to load.
+//! Why a plugin failed to load.
 
 use crate::problem::{ArtifactFault, RuleProblem, render_problems};
 use crate::{ManifestError, NameError, RegistryError, SourceError};
@@ -11,7 +11,7 @@ fn at(line: Option<usize>, column: Option<usize>) -> String {
     }
 }
 
-impl From<slopvac_rules::BudgetHit> for PackError {
+impl From<slopvac_rules::BudgetHit> for PluginLoadError {
     fn from(hit: slopvac_rules::BudgetHit) -> Self {
         Self::Budget {
             budget: hit.budget,
@@ -49,11 +49,11 @@ impl std::fmt::Debug for TreePath {
     }
 }
 
-impl PackError {
+impl PluginLoadError {
     /// The budget this refusal crossed and its limit, which are the `data.budget` and
     /// `data.limit` of a `rules-budget-exceeded` report. `None` for any other error.
     #[must_use]
-    pub const fn budget(&self) -> Option<(slopvac_rules::PackBudget, u64)> {
+    pub const fn budget(&self) -> Option<(slopvac_rules::PluginBudget, u64)> {
         match self {
             Self::Budget { budget, limit, .. } => Some((*budget, *limit)),
             _ => None,
@@ -73,8 +73,8 @@ impl PackError {
     /// Where in a plugin tree the load crossed the budget: the tree directory, or for
     /// `rule-entries` the rule file under it. A synced plugin's load always names it. A caller
     /// shows it as the `data.path` of a `rules-budget-exceeded` report, redacted. `None` for any
-    /// other error and for a pack that no tree holds, such as the embedded core, except that a
-    /// `rule-entries` refusal there keeps its rule file relative to the pack.
+    /// other error and for a plugin that no tree holds, such as the embedded core, except that a
+    /// `rule-entries` refusal there keeps its rule file relative to the plugin.
     #[must_use]
     pub fn tree(&self) -> Option<&std::path::Path> {
         match self {
@@ -85,7 +85,7 @@ impl PackError {
 
     /// Name `plugin` in a budget refusal that does not name one yet.
     #[must_use]
-    pub(crate) fn in_plugin(self, plugin: &slopvac_model::PackId) -> Self {
+    pub(crate) fn in_plugin(self, plugin: &slopvac_model::PluginId) -> Self {
         match self {
             Self::Budget {
                 budget,
@@ -126,7 +126,7 @@ impl PackError {
         }
     }
 
-    /// Keep `file`, a path inside the pack, as the place a budget refusal tripped: the rule file
+    /// Keep `file`, a path inside the plugin, as the place a budget refusal tripped: the rule file
     /// of a `rule-entries` refusal.
     #[must_use]
     pub(crate) fn at_file(self, file: &std::path::Path) -> Self {
@@ -181,24 +181,24 @@ impl PackError {
     }
 }
 
-/// Why a pack failed to load. Text from pack files reaches `Display` only through
+/// Why a plugin failed to load. Text from plugin files reaches `Display` only through
 /// `slopvac_sanitize::line`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum PackError {
-    /// A pack file could not be read.
+pub enum PluginLoadError {
+    /// A plugin file could not be read.
     #[error(transparent)]
     Source(#[from] SourceError),
     /// The manifest breaks the contract.
     #[error(transparent)]
     Manifest(#[from] ManifestError),
-    /// The core pack's manifest names another id.
+    /// The core plugin's manifest names another id.
     #[error("the core plugin's manifest must have the id `core`")]
     NotCore,
     /// The binary's own version is not valid semver.
     #[error("the binary's version is not valid semver")]
     BinaryVersion,
-    /// A pack other than the built-in core uses the reserved id `core`.
+    /// A plugin other than the built-in core uses the reserved id `core`.
     #[error("the id `core` is reserved for the built-in plugin")]
     ReservedId,
     /// A `provides` entry is a glob that does not parse.
@@ -216,7 +216,7 @@ pub enum PackError {
     /// A genre or tagger file does not load. The file's own text never reaches the error.
     #[error("`{}` does not load: {fault}", slopvac_sanitize::line(.path))]
     Artifact {
-        /// The pack-relative path.
+        /// The plugin-relative path.
         path: String,
         /// What went wrong, without file text.
         fault: ArtifactFault,
@@ -237,14 +237,14 @@ pub enum PackError {
         /// The cap, in bytes.
         max: usize,
     },
-    /// Two packs supply the same name.
+    /// Two plugins supply the same name.
     #[error(transparent)]
     Registry(#[from] RegistryError),
     /// A genre extends itself, directly or through other genres. The error names the file of a
     /// genre on the cycle, never the genre's id.
     #[error("`{}`{}: the genre extends itself through its parents", slopvac_sanitize::line(.path), at(*.line, *.column))]
     GenreCycle {
-        /// The pack-relative file of a genre on the cycle.
+        /// The plugin-relative file of a genre on the cycle.
         path: String,
         /// The one-based line of its `extends` key.
         line: Option<usize>,
@@ -254,7 +254,7 @@ pub enum PackError {
     /// A genre extends a genre that no loaded plugin supplies. The parent is not repeated.
     #[error("`{}`{}: the genre extends a genre that no loaded plugin supplies", slopvac_sanitize::line(.path), at(*.line, *.column))]
     MissingParent {
-        /// The pack-relative file of the genre.
+        /// The plugin-relative file of the genre.
         path: String,
         /// The one-based line of its `extends` key.
         line: Option<usize>,
@@ -329,18 +329,18 @@ pub enum PackError {
         /// The config code of the first problem.
         code: &'static str,
     },
-    /// A pack or the run is over a budget (X3). The code is `rules-budget-exceeded`, with
+    /// A plugin or the run is over a budget (X3). The code is `rules-budget-exceeded`, with
     /// `data.budget` the name of the budget (`plugin-files`, `plugin-bytes`, `plugin-run-bytes`,
     /// `plugin-run-rules` or `plugin-run-pattern-bytes`) and `data.limit` the limit.
     #[error("{}", .budget.message(*.limit))]
     Budget {
         /// The budget that was crossed.
-        budget: slopvac_rules::PackBudget,
+        budget: slopvac_rules::PluginBudget,
         /// Its limit, in the unit of the budget.
         limit: u64,
         /// The id of the plugin whose load crossed it, when known.
         plugin: Option<String>,
-        /// Where in a plugin tree the load crossed it (see [`PackError::tree`]). No message
+        /// Where in a plugin tree the load crossed it (see [`PluginLoadError::tree`]). No message
         /// names it.
         tree: Option<TreePath>,
     },

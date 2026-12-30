@@ -340,8 +340,8 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
 
     let report = env.sync(Network::Online(&c), &remote, &lock).unwrap();
 
-    assert_eq!(report.packs[0].change, Change::Installed);
-    let tree = &report.packs[0].tree;
+    assert_eq!(report.plugins[0].change, Change::Installed);
+    let tree = &report.plugins[0].tree;
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
     assert_eq!(
         fs::read(tree.join("pack.toml")).unwrap(),
@@ -567,7 +567,7 @@ fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
     assert!(!states[0].is_recorded(), "{states:?}");
     // A record without its tree also reads as not recorded, so the file itself is checked. The
     // store keeps it at `refs/<hex of the locked digest>` under its root.
-    let digest = lock.packs()[0].digest.to_string();
+    let digest = lock.plugins()[0].digest.to_string();
     let record = env
         .store()
         .root()
@@ -614,7 +614,7 @@ fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
     let first = env
         .sync_in(&env.store(), &remote, &lock, Some(build()))
         .unwrap();
-    let key = first.packs[0].python_env.clone();
+    let key = first.plugins[0].python_env.clone();
     assert!(key.is_some());
 
     // The second sync finds the tree in the store. After it is checked, its manifest changes.
@@ -634,11 +634,11 @@ fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
         }));
     let second = env.sync_in(&store, &remote, &lock, Some(build())).unwrap();
 
-    assert_eq!(second.packs[0].change, Change::Unchanged);
-    assert_eq!(second.packs[0].python_env, key);
+    assert_eq!(second.plugins[0].change, Change::Unchanged);
+    assert_eq!(second.plugins[0].python_env, key);
     // The observer did swap the file: the tree on disk holds the replacement.
     assert_eq!(
-        fs::read_to_string(second.packs[0].tree.join("slopvac-plugin.toml")).unwrap(),
+        fs::read_to_string(second.plugins[0].tree.join("slopvac-plugin.toml")).unwrap(),
         PY_MANIFEST.replace("python = \"3.12\"", "python = \"3.11\"")
     );
 }
@@ -655,7 +655,7 @@ fn a_second_online_sync_uses_the_stored_tree() {
 
     let again = env.sync(Network::Online(&c), &remote, &lock).unwrap();
 
-    assert_eq!(again.packs[0].change, Change::Unchanged);
+    assert_eq!(again.plugins[0].change, Change::Unchanged);
 }
 
 /// This test binary never calls `launch::intercept`, so the current
@@ -721,7 +721,7 @@ fn tm31_a_pinned_commit_whose_tree_differs_from_the_lock_exits_2_and_installs_no
 }
 
 #[test]
-fn offline_with_a_cold_cache_names_the_pack_and_digest() {
+fn offline_with_a_cold_cache_names_the_plugin_and_digest() {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let digest = expected_digest(FILES);
@@ -745,8 +745,8 @@ fn offline_with_a_warm_cache_installs_nothing_new_and_needs_no_git() {
 
     let offline = env.sync(Network::Offline, &remote, &lock).unwrap();
 
-    assert_eq!(offline.packs[0].change, Change::Unchanged);
-    assert_eq!(offline.packs[0].tree, first.packs[0].tree);
+    assert_eq!(offline.plugins[0].change, Change::Unchanged);
+    assert_eq!(offline.plugins[0].tree, first.plugins[0].tree);
 }
 
 /// A stored tree that cannot be opened for a reason other than its absence, such as descriptor
@@ -803,7 +803,7 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
     let first = env.sync(Network::Online(&c), &remote, &lock).unwrap();
-    let tree = first.packs[0].tree.clone();
+    let tree = first.plugins[0].tree.clone();
 
     edit_stored_file(&tree);
     let err = env.sync(Network::Offline, &remote, &lock).unwrap_err();
@@ -811,12 +811,12 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
     env.assert_no_trees();
 
     let again = env.sync(Network::Online(&c), &remote, &lock).unwrap();
-    assert_eq!(again.packs[0].change, Change::Installed);
+    assert_eq!(again.plugins[0].change, Change::Installed);
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
 
     edit_stored_file(&tree);
     let repaired = env.sync(Network::Online(&c), &remote, &lock).unwrap();
-    assert_eq!(repaired.packs[0].change, Change::Reinstalled);
+    assert_eq!(repaired.plugins[0].change, Change::Reinstalled);
     assert_eq!(fs::read(tree.join("rules/a.yml")).unwrap(), b"rule: a\n");
 }
 
@@ -837,7 +837,10 @@ fn an_over_budget_stored_git_tree_is_tampered_and_evicted_offline() {
     let env = Env::new();
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
-    let tree = env.sync(Network::Online(&c), &remote, &lock).unwrap().packs[0]
+    let tree = env
+        .sync(Network::Online(&c), &remote, &lock)
+        .unwrap()
+        .plugins[0]
         .tree
         .clone();
     grow_stored_tree_over_budget(&tree);
@@ -867,14 +870,14 @@ fn an_over_budget_stored_git_tree_is_repaired_online_with_a_fetch() {
             None,
         )
     };
-    let tree = sync(Network::Online(&c)).unwrap().packs[0].tree.clone();
+    let tree = sync(Network::Online(&c)).unwrap().plugins[0].tree.clone();
     let starts = recorder.log();
     assert_ne!(starts, "", "the first sync started no git");
     grow_stored_tree_over_budget(&tree);
 
     let repaired = sync(Network::Online(&c)).unwrap();
 
-    assert_eq!(repaired.packs[0].change, Change::Reinstalled);
+    assert_eq!(repaired.plugins[0].change, Change::Reinstalled);
     assert!(!tree.join("big.bin").exists(), "the tree was kept");
     assert_ne!(recorder.log(), starts, "git did not start again");
 }
@@ -922,11 +925,11 @@ fn umask_sync_child() {
         .unwrap();
     // Hash the installed tree itself, so a wrong install fails even when it matches the lock.
     let installed = tree_hash_as(
-        &report.packs[0].tree,
+        &report.plugins[0].tree,
         slopvac_plugins::extract::ExecSource::Modes,
     )
     .unwrap();
-    println!("DIGEST={installed} {:?}", report.packs[0].change);
+    println!("DIGEST={installed} {:?}", report.plugins[0].change);
 }
 
 /// The digest line of a child run under `umask`, or its output when it failed.
@@ -962,15 +965,15 @@ fn a_git_sync_under_umask_0177_installs_the_tree_that_umask_0022_installs() {
 
 const STAGED_GIT_CHILD: &str = "SLOPVAC_TEST_STAGED_GIT_CHILD";
 
-/// The git packs the staged-trees child syncs, more than the descriptors it leaves free.
-const STAGED_GIT_PACKS: usize = 40;
+/// The git plugins the staged-trees child syncs, more than the descriptors it leaves free.
+const STAGED_GIT_PLUGINS: usize = 40;
 
 /// The descriptors the staged-trees child leaves free when it lowers its limit before the sync.
 const STAGED_GIT_SPARE: usize = 32;
 
 /// The child half of the test below. It does nothing unless that test runs it. It commits one
-/// repository for each pack, lowers its descriptor limit to what it holds and
-/// [`STAGED_GIT_SPARE`] more, and syncs every pack.
+/// repository for each plugin, lowers its descriptor limit to what it holds and
+/// [`STAGED_GIT_SPARE`] more, and syncs every plugin.
 #[cfg(unix)]
 #[test]
 fn staged_git_trees_child() {
@@ -981,7 +984,7 @@ fn staged_git_trees_child() {
     }
     let served = support::scratch();
     let mut text = String::from("schema_version = 3\n");
-    for i in 0..STAGED_GIT_PACKS {
+    for i in 0..STAGED_GIT_PLUGINS {
         let id = format!("p-{i:03}");
         let manifest = format!(
             "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n"
@@ -1018,16 +1021,16 @@ fn staged_git_trees_child() {
     let report = env
         .sync_from(Network::Online(&c), &served_from, &lock, Limits::default())
         .unwrap();
-    assert_eq!(report.packs.len(), STAGED_GIT_PACKS);
+    assert_eq!(report.plugins.len(), STAGED_GIT_PLUGINS);
     println!("STAGED_GIT_TREES_INSTALLED");
 }
 
 /// A sync stages every git tree before it installs the first, and a staged tree that waits holds
-/// no descriptor, so a sync of more git packs than the descriptors it has free installs them all
+/// no descriptor, so a sync of more git plugins than the descriptors it has free installs them all
 /// (slopvac-8l4.9.185). The child process lowers its own limit.
 #[cfg(unix)]
 #[test]
-fn a_sync_of_more_git_packs_than_free_descriptors_installs_them_all() {
+fn a_sync_of_more_git_plugins_than_free_descriptors_installs_them_all() {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "sync_git::staged_git_trees_child", "--nocapture"])
         .env(STAGED_GIT_CHILD, "1")
@@ -1076,7 +1079,7 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
         .sync(Network::Online(&c), &remote, &remote.lock(&digest))
         .unwrap();
 
-    let mode = fs::metadata(report.packs[0].tree.join("bin/run"))
+    let mode = fs::metadata(report.plugins[0].tree.join("bin/run"))
         .unwrap()
         .permissions()
         .mode();
@@ -1132,7 +1135,7 @@ fn an_executable_file_with_no_list_keeps_its_bit_and_its_digest() {
         .sync(Network::Online(&c), &remote, &remote.lock(&digest))
         .unwrap();
 
-    let mode = fs::metadata(report.packs[0].tree.join("bin/run"))
+    let mode = fs::metadata(report.plugins[0].tree.join("bin/run"))
         .unwrap()
         .permissions()
         .mode();
@@ -1293,7 +1296,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     assert!(!marker.exists(), "repository content ran code");
     // The substitution did not happen: the committed bytes are what installs.
     assert_eq!(
-        fs::read(report.packs[0].tree.join("stamp.txt")).unwrap(),
+        fs::read(report.plugins[0].tree.join("stamp.txt")).unwrap(),
         b"$Format:%H$\n"
     );
 }
@@ -1474,8 +1477,8 @@ fn a_repository_larger_than_the_download_limit_is_refused() {
     env.assert_no_trees();
 }
 #[test]
-fn a_small_pack_of_a_huge_blob_is_refused_before_the_blob_is_read() {
-    // 8 MiB of zeros packs to a few KiB, far below the download limit, and
+fn a_small_plugin_of_a_huge_blob_is_refused_before_the_blob_is_read() {
+    // 8 MiB of zeros plugins to a few KiB, far below the download limit, and
     // expands past the 1 MiB expanded-size limit.
     let zeros = vec![0u8; 8 << 20];
     let remote = Remote::with_files(&[("zeros.bin", &zeros)], &[]);
@@ -1558,7 +1561,7 @@ fn the_pinned_commit_is_installed_even_when_the_branch_moved_on() {
 
     let report = env.sync(Network::Online(&c), &remote, &lock).unwrap();
 
-    let tree = &report.packs[0].tree;
+    let tree = &report.plugins[0].tree;
     assert_eq!(fs::read(tree.join("pack.toml")).unwrap(), b"id = \"old\"\n");
     assert!(!tree.join("extra.yml").exists());
 }
@@ -1600,7 +1603,7 @@ const HOSTILE_SHOWN: &str = "a\\u{1b}[31m\\\\b\\u{202e}c\\u{a}d";
 
 #[test]
 fn git_error_text_is_escaped_once_with_a_doubled_backslash() {
-    let id: slopvac_plugins::lock::PackId = "style".parse().unwrap();
+    let id: slopvac_plugins::lock::PluginId = "style".parse().unwrap();
     let git = SyncError::Git {
         id: id.clone(),
         why: HOSTILE.into(),
@@ -1653,7 +1656,7 @@ fn huge(last: u8) -> Vec<u8> {
 
 // Regression for the delta-memory residual of CWE-409 (threat model E4): two
 // near-identical large blobs are sent as one base and one delta, and
-// `index-pack` rebuilds the delta in memory. Run through the launcher with a
+// `index-plugin` rebuilds the delta in memory. Run through the launcher with a
 // 64 MiB data limit, git must fail. Without the limit the sync succeeds (the
 // digest below is the real one), so `unwrap_err` panics: that is the
 // revert-check. Linux only: macOS enforces no memory limit (residual R2).
@@ -1721,7 +1724,7 @@ fn umask_0077_git_child() {
         .sync(Network::Online(&c), &remote, &lock)
         .unwrap_or_else(|e| panic!("a git sync under umask 0077: {e}"));
 
-    let tree = &report.packs[0].tree;
+    let tree = &report.plugins[0].tree;
     assert_eq!(
         fs::read(tree.join("rules/deep/er/a.yml")).unwrap(),
         b"rule: a\n"

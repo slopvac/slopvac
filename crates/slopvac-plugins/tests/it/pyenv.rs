@@ -567,7 +567,7 @@ fn renderings(err: &dyn std::error::Error) -> String {
     out
 }
 
-/// A rejected value, which can be a credential or a path outside the pack, never appears in the
+/// A rejected value, which can be a credential or a path outside the plugin, never appears in the
 /// error: the error names the field and the reason only.
 #[rstest]
 #[case::credential_in_request("python", "--index-url=https://user:SENTINEL@evil.example/simple")]
@@ -1242,12 +1242,12 @@ mod unix_only {
 
     const PY_MANIFEST: &str = "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nargs = [\"ok\", \"{}\"]\nruntime = \"python\"\npython = \"3.12\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 
-    /// The runtime that the pack loader reads from [`PY_MANIFEST`].
+    /// The runtime that the plugin loader reads from [`PY_MANIFEST`].
     fn py_runtime() -> PythonRuntime {
         PythonRuntime::from_parts("3.12", "plugin.py", &args(&["ok", "{}"])).unwrap()
     }
 
-    /// A plugin tree with `manifest`, whose verified plugin carries `runtime` as the pack loader
+    /// A plugin tree with `manifest`, whose verified plugin carries `runtime` as the plugin loader
     /// would set it, with an environment for it built in the store `envs`.
     fn manifest_plugin(
         s: &Scratch,

@@ -56,7 +56,7 @@ trip_wire_patterns = [
   "crates/*/data/**",
   "crates/*/presets/**",
   "crates/*/templates/**",
-  "crates/*/pack/**",
+  "crates/*/plugin/**",
   "crates/*/topics/**",
   "crates/*/model/**",
   "crates/*/tools/**",

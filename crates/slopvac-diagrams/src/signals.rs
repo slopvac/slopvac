@@ -22,7 +22,7 @@
 //! stated-LLM diagram, so it can bound false positives but not recall.
 //!
 //! A [`Signal`] says which check fired. The rule id, severity and message of each
-//! signal's rule live in the diagram rule pack ([`PACK`]); `slopvac-engine` loads the pack
+//! signal's rule live in the diagram rule plugin ([`PLUGIN`]); `slopvac-engine` loads the plugin
 //! and turns a [`SignalHit`] into a finding, so suppression and severity follow its
 //! configuration.
 
@@ -33,7 +33,7 @@ use std::sync::OnceLock;
 use crate::messages::DiagramMessage;
 use crate::{Format, Fragment, Role};
 
-/// A deterministic check that a rule of the diagram pack names in `match.check`.
+/// A deterministic check that a rule of the diagram plugin names in `match.check`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Signal {
     /// A label of seven words or more.
@@ -58,7 +58,7 @@ impl Signal {
         Self::ProseRestatesLabels,
     ];
 
-    /// The `match.check` name of the pack rule that runs this signal.
+    /// The `match.check` name of the plugin rule that runs this signal.
     #[must_use]
     pub const fn check(self) -> &'static str {
         match self {
@@ -111,10 +111,10 @@ pub struct ProseBlock<'a> {
     pub text: &'a str,
 }
 
-/// The diagram rule pack: category files as `(file name, JSON text)`, ready for
+/// The diagram rule plugin: category files as `(file name, JSON text)`, ready for
 /// `RuleSet::from_sources`. It holds a rule for every [`Signal`] and the rules that need a
 /// reviewer.
-pub const PACK: [(&str, &str); 1] = [("diagram.json", include_str!("../pack/diagram.json"))];
+pub const PLUGIN: [(&str, &str); 1] = [("diagram.json", include_str!("../plugin/diagram.json"))];
 
 const RUN_ON_WORDS: usize = 7;
 const GLOSS_MIN_WORDS: usize = 5;

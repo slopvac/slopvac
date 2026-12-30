@@ -1030,13 +1030,13 @@ impl NoticeData {
     }
 
     /// Data for `rules-budget-exceeded`: a plugin load that passed a rules budget (policies.md,
-    /// section 1.9). `budget` is one of the `PackBudget` names, such as `plugin-files` or
+    /// section 1.9). `budget` is one of the `PluginBudget` names, such as `plugin-files` or
     /// `plugin-run-rules`, and `path` is the plugin directory as the report shows it: relative
     /// to the root, or `<external>/<directory name>` outside it.
     ///
     /// The schema holds the code's `data` to [`BudgetNoticeData`], so `budget` and `limit` are
     /// required. `path` is a key that shape allows beside them, written when the refusal names
-    /// a plugin directory. Every synced plugin's refusal names one; a pack no directory holds,
+    /// a plugin directory. Every synced plugin's refusal names one; a plugin no directory holds,
     /// such as the embedded core, has none.
     #[must_use]
     pub fn rules_budget_exceeded(

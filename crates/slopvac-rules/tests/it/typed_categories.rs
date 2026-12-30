@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use slopvac_model::{AiSignal, CategoryId, NonEmptyString, PackId, Severity};
+use slopvac_model::{AiSignal, CategoryId, NonEmptyString, PluginId, Severity};
 use slopvac_rules::{
     AiSignalSource, AppliesTo, Case, Category, Citation, CompileOptions, ContextGate, Example,
     Exception, LoadErrorKind, LocalRuleId, Match, Pcre2Pattern, Rule, RuleSet, Scope, Slug,
@@ -56,7 +56,7 @@ fn category(id: &str, rules: Vec<Rule>) -> Category {
 
 fn load(categories: Vec<(&str, Category)>) -> Result<RuleSet, slopvac_rules::LoadErrors> {
     RuleSet::from_categories(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         categories.into_iter().map(|(l, c)| (PathBuf::from(l), c)),
         &CompileOptions::default(),
     )
@@ -259,7 +259,7 @@ fn a_check_on_read_refuses_the_typed_value_too(
     };
     let from_file = |rule| {
         RuleSet::from_sources(
-            &PackId::new("core").unwrap(),
+            &PluginId::new("core").unwrap(),
             [(PathBuf::from("cat.json"), doc(rule))],
             &CompileOptions::default(),
         )

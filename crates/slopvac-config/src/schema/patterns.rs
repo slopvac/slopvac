@@ -19,7 +19,7 @@ fn by_pattern(pattern: &str) -> Validator {
     validator(&json!({"type": "string", "pattern": pattern}))
 }
 
-static PACK: LazyLock<Validator> = LazyLock::new(|| by_pattern(slopvac_model::SLUG));
+static ANY_PLUGIN: LazyLock<Validator> = LazyLock::new(|| by_pattern(slopvac_model::SLUG));
 static REF: LazyLock<Validator> = LazyLock::new(|| by_pattern(REF_PATTERN));
 static RULE_KEY: LazyLock<Validator> = LazyLock::new(|| by_pattern(RULE_KEY_PATTERN));
 static PLUGIN: LazyLock<Validator> =
@@ -77,7 +77,7 @@ fn valid(validator: &Validator, s: &str) -> bool {
 proptest! {
     #[test]
     fn the_slug_check_and_pattern_agree(s in text()) {
-        prop_assert_eq!(is_slug(&s), valid(&PACK, &s));
+        prop_assert_eq!(is_slug(&s), valid(&ANY_PLUGIN, &s));
     }
 
     #[test]

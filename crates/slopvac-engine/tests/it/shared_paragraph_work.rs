@@ -16,8 +16,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use common::{category, ruleset, settings};
 use slopvac_diagrams::prose_analyses;
-use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
-use slopvac_model::{Finding, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, diagram_rule_set, prose_finding_bytes};
+use slopvac_model::{Finding, PluginId};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -29,8 +29,12 @@ const LABELS: &str = "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B -
 const PARAGRAPH: &str = "As shown in the diagram below, requests reach the load balancer first. The balancer forwards each request to the API gateway. The gateway asks the auth service to check the token, and then the user database returns the account record for that user. Responses travel back through the same path to the client over the network connection.";
 
 fn engine() -> Engine {
-    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    Engine::new(vec![ruleset(vec![category("cat", &[])]), pack], settings()).unwrap()
+    let plugin = diagram_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
+    Engine::new(
+        vec![ruleset(vec![category("cat", &[])]), plugin],
+        settings(),
+    )
+    .unwrap()
 }
 
 /// One paragraph, then `FENCES` adjacent fences: the paragraph is the prose before each.

@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use rstest::rstest;
-use slopvac_plugin_loader::{Manifest, PackKind, PluginRuntime};
+use slopvac_plugin_loader::{Manifest, PluginKind, PluginRuntime};
 use slopvac_plugins::ManifestHead;
 
 #[rstest]
@@ -25,8 +25,8 @@ fn the_head_reader_agrees_with_the_validator(
     let name = path.display();
 
     let kind = match manifest.kind {
-        PackKind::Data => "data",
-        PackKind::Code => "code",
+        PluginKind::Data => "data",
+        PluginKind::Code => "code",
         other => panic!("{name}: a kind this test does not know: {other:?}"),
     };
     assert_eq!(head.kind(), kind, "{name}");
@@ -43,7 +43,7 @@ fn the_head_reader_agrees_with_the_validator(
     );
     assert_eq!(head.command(), table.map(|t| t.command.as_str()), "{name}");
     let native = table
-        .filter(|t| manifest.kind == PackKind::Code && t.runtime == PluginRuntime::Native)
+        .filter(|t| manifest.kind == PluginKind::Code && t.runtime == PluginRuntime::Native)
         .map(|t| t.command.as_str());
     assert_eq!(head.native_command(), native, "{name}");
 }

@@ -241,11 +241,11 @@ fn a_recipe_path_in_the_approval_list_is_escaped_not_debug_printed() {
 
 #[test]
 fn a_locked_source_in_the_lock_mismatch_is_escaped() {
-    use slopvac_plugins::lock::{LockedPack, Lockfile, PackKind, ResolvedPack};
+    use slopvac_plugins::lock::{LockedPlugin, Lockfile, PluginKind, ResolvedPlugin};
     use slopvac_plugins::sync::check_lock;
-    let pack = |source: &str, digest: &str| LockedPack {
+    let plugin = |source: &str, digest: &str| LockedPlugin {
         id: "p".parse().unwrap(),
-        kind: PackKind::Data,
+        kind: PluginKind::Data,
         version: "1.0.0".parse().unwrap(),
         slopvac_api: 1,
         source: source.parse().unwrap(),
@@ -253,9 +253,9 @@ fn a_locked_source_in_the_lock_mismatch_is_escaped() {
         signature: None,
         requires: Vec::new(),
     };
-    let locked = pack("https://example.org/a##[error]x.tgz", D1);
+    let locked = plugin("https://example.org/a##[error]x.tgz", D1);
     let lock = Lockfile::new(vec![locked]).unwrap();
-    let resolved = ResolvedPack {
+    let resolved = ResolvedPlugin {
         id: "p".parse().unwrap(),
         version: "1.0.0".parse().unwrap(),
         source: "https://example.org/b##[add-mask]y.tgz".parse().unwrap(),

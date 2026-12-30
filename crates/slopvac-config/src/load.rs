@@ -772,7 +772,7 @@ fn relative_display(file: &Path, root: &Path) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
     Path(PathBuf),
-    Pack(String),
+    Plugin(String),
 }
 
 /// One application of a parsed config file. The file is shared, so an application beyond the
@@ -839,7 +839,7 @@ struct Loader<'a, 'r> {
 fn key_path(key: &Key) -> Option<PathBuf> {
     match key {
         Key::Path(p) => Some(p.clone()),
-        Key::Pack(_) => None,
+        Key::Plugin(_) => None,
     }
 }
 
@@ -906,7 +906,7 @@ impl Loader<'_, '_> {
                 display: display.to_owned(),
                 resolved: match key {
                     Key::Path(p) => Some(fs::canonicalize(p).unwrap_or_else(|_| p.clone())),
-                    Key::Pack(_) => None,
+                    Key::Plugin(_) => None,
                 },
                 layer,
                 settings,
@@ -923,7 +923,7 @@ impl Loader<'_, '_> {
     fn error_label(&self, key: &Key, display: &str) -> String {
         match key {
             Key::Path(p) => safe_display(p, self.root),
-            Key::Pack(_) => display.to_owned(),
+            Key::Plugin(_) => display.to_owned(),
         }
     }
 
@@ -1110,7 +1110,7 @@ impl Loader<'_, '_> {
     fn over_budget(&self, key: &Key, display: &str, budget: ConfigBudget) -> Refusal {
         let path = match key {
             Key::Path(p) => slopvac_fs::display_under_root(p, self.root),
-            Key::Pack(_) => display.to_owned(),
+            Key::Plugin(_) => display.to_owned(),
         };
         let path_text = path.clone();
         let (limit, message, help) = match budget {
@@ -1347,22 +1347,22 @@ impl Loader<'_, '_> {
                     }],
                 }))
             };
-            let (target, shown, body) = if is_pack_ref(name) {
-                let Some(file) = self.presets.pack_config(name) else {
+            let (target, shown, body) = if is_plugin_ref(name) {
+                let Some(file) = self.presets.plugin_config(name) else {
                     return Err(fail(Refusal::new(
                         Code::ExtendsMissing,
-                        ConfigText::NoPackConfig {
+                        ConfigText::NoPluginConfig {
                             name: name.to_owned(),
                         }
                         .to_string(),
                         None,
                     )));
                 };
-                (Key::Pack(name.to_owned()), file.display, Some(file.text))
+                (Key::Plugin(name.to_owned()), file.display, Some(file.text))
             } else {
                 let base = match key {
                     Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
-                    Key::Pack(_) => self.root.to_path_buf(),
+                    Key::Plugin(_) => self.root.to_path_buf(),
                 };
                 let joined = normalise(&base.join(name));
                 let shown = relative_display(&joined, self.root);
@@ -1438,7 +1438,7 @@ fn safe_display(path: &Path, root: &Path) -> String {
     format!("<external>/{name}")
 }
 
-fn is_pack_ref(name: &str) -> bool {
+fn is_plugin_ref(name: &str) -> bool {
     name.contains(':') && !Path::new(name).is_absolute()
 }
 
@@ -1497,10 +1497,10 @@ fn check_exclude(tree: &Node, diagnostics: &mut Vec<Diagnostic>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presets::{PackFile, Presets};
+    use crate::presets::{PluginFile, Presets};
     use crate::source::Setting;
 
-    /// No packs behind the loader.
+    /// No plugins behind the loader.
     struct NoPresets;
 
     impl Presets for NoPresets {
@@ -1512,7 +1512,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }

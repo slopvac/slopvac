@@ -1049,7 +1049,7 @@ fn the_compiled_policy_fixes_the_namespace_list_and_pins_nothing() {
 }
 
 #[test]
-fn a_first_party_pack_signed_by_another_key_is_refused_with_the_compiled_key() {
+fn a_first_party_plugin_signed_by_another_key_is_refused_with_the_compiled_key() {
     let other = Key::new();
     let s = first_party_signed(&other);
     assert!(matches!(
@@ -1059,7 +1059,7 @@ fn a_first_party_pack_signed_by_another_key_is_refused_with_the_compiled_key() {
 }
 
 #[test]
-fn a_first_party_pack_verifies_only_when_the_signing_key_is_injected() {
+fn a_first_party_plugin_verifies_only_when_the_signing_key_is_injected() {
     let test_key = Key::new();
     let s = first_party_signed(&test_key);
     let injected = KeyPolicy {

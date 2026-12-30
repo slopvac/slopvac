@@ -16,7 +16,7 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 pub const MAX_INDEX_BYTES: usize = 32 * 1024 * 1024;
 /// Most entries in one index.
 pub const MAX_ENTRIES: usize = 100_000;
-/// Longest pack id or namespace, in characters.
+/// Longest plugin id or namespace, in characters.
 pub const MAX_ID_CHARS: usize = 64;
 /// Longest display name, in characters.
 pub const MAX_NAME_CHARS: usize = 128;
@@ -51,14 +51,14 @@ impl IndexError {
 
 /// What a plugin is: a data plugin, or a code plugin that also runs a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum PackKind {
+pub enum PluginKind {
     /// A data plugin: rules, styles, genres, terms and taggers. No code.
     Data,
     /// A code plugin: adds a command for the host to run as a subprocess.
     Code,
 }
 
-impl PackKind {
+impl PluginKind {
     /// The spelling in the document.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -90,10 +90,10 @@ impl fmt::Display for PublisherKey {
     }
 }
 
-/// One listed pack.
+/// One listed plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexEntry {
-    /// Pack id.
+    /// Plugin id.
     pub id: String,
     /// Publisher namespace.
     pub namespace: String,
@@ -105,7 +105,7 @@ pub struct IndexEntry {
     /// Latest listed version, without build metadata.
     pub version: Version,
     /// Data or plugin.
-    pub kind: PackKind,
+    pub kind: PluginKind,
     /// Lowest extension API the host must implement.
     pub slopvac_api: u64,
     /// `oci://`, `https://` or pinned `git+https://` source.
@@ -119,7 +119,7 @@ pub struct IndexEntry {
 /// Canonical by construction, so `Index::parse(&index.to_json()) == Ok(index)`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Index {
-    packs: Vec<IndexEntry>,
+    plugins: Vec<IndexEntry>,
 }
 
 fn is_id(s: &str) -> bool {
@@ -148,7 +148,7 @@ fn is_url_rest(rest: &str) -> bool {
     !authority.is_empty() && !authority.contains('@') && !rest.chars().any(char::is_whitespace)
 }
 
-// NOTE: the same source forms as the lock reader (packs/9.3 lock/model.rs),
+// NOTE: the same source forms as the lock reader (plugins/9.3 lock/model.rs),
 // minus path sources. Fold the two into one type when that module is on main.
 fn is_source(s: &str) -> bool {
     if let Some(rest) = s
@@ -267,22 +267,22 @@ impl Index {
     /// Validates every entry, rejects a repeated namespace and id pair, and
     /// sorts by namespace and then id, so a caller may pass entries in any order
     /// (the document reader instead refuses an unsorted document). Error pointers use the positions in
-    /// `packs` as given. Also fails when the canonical document would exceed
+    /// `plugins` as given. Also fails when the canonical document would exceed
     /// [`MAX_INDEX_BYTES`], so every index this returns is one that the reader
     /// accepts again from [`Index::to_json`].
     ///
     /// # Errors
     /// The first invalid entry, a repeated pair, more than [`MAX_ENTRIES`]
     /// entries, or a canonical document over [`MAX_INDEX_BYTES`].
-    pub fn new(mut packs: Vec<IndexEntry>) -> Result<Self, IndexError> {
-        if packs.len() > MAX_ENTRIES {
+    pub fn new(mut plugins: Vec<IndexEntry>) -> Result<Self, IndexError> {
+        if plugins.len() > MAX_ENTRIES {
             return Err(IndexError::new(
                 "/plugins",
                 PyenvText::TooManyIndexEntries { max: MAX_ENTRIES }.to_string(),
             ));
         }
-        let mut seen = HashSet::with_capacity(packs.len());
-        for (i, entry) in packs.iter().enumerate() {
+        let mut seen = HashSet::with_capacity(plugins.len());
+        for (i, entry) in plugins.iter().enumerate() {
             entry.validate(&format!("/plugins/{i}"))?;
             if !seen.insert((&entry.namespace, &entry.id)) {
                 return Err(IndexError::new(
@@ -295,8 +295,8 @@ impl Index {
                 ));
             }
         }
-        packs.sort_by(|a, b| (&a.namespace, &a.id).cmp(&(&b.namespace, &b.id)));
-        let index = Self { packs };
+        plugins.sort_by(|a, b| (&a.namespace, &a.id).cmp(&(&b.namespace, &b.id)));
+        let index = Self { plugins };
         let size = index.canonical_len();
         if size > MAX_INDEX_BYTES {
             return Err(IndexError::new(
@@ -334,14 +334,14 @@ impl Index {
     fn out(&self) -> IndexOut<'_> {
         IndexOut {
             schema_version: 3,
-            plugins: self.packs.iter().map(EntryOut::from).collect(),
+            plugins: self.plugins.iter().map(EntryOut::from).collect(),
         }
     }
 
     /// The entries, sorted by namespace and id.
     #[must_use]
     pub fn entries(&self) -> &[IndexEntry] {
-        &self.packs
+        &self.plugins
     }
 
     /// Parses an index document. The size limit is checked before any

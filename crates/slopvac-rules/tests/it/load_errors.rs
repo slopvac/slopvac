@@ -17,11 +17,11 @@ use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, MatchKind, RuleSet};
 
-fn pack() -> PackId {
-    PackId::new("core").unwrap()
+fn plugin() -> PluginId {
+    PluginId::new("core").unwrap()
 }
 
 fn tokens_rule(id: &str, token: &str, examples: &Value) -> Value {
@@ -44,7 +44,7 @@ fn load(files: &[(&str, String)]) -> Result<RuleSet, LoadErrors> {
     let sources = files
         .iter()
         .map(|(name, text)| (PathBuf::from(name), text.clone()));
-    RuleSet::from_sources(&pack(), sources, &CompileOptions::default())
+    RuleSet::from_sources(&plugin(), sources, &CompileOptions::default())
 }
 
 fn errors(files: &[(&str, String)]) -> LoadErrors {
@@ -65,7 +65,7 @@ fn the_core_id_alone_does_not_skip_the_example_check() {
     );
     let sources = || [(PathBuf::from("cat.json"), text.clone())];
     let e = RuleSet::from_sources(
-        &PackId::new(slopvac_model::RESERVED_ID).unwrap(),
+        &PluginId::new(slopvac_model::RESERVED_ID).unwrap(),
         sources(),
         &CompileOptions::default(),
     )
@@ -88,7 +88,7 @@ fn the_core_id_alone_does_not_skip_the_example_check() {
         skip_example_check: true,
         ..CompileOptions::default()
     };
-    let set = RuleSet::from_sources(&pack(), sources(), &skipped).unwrap();
+    let set = RuleSet::from_sources(&plugin(), sources(), &skipped).unwrap();
     assert_eq!(set.len(), 1);
 }
 
@@ -110,7 +110,7 @@ fn a_placeholder_rule_is_checked_even_when_the_example_check_is_skipped() {
         skip_example_check: true,
         ..CompileOptions::default()
     };
-    let e = RuleSet::from_sources(&pack(), [(PathBuf::from("cat.json"), text)], &options)
+    let e = RuleSet::from_sources(&plugin(), [(PathBuf::from("cat.json"), text)], &options)
         .expect_err("the placeholder rule is checked");
     let kinds: Vec<_> = e.errors().iter().map(|e| e.kind.clone()).collect();
     assert_eq!(
@@ -778,7 +778,7 @@ fn categories_load_from_json_yaml_and_toml_in_file_name_order() {
     std::fs::write(dir.path().join("1-ay.toml"), toml).unwrap();
     std::fs::write(dir.path().join("3-cee.json"), category("cee", &[])).unwrap();
     std::fs::write(dir.path().join("notes.md"), "not a rule file").unwrap();
-    let set = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap();
+    let set = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap();
     let ids: Vec<_> = set
         .categories()
         .iter()
@@ -791,7 +791,7 @@ fn categories_load_from_json_yaml_and_toml_in_file_name_order() {
 #[test]
 fn a_missing_directory_is_a_read_error() {
     let e = RuleSet::load_dir(
-        &pack(),
+        &plugin(),
         std::path::Path::new("/nonexistent/slopvac-rules"),
         &CompileOptions::default(),
     )
@@ -816,7 +816,7 @@ fn an_allowed_word_exempts_the_heading_rule_it_is_injected_into() {
         allowed_words: vec!["Acme".into()],
         ..CompileOptions::default()
     };
-    let set = RuleSet::from_sources(&pack(), sources, &options).unwrap();
+    let set = RuleSet::from_sources(&plugin(), sources, &options).unwrap();
     let rule = set.rules().next().unwrap();
     assert_eq!(rule.find_all("Acme Gizmo").unwrap(), [5..10]);
 }
@@ -851,7 +851,7 @@ fn a_rule_file_one_byte_over_the_cap_is_refused_with_its_code() {
         .unwrap()
         .set_len(slopvac_rules::MAX_RULE_FILE_BYTES + 1)
         .unwrap();
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     assert_eq!(
         e.errors()[0].kind,
         LoadErrorKind::TooLarge(slopvac_rules::MAX_RULE_FILE_BYTES)
@@ -870,11 +870,11 @@ fn one_rule_category(id: &str) -> String {
 fn many_names_for_one_rule_file_load_it_once() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.json"), one_rule_category("cat")).unwrap();
-    // 300 aliases is past the file budget, so only deduplication lets the pack load.
+    // 300 aliases is past the file budget, so only deduplication lets the plugin load.
     for i in 0..300 {
         std::os::unix::fs::symlink("a.json", dir.path().join(format!("alias{i:03}.json"))).unwrap();
     }
-    let set = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap();
+    let set = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap();
     assert_eq!(set.categories().len(), 1);
 }
 
@@ -897,29 +897,29 @@ fn budget_error(e: &LoadErrors) -> (&'static str, u64, &str) {
 }
 
 #[test]
-fn a_pack_with_exactly_the_file_limit_loads() {
+fn a_plugin_with_exactly_the_file_limit_loads() {
     let dir = tempfile::tempdir().unwrap();
-    write_categories(dir.path(), slopvac_rules::MAX_PACK_FILES);
-    let set = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap();
-    assert_eq!(set.categories().len(), slopvac_rules::MAX_PACK_FILES);
+    write_categories(dir.path(), slopvac_rules::MAX_PLUGIN_FILES);
+    let set = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap();
+    assert_eq!(set.categories().len(), slopvac_rules::MAX_PLUGIN_FILES);
 }
 
 #[test]
-fn a_pack_one_file_past_the_limit_is_refused_with_its_budget() {
+fn a_plugin_one_file_past_the_limit_is_refused_with_its_budget() {
     let dir = tempfile::tempdir().unwrap();
-    write_categories(dir.path(), slopvac_rules::MAX_PACK_FILES + 1);
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    write_categories(dir.path(), slopvac_rules::MAX_PLUGIN_FILES + 1);
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     let (budget, limit, path) = budget_error(&e);
     assert_eq!(budget, "plugin-files");
-    assert_eq!(limit, slopvac_rules::MAX_PACK_FILES as u64);
+    assert_eq!(limit, slopvac_rules::MAX_PLUGIN_FILES as u64);
     assert!(!path.starts_with('/'), "{path}");
     assert!(!e.to_string().contains("rules-budget-exceeded"), "{e}");
 }
 
-/// Sixteen valid category files of exactly the per-file cap, so the pack holds the byte limit.
-fn write_full_pack(dir: &std::path::Path) {
+/// Sixteen valid category files of exactly the per-file cap, so the plugin holds the byte limit.
+fn write_full_plugin(dir: &std::path::Path) {
     let cap = usize::try_from(slopvac_rules::MAX_RULE_FILE_BYTES).unwrap();
-    for i in 0..(slopvac_rules::MAX_PACK_BYTES / slopvac_rules::MAX_RULE_FILE_BYTES) {
+    for i in 0..(slopvac_rules::MAX_PLUGIN_BYTES / slopvac_rules::MAX_RULE_FILE_BYTES) {
         let id = format!("cat{i:04}");
         let mut text = one_rule_category(&id);
         // Trailing whitespace is valid JSON, so the file stays a category.
@@ -929,31 +929,31 @@ fn write_full_pack(dir: &std::path::Path) {
 }
 
 #[test]
-fn a_pack_with_exactly_the_byte_limit_loads() {
+fn a_plugin_with_exactly_the_byte_limit_loads() {
     let dir = tempfile::tempdir().unwrap();
-    write_full_pack(dir.path());
-    assert!(RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).is_ok());
+    write_full_plugin(dir.path());
+    assert!(RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).is_ok());
 }
 
 #[test]
-fn a_pack_one_byte_past_the_byte_limit_is_refused_with_its_budget() {
+fn a_plugin_one_byte_past_the_byte_limit_is_refused_with_its_budget() {
     let dir = tempfile::tempdir().unwrap();
-    write_full_pack(dir.path());
+    write_full_plugin(dir.path());
     // A seventeenth file sorts last and adds one byte.
     std::fs::write(dir.path().join("zz.json"), " ").unwrap();
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     let (budget, limit, _) = budget_error(&e);
     assert_eq!(budget, "plugin-bytes");
-    assert_eq!(limit, slopvac_rules::MAX_PACK_BYTES);
+    assert_eq!(limit, slopvac_rules::MAX_PLUGIN_BYTES);
 }
 
 #[test]
-fn a_budget_refusal_for_a_pack_outside_the_working_directory_shows_no_absolute_path() {
+fn a_budget_refusal_for_a_plugin_outside_the_working_directory_shows_no_absolute_path() {
     // The temporary directory is absolute and outside the working directory of the test.
     let dir = tempfile::tempdir().unwrap();
-    write_categories(dir.path(), slopvac_rules::MAX_PACK_FILES + 1);
+    write_categories(dir.path(), slopvac_rules::MAX_PLUGIN_FILES + 1);
     let name = dir.path().file_name().unwrap().to_str().unwrap().to_owned();
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     let (_, _, path) = budget_error(&e);
     assert_eq!(path, format!("<external>/{name}"));
     let absolute = dir.path().to_str().unwrap();
@@ -971,44 +971,44 @@ fn a_budget_refusal_for_a_pack_outside_the_working_directory_shows_no_absolute_p
 fn a_flood_of_aliases_past_the_entry_limit_is_refused_as_too_many_entries() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.json"), one_rule_category("cat")).unwrap();
-    for i in 0..slopvac_rules::MAX_PACK_ENTRIES {
+    for i in 0..slopvac_rules::MAX_PLUGIN_ENTRIES {
         std::os::unix::fs::symlink("a.json", dir.path().join(format!("alias{i:05}.json"))).unwrap();
     }
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     let (budget, limit, _) = budget_error(&e);
     assert_eq!(budget, "plugin-entries");
-    assert_eq!(limit, slopvac_rules::MAX_PACK_ENTRIES as u64);
+    assert_eq!(limit, slopvac_rules::MAX_PLUGIN_ENTRIES as u64);
 }
 
 #[test]
 fn a_flood_of_unrelated_entries_past_the_entry_limit_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    for i in 0..=slopvac_rules::MAX_PACK_ENTRIES {
+    for i in 0..=slopvac_rules::MAX_PLUGIN_ENTRIES {
         std::fs::write(dir.path().join(format!("note{i:05}.txt")), "").unwrap();
     }
-    let e = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap_err();
+    let e = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap_err();
     let (budget, limit, _) = budget_error(&e);
     assert_eq!(budget, "plugin-entries");
     assert_eq!(limit, 1024);
 }
 
 #[test]
-fn a_pack_with_exactly_the_entry_limit_of_unrelated_entries_still_loads() {
+fn a_plugin_with_exactly_the_entry_limit_of_unrelated_entries_still_loads() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.json"), one_rule_category("cat")).unwrap();
-    for i in 1..slopvac_rules::MAX_PACK_ENTRIES {
+    for i in 1..slopvac_rules::MAX_PLUGIN_ENTRIES {
         std::fs::write(dir.path().join(format!("note{i:05}.txt")), "").unwrap();
     }
-    let set = RuleSet::load_dir(&pack(), dir.path(), &CompileOptions::default()).unwrap();
+    let set = RuleSet::load_dir(&plugin(), dir.path(), &CompileOptions::default()).unwrap();
     assert_eq!(set.categories().len(), 1);
 }
 
-fn load_pack_dir(dir: &std::path::Path) -> Result<RuleSet, LoadErrors> {
-    RuleSet::load_dir(&pack(), dir, &CompileOptions::default())
+fn load_plugin_dir(dir: &std::path::Path) -> Result<RuleSet, LoadErrors> {
+    RuleSet::load_dir(&plugin(), dir, &CompileOptions::default())
 }
 
 #[test]
-fn a_fifo_pack_file_is_refused_as_a_read_failure() {
+fn a_fifo_plugin_file_is_refused_as_a_read_failure() {
     let dir = tempfile::tempdir().unwrap();
     let fifo = dir.path().join("cat.json");
     assert!(
@@ -1019,7 +1019,7 @@ fn a_fifo_pack_file_is_refused_as_a_read_failure() {
             .success()
     );
     let path = dir.path().to_path_buf();
-    let e = common::within_timeout(&fifo, move || load_pack_dir(&path).unwrap_err());
+    let e = common::within_timeout(&fifo, move || load_plugin_dir(&path).unwrap_err());
     let first = &e.errors()[0];
     assert!(
         matches!(&first.kind, LoadErrorKind::Read(m) if m.contains("not a regular file")),
@@ -1028,14 +1028,14 @@ fn a_fifo_pack_file_is_refused_as_a_read_failure() {
 }
 
 #[test]
-fn a_symlinked_pack_file_still_loads() {
+fn a_symlinked_plugin_file_still_loads() {
     let dir = tempfile::tempdir().unwrap();
     let real = tempfile::tempdir().unwrap();
     std::fs::write(real.path().join("real.txt"), category("cat", &[])).unwrap();
     let link = dir.path().join("cat.json");
     std::os::unix::fs::symlink(real.path().join("real.txt"), &link).unwrap();
     let path = dir.path().to_path_buf();
-    let set = common::within_timeout(&link, move || load_pack_dir(&path));
+    let set = common::within_timeout(&link, move || load_plugin_dir(&path));
     assert!(set.is_ok(), "{:?}", set.err());
 }
 
@@ -1143,7 +1143,7 @@ mod compile_budget {
     use std::path::PathBuf;
 
     use slopvac_rules::{
-        BudgetHit, CompileBudget, CompileOptions, LoadErrorKind, PackBudget, RuleSet,
+        BudgetHit, CompileBudget, CompileOptions, LoadErrorKind, PluginBudget, RuleSet,
     };
 
     /// Refuses once more than `allowed` pattern bytes were reserved; records every call.
@@ -1160,7 +1160,7 @@ mod compile_budget {
             self.reserved += source_bytes;
             if self.reserved > self.allowed {
                 return Err(BudgetHit {
-                    budget: PackBudget::RunPatternBytes,
+                    budget: PluginBudget::RunPatternBytes,
                     limit: 7,
                 });
             }
@@ -1205,7 +1205,7 @@ mod compile_budget {
         let sources = [category(&["a", "("])];
 
         let err = RuleSet::from_sources_budgeted(
-            &slopvac_model::PackId::new("core").unwrap(),
+            &slopvac_model::PluginId::new("core").unwrap(),
             sources,
             &CompileOptions::default(),
             &mut spy,
@@ -1216,7 +1216,7 @@ mod compile_budget {
         assert!(matches!(
             err.errors().last().map(|e| &e.kind),
             Some(LoadErrorKind::BudgetExceeded {
-                budget: PackBudget::RunPatternBytes,
+                budget: PluginBudget::RunPatternBytes,
                 limit: 7,
                 ..
             })
@@ -1233,7 +1233,7 @@ mod compile_budget {
         };
 
         RuleSet::from_sources_budgeted(
-            &slopvac_model::PackId::new("core").unwrap(),
+            &slopvac_model::PluginId::new("core").unwrap(),
             [category(&["a", "b"])],
             &CompileOptions::default(),
             &mut spy,

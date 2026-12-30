@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 
 use slopvac_engine::{CategoryInfo, Thresholds, score_document};
 use slopvac_model::{
-    AiSignal, CategoryName, Finding, LineCol, NonEmptyString, Notice, NoticeLevel, PackId, RuleId,
-    Severity,
+    AiSignal, CategoryName, Finding, LineCol, NonEmptyString, Notice, NoticeLevel, PluginId,
+    RuleId, Severity,
 };
 
 fn finding(category: &str, severity: Severity) -> Finding {
@@ -26,7 +26,7 @@ fn finding(category: &str, severity: Severity) -> Finding {
 fn finding_of(rule_id: &str, category: &str, severity: Severity, ai_signal: AiSignal) -> Finding {
     Finding::new(
         RuleId::new(rule_id).unwrap(),
-        PackId::new("core").unwrap(),
+        PluginId::new("core").unwrap(),
         CategoryName::new(category).unwrap(),
         severity,
         NonEmptyString::new("m").unwrap(),

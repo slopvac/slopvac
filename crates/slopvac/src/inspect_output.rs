@@ -6,9 +6,9 @@
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use slopvac_engine::CORE_PACK;
+use slopvac_engine::CORE_PLUGIN;
 use slopvac_model::{
-    AiSignal, CategoryId, GenreId, NonEmptyString, PackId, RuleId, SchemaVersion, Severity,
+    AiSignal, CategoryId, GenreId, NonEmptyString, PluginId, RuleId, SchemaVersion, Severity,
     x_extensions,
 };
 use slopvac_rules::{
@@ -26,10 +26,10 @@ use crate::severity::Effective;
 pub struct RulesOutput<'a> {
     schema_version: SchemaVersion,
     /// The first plugin in `plugins`, or `core` when the list is empty.
-    plugin: PackId,
+    plugin: PluginId,
     /// The plugins that own the listed rules, in catalogue order, each once.
     #[schemars(extend("uniqueItems" = true))]
-    plugins: Vec<PackId>,
+    plugins: Vec<PluginId>,
     /// Every category the catalogue loads, in catalogue order. A filter on the rules does not
     /// shorten this list.
     categories: Vec<CategoryOutput<'a>>,
@@ -45,7 +45,7 @@ impl<'a> RulesOutput<'a> {
         reason = "`core` is a valid plugin id, as the rule catalogue also relies on"
     )]
     pub fn new(set: &'a Catalog, rules: Vec<RuleOutput<'a>>) -> Self {
-        let mut plugins: Vec<PackId> = Vec::new();
+        let mut plugins: Vec<PluginId> = Vec::new();
         for rule in &rules {
             if !plugins.contains(&rule.plugin) {
                 plugins.push(rule.plugin.clone());
@@ -54,7 +54,7 @@ impl<'a> RulesOutput<'a> {
         let plugin = plugins
             .first()
             .cloned()
-            .unwrap_or_else(|| PackId::new(CORE_PACK).expect("core is a valid plugin id"));
+            .unwrap_or_else(|| PluginId::new(CORE_PLUGIN).expect("core is a valid plugin id"));
         let categories = set
             .plugin_categories()
             .map(|(plugin, category)| CategoryOutput::new(plugin, category))
@@ -82,7 +82,7 @@ impl<'a> RulesOutput<'a> {
 pub struct CategoryOutput<'a> {
     id: &'a CategoryId,
     /// The plugin that ships the category.
-    plugin: &'a PackId,
+    plugin: &'a PluginId,
     /// Display title.
     title: &'a NonEmptyString,
     /// What the category covers.
@@ -95,7 +95,7 @@ pub struct CategoryOutput<'a> {
 }
 
 impl<'a> CategoryOutput<'a> {
-    fn new(plugin: &'a PackId, category: &'a LoadedCategory) -> Self {
+    fn new(plugin: &'a PluginId, category: &'a LoadedCategory) -> Self {
         Self {
             id: category.id(),
             plugin,
@@ -218,7 +218,7 @@ pub struct RuleOutput<'a> {
     /// The category that holds the rule.
     category: &'a CategoryId,
     /// The plugin that supplies the rule. It is the part of `id` before the colon.
-    plugin: PackId,
+    plugin: PluginId,
     kind: RuleKind,
     effective_severity: EffectiveSeverity,
     /// The configuration source that set the effective severity, such as `project
@@ -262,7 +262,7 @@ impl<'a> RuleOutput<'a> {
             ai_signal_source: definition.ai_signal_source,
             citation: &definition.citation,
             category: rule.category(),
-            plugin: rule.id().pack_id(),
+            plugin: rule.id().plugin_id(),
             kind: rule.kind().into(),
             effective_severity,
             severity_from: effective.from.clone(),

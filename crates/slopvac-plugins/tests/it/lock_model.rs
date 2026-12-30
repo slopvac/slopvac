@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use slopvac_plugins::lock::{
-    ConfiguredPack, ConfiguredSource, Digest, Lockfile, OutOfRange, PackId, ResolvedPack, Source,
-    SourceKind, Version, VersionReq, diff, entry_drift, outdated, parse_version_req,
+    ConfiguredPlugin, ConfiguredSource, Digest, Lockfile, OutOfRange, PluginId, ResolvedPlugin,
+    Source, SourceKind, Version, VersionReq, diff, entry_drift, outdated, parse_version_req,
 };
 
 const D1: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -28,7 +28,7 @@ fn lock_of(entries: &[String]) -> Lockfile {
     Lockfile::parse(&text).unwrap()
 }
 
-fn id(s: &str) -> PackId {
+fn id(s: &str) -> PluginId {
     s.parse().unwrap()
 }
 
@@ -36,9 +36,9 @@ fn v(s: &str) -> Version {
     s.parse().unwrap()
 }
 
-fn resolved(pack: &str, version: &str, source: &str, digest: &str) -> ResolvedPack {
-    ResolvedPack {
-        id: id(pack),
+fn resolved(plugin: &str, version: &str, source: &str, digest: &str) -> ResolvedPlugin {
+    ResolvedPlugin {
+        id: id(plugin),
         version: v(version),
         source: source.parse::<Source>().unwrap(),
         digest: digest.parse::<Digest>().unwrap(),
@@ -116,13 +116,13 @@ fn serialise_then_parse_gives_an_equal_lock() {
 fn empty_lock_round_trips() {
     let text = "schema_version = 3\nplugins = []\n";
     let lock = Lockfile::parse(text).unwrap();
-    assert_eq!(lock.packs().len(), 0);
+    assert_eq!(lock.plugins().len(), 0);
     assert_eq!(lock.to_toml(), text);
 }
 
 #[test]
 fn path_with_a_quote_is_escaped_on_write() {
-    // The path `packs/a"b` is valid; the writer must escape the quote.
+    // The path `plugins/a"b` is valid; the writer must escape the quote.
     let text = entry("p", "1.0.0", "x", D1).replace("\"x\"", "'packs/a\"b'");
     let lock = Lockfile::parse(&format!("schema_version = 3\n{text}")).unwrap();
     assert_eq!(
@@ -155,7 +155,7 @@ fn requires_are_sorted_in_the_model() {
         .unwrap()
         .requires
         .iter()
-        .map(PackId::as_str)
+        .map(PluginId::as_str)
         .collect();
     assert_eq!(ids, ["alpha", "zeta"]);
 }
@@ -321,7 +321,7 @@ fn base_lock() -> Lockfile {
     ])
 }
 
-fn base_resolved() -> Vec<ResolvedPack> {
+fn base_resolved() -> Vec<ResolvedPlugin> {
     vec![
         resolved("alpha", "1.0.0", "oci://ghcr.io/a/alpha:1.0.0", D1),
         resolved("beta", "2.0.0", "oci://ghcr.io/a/beta:2.0.0", D1),
@@ -336,7 +336,7 @@ fn identical_sets_have_no_diff() {
 }
 
 #[test]
-fn diff_reports_an_added_pack() {
+fn diff_reports_an_added_plugin() {
     let mut r = base_resolved();
     r.push(resolved("gamma", "0.1.0", "packs/gamma", D2));
     let d = diff(&base_lock(), &r);
@@ -346,7 +346,7 @@ fn diff_reports_an_added_pack() {
 }
 
 #[test]
-fn diff_reports_a_removed_pack() {
+fn diff_reports_a_removed_plugin() {
     let mut r = base_resolved();
     r.remove(0);
     let d = diff(&base_lock(), &r);
@@ -404,7 +404,7 @@ fn req(s: &str) -> VersionReq {
     parse_version_req(s).unwrap()
 }
 
-/// One locked pack `p` at `locked`, a range, and the versions on offer.
+/// One locked plugin `p` at `locked`, a range, and the versions on offer.
 fn run(locked: &str, range: &str, available: &[&str]) -> Vec<(Option<String>, Option<String>)> {
     let lock = lock_of(&[entry("p", locked, "oci://ghcr.io/a/p:1", D1)]);
     let ranges = BTreeMap::from([(id("p"), req(range))]);
@@ -473,7 +473,7 @@ fn stable_release_is_preferred_over_its_prerelease() {
 }
 
 #[test]
-fn packs_without_a_range_or_without_offers_are_skipped() {
+fn plugins_without_a_range_or_without_offers_are_skipped() {
     let lock = lock_of(&[
         entry("a", "1.0.0", "packs/a", D1),
         entry("b", "1.0.0", "packs/b", D1),
@@ -546,7 +546,7 @@ fn a_path_source_never_has_a_colon_in_any_segment() {
 }
 
 #[test]
-fn config_drift_keeps_a_locked_pack_that_a_configured_pack_requires() {
+fn config_drift_keeps_a_locked_plugin_that_a_configured_plugin_requires() {
     let text = format!(
         "schema_version = 3\n\
          [[plugins]]\nid = \"app\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
@@ -557,12 +557,12 @@ fn config_drift_keeps_a_locked_pack_that_a_configured_pack_requires() {
          source = \"plugins/stale\"\ndigest = \"{D1}\"\n"
     );
     let lock = Lockfile::parse(&text).unwrap();
-    let configured: Vec<PackId> = ["app", "new"]
+    let configured: Vec<PluginId> = ["app", "new"]
         .iter()
         .map(|id| id.parse().unwrap())
         .collect();
     let drift = slopvac_plugins::lock::config_drift(&lock, &configured);
-    let ids = |v: &[PackId]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let ids = |v: &[PluginId]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(ids(&drift.unlocked), ["new"]);
     assert_eq!(ids(&drift.removed), ["stale"]);
 }
@@ -580,9 +580,9 @@ fn parse_source(
     ConfiguredSource::parse(text, root, &root.join(base))
 }
 
-fn configured(pack: &str, source: &str, base: &str, range: Option<&str>) -> ConfiguredPack {
-    ConfiguredPack::new(
-        id(pack),
+fn configured(plugin: &str, source: &str, base: &str, range: Option<&str>) -> ConfiguredPlugin {
+    ConfiguredPlugin::new(
+        id(plugin),
         parse_source(source, base).unwrap(),
         range.map(|r| parse_version_req(r).unwrap()),
     )
@@ -810,8 +810,8 @@ fn the_debug_form_of_a_configured_source_names_only_kind_and_host(
     #[case] text: &str,
     #[case] kept: &[&str],
 ) {
-    let pack = configured("x", text, "", None);
-    for shown in [format!("{:?}", pack.source), format!("{pack:?}")] {
+    let plugin = configured("x", text, "", None);
+    for shown in [format!("{:?}", plugin.source), format!("{plugin:?}")] {
         assert!(!shown.contains("hunter2-secret"), "{shown}");
         assert!(!shown.contains("x.tar.gz"), "{shown}");
         for part in kept {

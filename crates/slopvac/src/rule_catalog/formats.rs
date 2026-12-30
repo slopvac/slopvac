@@ -19,7 +19,7 @@ use slopvac_agents::recipe::Policy;
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
-use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
+use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Plugins};
 use slopvac_plugins::RunBudget;
 use slopvac_plugins::lock::Lockfile;
 
@@ -316,9 +316,9 @@ impl std::fmt::Debug for Routing {
     }
 }
 
-/// Each format that a built-in extractor reads or a `binary-extractor` hook of `packs` lists,
+/// Each format that a built-in extractor reads or a `binary-extractor` hook of `plugins` lists,
 /// with every claimant, sorted.
-fn claims(packs: Option<&Packs>) -> BTreeMap<&'static str, (BinaryFormat, BTreeSet<Claimant>)> {
+fn claims(plugins: Option<&Plugins>) -> BTreeMap<&'static str, (BinaryFormat, BTreeSet<Claimant>)> {
     let mut claims: BTreeMap<&'static str, (BinaryFormat, BTreeSet<Claimant>)> = BTreeMap::new();
     let mut claim = |format: BinaryFormat, claimant: Claimant| {
         claims
@@ -332,8 +332,8 @@ fn claims(packs: Option<&Packs>) -> BTreeMap<&'static str, (BinaryFormat, BTreeS
             claim(format, Claimant::BuiltIn(built_in_hook(format)));
         }
     }
-    for pack in packs.iter().flat_map(|p| p.packs()) {
-        let manifest = pack.manifest();
+    for plugin in plugins.iter().flat_map(|p| p.plugins()) {
+        let manifest = plugin.manifest();
         let hooks = manifest.plugin.iter().flat_map(|p| &p.hooks);
         for hook in hooks.filter(|h| h.kind == BINARY_EXTRACTOR_KIND) {
             let claimant = Claimant::Plugin {
@@ -349,7 +349,7 @@ fn claims(packs: Option<&Packs>) -> BTreeMap<&'static str, (BinaryFormat, BTreeS
 }
 
 impl Routing {
-    /// The routes of a run over `packs` (none when the run loads no plugin) with the mappings
+    /// The routes of a run over `plugins` (none when the run loads no plugin) with the mappings
     /// of `map`. A mapping goes to the hook it names. Two or more claimants without a mapping
     /// make the format ambiguous. A format with one claimant and no mapping keeps its route.
     ///
@@ -368,17 +368,17 @@ impl Routing {
     /// then, for a [`Purpose::Match`] run, `config-hook-unsupported` for a `[hooks]` route of a
     /// kind that slopvac does not call yet.
     ///
-    /// `lock` is the lock that the load of `packs` checked their manifests against. Each
+    /// `lock` is the lock that the load of `plugins` checked their manifests against. Each
     /// preflight reads the plugin's entry from it, not from the project's lock again, so the
     /// manifest whose declarations approved the routes and the launch that the host pins come
     /// from one lock entry (config.md, section 1.3.5).
     pub(crate) fn new(
-        packs: Option<&Packs>,
+        plugins: Option<&Plugins>,
         lock: Option<&Lockfile>,
         map: &FormatMap,
         purpose: Purpose,
     ) -> Result<Self, CliError> {
-        Self::with_preflight(packs, map, purpose, &|plugin| match lock {
+        Self::with_preflight(plugins, map, purpose, &|plugin| match lock {
             Some(lock) => plugin_host::preflight(
                 plugin,
                 lock,
@@ -397,12 +397,12 @@ impl Routing {
     /// [`Self::new`] with the preflight of one routed plugin supplied, so a test can name the
     /// refusal of the trust gate, which reads the user's trust store.
     fn with_preflight(
-        packs: Option<&Packs>,
+        plugins: Option<&Plugins>,
         map: &FormatMap,
         purpose: Purpose,
         preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
     ) -> Result<Self, CliError> {
-        let claims = claims(packs);
+        let claims = claims(plugins);
         let mut routing = Self::default();
         if let Some(selected) = &map.reporter {
             plugin_host::check_selected(&map.hooks, selected)?;
@@ -412,7 +412,7 @@ impl Routing {
         }
         plugin_host::check_suffixes(&map.hooks)?;
         plugin_host::check_scorers(&map.hooks)?;
-        plugin_host::check_claims(&map.hooks, packs)?;
+        plugin_host::check_claims(&map.hooks, plugins)?;
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -453,7 +453,7 @@ impl Routing {
             };
             match route.kind {
                 RouteKind::Tagger => {
-                    let declared = plugin_host::declared(packs, route)
+                    let declared = plugin_host::declared(plugins, route)
                         .map_or_default(|d| d.tags.iter().cloned().collect());
                     routing.taggers.push(Arc::new(PluginTagger {
                         host: Arc::clone(host),
@@ -752,10 +752,10 @@ mod tests {
         { kind = \"tagger\", id = \"sentinel\", tags = [\"acme-sentinel\"] }]\n\
         features = { required = [], optional = [] }\n";
 
-    fn packs(dir: &Path) -> Packs {
+    fn plugins(dir: &Path) -> Plugins {
         std::fs::write(dir.join("slopvac-plugin.toml"), MANIFEST).unwrap();
         let built_in = RuleCatalog::load().unwrap();
-        Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()).unwrap()
+        Plugins::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()).unwrap()
     }
 
     /// The map of a run over the config `hooks` (the text of the `[hooks]` table) whose
@@ -843,11 +843,11 @@ mod tests {
         #[case] selector: &str,
     ) {
         let dir = tempfile::tempdir().unwrap();
-        let packs = packs(dir.path());
+        let plugins = plugins(dir.path());
         let seen = RefCell::new(Vec::new());
 
         let routing = Routing::with_preflight(
-            Some(&packs),
+            Some(&plugins),
             &map(dir.path(), hooks, selector),
             Purpose::Match,
             &passing(&seen),
@@ -862,11 +862,11 @@ mod tests {
     #[case::undeclared("nope")]
     fn a_listed_reporter_the_manifest_does_not_claim_is_config_hook_unclaimed(#[case] hook: &str) {
         let dir = tempfile::tempdir().unwrap();
-        let packs = packs(dir.path());
+        let plugins = plugins(dir.path());
         let seen = RefCell::new(Vec::new());
 
         let routing = Routing::with_preflight(
-            Some(&packs),
+            Some(&plugins),
             &map(
                 dir.path(),
                 &format!("[hooks]\nreporters = [\"acme:{hook}\"]\n"),
@@ -881,7 +881,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_that_no_pack_loads_leaves_its_reporter_unclaimed() {
+    fn a_plugin_that_no_plugin_loads_leaves_its_reporter_unclaimed() {
         let dir = tempfile::tempdir().unwrap();
         let seen = RefCell::new(Vec::new());
 
@@ -902,7 +902,7 @@ mod tests {
     #[test]
     fn the_selected_reporter_plugin_is_preflighted_and_its_refusal_keeps_its_code() {
         let dir = tempfile::tempdir().unwrap();
-        let packs = packs(dir.path());
+        let plugins = plugins(dir.path());
         let seen = RefCell::new(Vec::new());
         let untrusted = |plugin: &str| {
             seen.borrow_mut().push(plugin.to_owned());
@@ -913,7 +913,7 @@ mod tests {
         };
 
         let routing = Routing::with_preflight(
-            Some(&packs),
+            Some(&plugins),
             &map(
                 dir.path(),
                 "[hooks]\nreporters = [\"acme:html\"]\n",
@@ -930,11 +930,11 @@ mod tests {
     #[test]
     fn a_listed_reporter_that_no_command_selects_is_not_preflighted() {
         let dir = tempfile::tempdir().unwrap();
-        let packs = packs(dir.path());
+        let plugins = plugins(dir.path());
         let seen = RefCell::new(Vec::new());
 
         let routing = Routing::with_preflight(
-            Some(&packs),
+            Some(&plugins),
             &map(dir.path(), "[hooks]\nreporters = [\"acme:html\"]\n", "json"),
             Purpose::Describe,
             &passing(&seen),
@@ -948,11 +948,11 @@ mod tests {
     #[test]
     fn a_selected_listed_reporter_of_a_passing_plugin_is_ready_to_render() {
         let dir = tempfile::tempdir().unwrap();
-        let packs = packs(dir.path());
+        let plugins = plugins(dir.path());
         let seen = RefCell::new(Vec::new());
 
         let routing = Routing::with_preflight(
-            Some(&packs),
+            Some(&plugins),
             &map(
                 dir.path(),
                 "[hooks]\nreporters = [\"acme:html\"]\n",

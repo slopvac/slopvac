@@ -3,7 +3,7 @@
 //! Rust comment fixes. A fix edits comment text and nothing else: each case checks the whole
 //! fixed file, so a byte changed outside the comment fails it.
 //!
-//! The rules here come from a plugin pack, `acme`: in code-comment mode only the core rules
+//! The rules here come from a plugin plugin, `acme`: in code-comment mode only the core rules
 //! that the lint report contract lists keep their fixes.
 
 use crate::common;
@@ -13,19 +13,19 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_comments::Language;
 use slopvac_engine::{Engine, Input, SkipReason, fix_document};
-use slopvac_model::{Document, Edit, Fix, PackId, Span};
+use slopvac_model::{Document, Edit, Fix, PluginId, Span};
 use slopvac_rules::{CompileOptions, RuleSet};
 
-/// An engine over one category `cat` of the plugin pack `acme`, holding `rules`.
+/// An engine over one category `cat` of the plugin plugin `acme`, holding `rules`.
 fn engine(rules: &[Value]) -> Engine {
-    pack_engine("acme", "cat", rules)
+    plugin_engine("acme", "cat", rules)
 }
 
-/// An engine over the category `id` of the pack `pack`, holding `rules`.
+/// An engine over the category `id` of the plugin `plugin`, holding `rules`.
 #[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn pack_engine(pack: &str, id: &str, rules: &[Value]) -> Engine {
+fn plugin_engine(plugin: &str, id: &str, rules: &[Value]) -> Engine {
     let set = RuleSet::from_sources(
-        &PackId::new(pack).unwrap(),
+        &PluginId::new(plugin).unwrap(),
         vec![category(id, rules)],
         &CompileOptions::default(),
     )
@@ -492,7 +492,7 @@ fn independent_fixes_all_apply(n: usize) {
 #[test]
 fn only_a_listed_core_rule_fixes_a_comment() {
     let source = "package p\n\n// An older version.\nfunc F() {}\n";
-    let listed = pack_engine(
+    let listed = plugin_engine(
         "core",
         "prose-craft",
         &[{
@@ -506,7 +506,7 @@ fn only_a_listed_core_rule_fixes_a_comment() {
         (text.as_str(), applied, offered),
         ("package p\n\n// An earlier version.\nfunc F() {}\n", 1, 1)
     );
-    let unlisted = pack_engine(
+    let unlisted = plugin_engine(
         "core",
         "prose-craft",
         &[swap_rule(&json!({ "older version": "earlier version" }))],
@@ -514,10 +514,10 @@ fn only_a_listed_core_rule_fixes_a_comment() {
     reported_with_no_fix(&unlisted, Language::Go, source);
 }
 
-/// An engine of the core pack whose `prose-craft.versions` rule writes "earlier version"
+/// An engine of the core plugin whose `prose-craft.versions` rule writes "earlier version"
 /// over "older version": a rule the contract lists, so its fix may apply in a comment.
 fn versions() -> Engine {
-    pack_engine(
+    plugin_engine(
         "core",
         "prose-craft",
         &[{
@@ -528,7 +528,7 @@ fn versions() -> Engine {
     )
 }
 
-/// The shipped `core:prose-craft.versions` rule in an engine of the core pack.
+/// The shipped `core:prose-craft.versions` rule in an engine of the core plugin.
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn shipped_versions() -> Engine {
     let doc = common::read_json(
@@ -541,7 +541,7 @@ fn shipped_versions() -> Engine {
         .find(|r| r["id"] == "versions")
         .expect("prose-craft.json has the versions rule")
         .clone();
-    pack_engine("core", "prose-craft", &[rule])
+    plugin_engine("core", "prose-craft", &[rule])
 }
 
 /// A Go `Example` output group that holds an empty block comment is one group for `go test`,

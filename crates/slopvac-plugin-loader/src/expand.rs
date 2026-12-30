@@ -1,10 +1,10 @@
-//! Expand the globs of a `provides` table against the files a pack holds.
+//! Expand the globs of a `provides` table against the files a plugin holds.
 
 use globset::GlobBuilder;
 use regex::bytes::{Regex, RegexBuilder};
 
 use crate::source::{Scan, first_excluded_match, is_excluded};
-use crate::{Manifest, PackError, PackPath, PackSource, Provides};
+use crate::{Manifest, PluginLoadError, PluginPath, PluginSource, Provides};
 
 /// Most bytes in a `provides` glob.
 pub const GLOB_MAX_BYTES: usize = 512;
@@ -67,17 +67,17 @@ const META: [char; 4] = ['*', '?', '[', '{'];
 ///
 /// `*` and `?` stay inside one path segment and `**` crosses segments. A glob that matches
 /// nothing adds nothing. A path without a glob stays as written, so a missing file still fails
-/// when the loader reads it. The pack's file list is read only when some entry is a glob.
+/// when the loader reads it. The plugin's file list is read only when some entry is a glob.
 ///
 /// # Errors
-/// [`PackError::GlobTooComplex`] for a glob over the limits, [`PackError::Glob`] for a glob that
-/// does not parse, and [`PackError::Source`] when the
-/// pack cannot be listed.
+/// [`PluginLoadError::GlobTooComplex`] for a glob over the limits, [`PluginLoadError::Glob`] for a glob that
+/// does not parse, and [`PluginLoadError::Source`] when the
+/// plugin cannot be listed.
 pub(crate) fn expand(
-    source: &dyn PackSource,
+    source: &dyn PluginSource,
     provides: &Provides,
     with_prime: bool,
-) -> Result<Provides, PackError> {
+) -> Result<Provides, PluginLoadError> {
     let no_prime = Vec::new();
     let prime = if with_prime {
         &provides.prime
@@ -100,14 +100,14 @@ pub(crate) fn expand(
     } else {
         Vec::new()
     };
-    let one = |list: &[PackPath]| -> Result<Vec<PackPath>, PackError> {
-        let mut out: Vec<PackPath> = Vec::new();
+    let one = |list: &[PluginPath]| -> Result<Vec<PluginPath>, PluginLoadError> {
+        let mut out: Vec<PluginPath> = Vec::new();
         for entry in list {
             if is_glob(entry) {
                 let matcher = matcher(entry)?;
                 for file in files.iter().filter(|f| matcher.is_match(f.as_bytes())) {
-                    // A file whose name is not a valid pack path cannot be provided.
-                    if let Some(path) = PackPath::parse(file).ok().filter(|p| !out.contains(p)) {
+                    // A file whose name is not a valid plugin path cannot be provided.
+                    if let Some(path) = PluginPath::parse(file).ok().filter(|p| !out.contains(p)) {
                         out.push(path);
                     }
                 }
@@ -131,7 +131,7 @@ pub(crate) fn expand(
     Ok(expanded)
 }
 
-fn is_glob(path: &PackPath) -> bool {
+fn is_glob(path: &PluginPath) -> bool {
     path.as_str().contains(META)
 }
 
@@ -214,7 +214,7 @@ fn excluded_input_within(
     budget: usize,
 ) -> Option<ExcludedInput> {
     let p = &manifest.provides;
-    let declared: Vec<&PackPath> = [
+    let declared: Vec<&PluginPath> = [
         &p.categories,
         &p.styles,
         &p.genres,
@@ -260,7 +260,7 @@ fn excluded_input_within(
     }
     let reach = |dir: &str| globs.iter().any(|g| g.reaches(dir));
     let selects = |file: &str| {
-        PackPath::parse(file).is_ok() && globs.iter().any(|g| g.regex.is_match(file.as_bytes()))
+        PluginPath::parse(file).is_ok() && globs.iter().any(|g| g.regex.is_match(file.as_bytes()))
     };
     match first_excluded_match(root, &reach, &selects, budget) {
         Scan::Found(file) => Some(ExcludedInput::File(file)),
@@ -295,14 +295,14 @@ fn literal_dirs(glob: &str) -> Vec<&str> {
 
 /// Compile a `provides` glob to a regex over path bytes, as `globset` matches paths, under
 /// limits that make the build fallible instead of a panic.
-fn matcher(path: &PackPath) -> Result<Regex, PackError> {
+fn matcher(path: &PluginPath) -> Result<Regex, PluginLoadError> {
     if too_complex(path.as_str()) {
-        return Err(PackError::GlobTooComplex);
+        return Err(PluginLoadError::GlobTooComplex);
     }
     let glob = GlobBuilder::new(path.as_str())
         .literal_separator(true)
         .build()
-        .map_err(|_| PackError::Glob {
+        .map_err(|_| PluginLoadError::Glob {
             path: path.as_str().to_owned(),
         })?;
     RegexBuilder::new(glob.regex())
@@ -311,7 +311,7 @@ fn matcher(path: &PackPath) -> Result<Regex, PackError> {
         .size_limit(REGEX_SIZE_LIMIT)
         .dfa_size_limit(REGEX_SIZE_LIMIT)
         .build()
-        .map_err(|_| PackError::GlobTooComplex)
+        .map_err(|_| PluginLoadError::GlobTooComplex)
 }
 
 #[cfg(test)]
@@ -428,7 +428,7 @@ mod tests {
     fn a_double_star_matches_a_segment_with_a_newline_as_globset_does() {
         let glob = "genres/**/a.yaml";
         let path = "genres/sub\n/a.yaml";
-        let ours = matcher(&PackPath::parse(glob).unwrap()).unwrap();
+        let ours = matcher(&PluginPath::parse(glob).unwrap()).unwrap();
         let theirs = GlobBuilder::new(glob)
             .literal_separator(true)
             .build()

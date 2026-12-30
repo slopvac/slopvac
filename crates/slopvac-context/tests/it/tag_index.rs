@@ -430,7 +430,7 @@ fn gate_lookup_steps(index: &TagIndex, width: usize) -> (usize, usize) {
     (covering, take_lookup_steps())
 }
 
-/// A gate that names every kind of a pack costs a lookup as much as a gate of a few kinds: the
+/// A gate that names every kind of a plugin costs a lookup as much as a gate of a few kinds: the
 /// steps of one lookup stop growing once the gate names more kinds than a lookup asks one by
 /// one, here at 9 kinds, however many more it names.
 #[test]

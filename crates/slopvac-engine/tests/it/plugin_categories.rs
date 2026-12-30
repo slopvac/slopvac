@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use common::{engine, settings, tokens};
 use serde_json::json;
 use slopvac_engine::{Engine, Input};
-use slopvac_model::{Document, PackId};
+use slopvac_model::{Document, PluginId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// A rule set of plugin `plugin` with one category `style`: weight, a budget for `normal`, and
@@ -27,7 +27,7 @@ fn plugin_set(
         "rules": [tokens("hit", token, &json!({"severity": severity}))],
     });
     Ok(RuleSet::from_sources(
-        &PackId::new(plugin)?,
+        &PluginId::new(plugin)?,
         vec![(PathBuf::from("style.json"), category.to_string())],
         &CompileOptions::default(),
     )?)
@@ -139,7 +139,7 @@ fn a_diagram_checker_with_an_active_rule_gives_its_inactive_category_back_its_we
             "weight": weight, "rules": [],
         });
         Ok(RuleSet::from_sources(
-            &PackId::new("core")?,
+            &PluginId::new("core")?,
             vec![
                 (PathBuf::from("style.json"), style.to_string()),
                 (PathBuf::from("diagram.json"), diagram.to_string()),

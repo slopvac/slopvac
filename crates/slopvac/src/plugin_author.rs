@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use slopvac_messages::Catalog;
-use slopvac_model::{ApiVersion, PackId, RESERVED_ID};
+use slopvac_model::{ApiVersion, PluginId, RESERVED_ID};
 use slopvac_plugin_loader::{
-    Limits, LoadedPack, PackError, PackSource, Packs, SourceError, SyncedError,
+    Limits, LoadedPlugin, PluginLoadError, PluginSource, Plugins, SourceError, SyncedError,
 };
 
 use crate::cli_messages::IoMessage;
@@ -143,7 +143,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
             kind: kind.to_owned(),
         }));
     }
-    if name == RESERVED_ID || PackId::new(name).is_err() {
+    if name == RESERVED_ID || PluginId::new(name).is_err() {
         return Err(refusal(&AuthorText::IdInvalid {
             id: slopvac_sanitize::line(name),
         }));
@@ -314,7 +314,7 @@ fn absent(parent: &cap_std::fs::Dir, file: &std::ffi::OsStr) -> std::io::Result<
 /// What loading a plugin directory gave: the plugin, a problem in its files, or a refusal
 /// because the directory cannot be read.
 pub(crate) enum Loaded {
-    Plugin(Box<Packs>),
+    Plugin(Box<Plugins>),
     Invalid(CliError),
 }
 
@@ -338,9 +338,9 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
     if let Some(problem) = root.and_then(|root| excluded_input(&root, &source)) {
         return Ok(Loaded::Invalid(problem));
     }
-    let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
+    let loaded = Plugins::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
     match settle(dir, cwd, &source, loaded)? {
-        Loaded::Plugin(packs) => missing_command(packs, &source, dir, cwd),
+        Loaded::Plugin(plugins) => missing_command(plugins, &source, dir, cwd),
         invalid @ Loaded::Invalid(_) => Ok(invalid),
     }
 }
@@ -350,13 +350,13 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
 /// [`require_command`]. A data plugin has no command. A listing that fails is a failure of the
 /// run, never a pass.
 fn missing_command(
-    packs: Box<Packs>,
-    source: &dyn PackSource,
+    plugins: Box<Plugins>,
+    source: &dyn PluginSource,
     dir: &Path,
     cwd: &Path,
 ) -> Result<Loaded, CliError> {
-    let Some(table) = plugin(&packs).and_then(|pack| pack.manifest().plugin.as_ref()) else {
-        return Ok(Loaded::Plugin(packs));
+    let Some(table) = plugin(&plugins).and_then(|plugin| plugin.manifest().plugin.as_ref()) else {
+        return Ok(Loaded::Plugin(plugins));
     };
     let files = match source.files() {
         Ok(files) => files,
@@ -378,7 +378,7 @@ fn missing_command(
         }
     };
     Ok(match require_command(&table.command, &files) {
-        Ok(()) => Loaded::Plugin(packs),
+        Ok(()) => Loaded::Plugin(plugins),
         Err(problem) => Loaded::Invalid(problem),
     })
 }
@@ -414,7 +414,7 @@ pub(crate) fn missing_input(path: &str) -> CliError {
 /// that the listing passes over, through [`slopvac_plugin_loader::excluded_input`]. `plugins validate`,
 /// `plugins test` and `plugins build` all run it before the load. A manifest that cannot be
 /// read or parsed gives none, and the load reports it.
-fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<CliError> {
+fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PluginSource) -> Option<CliError> {
     let manifest =
         slopvac_plugin_loader::Manifest::from_reader(source.manifest_text().ok()?.as_bytes())
             .ok()?;
@@ -434,14 +434,14 @@ fn excluded_input(root: &cap_std::fs::Dir, source: &dyn PackSource) -> Option<Cl
 }
 
 /// Load the plugin whose files `plugins build` captured from `dir` into `source`, with the
-/// checks of [`load`], so the bytes that the checks pass are the bytes that the build packs.
+/// checks of [`load`], so the bytes that the checks pass are the bytes that the build plugins.
 fn load_captured(
     dir: &Path,
     cwd: &Path,
     source: &slopvac_plugin_loader::MemorySource,
 ) -> Result<Loaded, CliError> {
     let built_in = RuleCatalog::load()?;
-    let loaded = Packs::with_source_within(source, Limits::default(), &[], &built_in.built_in());
+    let loaded = Plugins::with_source_within(source, Limits::default(), &[], &built_in.built_in());
     settle(dir, cwd, source, loaded)
 }
 
@@ -465,8 +465,8 @@ fn invalid_error(dir: &Path, cwd: &Path, reason: &str, code: Option<&'static str
 fn settle(
     dir: &Path,
     cwd: &Path,
-    source: &dyn PackSource,
-    loaded: Result<Packs, SyncedError>,
+    source: &dyn PluginSource,
+    loaded: Result<Plugins, SyncedError>,
 ) -> Result<Loaded, CliError> {
     let unreadable = |kind: String| {
         refusal(&AuthorText::DirUnreadable {
@@ -478,22 +478,22 @@ fn settle(
         |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, &reason, code);
     let invalid =
         |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
-    let packs = match loaded {
-        Ok(packs) => packs,
+    let plugins = match loaded {
+        Ok(plugins) => plugins,
         // A file that exists and cannot be read is a failure to run, not a problem of the
         // plugin.
-        Err(SyncedError::Pack(PackError::Source(SourceError::Read(e)))) => {
+        Err(SyncedError::Plugin(PluginLoadError::Source(SourceError::Read(e)))) => {
             return Err(unreadable(e.to_string()));
         }
         // A file over its size cap is refused whole: the run is incomplete, with the code of
         // the cap (policies.md, 1.9), not a problem of the plugin.
-        Err(SyncedError::Pack(PackError::Source(e))) if is_cap(&e) => {
+        Err(SyncedError::Plugin(PluginLoadError::Source(e))) if is_cap(&e) => {
             return Err(invalid_error(e.to_string(), e.code()));
         }
         Err(e) => return Ok(invalid(e.to_string(), e.code())),
     };
-    match deferred(source, &packs) {
-        Ok(()) => Ok(Loaded::Plugin(Box::new(packs))),
+    match deferred(source, &plugins) {
+        Ok(()) => Ok(Loaded::Plugin(Box::new(plugins))),
         Err(Deferred::Unreadable(e)) => Err(unreadable(e)),
         Err(Deferred::Capped { reason, code }) => Err(invalid_error(reason, code)),
         Err(Deferred::Invalid { reason, code }) => Ok(invalid(reason, code)),
@@ -536,18 +536,18 @@ fn raw(e: &dyn std::fmt::Display) -> String {
 /// Check the files that a run reads only when it needs them: the plugin's styles, configs,
 /// terms and blocklists, each with the parser that a run uses for it, read from `source`. The
 /// authoring load read and charged the terms and blocklists already.
-fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
-    let Some(pack) = plugin(packs) else {
+fn deferred(source: &dyn PluginSource, plugins: &Plugins) -> Result<(), Deferred> {
+    let Some(plugin) = plugin(plugins) else {
         return Ok(());
     };
-    let manifest = pack.manifest();
+    let manifest = plugin.manifest();
     let id = manifest.id.as_str();
     let provides = &manifest.provides;
     // One cap per file kind: `cap` bounds the read, and `wrap` maps a size refusal to the
     // error of the file's kind.
-    let read = |path: &slopvac_plugin_loader::PackPath,
+    let read = |path: &slopvac_plugin_loader::PluginPath,
                 cap: u64,
-                wrap: fn(&slopvac_plugin_loader::PackPath, u64) -> SourceError| {
+                wrap: fn(&slopvac_plugin_loader::PluginPath, u64) -> SourceError| {
         match source.read_capped(path, cap) {
             Ok(text) => Ok(text),
             Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
@@ -589,14 +589,14 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
             e => invalid(&e),
         })?;
     }
-    for (path, text) in pack.terms() {
+    for (path, text) in plugin.terms() {
         // A pattern is compiled as `lint` compiles it, so a plugin that passes loads. Its slow
         // shapes are not printed here: they warn in the `lint` of a project that lists the
         // plugin (plugins.md, section 6).
         let file = slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
         crate::lint_terms::check_patterns(path.as_str(), &file).map_err(|e| invalid(&e))?;
     }
-    for (path, text) in pack.blocklists() {
+    for (path, text) in plugin.blocklists() {
         let format = Path::new(path.as_str())
             .extension()
             .and_then(|e| e.to_str())
@@ -644,16 +644,16 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     Ok(())
 }
 
-/// The plugin of a loaded pair: the second pack, after the core.
-fn plugin(packs: &Packs) -> Option<&LoadedPack> {
-    packs.packs().get(1)
+/// The plugin of a loaded pair: the second plugin, after the core.
+fn plugin(plugins: &Plugins) -> Option<&LoadedPlugin> {
+    plugins.plugins().get(1)
 }
 
 /// `plugins validate [path]`. Exits 0 when the plugin is valid, 1 when its files have a
 /// problem, and 2 when the directory cannot be read.
 fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
-    let packs = match load(dir, cwd)? {
-        Loaded::Plugin(packs) => packs,
+    let plugins = match load(dir, cwd)? {
+        Loaded::Plugin(plugins) => plugins,
         Loaded::Invalid(problem) => {
             say(
                 out,
@@ -665,9 +665,9 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
             return Ok(exit::GATE_FAILED);
         }
     };
-    if let Some(pack) = plugin(&packs) {
-        let manifest = pack.manifest();
-        let rules = pack
+    if let Some(plugin) = plugin(&plugins) {
+        let manifest = plugin.manifest();
+        let rules = plugin
             .rules()
             .categories()
             .iter()
@@ -679,7 +679,7 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
                 id: manifest.id.as_str().to_owned(),
                 version: manifest.version.to_string(),
                 kind: match manifest.kind {
-                    slopvac_plugin_loader::PackKind::Data => "data",
+                    slopvac_plugin_loader::PluginKind::Data => "data",
                     // The enum is open; every kind but data runs code.
                     _ => "code",
                 }
@@ -696,11 +696,11 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
 /// with no rule, such as a data plugin that provides only terms files, has no case to run: the
 /// run is complete and exits 0 with the info notice `plugin-test-no-rules`.
 fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
-    let packs = match load(dir, cwd)? {
-        Loaded::Plugin(packs) => packs,
+    let plugins = match load(dir, cwd)? {
+        Loaded::Plugin(plugins) => plugins,
         Loaded::Invalid(problem) => return Err(problem),
     };
-    let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
+    let Some(set) = plugins.shared_rule_sets().into_iter().nth(1) else {
         return Ok(exit::INCOMPLETE);
     };
     let no_rules = set.rules().next().is_none();
@@ -720,9 +720,9 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     if let Some(notice) = report.unchecked_notice() {
         writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
     }
-    if no_rules && let Some(pack) = plugin(&packs) {
+    if no_rules && let Some(plugin) = plugin(&plugins) {
         let entry = AuthorText::TestNoRules {
-            id: slopvac_sanitize::line(pack.manifest().id.as_str()),
+            id: slopvac_sanitize::line(plugin.manifest().id.as_str()),
         };
         #[expect(
             clippy::expect_used,

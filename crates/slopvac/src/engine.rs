@@ -729,7 +729,7 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 /// plugin store under `XDG_DATA_HOME` does when that points inside the project; otherwise
 /// `<external>/<name>`, where the name is the directory's own for a store tree in the default
 /// data directory, or the file name for a rule-entries refusal that points at a rule file. A
-/// refusal with no tree, which only a pack no directory holds can give, writes none.
+/// refusal with no tree, which only a plugin no directory holds can give, writes none.
 pub(crate) fn synced_budget_data(
     err: &slopvac_plugin_loader::SyncedError,
     root: &Path,

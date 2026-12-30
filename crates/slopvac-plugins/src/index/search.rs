@@ -86,8 +86,8 @@ pub fn search<'a>(index: &'a Index, query: &str, limit: usize) -> Vec<SearchHit<
     hits
 }
 
-/// Namespaces that belong to first-party packs. An index entry can claim one,
-/// and nothing in the index proves it: the key behind a first-party pack is
+/// Namespaces that belong to first-party plugins. An index entry can claim one,
+/// and nothing in the index proves it: the key behind a first-party plugin is
 /// compiled into the binary (threat model section 5.2).
 impl SearchHit<'_> {
     /// Renders the hit for a terminal. Every value from the index is escaped.

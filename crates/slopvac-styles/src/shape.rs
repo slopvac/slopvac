@@ -48,7 +48,7 @@ const fn default_genre_settings() -> bool {
     DEFAULT_GENRE_SETTINGS
 }
 
-/// A style preset as written in a data pack.
+/// A style preset as written in a data plugin.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Style {
     /// One-line description.
