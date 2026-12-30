@@ -50,3 +50,21 @@ fn a_parser_panic_in_migrate_config_is_a_parse_error() {
         "{err:?}"
     );
 }
+
+/// A migrated config that 3.0 refuses names the key of each problem, never its value, so the
+/// user can find what to fix (bead slopvac-8l4.23.177.134).
+#[test]
+fn a_refused_output_names_the_key_of_each_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slopvac.toml");
+    let text = "schema_version = 3\nexclude = \"zz-secret\"\n";
+
+    let Err(Error::InvalidOutput { cause, .. }) = check_loads(&path, "slopvac.toml", text) else {
+        panic!("the config is refused");
+    };
+
+    assert_eq!(cause.keys().collect::<Vec<_>>(), ["exclude"]);
+    let shown = cause.to_string();
+    assert!(shown.contains("`exclude`"), "{shown}");
+    assert!(!shown.contains("zz-secret"), "{shown}");
+}

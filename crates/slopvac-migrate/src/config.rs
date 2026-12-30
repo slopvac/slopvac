@@ -459,15 +459,17 @@ pub(crate) fn load_scope_text(
 
 /// Why the 3.0 loader refused a config that `migrate` produced, by the loader's codes.
 ///
-/// Its text pairs each code with the value-free summary of the loader's message catalog.
-/// It keeps no config text, no rejected value, no source span and no path. A failed read
+/// Its text pairs each code with the value-free summary of the loader's message catalog, and
+/// the key of the problem when the loader names one. It keeps no rejected value, no source
+/// span and no path. A failed read
 /// keeps the operating-system error as its source, which names no path.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LoadRefusal {
-    /// The loader read the config and refused it: one code per problem, in document order.
-    #[error("{}", describe(.0))]
-    Rejected(Vec<Code>),
+    /// The loader read the config and refused it: one code per problem, in document order,
+    /// and the dotted key of each, empty for a problem of no key.
+    #[error("{}", describe_at(.0, .1))]
+    Rejected(Vec<Code>, Vec<String>),
     /// The loader could not resolve the directory the config would sit in.
     #[error("{}", describe(&[Code::Io]))]
     Unreadable(#[source] std::io::Error),
@@ -479,18 +481,35 @@ pub enum LoadRefusal {
 impl LoadRefusal {
     fn new(error: ConfigError) -> Self {
         match error {
-            ConfigError::Rejected(rejected) => {
-                Self::Rejected(rejected.diagnostics.iter().map(|d| d.code).collect())
-            }
+            ConfigError::Rejected(rejected) => Self::Rejected(
+                rejected.diagnostics.iter().map(|d| d.code).collect(),
+                rejected
+                    .diagnostics
+                    .iter()
+                    .map(|d| d.path.join("."))
+                    .collect(),
+            ),
             ConfigError::Io { source, .. } => Self::Unreadable(source),
             ConfigError::TooLarge { .. } => Self::TooLarge,
         }
     }
 
+    /// The dotted key of each problem the loader placed, in the order it gave them. A problem
+    /// of the whole file, such as a read that failed, names no key.
+    pub fn keys(&self) -> impl Iterator<Item = &str> + '_ {
+        let keys: &[String] = match self {
+            Self::Rejected(_, keys) => keys,
+            Self::Unreadable(_) | Self::TooLarge => &[],
+        };
+        keys.iter()
+            .map(String::as_str)
+            .filter(|key| !key.is_empty())
+    }
+
     /// The code of each problem, in the order the loader gave them.
     pub fn codes(&self) -> impl Iterator<Item = Code> + '_ {
         let codes: &[Code] = match self {
-            Self::Rejected(codes) => codes,
+            Self::Rejected(codes, _) => codes,
             Self::Unreadable(_) => &[Code::Io],
             Self::TooLarge => &[Code::TooLarge],
         };
@@ -500,16 +519,26 @@ impl LoadRefusal {
 
 /// Each code with the summary that the loader's catalog gives it, joined into one line.
 fn describe(codes: &[Code]) -> String {
+    describe_at(codes, &[])
+}
+
+/// [`describe`], with the key of each problem that `keys` names after its code.
+fn describe_at(codes: &[Code], keys: &[String]) -> String {
     codes
         .iter()
-        .map(|code| {
+        .enumerate()
+        .map(|(at, code)| {
             let code = code.as_str();
+            let place = keys
+                .get(at)
+                .filter(|key| !key.is_empty())
+                .map_or_else(String::new, |key| format!(" at `{key}`"));
             slopvac_config::error_entries()
                 .iter()
                 .find(|entry| entry.code == code)
                 .map_or_else(
-                    || code.to_owned(),
-                    |entry| format!("{code}: {}", entry.summary),
+                    || format!("{code}{place}"),
+                    |entry| format!("{code}{place}: {}", entry.summary),
                 )
         })
         .collect::<Vec<_>>()
