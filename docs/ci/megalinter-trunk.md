@@ -4,10 +4,7 @@ Slopvac ships a MegaLinter plugin descriptor and a Trunk linter definition. Both
 
 Both integrations pin version 3.0.0, the first release with the `slopvac lint` command they call. Until that release is on PyPI, neither descriptor can install slopvac. Neither has run end to end.
 
-The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step.
-
-- `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report.
-- `test_lint_help_lists_every_descriptor_flag` runs only `slopvac lint --help` and checks that three flag names, `--format`, `--out` and `--config`, appear in the output.
+The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step. `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report.
 
 No test runs MegaLinter or Trunk, installs the wheel, or checks how either tool reads the exit code or the SARIF report. Real runs of both tools wait for 3.0.0 on PyPI and are tracked in `slopvac-8l4.13.47`.
 

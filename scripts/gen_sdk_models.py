@@ -10,7 +10,7 @@ so the same schema and generator always write the same file.
     python scripts/gen_sdk_models.py            # rewrite the committed file
     python scripts/gen_sdk_models.py --check    # exit 1 when the committed file is out of date
 
-`packages/slopvac-plugin/tests/test_models.py` runs the check, so CI fails on drift.
+CI runs `scripts/generated.py`, whose `sdk-models` entry reruns this script, so CI fails on drift.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ VENDORED_SCHEMAS = (
     "conformance/plugin-protocol/binary-unknown-format.json",
 )
 
-# The exact generator release. The root `dev` extra pins the same version, and a test checks
-# that the two agree.
+# The exact generator release. The root `dev` extra pins the same version, and a run with any
+# other installed version fails.
 GENERATOR_VERSION = "0.106.0"
 
 HEADER = """\

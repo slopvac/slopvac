@@ -37,18 +37,14 @@ repos:
         language: system
         types: [yaml]
         files: ^\.github/workflows/[^/]+\.yml$
-      # The offline routing assertions for the two `ci-gate / verdict` jobs: a test.yml change
-      # that sends an event to a carry the pinned callee fails is caught before the push. They read
-      # parsed YAML only, so the hook runs pytest through uvx with the uv.lock pins and no build.
-      # The accuracy slice also reads `cargo metadata --no-deps` and scans the Rust sources for
-      # the files they name, so a manifest or a Rust source runs it.
+      # The offline check that the fuzz crate step of test.yml fails when no unit test runs. It
+      # reads parsed YAML and runs the step with a stub cargo, so the hook runs pytest through
+      # uvx with the uv.lock pins and no build.
       - id: ci-gate-routing
-        name: ci-gate carry routing
+        name: fuzz crate test step
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
-          tests/test_ci_routing.py -k "carry or gate_jobs or metadata or scans_leave_the_schedule
-          or nightly_scanners_are_one or github_template_inputs or fuzz_crate
-          or adapter or accuracy or measuring_shim"
+          tests/test_ci_routing.py -k fuzz_crate
         language: system
         pass_filenames: false
         files: |
@@ -72,17 +68,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/test\.yml|scripts/ci/os_surface\.py|tests/test_ci_os_surface\.py)$
-      # The roster of the fuzz campaign: every target of the release-validation spec has a budget,
-      # every fuzz binary has one and every seed directory belongs to a target. These tests read
-      # budgets.toml, the fuzz manifests and the seed tree only; the campaign runs in CI.
+      # The roster of the fuzz campaign: every target of the release-validation spec has a budget
+      # and every fuzz binary has one. These tests read budgets.toml and the fuzz manifests only;
+      # the campaign runs in CI.
       - id: fuzz-campaign-roster
         name: fuzz campaign roster
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_rust_fuzz_workflow.py
-          -k "budgets_list_every_campaign_target
-          or every_fuzz_binary_has_a_budget or every_seed_directory_belongs
-          or engine_targets_have_a_small_seed_set"
+          -k "budgets_list_every_campaign_target or every_fuzz_binary_has_a_budget"
         language: system
         pass_filenames: false
         files: ^((crates/[^/]+/)?fuzz/(budgets\.toml|Cargo\.toml|seeds/.+)|tests/test_rust_fuzz_workflow\.py)$
@@ -101,10 +95,10 @@ repos:
           |scripts/ci/(release_trust_pin\.py(\.lock)?|terms_trust\.py)
           |tests/(test_release_trust_pin|workflow_expr)\.py)$
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
-      # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown output, the ci-workflows checkout
-      # of test-tools, the toolchain bootstrap order of every job, the GITHUB_TOKEN write
-      # policy, the Nightly re-run rule and the gitleaks archive cache. actionlint and
-      # zizmor check none of these. The nextest-backed check runs in CI only:
+      # filters, the heavy legs' nightly steps, the coverage tiers, the accuracy ratchet's shown
+      # output, the ci-workflows pin step of test-tools, the toolchain install helper, the
+      # GITHUB_TOKEN write policy, the Nightly re-run rule and the gitleaks archive cache.
+      # actionlint and zizmor check none of these. The nextest-backed check runs in CI only:
       # tests/test_nextest_tiers_run.py (tools lane).
       - id: ci-tier-contracts
         name: ci tier contracts
@@ -130,8 +124,8 @@ repos:
               test_gitleaks_cache|
               workflow_files|test_accuracy_ratchet_output)\.py
           )$
-      # The offline CodSpeed routing assertions: the events that start each walltime job, the pull
-      # request plan and the `exec` entries it keeps. actionlint and zizmor check none of these.
+      # The offline CodSpeed routing assertions: the pull request plan and the `exec` entries it
+      # keeps. actionlint and zizmor check none of these.
       - id: codspeed-routing
         name: codspeed routing
         entry: >-

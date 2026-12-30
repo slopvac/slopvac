@@ -275,4 +275,4 @@ A run is one session. The recipe resets between runs, never between steps. Every
 - `Step state: shared.` The steps run in one session, in step-list order, after the setup blocks of the preconditions. A step may read what the setup blocks and earlier steps created. A step run alone in a new session can fail or give a wrong result, which is not a product defect. To re-check one step, run the journey again from S1.
 - `Step state: independent.` Each step creates, in its own block or in a fixture from `lib/`, everything it reads. Any step runs alone in a new session and matches its Expect.
 
-Use `shared` unless every step builds its own inputs. `tests/docs/test_journey_step_state.py` checks that each `journey.md` holds exactly one declaration, inside Preconditions and outside code fences.
+Use `shared` unless every step builds its own inputs.
