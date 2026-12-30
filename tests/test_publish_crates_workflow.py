@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import run_jobs
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-crates.yml"
 GATE = ROOT / "scripts" / "ci" / "crates_publish_gate.py"
@@ -183,10 +185,12 @@ def _gate_output(workflow: dict, tmp_path: Path, **env: str) -> dict[str, str]:
     return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
 
-def test_the_mode_step_writes_publish_false_for_a_dry_run_dispatch(
+def test_the_publish_job_runs_only_when_the_gate_output_says_so(
     workflow: dict, tmp_path: Path
 ) -> None:
-    # A dispatch on an rc tag with dry-run on: the real gate says false.
+    jobs = workflow["jobs"]
+    assert jobs["dry-run"]["outputs"]["publish"] == "${{ steps.mode.outputs.publish }}"
+    # A dispatch on an rc tag with dry-run on: the real gate says false, so the job is skipped.
     refused = _gate_output(
         workflow,
         tmp_path,
@@ -197,3 +201,9 @@ def test_the_mode_step_writes_publish_false_for_a_dry_run_dispatch(
         VERSION=VERSION,
     )
     assert refused == {"publish": "false"}
+    context = {"github.event_name": "workflow_dispatch"}
+    assert run_jobs(jobs, context, {"dry-run": refused}) == {"dry-run"}
+    assert run_jobs(jobs, context, {"dry-run": {"publish": "true"}}) == {
+        "dry-run",
+        "publish",
+    }

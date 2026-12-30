@@ -45,6 +45,17 @@ def test_the_verify_job_first_requires_a_dispatch_on_main(workflow, ref, code):
     assert done.returncode == code, done.stdout + done.stderr
 
 
+def test_the_evidence_waits_for_verify_and_every_target_install(workflow):
+    # The evidence job emits a record for every supported target, so every target must have
+    # an install leg and the job must wait for all of them to succeed.
+    jobs = workflow["jobs"]
+    legs = jobs["install"]["strategy"]["matrix"]["include"]
+    assert sorted(leg["target"] for leg in legs) == sorted(smoke.TARGETS)
+    assert jobs["install"]["needs"] == "verify"
+    assert set(jobs["evidence"]["needs"]) == {"verify", "install"}
+    assert "if" not in jobs["evidence"]
+
+
 def _install_step(workflow, name: str) -> dict[str, Any]:
     return next(s for s in workflow["jobs"]["install"]["steps"] if s.get("name") == name)
 

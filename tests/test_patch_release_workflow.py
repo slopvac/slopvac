@@ -840,6 +840,35 @@ def test_only_the_signing_job_references_the_signing_key_and_it_uses_the_release
     assert text.count("secrets.MINISIGN_SECRET_KEY") == 1
 
 
+# --- the host verifies every signature before it mints or uploads --------------------
+
+_TOKEN_MINT = "actions/create-github-app-token"
+
+
+def test_the_host_job_verifies_every_signature_before_it_mints_or_uploads(workflow):
+    steps = workflow["jobs"]["host"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    verify = next(i for i, r in enumerate(runs) if "release_signing.py verify" in r)
+    mint = next(
+        i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith(_TOKEN_MINT)
+    )
+    uploads = [i for i, r in enumerate(runs) if "gh release upload" in r]
+    assert uploads
+    assert verify < mint < min(uploads)
+    assert "verify-dir artifacts" in runs[verify]
+
+
+def test_the_host_job_uploads_only_the_list_the_verify_step_wrote(workflow):
+    steps = workflow["jobs"]["host"]["steps"]
+    verify = next(s for s in steps if "release_signing.py verify" in s.get("run", ""))
+    upload = next(s for s in steps if "gh release upload" in s.get("run", ""))
+    assert verify["env"]["UPLOAD_LIST"] == upload["env"]["UPLOAD_LIST"]
+    assert 'verify-dir artifacts --list "$UPLOAD_LIST"' in verify["run"]
+    assert upload["run"].strip() == (
+        'xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"'
+    )
+
+
 # --- the reusable workflows release.yml calls ------------------------------------------
 
 

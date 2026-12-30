@@ -294,6 +294,16 @@ def gate_run_step(docs: dict[str, dict]) -> dict:
     return steps[0]
 
 
+def test_the_gate_step_cannot_be_skipped_or_tolerate_its_failure(docs):
+    # A step-level `if` or a `continue-on-error` leaves the job green without a passing
+    # gate. The job's own `if` is the draft skip and nothing else.
+    job = gate_job(docs)
+    assert set(gate_run_step(docs)) == {"name", "run", "env"}
+    assert job["if"] == "github.event.pull_request.draft != true"
+    assert "continue-on-error" not in job
+    assert "continue-on-error" not in docs[GATE_WORKFLOW]
+
+
 # --- the gate learns which tag it runs for --------------------------------------
 
 INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")

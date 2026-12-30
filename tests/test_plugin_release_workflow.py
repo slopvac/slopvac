@@ -34,6 +34,10 @@ prov = _load("release_provenance")
 helper = _load("plugin_release")
 
 SIGN_JOBS = {"sign-data": "plugins-signing", "sign-code": "plugins-signing-code"}
+PUBLISH_JOBS = ("ruleset", *SIGN_JOBS, "push", "index-build", "index-sign", "index-push")
+VERIFY = 'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
+
+
 @pytest.fixture(scope="module")
 def workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -76,6 +80,74 @@ def test_only_the_sign_step_reads_the_plugins_key(jobs: dict) -> None:
             assert "MINISIGN" not in _text({k: v for k, v in job.items() if k != "steps"})
         else:
             assert readers == [], job_id
+
+
+def _names(job: dict) -> list[str | None]:
+    return [s.get("name") for s in job["steps"]]
+
+
+def _assert_in_order(job: dict, order: list[str]) -> None:
+    names = _names(job)
+    assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
+
+
+@pytest.mark.parametrize("job_id", SIGN_JOBS)
+def test_signing_compares_a_rebuilt_statement_before_it_signs(jobs: dict, job_id: str) -> None:
+    job = jobs[job_id]
+    _assert_in_order(
+        job,
+        [
+            "Rebuild the plugin layout",
+            "Download the built layout",
+            "Require the same statement as the build",
+            "Sign the statement",
+        ],
+    )
+    compare = _step(job, "Require the same statement as the build")["run"]
+    assert compare.startswith("cmp -- ") and "statement.json" in compare
+
+
+def test_the_index_sign_job_rebuilds_and_compares_before_it_signs(jobs: dict) -> None:
+    job = jobs["index-sign"]
+    _assert_in_order(
+        job,
+        [
+            "Download the built index",
+            "Rebuild the index",
+            "Require the same index as the build",
+            "Sign the index statement",
+        ],
+    )
+    compare = _step(job, "Require the same index as the build")["run"]
+    assert compare.count("cmp -- ") == 2
+    assert "plugin-index.json" in compare and "statement.json" in compare
+
+
+def test_the_tag_must_still_point_at_the_commit_right_before_publish(jobs: dict) -> None:
+    push = jobs["push"]
+    names = _names(push)
+    verify = _step(push, "Require the tag to still point at the built commit")
+    assert verify["env"] == {
+        "TAG": "${{ inputs.tag || github.ref_name }}",
+        "SHA": "${{ github.sha }}",
+    }
+    assert verify["run"] == VERIFY
+    assert names.index(verify["name"]) == names.index("Publish") - 1
+
+
+def test_every_job_checks_out_the_run_commit(jobs: dict) -> None:
+    # A dispatch starts on the tag, so the run's commit is the tag's commit. No job checks
+    # out a ref that the dispatch input or a job chose.
+    for job_id, job in jobs.items():
+        (checkout,) = [
+            s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert checkout["with"]["ref"] == "${{ github.sha }}", job_id
+
+
+def test_a_dry_run_neither_signs_nor_pushes(jobs: dict) -> None:
+    for job_id in PUBLISH_JOBS:
+        assert "needs.route.outputs.publish == 'true'" in jobs[job_id]["if"], job_id
 
 
 # --- The route and mode steps, run with bash against a fixture checkout.
