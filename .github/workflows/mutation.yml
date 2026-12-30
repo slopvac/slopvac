@@ -1,31 +1,18 @@
 name: Mutation testing
 
 # cargo-mutants through the shared mutation workflow. It reports surviving mutants (code the
-# tests do not pin down) and gates nothing: a pull request is never blocked, and the Tests job
-# does not wait for it (slopvac-8l4.14.12, slopvac-8l4.23.188).
-#
-#   pull request  the changed lines, and the code that a test the change touches or deletes
-#                 covers (mode pr), within the shared 15 minute budget.
-#   schedule      the whole workspace (mode release), weekly, and on a manual dispatch.
+# tests do not pin down) and gates nothing (slopvac-8l4.14.12, slopvac-8l4.23.188). It runs the
+# whole workspace (mode release) weekly and on a manual dispatch. Pull requests run no mutation
+# diff: a report nobody gates on cost each Rust pull request a runner (slopvac-8l4.23.177).
 #
 # The job summary and the `results` output list at most 50 survivors and give the total. The
 # shared workflow uploads no `mutants.out` artifact; run `just mutants` locally for the full
 # output.
 #
-# Neither run sets `gate`: no baseline mutation score is recorded yet, so any min-score would
-# be a guess. Set `gate: true` on the full run once a baseline exists. Settings of the tool live
+# The run sets no `gate`: no baseline mutation score is recorded yet, so any min-score would
+# be a guess. Set `gate: true` once a baseline exists. Settings of the tool live
 # in .cargo/mutants.toml.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      # cargo-mutants mutates Rust sources and runs the tests: a Markdown or fixture change in
-      # crates/ moves no mutant. The lock file changes no line the diff mode mutates.
-      - "crates/**/*.rs"
-      - "**/Cargo.toml"
-      - "rust-toolchain.toml"
-      - ".cargo/mutants.toml"
-      - ".github/workflows/mutation.yml"
   schedule:
     - cron: "17 4 * * 0"
   workflow_dispatch:
@@ -34,21 +21,10 @@ permissions: {}
 
 concurrency:
   group: mutation-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
-  diff:
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
-    permissions:
-      contents: read
-    with:
-      tool: cargo-mutants
-      mode: pr
-      setup: '{"tools": "rust", "install": "none", "cargo-tools": "nextest@0.9.154"}'
-
   full:
-    if: ${{ github.event_name != 'pull_request' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
     permissions:
       contents: read
