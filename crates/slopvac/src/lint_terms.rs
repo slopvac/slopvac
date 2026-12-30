@@ -200,23 +200,39 @@ pub(crate) fn config_terms_groups(config: &slopvac_config::LoadedConfig) -> Vec<
     groups
 }
 
-/// The `term-pattern-slow` warning of each slow pattern of `files`, once each, as `lint`
-/// renders a warning notice: `warning[<code>]: <message>`. A file that does not load, or
-/// whose patterns are refused, gives none; the caller reports it.
-pub(crate) fn slow_pattern_warnings(files: &[PathBuf], cwd: &Path) -> Vec<String> {
+/// The `term-pattern-slow` warning of each slow pattern of `set`, as `lint` renders a warning
+/// notice: `warning[<code>]: <message>`.
+pub(crate) fn slow_warnings(set: &CompiledTermPatterns) -> Vec<String> {
+    set.slow()
+        .iter()
+        .map(|pattern| {
+            let notice = pattern.notice();
+            format!("warning[{}]: {}", notice.code, notice.message)
+        })
+        .collect()
+}
+
+/// The `term-pattern-slow` warning of each slow pattern of `files`, once each, as
+/// [`slow_warnings`] renders it. A file in `checked`, which the command read and checked, gives
+/// the warnings of that read, and is not read again; another file is read here. A file that
+/// does not load, or whose patterns are refused, gives none; the caller reports it.
+pub(crate) fn slow_pattern_warnings(
+    files: &[PathBuf],
+    checked: &[(PathBuf, Vec<String>)],
+    cwd: &Path,
+) -> Vec<String> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for file in files {
-        let shown = shown_terms_file(file, cwd);
-        let Ok(set) = TermsFile::load(file).and_then(|read| check_patterns(&shown, &read)) else {
-            continue;
+        let lines = if let Some((_, lines)) = checked.iter().find(|(path, _)| path == file) {
+            lines.clone()
+        } else {
+            let shown = shown_terms_file(file, cwd);
+            TermsFile::load(file)
+                .and_then(|read| check_patterns(&shown, &read))
+                .map_or_else(|_| Vec::new(), |set| slow_warnings(&set))
         };
-        for pattern in set.slow() {
-            if seen.insert(pattern.place.clone()) {
-                let notice = pattern.notice();
-                out.push(format!("warning[{}]: {}", notice.code, notice.message));
-            }
-        }
+        out.extend(lines.into_iter().filter(|line| seen.insert(line.clone())));
     }
     out
 }
@@ -879,6 +895,36 @@ mod tests {
             assert_eq!(source.layer, ConfigLayer::Style, "terms.{key}");
         }
         assert_eq!(inputs(&resolved, Some(&root)), TermInputs::default());
+    }
+
+    /// A terms file that a `terms` command read and checked warns from that read and is not
+    /// read again: here it is not on disk. A file the command did not read is read here. Each
+    /// warning comes once.
+    #[test]
+    fn slow_pattern_warnings_reads_only_the_files_the_command_did_not_check() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let checked_file = dir.path().join("checked.toml");
+        let other = dir.path().join("other.toml");
+        std::fs::write(
+            &other,
+            "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = '\\b(?:ACME-\\d+)+\\b'\n",
+        )
+        .expect("terms");
+        let recorded = "warning[term-pattern-slow]: from the command's read".to_owned();
+        let checked = [(
+            checked_file.clone(),
+            vec![recorded.clone(), recorded.clone()],
+        )];
+        let lines =
+            slow_pattern_warnings(&[checked_file, other.clone(), other], &checked, dir.path());
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0], recorded, "{lines:?}");
+        assert!(
+            lines[1].starts_with(
+                "warning[term-pattern-slow]: terms pattern 1 of other.toml has a nested repeat"
+            ),
+            "{lines:?}"
+        );
     }
 
     #[test]

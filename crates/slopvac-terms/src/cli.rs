@@ -268,23 +268,24 @@ fn read_input(cwd: &Path, given: &str, cap: u64) -> Result<String, TermsError> {
 /// The entries of the terms files `paths`. With `must_exist`, a missing file fails as `lint`
 /// fails it; without, it is skipped. Each file's patterns pass the check of `source`.
 fn load_project(
-    (paths, must_exist): (&[PathBuf], bool),
+    read: (&[PathBuf], bool),
     cwd: &Path,
     source: &SuggestSource<'_>,
 ) -> Result<Vec<TermEntry>, TermsError> {
-    Ok(load_files((paths, must_exist), cwd, source)?
-        .into_iter()
-        .flat_map(|(_, file)| file.terms)
-        .collect())
+    let mut out = Vec::new();
+    each_file(read, cwd, source, |_, file| out.extend(file.terms))?;
+    Ok(out)
 }
 
-/// The terms files `paths` that exist, each with its label, as [`load_project`] reads them.
-fn load_files(
+/// Read each terms file of `paths` that exists, as [`load_project`] reads it, check its
+/// patterns with `source`, and give it to `each` with its label. Each file is read and checked
+/// once, and `each` keeps what it needs of it.
+fn each_file(
     (paths, must_exist): (&[PathBuf], bool),
     cwd: &Path,
     source: &SuggestSource<'_>,
-) -> Result<Vec<(String, TermsFile)>, TermsError> {
-    let mut out = Vec::new();
+    mut each: impl FnMut(&str, TermsFile),
+) -> Result<(), TermsError> {
     for p in paths {
         // Only a missing default file is skipped: a directory on the way that denies access
         // fails the read, as it fails `lint`.
@@ -293,12 +294,12 @@ fn load_files(
             let shown = label(cwd, p);
             let file = TermsFile::load_labeled(p, &shown)?;
             if let Some(check) = source.patterns {
-                check(&shown, &file)?;
+                check(p, &shown, &file)?;
             }
-            out.push((shown, file));
+            each(&shown, file);
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn io_err(e: &std::io::Error) -> TermsError {
@@ -375,20 +376,22 @@ fn cmd_list(
     source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     if m.get_flag("patterns") {
-        for (shown, file) in load_files((paths, must_exist), cwd, source)? {
-            for p in &file.patterns {
+        // Each field is escaped as one line, so a row holds three fields. The rows are written
+        // once every file has passed, so a refused file leaves stdout empty.
+        let mut rows = Vec::new();
+        each_file((paths, must_exist), cwd, source, |shown, file| {
+            let shown = slopvac_sanitize::line(shown);
+            for p in file.patterns {
                 let description = p
                     .description
                     .as_deref()
-                    .map_or_else(|| "-".into(), one_line);
-                writeln!(
-                    out,
-                    "{}\t{description}\t{}",
-                    one_line(&p.pattern),
-                    one_line(&shown)
-                )
-                .map_err(|e| io_err(&e))?;
+                    .map_or_else(|| "-".into(), slopvac_sanitize::line);
+                let pattern = slopvac_sanitize::line(&p.pattern);
+                rows.push(format!("{pattern}\t{description}\t{shown}"));
             }
+        })?;
+        for row in rows {
+            writeln!(out, "{row}").map_err(|e| io_err(&e))?;
         }
         return Ok(0);
     }
@@ -402,20 +405,6 @@ fn cmd_list(
         }
     }
     Ok(0)
-}
-
-/// `text` on one line of a tab-separated row: a tab, a line break or another control character
-/// is escaped, as `\t`, `\n`, `\r` or `\u{..}`.
-fn one_line(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\t' => "\\t".to_owned(),
-            '\n' => "\\n".to_owned(),
-            '\r' => "\\r".to_owned(),
-            c if c.is_control() => c.escape_unicode().to_string(),
-            c => c.to_string(),
-        })
-        .collect()
 }
 
 /// A required string argument; clap rejects the command line before this runs
@@ -905,9 +894,10 @@ pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<SuggestFile>, TermsError>;
 /// absolute, reads, and whether each must exist, as `lint` reads them for that document.
 pub type DictionaryOf<'a> = &'a dyn Fn(&Path) -> Result<(Vec<PathBuf>, bool), TermsError>;
 
-/// How a command checks the patterns of a terms file it read, shown as the first argument: the
-/// CLI compiles them as `lint` does, and refuses the first pattern that `lint` refuses.
-pub type CheckPatterns<'a> = &'a dyn Fn(&str, &TermsFile) -> Result<(), TermsError>;
+/// How a command checks the patterns of a terms file it read: its path, its label and what it
+/// holds. The CLI compiles them as `lint` does, and refuses the first pattern that `lint`
+/// refuses.
+pub type CheckPatterns<'a> = &'a dyn Fn(&Path, &str, &TermsFile) -> Result<(), TermsError>;
 
 /// Like [`run`], with `source` choosing the files of each `terms suggest` operand and the
 /// input budget.

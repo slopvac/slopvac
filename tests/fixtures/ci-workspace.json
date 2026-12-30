@@ -243,7 +243,8 @@
       "slopvac-fs",
       "slopvac-messages",
       "slopvac-model",
-      "slopvac-parse"
+      "slopvac-parse",
+      "slopvac-sanitize"
     ],
     "slopvac-text": [
       "slopvac-messages",
