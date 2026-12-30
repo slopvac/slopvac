@@ -352,6 +352,28 @@ impl CheckedFiles {
     }
 }
 
+/// Refuse to change the terms file `file`, the first a change names, when a read of it would refuse its patterns, so a
+/// change never rewrites a file that `lint` cannot load. A file that is missing, or that does
+/// not parse, is left to the change, which creates the one and refuses the other.
+fn check_before_change(
+    file: Option<&PathBuf>,
+    cwd: &Path,
+    source: &SuggestSource<'_>,
+) -> Result<(), TermsError> {
+    let (Some(file), Some(check)) = (file, source.patterns) else {
+        return Ok(());
+    };
+    if std::fs::metadata(file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    let shown = label(cwd, file);
+    let text = crate::read::read_existing(file, &shown, crate::MAX_TERMS_FILE_BYTES)?;
+    match TermsFile::parse(&shown, &text) {
+        Ok(parsed) => check(file, &shown, &parsed),
+        Err(_) => Ok(()),
+    }
+}
+
 fn io_err(e: &std::io::Error) -> TermsError {
     TermsError::Io {
         path: "output".to_owned(),
@@ -1023,10 +1045,19 @@ pub fn run_in_project(
     match name {
         "list" => cmd_list(m, cwd, read, out, source),
         "search" => cmd_search(m, cwd, read, out, source),
-        "add" => cmd_add(m, cwd, &paths, saver, out),
-        "remove" => cmd_remove(m, cwd, &paths, saver, out),
+        "add" => {
+            check_before_change(paths.first(), cwd, source)?;
+            cmd_add(m, cwd, &paths, saver, out)
+        }
+        "remove" => {
+            check_before_change(paths.first(), cwd, source)?;
+            cmd_remove(m, cwd, &paths, saver, out)
+        }
         "check" => cmd_check(m, cwd, read, out, source),
-        "import" => cmd_import(m, cwd, &paths, saver, out),
+        "import" => {
+            check_before_change(paths.first(), cwd, source)?;
+            cmd_import(m, cwd, &paths, saver, out)
+        }
         "suggest" => cmd_suggest(m, cwd, read, saver, out, source),
         _ => Ok(2),
     }

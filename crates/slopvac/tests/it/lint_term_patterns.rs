@@ -503,3 +503,29 @@ fn terms_add_refuses_a_default_file_outside_the_project_without_a_warning_from_i
     assert!(!stderr.contains("term-pattern-slow"), "{stderr}");
     assert_eq!(fs::read_to_string(&target).expect("terms"), before);
 }
+
+/// A change refuses a terms file whose pattern the engine refuses, with the code `terms list`
+/// gives it, and leaves the file as it was: `lint` could not load it either way (bead
+/// slopvac-8l4.23.177.152).
+#[rstest]
+#[case::add(&["terms", "add", "Zephyr"])]
+#[case::remove(&["terms", "remove", "Zephyr"])]
+fn a_change_refuses_a_file_with_a_refused_pattern(#[case] args: &[&str]) {
+    let dir = project(&owned(&["ACME-("]));
+    let before = fs::read(dir.path().join(".slopvac/terms.toml")).expect("terms");
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_LOG")
+        .current_dir(dir.path())
+        .args(args)
+        .assert()
+        .code(2)
+        .get_output()
+        .stderr
+        .clone();
+    let stderr = String::from_utf8_lossy(&out);
+    assert!(stderr.starts_with("error[terms-entry]:"), "{stderr}");
+    let after = fs::read(dir.path().join(".slopvac/terms.toml")).expect("terms");
+    assert_eq!(after, before);
+}
