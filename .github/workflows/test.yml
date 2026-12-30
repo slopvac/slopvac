@@ -321,7 +321,7 @@ jobs:
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
   # pays for one runner and one setup instead of five jobs:
   #
-  # - quick: ruff, the hook manifests, the Rust pins, the fuzz locks, the gitleaks tree scan,
+  # - quick: the hook manifests, the Rust pins, the fuzz locks, the gitleaks tree scan,
   #   the merge-group dependency review and the first-party plugin checks;
   # - hooks: the repository's prek hooks (.pre-commit-config.yaml);
   # - lint suites: the agnix steering gate, lychee, markdownlint, the complexity budget,
@@ -516,9 +516,7 @@ jobs:
 
       # --- quick ---------------------------------------------------------------------------
 
-      - name: Ruff
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' }}
-        run: uvx ruff@0.16.3 check tests scripts evals
+      # Ruff runs once, as the prek `ruff` hook of the hooks part, with the same command.
 
       - name: Validate hook JSON
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -1137,18 +1135,8 @@ jobs:
       # RUST_MODIFIED is `--workspace` or a list of `-p NAME` pairs that rust_scope.py checked
       # against a plain-name pattern, so the unquoted word splitting below is intended.
       # A push to main runs only the steps that compile into the saved cache: clippy and
-      # rustdoc. The merge-group run already ran the checks on this tree.
-      - name: Check formatting
-        if: github.event_name != 'push'
-        run: |
-          set -euo pipefail
-          if [ "$RUST_MODIFIED" = "--workspace" ]; then
-            cargo fmt --all --check
-          else
-            # shellcheck disable=SC2086
-            cargo fmt $RUST_MODIFIED --check
-          fi
-
+      # rustdoc. The merge-group run already ran the checks on this tree. Formatting is checked
+      # once, by the prek `cargo-fmt` hook of fast-checks (`cargo fmt --all --check`).
       - name: Clippy
         run: |
           # shellcheck disable=SC2086
@@ -1214,12 +1202,9 @@ jobs:
           ln -s "$dirs/ast-grep" "$bin/ast-grep"
           echo "$bin" >> "$GITHUB_PATH"
 
-      - name: Message registry checks
-        if: github.event_name != 'push'
-        run: |
-          ast-grep test
-          ast-grep scan
-
+      # The message-registry rules (`ast-grep test` and `ast-grep scan`) run once, as the prek
+      # `ast-grep` and `ast-grep-scan` hooks of fast-checks. The ast-grep install above serves
+      # the no-hand-json and user-text-literal steps below.
       # The checker reads the rule file with PyYAML, which uv.lock pins, so it runs under uv.
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
