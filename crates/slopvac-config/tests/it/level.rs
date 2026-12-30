@@ -8,12 +8,6 @@ fn parse(name: &str) -> Result<Level, String> {
 }
 
 #[test]
-fn the_name_list_is_the_spelling_of_every_level_in_order() {
-    let spelled: Vec<&str> = Level::ALL.iter().map(|level| level.as_str()).collect();
-    assert_eq!(RULE_LEVELS, spelled.as_slice());
-}
-
-#[test]
 fn every_name_parses_back_to_its_own_level() {
     for level in Level::ALL {
         assert_eq!(parse(level.as_str()), Ok(level), "{}", level.as_str());

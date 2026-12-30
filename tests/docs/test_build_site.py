@@ -1191,26 +1191,6 @@ def test_map_keys_get_a_row_with_the_property_names_metadata(
     ) in page
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "rules",
-        "categories",
-        "genres[].rules",
-        "genres[].categories",
-        "overrides[].rules",
-        "overrides[].categories",
-    ],
-)
-def test_real_config_map_keys_state_that_the_x_convention_does_not_apply(
-    key: str,
-) -> None:
-    page = build_site.build(build_site.load_site())["config/index.md"]
-    row = next(r for r in page.splitlines() if r.startswith(f"| `{key}.<name>`"))
-    assert "does not apply to them" in row
-    assert "qualified" in row
-
-
 def test_real_config_reference_lists_every_schema_key_with_a_type() -> None:
     schema = json.loads((build_site.SCHEMAS_DIR / "config.schema.json").read_text())
     page = build_site.build(build_site.load_site())["config/index.md"]

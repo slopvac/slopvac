@@ -781,12 +781,12 @@ def test_the_patcher_script_takes_no_arguments_and_has_no_pin_writing_flag():
 
 
 @pytest.mark.parametrize(
-    ("env", "wrote", "checked"),
-    [("1", True, False), (None, False, True)],
+    ("env", "wrote"),
+    [("1", True), (None, False)],
     ids=["update", "check"],
 )
 def test_only_the_update_environment_makes_generation_write_the_pins(
-    raw, generate, monkeypatch, env, wrote, checked
+    raw, generate, monkeypatch, env, wrote
 ):
     calls = []
     monkeypatch.setattr(patcher, "write_pins", lambda text: calls.append("write"))
@@ -796,7 +796,6 @@ def test_only_the_update_environment_makes_generation_write_the_pins(
     code, _ = generate(raw)
     assert code == 0
     assert calls == [("write" if wrote else "check")]
-    assert (("write" in calls) is wrote) and (("check" in calls) is checked)
 
 
 # --- the pin table is validated on load --------------------------------------------

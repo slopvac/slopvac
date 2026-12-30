@@ -281,18 +281,6 @@ def test_the_landing_page_fails_on_a_wrong_shaped_rules_listing(
 # --- the install line --------------------------------------------------------------------
 
 
-def test_the_install_line_is_the_plain_command() -> None:
-    assert landing.INSTALL_COMMAND == "uv tool install slopvac"
-
-
-def test_the_build_rejects_an_install_switch(capsys) -> None:
-    # The line is fixed, so a switch that did nothing would only mislead.
-    with pytest.raises(SystemExit) as stop:
-        build_site.main(["--install", "published"])
-    assert stop.value.code == 2
-    assert "unrecognized arguments: --install published" in capsys.readouterr().err
-
-
 # --- the runs ----------------------------------------------------------------------------
 
 

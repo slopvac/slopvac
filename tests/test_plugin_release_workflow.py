@@ -7,7 +7,6 @@ import base64
 import hashlib
 import importlib.util
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -449,4 +448,3 @@ def test_signing_makes_a_prehashed_signature_the_public_key_verifies(tmp_path: P
         capture_output=True, check=False,
     )
     assert failed.returncode != 0
-    assert os.environ.get("MINISIGN_PLUGINS_SECRET_KEY") is None

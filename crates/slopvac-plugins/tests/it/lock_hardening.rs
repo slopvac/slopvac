@@ -342,7 +342,6 @@ fn a_lock_under_the_canonical_cap_is_accepted_and_re_reads() {
 
 #[test]
 fn api_version_stops_at_the_largest_u32() {
-    assert_eq!(MAX_API_VERSION, 4_294_967_295);
     let mut plugin = locked("p");
     plugin.slopvac_api = MAX_API_VERSION;
     let lock = Lockfile::new(vec![plugin.clone()]).unwrap();

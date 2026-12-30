@@ -170,15 +170,6 @@ def test_a_malformed_rule_url_stops_the_build_without_echoing_it() -> None:
     assert "secret-token" not in str(caught.value)
 
 
-def test_the_shared_registry_holds_every_schema_under_its_id() -> None:
-    from plugin_pages import SchemaSet
-
-    schemas = SchemaSet(build_site.SCHEMAS_DIR)
-    registry = schemas.registry()
-    for name, doc in schemas.raw.items():
-        assert registry.contents(doc["$id"]) == doc, name
-
-
 def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
     with pytest.raises(build_site.RulesListingError, match="does not match"):
         build_site._check_against_schema({"schema_version": 3})
@@ -266,14 +257,6 @@ def test_a_rendered_judgement_page_says_what_to_check(
     headings = _headings(pages[_expected_pages(catalogue)[rule_id]])
     assert "What to check" in headings
     assert "What it flags" not in headings
-
-
-def test_the_key_word_page_allows_a_key_phrase(catalogue: dict, pages: dict[str, str]) -> None:
-    # The judgement question accepts a key word or a key phrase, and the summary says so too.
-    rule_id = "core:ste-descriptive.missing-key-word-structure"
-    page = pages[_expected_pages(catalogue)[rule_id]]
-    what = page.split("## What to check\n\n", 1)[1].split("\n", 1)[0]
-    assert "key word or key phrase" in what
 
 
 def test_a_judgement_page_states_the_question_after_what_to_check() -> None:

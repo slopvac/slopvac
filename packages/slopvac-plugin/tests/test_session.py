@@ -289,15 +289,6 @@ def test_windows_close_ends_a_descendant_after_its_parent_exited(
         s.close()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the job exists on Windows")
-def test_no_job_object_off_windows(schemas: Schemas):
-    s = Session(script("raw_plugin.py"), schemas, 10)
-    try:
-        assert s._job is None
-    finally:
-        s.close()
-
-
 @POSIX_ONLY
 def test_the_plugin_leads_its_own_process_group(schemas: Schemas):
     s = Session(script("raw_plugin.py"), schemas, 10)

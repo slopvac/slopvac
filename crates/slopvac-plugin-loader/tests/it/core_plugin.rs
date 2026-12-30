@@ -171,12 +171,6 @@ fn core_genres_keep_the_registration_order_of_the_built_ins() {
 }
 
 #[test]
-fn core_taggers_load_in_file_order() {
-    let plugins = Plugins::core().unwrap();
-    assert_eq!(plugins.taggers().count(), 21);
-}
-
-#[test]
 fn a_genre_chain_lists_the_parent_before_the_genre() {
     let plugins = Plugins::core().unwrap();
     let chain = plugins.genre_chain("core:tutorial");

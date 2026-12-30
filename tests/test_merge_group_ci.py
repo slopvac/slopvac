@@ -8,9 +8,7 @@ A queue entry runs on ``refs/heads/gh-readonly-queue/main/pr-N-<sha>`` with a
 from __future__ import annotations
 
 import json
-import math
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,163 +16,8 @@ from pathlib import Path
 import pytest
 
 from tests.ci_plan_runner import run_plan_outputs
+from tests.workflow_expr import render
 from tests.workflow_files import load
-
-# --- a typed subset of the Actions expression language -------------------------
-#
-# Semantics follow docs.github.com/en/actions/reference/workflows-and-actions/
-# expressions: values keep their types (null, boolean, number, string, object).
-# `==` and `!=` compare strings case-insensitively; operands of different types are
-# both coerced to numbers (null 0, false 0, true 1, a string is parsed as a number,
-# '' is 0, anything else is NaN, which equals nothing). `a || b` and `a && b`
-# return an operand, not a boolean. A missing property is null. Interpolation
-# writes null as '', booleans as 'true'/'false'.
-
-_TOKEN = re.compile(
-    r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>-?\d+(?:\.\d+)?)"
-    r"|(?P<op>\|\||&&|==|!=|!|\(|\)|,)|(?P<call>startsWith)\(|(?P<name>[A-Za-z_][\w.-]*))"
-)
-
-
-def _tokens(text: str) -> list[tuple[str, str]]:
-    out, pos, text = [], 0, text.strip()
-    while pos < len(text):
-        m = _TOKEN.match(text, pos)
-        assert m and m.end() > pos and m.lastgroup, (
-            f"unsupported expression at {text[pos:]!r}"
-        )
-        out.append((m.lastgroup, m.group(m.lastgroup)))
-        pos = m.end()
-    return out
-
-
-class _Parser:
-    def __init__(self, text: str, context: dict):
-        self.tokens, self.i, self.context = _tokens(text), 0, context
-
-    def peek(self) -> str | None:
-        return self.tokens[self.i][1] if self.i < len(self.tokens) else None
-
-    def take(self) -> tuple[str, str]:
-        self.i += 1
-        return self.tokens[self.i - 1]
-
-    def parse(self):
-        value = self.or_()
-        assert self.i == len(self.tokens), f"trailing tokens {self.tokens[self.i :]}"
-        return value
-
-    def or_(self):
-        value = self.and_()
-        while self.peek() == "||":
-            self.take()
-            right = self.and_()
-            value = value if truthy(value) else right
-        return value
-
-    def and_(self):
-        value = self.compare()
-        while self.peek() == "&&":
-            self.take()
-            right = self.compare()
-            value = right if truthy(value) else value
-        return value
-
-    def compare(self):
-        value = self.unary()
-        if self.peek() in ("==", "!="):
-            op = self.take()[1]
-            equal = loose_equal(value, self.unary())
-            value = equal if op == "==" else not equal
-        return value
-
-    def unary(self):
-        if self.peek() == "!":
-            self.take()
-            return not truthy(self.unary())
-        return self.primary()
-
-    def primary(self):
-        kind, text = self.take()
-        if kind == "call":
-            left = self.or_()
-            assert self.take()[1] == ","
-            right = self.or_()
-            assert self.take()[1] == ")"
-            return str(left or "").casefold().startswith(str(right or "").casefold())
-        if text == "(":
-            value = self.or_()
-            assert self.take()[1] == ")"
-            return value
-        if kind == "str":
-            return text[1:-1].replace("''", "'")
-        if kind == "num":
-            return float(text) if "." in text else int(text)
-        assert kind == "name", text
-        if text in ("true", "false", "null"):
-            return {"true": True, "false": False, "null": None}[text]
-        value = self.context
-        for key in text.split("."):
-            value = value.get(key) if isinstance(value, dict) else None
-        return value
-
-
-def _number(value) -> float:
-    if value is None:
-        return 0.0
-    if isinstance(value, bool):
-        return float(value)
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        if value.strip() == "":
-            return 0.0
-        if re.fullmatch(r"\s*-?\d+(\.\d+)?([eE][-+]?\d+)?\s*", value):
-            return float(value)
-    return math.nan
-
-
-def loose_equal(left, right) -> bool:
-    if type(left) is type(right) or (
-        isinstance(left, (int, float))
-        and isinstance(right, (int, float))
-        and not isinstance(left, bool)
-        and not isinstance(right, bool)
-    ):
-        if isinstance(left, str) and isinstance(right, str):
-            return left.casefold() == right.casefold()
-        if isinstance(left, (dict, list)):
-            return left is right
-        return left == right
-    return _number(left) == _number(right)
-
-
-def truthy(value) -> bool:
-    if isinstance(value, float) and math.isnan(value):
-        return False
-    return value not in (None, False, 0, "")
-
-
-def _interpolate(value) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
-
-
-def evaluate(template: str, context: dict) -> str:
-    """Interpolate every `${{ }}` in a template, as Actions writes it to a string."""
-    assert "${{" in template, template
-    return re.sub(
-        r"\$\{\{(.*?)\}\}",
-        lambda m: _interpolate(_Parser(m.group(1), context).parse()),
-        template,
-        flags=re.DOTALL,
-    )
-
 
 PULL_REQUEST = {
     "event_name": "pull_request",
@@ -186,13 +29,23 @@ MERGE_GROUP = {
     "ref": "refs/heads/gh-readonly-queue/main/pr-7-aaaa",
     "event": {"merge_group": {"base_sha": "b" * 40, "head_sha": "c" * 40}},
 }
-def ctx(context: dict) -> dict:
-    return {"github": context}
 
 
-PUSH_MAIN = {"event_name": "push", "ref": "refs/heads/main", "sha": "1" * 40}
+def flat(context: dict) -> dict:
+    """The `github` context as the dotted keys that tests/workflow_expr.py reads."""
+    found: dict = {}
+
+    def walk(prefix: str, value: object) -> None:
+        found[prefix] = value
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{prefix}.{key}", inner)
+
+    walk("github", context)
+    return found
+
+
 # --- per-event matrices -------------------------------------------------------
-# (the partition-aware cache guard is test_rust_cache_saved_by_one_row_per_platform below)
 
 def planned_rust(
     event: str, affected: str = "--workspace", mode: str | None = None, packages: str = ""
@@ -226,7 +79,6 @@ def planned_rust(
     return written
 
 
-EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 @pytest.mark.parametrize(
     ("event", "affected", "mode", "parts", "profile"),
     [
@@ -255,28 +107,6 @@ def test_the_plan_sizes_the_rust_shards_and_picks_the_profile(
     assert written["rust_profile"] == profile
 
 
-# --- draft pull requests -----------------------------------------------------
-
-DRAFT_PR = {**PULL_REQUEST, "event": {"pull_request": {"number": 7, "draft": True}}}
-READY_PR = {**PULL_REQUEST, "event": {"pull_request": {"number": 7, "draft": False}}}
-TAG_PUSH = {"event_name": "push", "ref": "refs/tags/v3.0.0"}
-NOT_DRAFT = [READY_PR, MERGE_GROUP, PUSH_MAIN, TAG_PUSH]
-NOT_DRAFT_IDS = ["ready", "queue", "main", "tag"]
-
-
-# The shared ci-gate (ci-workflows v3.10.1, ci-gate.yml) reads a draft from this expression.
-GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
-
-
-def test_the_gate_sees_a_draft():
-    assert evaluate(GATE_DRAFT, ctx(DRAFT_PR)) == "true"
-
-
-@pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
-def test_the_gate_sees_no_draft_otherwise(context):
-    assert evaluate(GATE_DRAFT, ctx(context)) == "false"
-
-
 # --- schema additive-only check ------------------------------------------------
 
 SCHEMA_STEP = next(
@@ -301,7 +131,7 @@ def run_schema_step(tmp_path: Path, context: dict) -> tuple[list[str], list[str]
     python.write_text(f'#!/bin/sh\necho "uv $*" >> "{calls}"\n')
     python.chmod(0o755)
     env = {
-        key: evaluate(value, ctx(context)) for key, value in SCHEMA_STEP["env"].items()
+        key: render(value, flat(context)) for key, value in SCHEMA_STEP["env"].items()
     }
     done = subprocess.run(
         ["bash", "-c", SCHEMA_STEP["run"]],

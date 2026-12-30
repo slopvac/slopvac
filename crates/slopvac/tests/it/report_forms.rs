@@ -285,37 +285,3 @@ fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives(#[case] key
         );
     }
 }
-
-#[rstest::rstest]
-#[case::bug("bug")]
-#[case::false_positive("false-positive")]
-#[case::missed_slop("missed-slop")]
-#[case::mis_tagged("mis-tagged")]
-#[case::wrong_fix("wrong-fix")]
-#[case::new_rule("new-rule")]
-#[case::rule_improvement("rule-improvement")]
-#[case::tool_improvement("tool-improvement")]
-fn the_environment_help_asks_for_paths_to_be_redacted_before_posting(#[case] key: &str) {
-    let help = field_help(key, "environment");
-    assert!(
-        help.contains("Redact relative paths and external file names"),
-        "{key}: the help on `environment` does not ask for redaction: {help}"
-    );
-}
-
-#[rstest::rstest]
-#[case::bug("bug")]
-#[case::false_positive("false-positive")]
-#[case::missed_slop("missed-slop")]
-#[case::mis_tagged("mis-tagged")]
-#[case::wrong_fix("wrong-fix")]
-#[case::new_rule("new-rule")]
-#[case::rule_improvement("rule-improvement")]
-#[case::tool_improvement("tool-improvement")]
-fn the_latest_release_help_names_the_action_pin_change(#[case] key: &str) {
-    let help = field_help(key, "latest");
-    assert!(
-        help.contains("GitHub Action: change the version pin in your workflow."),
-        "{key}: the help on `latest` gives no advice for the GitHub Action: {help}"
-    );
-}

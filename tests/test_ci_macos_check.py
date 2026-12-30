@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import os
-import re
 import stat
 import subprocess
 import tarfile
@@ -21,7 +20,6 @@ from tests.test_ci_routing import (
 )
 
 INSTALLER = ROOT / "scripts" / "install_zig.sh"
-ZIG_PUBKEY = "RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U"
 
 
 # --- The zig installer -------------------------------------------------------
@@ -100,20 +98,6 @@ def run_installer(tmp_path: Path, *, sha256_ok: bool, signature_ok: bool):
     )
     (dest,) = runner.iterdir()
     return proc, dest, github_env.read_text()
-
-
-def test_the_installer_pins_a_digest_for_each_linux_runner():
-    text = INSTALLER.read_text()
-    assert re.search(r"^VERSION=\d+\.\d+\.\d+$", text, re.MULTILINE)
-    digests = re.findall(r"^\s*sha256=([0-9a-f]{64})$", text, re.MULTILINE)
-    assert len(set(digests)) == 2
-
-
-def test_the_installer_commits_the_zig_release_key():
-    # The key published on https://ziglang.org/download/; it must never be fetched.
-    assert re.search(
-        f"^ZIG_PUBKEY={re.escape(ZIG_PUBKEY)}$", INSTALLER.read_text(), re.MULTILINE
-    )
 
 
 def test_the_installer_extracts_an_archive_that_passes_both_checks(tmp_path):

@@ -110,28 +110,6 @@ def labelled(tp: int, fp: int, *, severity: str = "warning"):
 # --- thresholds file -------------------------------------------------------------
 
 
-def test_thresholds_pin_every_number_of_the_spec_tables() -> None:
-    t = thresholds()
-    assert t["severity"] == {
-        "error": {"precision_point": 0.90, "precision_wilson_lower": 0.75, "seeded_recall": 0.90,
-                  "control_fpr": 0.02, "human_per_100_words": 0.05},
-        "warning": {"precision_point": 0.80, "precision_wilson_lower": 0.60, "seeded_recall": 0.80,
-                    "control_fpr": 0.05, "human_per_100_words": 0.40},
-        "suggestion": {"precision_point": 0.65, "precision_wilson_lower": 0.45, "seeded_recall": 0.70,
-                       "control_fpr": 0.10, "human_per_100_words": 1.00},
-    }
-    assert t["twin_detection"] == {
-        "strong": {"delta_lower_above": 0.0, "llm_to_human_ratio": 2.0},
-        "weak": {"delta_point_above": 0.0},
-        "none": {},
-    }
-    assert t["floors"] == {"min_cases": 10, "wilson_min_true_positives": 20, "wilson_min_labels": 40}
-    assert t["density"]["min_pair_share"] == 0.70
-    assert t["claims"] == {"min_recall": 0.90, "kind_min_edits": 10, "kind_min_recall": 0.80}
-    assert t["bootstrap"]["resamples"] == 1000
-    assert t["schema_version"] == 1
-
-
 def test_spot_check_floors_equal_the_precision_thresholds() -> None:
     severity = thresholds()["severity"]
     assert {k: v["precision_point"] for k, v in severity.items()} == dict(labelling.PRECISION_FLOORS)

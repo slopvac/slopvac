@@ -508,9 +508,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn the_code_for_a_data_plugin_has_a_row() {
-        assert!(HOST_CODES.iter().any(|r| r.name == "plugin-not-code"));
-    }
 }

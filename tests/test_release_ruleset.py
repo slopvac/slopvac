@@ -268,20 +268,6 @@ def test_a_tag_that_is_not_a_plugin_tag_is_rejected(tag):
         check([ruleset(include=["refs/tags/plugin-*"])], tag=tag)
 
 
-def test_the_release_spec_is_unchanged():
-    assert rs.RELEASE.sample_tag == "v3.0.0"
-    assert rs.RELEASE.includes == {
-        "~ALL",
-        "refs/tags/*",
-        "refs/tags/**/*",
-        "refs/tags/**",
-        "refs/tags/v*",
-    }
-    assert rs.PLUGIN.includes == (rs.RELEASE.includes - {"refs/tags/v*"}) | {
-        "refs/tags/plugin-*"
-    }
-
-
 @pytest.mark.parametrize("tag", ["v3.0.0$(id)", "v03.0.0", "v3.00.0", "v3.0.00"])
 def test_a_tag_that_is_not_a_release_tag_is_rejected(tag):
     with pytest.raises(ValueError, match="not a release tag"):

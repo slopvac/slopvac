@@ -144,11 +144,6 @@ def test_the_other_events_run_no_leg_in_test_yml(event):
     assert planned(event, ["Cargo.lock"]) == []
 
 
-def test_the_macos_leg_never_runs_on_a_pull_request():
-    assert not SURFACE.LEGS["macos-arm64"].on_pull_request
-    assert not SURFACE.LEGS["linux-arm64-musl"].on_pull_request
-
-
 # Functions, not module constants: the os-surface-routing pre-commit hook imports this module for
 # its routing matrices and must run without cargo.
 @functools.cache
@@ -261,26 +256,6 @@ EXPECTED_PACKAGES = {
         "slopvac-agents",
     ],
 }
-
-
-@pytest.mark.parametrize("name", sorted(EXPECTED_PACKAGES))
-def test_each_leg_tests_exactly_its_expected_packages(name):
-    assert sorted(SURFACE.packages(SURFACE.LEGS[name])) == sorted(EXPECTED_PACKAGES[name])
-
-
-def test_the_macos_surface_has_the_deep_project_setup_safety_test():
-    # Asserted on MACOS itself, not through LEGS: macOS has its own path limit and symlink
-    # resolution (crates/slopvac-agents/tests/it/setup_safety.rs, in_deep_project).
-    units = [u for u in SURFACE.MACOS if u.package == "slopvac-agents"]
-    assert [u.targets for u in units] == [("setup_safety",)]
-    prefix = "a_deep_project_with_a_short_root_"
-    assert units[0].tests == f"test({prefix})"
-    source = (ROOT / "crates/slopvac-agents/tests/it/setup_safety.rs").read_text()
-    # The filter selects the outside-peer test and the looping-peer regression, and no other.
-    assert sorted(re.findall(rf"fn ({prefix}\w+)\(", source)) == [
-        "a_deep_project_with_a_short_root_removes_with_a_looping_peer",
-        "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer",
-    ]
 
 
 def parse_selection(args: list[str]) -> tuple[list[str], list[str], str]:

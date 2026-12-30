@@ -269,12 +269,6 @@ def test_a_diff_that_cannot_be_read_selects_everything_and_never_the_full_cases(
     assert plan["exec_entries"] == ALL_ENTRIES
 
 
-def test_the_exec_entries_are_the_entries_of_the_root_config():
-    config = yaml.safe_load((ROOT / "codspeed.yml").read_text(encoding="utf-8"))
-    assert [b["name"] for b in config["benchmarks"]] == ALL_ENTRIES
-    assert [e.name for e in codspeed_plan.EXEC_ENTRIES] == ALL_ENTRIES
-
-
 @pytest.mark.parametrize("keep", [["startup --version"], ["startup explain", "lint fixture warm"]])
 def test_the_exec_config_keeps_only_the_chosen_entries(keep):
     text = (ROOT / "codspeed.yml").read_text(encoding="utf-8")

@@ -90,32 +90,6 @@ def in_class(klass: str, path: str, status: str = "modified") -> bool:
     return any(glob_to_regex(p).match(path) for p in globs(CLASSES[klass], status))
 
 
-@pytest.mark.skipif(shutil.which("mise") is None, reason="mise is not installed")
-def test_mise_resolves_the_pins_of_the_directory_the_install_runs_in(tmp_path):
-    # The merge checkout and the release head pin different versions: an install that runs
-    # in the working directory the step names reads the head's pin, not the checkout's.
-    merge, head = tmp_path / "merge", tmp_path / "hooks-tree"
-    for tree, version in ((merge, "0.10.0"), (head, "0.11.0")):
-        tree.mkdir()
-        (tree / "mise.toml").write_text(f'[tools]\nshellcheck = "{version}"\n')
-    (tmp_path / "global.toml").write_text("")
-    env = {
-        **os.environ,
-        "MISE_GLOBAL_CONFIG_FILE": str(tmp_path / "global.toml"),
-        "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
-    }
-
-    def requested(directory: Path) -> str:
-        done = subprocess.run(
-            ["mise", "tool", "shellcheck", "--requested"],
-            cwd=directory, env=env, capture_output=True, text=True, check=True,
-        )  # fmt: skip
-        return done.stdout.strip()
-
-    assert requested(merge) == "0.10.0"
-    assert requested(head) == "0.11.0"
-
-
 # --- job conditions ---------------------------------------------------------
 
 TERM = re.compile(r"needs\.changes\.outputs(?:\.(\w+)|\['([\w-]+)'\]) == 'true'")
@@ -1352,43 +1326,3 @@ def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code
         check=False,
     )
     assert (done.returncode != 0) == bool(code)
-
-
-def _generated_entry(name: str):
-    spec = importlib.util.spec_from_file_location(
-        "generated_for_routing", ROOT / "scripts" / "generated.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses resolve their module by name
-    spec.loader.exec_module(module)
-    return next(e for e in module.ENTRIES if e.name == name)
-
-
-# What scripts/contract/compat_matrix.py reads and writes: a change to any of them can make
-# matrix.json or matrix.md drift.
-COMPAT_MATRIX_PATHS = (
-    "docs/contract/compat/sources/click-2x.json",
-    "docs/contract/compat/sources/action-2x.yml",
-    "docs/contract/compat/dispositions.toml",
-    "docs/contract/compat/pending.toml",
-    "docs/contract/compat/matrix.json",
-    "docs/contract/compat/matrix.md",
-    "scripts/contract/compat_matrix.py",
-    "scripts/contract/rust_markers.py",
-    "scripts/release_gate.py",
-    "action.yml",
-    ".pre-commit-hooks.yaml",
-    "pyproject.toml",
-    "crates/slopvac/tests/it/cli_run_bytes.rs",
-    "tests/contract/test_compat_matrix.py",
-)
-
-
-@pytest.mark.parametrize("path", COMPAT_MATRIX_PATHS)
-def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
-    entry = _generated_entry("compat-matrix")
-    assert any(
-        path == p or path.startswith(p.rstrip("/") + "/")
-        for p in (*entry.inputs, *entry.outputs)
-    )

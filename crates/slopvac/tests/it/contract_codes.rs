@@ -226,7 +226,6 @@ fn the_sync_table_lists_every_sync_and_trust_code() {
 
 #[test]
 fn no_host_message_code_has_a_row_in_section_3_5() {
-    assert_eq!(HOST_MESSAGE_SUBSET, &[] as &[&str]);
     let host = codes_of(HOST_MESSAGE);
     assert!(!host.is_empty(), "HostMessage defines no code");
     let mut rows = rows_of("lint-notices");

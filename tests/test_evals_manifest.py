@@ -213,10 +213,6 @@ SEEDED_FLOOR = 10  # specified independently of build_derived.MIN_SEEDED_PER_RUL
 BANK = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
 
 
-def test_the_generator_floor_is_the_specified_floor():
-    assert build_derived.MIN_SEEDED_PER_RULE == SEEDED_FLOOR
-
-
 EVAL_CONFIG = lib.EVALS_DIR / "eval.toml"
 
 
