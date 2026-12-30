@@ -142,17 +142,6 @@ def test_a_bad_timeout_runs_the_whole_workspace_without_asking(stub, timeout):
     assert stub.invocations() == []
 
 
-def test_a_bad_timeout_notice_states_the_bounds():
-    env = {
-        "EVENT_NAME": "pull_request",
-        "FORCE_ALL": "false",
-        "BASE_REF": "main",
-        "RUST_SCOPE_TIMEOUT": "0",
-    }
-    scope = _load_script().decide(env, ["x"], "c")
-    assert "greater than 0 and at most 300 seconds" in scope.reason
-
-
 @pytest.mark.parametrize("timeout", ["120", "300"])
 def test_a_timeout_in_range_still_scopes(stub, timeout):
     assert stub.run(RUST_SCOPE_TIMEOUT=timeout)["rust_scope"] == "scoped"

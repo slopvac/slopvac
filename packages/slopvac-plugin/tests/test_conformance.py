@@ -207,10 +207,23 @@ def cli(*args, cwd):
     )
 
 
-def test_cli_exit_0_and_text_report_for_a_passing_plugin(tmp_path):
-    done = cli("--only", "P1,P3", "--", *script("raw_plugin.py"), cwd=tmp_path)
+def test_cli_exit_0_and_json_report_for_a_passing_plugin(tmp_path):
+    done = cli(
+        "--only",
+        "P1,P3",
+        "--format",
+        "json",
+        "--",
+        *script("raw_plugin.py"),
+        cwd=tmp_path,
+    )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.splitlines()[-1] == "2 passed, 0 failed, 0 skipped"
+    report = json.loads(done.stdout)
+    assert report["ok"] is True
+    assert [(r["id"], r["status"]) for r in report["results"]] == [
+        ("P1", "pass"),
+        ("P3", "pass"),
+    ]
 
 
 def test_cli_exit_1_and_json_report_for_a_failing_plugin(tmp_path):

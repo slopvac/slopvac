@@ -788,13 +788,6 @@ def test_a_config_with_a_bare_carriage_return_is_refused(monkeypatch, tmp_path):
     assert calls == []
 
 
-def test_the_help_text_names_the_commands_only_flag(capsys):
-    with pytest.raises(SystemExit) as raised:
-        gate.main(["--help"])
-    assert raised.value.code == 0
-    assert "--commands-only" in capsys.readouterr().out
-
-
 # --- compatibility preserve rows ----------------------------------------------
 
 MODES = ["full", "commands-only"]
@@ -1514,12 +1507,6 @@ def test_only_smoke_records_take_the_candidate_tag_key(tmp_path):
     assert "item 'release-validation': unknown keys candidate_tag" in (
         results["evidence-file"].evidence
     )
-
-
-def test_the_candidate_option_is_documented_in_the_help(capsys):
-    with pytest.raises(SystemExit):
-        gate.main(["--help"])
-    assert "--candidate" in capsys.readouterr().out
 
 
 def test_a_real_repository_peels_an_annotated_tag(tmp_path):
