@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two guards on pull requests that steer a release version.
+"""Three guards on pull requests that steer a release version.
 
 The rc.13 cut went wrong when a plugin commit with a `Release-As: 0.1.1` footer also
 touched a root path, and release-please retargeted the root release PR to 0.1.1.
@@ -9,6 +9,9 @@ touched a root path, and release-please retargeted the root release PR to 0.1.1.
   candidate series, a base of `X.Y.Z-rc.N` allows `X.Y.Z-rc.N+1` or the stable `X.Y.Z`. A
   stable base `X.Y.Z` allows only the first candidate `A.B.C-rc.1` of a later version, the
   start of the next cycle in docs/release/candidates.md. No other version passes.
+* Any other PR: the root entry must hold the resting version of `RELEASE_MODE`. In candidate
+  mode that is a candidate, `X.Y.Z-rc.N`; in stable mode it is `X.Y.Z` or the last
+  candidate. A release PR changes it, so only this guard on other PRs reads it.
 * Any PR whose body has a `Release-As:` line: the changed paths must fall in one package of
   `release-please-config.json`. A path outside every package belongs to the root package.
   This check is advisory: release-please reads the footers of the commits on main, and a
@@ -32,6 +35,11 @@ from pathlib import Path
 
 ROOT_PACKAGE = "."
 RELEASE_BRANCH = "release-please--"
+RELEASE_MODES = ("candidate", "stable")
+# The root package's release mode, set by hand (docs/release/candidates.md, Promote to stable):
+# `candidate` while release-please cuts X.Y.Z-rc.N; `stable` from the going-stable pull request
+# until the first candidate of a later version lands. Only check_resting_version reads it.
+RELEASE_MODE = "candidate"
 # ASCII digits with no leading zero, matched whole: `\d` takes any Unicode digit, and `$` also
 # matches before a trailing newline.
 _NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -81,6 +89,29 @@ def check_release_version(base: object, head: object) -> list[str]:
     ]
 
 
+def check_resting_version(head: object, mode: str) -> list[str]:
+    """Outside a release PR, the root entry holds the resting version of release ``mode``.
+
+    In candidate mode that is the last candidate, `X.Y.Z-rc.N`: the prerelease strategy bumps
+    it to X.Y.Z-rc.N+1, and a stable version at rest would restart the count at rc.1 and reuse
+    a published PyPI version. In stable mode it is `X.Y.Z`, or the last candidate until the
+    stable release PR merges. A release PR moves the version on purpose, so
+    check_release_version judges it instead.
+    """
+    if mode not in RELEASE_MODES:
+        raise ValueError(f"unknown release mode {mode!r}; expected one of {RELEASE_MODES}")
+    version, errors = _version(head, "head")
+    if version is None:
+        return errors
+    if mode == "candidate" and version["n"] is None:
+        return [
+            f"the root release version is {version[0]}, not a candidate; in candidate mode the "
+            "manifest holds the last X.Y.Z-rc.N outside a release PR, so the next release PR "
+            "bumps N"
+        ]
+    return []
+
+
 def package_of(path: str, packages: list[str]) -> str:
     best = ROOT_PACKAGE
     for package in packages:
@@ -116,11 +147,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     errors: list[str] = []
+    head = json.loads(args.head_manifest.read_text(encoding="utf-8"))
     if args.head_ref.startswith(RELEASE_BRANCH):
         errors += check_release_version(
-            json.loads(args.base_manifest.read_text(encoding="utf-8")),
-            json.loads(args.head_manifest.read_text(encoding="utf-8")),
+            json.loads(args.base_manifest.read_text(encoding="utf-8")), head
         )
+    else:
+        errors += check_resting_version(head, RELEASE_MODE)
     packages = [
         p
         for p in json.loads(args.config.read_text(encoding="utf-8"))["packages"]

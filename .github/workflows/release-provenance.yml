@@ -3,7 +3,9 @@ name: Release provenance
 # Reusable gate for stable releases (bead slopvac-8l4.13.4). The cargo-dist
 # release workflow (release.yml) and the PyPI workflow (publish-pypi.yml) both
 # call it, so a stable `vX.Y.Z` tag cannot publish unless a passed candidate
-# (rc/vX.Y.Z-rc.N, a push run of publish-pypi.yml) tested the same tree.
+# (rc/vX.Y.Z-rc.N, a push run of publish-pypi.yml) tested the same tree. A stable tag runs
+# no heavy tier: it inherits the candidate's, so that run's `heavy / heavy-gate` and
+# "Heavy tier suites" jobs must each have succeeded, not been skipped.
 # Both callers only start on plain vX.Y.Z tags.
 
 # A maintainer can also dispatch it with a tag to run only the tag ruleset check,
@@ -74,9 +76,9 @@ jobs:
         run: |
           python3 scripts/release_provenance.py check-stable "$TAG" --repo "$REPO" --sha "$EVENT_SHA"
 
-      # A stable tag starts publish-pypi.yml and release.yml, and each runs its own
-      # release gate. This step makes each wait for the other's gate job, so a gate
-      # that fails in either workflow stops both. It reads Actions runs with the
+      # A stable tag starts publish-pypi.yml and release.yml; only publish-pypi.yml runs
+      # the release gate's items. release.yml passes it as the peer, so this step waits for
+      # that gate job, and a gate that fails there stops both workflows. It reads Actions runs with the
       # workflow token and fails closed. It needs exactly one push run of each workflow
       # for this tag and commit within ten minutes, so an older or a second push cannot
       # approve this one. A manual dispatch measures from the push it publishes.

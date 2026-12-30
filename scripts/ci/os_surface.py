@@ -10,12 +10,11 @@ Subcommands:
 
   plan        For test.yml's `changes` job. Reads EVENT_NAME, CHANGED_FILES (the JSON
               array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
-              adds the deleted paths that list leaves out, and writes two outputs to
-              GITHUB_OUTPUT: `os_legs`, the matrix rows of the blocking `rust-os` job, and
-              `os_legs_report_only`, the rows of the `rust-os-macos` job, which ci-gate does
-              not need (a temporary split). macOS is the only report-only leg. A pull request
-              runs the Linux legs whose surface it touches, except linux-arm64-musl; macOS
-              never runs on one. A merge group runs every leg whose surface it touches. Any
+              adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
+              rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
+              whose surface it touches, except linux-arm64-musl. A merge group runs every
+              Linux leg whose surface it touches. macOS never runs in either: its clippy runs
+              in `rust-build-checks` (a cross-check with zig) and its tests in heavy.yml. Any
               other event runs none here: nightly.yml and publish-pypi.yml run every leg
               through heavy.yml. A root config file, a lockfile, a workflow, a shared CI
               input, an unclassified path or an unreadable file list runs every leg the event
@@ -69,10 +68,10 @@ class Leg:
     # Whether a pull request may run the leg. macOS never does (owner rule), and
     # linux-arm64-musl, the union of two other legs, runs in the merge queue only.
     on_pull_request: bool = True
-    # Temporary (2026-12-23): the leg runs in the merge queue but ci-gate does not wait for
-    # it, because hosted macOS runners were not being acquired. Nightly and release
-    # candidates (heavy.yml) still require it. Revert when capacity is confirmed.
-    report_only_in_queue: bool = False
+    # Whether the merge queue may run the leg. macOS does not: hosted macOS runners made it
+    # the queue's last job, and its clippy runs in rust-build-checks, its tests in heavy.yml
+    # (nightly and every release candidate).
+    in_queue: bool = True
 
     @property
     def musl(self) -> bool:
@@ -152,7 +151,7 @@ LEGS = {
             "macos-latest",
             MACOS,
             on_pull_request=False,
-            report_only_in_queue=True,
+            in_queue=False,
         ),
     )
 }
@@ -278,7 +277,9 @@ def legs_for(event: str, files: Sequence[str] | None) -> list[Leg]:
     if event not in ("pull_request", "merge_group"):
         return []
     allowed = [
-        leg for leg in LEGS.values() if event == "merge_group" or leg.on_pull_request
+        leg
+        for leg in LEGS.values()
+        if (leg.in_queue if event == "merge_group" else leg.on_pull_request)
     ]
     if files is None:
         return allowed
@@ -428,24 +429,14 @@ def plan(environ: Mapping[str, str]) -> int:
         deleted = deleted_files(base)
         files = None if deleted is None else [*files, *deleted]
     legs = legs_for(environ.get("EVENT_NAME", ""), files)
-    event = environ.get("EVENT_NAME", "")
-    report_only = [
-        leg for leg in legs if leg.report_only_in_queue and event == "merge_group"
-    ]
-    blocking = [leg for leg in legs if leg not in report_only]
-    rows = json.dumps([matrix_row(leg) for leg in blocking], separators=(",", ":"))
-    report_rows = json.dumps(
-        [matrix_row(leg) for leg in report_only], separators=(",", ":")
-    )
+    rows = json.dumps([matrix_row(leg) for leg in legs], separators=(",", ":"))
     if files is None:
         print("The changed-file list is unreadable: every leg the event allows runs.")
     print(f"os_legs={rows}")
-    print(f"os_legs_report_only={report_rows}")
     output = environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as out:
             out.write(f"os_legs={rows}\n")
-            out.write(f"os_legs_report_only={report_rows}\n")
     return 0
 
 

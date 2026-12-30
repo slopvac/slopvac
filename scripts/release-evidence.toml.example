@@ -59,21 +59,6 @@ approver = ""
 candidate_tag = ""
 candidate = ""
 
-# Source: owner. The GitHub Action contract (bead slopvac-8l4.13.6). Evidence: the
-# approving review, with a link to the action-test.yml run on the candidate.
-[[item]]
-id = "action-contract"
-status = "pending"
-evidence = []
-approver = ""
-
-# Source: owner. The published pre-commit hook contract (bead slopvac-8l4.13.8).
-[[item]]
-id = "hook-contract"
-status = "pending"
-evidence = []
-approver = ""
-
 # Source: owner. docs/contract/policies.md approved (bead slopvac-8l4.2.12). The
 # conformance-contract command item checks its section 4 rows; this is the approval.
 [[item]]

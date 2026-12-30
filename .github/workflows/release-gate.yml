@@ -1,7 +1,9 @@
 # The release gate's command items, run on Linux before a release workflow signs, uploads
 # or publishes anything. publish-pypi.yml and release.yml call it as the job
 # `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
-# announces depends on that job.
+# announces depends on that job. release.yml names publish-pypi.yml as its peer: its call
+# runs only the `peer-gate` job, which waits for that run's gate, so a stable tag runs the
+# command items once.
 #
 # Read-only on purpose: `contents: read`, no secrets, no environment, and no cache
 # writes (a dispatch run on a branch could otherwise save one). The tracker and
@@ -19,13 +21,26 @@ on:
         description: "The tag this release run is for: rc/vX.Y.Z-rc.N or vX.Y.Z"
         required: true
         type: string
+      # A stable tag starts publish-pypi.yml and release.yml. Only publish-pypi.yml runs the
+      # gate's jobs; release.yml passes its peer here, and this workflow then runs one job that
+      # waits for that peer run's gate, axe and TypeScript SDK referee jobs on the same push
+      # (check-peer-gate of scripts/release_provenance.py) and fails unless all three succeeded.
+      peer-workflow:
+        description: "The release workflow whose gate run this call waits for instead of running the gate"
+        required: false
+        type: string
+        default: ""
+      own-workflow:
+        description: "The calling workflow's file name; the peer check needs it to find this push's run"
+        required: false
+        type: string
+        default: ""
   # A change to the gate runs it on a hosted runner before it merges. The paths are the
   # gate's own files; every other pull request skips this workflow.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - .github/workflows/release-gate.yml
-      - .github/actions/pinned-docutils/**
       - scripts/release_gate.py
       - scripts/release-gate.toml
       - tests/test_release_gate.py
@@ -33,7 +48,6 @@ on:
       - .github/workflows/a11y.yml
       - .github/workflows/ts-sdk-referee.yml
       - tests/a11y/**
-      - crates/slopvac-report/**
       # Only the gate's compat-preserve-python item runs this test (a plain pytest run
       # deselects it), so a change to it runs the gate.
       - tests/test_compat_uvx.py
@@ -50,15 +64,15 @@ jobs:
   release-gate:
     name: Release gate (command items)
     # A draft pull request runs nothing; marking it ready starts the run (see wheels.yml).
-    # A release call has no pull request, so this is true there.
-    if: github.event.pull_request.draft != true
+    # A release call has no pull request, so this is true there, unless it names a peer.
+    if: github.event.pull_request.draft != true && !inputs.peer-workflow
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read
     env:
-      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest
-      # command. Without this it skips when nextest is missing.
+      # No test of tests/contract that the gate runs needs nextest now. With this set, one
+      # that does fails here when nextest is missing instead of skipping.
       # The other SLOPVAC_REQUIRE_* variables of test.yml's `test` job guard tests the
       # gate's commands do not run: the Action and fork-review binary tests, cargo-delta
       # and the release signing tests.
@@ -98,23 +112,15 @@ jobs:
           enable-cache: false
 
       # The tagged tree must equal what the generators write. A candidate tag can point at a
-      # release-please branch whose own run has not passed yet. This is the one place the gate
-      # repeats the `generated` job of test.yml, so it installs the TypeScript SDK's generator
-      # (ts-sdk-types) with the same locked step.
+      # release-please branch whose own run has not passed yet. This is the one tag-side run of
+      # the `generated` part of test.yml's `fast-checks` job, so it installs the TypeScript SDK's
+      # generator (ts-sdk-types) with the same locked step. publish-pypi.yml runs this job once
+      # per tag, and release.yml's `peer-gate` waits for it.
       - name: Install the TypeScript SDK's generator
         run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
 
       - name: Generated files
         run: python3 scripts/generated.py
-
-      # The `golden::` items run the RST adapter, and the `accuracy` item reads the corpus's .rst
-      # entries through it. With SLOPVAC_RST_LIVE set, the RST tests fail instead of skipping
-      # when docutils is missing.
-      - name: Install the pinned docutils for the RST tests
-        uses: ./.github/actions/pinned-docutils
-
-      - name: Require the RST tests
-        run: echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
 
       # The `perf-installed-binary` item measures this binary.
       - name: Build the release binary
@@ -122,8 +128,8 @@ jobs:
 
       # The release-profile binary with its default styles, from a directory with no config:
       # the one check of the release build's exit code and summary over two documents. The
-      # `golden` item snapshots the exit code and summary of the debug binary, in the legacy
-      # and the default config, but never runs the release build.
+      # `golden::` tests snapshot the exit code and summary of the debug binary, in the legacy
+      # and the default config, but never run the release build.
       - name: Lint two documents with the release binary
         run: |
           BIN="$GITHUB_WORKSPACE/target/release/slopvac"
@@ -171,7 +177,7 @@ jobs:
   # every release job that needs `release-gate`.
   a11y:
     name: HTML report accessibility
-    if: github.event.pull_request.draft != true
+    if: github.event.pull_request.draft != true && !inputs.peer-workflow
     permissions:
       contents: read
     uses: ./.github/workflows/a11y.yml
@@ -181,7 +187,38 @@ jobs:
   # candidate or a release that fails it publishes nothing.
   ts-sdk-referee:
     name: TypeScript SDK referee
-    if: github.event.pull_request.draft != true
+    if: github.event.pull_request.draft != true && !inputs.peer-workflow
     permissions:
       contents: read
     uses: ./.github/workflows/ts-sdk-referee.yml
+
+  # A call that names a peer runs no gate job of its own: it waits for the peer's gate, axe and
+  # referee jobs on this push, so each stable tag runs the gate's items once.
+  peer-gate:
+    name: Release gate (peer run)
+    if: inputs.peer-workflow != ''
+    runs-on: ubuntu-24.04
+    # The peer check waits up to two hours (scripts/release_provenance.py).
+    timeout-minutes: 135
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the peer release gate
+        env:
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PEER: ${{ inputs.peer-workflow }}
+          OWN: ${{ inputs.own-workflow }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" \
+            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --own-workflow "$OWN" \
+            --run-id "$RUN_ID"

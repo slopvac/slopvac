@@ -35,6 +35,12 @@ RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
 # The 2.x path inside release.yml. It publishes a draft that release-please made and
 # never builds a 3.x artifact; the route job sends only tags before major 3 there.
 UNGATED_2X = {("release.yml", "publish-legacy-release")}
+# A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job waits
+# for that run (the `peer-gate` job of release-gate.yml).
+PEER_OF = {"release.yml": {"peer-workflow": "publish-pypi.yml", "own-workflow": "release.yml"}}
+# Test jobs that run beside the gate, not after it: they upload only their JUnit reports, and
+# the upload job needs both them and the gate.
+BESIDE_GATE = {("publish-pypi.yml", "heavy")}
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
@@ -105,7 +111,7 @@ def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
         name
         for name, job in jobs.items()
         if name != GATE
-        and (workflow, name) not in UNGATED_2X
+        and (workflow, name) not in UNGATED_2X | BESIDE_GATE
         and (publishes(job, docs) or STATUS_FUNCTION.search(str(job.get("if", ""))))
     ]
 
@@ -144,7 +150,9 @@ def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[s
     found = []
     if Path(job.get("uses", "")).name != GATE_WORKFLOW:
         found.append(f"{workflow}:{GATE} must call {GATE_WORKFLOW}")
-    if job.get("permissions") != {"contents": "read"}:
+    # A caller that waits for its peer's gate also reads the Actions runs.
+    allowed = {"contents": "read", **({"actions": "read"} if workflow in PEER_OF else {})}
+    if job.get("permissions") != allowed:
         found.append(f"{workflow}:{GATE} permissions are {job.get('permissions')!r}")
     for key in ("environment", "secrets", "steps"):
         if key in job:
@@ -167,7 +175,8 @@ def gate_workflow_problems(doc: dict) -> list[str]:
     for name, job in doc["jobs"].items():
         if "environment" in job:
             found.append(f"{GATE_WORKFLOW}:{name} sets an environment")
-        if job.get("permissions") != {"contents": "read"}:
+        allowed = {"contents": "read", **({"actions": "read"} if name == "peer-gate" else {})}
+        if job.get("permissions") != allowed:
             found.append(
                 f"{GATE_WORKFLOW}:{name} permissions are {job.get('permissions')!r}"
             )
@@ -296,12 +305,27 @@ def gate_run_step(docs: dict[str, dict]) -> dict:
 
 def test_the_gate_step_cannot_be_skipped_or_tolerate_its_failure(docs):
     # A step-level `if` or a `continue-on-error` leaves the job green without a passing
-    # gate. The job's own `if` is the draft skip and nothing else.
+    # gate. The job's own `if` is the draft skip and the peer skip (a caller that waits for
+    # its peer's gate) and nothing else.
     job = gate_job(docs)
     assert set(gate_run_step(docs)) == {"name", "run", "env"}
-    assert job["if"] == "github.event.pull_request.draft != true"
+    assert job["if"] == "github.event.pull_request.draft != true && !inputs.peer-workflow"
     assert "continue-on-error" not in job
     assert "continue-on-error" not in docs[GATE_WORKFLOW]
+
+
+def test_the_gate_regenerates_the_tagged_tree_before_its_command_items(docs):
+    # A candidate tag can point at a release-please branch whose own run has not passed, so
+    # the tag runs the one regenerate-and-diff check here: a stale generated file, such as
+    # packages/slopvac-plugin-ts/src/protocol.ts, fails the gate, and every publishing job
+    # needs the gate.
+    steps = gate_job(docs)["steps"]
+    runs = [s.get("run", "") for s in steps]
+    generated = [i for i, run in enumerate(runs) if "scripts/generated.py" in run]
+    gate = next(i for i, run in enumerate(runs) if "release_gate.py" in run)
+    assert len(generated) == 1 and generated[0] < gate
+    assert runs[generated[0]] == "python3 scripts/generated.py"
+    assert set(steps[generated[0]]) == {"name", "run"}
 
 
 # --- the gate learns which tag it runs for --------------------------------------

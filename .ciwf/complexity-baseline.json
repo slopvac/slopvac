@@ -361,8 +361,6 @@
     "scripts/ci/ci_plan.py::main": 16,
     "scripts/ci/fuzz_matrix.py::load_targets": 20,
     "scripts/ci/fuzz_matrix.py::plan": 16,
-    "scripts/ci/markdown_audit_reports.py::_is_config_source": 19,
-    "scripts/ci/markdown_audit_reports.py::routing_problems": 34,
     "scripts/ci/plugins_check.py::stable_tags": 25,
     "scripts/ci/plugins_check.py::top_changelog_version": 16,
     "scripts/ci/rust_test_filter.py::main": 16,

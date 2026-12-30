@@ -105,20 +105,15 @@ _SDK_CONFORMANCE = "conformance-sdk"
 # when its `run` equals the argv here, so editing release-gate.toml cannot swap
 # in a no-op, a looser filter or another runner. Items whose check does not
 # exist yet point at its future path and fail until it does.
+# The Rust suites the gate once ran itself (golden, accuracy, compat::preserve,
+# conformance, the HTML snapshots, migration_e2e) run in `heavy` with `scope: full` on
+# every candidate tag, which publish-pypi.yml runs beside this gate; its upload needs both.
+# Only tests no other release job runs stay here.
 TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
-    "golden": (*_NEXTEST, _module_tests("golden::")),
-    "accuracy": (*_NEXTEST, _module_tests("accuracy::")),
-    "compat-preserve": (*_NEXTEST, _module_tests("compat::preserve")),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
-    "conformance": (*_NEXTEST, _module_tests("conformance::")),
     # Scoped to the SDK's tests: a conformance test elsewhere (C5) must not stand in for V9.
     _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance", "packages/slopvac-plugin/tests"),
-    "html-snapshots": (
-        *_NEXTEST,
-        "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
-    ),
     "conformance-contract": (*_PYTEST, "tests/contract"),
-    "migration-e2e": (*_NEXTEST, _module_tests("migration_e2e::")),
     "perf-budgets": (*_NEXTEST, _module_tests("perf_budget::")),
     "perf-installed-binary": (
         "python3",
@@ -147,15 +142,16 @@ TARGET_TRIPLES = (
     "x86_64-unknown-linux-musl",
 )
 
-# Approvals a person gives. Each needs a passing record in the evidence file.
+# Approvals a person gives. Each needs a passing record in the evidence file. The GitHub
+# Action and pre-commit hook contracts have no record of their own: the action-contract job
+# and tests/test_pre_commit_hooks.py prove them on every change, and the release-validation
+# campaign covers their release check.
 MANDATORY_EVIDENCE: dict[str, str] = {
     "security-review": "Security review sign-off (plugin host, trust store, OCI client, extraction)",
     **{
         f"signed-artifacts-{triple}": f"Signed installed artifacts on {triple}"
         for triple in TARGET_TRIPLES
     },
-    "action-contract": "GitHub Action contract",
-    "hook-contract": "Published pre-commit hook contract",
     "policies-doc": "Policies document (docs/contract/policies.md) approved",
     "accessibility-manual-pass": "Manual keyboard and screen-reader pass (policies section 2.3)",
     "release-validation": "Release validation campaign approved on the final candidate",
@@ -1178,6 +1174,18 @@ def check_nightly(
     )
 
 
+def _report_only_on_a_candidate(kind: str | None, result: Result) -> Result:
+    """Keep a red or unreadable nightly from blocking a release candidate.
+
+    A candidate runs the whole suite itself (`heavy` with `scope: full`), so the nightly
+    item only reports there, with its status in the evidence. A stable tag still blocks.
+    """
+    if kind != "rc" or result.status == PASS:
+        return result
+    evidence = f"reported, not blocking a candidate: {result.status}: {result.evidence}"
+    return Result(result.id, result.title, PASS, evidence)
+
+
 _LATEST_ID = "latest-release"
 _LATEST_TITLE = "GitHub's latest release is a stable app release (vX.Y.Z)"
 
@@ -1242,13 +1250,12 @@ def run_gate(
     ]
     if nightly_repo:
         repo = nightly_repo
-        checked.append(
-            _guard(
-                _NIGHTLY_ID,
-                _NIGHTLY_TITLE,
-                lambda: check_nightly(runner, repo, waivers),
-            )
+        nightly = _guard(
+            _NIGHTLY_ID,
+            _NIGHTLY_TITLE,
+            lambda: check_nightly(runner, repo, waivers),
         )
+        checked.append(_report_only_on_a_candidate(kind, nightly))
     if release_repo:
         owner = release_repo
         checked.append(

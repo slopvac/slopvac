@@ -1,4 +1,4 @@
-"""The docs scope: how much documentation the prose gate and the Markdown audit lint.
+"""The docs scope: how much documentation the prose gate lints.
 
 `scripts/ci/docs_scope.py` decides it from the event and the changed paths. These tests feed
 it structured input and read the structured scope back. The workflow wiring is checked on the
@@ -56,7 +56,7 @@ def test_the_prose_gate_covers_every_suffix_the_cli_walk_lints():
         "pull_request", changed, PROSE_PATHS, suffixes=docs_scope.PROSE_SUFFIXES
     )
     assert result.files == ("docs/a.RST", "docs/b.md", "docs/notes.txt", "docs/p.html")
-    # The Markdown audit keeps the default and reads Markdown only.
+    # Without --prose the default reads Markdown only.
     assert docs_scope.scope("pull_request", changed, PROSE_PATHS).files == ("docs/b.md",)
 
 
@@ -70,12 +70,9 @@ def test_a_changed_starter_config_runs_its_own_gate_and_widens_nothing_else():
     [
         "slopvac.toml",
         "docs/slopvac.toml",
-        ".slopvac-markdown-audit.toml",
         "crates/slopvac-plugin-loader/core/categories/ai-residue.json",
         ".github/workflows/markdown-audit.yml",
-        ".github/actions/markdown-audit/action.yml",
         ".github/workflows/test.yml",
-        "scripts/ci/markdown_audit_reports.py",
     ],
 )
 def test_a_change_to_routing_or_lint_config_keeps_the_whole_tree(path):
@@ -104,7 +101,7 @@ def _load(name: str) -> dict:
 
 
 def _fast_steps() -> list[dict]:
-    """The steps of test.yml's `fast-checks` job, which holds the prose gate and the audit."""
+    """The steps of test.yml's `fast-checks` job, which holds the prose gate."""
     return _load("test.yml")["jobs"]["fast-checks"]["steps"]
 
 
@@ -196,66 +193,6 @@ def test_the_prose_gate_lints_what_the_scope_names(tmp_path, scope, docs):
 def test_the_prose_gate_with_no_changed_document_lints_only_a_changed_starter_config(tmp_path):
     scope = {"mode": "changed", "files": [], "template": False}
     assert _gate_calls(tmp_path, scope) == []
-
-
-def test_the_audit_of_a_pull_request_covers_only_the_changed_documents(tmp_path):
-    from markdown_audit_harness import run_audit
-
-    scope = tmp_path / "scope.json"
-    scope.write_text(json.dumps({"mode": "changed", "files": ["docs/a.md"], "template": False}))
-    done = run_audit(tmp_path, {"env": {"AUDIT_SCOPE_FILE": str(scope)}})
-    assert done.returncode == 0, done.stdout
-    entries = [json.loads(line.split(" ", 1)[1]) for line in done.stdout.splitlines() if line.startswith("FILE ")]
-    assert [e["path"] for e in entries] == ["docs/a.md"]
-
-
-def test_the_audit_with_no_changed_document_passes_without_a_linter_run(tmp_path):
-    from markdown_audit_harness import run_audit
-
-    scope = tmp_path / "scope.json"
-    scope.write_text(json.dumps({"mode": "changed", "files": [], "template": False}))
-    done = run_audit(tmp_path, {"env": {"AUDIT_SCOPE_FILE": str(scope)}})
-    assert done.returncode == 0, done.stdout
-    assert "COMMAND" not in done.stdout
-
-
-def test_the_audit_of_generated_documents_only_skips_the_authored_calls(tmp_path):
-    from markdown_audit_harness import run_audit
-
-    # `docs/journeys/INDEX.md` is generated, so the diff has no authored document and the
-    # CLI would reject the authored scan and the routing call, which have no targets.
-    scope = tmp_path / "scope.json"
-    scope.write_text(
-        json.dumps({"mode": "changed", "files": ["docs/journeys/INDEX.md"], "template": False})
-    )
-    done = run_audit(
-        tmp_path,
-        {"files": {"docs/journeys/INDEX.md": "# Index\n"}, "env": {"AUDIT_SCOPE_FILE": str(scope)}},
-    )
-    assert done.returncode == 0, done.stdout
-    commands = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("COMMAND ")]
-    assert commands == ["configured", "all-files"]
-    assert "ROUTING skipped" in done.stdout
-    entries = [json.loads(line.split(" ", 1)[1]) for line in done.stdout.splitlines() if line.startswith("FILE ")]
-    assert [(e["path"], e["class"]) for e in entries] == [("docs/journeys/INDEX.md", "generated")]
-
-
-def test_a_changed_document_is_checked_against_the_headings_of_an_unchanged_one(tmp_path):
-    from markdown_audit_harness import run_audit
-
-    scope = tmp_path / "scope.json"
-    scope.write_text(json.dumps({"mode": "changed", "files": ["docs/a.md"], "template": False}))
-    files = {
-        "docs/a.md": "# A\n\n[ok](b.md#present) [gone](b.md#absent)\n",
-        "docs/b.md": "# Present\n",
-    }
-    done = run_audit(tmp_path, {"files": files, "env": {"AUDIT_SCOPE_FILE": str(scope)}})
-    assert done.returncode == 0, done.stdout
-    (line,) = [x for x in done.stdout.splitlines() if x.startswith("LOCAL_LINK_AUDIT ")]
-    report = json.loads(line.split(" ", 1)[1])
-    assert report["broken"] == [
-        {"path": "docs/a.md", "link": "b.md#absent", "reason": "missing heading or anchor"}
-    ]
 
 
 def _commit(repo: Path, message: str) -> None:

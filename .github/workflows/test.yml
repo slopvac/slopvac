@@ -163,11 +163,9 @@ jobs:
       # The matrix rows of `rust-os`: the platform legs whose OS surface the change touches
       # (scripts/ci/os_surface.py). `[]` runs none.
       os_legs: ${{ steps.os.outputs.os_legs }}
-      # The report-only rows: macOS in the merge queue, run by `rust-os-macos`, which ci-gate
-      # does not need. Temporary (2026-12-23); `[]` runs none.
-      os_legs_report_only: ${{ steps.os.outputs.os_legs_report_only }}
       # `true` when `os_legs` holds a leg: the plan's `rust-os` entry, for the job condition.
       rust-os: ${{ steps.plan.outputs.rust-os }}
+      release-pr: ${{ steps.plan.outputs.release-pr }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,17 +314,22 @@ jobs:
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
           OS_LEGS: ${{ steps.os.outputs.os_legs }}
+          # The one release-please classification (ci_plan.py `release_pr`): a fork's branch
+          # never counts, and the prefix matches in case, which `startsWith` here would not.
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: python3 scripts/ci/ci_plan.py
 
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
   # pays for one runner and one setup instead of five jobs:
   #
-  # - quick: ruff, the hook manifests, the Rust pins, the fuzz locks, the gitleaks tree scan,
+  # - quick: the hook manifests, the Rust pins, the fuzz locks, the gitleaks tree scan,
   #   the merge-group dependency review and the first-party plugin checks;
   # - hooks: the repository's prek hooks (.pre-commit-config.yaml);
   # - lint suites: the agnix steering gate, lychee, markdownlint, the complexity budget,
-  #   shellcheck, pinact's version-comment check and this repository's own prose gate;
-  # - markdown audit: every tracked Markdown document (.github/actions/markdown-audit);
+  #   shellcheck, pinact's version-comment check and this repository's own prose gate,
+  #   which lints the whole tree on a forced run;
   # - generated: every committed generated file, regenerated and compared.
   #
   # Each part keeps the routing of the job it replaced: a step whose part the change did not
@@ -516,9 +519,7 @@ jobs:
 
       # --- quick ---------------------------------------------------------------------------
 
-      - name: Ruff
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' }}
-        run: uvx ruff@0.16.3 check tests scripts evals
+      # Ruff runs once, as the prek `ruff` hook of the hooks part, with the same command.
 
       - name: Validate hook JSON
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -592,17 +593,19 @@ jobs:
         id: hooks-tree
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
+          # The `changes` job's one release-please classification (scripts/ci/ci_plan.py).
+          RELEASE_PR: ${{ needs.changes.outputs.release-pr }}
         run: |
           set -euo pipefail
           ref=HEAD
-          if [ "$EVENT_NAME" = pull_request ] && [[ "$HEAD_REF" == release-please--* ]] &&
-            [ "$HEAD_REPO" = "$REPO" ]; then
-            ref="$HEAD_SHA"
+          if [ "$RELEASE_PR" = true ]; then
+            # The merge commit's second parent is the head this run tested. The bot force-pushes
+            # its branch, so the event's head SHA can name a commit the fetch no longer has.
+            ref="$(git rev-parse HEAD^2)"
+            if [ "$ref" != "$HEAD_SHA" ]; then
+              echo "::notice::hooks: the event's head $HEAD_SHA moved; reading the merged head"
+            fi
             echo "::notice::hooks: the release pull request's head $ref, not the merge commit"
           fi
           dir="$RUNNER_TEMP/hooks-tree"
@@ -660,8 +663,11 @@ jobs:
           # The `hygiene` job runs cargo-shear against the base; the unratcheted hook stays for
           # a local commit and is not installed here. The TypeScript SDK's type check needs
           # node_modules, which this worktree lacks; the required TypeScript SDK workflow
-          # (ts-sdk.yml) runs the same two checks.
-          SKIP: cargo-shear,ts-sdk-typecheck
+          # (ts-sdk.yml) runs the same two checks. The seven pytest hooks after them run
+          # selections the required `test-tools` lane runs too, on the queue and on every pull
+          # request their files select it for (tests/test_ci_pytest_lanes.py).
+          SKIP: >-
+            cargo-shear,ts-sdk-typecheck,ci-gate-routing,os-surface-routing,fuzz-campaign-roster,release-trust-pin,ci-tier-contracts,codspeed-routing,homebrew-smoke
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
         run: |
@@ -774,12 +780,11 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning {} +
 
-      # The prose gate and the Markdown audit both run the 3.x binary built from this checkout.
-      # No release exists to pin before 3.0.0, so the checkout is the version, and neither needs
-      # Vale. The binary comes from the cache that the `warm-cache` job of markdown-audit.yml
-      # writes on main; a change to Rust, a schema or a contract file misses it and builds. The
-      # audit runs on the `docs` class and the prose gate on `lint` and `docs`, so the `docs`
-      # class restores the binary for both. It lives under the runner's temp directory, not
+      # The prose gate runs the 3.x binary built from this checkout. No release exists to pin
+      # before 3.0.0, so the checkout is the version, and it needs no Vale. The binary comes from
+      # the cache that the `warm-cache` job of markdown-audit.yml writes on main; a change to
+      # Rust, a schema or a contract file misses it and builds. The prose gate runs on `lint` and
+      # `docs`, so the `docs` class restores the binary. It lives under the runner's temp directory, not
       # target/: the `generated` class runs rust-cache after this restore, and rust-cache
       # rewrites target/, which deleted a binary restored there (run 51649934902).
       - name: "docs: restore the trusted-main debug binary"
@@ -894,18 +899,6 @@ jobs:
           fi
           echo "slopvac exited $status"
           exit "$status"
-
-      # --- markdown audit ------------------------------------------------------------------
-      - name: "markdown audit: audit tracked Markdown"
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') &&
-          steps.history.outcome == 'success' && steps.uv.outcome == 'success' &&
-          steps.binary.outcome == 'success' &&
-          (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
-        uses: ./.github/actions/markdown-audit
-        with:
-          slopvac-bin: ${{ runner.temp }}/slopvac-bin/slopvac
 
       # --- generated -----------------------------------------------------------------------
       # Every committed generated file has one check: regenerate it in place, then fail on a git
@@ -1145,18 +1138,8 @@ jobs:
       # RUST_MODIFIED is `--workspace` or a list of `-p NAME` pairs that rust_scope.py checked
       # against a plain-name pattern, so the unquoted word splitting below is intended.
       # A push to main runs only the steps that compile into the saved cache: clippy and
-      # rustdoc. The merge-group run already ran the checks on this tree.
-      - name: Check formatting
-        if: github.event_name != 'push'
-        run: |
-          set -euo pipefail
-          if [ "$RUST_MODIFIED" = "--workspace" ]; then
-            cargo fmt --all --check
-          else
-            # shellcheck disable=SC2086
-            cargo fmt $RUST_MODIFIED --check
-          fi
-
+      # rustdoc. The merge-group run already ran the checks on this tree. Formatting is checked
+      # once, by the prek `cargo-fmt` hook of fast-checks (`cargo fmt --all --check`).
       - name: Clippy
         run: |
           # shellcheck disable=SC2086
@@ -1222,12 +1205,9 @@ jobs:
           ln -s "$dirs/ast-grep" "$bin/ast-grep"
           echo "$bin" >> "$GITHUB_PATH"
 
-      - name: Message registry checks
-        if: github.event_name != 'push'
-        run: |
-          ast-grep test
-          ast-grep scan
-
+      # The message-registry rules (`ast-grep test` and `ast-grep scan`) run once, as the prek
+      # `ast-grep` and `ast-grep-scan` hooks of fast-checks. The ast-grep install above serves
+      # the no-hand-json and user-text-literal steps below.
       # The checker reads the rule file with PyYAML, which uv.lock pins, so it runs under uv.
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -1244,7 +1224,10 @@ jobs:
       # A merge_group event has no labels and no PR payload, so the queue skips only the
       # growth comparison: the PR run enforced it at the reviewed head, and the queue requires
       # that run. Event data reaches the script through env vars, never inline.
+      # A release-please pull request from this repository skips it: it bumps versions and
+      # changelogs only, and the merge queue checks the merged tree.
       - name: No-hand-json allow list
+        if: ${{ needs.changes.outputs.release-pr != 'true' }}
         env:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -1670,12 +1653,14 @@ jobs:
           fi
           cargo build "${args[@]}" --locked --target x86_64-unknown-linux-musl
 
-      - name: "macOS: check"
+      # Clippy, not `cargo check`: the cross-check is the one lint of macOS-only code on a pull
+      # request or a queue entry. The macOS tests run in heavy.yml, nightly and on every candidate.
+      - name: "macOS: clippy"
         if: ${{ !cancelled() && steps.macos.outcome == 'success' && steps.zig.outcome == 'success' }}
         run: |
           # shellcheck disable=SC2086
-          cargo check $RUST_AFFECTED --all-targets --locked \
-            --target aarch64-apple-darwin
+          cargo clippy $RUST_AFFECTED --all-targets --locked \
+            --target aarch64-apple-darwin -- -D warnings
 
   # The heavy test tier (heavy.yml) on a manual dispatch. Every other run skips it, the merge
   # queue included, and ci-gate counts that skip as a pass. It still waits for the fast jobs
@@ -1686,9 +1671,9 @@ jobs:
   # The OS surface: each platform leg other than linux-x64 runs only the tests of the code
   # that behaves differently there (scripts/ci/os_surface.py, docs/testing-rust.md#os-surface).
   # A pull request runs linux-arm64 and linux-x64-musl when it touches their surface; the
-  # merge queue runs those, linux-arm64-musl and macos-arm64 the same way. The nightly run and every release
-  # candidate run every leg in heavy.yml. A leg builds only the targets it tests; the macOS
-  # leg also runs clippy on them, because no other job lints macOS-only code natively.
+  # merge queue runs those and linux-arm64-musl the same way. The nightly run and every release
+  # candidate run every leg in heavy.yml. A leg builds only the targets it tests. macOS runs in
+  # neither: rust-build-checks lints macOS-only code with clippy, and heavy.yml tests it.
   rust-os:
     name: Rust OS surface (${{ matrix.name }})
     needs: changes
@@ -1749,96 +1734,6 @@ jobs:
           cache-python: true
           cache-suffix: rust-pyenv
           ignore-nothing-to-cache: true
-
-      - name: Clippy for macOS
-        if: runner.os == 'macOS'
-        env:
-          LEG: ${{ matrix.name }}
-        run: python3 scripts/ci/os_surface.py clippy "$LEG" -- --locked -- -D warnings
-
-      - name: Test the OS surface
-        env:
-          LEG: ${{ matrix.name }}
-        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=fail
-
-      - name: Upload JUnit report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-os-${{ matrix.name }}
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-
-  rust-os-macos:
-    name: Rust OS surface, report-only (${{ matrix.name }})
-    needs: changes
-    if: >-
-      !cancelled() && github.event_name != 'push' && needs.changes.result == 'success' &&
-      needs.changes.outputs.os_legs_report_only != '[]'
-    runs-on: ${{ matrix.os }}
-    # Report-only in the merge queue, temporarily (2026-12-23): hosted macOS runners were not
-    # being acquired, and the cancelled leg failed ci-gate. ci-gate does not need this job, so
-    # a leg that never gets a runner cannot hold a queue entry; the run reports its own result.
-    # Revert when capacity is confirmed (bead slopvac-8l4.23.177 revert).
-    # The limit bounds execution only; it does not bound runner acquisition, so time spent
-    # waiting for a runner does not count. Hosted macOS arm64 runners are sometimes never
-    # assigned (bead slopvac-8l4.14.36), which this limit cannot end; that risk stays in the
-    # bead. The limit ends a stuck build or test run, and nextest's ci profile ends a hung
-    # test on its own.
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.os_legs_report_only) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Add the musl target
-        if: matrix.target
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends musl-tools
-          rustup target add "$TARGET"
-          echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"
-        env:
-          TARGET: ${{ matrix.target }}
-
-      # The nightly run of heavy.yml saves this cache on main, from the same leg.
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: os-${{ matrix.name }}
-          save-if: false
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: nextest@0.9.154
-
-      # The nextest setup script build-plugin-py-env builds the uv environment that the plugin
-      # host's SDK tests run on.
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.14.0"
-          enable-cache: true
-          cache-python: true
-          cache-suffix: rust-pyenv
-          ignore-nothing-to-cache: true
-
-      - name: Clippy for macOS
-        if: runner.os == 'macOS'
-        env:
-          LEG: ${{ matrix.name }}
-        run: python3 scripts/ci/os_surface.py clippy "$LEG" -- --locked -- -D warnings
 
       - name: Test the OS surface
         env:
@@ -2073,6 +1968,10 @@ jobs:
     timeout-minutes: 30
     env:
       UV_PYTHON: "3.14"
+      # tests/test_release_please_config.py checks the manifest's resting state (the last
+      # X.Y.Z-rc.N) on every pull request and queue entry but a release-please pull request from
+      # this repository, which moves the version on purpose and which release-guards.yml judges.
+      SLOPVAC_RELEASE_PR: ${{ needs.changes.outputs.release-pr }}
       # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
       SLOPVAC_REQUIRE_CARGO_DELTA: "1"
       # The release gate tests run its nextest command.
@@ -2267,8 +2166,12 @@ jobs:
   action-contract:
     name: Composite action contract
     needs: changes
+    # A release-please pull request skips it, as the plan does: both read the `changes` job's
+    # one classification (scripts/ci/ci_plan.py `release_pr`), which the queue and a push never
+    # match.
     if: >-
-      !cancelled() && needs.changes.result == 'success' && (
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.release-pr != 'true' && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.action == 'true'
       )

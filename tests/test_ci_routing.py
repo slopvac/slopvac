@@ -21,8 +21,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.ci_plan_runner import run_plan, run_plan_outputs, unnarrowed_mode
+from tests.ci_plan_runner import WHOLE, run_plan, run_plan_outputs, unnarrowed_mode
 from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import render
 from tests.workflow_files import load
 
 pytest_plugins = ["real_binary"]  # the real-binary fixtures
@@ -186,14 +187,10 @@ def run_fallback_build(script: str, tmp: Path) -> Path:
 
 
 def fallback_builds() -> list:
-    """The three fallback build steps, each with the binary restore step of its job."""
+    """The two fallback build steps, each with the binary restore step of its job."""
     jobs = [
         (JOBS["fast-checks"]["steps"], "docs: build the slopvac binary"),
         (load("markdown-audit.yml")["jobs"]["warm-cache"]["steps"], "Build the slopvac binary"),
-        (
-            load("markdown-audit.yml")["jobs"]["inventory-and-audit"]["steps"],
-            "Build the slopvac binary",
-        ),
     ]
     found = []
     for position, (steps, build_name) in enumerate(jobs):
@@ -350,8 +347,8 @@ RUST_JOBS = {
         ({"plugins"}, set()),
         ({"a11y"}, {"a11y"}),
         ({"accuracy"}, {"accuracy"}),
-        # The fuzz-lock check, the generated files, the lint suites and the Markdown audit
-        # are parts of fast-checks, which always runs.
+        # The fuzz-lock check, the generated files and the lint suites are parts of
+        # fast-checks, which always runs.
         ({"fuzz-locks"}, set()),
         ({"generated"}, set()),
         ({"docs"}, set()),
@@ -1142,6 +1139,7 @@ def test_the_plan_and_stages_are_written_side_by_side():
         "stages",
         "heavy",
         "rust-os",
+        "release-pr",
         *LANES,
         "rust_parts",
         "rust_parts_total",
@@ -1276,3 +1274,73 @@ def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code
         check=False,
     )
     assert (done.returncode != 0) == bool(code)
+
+
+PLAN_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
+
+
+# One event, read by the planner and by each job or step that skips on a release-please pull
+# request. GitHub's `startsWith` ignores case and Python's does not, so only the planner
+# classifies: the others read its `release-pr` output. The cases are the event payloads.
+RELEASE_PR_EVENTS = {
+    "release PR": ("pull_request", "release-please--branches--main", "slopvac/slopvac", True),
+    "mixed-case branch": ("pull_request", "Release-Please--test", "slopvac/slopvac", False),
+    "fork named like a release PR": (
+        "pull_request", "release-please--test", "someone/slopvac", False,
+    ),
+    "feature branch": ("pull_request", "feat/x", "slopvac/slopvac", False),
+    "merge queue": ("merge_group", "", "", False),
+}  # fmt: skip
+
+
+def release_pr_context(event: str, head_ref: str, head_repo: str) -> dict[str, object]:
+    return {
+        "github.event_name": event,
+        "github.head_ref": head_ref,
+        "github.event.pull_request.head.repo.full_name": head_repo or None,
+        "github.repository": "slopvac/slopvac",
+    }
+
+
+@pytest.mark.parametrize(
+    ("event", "head_ref", "head_repo", "release_pr"),
+    list(RELEASE_PR_EVENTS.values()),
+    ids=list(RELEASE_PR_EVENTS),
+)
+def test_the_planner_and_the_jobs_agree_on_a_release_pull_request(
+    event, head_ref, head_repo, release_pr
+):
+    context = release_pr_context(event, head_ref, head_repo)
+    env = {key: render(PLAN_STEP["env"][key], context) for key in ("HEAD_REF", "HEAD_REPO", "REPO")}
+    env |= {"EVENT_NAME": event, "ACTION": "true", "FORCE_ALL": str(event != "pull_request").lower()}
+    # The queue forces every suite, so it also passes the whole-workspace Rust scope.
+    written, printed = run_plan_outputs({**env, **WHOLE} if event != "pull_request" else env)
+    assert written is not None, printed
+    assert written["release-pr"] == str(release_pr).lower()
+    planned = json.loads(written["plan"])["action-contract"]
+    needs = {
+        "needs.changes.result": "success",
+        "needs.changes.outputs.action": "true",
+        "needs.changes.outputs.force_all": env["FORCE_ALL"],
+        "needs.changes.outputs.release-pr": written["release-pr"],
+    }
+    job = evaluate_expr(JOBS["action-contract"]["if"], {**context, **needs})
+    assert (planned, job) == (not release_pr, not release_pr)
+    (hand_json,) = [s for s in JOBS["rust-static"]["steps"] if s.get("name") == "No-hand-json allow list"]
+    assert evaluate_expr(hand_json["if"], {**context, **needs}) is not release_pr
+
+
+def test_no_job_of_the_release_pr_exception_reads_the_branch_name_itself():
+    # The concurrency group, `changes` and the carry route metadata-only events; they keep
+    # their own test of the ref, which predates the exception and never skips a check.
+    readers = {
+        "action-contract": JOBS["action-contract"]["if"],
+        "no-hand-json": next(
+            s["if"] for s in JOBS["rust-static"]["steps"] if s.get("name") == "No-hand-json allow list"
+        ),
+        "hooks": str(next(s for s in JOBS["fast-checks"]["steps"] if s.get("id") == "hooks-tree")),
+    }
+    assert {name: "head_ref" in text or "release-please--" in text for name, text in readers.items()} == (
+        dict.fromkeys(readers, False)
+    )
+    assert JOBS["changes"]["outputs"]["release-pr"] == "${{ steps.plan.outputs.release-pr }}"

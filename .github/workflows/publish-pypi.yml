@@ -142,7 +142,7 @@ jobs:
       tag: ${{ inputs.tag || github.ref_name }}
 
   evals:
-    name: Offline evals and migration end-to-end
+    name: Offline evals
     needs: [validate, release-gate]
     if: ${{ needs.validate.outputs.active == 'true' }}
     runs-on: ubuntu-24.04
@@ -175,8 +175,8 @@ jobs:
       - name: Offline accuracy gate
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^accuracy::/)'
 
-      - name: Migration end-to-end
-        run: cargo nextest run --workspace --no-tests=fail -E 'test(/^migration_e2e::/)'
+      # The migration end-to-end tests run once, in `heavy` (scope: full) on the candidate;
+      # a stable tag ships the candidate's tree.
 
   # The heavy test tier: the whole Rust suite on linux-x64, linux-arm64, the musl targets and
   # macOS (`scope: full`). Pull requests and the merge queue run only the OS surface of the
@@ -184,10 +184,13 @@ jobs:
   # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
   # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
   # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`.
+  # It runs beside `release-gate`, not after it: the Rust suites the gate once ran (golden,
+  # accuracy, compat preserve rows, conformance, HTML snapshots, migration end-to-end) run
+  # here only, `heavy-suites` checks that each of them ran, and `publish` needs all three.
   heavy:
-    needs: [validate, release-gate]
+    needs: [validate]
     if: >-
-      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      ${{ !cancelled() && needs.validate.result == 'success' &&
       needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
     permissions:
       contents: read
@@ -195,6 +198,39 @@ jobs:
     # Every shipped target runs the whole suite on a candidate, not only its OS surface.
     with:
       scope: full
+
+  # The six Rust suites the release gate once ran itself, each of which failed the gate when it
+  # selected no test, now run inside `heavy`'s broad `ci` and `nightly` profiles. This job reads
+  # the JUnit reports of heavy's linux-x64 partitions, the legs that run the whole suite in
+  # every scope, and fails unless each suite passed at least one test there
+  # (scripts/ci/heavy_suites.py). It reruns nothing. A missing artifact fails the download, and
+  # the script fails unless both profiles' reports are in each partition's artifact.
+  heavy-suites:
+    name: Heavy tier suites
+    needs: [validate, heavy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the first linux-x64 partition's reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: junit-linux-x64-1of2
+          path: junit/junit-linux-x64-1of2
+
+      - name: Download the second linux-x64 partition's reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: junit-linux-x64-2of2
+          path: junit/junit-linux-x64-2of2
+
+      - name: Require a passed test of each moved suite
+        run: python3 scripts/ci/heavy_suites.py junit
 
   wheels:
     name: Wheels
@@ -458,11 +494,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # No peer: this workflow runs the stable tag's one release gate, and release.yml's gate
+    # job waits for it.
     uses: ./.github/workflows/release-provenance.yml
-    with:
-      # A gate that fails in the cargo-dist workflow stops this upload too.
-      peer-workflow: release.yml
-      own-workflow: publish-pypi.yml
 
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
@@ -474,6 +508,7 @@ jobs:
       - release-gate
       - evals
       - heavy
+      - heavy-suites
       - wheels
       - archives
       - sign
@@ -489,7 +524,7 @@ jobs:
       needs.provenance.result == 'success' &&
       needs.sign-stable.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
-      needs.heavy.result == 'success' &&
+      needs.heavy.result == 'success' && needs.heavy-suites.result == 'success' &&
       needs.archives.result == 'success' && needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

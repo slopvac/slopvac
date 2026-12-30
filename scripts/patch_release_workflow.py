@@ -1115,17 +1115,20 @@ def _route_by_major_version(text: str) -> str:
 # provenance jobs then accept a skipped gate on a pull request and nowhere else. `sign`,
 # `host` and `announce` use `always()`, so each names the gate result itself.
 _GATE_JOB = """\
-  # Runs the release gate's command items. Read-only: no secrets, no environment.
-  # Tag runs only: a pull request never publishes. Exit 1 (an item failed) and exit 2
-  # (an item could not run) both fail the job.
+  # Waits for the release gate of publish-pypi.yml on this push, which runs the stable
+  # tag's one set of command items. Read-only: no secrets, no environment. Tag runs only:
+  # a pull request never publishes. A failed or missing peer gate fails the job.
   release-gate:
     needs: route
     if: ${{ needs.route.outputs.gated == 'true' && !github.event.pull_request }}
     permissions:
+      "actions": "read"
       "contents": "read"
     uses: ./.github/workflows/release-gate.yml
     with:
       tag: ${{ github.ref_name }}
+      peer-workflow: publish-pypi.yml
+      own-workflow: release.yml
 
 """
 _GATE_ROUTED_IF = "    if: ${{ needs.route.outputs.gated == 'true' }}\n"

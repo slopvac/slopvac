@@ -23,8 +23,8 @@ own; the `pytest` job holds the other two lanes and the live diagram adapter as 
 its key is true when any of the three is selected. Each lane is also an output of its own, which
 the `pytest` job's steps read.
 
-Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites, the
-Markdown audit and the generated files) runs on every gated event, and `rust-build-checks`
+Two more jobs hold parts: `fast-checks` (the quick checks, the prek hooks, the lint suites and
+the generated files) runs on every gated event, and `rust-build-checks`
 (the musl build and the macOS cross-check) runs on the `rust` class. A part the
 change did not select skips inside its job, which still passes.
 
@@ -127,6 +127,27 @@ def lane_plan(environ: dict[str, str]) -> dict[str, bool]:
     }
 
 
+# The branch prefix of release-please's pull requests, which it writes in lower case.
+RELEASE_BRANCH_PREFIX = "release-please--"
+
+
+def release_pr(environ: dict[str, str]) -> bool:
+    """A release-please pull request from this repository.
+
+    It reads EVENT_NAME, HEAD_REF (the event's head branch), HEAD_REPO (the head repository)
+    and REPO (this repository). A fork's branch never counts, whatever its name, and the prefix
+    must match in case. GitHub's `startsWith` ignores case, so the jobs and steps that skip on a
+    release pull request read this answer, the `release-pr` output, instead of testing the ref.
+    """
+    head_repo = environ.get("HEAD_REPO", "")
+    return (
+        environ.get("EVENT_NAME", "") == "pull_request"
+        and head_repo != ""
+        and head_repo == environ.get("REPO", "")
+        and environ.get("HEAD_REF", "").startswith(RELEASE_BRANCH_PREFIX)
+    )
+
+
 def plan(environ: dict[str, str]) -> dict[str, bool]:
     """One boolean per gated job: true when the job must run and succeed."""
     force_all = environ.get("FORCE_ALL", "") == "true"
@@ -164,7 +185,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "rust-build-checks": on("rust"),
         # The OS-surface legs that scripts/ci/os_surface.py planned from the changed files.
         "rust-os": environ.get("OS_LEGS", "") not in ("", "[]"),
-        "action-contract": on("action"),
+        # A release-please pull request bumps versions and changelogs only. Its run of the Action
+        # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
+        "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
     }
 
@@ -257,6 +280,7 @@ def main() -> int:
             out.write(f"stages={stage_text}\n")
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
             out.write(f"rust-os={'true' if result['rust-os'] else 'false'}\n")
+            out.write(f"release-pr={json.dumps(release_pr(environ))}\n")
             for key, runs in lane_plan(environ).items():
                 out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")
