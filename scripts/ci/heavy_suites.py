@@ -28,19 +28,23 @@ from pathlib import Path
 # The module filter of the old gate items: one leading module, the former test file of an
 # `it` binary, may stand before the suite's path.
 _MODULE = r"^([a-z0-9_]+::)?"
+# The tier prefix of .config/nextest.toml: a name segment that starts with `heavy_` or
+# `nightly_` moves the test to another profile, so a suite segment may carry one and still
+# name its suite.
+_TIER = r"((heavy|nightly)_)?"
 
 # Per suite: the binary its tests must be in (None for any) and the test-name pattern, the
-# selectors the gate items used.
+# selectors the gate items used, with a tier prefix allowed on each suite segment.
 SUITES: dict[str, tuple[str | None, re.Pattern[str]]] = {
-    "golden": (None, re.compile(_MODULE + "golden::")),
-    "accuracy": (None, re.compile(_MODULE + "accuracy::")),
-    "compat-preserve": (None, re.compile(_MODULE + "compat::preserve")),
-    "conformance": (None, re.compile(_MODULE + "conformance::")),
+    "golden": (None, re.compile(_MODULE + _TIER + "golden::")),
+    "accuracy": (None, re.compile(_MODULE + _TIER + "accuracy::")),
+    "compat-preserve": (None, re.compile(_MODULE + _TIER + "compat::" + _TIER + "preserve")),
+    "conformance": (None, re.compile(_MODULE + _TIER + "conformance::")),
     "html-snapshots": (
         "slopvac-report::it",
-        re.compile(r"^snapshots_all_formats::(binary_)?html$"),
+        re.compile("^" + _TIER + "snapshots_all_formats::" + _TIER + "(binary_)?html$"),
     ),
-    "migration-e2e": (None, re.compile(_MODULE + "migration_e2e::")),
+    "migration-e2e": (None, re.compile(_MODULE + _TIER + "migration_e2e::")),
 }
 
 # A testcase with one of these children did not pass. nextest writes `flakyFailure` and
@@ -50,7 +54,9 @@ _NOT_PASSED = ("failure", "error", "skipped")
 # The artifacts publish-pypi.yml's heavy-suites job downloads into DIR, one per linux-x64
 # partition of heavy.yml, and the nextest profiles whose report each one holds: heavy.yml's
 # upload step keeps `target/nextest/<profile>/junit.xml`, so a report lands at
-# `DIR/<partition>/<profile>/junit.xml`. Every suite runs under one of the two profiles.
+# `DIR/<partition>/<profile>/junit.xml`. Apart from the perf, TypeScript referee and validation
+# plugin selections, which run in profiles of their own, .config/nextest.toml runs every test in
+# one of the two: a `nightly_` name segment picks `nightly`, and the rest run in `ci`.
 PARTITIONS = ("junit-linux-x64-1of2", "junit-linux-x64-2of2")
 PROFILES = ("ci", "nightly")
 

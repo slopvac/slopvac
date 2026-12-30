@@ -37,7 +37,7 @@ def candidate_publishes(heavy: str) -> bool:
         "needs.heavy.result": heavy,
         **{
             f"needs.{job}.result": "success"
-            for job in ("release-gate", "evals", "wheels", "archives", "sign")
+            for job in ("release-gate", "evals", "heavy-suites", "wheels", "archives", "sign")
         },
     }
     return evaluate(publish["if"], context)

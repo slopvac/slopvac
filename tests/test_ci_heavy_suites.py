@@ -17,7 +17,7 @@ SPEC.loader.exec_module(suites)
 
 # One passing test of each suite, as nextest names them, with the suite each stands for.
 ONE_OF_EACH = {
-    ("slopvac::it", "golden::golden::rule_examples::config_1___legacy__::profile_1___strict__"): (
+    ("slopvac::it", "golden::golden::heavy_rule_examples::config_1___legacy__::profile_1___strict__"): (
         "golden"
     ),
     ("slopvac-engine::it", "accuracy::accuracy::no_rule_regressed_against_the_baseline"): (
@@ -121,6 +121,21 @@ def test_a_name_that_only_contains_the_suite_path_does_not_count():
     tests = [(b, n) for (b, n), s in ONE_OF_EACH.items() if s != "golden"]
     tests.append(("slopvac::it", "a::b::golden::case"))
     assert suites.missing_suites(tests) == ["golden"]
+
+
+@pytest.mark.parametrize("prefix", ["heavy_", "nightly_"])
+def test_a_tier_prefix_on_any_name_segment_keeps_the_test_in_its_suite(prefix):
+    # .config/nextest.toml picks a test's tier by a `heavy_` or `nightly_` prefix on a function
+    # or module name. A test renamed that way is still the same suite's test, so heavy-suites
+    # must still count it.
+    for (binary, name), suite in ONE_OF_EACH.items():
+        segments = name.split("::")
+        for index in range(len(segments)):
+            renamed = "::".join(
+                prefix + segment if n == index else segment for n, segment in enumerate(segments)
+            )
+            others = [(b, n) for (b, n), s in ONE_OF_EACH.items() if s != suite]
+            assert suites.missing_suites([*others, (binary, renamed)]) == [], renamed
 
 
 def test_the_four_reports_are_read_together(tmp_path):

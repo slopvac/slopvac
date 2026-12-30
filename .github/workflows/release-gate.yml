@@ -71,8 +71,8 @@ jobs:
     permissions:
       contents: read
     env:
-      # tests/contract/test_release_gate_selects_moved_tests.py lists the perf-budgets
-      # item's nextest selection. Without this it skips when nextest is missing.
+      # No test of tests/contract that the gate runs needs nextest now. With this set, one
+      # that does fails here when nextest is missing instead of skipping.
       # The other SLOPVAC_REQUIRE_* variables of test.yml's `test` job guard tests the
       # gate's commands do not run: the Action and fork-review binary tests, cargo-delta
       # and the release signing tests.

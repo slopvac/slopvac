@@ -52,7 +52,6 @@ SKIPPED_PYTEST_HOOKS = (
     "fuzz-campaign-roster",
     "release-trust-pin",
     "ci-tier-contracts",
-    "nextest-tier-functions",
     "codspeed-routing",
     "homebrew-smoke",
 )
