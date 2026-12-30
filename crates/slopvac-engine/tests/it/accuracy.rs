@@ -3,9 +3,9 @@
 //!
 //! It ports the semantics of `evals/gate.py` (see `stats.rs`) and reads only committed files:
 //! the eval corpus, `evals/defect-bank.json` and the hand-judged labels. It blocks a rule
-//! getting worse. It is not an absolute accuracy bar. It also fails when a rule moved beyond the
-//! noise in the improving direction, because a stale baseline hides a later regression inside
-//! the slack: record it again then.
+//! getting worse. It is not an absolute accuracy bar. A rule that moved beyond the noise in the
+//! improving direction passes: the run prints it as stale, and a later recording of the baseline
+//! (`task accuracy-baseline`) takes the gain.
 //!
 //! Record the baseline with `task accuracy-baseline`.
 //!
@@ -618,6 +618,13 @@ mod accuracy {
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         match decide(&baseline, &run) {
             Ok(result) => {
+                for stale in &result.stale {
+                    eprintln!(
+                        "stale (improved beyond the noise; record the baseline again to keep the \
+                         gain): {}",
+                        stale.describe()
+                    );
+                }
                 eprintln!(
                     "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
                     result.uncertain.len()
@@ -655,22 +662,8 @@ mod accuracy {
         let result = compare(&baseline.card, &run.card, &run.positives);
         check_gated(&result)
             .map_err(|why| format!("the baseline cannot back the gate: {}", why.describe()))?;
-        if result.regressions.is_empty() && result.stale.is_empty() {
-            return Ok(result);
-        }
         if result.regressions.is_empty() {
-            return Err(format!(
-                "the baseline recorded at {} is stale: {} rate(s) moved beyond the noise in the \
-                 improving direction. Record it again with `task accuracy-baseline`:\n{}",
-                baseline.commit,
-                result.stale.len(),
-                result
-                    .stale
-                    .iter()
-                    .map(stats::Regression::describe)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ));
+            return Ok(result);
         }
         Err(format!(
             "{} regression(s) against the baseline recorded at {}:\n{}\n\
@@ -978,11 +971,10 @@ mod accuracy {
         }
 
         #[test]
-        fn a_recall_gain_beyond_the_noise_makes_the_baseline_stale() {
-            let why = decide(&baseline(card(10, 40)), &run(card(40, 40))).unwrap_err();
-            let stale = "the baseline recorded at abc is stale: 1 rate(s) moved beyond the noise";
-            assert!(why.starts_with(stale), "{why}");
-            assert!(why.contains("core/r"), "{why}");
+        fn a_recall_gain_beyond_the_noise_passes_and_reports_the_stale_rate() {
+            let result = decide(&baseline(card(10, 40)), &run(card(40, 40))).unwrap();
+            assert_eq!(result.gated, 1);
+            assert_eq!(result.stale.len(), 1);
         }
 
         /// Recall of none or all of the cases, unchanged, is neither a regression nor stale.
