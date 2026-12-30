@@ -1,0 +1,70 @@
+name: After the release
+
+# A cargo-dist post-announce job (`post-announce-jobs` in dist-workspace.toml): dist's release.yml
+# calls it once `announce` has created the tag vX.Y.Z and its GitHub Release.
+#
+# `tagged` relabels the merged release PR `autorelease: tagged`. The root package sets
+# `skip-github-release` in stable mode, so release-please leaves the PR `autorelease: pending`,
+# and opens no new release PR while a merged one carries that label.
+#
+# `pypi` starts publish-pypi.yml on the tag. PyPI Trusted Publishing names that file, and PyPI
+# refuses a trusted publisher inside a reusable workflow, so the upload cannot be a dist job. The
+# tag was created with GITHUB_TOKEN, whose pushes start no workflow; a workflow_dispatch does.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  tagged:
+    name: Mark the release PR tagged
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-app
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
+
+      - name: Relabel the merged release PR
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          BRANCH: release-please--branches--main
+        run: |
+          set -euo pipefail
+          prs="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "$BRANCH" \
+            --label 'autorelease: pending' --json number --jq '.[].number')"
+          if [ "$(printf '%s\n' "$prs" | grep -c .)" -ne 1 ]; then
+            echo "::error::expected one merged release PR labelled 'autorelease: pending' on $BRANCH, found: ${prs:-none}"
+            exit 1
+          fi
+          gh pr edit "$prs" --repo "$GITHUB_REPOSITORY" \
+            --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'
+
+  pypi:
+    name: Start the PyPI upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publish-pypi.yml on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
+          gh workflow run publish-pypi.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" \
+            -f tag="$tag" -f dry-run=false

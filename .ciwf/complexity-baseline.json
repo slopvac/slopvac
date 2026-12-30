@@ -397,7 +397,6 @@
     "scripts/gen_sdk_models.py::generate_values": 25,
     "scripts/generated.py::main": 27,
     "scripts/install-agnix-hooks.py::main": 24,
-    "scripts/patch_release_workflow.py::check_callees": 25,
     "scripts/perf/binary_bench.py::cmd_run": 17,
     "scripts/perf/maxrss.c::main": 17,
     "scripts/perf/perf.py::_run_hyperfine": 56,

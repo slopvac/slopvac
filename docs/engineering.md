@@ -693,7 +693,7 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 - CI also lints the guidance text that `slopvac prime write`, `slopvac prime review` and `slopvac prime report` print, because users and agents read it. The step "Gate the rendered prime guidance" runs `scripts/ci/gate_prime_prose.sh` in the `action-test.yml` job, after that job builds the binary. The script renders every CLI-reachable conditional branch of the three topics (19 files) and lints them with `.github/action-fixtures/slopvac-v3.toml`. The binary renders the `report` branch for consent off or unset, which is the same on every channel. The binary takes its channel from its own version, so both consent-on branches, stable and release candidate, come from the example `prime_report` in `slopvac-agents`. The example renders the topic through the library with the channel it is given. Any lint exit above 0 fails it, including exit 2. To run it locally, build the binary and give the script a missing or empty output directory: `cargo build -p slopvac && bash scripts/ci/gate_prime_prose.sh target/debug/slopvac .github/action-fixtures/slopvac-v3.toml /tmp/prime-prose`. The script exits 2 and changes nothing when that path is a symlink, a file, a non-empty directory (an entry named only with newlines counts) or a directory it cannot list and write. It also exits 2 when it cannot create the parent directory, but `mkdir -p` may already have created some leading components of that path. A new branch in a topic needs a new render in the script and an entry in `tests/test_prime_prose_gate.py`. That test compares the conditions in the templates with the keys of a table kept by hand in the test, so a new condition fails it until the table lists it. It does not check renders: review by hand that each key maps to a render in the script, and that a branch reusing a condition already listed has its own render. Source: [`gate_prime_prose.sh`](../scripts/ci/gate_prime_prose.sh), [`action-test.yml`](../.github/workflows/action-test.yml).
 - Verify each documentation claim against the code. Source: [`AGENTS.md`](../AGENTS.md).
 - `docs/journeys/journeys.py` is a verbatim copy of `scripts/journeys.py` from the `journey-init` skill of the user-journeys package, and `docs/journeys/FORMAT.md` is a verbatim copy of that skill's `templates/FORMAT.md`. Never edit or format either file. To update them, copy the new upstream files over them. The ruff command in CI checks `tests`, `scripts` and `evals`, so it leaves the helper out. After a change under `docs/journeys/`, run `python3 docs/journeys/journeys.py index docs/journeys`, then `python3 docs/journeys/journeys.py lint docs/journeys`, which exits 0 when the structure is valid. Source: [`docs/journeys/README.md`](journeys/README.md).
-- CI credentials that write (pushes, releases, packages, settings) come from a GitHub App installation token minted with only the permissions they need. Never use a personal access token. Use `GITHUB_TOKEN` only for reads, except where an approved departure says otherwise. `id-token: write` asks for an OIDC token and is not a repository write, so this rule does not cover it. A repository test, `tests/test_workflow_write_permissions.py`, fails on any other `GITHUB_TOKEN` write. Why: an installation token is short-lived and scoped to named permissions, and a personal token outlives the job and carries its owner's reach. Sources: the maintainer rule on tokens, and the release app in [`release.yml`](../.github/workflows/release.yml) and [`release-provenance.yml`](../.github/workflows/release-provenance.yml).
+- CI credentials that write (pushes, releases, packages, settings) come from a GitHub App installation token minted with only the permissions they need. Never use a personal access token. Use `GITHUB_TOKEN` only for reads, except where an approved departure says otherwise. `id-token: write` asks for an OIDC token and is not a repository write, so this rule does not cover it. A repository test, `tests/test_workflow_write_permissions.py`, fails on any other `GITHUB_TOKEN` write. Why: an installation token is short-lived and scoped to named permissions, and a personal token outlives the job and carries its owner's reach. Sources: the maintainer rule on tokens, and the release app in [`release-sign.yml`](../.github/workflows/release-sign.yml), [`release-after.yml`](../.github/workflows/release-after.yml) and [`release-provenance.yml`](../.github/workflows/release-provenance.yml).
 
 ## Complexity ratchet
 
@@ -1209,9 +1209,32 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The attestation actions store the signed statement with the workflow token's `attestations` scope, next to the job's OIDC identity, which is what binds the statement to the workflow run.
   - Alternatives: none, because an App token carries no run identity and the scope exists only on the workflow token.
   - Scope: the `prerelease` job in `publish-pypi.yml` and the `build-local-artifacts` job in `release.yml`.
-  - Residual risk: a compromised step in those jobs can attest an artifact as this workflow, which is why the jobs hold no other write.
+  - Residual risk: a compromised step in those jobs can attest an artifact as this workflow, which is why the jobs hold no other write besides the `contents: write` of the next departure.
   - Revisit when GitHub lets an App installation token create attestations.
 - Source: [`publish-pypi.yml`](../.github/workflows/publish-pypi.yml), [`release.yml`](../.github/workflows/release.yml)
+
+### GITHUB_TOKEN contents: write in cargo-dist's release workflow
+
+- Departure: `GITHUB_TOKEN` with workflow-level `contents: write` in `release.yml`
+- Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
+- Reason:
+  - `release.yml` is `dist generate` output, committed unedited. dist grants the workflow `contents: write`, and its `announce` job creates the tag and the GitHub Release with `GITHUB_TOKEN`. dist has no setting that gives `announce` another token.
+  - Alternatives: patching the generated file, which the owner rejected on 2026-12-30 (slopvac-8l4.23.177.117).
+  - Scope: the jobs of `release.yml` without their own `permissions:` block: `plan`, `build-global-artifacts`, `host` and `announce`. Only a user with write access can start the workflow, through `workflow_dispatch`.
+  - Residual risk: a compromised step in those jobs can write repository contents. The branch rulesets keep it from changing `main`, and the tag rulesets keep it from moving or deleting a release tag.
+  - Revisit when dist lets a job take a minted token.
+- Source: [`release.yml`](../.github/workflows/release.yml), [`dist-workspace.toml`](../dist-workspace.toml)
+
+### GITHUB_TOKEN actions: write to start the release workflows
+
+- Departure: `GITHUB_TOKEN` with job-scoped `actions: write` to dispatch `release.yml` and `publish-pypi.yml`
+- Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
+- Reason:
+  - A merged stable release PR starts `release.yml` with the tag (`stable-release` in `release-please.yml`), and the release starts `publish-pypi.yml` on its tag (`pypi` in `release-after.yml`). GitHub starts a `workflow_dispatch` run from `GITHUB_TOKEN`, and the release app holds no Actions permission.
+  - Scope: the `stable-release` job in `release-please.yml` and the `pypi` job in `release-after.yml`, with the `custom-release-after` caller job of `release.yml` that caps it. Each job runs one `gh workflow run` and no repository code.
+  - Residual risk: a compromised step in those jobs can start, rerun or cancel workflow runs of this repository. A started run still needs its own environment approvals to sign or publish.
+  - Revisit when the release app is granted Actions: write.
+- Source: [`release-please.yml`](../.github/workflows/release-please.yml), [`release-after.yml`](../.github/workflows/release-after.yml)
 
 ### GITHUB_TOKEN issues: write for the nightly tracking issue
 

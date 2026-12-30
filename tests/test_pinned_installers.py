@@ -36,14 +36,6 @@ PINNED = {
         "dist",
         ".tar.xz",
     ),
-    "install_cargo_cyclonedx.sh": (
-        (
-            "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/"
-            "cargo-cyclonedx-0.5.5/cargo-cyclonedx-"
-        ),
-        "cargo-cyclonedx",
-        ".tar.xz",
-    ),
     "install_cargo_auditable.sh": (
         (
             "https://github.com/rust-secure-code/cargo-auditable/releases/download/"
@@ -73,7 +65,7 @@ def _target() -> str:
 
 
 # Tool/platform pairs the upstream release does not build; the script exits before curl.
-UNSUPPORTED = {("install_cargo_cyclonedx.sh", "aarch64-unknown-linux-gnu")}
+UNSUPPORTED: set[tuple[str, str]] = set()
 
 
 def _skip_if_unsupported(script: str) -> None:
