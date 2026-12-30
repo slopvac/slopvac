@@ -120,16 +120,35 @@ impl SetInfo {
 
 /// The notice data for `config` when its `[[plugins]]` entries list variables that `plugins`,
 /// its set, does not grant, because `config` is not the run's root config. `shown` names the
-/// config file as the report shows it.
+/// config file as the report shows it. A plugin that the config's lock records as a data plugin
+/// has no process, so its list has no effect and the notice leaves it out (config.md,
+/// section 1.3.1). A lock that cannot be read records no kind, and the notice keeps every id.
 pub(crate) fn env_ignored(
     config: &LoadedConfig,
     plugins: &RunPlugins,
     shown: &dyn Fn(&Path) -> String,
 ) -> Option<PluginEnvNestedIgnoredNoticeData> {
     let ids = plugins.env_ignored();
-    (!ids.is_empty()).then(|| {
-        PluginEnvNestedIgnoredNoticeData::new(shown(&config_file(config)), ids.iter().cloned())
-    })
+    if ids.is_empty() {
+        return None;
+    }
+    let data: BTreeSet<String> = plugins.lock().map_or_else(
+        |_| BTreeSet::new(),
+        |lock| {
+            lock.plugins()
+                .iter()
+                .filter(|p| p.kind == slopvac_plugins::lock::PluginKind::Data)
+                .map(|p| p.id.to_string())
+                .collect()
+        },
+    );
+    let ids: Vec<String> = ids
+        .iter()
+        .filter(|id| !data.contains(*id))
+        .cloned()
+        .collect();
+    (!ids.is_empty())
+        .then(|| PluginEnvNestedIgnoredNoticeData::new(shown(&config_file(config)), ids))
 }
 
 /// The checked load of one set, and the lock it was checked against.
