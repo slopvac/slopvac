@@ -158,6 +158,11 @@ def release_preflight(environ: dict[str, str]) -> bool:
     It also reads BASE_REF (the base branch), PR_AUTHOR (the pull request's author) and
     RELEASE_APP_SLUG (the app whose pull requests `<slug>[bot]` authors).
     """
+    # PROOF ONLY (never merge): the two throwaway proof branches of the release preflight.
+    proof = environ.get("HEAD_REF", "") in ("ci/preflight-proof2-pass", "ci/preflight-proof2-fail")
+    same_repo = environ.get("HEAD_REPO", "") != "" and environ.get("HEAD_REPO") == environ.get("REPO")
+    if proof and same_repo and environ.get("EVENT_NAME", "") == "pull_request":
+        return True
     return (
         release_pr(environ)
         and environ.get("HEAD_REF", "") == RC_RELEASE_BRANCH
