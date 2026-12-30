@@ -295,6 +295,9 @@ pub struct MemorySource {
     /// Files of the tree whose bytes the pass did not keep because each is over the largest
     /// cap of any file a load reads. They are listed, and a read refuses them as too large.
     over: std::collections::BTreeSet<String>,
+    /// Whether the directory the pass read lists more entries or levels than a plugin may, as
+    /// [`list_files_in`] counts them. The listing of [`PluginSource::files`] then refuses it.
+    too_many_entries: bool,
 }
 
 impl MemorySource {
@@ -314,7 +317,11 @@ impl MemorySource {
         files: std::collections::BTreeMap<String, Vec<u8>>,
         over: std::collections::BTreeSet<String>,
     ) -> Self {
-        Self { files, over }
+        Self {
+            files,
+            over,
+            too_many_entries: false,
+        }
     }
 
     /// The captured bytes of the file at `path`, when the source holds one.
@@ -348,6 +355,16 @@ impl MemorySource {
     }
 }
 
+impl MemorySource {
+    /// This source, read from a directory that [`list_files_in`] refuses with
+    /// [`SourceError::TooManyEntries`], so its own listing refuses as that of the directory would.
+    #[must_use]
+    pub fn listing_too_many_entries(mut self) -> Self {
+        self.too_many_entries = true;
+        self
+    }
+}
+
 impl PluginSource for MemorySource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         self.text(MANIFEST_FILE, MAX_FILE_BYTES)
@@ -366,6 +383,9 @@ impl PluginSource for MemorySource {
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {
+        if self.too_many_entries {
+            return Err(SourceError::TooManyEntries);
+        }
         let mut files: Vec<String> = self
             .files
             .keys()

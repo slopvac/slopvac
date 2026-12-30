@@ -552,6 +552,58 @@ mod conformance {
         assert!(!trust_file(&sandbox).exists());
     }
 
+    /// A project directory with more entries than a plugin may hold, which `plugins validate`
+    /// refuses with `plugin-too-many-entries` (`plugins_author`): a lint run that loads it in
+    /// place, trusted, refuses it with the same code, so the two agree on the limit (plugins.md,
+    /// section 8).
+    #[test]
+    fn lint_and_validate_refuse_the_same_over_full_plugin_directory() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let plugin = project.join("plugins/style");
+        fs::create_dir_all(plugin.join("extra")).unwrap();
+        // The `provides` glob makes both list the directory.
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        for n in 0..1100 {
+            fs::write(plugin.join(format!("extra/{n}.txt")), "").unwrap();
+        }
+        fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(project.join("a.md"), "Some text.\n").unwrap();
+        let (exit, _, stderr) = ran(sandbox.slopvac().args([
+            "--offline",
+            "plugins",
+            "add",
+            "style",
+            "--source",
+            "plugins/style",
+        ]));
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        let out = sandbox
+            .slopvac_trusting_data()
+            .args(["--offline", "lint", "--format", "json", "a.md"])
+            .output()
+            .unwrap();
+        let report = serde_json::from_slice::<serde_json::Value>(&out.stdout);
+        assert!(report.is_ok(), "{}", String::from_utf8_lossy(&out.stdout));
+        let report = report.unwrap();
+        assert_eq!(out.status.code(), Some(2), "{report}");
+        let codes: Vec<&str> = report["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"plugin-too-many-entries"), "{report}");
+    }
+
     /// The `.error` object of a `--json` run of the `plugins` group.
     fn json_error(cmd: &mut Command) -> (Option<i32>, serde_json::Value) {
         let out = cmd.output().unwrap();

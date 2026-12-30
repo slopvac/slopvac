@@ -1106,6 +1106,13 @@ fn load_inner(
             #[cfg(feature = "test-support")]
             after_hash.as_deref_mut(),
         )?;
+        // A project directory read in place is listed as `plugins validate` lists it, so a
+        // load that expands a `provides` glob refuses the directory that validate refuses for
+        // its entries. The listing reads names only.
+        let source = match tree.opened.as_ref().map(|o| crate::list_files_in(o.dir())) {
+            Some(Err(crate::SourceError::TooManyEntries)) => source.listing_too_many_entries(),
+            _ => source,
+        };
         let origin = match locked.kind {
             LockKind::Data => Source::Data,
             LockKind::Code => Source::Plugin,
