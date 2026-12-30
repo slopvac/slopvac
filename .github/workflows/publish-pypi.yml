@@ -158,7 +158,7 @@ jobs:
     permissions:
       actions: read
     # yamllint disable-line rule:line-length
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@9c20795b9297a8b6233b9f67adfa1e37ea099bb7 # feat/release-verified-run
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     with:
       workflow: test.yml
       name: release-dist
