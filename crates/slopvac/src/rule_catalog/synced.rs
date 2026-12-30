@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use slopvac_agents::prime::PluginNote;
 use slopvac_config::{LoadedConfig, UpgradeHelp};
-use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
-use slopvac_plugin_loader::{Budget, Packs, SyncedError, TrustQueryError};
+use slopvac_model::{PluginContentNotAppliedNoticeData, PluginId};
+use slopvac_plugin_loader::{Budget, Plugins, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::{Lockfile, read_project_lock};
 use slopvac_plugins::provenance::ProvenanceError;
 use slopvac_plugins::sync::Store;
@@ -24,7 +24,7 @@ use crate::plugin_loader::{AllowedNames, LoadRefusal, RecordedTrust};
 #[derive(Debug, Default)]
 pub(crate) struct RunPlugins {
     root: PathBuf,
-    ids: Vec<PackId>,
+    ids: Vec<PluginId>,
     /// The `[formats]` mappings of the root config.
     formats: super::formats::FormatMap,
     /// The help of a refusal for a plugin terms file newer than this build.
@@ -92,7 +92,7 @@ impl RunPlugins {
 
     /// The plugins `ids`, pinned by the lock of the project at `root`, as a run whose root
     /// config listed them would load them. Doctor checks each locked plugin this way.
-    pub(crate) fn listed(root: PathBuf, ids: Vec<PackId>) -> Self {
+    pub(crate) fn listed(root: PathBuf, ids: Vec<PluginId>) -> Self {
         Self {
             root,
             ids,
@@ -177,7 +177,7 @@ impl RunPlugins {
     }
 
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
-    /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
+    /// The core plugin loads first under the same run budget, and a plugin tagger may not emit a
     /// tag in `reserved`, the context tags that the run's genres declare. The rules of
     /// `built_in`, the sets the binary ships, count as the core's, so a plugin rule with one of
     /// their local ids is refused.
@@ -223,7 +223,7 @@ impl RunPlugins {
             return Ok((self.synced_from(None, purpose)?, None));
         }
         let lock = self.lock()?;
-        let packs = self.packs(
+        let plugins = self.plugins(
             &lock,
             reserved,
             built_in,
@@ -231,7 +231,7 @@ impl RunPlugins {
         )?;
         #[cfg(test)]
         test_seam::loaded();
-        let synced = self.synced_from(Some((Arc::new(packs), &lock)), purpose)?;
+        let synced = self.synced_from(Some((Arc::new(plugins), &lock)), purpose)?;
         Ok((synced, Some(lock)))
     }
 
@@ -270,13 +270,13 @@ impl RunPlugins {
     /// # Errors
     /// As [`RunPlugins::load_typed`], and `rules-budget-exceeded` when the load would cross a
     /// limit of the run budget.
-    pub(crate) fn packs(
+    pub(crate) fn plugins(
         &self,
         lock: &Lockfile,
         reserved: &[String],
         built_in: &[&RuleSet],
         budget: &mut Budget,
-    ) -> Result<Packs, Refused> {
+    ) -> Result<Plugins, Refused> {
         self.checked(lock, reserved, LoadFor::Run(built_in), budget)
     }
 
@@ -290,19 +290,19 @@ impl RunPlugins {
     /// As [`RunPlugins::load_typed`], after the load.
     pub(crate) fn synced_from(
         &self,
-        loaded: Option<(Arc<Packs>, &Lockfile)>,
+        loaded: Option<(Arc<Plugins>, &Lockfile)>,
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
-        let Some((packs, lock)) = loaded else {
+        let Some((plugins, lock)) = loaded else {
             super::formats::Routing::new(None, None, &self.formats, purpose)?;
             return Ok(Synced::default());
         };
-        let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs(), &self.upgrade)?;
-        let ignored = packs.ignored_settings();
-        // The core pack comes first. The binary's core rules come from the catalogue itself.
-        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(packs, lock, &self.ids, &self.formats, purpose)?;
+        let not_applied = super::not_applied::of(&self.ids, plugins.plugins());
+        let terms = crate::lint_terms::plugin_terms(&self.ids, plugins.plugins(), &self.upgrade)?;
+        let ignored = plugins.ignored_settings();
+        // The core plugin comes first. The binary's core rules come from the catalogue itself.
+        let sets = plugins.shared_rule_sets().into_iter().skip(1).collect();
+        let context = RunContext::of(plugins, lock, &self.ids, &self.formats, purpose)?;
         Ok(Synced {
             sets,
             not_applied,
@@ -318,7 +318,7 @@ impl RunPlugins {
     }
 
     /// The ids these plugins list, in config order.
-    pub(crate) fn ids(&self) -> &[PackId] {
+    pub(crate) fn ids(&self) -> &[PluginId] {
         &self.ids
     }
 
@@ -340,7 +340,7 @@ impl RunPlugins {
         if self.ids.is_empty() {
             return Ok(Vec::new());
         }
-        let packs = self
+        let plugins = self
             .checked(
                 &self.lock()?,
                 reserved,
@@ -348,7 +348,7 @@ impl RunPlugins {
                 &mut Budget::default(),
             )
             .map_err(|r| *r.error)?;
-        Ok(packs.prime_snippets().map(PluginNote::from).collect())
+        Ok(plugins.prime_snippets().map(PluginNote::from).collect())
     }
 
     /// The ids of the plugins whose `env` entries the config lists but this set does not
@@ -362,7 +362,7 @@ impl RunPlugins {
         self.allowed.names(id)
     }
 
-    /// The core pack and the listed plugins under `lock`, through the checked load for
+    /// The core plugin and the listed plugins under `lock`, through the checked load for
     /// `load_for`: the lock pin, the provenance floor, the revocations and the trust answer each
     /// apply.
     fn checked(
@@ -371,7 +371,7 @@ impl RunPlugins {
         reserved: &[String],
         load_for: LoadFor<'_>,
         budget: &mut Budget,
-    ) -> Result<Packs, Refused> {
+    ) -> Result<Plugins, Refused> {
         #[cfg(not(test))]
         let env: &dyn crate::env::Env = &crate::env::SystemEnv;
         #[cfg(test)]
@@ -406,7 +406,7 @@ impl RunPlugins {
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
         let loaded = match load_for {
-            LoadFor::Run(built_in) => Packs::with_synced_charging(
+            LoadFor::Run(built_in) => Plugins::with_synced_charging(
                 &self.ids,
                 lock,
                 &self.root,
@@ -419,7 +419,7 @@ impl RunPlugins {
                 reserved,
                 built_in,
             ),
-            LoadFor::Prime => Packs::with_synced_for_prime(
+            LoadFor::Prime => Plugins::with_synced_for_prime(
                 &self.ids,
                 lock,
                 &self.root,
@@ -507,7 +507,7 @@ pub(crate) struct Synced {
     /// The entries of the listed plugins' terms files, in config order.
     pub(crate) terms: crate::lint_terms::PluginTerms,
     /// Each `(plugin, key)` that a plugin's genre or style sets for another plugin, dropped.
-    pub(crate) ignored: Vec<(PackId, String)>,
+    pub(crate) ignored: Vec<(PluginId, String)>,
     /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's
     /// built-in ones serve.
     pub(crate) context: Option<RunContext>,

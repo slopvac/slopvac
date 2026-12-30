@@ -4,13 +4,13 @@ use semver::{Version, VersionReq};
 
 use crate::messages::sync as messages;
 
-use super::model::{LockError, Lockfile, PackId};
+use super::model::{LockError, Lockfile, PluginId};
 
-/// A locked pack with a newer version available.
+/// A locked plugin with a newer version available.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutdatedPack {
-    /// Pack id.
-    pub id: PackId,
+pub struct OutdatedLockedPlugin {
+    /// Plugin id.
+    pub id: PluginId,
     /// The locked version.
     pub locked: Version,
     /// The highest available version above `locked` that the config range
@@ -49,9 +49,9 @@ pub fn parse_version_req(text: &str) -> Result<VersionReq, LockError> {
     VersionReq::parse(text).map_err(|e| fail(messages::req_invalid(text, &e)))
 }
 
-/// Finds locked packs that have a newer version available.
+/// Finds locked plugins that have a newer version available.
 ///
-/// Only packs with an entry in `ranges` are checked. `available` maps a pack id
+/// Only plugins with an entry in `ranges` are checked. `available` maps a plugin id
 /// to the versions a registry offers. The function does no I/O.
 ///
 /// A prerelease version satisfies a range only when a comparator in the range
@@ -61,10 +61,10 @@ pub fn parse_version_req(text: &str) -> Result<VersionReq, LockError> {
 #[must_use]
 pub fn outdated(
     lock: &Lockfile,
-    ranges: &BTreeMap<PackId, VersionReq>,
-    available: &BTreeMap<PackId, Vec<Version>>,
-) -> Vec<OutdatedPack> {
-    lock.packs()
+    ranges: &BTreeMap<PluginId, VersionReq>,
+    available: &BTreeMap<PluginId, Vec<Version>>,
+) -> Vec<OutdatedLockedPlugin> {
+    lock.plugins()
         .iter()
         .filter_map(|locked| {
             let req = ranges.get(&locked.id)?;
@@ -72,7 +72,7 @@ pub fn outdated(
             let newer = || versions.iter().filter(|v| **v > locked.version);
             let update = newer().filter(|v| req.matches(v)).max().cloned();
             let newest = newer().filter(|v| v.pre.is_empty()).max().cloned();
-            (update.is_some() || newest.is_some()).then(|| OutdatedPack {
+            (update.is_some() || newest.is_some()).then(|| OutdatedLockedPlugin {
                 id: locked.id.clone(),
                 locked: locked.version.clone(),
                 update,

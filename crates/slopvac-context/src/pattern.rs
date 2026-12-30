@@ -4,7 +4,7 @@ use slopvac_pcre2::{MatchError, Options, Regex};
 
 use crate::Error;
 
-/// Longest authored pattern a data pack may carry, in bytes as written
+/// Longest authored pattern a data plugin may carry, in bytes as written
 /// (`docs/contract/threat-model.md`). The `slopvac-pcre2` limit is larger because it also serves
 /// patterns that code builds.
 pub const MAX_PATTERN_BYTES: usize = 8192;

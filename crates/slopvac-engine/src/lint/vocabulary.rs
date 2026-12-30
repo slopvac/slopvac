@@ -291,8 +291,8 @@ impl Run<'_> {
                 };
                 out.push(self.finding(Candidate {
                     rule_id: sweep.loaded.id(),
-                    pack: sweep.set.pack(),
-                    category: CategoryName::of(sweep.set.pack(), sweep.loaded.category()),
+                    plugin: sweep.set.plugin(),
+                    category: CategoryName::of(sweep.set.plugin(), sweep.loaded.category()),
                     severity: sweep.active.severity,
                     message,
                     span,

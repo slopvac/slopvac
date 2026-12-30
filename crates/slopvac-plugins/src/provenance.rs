@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use slopvac_fs::{InputKind, WriteOptions};
 use thiserror::Error;
 
-use crate::lock::{LockedPack, PackId, SourceKind};
+use crate::lock::{LockedPlugin, PluginId, SourceKind};
 use crate::messages::provenance::{self as messages, ProvenancePhrase};
 use crate::oci::Reference;
 
@@ -49,7 +49,7 @@ pub enum ProvenanceError {
     #[error("{}", messages::downgrade(.id.as_str(), .origin, .change))]
     Downgrade {
         /// The plugin id.
-        id: PackId,
+        id: PluginId,
         /// The registry host and namespace of the floor, as `<registry>/<namespace>`.
         origin: String,
         /// How the lock entry changed, as a sentence from the catalog.
@@ -197,13 +197,13 @@ fn oci_origin(text: &str) -> Result<(String, String), crate::oci::OciError> {
     Ok((reference.registry.clone(), namespace.to_owned()))
 }
 
-/// The change of `pack` that breaks `floor` and its cause, or `None` when the entry meets it.
-fn change(floor: &Floor, pack: &LockedPack) -> Option<(String, DowngradeCause)> {
-    let kind = pack.source.kind();
+/// The change of `plugin` that breaks `floor` and its cause, or `None` when the entry meets it.
+fn change(floor: &Floor, plugin: &LockedPlugin) -> Option<(String, DowngradeCause)> {
+    let kind = plugin.source.kind();
     let SourceKind::Oci(text) = kind else {
         return Some((messages::kind_changed(kind.name()), DowngradeCause::Changed));
     };
-    if pack.signature.is_none() {
+    if plugin.signature.is_none() {
         return Some((
             ProvenancePhrase::SignatureDropped.as_static().to_owned(),
             DowngradeCause::SignatureDropped,
@@ -225,11 +225,11 @@ fn change(floor: &Floor, pack: &LockedPack) -> Option<(String, DowngradeCause)> 
     }
 }
 
-/// The floor that `pack` sets in `project`: a signed OCI entry whose source parses. Sync and
+/// The floor that `plugin` sets in `project`: a signed OCI entry whose source parses. Sync and
 /// update verified the signature of every entry they pass here, so its source parsed there.
-fn floor_of(project: &str, pack: &LockedPack) -> Option<Floor> {
-    let signature = pack.signature.as_ref()?;
-    let SourceKind::Oci(text) = pack.source.kind() else {
+fn floor_of(project: &str, plugin: &LockedPlugin) -> Option<Floor> {
+    let signature = plugin.signature.as_ref()?;
+    let SourceKind::Oci(text) = plugin.source.kind() else {
         return None;
     };
     let Ok((registry, namespace)) = oci_origin(text) else {
@@ -237,7 +237,7 @@ fn floor_of(project: &str, pack: &LockedPack) -> Option<Floor> {
     };
     Some(Floor {
         project: project.to_owned(),
-        id: pack.id.as_str().to_owned(),
+        id: plugin.id.as_str().to_owned(),
         source_kind: OCI.to_owned(),
         registry,
         namespace,
@@ -372,14 +372,14 @@ impl ProvenanceStore {
         Ok(self.read()?.floors)
     }
 
-    /// Check each of `packs`, the entries of the lock of the project at `project_root`, against
+    /// Check each of `plugins`, the entries of the lock of the project at `project_root`, against
     /// the floors of that project. Reads the record only: it creates and writes nothing. The
     /// record is read and checked even with `allow_downgrade`, which waives only the comparison.
     /// The canonical project root is compared with each stored key as a path, so a root that is
     /// not UTF-8 matches no floor, since no floor can be recorded for it.
     ///
     /// # Errors
-    /// [`ProvenanceError::Downgrade`] for the first entry, in the order of `packs`, that records
+    /// [`ProvenanceError::Downgrade`] for the first entry, in the order of `plugins`, that records
     /// no signature, has a source other than OCI, or names another registry host or namespace
     /// than its floor, unless `allow_downgrade`. [`ProvenanceError::Damaged`] or
     /// [`ProvenanceError::Io`] when the record cannot be used, and [`ProvenanceError::Io`] when
@@ -387,7 +387,7 @@ impl ProvenanceStore {
     pub fn check<'p>(
         &self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
         allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
         let file = self.read()?;
@@ -395,7 +395,7 @@ impl ProvenanceStore {
             return Ok(());
         }
         let root = canonical_root(project_root)?;
-        compare(&file, |project| Path::new(project) == root, packs)
+        compare(&file, |project| Path::new(project) == root, plugins)
     }
 
     /// Take the exclusive write guard and read the record under it, so a caller can check the
@@ -425,7 +425,7 @@ impl ProvenanceStore {
         })
     }
 
-    /// Record the floor that each signed OCI entry of `packs` sets in the project at
+    /// Record the floor that each signed OCI entry of `plugins` sets in the project at
     /// `project_root`, under the write guard: [`HeldRecord::record`].
     ///
     /// # Errors
@@ -433,11 +433,11 @@ impl ProvenanceStore {
     pub fn record<'p>(
         &self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
         accept_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
         self.hold()?
-            .record(project_root, packs, accept_downgrade, false)
+            .record(project_root, plugins, accept_downgrade, false)
     }
 
     /// Create the state directory, open it and take the exclusive guard lock, which is released
@@ -483,41 +483,41 @@ impl ProvenanceStore {
     }
 }
 
-/// The floor of `pack`'s id in `project`, when the record holds one.
-fn floor_for<'f>(file: &'f RecordFile, project: &str, pack: &LockedPack) -> Option<&'f Floor> {
-    floor_where(file, |key| key == project, pack)
+/// The floor of `plugin`'s id in `project`, when the record holds one.
+fn floor_for<'f>(file: &'f RecordFile, project: &str, plugin: &LockedPlugin) -> Option<&'f Floor> {
+    floor_where(file, |key| key == project, plugin)
 }
 
-/// The floor of `pack`'s id in the project whose stored key `is_project` accepts.
+/// The floor of `plugin`'s id in the project whose stored key `is_project` accepts.
 fn floor_where<'f>(
     file: &'f RecordFile,
     is_project: impl Fn(&str) -> bool,
-    pack: &LockedPack,
+    plugin: &LockedPlugin,
 ) -> Option<&'f Floor> {
     file.floors
         .iter()
-        .find(|f| is_project(&f.project) && f.id == pack.id.as_str())
+        .find(|f| is_project(&f.project) && f.id == plugin.id.as_str())
 }
 
-/// The refusal of `pack` for breaking `floor`, or `None` when the entry meets it.
-fn downgrade(floor: &Floor, pack: &LockedPack) -> Option<ProvenanceError> {
-    change(floor, pack).map(|(change, cause)| ProvenanceError::Downgrade {
-        id: pack.id.clone(),
+/// The refusal of `plugin` for breaking `floor`, or `None` when the entry meets it.
+fn downgrade(floor: &Floor, plugin: &LockedPlugin) -> Option<ProvenanceError> {
+    change(floor, plugin).map(|(change, cause)| ProvenanceError::Downgrade {
+        id: plugin.id.clone(),
         origin: floor.origin(),
         change,
         cause,
     })
 }
 
-/// The first of `packs` below its floor in the project whose stored key `is_project` accepts.
+/// The first of `plugins` below its floor in the project whose stored key `is_project` accepts.
 fn compare<'p>(
     file: &RecordFile,
     is_project: impl Fn(&str) -> bool,
-    packs: impl IntoIterator<Item = &'p LockedPack>,
+    plugins: impl IntoIterator<Item = &'p LockedPlugin>,
 ) -> Result<(), ProvenanceError> {
-    for pack in packs {
+    for plugin in plugins {
         if let Some(e) =
-            floor_where(file, &is_project, pack).and_then(|floor| downgrade(floor, pack))
+            floor_where(file, &is_project, plugin).and_then(|floor| downgrade(floor, plugin))
         {
             return Err(e);
         }
@@ -558,12 +558,12 @@ impl HeldRecord {
     pub fn check<'p>(
         &self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
         allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
         if !allow_downgrade && !self.file.floors.is_empty() {
             let project = project_key(project_root)?;
-            compare(&self.file, |key| key == project, packs)?;
+            compare(&self.file, |key| key == project, plugins)?;
         }
         self.checked();
         Ok(())
@@ -578,19 +578,19 @@ impl HeldRecord {
     pub fn check_update<'p>(
         &self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
         allow_downgrade: bool,
-    ) -> Result<Vec<(&'p LockedPack, String)>, ProvenanceError> {
+    ) -> Result<Vec<(&'p LockedPlugin, String)>, ProvenanceError> {
         let mut deferred = Vec::new();
         if !allow_downgrade && !self.file.floors.is_empty() {
             let project = project_key(project_root)?;
-            for pack in packs {
-                let Some(floor) = floor_for(&self.file, &project, pack) else {
+            for plugin in plugins {
+                let Some(floor) = floor_for(&self.file, &project, plugin) else {
                     continue;
                 };
-                match (downgrade(floor, pack), &floor.pending) {
+                match (downgrade(floor, plugin), &floor.pending) {
                     (None, _) => {}
-                    (Some(_), Some(digest)) => deferred.push((pack, digest.clone())),
+                    (Some(_), Some(digest)) => deferred.push((plugin, digest.clone())),
                     (Some(e), None) => return Err(e),
                 }
             }
@@ -608,8 +608,8 @@ impl HeldRecord {
     pub fn confirm(
         &self,
         project_root: &Path,
-        locked: &LockedPack,
-        moved: Option<&LockedPack>,
+        locked: &LockedPlugin,
+        moved: Option<&LockedPlugin>,
         digest: &str,
     ) -> Result<(), ProvenanceError> {
         let project = project_key(project_root)?;
@@ -622,7 +622,7 @@ impl HeldRecord {
         }
     }
 
-    /// Record the floor that each signed OCI entry of `packs` sets in the project at
+    /// Record the floor that each signed OCI entry of `plugins` sets in the project at
     /// `project_root`, replacing the id's earlier floor, and write the record. A caller passes
     /// only entries whose signature it verified. With `accept_downgrade`, the floor of an id
     /// whose entry is not a signed OCI entry is removed. With `pending`, each new floor marks
@@ -635,20 +635,20 @@ impl HeldRecord {
     pub fn record<'p>(
         &mut self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
         accept_downgrade: bool,
         pending: bool,
     ) -> Result<(), ProvenanceError> {
         let project = project_key(project_root)?;
         let mut set = Vec::new();
         let mut cleared = Vec::new();
-        for pack in packs {
-            match floor_of(&project, pack) {
+        for plugin in plugins {
+            match floor_of(&project, plugin) {
                 Some(mut floor) => {
-                    floor.pending = pending.then(|| pack.digest.to_string());
+                    floor.pending = pending.then(|| plugin.digest.to_string());
                     set.push(floor);
                 }
-                None if accept_downgrade => cleared.push(pack.id.as_str().to_owned()),
+                None if accept_downgrade => cleared.push(plugin.id.as_str().to_owned()),
                 None => {}
             }
         }
@@ -670,7 +670,7 @@ impl HeldRecord {
         self.write()
     }
 
-    /// Clear the pending successor of each floor of `packs` in the project at `project_root`,
+    /// Clear the pending successor of each floor of `plugins` in the project at `project_root`,
     /// once the lock holds those entries.
     ///
     /// # Errors
@@ -678,19 +678,19 @@ impl HeldRecord {
     pub fn clear_pending<'p>(
         &mut self,
         project_root: &Path,
-        packs: impl IntoIterator<Item = &'p LockedPack>,
+        plugins: impl IntoIterator<Item = &'p LockedPlugin>,
     ) -> Result<(), ProvenanceError> {
         if let Some(hook) = &self.store.hooks.clearing {
             hook();
         }
         let project = project_key(project_root)?;
         let mut changed = false;
-        for pack in packs {
+        for plugin in plugins {
             if let Some(floor) = self
                 .file
                 .floors
                 .iter_mut()
-                .find(|f| f.project == project && f.id == pack.id.as_str())
+                .find(|f| f.project == project && f.id == plugin.id.as_str())
                 && floor.pending.take().is_some()
             {
                 changed = true;

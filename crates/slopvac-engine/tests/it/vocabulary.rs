@@ -396,7 +396,7 @@ fn fallback_owners_report_a_blocklist_message_without_open_placeholders() {
     let off_sets: [&[&str]; 3] = [&[owner], &[owner, wrong], &[owner, wrong, forms]];
     for off in off_sets {
         let set = slopvac_rules::RuleSet::load_dir(
-            &slopvac_model::PackId::new("core").unwrap(),
+            &slopvac_model::PluginId::new("core").unwrap(),
             &core,
             // The core patterns are trusted, as in the embedded core load.
             &slopvac_rules::CompileOptions {

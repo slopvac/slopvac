@@ -1,10 +1,10 @@
-//! What packs supply to the layer stack: style presets, genre chains and pack configs.
+//! What plugins supply to the layer stack: style presets, genre chains and plugin configs.
 
 use crate::source::Setting;
 
-/// A config file that a pack ships.
+/// A config file that a plugin ships.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackFile {
+pub struct PluginFile {
     /// Path shown in provenance, `plugin:<id>/<path>`.
     pub display: String,
     /// The file text.
@@ -20,9 +20,9 @@ pub struct PresetFailure {
     pub message: String,
 }
 
-/// Source of the layers that come from packs.
+/// Source of the layers that come from plugins.
 pub trait Presets {
-    /// The settings of a style preset, in layer `style`. `None` when no active pack has it.
+    /// The settings of a style preset, in layer `style`. `None` when no active plugin has it.
     fn style(&self, name: &str) -> Option<Vec<Setting>>;
 
     /// The style layers for the `styles` list, lowest first: one entry per layer. The default
@@ -54,6 +54,6 @@ pub trait Presets {
     /// The settings of a genre and of the genres it extends, lowest first, in layer `genre`.
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>>;
 
-    /// A config that a pack ships, named by an `extends = ["<plugin>:<name>"]` entry.
-    fn pack_config(&self, name: &str) -> Option<PackFile>;
+    /// A config that a plugin ships, named by an `extends = ["<plugin>:<name>"]` entry.
+    fn plugin_config(&self, name: &str) -> Option<PluginFile>;
 }

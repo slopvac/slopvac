@@ -298,7 +298,7 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         }
         SyncError::StoreMoved { path } => store_moved(Path::new(&under(path, root))),
         SyncError::DownloadReplaced
-        | SyncError::OfflinePackMissing { .. }
+        | SyncError::OfflinePluginMissing { .. }
         | SyncError::ManifestMismatch { .. }
         | SyncError::ManifestNoKind { .. }
         | SyncError::ManifestNotUtf8 { .. }
@@ -355,7 +355,7 @@ pub(crate) fn update_refusal_detail(root: &Path, e: &SyncError) -> Option<String
             return Some(candidate_manifest_mismatch(id, field));
         }
         SyncError::DownloadReplaced
-        | SyncError::OfflinePackMissing { .. }
+        | SyncError::OfflinePluginMissing { .. }
         | SyncError::ManifestNoKind { .. }
         | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }

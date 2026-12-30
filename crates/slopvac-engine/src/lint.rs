@@ -26,7 +26,7 @@ use slopvac_diagrams::{
 use slopvac_model::{
     AiSignal, BomMode, CategoryId, CategoryName, ContextTag, Contexts, Document, Edit, Extent,
     Finding, FindingError, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource,
-    KebabName, LineCol, NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError,
+    KebabName, LineCol, NonEmptyString, Notice, NoticeData, NoticeLevel, PluginId, PositionError,
     RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
@@ -60,8 +60,8 @@ use vocabulary::Vocabulary;
 
 /// The id of the finding for a directive that does not hold.
 const INVALID_SUPPRESSION: &str = "meta.invalid-suppression";
-/// The pack that owns the findings of the engine itself.
-const ENGINE_PACK: &str = crate::CORE_PACK;
+/// The plugin that owns the findings of the engine itself.
+const ENGINE_PLUGIN: &str = crate::CORE_PLUGIN;
 
 /// What kind of file an [`Input`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -313,7 +313,7 @@ pub enum EngineError {
     #[error("{}", crate::messages::bad_range(.0))]
     BadRange(String),
     /// Context lookups looked at more tags than the document allows, so the findings that
-    /// depend on them cannot be trusted and the document is not checked. A pack that puts many
+    /// depend on them cannot be trusted and the document is not checked. A plugin that puts many
     /// kinds of tag on one table cell, with rules that match across the cell's lines, causes
     /// it.
     #[error("{}", crate::messages::EngineText::TagLookupBudget { limit: *.limit })]
@@ -1266,7 +1266,7 @@ impl Engine {
         let mut weighted: HashSet<CategoryName> = HashSet::new();
         for (s, set) in self.sets.iter().enumerate() {
             for (c, category) in set.categories().iter().enumerate() {
-                let name = CategoryName::of(set.pack(), category.id());
+                let name = CategoryName::of(set.plugin(), category.id());
                 let meta = self.settings.categories.get(&name);
                 if meta.is_some_and(|d| d.weight.is_some()) {
                     weighted.insert(name.clone());
@@ -2097,7 +2097,7 @@ fn category_of(id: &RuleId) -> CategoryName {
     let local = id.local();
     let category = CategoryId::new(local.split_once('.').map_or(local, |(c, _)| c))
         .unwrap_or_else(|_| meta_category());
-    PackId::new(id.pack()).map_or_else(
+    PluginId::new(id.plugin()).map_or_else(
         |_| CategoryName::from(category.clone()),
         |plugin| CategoryName::of(&plugin, &category),
     )
@@ -2334,7 +2334,7 @@ fn prose_inputs<'a>(
 /// A finding before it gets its position.
 struct Candidate<'r> {
     rule_id: &'r RuleId,
-    pack: &'r PackId,
+    plugin: &'r PluginId,
     category: CategoryName,
     severity: Severity,
     message: String,
@@ -2481,7 +2481,7 @@ impl Run<'_> {
             NonEmptyString::new(c.message).map_err(|e| EngineError::Internal(e.to_string()))?;
         Finding::new(
             c.rule_id.clone(),
-            c.pack.clone(),
+            c.plugin.clone(),
             c.category,
             c.severity,
             message,
@@ -2492,7 +2492,7 @@ impl Run<'_> {
         .with_contexts(contexts(kinds))
         .with_matched_text(c.matched_text)
         .with_provenance(Some(RuleProvenance {
-            pack: c.pack.clone(),
+            plugin: c.plugin.clone(),
             version: None,
             source: None,
         }))
@@ -2769,7 +2769,7 @@ impl Run<'_> {
             .map(|gate| self.prepared(tags, rule, gate));
         let mut kinds = match &gate {
             // Only the kinds the gate names matter, so ask for those: the cost then does not
-            // grow with the kinds a pack's taggers put on the same text, nor with the kinds
+            // grow with the kinds a plugin's taggers put on the same text, nor with the kinds
             // the gate names.
             Some(gate) if detectors.is_empty() => kinds_among(tags, span, covering, &gate.wanted),
             _ if gate.is_some() || !detectors.is_empty() => kinds_of(tags, span, covering),
@@ -2857,8 +2857,8 @@ impl Run<'_> {
                 out.push(
                     Finding::new(
                         loaded.id().clone(),
-                        set.pack().clone(),
-                        CategoryName::of(set.pack(), loaded.category()),
+                        set.plugin().clone(),
+                        CategoryName::of(set.plugin(), loaded.category()),
                         active.severity,
                         message,
                         start,
@@ -2868,7 +2868,7 @@ impl Run<'_> {
                     .with_matched_text(matched)
                     .measured()
                     .with_provenance(Some(RuleProvenance {
-                        pack: set.pack().clone(),
+                        plugin: set.plugin().clone(),
                         version: None,
                         source: None,
                     }))
@@ -2974,8 +2974,8 @@ impl Run<'_> {
                 out.push(
                     self.finding(Candidate {
                         rule_id: loaded.id(),
-                        pack: set.pack(),
-                        category: CategoryName::of(set.pack(), loaded.category()),
+                        plugin: set.plugin(),
+                        category: CategoryName::of(set.plugin(), loaded.category()),
                         severity: active.severity,
                         // The 2.x report folded the whitespace left where `{match}` was empty.
                         message: format_message(rule.message.as_str(), "", "")
@@ -3067,8 +3067,8 @@ impl Run<'_> {
         };
         Ok(Some(Candidate {
             rule_id: loaded.id(),
-            pack: set.pack(),
-            category: CategoryName::of(set.pack(), loaded.category()),
+            plugin: set.plugin(),
+            category: CategoryName::of(set.plugin(), loaded.category()),
             severity: active.severity,
             message: format_message(
                 rule.message.as_str(),
@@ -3485,8 +3485,8 @@ impl Run<'_> {
         if self.suppressed(hit.rule.as_str(), &exceptions, span) {
             return Ok(None);
         }
-        let pack =
-            PackId::new(hit.rule.pack()).map_err(|e| EngineError::Internal(e.to_string()))?;
+        let plugin =
+            PluginId::new(hit.rule.plugin()).map_err(|e| EngineError::Internal(e.to_string()))?;
         let rule_id = hit.rule.clone();
         let message = rule.map_or_else(
             || hit.message.clone(),
@@ -3494,7 +3494,7 @@ impl Run<'_> {
         );
         self.finding(Candidate {
             rule_id: &rule_id,
-            pack: &pack,
+            plugin: &plugin,
             category: category_of(&rule_id),
             severity: active.severity,
             message,
@@ -3554,8 +3554,9 @@ impl Run<'_> {
 
     /// One `meta.invalid-suppression` error for each directive that does not hold.
     fn invalid_directives(&self) -> Result<Vec<Finding>, EngineError> {
-        let pack = PackId::new(ENGINE_PACK).map_err(|e| EngineError::Internal(e.to_string()))?;
-        let rule_id = RuleId::new(format!("{ENGINE_PACK}:{INVALID_SUPPRESSION}"))
+        let plugin =
+            PluginId::new(ENGINE_PLUGIN).map_err(|e| EngineError::Internal(e.to_string()))?;
+        let rule_id = RuleId::new(format!("{ENGINE_PLUGIN}:{INVALID_SUPPRESSION}"))
             .map_err(|e| EngineError::Internal(e.to_string()))?;
         self.directives
             .invalid
@@ -3563,9 +3564,9 @@ impl Run<'_> {
             .map(|invalid| {
                 self.finding(Candidate {
                     rule_id: &rule_id,
-                    pack: &pack,
+                    plugin: &plugin,
                     category: CategoryName::of(
-                        &pack,
+                        &plugin,
                         &CategoryId::new("meta")
                             .map_err(|e| EngineError::Internal(e.to_string()))?,
                     ),

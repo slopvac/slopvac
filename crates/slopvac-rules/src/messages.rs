@@ -7,7 +7,7 @@
 
 use slopvac_messages::{Catalog, Entry};
 
-use crate::PackBudget;
+use crate::PluginBudget;
 
 /// The text of each [`crate::LoadErrorKind`] variant.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -197,7 +197,7 @@ pub(crate) fn file_too_large(cap: u64) -> RulesMessage {
     RulesMessage::FileTooLarge { cap }
 }
 
-pub(crate) fn budget_exceeded(budget: PackBudget, limit: u64) -> RulesMessage {
+pub(crate) fn budget_exceeded(budget: PluginBudget, limit: u64) -> RulesMessage {
     RulesMessage::BudgetExceeded {
         limit,
         unit: budget.unit().to_owned(),

@@ -21,7 +21,7 @@ pub enum RegistryError {
         /// The supplier that tried to register it again.
         second: Box<Provenance>,
     },
-    /// A bare name is claimed by more than one pack. The stable code is `plugin-name-ambiguous`.
+    /// A bare name is claimed by more than one plugin. The stable code is `plugin-name-ambiguous`.
     #[error("{}", crate::messages::name_ambiguous(.name, .claims, .at.as_ref()))]
     Ambiguous {
         /// The bare name.
@@ -88,8 +88,8 @@ pub struct Entry<T> {
     pub provenance: Provenance,
 }
 
-/// Named items from several packs. A qualified name is unique; a bare name resolves only when
-/// one pack claims it.
+/// Named items from several plugins. A qualified name is unique; a bare name resolves only when
+/// one plugin claims it.
 #[derive(Debug, Clone)]
 pub struct Registry<T> {
     entries: BTreeMap<QualifiedName, Entry<T>>,
@@ -130,8 +130,8 @@ impl<T> Registry<T> {
         self.entries.get(name)
     }
 
-    /// Resolve user text: a qualified name (`pack:name`) looks up exactly, and a bare name must
-    /// be claimed by one pack.
+    /// Resolve user text: a qualified name (`plugin:name`) looks up exactly, and a bare name must
+    /// be claimed by one plugin.
     pub fn resolve(&self, text: &str) -> Result<&Entry<T>> {
         self.resolve_inner(text, None)
     }

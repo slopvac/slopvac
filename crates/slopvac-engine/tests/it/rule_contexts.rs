@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use common::{engine, rule, settings};
 use serde_json::Value;
 use slopvac_engine::{Engine, Input};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
 struct Case {
@@ -140,7 +140,7 @@ fn core_set() -> RuleSet {
     let core =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
     RuleSet::load_dir(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         &core,
         // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
         &CompileOptions {
@@ -381,7 +381,7 @@ fn procedural_rule_engine(rule: &str) -> Engine {
     rules.retain(|r| r["id"] == rule);
     assert_eq!(rules.len(), 1, "no rule {rule}");
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         vec![(PathBuf::from("ste-procedural.json"), category.to_string())],
         &CompileOptions {
             trusted_patterns: true,

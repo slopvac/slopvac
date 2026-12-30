@@ -187,18 +187,18 @@ pub(crate) enum ContextMessage {
     #[code("context-genre-signal-field-empty")]
     #[text("signal fields need at least one character")]
     GenreSignalFieldEmpty,
-    /// A pack name is not a plugin id.
+    /// A plugin name is not a plugin id.
     #[code("context-plugin-id-invalid")]
-    #[text("`{pack}` is not a plugin id")]
-    PluginIdInvalid { pack: String },
+    #[text("`{plugin}` is not a plugin id")]
+    PluginIdInvalid { plugin: String },
     /// Two genres share an id.
     #[code("context-genre-defined-twice")]
     #[text("genre `{genre}` is defined twice")]
     GenreDefinedTwice { genre: String },
     /// Two genres of one plugin share an id.
     #[code("context-genre-defined-twice-in-plugin")]
-    #[text("genre `{genre}` is defined twice in plugin `{pack}`")]
-    GenreDefinedTwiceInPlugin { genre: String, pack: String },
+    #[text("genre `{genre}` is defined twice in plugin `{plugin}`")]
+    GenreDefinedTwiceInPlugin { genre: String, plugin: String },
     /// A genre extends one that no definition provides.
     #[code("context-genre-extends-unknown")]
     #[text("genre `{genre}` extends unknown genre `{parent}`")]
@@ -472,7 +472,7 @@ mod tests {
                 "signal fields need at least one character",
             ),
             (
-                PluginIdInvalid { pack: "P".into() },
+                PluginIdInvalid { plugin: "P".into() },
                 "`P` is not a plugin id",
             ),
             (
@@ -482,7 +482,7 @@ mod tests {
             (
                 GenreDefinedTwiceInPlugin {
                     genre: "g".into(),
-                    pack: "p".into(),
+                    plugin: "p".into(),
                 },
                 "genre `g` is defined twice in plugin `p`",
             ),

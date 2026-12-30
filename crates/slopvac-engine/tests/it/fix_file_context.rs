@@ -8,7 +8,7 @@ use std::path::Path;
 use common::{category, matched, ruleset, settings};
 use serde_json::json;
 use slopvac_config::frontmatter::{self, Policy};
-use slopvac_config::{LoadedConfig, PackFile, Presets, Setting};
+use slopvac_config::{LoadedConfig, PluginFile, Presets, Setting};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{Engine, FileContext, FileFix, Input, Kind, Root, fix_file_in};
 use slopvac_model::{GenreRef, GenreResult, GenreSource};
@@ -19,7 +19,7 @@ const DECLARING: &str = "---\nslopvac:\n  v: 3\n  genre: reference\n---\nUse del
 const CONFIG: &str =
     "schema_version = 3\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"docs/ref/*.md\"]\n";
 
-/// No packs behind the loader: the guard covers the config reader, not the plugin host.
+/// No plugins behind the loader: the guard covers the config reader, not the plugin host.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -31,7 +31,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

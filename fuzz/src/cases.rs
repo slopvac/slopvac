@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
+use slopvac_config::{Code, ConfigError, PluginFile, Presets, Setting, load};
 use slopvac_engine::{FixReport, Input, fix_document};
 use slopvac_model::Document;
 
@@ -85,7 +85,7 @@ pub fn fix_document_case(case: &Case<'_>) -> usize {
     first.applied
 }
 
-/// No packs behind the loader: the target fuzzes the file graph alone.
+/// No plugins behind the loader: the target fuzzes the file graph alone.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -97,7 +97,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

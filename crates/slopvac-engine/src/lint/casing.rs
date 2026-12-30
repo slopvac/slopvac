@@ -87,8 +87,8 @@ impl Run<'_> {
                     };
                     out.push(self.finding(Candidate {
                         rule_id: loaded.id(),
-                        pack: set.pack(),
-                        category: CategoryName::of(set.pack(), loaded.category()),
+                        plugin: set.plugin(),
+                        category: CategoryName::of(set.plugin(), loaded.category()),
                         severity: active.severity,
                         message: format_message(rule.message.as_str(), source, &hit.expected),
                         span,

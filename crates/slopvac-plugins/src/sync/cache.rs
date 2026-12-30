@@ -14,7 +14,7 @@ use crate::extract::{
     ExecSource, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict_in,
     open_dir_at, open_tree_staging, verify_tree_capturing, verify_tree_capturing_in,
 };
-use crate::lock::{Digest as LockDigest, PackId};
+use crate::lock::{Digest as LockDigest, PluginId};
 use crate::messages::sync as messages;
 use crate::messages::transport::TransportText;
 use crate::oci::Digest;
@@ -55,7 +55,7 @@ pub enum TreeState {
 pub(crate) struct StagedArchive {
     staging: Arc<Dir>,
     name: String,
-    id: PackId,
+    id: PluginId,
     digest: Digest,
     size: u64,
     /// The cached blob the copy was made from, which its errors name.
@@ -271,7 +271,7 @@ fn create_new_options() -> DirOptions {
     opts
 }
 
-/// The per-user data directory of packs: extracted trees, the downloaded
+/// The per-user data directory of plugins: extracted trees, the downloaded
 /// artifacts they came from and the records that link a locked digest to a tree.
 ///
 /// ```text
@@ -320,7 +320,7 @@ pub struct Store {
     #[cfg(feature = "test-support")]
     tree_evict_fault: Option<i32>,
     /// Plugins whose cached files sync removed and fetched again in this run.
-    repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PackId>>>,
+    repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PluginId>>>,
 }
 
 /// What a test hangs on the lock of the store.
@@ -625,7 +625,7 @@ impl Store {
     fn new_copy(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
     ) -> Result<(StagedArchive, File), SyncError> {
         let failed = |e: &io::Error| SyncError::Store(messages::download_file(e));
@@ -755,7 +755,7 @@ impl Store {
     pub(super) fn blob(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
         max: u64,
     ) -> Result<Option<StagedArchive>, SyncError> {
@@ -779,7 +779,7 @@ impl Store {
     pub(super) fn lookup_blob(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
         max: u64,
     ) -> Result<Lookup, SyncError> {
@@ -800,7 +800,7 @@ impl Store {
     pub(super) fn stage_download(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         tmp: Download,
         digest: &Digest,
         max: u64,
@@ -829,7 +829,7 @@ impl Store {
     pub(super) fn stage_written(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
         max: u64,
     ) -> Result<StagedArchive, SyncError> {
@@ -858,7 +858,7 @@ impl Store {
     fn copy_verified(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
         max: u64,
     ) -> Result<Copied, SyncError> {
@@ -883,7 +883,7 @@ impl Store {
     fn stage_from(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
         max: u64,
         source: &mut File,
@@ -931,7 +931,7 @@ impl Store {
     pub(super) fn evict_blob(
         &self,
         lock: &StoreLock,
-        id: &PackId,
+        id: &PluginId,
         digest: &Digest,
     ) -> Result<(), SyncError> {
         match lock.blobs.remove_file(digest.hex()) {
@@ -953,20 +953,25 @@ impl Store {
     }
 
     /// Whether sync repaired a cached file of `id` since the last call, and clear the record.
-    pub(super) fn take_repaired(&self, id: &PackId) -> bool {
+    pub(super) fn take_repaired(&self, id: &PluginId) -> bool {
         self.repaired
             .lock()
             .is_ok_and(|mut repaired| repaired.remove(id))
     }
 
     /// The error of a cached blob that exists but cannot be read.
-    pub(super) fn unreadable(&self, id: &PackId, digest: &Digest, cause: CacheCause) -> SyncError {
+    pub(super) fn unreadable(
+        &self,
+        id: &PluginId,
+        digest: &Digest,
+        cause: CacheCause,
+    ) -> SyncError {
         Self::unreadable_at(id, &self.blob_path(digest), cause)
     }
 
     /// The error of a cached path that cannot be read. The path is redacted here, so no text of
     /// the error, `Debug` included, holds an absolute path.
-    pub(super) fn unreadable_at(id: &PackId, path: &Path, cause: CacheCause) -> SyncError {
+    pub(super) fn unreadable_at(id: &PluginId, path: &Path, cause: CacheCause) -> SyncError {
         SyncError::CacheUnreadable {
             id: id.clone(),
             path: PathBuf::from(slopvac_fs::display_under_root(path, Path::new("."))),
@@ -1270,7 +1275,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
         let digest = Digest::of(b"x");
-        let id: PackId = "demo".parse().unwrap();
+        let id: PluginId = "demo".parse().unwrap();
         // A directory with content cannot be unlinked as a file.
         let path = store.blob_path(&digest);
         fs::create_dir_all(&path).unwrap();
@@ -1297,7 +1302,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
         let digest = Digest::of(b"x");
-        let id: PackId = "demo".parse().unwrap();
+        let id: PluginId = "demo".parse().unwrap();
 
         let lock = store.lock().unwrap();
         store.evict_blob(&lock, &id, &digest).unwrap();

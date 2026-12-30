@@ -274,8 +274,8 @@ REPO_DIR = lib.EVALS_DIR.parent
 CORE_PACK_MANIFEST = REPO_DIR / "crates/slopvac-plugin-loader/core/slopvac-plugin.toml"
 # Rule packs the binary compiles in beside the core categories, under the `core:` id.
 EXTRA_BUILTIN_PACKS = (
-    REPO_DIR / "crates/slopvac-diagrams/pack/diagram.json",
-    REPO_DIR / "crates/slopvac-engine/data/terms-pack.json",
+    REPO_DIR / "crates/slopvac-diagrams/plugin/diagram.json",
+    REPO_DIR / "crates/slopvac-engine/data/terms-plugin.json",
 )
 
 

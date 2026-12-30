@@ -4,8 +4,8 @@ use toml::{Table, Value};
 use crate::messages::sync::{self as messages, SyncPhrase};
 
 use super::model::{
-    Digest, KeyId, LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, NotBefore, PackId, PackKind,
-    Signature, Source, SourceKind, ValueError,
+    Digest, KeyId, LockError, LockedPlugin, Lockfile, MAX_LOCK_BYTES, NotBefore, PluginId,
+    PluginKind, Signature, Source, SourceKind, ValueError,
 };
 
 fn err(pointer: &str, message: impl AsRef<str>) -> LockError {
@@ -52,7 +52,7 @@ impl<'a> Obj<'a> {
     }
 }
 
-/// The only `schema_version` of a packs lockfile this crate reads and writes.
+/// The only `schema_version` of a plugins lockfile this crate reads and writes.
 pub const LOCK_SCHEMA_VERSION: i64 = 3;
 
 pub(super) fn parse(text: &str) -> Result<Lockfile, LockError> {
@@ -79,7 +79,7 @@ pub(super) fn parse(text: &str) -> Result<Lockfile, LockError> {
         .required("plugins")?
         .as_array()
         .ok_or_else(|| err("/plugins", SyncPhrase::PluginsArray.as_static()))?;
-    let packs = items
+    let plugins = items
         .iter()
         .enumerate()
         .map(|(i, item)| {
@@ -87,13 +87,13 @@ pub(super) fn parse(text: &str) -> Result<Lockfile, LockError> {
             let table = item
                 .as_table()
                 .ok_or_else(|| err(&pointer, SyncPhrase::MustBeTable.as_static()))?;
-            pack(table, pointer)
+            plugin(table, pointer)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Lockfile::new(packs)
+    Lockfile::new(plugins)
 }
 
-fn pack(table: &Table, pointer: String) -> Result<LockedPack, LockError> {
+fn plugin(table: &Table, pointer: String) -> Result<LockedPlugin, LockError> {
     let obj = Obj::new(
         table,
         pointer,
@@ -130,9 +130,9 @@ fn pack(table: &Table, pointer: String) -> Result<LockedPack, LockError> {
         .and_then(|n| u64::try_from(n).ok())
         .filter(|&n| n >= 1)
         .ok_or_else(|| err(&obj.at("slopvac_api"), SyncPhrase::ApiInteger.as_static()))?;
-    Ok(LockedPack {
-        id: obj.parsed::<PackId>("id")?,
-        kind: obj.parsed::<PackKind>("kind")?,
+    Ok(LockedPlugin {
+        id: obj.parsed::<PluginId>("id")?,
+        kind: obj.parsed::<PluginKind>("kind")?,
         version,
         slopvac_api,
         source,
@@ -160,7 +160,7 @@ fn signature(value: &Value, pointer: String) -> Result<Signature, LockError> {
     })
 }
 
-fn requires(obj: &Obj<'_>) -> Result<Vec<PackId>, LockError> {
+fn requires(obj: &Obj<'_>) -> Result<Vec<PluginId>, LockError> {
     let Some(value) = obj.table.get("requires") else {
         return Ok(Vec::new());
     };

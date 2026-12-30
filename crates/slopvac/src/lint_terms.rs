@@ -1,5 +1,5 @@
 //! The term inputs of an engine: project terms files, the terms files of the listed plugins,
-//! blocklists and the term-casing rule pack, from the resolved `terms` settings.
+//! blocklists and the term-casing rule plugin, from the resolved `terms` settings.
 //!
 //! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
 //! `terms.blocklists` are paths relative to the file that holds the value
@@ -15,12 +15,12 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use slopvac_config::{ConfigLayer, Resolved, UpgradeHelp};
 use slopvac_engine::{
-    CORE_PACK, CompiledTermPatterns, Engine, EngineError, MAX_TERM_PATTERN_BYTES, Settings,
+    CORE_PLUGIN, CompiledTermPatterns, Engine, EngineError, MAX_TERM_PATTERN_BYTES, Settings,
     TermPatternRefusal, terms_rule_set,
 };
 use slopvac_messages::Catalog as _;
-use slopvac_model::{PackId, SchemaVersion};
-use slopvac_plugin_loader::LoadedPack;
+use slopvac_model::{PluginId, SchemaVersion};
+use slopvac_plugin_loader::LoadedPlugin;
 use slopvac_rules::RuleSet;
 use slopvac_terms::{
     Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermPattern, TermsError, TermsFile,
@@ -269,7 +269,7 @@ impl std::fmt::Debug for PluginTerms {
     }
 }
 
-/// The terms of the plugins `listed`, in that order, read from their loaded packs in `packs`.
+/// The terms of the plugins `listed`, in that order, read from their loaded plugins in `plugins`.
 /// A plugin that the config does not list adds none, even when a listed plugin requires it.
 ///
 /// # Errors
@@ -277,16 +277,16 @@ impl std::fmt::Debug for PluginTerms {
 /// is not a valid terms file, with `upgrade` as the help for a file newer than this build.
 /// The message names the file as `plugin:<id>/<path>` and holds none of its text.
 pub(crate) fn plugin_terms(
-    listed: &[PackId],
-    packs: &[LoadedPack],
+    listed: &[PluginId],
+    plugins: &[LoadedPlugin],
     upgrade: &UpgradeHelp,
 ) -> Result<PluginTerms, CliError> {
     let mut entries = PluginDecls::default();
     for id in listed {
-        let Some(pack) = packs.iter().find(|p| &p.manifest().id == id) else {
+        let Some(plugin) = plugins.iter().find(|p| &p.manifest().id == id) else {
             continue;
         };
-        for (path, text) in pack.terms() {
+        for (path, text) in plugin.terms() {
             let shown = format!("plugin:{id}/{}", path.as_str());
             let what = TermsMessage::LoadTermsFile;
             if text.len() as u64 > MAX_TERMS_FILE_BYTES {
@@ -311,12 +311,12 @@ pub(crate) fn plugin_terms(
     Ok(PluginTerms(Arc::new(entries)))
 }
 
-/// The term-casing rule pack.
+/// The term-casing rule plugin.
 ///
 /// # Errors
-/// `engine-unavailable` when the shipped term pack does not load.
+/// `engine-unavailable` when the shipped term plugin does not load.
 pub fn casing_rule_set() -> Result<RuleSet, CliError> {
-    terms_rule_set(&PackId::new(CORE_PACK).expect("the core plugin id is valid"))
+    terms_rule_set(&PluginId::new(CORE_PLUGIN).expect("the core plugin id is valid"))
         .map_err(|e| engine_unavailable(e.to_string()))
 }
 
@@ -865,7 +865,7 @@ mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<slopvac_config::PluginFile> {
             None
         }
     }

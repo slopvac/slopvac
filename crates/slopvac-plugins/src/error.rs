@@ -3,7 +3,7 @@
 use thiserror::Error;
 
 use crate::error_codes::rpc_code_name;
-use crate::lock::PackId;
+use crate::lock::PluginId;
 use crate::messages::host as messages;
 use crate::process::Teardown;
 
@@ -110,7 +110,7 @@ impl From<&str> for Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustTarget {
     label: String,
-    command_id: Option<PackId>,
+    command_id: Option<PluginId>,
 }
 
 impl TrustTarget {
@@ -126,7 +126,7 @@ impl TrustTarget {
 
     /// The refusal with the trust command for `id`, the id of a plugin that the config lists.
     #[must_use]
-    pub fn with_command(mut self, id: PackId) -> Self {
+    pub fn with_command(mut self, id: PluginId) -> Self {
         self.command_id = Some(id);
         self
     }
@@ -139,7 +139,7 @@ impl TrustTarget {
 
     /// The id that the trust command names, when the config lists the plugin.
     #[must_use]
-    pub const fn command_id(&self) -> Option<&PackId> {
+    pub const fn command_id(&self) -> Option<&PluginId> {
         self.command_id.as_ref()
     }
 }

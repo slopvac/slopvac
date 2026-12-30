@@ -394,7 +394,7 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
 
 /// The root `slopvac.toml` is a symlink to a config that lists the plugin. Lint follows the
 /// link and loads the plugin. Migrate refuses it, so its comparison stops as
-/// incomplete instead of reading the project with the core packs alone, and `--write`, with
+/// incomplete instead of reading the project with the core plugins alone, and `--write`, with
 /// a 2.x config to migrate, changes nothing.
 #[cfg(unix)]
 #[test]

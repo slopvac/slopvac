@@ -10,8 +10,8 @@
     reason = "shared test support; each test binary uses some of it"
 )]
 
-/// A [`Presets`](slopvac_config::Presets) with no packs behind it, for tests that cover the
-/// loader alone. Real packs live in `slopvac-plugin-loader`, which depends on this crate.
+/// A [`Presets`](slopvac_config::Presets) with no plugins behind it, for tests that cover the
+/// loader alone. Real plugins live in `slopvac-plugin-loader`, which depends on this crate.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoPresets;
 
@@ -24,7 +24,7 @@ impl slopvac_config::Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<slopvac_config::PluginFile> {
         None
     }
 }

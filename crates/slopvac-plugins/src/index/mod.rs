@@ -26,7 +26,8 @@ pub use fetch::{IndexNotice, IndexRead, IndexReader, IndexSpec};
 pub use merge::{MergedHit, listings_for_id, merge_search};
 pub use model::{
     Index, IndexEntry, IndexError, MAX_API, MAX_DESCRIPTION_CHARS, MAX_ENTRIES, MAX_ID_CHARS,
-    MAX_INDEX_BYTES, MAX_NAME_CHARS, MAX_SOURCE_CHARS, MAX_VERSION_NUMBER, PackKind, PublisherKey,
+    MAX_INDEX_BYTES, MAX_NAME_CHARS, MAX_SOURCE_CHARS, MAX_VERSION_NUMBER, PluginKind,
+    PublisherKey,
 };
 pub use search::{SearchHit, search};
 pub use signed::{

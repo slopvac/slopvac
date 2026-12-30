@@ -1,6 +1,6 @@
 //! `[[genres]]` assignments in `slopvac.toml` reach the engine: each document gets the genre
 //! its path selects, and the genre sets the level of `docs-discipline.history-internal-reference`
-//! (`docs/contract/config.md`, `docs/contract/packs.md` section 4).
+//! (`docs/contract/config.md`, `docs/contract/plugins.md` section 4).
 #![allow(
     clippy::expect_used,
     clippy::panic,

@@ -93,8 +93,8 @@ fn each_category_has_one_summary_row_and_at_most_one_section_per_part() {
     let doc = printed();
     let (checked, judgement) = doc.split_once("\n## Judgement rules\n").unwrap();
     let catalog = Catalog::load().unwrap();
-    for (pack, category) in catalog.plugin_categories() {
-        let id = format!("{pack}:{}", category.id());
+    for (plugin, category) in catalog.plugin_categories() {
+        let id = format!("{plugin}:{}", category.id());
         let title = category.title().as_str();
         let heading = format!("### {title} (`{id}`)");
         for (name, part) in [("checked", checked), ("judgement", judgement)] {

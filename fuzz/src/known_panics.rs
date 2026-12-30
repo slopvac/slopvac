@@ -22,7 +22,7 @@
 //! Targets that call [`install`] from `fuzz_target!(init: ..)`, which libfuzzer-sys 0.4.13
 //! runs after it installs its hook (`lib.rs:253` then `256`): `parse_document`,
 //! `lint_document`, `fix_document`, `lsp_session`, `lsp_wire`,
-//! `config_load`, `pack_load`, `migrate_inputs` and `diagram_extract`.
+//! `config_load`, `plugin_load`, `migrate_inputs` and `diagram_extract`.
 
 use std::panic::{PanicHookInfo, set_hook, take_hook};
 use std::path::Path;

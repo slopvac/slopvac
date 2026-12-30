@@ -517,7 +517,7 @@ struct ProjectCheck {
 }
 
 /// The language server's linter for the documents under `root`, the directory the server runs
-/// in: each document takes the shipped rules, the term-casing pack, the synced plugins its
+/// in: each document takes the shipped rules, the term-casing plugin, the synced plugins its
 /// nearest config lists, the settings, the project's terms files and the blocklists, built the
 /// same way `slopvac lint` builds an engine for it. The notices are the warnings about the
 /// config of `root`, which the language server shows to the client, and the failures are the
@@ -2946,8 +2946,8 @@ mod tests {
             lint_settings::presets().genre_chain(name)
         }
 
-        fn pack_config(&self, name: &str) -> Option<slopvac_config::PackFile> {
-            lint_settings::presets().pack_config(name)
+        fn plugin_config(&self, name: &str) -> Option<slopvac_config::PluginFile> {
+            lint_settings::presets().plugin_config(name)
         }
     }
 

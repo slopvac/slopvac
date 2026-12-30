@@ -30,7 +30,7 @@ use oci_server::{RefusedHelper, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::lock::{
-    ConfiguredPack, ConfiguredSource, LockedPack, PackId, parse_version_req,
+    ConfiguredPlugin, ConfiguredSource, LockedPlugin, PluginId, parse_version_req,
 };
 use slopvac_plugins::oci::{Anonymous, Client};
 use slopvac_plugins::pyenv::EnvStore;
@@ -90,7 +90,7 @@ impl Fixture {
         let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
         let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
-            .with_configured_packs(setup.packs)
+            .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
@@ -117,7 +117,7 @@ impl Fixture {
         let c = Client::with_loopback_http_for_tests(Box::new(helper));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
         let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
-            .with_configured_packs(setup.packs)
+            .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
@@ -248,7 +248,7 @@ impl Fixture {
         };
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
         let mut runner = Runner::new(dirs, network, &policy, &revocations, NOW)
-            .with_configured_packs(setup.packs)
+            .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
         if let Some(loader) = &setup.loader {
             runner = runner.with_loader(loader.as_ref());
@@ -287,7 +287,7 @@ impl Fixture {
 
 #[derive(Default)]
 struct Setup<'a> {
-    packs: Vec<ConfiguredPack>,
+    plugins: Vec<ConfiguredPlugin>,
     loader: Option<Box<dyn PluginLoader + 'a>>,
     policy: Option<KeyPolicy>,
     envs: Option<&'a EnvStore>,
@@ -327,20 +327,20 @@ impl<'a> Setup<'a> {
 
     /// A configured `id` with the version requirement `req`.
     fn range(self, id: &str, req: &str) -> Self {
-        self.pack(id, Some(req))
+        self.plugin(id, Some(req))
     }
 
     /// Configured entries for `ids`, with no version requirement.
     fn configured(self, ids: &[&str]) -> Self {
-        ids.iter().fold(self, |s, id| s.pack(id, None))
+        ids.iter().fold(self, |s, id| s.plugin(id, None))
     }
 
     /// A configured entry for `id` from the OCI repository `r.example/acme/<id>`.
-    fn pack(mut self, id: &str, range: Option<&str>) -> Self {
+    fn plugin(mut self, id: &str, range: Option<&str>) -> Self {
         let root = Path::new("/work/project");
         let source =
             ConfiguredSource::parse(&format!("oci://r.example/acme/{id}"), root, root).unwrap();
-        self.packs.push(ConfiguredPack::new(
+        self.plugins.push(ConfiguredPlugin::new(
             id.parse().unwrap(),
             source,
             range.map(|r| parse_version_req(r).unwrap()),
@@ -414,7 +414,7 @@ impl TreeLoader {
 }
 
 impl PluginLoader for TreeLoader {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         if locked.id.as_str() != self.id {
             return Err("no such plugin tree".to_owned().into());
         }
@@ -447,7 +447,7 @@ impl PluginLoader for TreeLoader {
 }
 
 /// The runtime that a loader sets from the manifest bytes it captured. A manifest that cannot
-/// select one is a load refusal, as in the pack loader.
+/// select one is a load refusal, as in the plugin loader.
 fn loaded_runtime(
     manifest: &[u8],
 ) -> Result<Option<slopvac_plugins::pyenv::PythonRuntime>, LoadError> {
@@ -1271,7 +1271,7 @@ impl<F: Fn()> ChangingLoader<F> {
         tree: slopvac_plugins::extract::TreeHash,
         manifest: Vec<u8>,
         in_place: bool,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         let in_place = in_place.then(|| slopvac_plugins::sync::InPlace {
             project_root: self.project.clone(),
@@ -1307,7 +1307,7 @@ impl<F: Fn()> ChangingLoader<F> {
 }
 
 impl<F: Fn()> PluginLoader for ChangingLoader<F> {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         (self.before)();
         if locked.id.as_str() != self.id {
             return Err("no such plugin tree".to_owned().into());
@@ -1328,7 +1328,7 @@ impl<F: Fn()> PluginLoader for ChangingLoader<F> {
     /// As the binary's loader: the plugin is built from the inspection's pass and reads nothing.
     fn load_inspected(
         &self,
-        locked: &LockedPack,
+        locked: &LockedPlugin,
         inspected: &slopvac_plugins::sync::InspectedDir,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         (self.before)();
@@ -1638,7 +1638,7 @@ fn status_reports_a_code_plugin_whose_directory_appeared_before_its_load_as_inco
 struct RefusingLoader<F: Fn()>(F);
 
 impl<F: Fn()> PluginLoader for RefusingLoader<F> {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         (self.0)();
         Err("the plugin tree is incomplete".to_owned().into())
     }
@@ -1727,7 +1727,7 @@ struct ChangedAfterLoad<L, F: Fn()> {
 }
 
 impl<L: PluginLoader, F: Fn()> PluginLoader for ChangedAfterLoad<L, F> {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         let loaded = self.inner.load(locked);
         (self.after)();
         loaded
@@ -1937,7 +1937,9 @@ fn sync_in_ci_reads_the_configured_ids_from_the_configured_entries() {
     let f = Fixture::new();
     f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
     let err = f
-        .run(&["sync"], false, |s| s.locked().pack("style", Some("^1.2")))
+        .run(&["sync"], false, |s| {
+            s.locked().plugin("style", Some("^1.2"))
+        })
         .result
         .unwrap_err();
     // The drift check passes, so sync goes on to the entry itself, which `oci_entry` locks
@@ -2575,7 +2577,7 @@ fn two_requirements_on_one_id_record_and_name_the_id_once() {
     );
     let lock = slopvac_plugins::lock::Lockfile::parse(&lock).unwrap();
     let entry = lock.get(&"style".parse().unwrap()).unwrap();
-    assert_eq!(entry.requires, vec!["b".parse::<PackId>().unwrap()]);
+    assert_eq!(entry.requires, vec!["b".parse::<PluginId>().unwrap()]);
 }
 
 #[test]
@@ -2926,7 +2928,7 @@ mod python_env {
     }
 
     impl PluginLoader for PyLoader {
-        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
             Ok(self.parts())
         }
     }
@@ -2969,7 +2971,7 @@ mod python_env {
     }
 
     impl PluginLoader for BadCapture {
-        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
             let (mut vp, spec) = PyLoader {
                 root: self.root.clone(),
             }
@@ -3004,7 +3006,7 @@ mod python_env {
     }
 
     impl PluginLoader for PreReleaseRuntime {
-        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
             let (mut vp, spec) = PyLoader {
                 root: self.root.clone(),
             }
@@ -3111,7 +3113,7 @@ struct OutsideProgram {
 }
 
 impl PluginLoader for OutsideProgram {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         let (vp, mut spec) = self.inner.load(locked)?;
         spec.program.clone_from(&self.program);
         Ok((vp, spec))
@@ -3358,7 +3360,7 @@ fn a_failed_sync_keeps_no_absolute_path_anywhere_in_its_source_chain() {
 struct FailingLoader;
 
 impl PluginLoader for FailingLoader {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         Err("cannot read /home/someone/secret-dir/plugin.toml"
             .to_owned()
             .into())
@@ -3391,7 +3393,7 @@ impl UnresolvableTreeLoader {
 
 #[cfg(unix)]
 impl PluginLoader for &UnresolvableTreeLoader {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         self.set_mode(0o755);
         let loaded = self.inner.load(locked)?;
         self.set_mode(0o000);
@@ -3456,7 +3458,7 @@ fn loader_text_is_never_echoed_into_the_failure() {
 struct UnreadableCacheLoader;
 
 impl PluginLoader for UnreadableCacheLoader {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         Err(LoadError::StoreUnreadable {
             id: "fake".parse().unwrap(),
         })
@@ -3467,7 +3469,7 @@ impl PluginLoader for UnreadableCacheLoader {
 struct PathNamingLoader;
 
 impl PluginLoader for PathNamingLoader {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         Err("cannot read /home/someone/secret-dir/blob"
             .to_owned()
             .into())
@@ -3491,7 +3493,7 @@ fn trust_shows_no_absolute_path_from_a_loader_refusal_in_its_text_or_chain() {
 struct OtherIdLoader;
 
 impl PluginLoader for OtherIdLoader {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         Err(LoadError::StoreUnreadable {
             id: "other".parse().unwrap(),
         })
@@ -3547,7 +3549,7 @@ fn status_names_the_code_beside_a_withheld_loader_failure() {
 struct TrustStoreLoader;
 
 impl PluginLoader for TrustStoreLoader {
-    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, _: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         Err(LoadError::trust_store(
             "plugin `fake` cannot be checked against the trust store, so nothing from it loads"
                 .to_owned(),
@@ -3774,7 +3776,7 @@ fn run_with_missing_env(f: &Fixture, command: &str) -> String {
 struct ChangesTreeAfterHashing(TreeLoader);
 
 impl PluginLoader for ChangesTreeAfterHashing {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         let loaded = self.0.load(locked)?;
         fs::write(self.0.root.join("plugin.py"), "print('changed')\n").unwrap();
         Ok(loaded)
@@ -3951,7 +3953,7 @@ mod native_archive {
     use slopvac_plugins::sign::{
         ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
     };
-    use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+    use slopvac_plugins::sync::MEDIA_PLUGIN_LAYER;
 
     use super::*;
 
@@ -3998,7 +4000,7 @@ mod native_archive {
             media_type: Some(MEDIA_MANIFEST.into()),
             artifact_type: Some(crate::signed_fixture::CODE_TYPE.into()),
             config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
-            layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
+            layers: vec![Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &layer)],
             subject: None,
             annotations: BTreeMap::from([
                 (ANNOTATION_ID.to_owned(), "style".to_owned()),
@@ -4385,7 +4387,7 @@ struct RecordingLoader {
 }
 
 impl PluginLoader for RecordingLoader {
-    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         self.seen.borrow_mut().push(locked.digest.to_string());
         self.inner.load(locked)
     }
@@ -4830,7 +4832,7 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         common::plugin_manifest("style", "1.2.0", "data"),
         common::plugin_manifest("style", "1.3.0", "data"),
     );
-    let pack: &[u8] = b"id = \"style\"\n";
+    let plugin: &[u8] = b"id = \"style\"\n";
     let v120 = signed_fixture::publish(
         &key,
         "acme",
@@ -4838,7 +4840,7 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         "1.2.0",
         NOT_BEFORE,
         &[
-            ("pack.toml", pack),
+            ("pack.toml", plugin),
             ("slopvac-plugin.toml", m120.as_bytes()),
         ],
     );
@@ -4849,7 +4851,7 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         "1.3.0",
         "2026-11-05T00:00:00Z",
         &[
-            ("pack.toml", pack),
+            ("pack.toml", plugin),
             ("slopvac-plugin.toml", m130.as_bytes()),
         ],
     );

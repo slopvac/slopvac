@@ -15,7 +15,7 @@ use std::path::Path;
 use rstest::rstest;
 use slopvac_plugin_loader::{CodePluginContext, CodePluginError, load_code_plugin};
 use slopvac_plugins::extract::tree_hash_as;
-use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
+use slopvac_plugins::lock::{LockedPlugin, Lockfile, PluginId};
 use slopvac_plugins::protocol::{FeatureSet, HookDecl, PluginDeclaration};
 
 const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -34,20 +34,20 @@ const TABLE: &str = "command = \"bin/acme\"\nargs = [\"--serve\", \"x\"]\nnetwor
     features = { required = [\"document-path\"], optional = [] }\n";
 
 /// A lock entry for `acme` 1.0.0 with the given kind and source line.
-fn locked(kind: &str, source_and_signature: &str) -> LockedPack {
+fn locked(kind: &str, source_and_signature: &str) -> LockedPlugin {
     let text = format!(
         "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"{kind}\"\nversion = \"1.0.0\"\n\
          slopvac_api = 1\n{source_and_signature}digest = \"{DIGEST}\"\n"
     );
     let lock = Lockfile::parse(&text).unwrap();
-    lock.get(&"acme".parse::<PackId>().unwrap())
+    lock.get(&"acme".parse::<PluginId>().unwrap())
         .unwrap()
         .clone()
 }
 
 /// Load with the manifest bytes as the loader's hash pass would hand them over.
 fn load_from(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     dir: &Path,
     context: &CodePluginContext,
 ) -> Result<
@@ -61,7 +61,7 @@ fn load_from(
     load_code_plugin(locked, dir, manifest.as_deref(), context)
 }
 
-fn path_locked() -> LockedPack {
+fn path_locked() -> LockedPlugin {
     locked("code", "source = \"plugins/acme\"\n")
 }
 
@@ -199,7 +199,7 @@ fn a_signed_registry_plugin_takes_its_digest_and_key_from_the_lock() {
     );
     let signed = Lockfile::parse(&text)
         .unwrap()
-        .get(&"acme".parse::<PackId>().unwrap())
+        .get(&"acme".parse::<PluginId>().unwrap())
         .unwrap()
         .clone();
     let (plugin, _) = load_from(&signed, dir.path(), &context).unwrap();

@@ -29,7 +29,7 @@ fn a_missing_lock_that_is_not_required_is_empty() {
 
     let lock = read_project_lock(dir.path(), false).unwrap();
 
-    assert_eq!(lock.packs().len(), 0);
+    assert_eq!(lock.plugins().len(), 0);
 }
 
 #[test]

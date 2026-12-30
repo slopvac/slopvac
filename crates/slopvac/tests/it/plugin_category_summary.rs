@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde_json::json;
 use slopvac_cli::summary::summarize;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// A rule set of `plugin` with the category `style` and one rule that flags `token`.
@@ -19,7 +19,7 @@ fn plugin_set(plugin: &str, token: &str) -> Result<RuleSet, Box<dyn Error>> {
         }],
     });
     Ok(RuleSet::from_sources(
-        &PackId::new(plugin)?,
+        &PluginId::new(plugin)?,
         vec![(PathBuf::from("style.json"), category.to_string())],
         &CompileOptions::default(),
     )?)

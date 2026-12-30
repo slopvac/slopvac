@@ -31,8 +31,8 @@ use std::sync::OnceLock;
 extern crate codspeed_divan_compat as divan;
 use divan::{Bencher, black_box};
 use serde_json::Value;
-use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
-use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, Settings, diagram_rule_set};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// The core category files, read once by `main` before any bench runs.
@@ -110,24 +110,24 @@ fn pinned_settings() -> Settings {
     )
 }
 
-/// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,
+/// An engine with `sources` compiled as the `core` plugin (`crates/slopvac/src/rule_catalog.rs`,
 /// `core`) at the pinned settings.
 fn core_engine(sources: Vec<(PathBuf, String)>) -> Engine {
-    let pack = PackId::new(CORE_PACK).expect("core is a valid pack id");
+    let plugin = PluginId::new(CORE_PLUGIN).expect("core is a valid pack id");
     // The core patterns are trusted, as in the embedded core load.
     let options = CompileOptions {
         trusted_patterns: true,
         ..CompileOptions::default()
     };
-    let rules = RuleSet::from_sources(&pack, sources, &options).expect("compile core");
+    let rules = RuleSet::from_sources(&plugin, sources, &options).expect("compile core");
     Engine::new(vec![rules], pinned_settings()).expect("build the engine")
 }
 
-/// An engine with only the diagram pack, which holds the restatement rule
+/// An engine with only the diagram plugin, which holds the restatement rule
 /// (`core:diagram.prose-restates-labels`).
 fn diagram_engine() -> Engine {
-    let pack = PackId::new(CORE_PACK).expect("core is a valid pack id");
-    let rules = diagram_rule_set(&pack).expect("the shipped diagram pack loads");
+    let plugin = PluginId::new(CORE_PLUGIN).expect("core is a valid pack id");
+    let rules = diagram_rule_set(&plugin).expect("the shipped diagram pack loads");
     Engine::new(vec![rules], pinned_settings()).expect("build the engine")
 }
 
@@ -305,7 +305,7 @@ fn long_line_matches(bencher: Bencher<'_, '_>, copies: usize) {
 }
 
 /// Lint one committed document of each genre of the eval corpus, one after the other. The
-/// documents are read before the timer, and the engine is the core pack at the pinned settings.
+/// documents are read before the timer, and the engine is the core plugin at the pinned settings.
 #[divan::bench(sample_count = 10)]
 fn accuracy_subset(bencher: Bencher<'_, '_>) {
     let engine = core_engine(core_sources());

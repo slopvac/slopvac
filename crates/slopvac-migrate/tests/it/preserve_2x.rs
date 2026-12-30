@@ -7,7 +7,7 @@
 //! fails when that file is stale. A scenario that `tests/fixtures/preserve/refused.json`
 //! lists must stop with `migrate-output-invalid` instead.
 //!
-//! The model resolves each file under every genre of the core pack, with the core pack's real
+//! The model resolves each file under every genre of the core plugin, with the core plugin's real
 //! genre chains, because the engine gives every document a genre. 2.x had no genres, so no
 //! genre may change a 2.x level. Contract test M6, the review checklist of each genre, runs
 //! the built binary, so it is in `crates/slopvac/tests/it/migrate_review_checklist.rs`.
@@ -16,9 +16,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Resolved, Setting};
+use slopvac_config::{ConfigLayer, Inputs, PluginFile, Presets, Resolved, Setting};
 use slopvac_migrate::{Options, RenameTable, migrate_config};
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -56,13 +56,13 @@ fn table<'a>(t: &'a toml::Table, key: &str, what: &str) -> Result<&'a toml::Tabl
         .ok_or_else(|| format!("{what} has no `{key}` table").into())
 }
 
-/// The `core:legacy-<profile>` styles, as the core pack ships them: the bundled
+/// The `core:legacy-<profile>` styles, as the core plugin ships them: the bundled
 /// legacy data with each 2.x name qualified through the rename table, the styles whose data
-/// turns the genre layer off (`genre_settings = false`), and the core pack's genre chains.
+/// turns the genre layer off (`genre_settings = false`), and the core plugin's genre chains.
 struct LegacyStyles {
     styles: HashMap<String, Vec<Setting>>,
     genre_layer_off: HashSet<String>,
-    packs: Packs,
+    plugins: Plugins,
 }
 
 impl LegacyStyles {
@@ -80,7 +80,7 @@ impl LegacyStyles {
                 let dials = dials
                     .as_table()
                     .ok_or_else(|| format!("{file}: category {name} is not a table"))?;
-                // A category that 3.0 added has no 2.x name, and the core pack qualifies its bare
+                // A category that 3.0 added has no 2.x name, and the core plugin qualifies its bare
                 // key: `terms`, which the style sets off.
                 let added = dials.len() == 1
                     && dials.get("severity").and_then(toml::Value::as_str) == Some("off");
@@ -111,13 +111,13 @@ impl LegacyStyles {
         Ok(Self {
             styles,
             genre_layer_off,
-            packs: Packs::core()?,
+            plugins: Plugins::core()?,
         })
     }
 
-    /// The id of every genre of the core pack.
+    /// The id of every genre of the core plugin.
     fn genres(&self) -> Vec<String> {
-        self.packs.genres().map(|g| g.id.clone()).collect()
+        self.plugins.genres().map(|g| g.id.clone()).collect()
     }
 }
 
@@ -133,10 +133,10 @@ impl Presets for LegacyStyles {
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
-        self.packs.genre_chain(name)
+        self.plugins.genre_chain(name)
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

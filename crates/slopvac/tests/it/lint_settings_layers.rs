@@ -1,5 +1,5 @@
 //! The layers above the project config reach the settings of each document: its `slopvac:`
-//! front-matter block, its inline directives, the genre chain and the packs' styles
+//! front-matter block, its inline directives, the genre chain and the plugins' styles
 //! (`docs/contract/config.md`, section 1.1).
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
@@ -233,7 +233,7 @@ fn an_assigned_genre_contributes_its_chain_to_the_config_stack() {
 }
 
 #[test]
-fn a_pack_qualified_style_loads_from_the_core_pack() {
+fn a_plugin_qualified_style_loads_from_the_core_plugin() {
     let config = "schema_version = 3\nstyles = [\"core:ste\"]\n";
     let (_dir, path) = project(config, BODY);
     let text = explain(&path);
@@ -464,7 +464,7 @@ fn a_legacy_style_reports_no_term_casing_finding() {
 /// in the score. The 2.x reference scored the golden input `rule-examples/ste-safety.md` 91.7
 /// under the relaxed profile, as the 3.0 snapshot
 /// `tests/it/snapshots/golden/legacy__relaxed__rule-examples-ste-safety.snap` still does.
-/// While `diagram` kept its pack weight of 1.0 at a score of 100, the weighted category score
+/// While `diagram` kept its plugin weight of 1.0 at a score of 100, the weighted category score
 /// rose to 92.4. The whole-document score is lower under strict and normal and hides the
 /// difference there.
 #[test]

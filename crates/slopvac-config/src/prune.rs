@@ -17,7 +17,7 @@ use slopvac_fs::{VCS_DIRS, walk_admits};
 
 use crate::discover::Discovery;
 use crate::load::LoadedConfig;
-use crate::presets::{PackFile, Presets};
+use crate::presets::{PluginFile, Presets};
 use crate::schema::DEFAULT_EXCLUDE;
 use crate::source::Setting;
 
@@ -44,7 +44,7 @@ fn is_built_in_dir(name: &OsStr) -> bool {
     built_in_dirs().any(|d| d == name)
 }
 
-/// The presets of a walk: none. A walk reads the `exclude` list only, which no pack supplies.
+/// The presets of a walk: none. A walk reads the `exclude` list only, which no plugin supplies.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -56,7 +56,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

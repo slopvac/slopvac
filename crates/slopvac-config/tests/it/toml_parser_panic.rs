@@ -17,7 +17,7 @@
 use std::path::Path;
 
 use slopvac_config::tree::parse_toml;
-use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load_text};
+use slopvac_config::{Code, ConfigError, PluginFile, Presets, Setting, load_text};
 
 const INPUTS: [(&str, &str); 2] = [
     (
@@ -30,7 +30,7 @@ const INPUTS: [(&str, &str); 2] = [
     ),
 ];
 
-/// No packs behind the loader: the tests exercise config parsing alone.
+/// No plugins behind the loader: the tests exercise config parsing alone.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -42,7 +42,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

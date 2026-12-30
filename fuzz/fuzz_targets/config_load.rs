@@ -10,9 +10,9 @@ use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use slopvac_config::frontmatter::{Policy, read};
-use slopvac_config::{PackFile, Presets, Setting, load};
+use slopvac_config::{PluginFile, Presets, Setting, load};
 
-/// No packs behind the loader: the target fuzzes config parsing alone.
+/// No plugins behind the loader: the target fuzzes config parsing alone.
 struct NoPresets;
 
 impl Presets for NoPresets {
@@ -24,7 +24,7 @@ impl Presets for NoPresets {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

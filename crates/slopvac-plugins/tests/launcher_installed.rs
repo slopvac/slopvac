@@ -292,9 +292,9 @@ fn git_source_syncs_through_the_current_executable() {
     .sync(&lock)
     .expect("git source syncs through CurrentExe");
 
-    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(report.plugins[0].change, Change::Installed);
     assert_eq!(
-        fs::read(report.packs[0].tree.join("rules/a.yml")).unwrap(),
+        fs::read(report.plugins[0].tree.join("rules/a.yml")).unwrap(),
         b"rule: a\n"
     );
 }

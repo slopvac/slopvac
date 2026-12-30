@@ -5,29 +5,29 @@ use std::path::PathBuf;
 
 use crate::messages;
 
-/// Which pack budget a load passed. The list can grow.
+/// Which plugin budget a load passed. The list can grow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum PackBudget {
-    /// Rule and category files, in files: [`MAX_PACK_FILES`](crate::MAX_PACK_FILES).
+pub enum PluginBudget {
+    /// Rule and category files, in files: [`MAX_PLUGIN_FILES`](crate::MAX_PLUGIN_FILES).
     Files,
-    /// Directory entries of any kind, in entries: [`MAX_PACK_ENTRIES`](crate::MAX_PACK_ENTRIES).
+    /// Directory entries of any kind, in entries: [`MAX_PLUGIN_ENTRIES`](crate::MAX_PLUGIN_ENTRIES).
     Entries,
-    /// Bytes read, in bytes: [`MAX_PACK_BYTES`](crate::MAX_PACK_BYTES).
+    /// Bytes read, in bytes: [`MAX_PLUGIN_BYTES`](crate::MAX_PLUGIN_BYTES).
     Bytes,
     /// Tokens or substitutions in one rule, in entries:
     /// [`MAX_RULE_ENTRIES`](crate::MAX_RULE_ENTRIES).
     RuleEntries,
-    /// Bytes of pack files that all packs of one run supply together. The host sets the limit.
+    /// Bytes of plugin files that all plugins of one run supply together. The host sets the limit.
     RunBytes,
-    /// Rules that all packs of one run declare together. The host sets the limit.
+    /// Rules that all plugins of one run declare together. The host sets the limit.
     RunRules,
-    /// Bytes of compiled patterns that all packs of one run hold together: the size PCRE2
+    /// Bytes of compiled patterns that all plugins of one run hold together: the size PCRE2
     /// reports for each pattern. The host sets the limit.
     RunPatternBytes,
 }
 
-impl PackBudget {
+impl PluginBudget {
     /// The `data.budget` text, such as `plugin-files`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -78,17 +78,17 @@ pub enum LoadErrorKind {
     /// number of bytes. Its stable code is `rules-file-too-large`.
     #[error("{}", messages::file_too_large(*.0))]
     TooLarge(u64),
-    /// The pack directory holds more files, or more bytes in total, than
-    /// [`MAX_PACK_FILES`](crate::MAX_PACK_FILES) or [`MAX_PACK_BYTES`](crate::MAX_PACK_BYTES)
+    /// The plugin directory holds more files, or more bytes in total, than
+    /// [`MAX_PLUGIN_FILES`](crate::MAX_PLUGIN_FILES) or [`MAX_PLUGIN_BYTES`](crate::MAX_PLUGIN_BYTES)
     /// allow, or one rule lists more than [`MAX_RULE_ENTRIES`](crate::MAX_RULE_ENTRIES) tokens or
     /// substitutions. Its stable code is `rules-budget-exceeded`.
     #[error("{}", messages::budget_exceeded(*.budget, *.limit))]
     BudgetExceeded {
         /// The budget that was passed.
-        budget: PackBudget,
+        budget: PluginBudget,
         /// The limit, in the unit of `budget`.
         limit: u64,
-        /// The pack directory, or for `rule-entries` the rule file, as a display path, never
+        /// The plugin directory, or for `rule-entries` the rule file, as a display path, never
         /// absolute: relative to the working directory, or `<external>/<name>` outside it.
         path: String,
     },

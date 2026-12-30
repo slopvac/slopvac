@@ -17,12 +17,13 @@
 use crate::common;
 
 use common::{matched, places, settings};
-use slopvac_engine::{CORE_PACK, Engine, Input, terms_rule_set};
-use slopvac_model::{Document, PackId};
+use slopvac_engine::{CORE_PLUGIN, Engine, Input, terms_rule_set};
+use slopvac_model::{Document, PluginId};
 use slopvac_terms::TermSet;
 
 fn engine_with(allowed: &[&str]) -> Engine {
-    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let set =
+        terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap_or_else(|e| panic!("{e}"));
     let mut settings = settings();
     settings.allowed_words = allowed.iter().map(|w| (*w).to_owned()).collect();
     Engine::new(vec![set], settings).unwrap()
@@ -66,7 +67,7 @@ fn the_canonical_spelling_is_not_a_finding() {
 
 #[test]
 fn the_rule_examples_flag_bad_text_with_the_good_text_as_its_fix() {
-    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let set = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let rule = set.rules().next().unwrap();
     assert!(!rule.rule().examples().is_empty());
     let engine = engine_with(&[]);
@@ -159,7 +160,7 @@ fn the_finding_is_in_the_serialized_report() {
 #[test]
 fn the_rule_is_executed_by_the_engine() {
     let engine = engine_with(&[]);
-    let set = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let set = terms_rule_set(&PluginId::new(CORE_PLUGIN).unwrap()).unwrap();
     let rule = set.rules().next().unwrap();
     assert_eq!(engine.unexecuted(rule), None);
 }

@@ -61,7 +61,7 @@ impl Severities {
     ///
     /// # Errors
     /// `config-not-found` for a missing `--config` file, `unknown-style` for a style
-    /// that no loaded pack supplies, the config error code for a file that is refused, the
+    /// that no loaded plugin supplies, the config error code for a file that is refused, the
     /// codes `slopvac lint` gives for a category or rule key that no plugin has or that two
     /// share, and the code of a plugin that does not load. The notice of an unknown rule id goes
     /// to `err`, as lint's text report shows it.
@@ -192,8 +192,8 @@ impl Severities {
     #[must_use]
     pub fn of(&self, rule: &LoadedRule, shipped: &str) -> Effective {
         let category = rule.category().as_str();
-        let qualified = format!("{}:{category}", rule.id().pack());
-        let reported = CategoryName::of(&rule.id().pack_id(), rule.category());
+        let qualified = format!("{}:{category}", rule.id().plugin());
+        let reported = CategoryName::of(&rule.id().plugin_id(), rule.category());
         let key = lint_settings::CategoryKey {
             qualified: &qualified,
             bare: self.bare(category),
@@ -225,7 +225,7 @@ impl Severities {
         // moves the level of any other definition.
         if self
             .off_by_default
-            .contains(&CategoryName::of(&rule.id().pack_id(), rule.category()))
+            .contains(&CategoryName::of(&rule.id().plugin_id(), rule.category()))
         {
             return Effective {
                 level: "off".to_owned(),

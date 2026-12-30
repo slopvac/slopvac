@@ -26,27 +26,31 @@ fn quote(s: &str) -> String {
 
 pub(super) fn write(lock: &Lockfile) -> String {
     let mut out = format!("schema_version = {LOCK_SCHEMA_VERSION}\n");
-    if lock.packs().is_empty() {
+    if lock.plugins().is_empty() {
         out.push_str("plugins = []\n");
     }
-    for pack in lock.packs() {
+    for plugin in lock.plugins() {
         let _ = write!(
             out,
             "\n[[plugins]]\nid = {}\nkind = {}\nversion = {}\nslopvac_api = {}\nsource = {}\n",
-            quote(pack.id.as_str()),
-            quote(pack.kind.as_str()),
-            quote(&pack.version.to_string()),
-            pack.slopvac_api,
-            quote(&pack.source.to_string()),
+            quote(plugin.id.as_str()),
+            quote(plugin.kind.as_str()),
+            quote(&plugin.version.to_string()),
+            plugin.slopvac_api,
+            quote(&plugin.source.to_string()),
         );
-        if !pack.pins_path_only() {
-            let _ = writeln!(out, "digest = {}", quote(pack.digest.as_str()));
+        if !plugin.pins_path_only() {
+            let _ = writeln!(out, "digest = {}", quote(plugin.digest.as_str()));
         }
-        if !pack.requires.is_empty() {
-            let ids: Vec<String> = pack.requires.iter().map(|id| quote(id.as_str())).collect();
+        if !plugin.requires.is_empty() {
+            let ids: Vec<String> = plugin
+                .requires
+                .iter()
+                .map(|id| quote(id.as_str()))
+                .collect();
             let _ = writeln!(out, "requires = [{}]", ids.join(", "));
         }
-        if let Some(sig) = &pack.signature {
+        if let Some(sig) = &plugin.signature {
             let _ = write!(
                 out,
                 "\n[plugins.signature]\nkey_id = {}\nnot_before = {}\n",

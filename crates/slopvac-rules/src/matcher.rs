@@ -26,15 +26,15 @@ pub struct CompileOptions {
     /// peak memory.
     pub jit: bool,
     /// Skip the load-time check that each rule's `bad` examples match and its `good` ones do
-    /// not. Only the load of the core pack built into the binary sets it: a load cannot change
-    /// that pack, and its tests run the same check. Every other load, including a caller's
+    /// not. Only the load of the core plugin built into the binary sets it: a load cannot change
+    /// that plugin, and its tests run the same check. Every other load, including a caller's
     /// files under the `core` id, leaves it off and checks the examples. Even with it set, a rule
     /// whose pattern takes values from these options (an `allowed-words` placeholder) is still
     /// checked, because the caller's words can change what it matches.
     pub skip_example_check: bool,
     /// Skip the refusal of patterns that scan a long run inside one counted step
     /// ([`crate::LoadErrorKind::UnboundedScan`]) and of syntax that check does not model
-    /// ([`crate::LoadErrorKind::UncheckedSyntax`]). Only the load of the core pack built into
+    /// ([`crate::LoadErrorKind::UncheckedSyntax`]). Only the load of the core plugin built into
     /// the binary sets it: its patterns are trusted. Every other load, including a caller's
     /// files under the `core` id, leaves it off (threat-model.md, X1).
     pub trusted_patterns: bool,

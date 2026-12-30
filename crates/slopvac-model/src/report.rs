@@ -6,7 +6,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::edit::{Edit, EditError, sorted_without_overlap};
-use crate::ids::{CategoryName, Contexts, PackId, RuleId, SchemaVersion, Severity};
+use crate::ids::{CategoryName, Contexts, PluginId, RuleId, SchemaVersion, Severity};
 use crate::notice_data::{NoticeData, data_conditions, data_schema};
 use crate::origin::Origin;
 use crate::schema::{absent_not_null, dependent_required, if_then, x_extensions};
@@ -228,7 +228,7 @@ impl<'de> Deserialize<'de> for Notice {
 pub struct RuleProvenance {
     /// Owning plugin.
     #[serde(rename = "plugin")]
-    pub pack: PackId,
+    pub plugin: PluginId,
     /// Plugin version.
     #[serde(
         default,
@@ -254,7 +254,7 @@ pub struct RuleProvenance {
 pub enum ConfigLayer {
     /// Built-in defaults.
     Core,
-    /// Style pack.
+    /// Style plugin.
     Style,
     /// Genre settings.
     Genre,
@@ -400,7 +400,7 @@ pub struct Finding {
     /// Qualified rule id.
     rule_id: RuleId,
     /// Owning plugin.
-    pack: PackId,
+    plugin: PluginId,
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     category: CategoryName,
     /// Severity.
@@ -447,13 +447,13 @@ impl Finding {
     ///
     /// ```compile_fail,E0451
     /// use slopvac_model::{
-    ///     AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, PackId, RuleId,
+    ///     AiSignal, CategoryName, Contexts, Finding, LineCol, NonEmptyString, PluginId, RuleId,
     ///     Severity,
     /// };
     ///
     /// let finding = Finding {
     ///     rule_id: RuleId::new("core:cat.rule").unwrap(),
-    ///     pack: PackId::new("core").unwrap(),
+    ///     plugin: PluginId::new("core").unwrap(),
     ///     category: CategoryName::new("cat").unwrap(),
     ///     severity: Severity::Warning,
     ///     message: NonEmptyString::new("m").unwrap(),
@@ -473,7 +473,7 @@ impl Finding {
     #[must_use]
     pub fn new(
         rule_id: RuleId,
-        pack: PackId,
+        plugin: PluginId,
         category: CategoryName,
         severity: Severity,
         message: NonEmptyString,
@@ -482,7 +482,7 @@ impl Finding {
     ) -> Self {
         Self {
             rule_id,
-            pack,
+            plugin,
             category,
             severity,
             message,
@@ -596,8 +596,8 @@ impl Finding {
 
     /// Owning plugin.
     #[must_use]
-    pub fn pack(&self) -> &PackId {
-        &self.pack
+    pub fn plugin(&self) -> &PluginId {
+        &self.plugin
     }
 
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
@@ -721,7 +721,7 @@ struct FindingWire {
     rule_id: RuleId,
     /// Owning plugin.
     #[serde(rename = "plugin")]
-    pack: PackId,
+    plugin: PluginId,
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     category: CategoryName,
     /// Severity.
@@ -825,7 +825,7 @@ impl TryFrom<FindingWire> for Finding {
         };
         Self::new(
             w.rule_id,
-            w.pack,
+            w.plugin,
             w.category,
             w.severity,
             w.message,
@@ -847,7 +847,7 @@ impl From<Finding> for FindingWire {
     fn from(f: Finding) -> Self {
         Self {
             rule_id: f.rule_id,
-            pack: f.pack,
+            plugin: f.plugin,
             category: f.category,
             severity: f.severity,
             message: f.message,

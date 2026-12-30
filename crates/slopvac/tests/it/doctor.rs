@@ -69,7 +69,7 @@ impl World {
         self.root.path().join("cache")
     }
 
-    /// The pack store root (`data` directory) the binary derives in this world.
+    /// The plugin store root (`data` directory) the binary derives in this world.
     fn data_root(&self) -> PathBuf {
         if cfg!(windows) {
             self.home().join("slopvac").join("data")
@@ -800,7 +800,7 @@ fn update_checks_report_why_they_are_off() {
 }
 
 #[test]
-fn the_lockfile_lists_each_pack_with_its_state() {
+fn the_lockfile_lists_each_plugin_with_its_state() {
     let w = World::new();
     w.write(".slopvac/plugins.lock", LOCK);
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
@@ -1038,7 +1038,7 @@ const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversio
 /// Installs a tree of `files` in the store the way `plugins sync` lays out a git source: a tree
 /// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
 /// to that hash, so the entry needs no signature. Returns the tree directory.
-fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
+fn install_git_plugin(w: &World, files: &[(&str, &str)]) -> PathBuf {
     use slopvac_plugins::extract::tree_hash_as;
     use slopvac_plugins::sync::Store;
     let data_root = w.data_root();
@@ -1079,9 +1079,9 @@ fn plugin_entry<'a>(doc: &'a Value, id: &str) -> &'a Value {
 }
 
 #[test]
-fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
+fn an_intact_installed_plugin_is_recorded_and_a_tampered_one_fails_the_check() {
     let w = World::new();
-    let tree = install_git_pack(&w, &[("slopvac-plugin.toml", ACME_DOCS_MANIFEST)]);
+    let tree = install_git_plugin(&w, &[("slopvac-plugin.toml", ACME_DOCS_MANIFEST)]);
     let state_of = |doc: &Value, id: &str| -> String {
         plugin_entry(doc, id)["state"].as_str().unwrap().to_owned()
     };
@@ -1090,7 +1090,7 @@ fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
     let acme = plugin_entry(&doc, "acme-docs");
     assert_eq!(acme["load"]["code"], "plugin-untrusted", "{acme}");
     let lock = slopvac_plugins::lock::read_project_lock(&w.project(), false).unwrap();
-    let digest = lock.packs()[0].digest.as_str().to_owned();
+    let digest = lock.plugins()[0].digest.as_str().to_owned();
     let trust = slopvac_plugins::trust::data_trust_hash("acme-docs", &digest).to_string();
     let with_data = |c: &mut Command| {
         w.place_dirs(c);
@@ -1129,7 +1129,7 @@ fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
 #[test]
 fn an_intact_tree_without_a_plugin_manifest_is_refused_and_fails_the_check() {
     let w = World::new();
-    install_git_pack(&w, &[("pack.toml", "id = \"acme-docs\"\n")]);
+    install_git_plugin(&w, &[("pack.toml", "id = \"acme-docs\"\n")]);
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     let acme = plugin_entry(&doc, "acme-docs");
     assert_eq!(acme["state"], "recorded", "{acme}");

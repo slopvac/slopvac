@@ -12,7 +12,7 @@ use libfuzzer_sys::arbitrary::{self, Arbitrary};
 use slopvac_comments::Language;
 use slopvac_engine::{Engine, EngineError, FixError, Input, Mode, Settings};
 use slopvac_model::{Document, GenreRef, GenreResult, GenreSource, NonEmptyString};
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 
 /// The number of prose forms before the first comment language in [`Form::from_byte`].
 const PROSE_FORMS: usize = 4;
@@ -91,7 +91,7 @@ impl Form {
 
 /// An engine over the embedded core rules, with the default profile, in `mode`.
 fn core_engine(mode: Mode) -> Engine {
-    let packs = Packs::core().expect("the embedded core rules load");
+    let plugins = Plugins::core().expect("the embedded core rules load");
     let mut settings = Settings::new(
         NonEmptyString::new("normal").expect("the profile name is not empty"),
         GenreResult {
@@ -101,7 +101,7 @@ fn core_engine(mode: Mode) -> Engine {
         },
     );
     settings.mode = mode;
-    Engine::new_shared(packs.shared_rule_sets(), settings).expect("the core engine builds")
+    Engine::new_shared(plugins.shared_rule_sets(), settings).expect("the core engine builds")
 }
 
 /// Whether `text` is within the document cap of `docs/contract/policies.md` section 1.9.

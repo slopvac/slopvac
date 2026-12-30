@@ -170,7 +170,7 @@ fn strings() -> Shape {
 
 pub(crate) fn is_ref(s: &str) -> bool {
     match s.split_once(':') {
-        Some((pack, name)) => is_slug(pack) && is_slug(name),
+        Some((plugin, name)) => is_slug(plugin) && is_slug(name),
         None => is_slug(s),
     }
 }
@@ -187,7 +187,7 @@ pub(crate) const HOOK_REF_PATTERN: &str = r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(?![
 
 pub(crate) fn is_rule_key(s: &str) -> bool {
     let name = match s.split_once(':') {
-        Some((pack, name)) if is_slug(pack) => name,
+        Some((plugin, name)) if is_slug(plugin) => name,
         Some(_) => return false,
         None => s,
     };
@@ -196,9 +196,9 @@ pub(crate) fn is_rule_key(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-fn pack_id() -> Shape {
+fn any_plugin_id() -> Shape {
     Shape::Pattern {
-        name: ConfigPhrase::NounPackId.as_static(),
+        name: ConfigPhrase::NounAnyPluginId.as_static(),
         check: is_slug,
     }
 }
@@ -767,7 +767,7 @@ pub fn config_shape() -> Shape {
                 "review",
                 table(
                     vec![
-                        ("provider", pack_id()),
+                        ("provider", any_plugin_id()),
                         ("model", Shape::NonEmptyStr),
                         ("author_model", Shape::NonEmptyStr),
                     ],
@@ -804,7 +804,7 @@ fn is_rel_path(s: &str) -> bool {
         && !s.split('/').any(|seg| seg == "..")
 }
 
-/// The shape of a style preset file that the core pack ships.
+/// The shape of a style preset file that the core plugin ships.
 #[must_use]
 pub fn style_shape() -> Shape {
     table(
@@ -1467,7 +1467,7 @@ pub fn validate_config(root: &Node, text: &str) -> Vec<Diagnostic> {
     ctx.out
 }
 
-/// Check a parsed style preset that the core pack ships against the style schema.
+/// Check a parsed style preset that the core plugin ships against the style schema.
 #[must_use]
 pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
     let mut ctx = Ctx {

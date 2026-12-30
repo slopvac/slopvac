@@ -85,7 +85,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use serde_json::json;
-    use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+    use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId};
     use slopvac_rules::{CompileOptions, RuleSet};
 
     use super::*;
@@ -105,7 +105,7 @@ mod tests {
             "rules": [rule]
         });
         let set = RuleSet::from_sources(
-            &PackId::new("core").unwrap(),
+            &PluginId::new("core").unwrap(),
             vec![(PathBuf::from("cat.json"), category.to_string())],
             &CompileOptions::default(),
         )

@@ -11,7 +11,7 @@
 //!
 //! Decisions recorded here, as the threat model asked of `slopvac-8l4.9.5`:
 //!
-//! - The artifact id is the pack id from its manifest. The namespace is the owner segment of
+//! - The artifact id is the plugin id from its manifest. The namespace is the owner segment of
 //!   the repository, and it is signed too, so a signed artifact cannot be passed off under
 //!   another owner. Keys are pinned per pair of registry host and namespace.
 //! - The signature layers use the media types [`MEDIA_STATEMENT`] and [`MEDIA_MINISIG`].
@@ -416,7 +416,7 @@ impl KeyPolicy {
 
     fn candidates(&self, registry: &str, namespace: &str) -> &[PublicKey] {
         if namespace == RESERVED_ID {
-            // Fails closed: the built-in pack is never fetched.
+            // Fails closed: the built-in plugin is never fetched.
             &[]
         } else if self.is_first_party(namespace) {
             &self.first_party
@@ -447,7 +447,7 @@ pub struct LayerEntry {
 pub struct Statement {
     /// Always 1.
     pub schema_version: u32,
-    /// The pack id, as in its manifest (`^[a-z][a-z0-9-]*$`).
+    /// The plugin id, as in its manifest (`^[a-z][a-z0-9-]*$`).
     pub id: String,
     /// The namespace: the owner segment of the repository the artifact is published under.
     /// The user pins publisher keys per pair of registry host and namespace.
@@ -574,7 +574,7 @@ fn entry_of(d: &Descriptor) -> LayerEntry {
 /// What the caller expects, from the lockfile request.
 #[derive(Debug, Clone)]
 pub struct Expectation<'a> {
-    /// Pack id.
+    /// Plugin id.
     pub id: &'a str,
     /// Registry host the artifact is fetched from. A pinned key signs only on its own host.
     pub registry: &'a str,

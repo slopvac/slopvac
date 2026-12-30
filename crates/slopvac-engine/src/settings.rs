@@ -231,8 +231,8 @@ impl Settings {
     }
 
     /// Fill [`Settings::genre_levels`] from the levels that the settings' genre carries in
-    /// `registry`. A level already there stays. Keys without a pack belong to the `core`
-    /// pack. A genre the registry does not know adds nothing. A key that is no rule id is
+    /// `registry`. A level already there stays. Keys without a plugin belong to the `core`
+    /// plugin. A genre the registry does not know adds nothing. A key that is no rule id is
     /// an error. With [`Settings::genre_settings`] `false` it adds nothing.
     pub fn apply_genre_levels(&mut self, registry: &GenreRegistry) -> Result<(), IdError> {
         if !self.genre_settings {

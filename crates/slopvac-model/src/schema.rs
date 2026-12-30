@@ -22,7 +22,7 @@ pub(crate) const BASE: &str = match option_env!("SLOPVAC_SCHEMA_BASE") {
 /// A test keeps it equal to `schema_base`.
 pub(crate) const SHIPPED_BASE: &str = "https://slopvac.dev/schemas/v3/";
 
-/// A lower-case letter, then lower-case letters, digits and hyphens: pack, category, genre
+/// A lower-case letter, then lower-case letters, digits and hyphens: plugin, category, genre
 /// and context ids.
 pub const SLUG: &str = r"^[a-z][a-z0-9-]*(?![\s\S])";
 
@@ -37,7 +37,7 @@ pub(crate) const GENRE_REF: &str = r"^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S
 /// Stable kebab-case: lower-case words of letters and digits joined by single hyphens.
 pub const KEBAB: &str = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])";
 
-/// A qualified rule id `<pack>:<id>`.
+/// A qualified rule id `<plugin>:<id>`.
 pub(crate) const RULE_ID: &str = r"^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])";
 
 /// The `$id` of the published schema file `file`, such as `common.schema.json`.

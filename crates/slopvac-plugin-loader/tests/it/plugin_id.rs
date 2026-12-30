@@ -1,17 +1,17 @@
-//! The two pack id types accept and reject the same strings (`common.schema.json` `PackId`).
+//! The two plugin id types accept and reject the same strings (`common.schema.json` `PluginId`).
 
 use std::fs;
 use std::path::PathBuf;
 
 use rstest::rstest;
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_plugin_loader::{from_lock_id, to_lock_id};
-use slopvac_plugins::lock::PackId as LockPackId;
+use slopvac_plugins::lock::PluginId as LockPluginId;
 
 fn accepted_by_both(text: &str) -> (bool, bool) {
     (
-        PackId::new(text).is_ok(),
-        text.parse::<LockPackId>().is_ok(),
+        PluginId::new(text).is_ok(),
+        text.parse::<LockPluginId>().is_ok(),
     )
 }
 
@@ -58,7 +58,7 @@ fn both_types_agree_on_the_common_corpus() {
 
 #[test]
 fn an_id_converts_both_ways_and_keeps_its_text() {
-    let model = PackId::new("acme-docs").unwrap();
+    let model = PluginId::new("acme-docs").unwrap();
     let lock = to_lock_id(&model).unwrap();
     assert_eq!(lock.as_str(), "acme-docs");
     assert_eq!(from_lock_id(&lock).unwrap(), model);
@@ -66,6 +66,6 @@ fn an_id_converts_both_ways_and_keeps_its_text() {
 
 #[test]
 fn an_id_longer_than_the_lock_cap_does_not_convert() {
-    let long = PackId::new("a".repeat(5000)).unwrap();
+    let long = PluginId::new("a".repeat(5000)).unwrap();
     assert!(to_lock_id(&long).is_err());
 }

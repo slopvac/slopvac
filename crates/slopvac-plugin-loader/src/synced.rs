@@ -15,13 +15,15 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use semver::Version;
-use slopvac_model::{ApiVersion, PackId};
+use slopvac_model::{ApiVersion, PluginId};
 use slopvac_plugins::extract::{ExecSource, ExtractError, Limits as ExtractLimits, TreeHash};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::{
     tree_hash_capturing_files_observed, tree_hash_keeping_small_observed,
 };
-use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
+use slopvac_plugins::lock::{
+    LockedPlugin, Lockfile, PluginId as LockPluginId, PluginKind as LockKind,
+};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, PublicKey, RESERVED_ID};
@@ -32,10 +34,13 @@ use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
-use crate::pack::LoadFor;
+use crate::plugin::LoadFor;
 use crate::source::MemorySource;
 use crate::source_cause::SourceCause;
-use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, Source, to_lock_id};
+use crate::{
+    Budget, Limits, LoadedPlugin, Manifest, PluginKind, PluginLoadError, Plugins, Source,
+    to_lock_id,
+};
 
 /// What a test hangs on the hash pass of a load: called for each file right after it is read.
 #[cfg(feature = "test-support")]
@@ -59,7 +64,7 @@ const CODE_FILE_CAP: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 pub enum SyncedError {
     /// A plugin's files break the contract, or a budget is crossed.
     #[error(transparent)]
-    Pack(#[from] PackError),
+    Plugin(#[from] PluginLoadError),
     /// The config or a `requires` list names a plugin that the lock does not pin (X6).
     #[error("{}", PackMessage::NotLocked { id: String::from(.id) })]
     NotLocked {
@@ -153,7 +158,7 @@ pub enum SyncedError {
         id: String,
         /// The id as the config lists it, or `None` for a plugin that only a listed plugin
         /// requires.
-        configured: Option<LockPackId>,
+        configured: Option<LockPluginId>,
     },
     /// A code plugin whose launch no trust can cover ([`Trust::NoTrustableLaunch`]), so none of
     /// its files load. A run reports it with the text and the code of [`Self::Untrusted`], and
@@ -237,7 +242,7 @@ pub enum TrustQueryError {
 #[non_exhaustive]
 pub struct TrustSubject<'a> {
     /// The lock entry of the plugin.
-    pub locked: &'a LockedPack,
+    pub locked: &'a LockedPlugin,
     /// The installed root: the extracted tree directory that the load read.
     pub root: &'a Path,
     /// The tree hash that the load verified the root against.
@@ -263,7 +268,7 @@ impl<'a> TrustSubject<'a> {
     /// check verified it with.
     #[must_use]
     pub const fn new(
-        locked: &'a LockedPack,
+        locked: &'a LockedPlugin,
         root: &'a Path,
         tree: &'a TreeHash,
         manifest_bytes: &'a [u8],
@@ -340,34 +345,34 @@ impl LivePins for slopvac_plugins::trust::TrustStore {
 }
 
 impl SyncedError {
-    /// The budget this refusal crossed and its limit, as [`PackError::budget`] reports them for
-    /// a wrapped pack error. `None` for any other error.
+    /// The budget this refusal crossed and its limit, as [`PluginLoadError::budget`] reports them for
+    /// a wrapped plugin error. `None` for any other error.
     #[must_use]
-    pub const fn budget(&self) -> Option<(slopvac_rules::PackBudget, u64)> {
+    pub const fn budget(&self) -> Option<(slopvac_rules::PluginBudget, u64)> {
         match self {
-            Self::Pack(e) => e.budget(),
+            Self::Plugin(e) => e.budget(),
             _ => None,
         }
     }
 
-    /// The directory of the plugin tree whose load crossed a budget, as [`PackError::tree`]
-    /// reports it for a wrapped pack error. Every budget refusal of a synced plugin's load
+    /// The directory of the plugin tree whose load crossed a budget, as [`PluginLoadError::tree`]
+    /// reports it for a wrapped plugin error. Every budget refusal of a synced plugin's load
     /// names it. `None` for any other error. Redact it before it leaves the process.
     #[must_use]
     pub fn budget_tree(&self) -> Option<&Path> {
         match self {
-            Self::Pack(e) => e.tree(),
+            Self::Plugin(e) => e.tree(),
             _ => None,
         }
     }
 
-    /// The stable code of this error, read from the message catalog. A wrapped [`PackError`]
+    /// The stable code of this error, read from the message catalog. A wrapped [`PluginLoadError`]
     /// reports its own code, and `None` when it has none.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         use crate::messages::code_of;
         Some(match self {
-            Self::Pack(e) => return e.code(),
+            Self::Plugin(e) => return e.code(),
             Self::Signature(e) => return Some(e.code()),
             Self::NotLocked { .. } => code_of!(NotLocked { id }),
             Self::NotInstalled { .. } | Self::SourceUnparsed { .. } => {
@@ -408,12 +413,12 @@ fn host_code(refusal: &PluginError) -> Option<&'static str> {
         .find(|known| *known == code)
 }
 
-fn lock_id(id: &PackId) -> Result<LockPackId, SyncedError> {
+fn lock_id(id: &PluginId) -> Result<LockPluginId, SyncedError> {
     to_lock_id(id).map_err(|_| SyncedError::NotLocked { id: id.to_string() })
 }
 
 /// The refusal text of the untrusted plugin `id`, with the trust command for `configured`.
-fn untrusted(id: &str, configured: Option<&LockPackId>) -> PluginError {
+fn untrusted(id: &str, configured: Option<&LockPluginId>) -> PluginError {
     let target = slopvac_plugins::TrustTarget::new(id);
     PluginError::Untrusted(match configured {
         Some(listed) => target.with_command(listed.clone()),
@@ -423,7 +428,7 @@ fn untrusted(id: &str, configured: Option<&LockPackId>) -> PluginError {
 
 /// The id of `locked` as `requested`, the plugins that the config lists, names it, or `None` for
 /// a plugin that only a listed plugin requires.
-fn configured_id(requested: &[PackId], locked: &LockedPack) -> Option<LockPackId> {
+fn configured_id(requested: &[PluginId], locked: &LockedPlugin) -> Option<LockPluginId> {
     requested
         .iter()
         .find(|r| r.as_str() == locked.id.as_str())
@@ -432,7 +437,7 @@ fn configured_id(requested: &[PackId], locked: &LockedPack) -> Option<LockPackId
 
 /// What the load of `locked` reads when the whole load is for `load_for`: a run's load of a
 /// plugin that `requested` does not name, one that a listed plugin requires, skips its terms.
-fn pack_load_for(requested: &[PackId], locked: &LockedPack, load_for: LoadFor) -> LoadFor {
+fn plugin_load_for(requested: &[PluginId], locked: &LockedPlugin, load_for: LoadFor) -> LoadFor {
     let listed = requested.iter().any(|r| r.as_str() == locked.id.as_str());
     if load_for == LoadFor::Run && !listed {
         LoadFor::RunDependency
@@ -443,13 +448,16 @@ fn pack_load_for(requested: &[PackId], locked: &LockedPack, load_for: LoadFor) -
 
 /// The requested plugins and everything they require, dependencies first. A plugin comes
 /// after each plugin it requires, and the order is otherwise that of the request.
-fn dependency_order(requested: &[PackId], lock: &Lockfile) -> Result<Vec<LockedPack>, SyncedError> {
+fn dependency_order(
+    requested: &[PluginId],
+    lock: &Lockfile,
+) -> Result<Vec<LockedPlugin>, SyncedError> {
     fn visit(
-        id: &LockPackId,
+        id: &LockPluginId,
         lock: &Lockfile,
         stack: &mut Vec<String>,
         done: &mut HashSet<String>,
-        out: &mut Vec<LockedPack>,
+        out: &mut Vec<LockedPlugin>,
     ) -> Result<(), SyncedError> {
         if id.as_str() == RESERVED_ID || done.contains(id.as_str()) {
             return Ok(());
@@ -480,11 +488,11 @@ fn dependency_order(requested: &[PackId], lock: &Lockfile) -> Result<Vec<LockedP
 }
 
 /// Check the installed manifest against the lock entry and the API this build implements.
-fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), SyncedError> {
+fn check_manifest(locked: &LockedPlugin, manifest: &Manifest) -> Result<(), SyncedError> {
     let id = locked.id.to_string();
     let kind = match manifest.kind {
-        PackKind::Data => LockKind::Data,
-        PackKind::Code => LockKind::Code,
+        PluginKind::Data => LockKind::Data,
+        PluginKind::Code => LockKind::Code,
     };
     let differs = |field| SyncedError::ManifestMismatch {
         id: id.clone(),
@@ -512,9 +520,9 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
 
 /// Whether the manifest requires the plugins whose ids the lock entry lists, compared as sets of
 /// ids: the lock keeps the ids only.
-pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
+pub(crate) fn same_requires(locked: &LockedPlugin, manifest: &Manifest) -> bool {
     let declared: BTreeSet<&str> = manifest.requires.iter().map(|r| r.id.as_str()).collect();
-    let pinned: BTreeSet<&str> = locked.requires.iter().map(LockPackId::as_str).collect();
+    let pinned: BTreeSet<&str> = locked.requires.iter().map(LockPluginId::as_str).collect();
     declared == pinned
 }
 
@@ -528,7 +536,7 @@ pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
 /// Run after [`check_manifest`], so the manifest kind agrees with the lock kind.
 fn check_trust(
     subject: &TrustSubject<'_>,
-    configured: Option<LockPackId>,
+    configured: Option<LockPluginId>,
     trust: &dyn TrustQuery,
     load_for: LoadFor,
 ) -> Result<(), SyncedError> {
@@ -569,7 +577,7 @@ pub(crate) fn check_api(manifest: &Manifest) -> Result<(), SyncedError> {
 /// the cached list cannot be used. The check reads the cache only and never fetches, so with
 /// no list cached the plugin loads (threat model R3).
 fn refuse_revoked(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     in_place: bool,
     revocations: &Revocations,
 ) -> Result<(), SyncedError> {
@@ -578,18 +586,18 @@ fn refuse_revoked(
 }
 
 /// Check that each plugin the manifest requires is loaded already, at a satisfying version.
-fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), SyncedError> {
-    let manifest = pack.manifest();
+fn check_requirements(plugin: &LoadedPlugin, loaded: &[LoadedPlugin]) -> Result<(), SyncedError> {
+    let manifest = plugin.manifest();
     for requirement in &manifest.requires {
         check_requirement(manifest, requirement, loaded)?;
     }
     Ok(())
 }
 
-/// Check the requirements of `pack` on `core` against the version of this build. A plugin
+/// Check the requirements of `plugin` on `core` against the version of this build. A plugin
 /// checked on its own, with no lock, has no other plugin to meet its other requirements.
-pub(crate) fn check_core_requirements(pack: &LoadedPack) -> Result<(), SyncedError> {
-    let manifest = pack.manifest();
+pub(crate) fn check_core_requirements(plugin: &LoadedPlugin) -> Result<(), SyncedError> {
+    let manifest = plugin.manifest();
     for requirement in manifest
         .requires
         .iter()
@@ -605,14 +613,14 @@ pub(crate) fn check_core_requirements(pack: &LoadedPack) -> Result<(), SyncedErr
 fn check_requirement(
     manifest: &Manifest,
     requirement: &crate::Requirement,
-    loaded: &[LoadedPack],
+    loaded: &[LoadedPlugin],
 ) -> Result<(), SyncedError> {
     let version: Option<Version> = if requirement.id.as_str() == RESERVED_ID {
         Version::parse(env!("CARGO_PKG_VERSION")).ok()
     } else {
         loaded
             .iter()
-            .map(LoadedPack::manifest)
+            .map(LoadedPlugin::manifest)
             .find(|m| m.id == requirement.id)
             .map(|m| m.version.clone())
     };
@@ -631,7 +639,7 @@ fn check_requirement(
 /// sync used in place.
 ///
 /// The result is in dependency order. The built-in core is not part of it: put it first with
-/// [`Packs::with_synced`].
+/// [`Plugins::with_synced`].
 ///
 /// A signed entry loads only while `policy` pins its signing key for the registry host and
 /// namespace of its source. A plugin whose locked artifact or signing key the list cached in
@@ -657,7 +665,7 @@ fn check_requirement(
     reason = "a load takes its lock, root, store, trust, keys, revocations and floors apart"
 )]
 pub fn load_synced(
-    requested: &[PackId],
+    requested: &[PluginId],
     lock: &Lockfile,
     project_root: &Path,
     store: &Store,
@@ -665,7 +673,7 @@ pub fn load_synced(
     policy: &KeyPolicy,
     revocations: &Revocations,
     floors: &ProvenanceStore,
-) -> Result<Vec<LoadedPack>, SyncedError> {
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
     load_synced_within(
         requested,
         lock,
@@ -679,9 +687,9 @@ pub fn load_synced(
     )
 }
 
-/// Like [`load_synced`], and charges `budget` as each pack loads: file bytes as they are read,
-/// rules before they are compiled, and pattern bytes after. The load stops at the first pack
-/// that crosses a budget, so no later pack is read. A caller that loaded the core pack through
+/// Like [`load_synced`], and charges `budget` as each plugin loads: file bytes as they are read,
+/// rules before they are compiled, and pattern bytes after. The load stops at the first plugin
+/// that crosses a budget, so no later plugin is read. A caller that loaded the core plugin through
 /// the same `budget` makes the budget cover the whole run.
 ///
 /// A load keeps the files of a data plugin's tree in memory while it hashes them, up to 32 MiB in
@@ -693,13 +701,13 @@ pub fn load_synced(
 ///
 /// # Errors
 /// As [`load_synced`], [`SyncedError::TooLarge`] for a data plugin's tree over that limit, and
-/// [`PackError::Budget`] (wrapped in [`SyncedError::Pack`]) when a budget is crossed.
+/// [`PluginLoadError::Budget`] (wrapped in [`SyncedError::Plugin`]) when a budget is crossed.
 #[expect(
     clippy::too_many_arguments,
     reason = "a load takes its lock, root, store, trust, keys, revocations, floors and budget apart"
 )]
 pub fn load_synced_within(
-    requested: &[PackId],
+    requested: &[PluginId],
     lock: &Lockfile,
     project_root: &Path,
     store: &Store,
@@ -708,7 +716,7 @@ pub fn load_synced_within(
     revocations: &Revocations,
     floors: &ProvenanceStore,
     budget: &mut Budget,
-) -> Result<Vec<LoadedPack>, SyncedError> {
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
     load_inner(
         requested,
         lock,
@@ -738,7 +746,7 @@ pub fn load_synced_within(
     reason = "a load takes its lock, root, store, trust, keys, revocations, floors and budget apart"
 )]
 pub fn load_synced_observed(
-    requested: &[PackId],
+    requested: &[PluginId],
     lock: &Lockfile,
     project_root: &Path,
     store: &Store,
@@ -748,7 +756,7 @@ pub fn load_synced_observed(
     floors: &ProvenanceStore,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
-) -> Result<Vec<LoadedPack>, SyncedError> {
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
     load_inner(
         requested,
         lock,
@@ -770,7 +778,7 @@ pub fn load_synced_observed(
 /// takes no write guard and creates nothing, a missing record holds no floor, and nothing
 /// waives the comparison at load. A record that cannot be used refuses every entry.
 fn meets_floor(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     project_root: &Path,
     floors: &ProvenanceStore,
 ) -> Result<(), SyncedError> {
@@ -805,7 +813,7 @@ fn meets_floor(
 /// [`SyncedError::NotInstalled`], [`SyncedError::Signature`], [`SyncedError::Tampered`] and
 /// [`SyncedError::StoreUnreadable`].
 pub fn checked_signer(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     store: &Store,
     policy: &KeyPolicy,
     live: Option<&dyn LivePins>,
@@ -836,7 +844,7 @@ pub fn checked_signer(
             cause: SourceCause::of(&source),
         }),
         // A cached manifest that is absent: sync installed nothing.
-        Err(SyncError::OfflinePackMissing { .. }) => Err(SyncedError::NotInstalled { id }),
+        Err(SyncError::OfflinePluginMissing { .. }) => Err(SyncedError::NotInstalled { id }),
         Err(
             e @ (SyncError::Unsigned { .. }
             | SyncError::Sign { .. }
@@ -860,9 +868,9 @@ pub fn checked_signer(
 /// [`SyncedError::NotInstalled`] for a tree that sync did not install, [`SyncedError::Tampered`]
 /// for one that hashes to something else than the lock pins, [`SyncedError::TooLarge`] and
 /// [`SyncedError::StoreUnreadable`] for a tree that cannot be read in full, and
-/// [`SyncedError::Pack`] for a manifest or a glob that the loader refuses.
+/// [`SyncedError::Plugin`] for a manifest or a glob that the loader refuses.
 pub fn installed_provides(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     project_root: &Path,
     store: &Store,
 ) -> Result<crate::Provides, SyncedError> {
@@ -885,7 +893,7 @@ pub fn installed_provides(
         None,
     )?;
     let origin = match locked.kind {
-        LockKind::Data => Source::Pack,
+        LockKind::Data => Source::Data,
         LockKind::Code => Source::Plugin,
     };
     Ok(crate::expanded_provides(&source, origin)?)
@@ -894,7 +902,7 @@ pub fn installed_provides(
 /// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of the
 /// revocation, provenance, signature and trust checks that `plugins trust` makes itself: one
 /// pass reads the tree under the load's cap of 32 MiB, the manifest is parsed and compared with the
-/// lock entry, and the pack's files are parsed and compiled from the bytes that pass kept.
+/// lock entry, and the plugin's files are parsed and compiled from the bytes that pass kept.
 /// Nothing is run and no other plugin is loaded, so the requirements of the manifest on other
 /// plugins are not checked.
 ///
@@ -905,17 +913,17 @@ pub fn installed_provides(
 /// # Errors
 /// The refusals of a load of the tree: [`SyncedError::Tampered`], [`SyncedError::TooLarge`],
 /// [`SyncedError::StoreUnreadable`], [`SyncedError::ManifestMismatch`] and
-/// [`SyncedError::Pack`].
-pub fn check_installed_data(locked: &LockedPack, tree: &VerifiedTree) -> Result<(), SyncedError> {
+/// [`SyncedError::Plugin`].
+pub fn check_installed_data(locked: &LockedPlugin, tree: &VerifiedTree) -> Result<(), SyncedError> {
     let (_, source) = hash_and_keep(
         locked,
         tree,
         #[cfg(feature = "test-support")]
         None,
     )?;
-    LoadedPack::load_checked(
+    LoadedPlugin::load_checked(
         &source,
-        Source::Pack,
+        Source::Data,
         &mut Budget::default(),
         LoadFor::Run,
         |m| check_manifest(locked, m),
@@ -926,7 +934,7 @@ pub fn check_installed_data(locked: &LockedPack, tree: &VerifiedTree) -> Result<
 /// The tree a load of `locked` reads, as [`Store::installed_tree`] resolves it, with each failure
 /// as the load reports it.
 fn installed(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     project_root: &Path,
     store: &Store,
 ) -> Result<VerifiedTree, SyncedError> {
@@ -953,7 +961,7 @@ fn installed(
     }
 }
 
-/// Hash `tree` in one pass that keeps the files a load of `locked` can read, so the pack is read
+/// Hash `tree` in one pass that keeps the files a load of `locked` can read, so the plugin is read
 /// from the bytes the hash covers and no file is opened a second time. A data plugin keeps every
 /// file, up to [`PLUGIN_TREE_CAP`] in all. A code plugin keeps each file of at most
 /// [`CODE_FILE_CAP`] and hashes a larger one as a stream without keeping it, so its program
@@ -961,7 +969,7 @@ fn installed(
 /// at 1 MiB. A file that grows past its cap while it is read is listed as over, so its own read
 /// reports it.
 fn hash_and_keep(
-    locked: &LockedPack,
+    locked: &LockedPlugin,
     tree: &VerifiedTree,
     #[cfg(feature = "test-support")] observer: Option<&mut Observer<'_>>,
 ) -> Result<(TreeHash, MemorySource), SyncedError> {
@@ -1045,7 +1053,7 @@ fn too_large_part(manifest_capped: bool, path: &str) -> crate::messages::TooLarg
     reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and purpose apart"
 )]
 fn load_inner(
-    requested: &[PackId],
+    requested: &[PluginId],
     lock: &Lockfile,
     project_root: &Path,
     store: &Store,
@@ -1056,8 +1064,8 @@ fn load_inner(
     budget: &mut Budget,
     load_for: LoadFor,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
-) -> Result<Vec<LoadedPack>, SyncedError> {
-    let mut loaded: Vec<LoadedPack> = Vec::new();
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
+    let mut loaded: Vec<LoadedPlugin> = Vec::new();
     for locked in dependency_order(requested, lock)? {
         // The cached list decides from the lock entry alone, so the check runs before any other
         // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
@@ -1099,7 +1107,7 @@ fn load_inner(
             after_hash.as_deref_mut(),
         )?;
         let origin = match locked.kind {
-            LockKind::Data => Source::Pack,
+            LockKind::Data => Source::Data,
             LockKind::Code => Source::Plugin,
         };
         // The integrity pass above has read every file once. From the captured bytes,
@@ -1113,8 +1121,8 @@ fn load_inner(
         let manifest_bytes = source.bytes(crate::MANIFEST_FILE).unwrap_or_default();
         // A run applies only the terms of the plugins the config lists, so a plugin that it
         // loads only as a dependency is loaded without its terms files.
-        let pack_for = pack_load_for(requested, &locked, load_for);
-        let pack = LoadedPack::load_checked(&source, origin, budget, pack_for, |m| {
+        let plugin_for = plugin_load_for(requested, &locked, load_for);
+        let plugin = LoadedPlugin::load_checked(&source, origin, budget, plugin_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
                 &TrustSubject::new(
@@ -1135,31 +1143,31 @@ fn load_inner(
         // Every budget refusal of this load, the manifest charge included, names the plugin
         // and the tree the load read for it.
         .map_err(|e| match e {
-            SyncedError::Pack(e) => SyncedError::Pack(e.in_tree(&id, &tree.dir)),
+            SyncedError::Plugin(e) => SyncedError::Plugin(e.in_tree(&id, &tree.dir)),
             other => other,
         })?;
-        check_requirements(&pack, &loaded)?;
-        loaded.push(pack);
+        check_requirements(&plugin, &loaded)?;
+        loaded.push(plugin);
     }
     Ok(loaded)
 }
 
-impl Packs {
-    /// The core pack followed by the synced plugins that `requested` names, in dependency
-    /// order. File kinds and harnesses are not part of a pack, so no data pack can add one.
+impl Plugins {
+    /// The core plugin followed by the synced plugins that `requested` names, in dependency
+    /// order. File kinds and harnesses are not part of a plugin, so no data plugin can add one.
     ///
     /// # Errors
-    /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`]. That
-    /// includes [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger
+    /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Plugins::new`]. That
+    /// includes [`PluginLoadError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger
     /// that emits a tag in `reserved`, the context tags the project's config declares, arriving
-    /// as `SyncedError::Pack(PackError::TaggerCollision { .. })`. A caller with no such contexts
+    /// as `SyncedError::Plugin(PluginLoadError::TaggerCollision { .. })`. A caller with no such contexts
     /// passes `&[]`.
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations, floors and reserved tags apart"
     )]
     pub fn with_synced(
-        requested: &[PackId],
+        requested: &[PluginId],
         lock: &Lockfile,
         project_root: &Path,
         store: &Store,
@@ -1184,20 +1192,20 @@ impl Packs {
         )
     }
 
-    /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
+    /// Like [`Plugins::with_synced`], under `limits` for the run. The core plugin counts toward the
     /// same budget as the synced plugins. The rules of `built_in`, the sets the caller ships
-    /// beside the core pack such as the term-casing rules, count as the core's: their ids join
+    /// beside the core plugin such as the term-casing rules, count as the core's: their ids join
     /// the core's before any plugin rule is checked, so a clash with either is one class, and
     /// the refusal names the lowest qualified id of that class before any duplicate id.
     ///
     /// # Errors
-    /// As [`Packs::with_synced`].
+    /// As [`Plugins::with_synced`].
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and built-in rules apart"
     )]
     pub fn with_synced_within(
-        requested: &[PackId],
+        requested: &[PluginId],
         lock: &Lockfile,
         project_root: &Path,
         store: &Store,
@@ -1224,20 +1232,20 @@ impl Packs {
         )
     }
 
-    /// Like [`Packs::with_synced_within`], charging `budget`, which a run shares between the
+    /// Like [`Plugins::with_synced_within`], charging `budget`, which a run shares between the
     /// loads of its configs. Each load charges `budget` for each plugin it reads and compiles,
     /// before it compiles that plugin, so the run's limits count every plugin of every load. A
     /// plugin pattern whose JIT code no longer fits the run's JIT allowance compiles for the
     /// interpreter. The embedded core is charged once, by the first load that charges `budget`.
     ///
     /// # Errors
-    /// As [`Packs::with_synced`], and a run budget that a load would cross.
+    /// As [`Plugins::with_synced`], and a run budget that a load would cross.
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and built-in rules apart"
     )]
     pub fn with_synced_charging(
-        requested: &[PackId],
+        requested: &[PluginId],
         lock: &Lockfile,
         project_root: &Path,
         store: &Store,
@@ -1265,15 +1273,15 @@ impl Packs {
         )
     }
 
-    /// Like [`Packs::with_synced`], for the prime command: the load also reads each plugin's
-    /// `prime` snippets, which [`Packs::prime_snippets`] then returns. It expands the `prime`
+    /// Like [`Plugins::with_synced`], for the prime command: the load also reads each plugin's
+    /// `prime` snippets, which [`Plugins::prime_snippets`] then returns. It expands the `prime`
     /// globs and counts the snippets toward the file and byte caps and budgets, as every other
     /// file the load reads counts. A code plugin whose `prime` list is not empty needs trust like
     /// one that provides data files (plugins.md, section 8). Everything else that
-    /// [`Packs::with_synced`] refuses is refused too.
+    /// [`Plugins::with_synced`] refuses is refused too.
     ///
     /// # Errors
-    /// As [`Packs::with_synced`]: a glob in `prime` that is too complex or does not parse, a
+    /// As [`Plugins::with_synced`]: a glob in `prime` that is too complex or does not parse, a
     /// snippet that cannot be read or is not UTF-8, a plugin over a cap or budget once its
     /// snippets count, and [`SyncedError::Untrusted`] for an untrusted code plugin with
     /// snippets.
@@ -1282,7 +1290,7 @@ impl Packs {
         reason = "a load takes its lock, root, store, trust, keys, revocations, floors and reserved tags apart"
     )]
     pub fn with_synced_for_prime(
-        requested: &[PackId],
+        requested: &[PluginId],
         lock: &Lockfile,
         project_root: &Path,
         store: &Store,
@@ -1317,7 +1325,7 @@ impl Packs {
         reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget, built-in rules and purpose apart"
     )]
     fn assemble(
-        requested: &[PackId],
+        requested: &[PluginId],
         lock: &Lockfile,
         project_root: &Path,
         store: &Store,
@@ -1333,14 +1341,14 @@ impl Packs {
         let limits = *budget.limits();
         // A later load of the run takes the core under a budget of its own, so the run budget
         // counts the core once. Either load takes the process's shared core, or compiles a fresh
-        // one where the budget requires it (`LoadedPack::embedded_core_within`).
+        // one where the budget requires it (`LoadedPlugin::embedded_core_within`).
         let core = if budget.charge_core_once() {
-            LoadedPack::embedded_core_within(&mut Budget::new(limits))?
+            LoadedPlugin::embedded_core_within(&mut Budget::new(limits))?
         } else {
-            LoadedPack::embedded_core_within(budget)?
+            LoadedPlugin::embedded_core_within(budget)?
         };
-        let mut packs = vec![core];
-        packs.extend(load_inner(
+        let mut plugins = vec![core];
+        plugins.extend(load_inner(
             requested,
             lock,
             project_root,
@@ -1354,6 +1362,6 @@ impl Packs {
             #[cfg(feature = "test-support")]
             None,
         )?);
-        Ok(Self::new_checked(packs, limits, reserved, built_in)?)
+        Ok(Self::new_checked(plugins, limits, reserved, built_in)?)
     }
 }

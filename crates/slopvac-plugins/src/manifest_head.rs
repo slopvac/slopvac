@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId, PackKind, Version};
+use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PluginId, PluginKind, Version};
 use crate::protocol::PluginDeclaration;
 use crate::sync::{FieldFault, NoKind, SyncError};
 
@@ -44,7 +44,7 @@ impl ManifestHead {
     /// UTF-8. Neither keeps the TOML error. A manifest over [`MAX_PLUGIN_MANIFEST_BYTES`] is
     /// [`NoKind::TooLarge`], the cap of the loader's reader; raw extraction (`entry_point`)
     /// does not apply the cap.
-    pub fn parse(id: &PackId, manifest: Option<&[u8]>) -> Result<Self, SyncError> {
+    pub fn parse(id: &PluginId, manifest: Option<&[u8]>) -> Result<Self, SyncError> {
         let over_cap = manifest.is_some_and(|bytes| {
             u64::try_from(bytes.len()).map_or(true, |n| n > MAX_PLUGIN_MANIFEST_BYTES)
         });
@@ -90,10 +90,10 @@ impl ManifestHead {
     /// `kind` when the manifest declares another value.
     pub(crate) fn check_verified(
         &self,
-        id: &PackId,
+        id: &PluginId,
         version: &Version,
-        kind: PackKind,
-    ) -> Result<(u64, Vec<PackId>), SyncError> {
+        kind: PluginKind,
+    ) -> Result<(u64, Vec<PluginId>), SyncError> {
         let differs = |field| SyncError::ManifestMismatch {
             id: id.clone(),
             field,
@@ -212,7 +212,7 @@ impl ManifestHead {
     /// # Errors
     /// [`SyncError::ManifestField`] for plugin `id`, naming the field and a [`FieldFault`].
     /// The error never carries the manifest's text.
-    pub fn lock_fields(&self, id: &PackId) -> Result<(u64, Vec<PackId>), SyncError> {
+    pub fn lock_fields(&self, id: &PluginId) -> Result<(u64, Vec<PluginId>), SyncError> {
         let fault = |field, fault| SyncError::ManifestField {
             id: id.clone(),
             field,
@@ -236,7 +236,7 @@ impl ManifestHead {
                 .as_table()
                 .and_then(|t| t.get("id"))
                 .and_then(toml::Value::as_str)
-                .and_then(|text| text.parse::<PackId>().ok())
+                .and_then(|text| text.parse::<PluginId>().ok())
                 .ok_or_else(|| fault("requires", FieldFault::IdInvalid))?;
             ids.insert(required);
         }
@@ -284,7 +284,7 @@ mod tests {
     use super::*;
 
     fn head(text: &str) -> ManifestHead {
-        let id: PackId = "a".parse().expect("a valid id");
+        let id: PluginId = "a".parse().expect("a valid id");
         ManifestHead::parse(&id, Some(text.as_bytes())).expect("a manifest with a kind")
     }
 
@@ -298,7 +298,7 @@ mod tests {
         let pad = usize::try_from(len).expect("fits") - text.len();
         text.push_str(&"x".repeat(pad));
         assert_eq!(text.len() as u64, len);
-        let id: PackId = "a".parse().expect("a valid id");
+        let id: PluginId = "a".parse().expect("a valid id");
         let got = ManifestHead::parse(&id, Some(text.as_bytes()));
         if accepted {
             got.expect("a manifest at the cap");
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(got.as_deref(), want);
     }
 
-    fn ids(names: &[&str]) -> Vec<PackId> {
+    fn ids(names: &[&str]) -> Vec<PluginId> {
         names
             .iter()
             .map(|n| n.parse().expect("a valid id"))
@@ -377,7 +377,7 @@ mod tests {
         #[case] api: u64,
         #[case] required: &[&str],
     ) {
-        let id: PackId = "a".parse().expect("a valid id");
+        let id: PluginId = "a".parse().expect("a valid id");
         assert_eq!(
             head(text).lock_fields(&id).expect("valid lock fields"),
             (api, ids(required))
@@ -421,7 +421,7 @@ mod tests {
         #[case] want_field: &str,
         #[case] want_fault: FieldFault,
     ) {
-        let id: PackId = "a".parse().expect("a valid id");
+        let id: PluginId = "a".parse().expect("a valid id");
         match head(text).lock_fields(&id) {
             Err(SyncError::ManifestField { field, fault, .. }) => {
                 assert_eq!((field, fault), (want_field, want_fault));
@@ -440,7 +440,7 @@ mod tests {
             )]
             let _ = write!(text, "[[requires]]\nid = \"p{i}\"\nversion = \"^1\"\n");
         }
-        let id: PackId = "a".parse().expect("a valid id");
+        let id: PluginId = "a".parse().expect("a valid id");
         assert!(matches!(
             head(&text).lock_fields(&id),
             Err(SyncError::ManifestField {

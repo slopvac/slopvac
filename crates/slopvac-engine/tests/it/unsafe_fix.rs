@@ -19,7 +19,7 @@ use slopvac_engine::rst::RstOptions;
 use slopvac_engine::{
     Engine, FileFix, FileResult, Input, Kind, SkipReason, fix_document, fix_file,
 };
-use slopvac_model::{Document, Edit, Extent, Fix, PackId, Report, Span};
+use slopvac_model::{Document, Edit, Extent, Fix, PluginId, Report, Span};
 use slopvac_report::{Format, render};
 use slopvac_rules::{CompileOptions, RuleSet};
 
@@ -44,7 +44,7 @@ fn plugin_engine(substitutions: &Value) -> TestResult<Engine> {
         )],
     });
     let set = RuleSet::from_sources(
-        &PackId::new("acme")?,
+        &PluginId::new("acme")?,
         vec![(PathBuf::from("style.json"), category.to_string())],
         &CompileOptions::default(),
     )?;

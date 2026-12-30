@@ -156,7 +156,7 @@ fn plugin_jit(catalog: &Catalog, id: &str) -> Vec<bool> {
     catalog
         .sets()
         .iter()
-        .filter(|set| set.pack().as_str() == id)
+        .filter(|set| set.plugin().as_str() == id)
         .flat_map(|set| set.categories())
         .flat_map(slopvac_rules::LoadedCategory::rules)
         .filter_map(slopvac_rules::LoadedRule::matcher)
@@ -164,7 +164,7 @@ fn plugin_jit(catalog: &Catalog, id: &str) -> Vec<bool> {
         .collect()
 }
 
-/// The rules of the embedded core pack, which the first load of a run charges.
+/// The rules of the embedded core plugin, which the first load of a run charges.
 fn core_rules() -> usize {
     Catalog::load_for(Purpose::Describe).unwrap().sets()[0]
         .categories()
@@ -248,7 +248,7 @@ fn two_sets_past_the_run_jit_allowance_still_lint() {
     let size = b_alone
         .sets()
         .iter()
-        .find(|s| s.pack().as_str() == "beta")
+        .find(|s| s.plugin().as_str() == "beta")
         .unwrap();
     let jit = size.rules().next().unwrap().matcher().unwrap().jit_size() as u64;
     let mut limits = Limits::default();
@@ -276,7 +276,7 @@ fn two_sets_past_the_run_jit_allowance_still_lint() {
     let beta = b
         .sets()
         .iter()
-        .find(|s| s.pack().as_str() == "beta")
+        .find(|s| s.plugin().as_str() == "beta")
         .unwrap();
     let matcher = beta.rules().next().unwrap().matcher().unwrap();
     assert_eq!(matcher.is_match("the betawords here").ok(), Some(true));
@@ -391,7 +391,7 @@ fn the_shown_set_takes_the_digest_of_the_loaded_lock() {
     let lock = tree.path("a/.slopvac/plugins.lock");
     let pinned = slopvac_plugins::lock::Lockfile::parse(&fs::read_to_string(&lock).unwrap())
         .unwrap()
-        .packs()[0]
+        .plugins()[0]
         .digest
         .to_string();
     let removed = lock.clone();

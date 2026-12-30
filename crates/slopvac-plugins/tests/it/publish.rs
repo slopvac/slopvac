@@ -35,7 +35,7 @@ use slopvac_plugins::publish::{
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
 use slopvac_plugins::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, NoKind, Store,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Change, MEDIA_PLUGIN_LAYER, Network, NoKind, Store,
     SyncError, Syncer,
 };
 
@@ -254,12 +254,12 @@ fn build(dir: &Path, destination: &str, key: &Key, extra: &[(&str, &[u8])]) -> P
         dir,
         destination,
         key,
-        author::pack_layer(&files).unwrap(),
+        author::plugin_layer(&files).unwrap(),
         |_| {},
     )
 }
 
-/// The layout of the pack layer `layer`, as [`build`] writes it, with `edit` made to the
+/// The layout of the plugin layer `layer`, as [`build`] writes it, with `edit` made to the
 /// unsigned artifact first and the statement made again for the edited manifest. So a
 /// signature over the statement is valid for whatever `edit` did.
 fn build_with(
@@ -365,8 +365,8 @@ fn a_published_artifact_syncs_back_to_the_files_it_was_built_from() {
     )
     .sync(&lock)
     .unwrap();
-    assert_eq!(report.packs[0].change, Change::Installed);
-    let tree = &report.packs[0].tree;
+    assert_eq!(report.plugins[0].change, Change::Installed);
+    let tree = &report.plugins[0].tree;
     for (path, data) in FILES {
         assert_eq!(&fs::read(tree.join(path)).unwrap(), data, "{path}");
     }
@@ -784,9 +784,9 @@ fn a_layout_that_names_a_sibling_repository_is_refused() {
     assert_eq!(registry.server.requests().len(), 0);
 }
 
-/// The pack layer of [`FILES`].
+/// The plugin layer of [`FILES`].
 fn files_layer() -> Vec<u8> {
-    author::pack_layer(
+    author::plugin_layer(
         &FILES
             .iter()
             .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
@@ -829,12 +829,12 @@ fn a_manifest_that_is_not_an_image_manifest_is_refused_as_sync_refuses_it() {
 /// The extractor that sync runs refuses an entry name with a colon. The signature covers the
 /// layer, so only the archive check stops a tag that sync cannot install.
 #[test]
-fn a_pack_layer_that_sync_would_not_extract_is_refused() {
+fn a_plugin_layer_that_sync_would_not_extract_is_refused() {
     let registry = Registry::start(None);
     let key = Key::primary();
     let env = Env::new(&[]);
     let files = BTreeMap::from([("rules/a:b.yml".to_owned(), b"rule: a\n".to_vec())]);
-    let layer = author::pack_layer(&files).unwrap();
+    let layer = author::plugin_layer(&files).unwrap();
     let layout = build_with(
         env.project.path(),
         &registry.destination(),
@@ -863,7 +863,7 @@ fn a_pack_layer_that_sync_would_not_extract_is_refused() {
 /// refuses a layer without one. The signature covers the layer, so only the check of that
 /// manifest stops a tag that sync cannot install.
 #[test]
-fn a_pack_layer_without_a_plugin_manifest_is_refused_as_sync_refuses_it() {
+fn a_plugin_layer_without_a_plugin_manifest_is_refused_as_sync_refuses_it() {
     let registry = Registry::start(None);
     let key = Key::primary();
     let env = Env::new(&[]);
@@ -876,7 +876,7 @@ fn a_pack_layer_without_a_plugin_manifest_is_refused_as_sync_refuses_it() {
         env.project.path(),
         &registry.destination(),
         &key,
-        author::pack_layer(&files).unwrap(),
+        author::plugin_layer(&files).unwrap(),
         |_| {},
     );
     let read = publish::read_layout(&layout).unwrap();
@@ -983,21 +983,21 @@ fn a_manifest_api_over_the_cap_is_refused_with_the_api_code_before_any_request()
     );
 }
 
-/// Sync installs one pack layer. A statement over two of them signs validly, so the layout
+/// Sync installs one plugin layer. A statement over two of them signs validly, so the layout
 /// read refuses the manifest before it reads either layer.
 #[test]
-fn a_manifest_with_two_pack_layers_is_refused() {
+fn a_manifest_with_two_plugin_layers_is_refused() {
     let key = Key::primary();
     let dir = support::scratch();
     let files = BTreeMap::from([("rules/b.yml".to_owned(), b"rule: b\n".to_vec())]);
-    let second = author::pack_layer(&files).unwrap();
+    let second = author::plugin_layer(&files).unwrap();
     let layout = build_with(
         dir.path(),
         "oci://ghcr.io/acme/style",
         &key,
         files_layer(),
         |u| {
-            let descriptor = Descriptor::for_bytes(MEDIA_PACK_LAYER, &second);
+            let descriptor = Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &second);
             u.blobs.insert(descriptor.digest.clone(), second);
             u.manifest.layers.push(descriptor);
         },
@@ -1086,21 +1086,21 @@ fn a_version_too_long_for_a_tag_is_refused_before_any_blob_is_read() {
     );
 }
 
-/// Many large pack layers that the layout does not hold.
+/// Many large plugin layers that the layout does not hold.
 fn many_layers(u: &mut Unsigned) {
     for n in 0..64_u8 {
         u.manifest.layers.push(Descriptor {
             size: 1 << 30,
-            ..Descriptor::for_bytes(MEDIA_PACK_LAYER, &[n])
+            ..Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, &[n])
         });
     }
 }
 
-/// A pack layer over the archive size limit that the layout does not hold.
+/// A plugin layer over the archive size limit that the layout does not hold.
 fn large_layer(u: &mut Unsigned) {
     u.manifest.layers[0] = Descriptor {
         size: 1 << 40,
-        ..Descriptor::for_bytes(MEDIA_PACK_LAYER, b"absent")
+        ..Descriptor::for_bytes(MEDIA_PLUGIN_LAYER, b"absent")
     };
 }
 

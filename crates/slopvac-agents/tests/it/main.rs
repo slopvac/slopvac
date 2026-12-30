@@ -5,7 +5,7 @@ mod config_errors;
 mod fsx_write;
 mod guidance;
 mod models;
-mod pack_presets;
+mod plugin_presets;
 mod prime;
 mod prime_report;
 mod review;

@@ -7,7 +7,7 @@
 //! <!-- slopvac-allow: rule=<plugin>:<category>.<id> reason=<exception> -->
 //! ```
 //!
-//! The 3.0 rule id carries its pack. A 2.x id has none and is reported with a pointer to
+//! The 3.0 rule id carries its plugin. A 2.x id has none and is reported with a pointer to
 //! `slopvac migrate`; there is no compatibility mode. A directive that names no reason, a
 //! reason the rule does not list, or an unknown rule is reported and does not suppress.
 //! Directives written inside code blocks, front matter or inline code are examples and do

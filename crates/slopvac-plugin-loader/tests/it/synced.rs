@@ -1,4 +1,4 @@
-//! Synced packs load from the config list, the lock and the store.
+//! Synced plugins load from the config list, the lock and the store.
 //!
 //! The store is built by hand in the layout its documentation gives (`trees/tree-<hex>` and
 //! `refs/<digest hex>`), so the tests need no registry and no signing.
@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use proptest::prelude::*;
 use rstest::rstest;
 use slopvac_config::Presets;
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_plugin_loader::{
-    Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
-    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
+    Budget, Limits, LoadedPlugin, PluginLoadError, Plugins, Reference, RuleFault, Source,
+    SourceError, SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
     check_installed_data, core_source, load_synced, load_synced_within,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash_as};
@@ -27,7 +27,7 @@ use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
-use slopvac_rules::PackBudget;
+use slopvac_rules::PluginBudget;
 
 const MIB: usize = 1024 * 1024;
 
@@ -85,7 +85,7 @@ impl Recorded {
 
 impl TrustQuery for Recorded {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-        if self.data && subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
+        if self.data && subject.locked.kind == slopvac_plugins::lock::PluginKind::Data {
             return Ok(Trust::Trusted);
         }
         if self.fails {
@@ -163,7 +163,7 @@ fn no_floors() -> ProvenanceStore {
     ProvenanceStore::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-provenance-record"))
 }
 
-/// One pack to install: its manifest values and extra files.
+/// One plugin to install: its manifest values and extra files.
 struct Spec {
     id: &'static str,
     version: &'static str,
@@ -281,7 +281,7 @@ impl World {
         Store::new(self.tmp.path().join("store"))
     }
 
-    /// Install a pack the way sync leaves it, and add its lock entry. Returns the tree.
+    /// Install a plugin the way sync leaves it, and add its lock entry. Returns the tree.
     fn install(&mut self, spec: &Spec) -> PathBuf {
         let tree = self.write_tree(spec);
         // The lock pins the digest of the archive that sync cached, and the loader derives the
@@ -308,7 +308,7 @@ impl World {
         dest
     }
 
-    /// Install a pack the way sync extracts an archive, and add its lock entry. Returns the tree.
+    /// Install a plugin the way sync extracts an archive, and add its lock entry. Returns the tree.
     fn install_extracted(&mut self, spec: &Spec) -> PathBuf {
         let archive = targz_of_dir(&self.write_tree(spec));
         let digest = slopvac_plugins::oci::Digest::of(&archive);
@@ -373,7 +373,7 @@ impl World {
         Lockfile::parse(&format!("schema_version = 3\n{}", self.entries.concat())).unwrap()
     }
 
-    fn load(&self, requested: &[&str]) -> Result<Vec<LoadedPack>, SyncedError> {
+    fn load(&self, requested: &[&str]) -> Result<Vec<LoadedPlugin>, SyncedError> {
         self.load_trusting(requested, NO_TRUST)
     }
 
@@ -381,7 +381,7 @@ impl World {
         &self,
         requested: &[&str],
         trust: &dyn TrustQuery,
-    ) -> Result<Vec<LoadedPack>, SyncedError> {
+    ) -> Result<Vec<LoadedPlugin>, SyncedError> {
         load_synced(
             &ids(requested),
             &self.lock(),
@@ -426,12 +426,15 @@ fn targz_of_dir(root: &Path) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-fn ids(requested: &[&str]) -> Vec<PackId> {
-    requested.iter().map(|r| PackId::new(*r).unwrap()).collect()
+fn ids(requested: &[&str]) -> Vec<PluginId> {
+    requested
+        .iter()
+        .map(|r| PluginId::new(*r).unwrap())
+        .collect()
 }
 
-fn loaded_ids(packs: &[LoadedPack]) -> Vec<String> {
-    packs
+fn loaded_ids(plugins: &[LoadedPlugin]) -> Vec<String> {
+    plugins
         .iter()
         .map(|p| p.manifest().id.as_str().to_owned())
         .collect()
@@ -446,27 +449,27 @@ fn tamper(tree: &Path) {
 }
 
 #[test]
-fn a_listed_pack_loads_after_the_packs_it_requires() {
+fn a_listed_plugin_loads_after_the_plugins_it_requires() {
     let mut w = World::new();
     w.install(&Spec::new("top").requires("mid"));
     w.install(&Spec::new("mid").requires("base"));
     w.install(&Spec::new("base"));
 
-    let packs = w.load(&["top"]).unwrap();
+    let plugins = w.load(&["top"]).unwrap();
 
-    assert_eq!(loaded_ids(&packs), ["base", "mid", "top"]);
+    assert_eq!(loaded_ids(&plugins), ["base", "mid", "top"]);
 }
 
 #[test]
-fn a_pack_two_packs_require_loads_once() {
+fn a_plugin_two_plugins_require_loads_once() {
     let mut w = World::new();
     w.install(&Spec::new("a").requires("shared"));
     w.install(&Spec::new("b").requires("shared"));
     w.install(&Spec::new("shared"));
 
-    let packs = w.load(&["a", "b"]).unwrap();
+    let plugins = w.load(&["a", "b"]).unwrap();
 
-    assert_eq!(loaded_ids(&packs), ["shared", "a", "b"]);
+    assert_eq!(loaded_ids(&plugins), ["shared", "a", "b"]);
 }
 
 #[test]
@@ -491,7 +494,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         }
     };
 
-    let packs = slopvac_plugin_loader::load_synced_observed(
+    let plugins = slopvac_plugin_loader::load_synced_observed(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -510,11 +513,11 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         fs::read_to_string(tree.join("categories/c.json")).unwrap(),
         replacement
     );
-    assert_eq!(packs[0].rules().len(), 1);
+    assert_eq!(plugins[0].rules().len(), 1);
 }
 
 #[test]
-fn a_tampered_pack_tree_fails_the_load_with_a_typed_error() {
+fn a_tampered_plugin_tree_fails_the_load_with_a_typed_error() {
     let mut w = World::new();
     let tree = w.install(&Spec::new("acme"));
     tamper(&tree);
@@ -657,10 +660,10 @@ fn an_in_place_data_plugin_at_the_load_cap_loads() {
     let mut w = World::new();
     in_place_data_plugin_of(&mut w, 32 << 20);
 
-    let packs = w.load(&["acme"]).unwrap();
+    let plugins = w.load(&["acme"]).unwrap();
 
-    assert_eq!(packs.len(), 1);
-    assert_eq!(packs[0].manifest().id.as_str(), "acme");
+    assert_eq!(plugins.len(), 1);
+    assert_eq!(plugins[0].manifest().id.as_str(), "acme");
 }
 
 /// The check that `plugins trust` runs before it records a directory plugin reads the tree it is
@@ -687,12 +690,12 @@ fn the_data_check_reads_the_opened_tree_and_never_the_path_again() {
             .to_owned(),
     );
     let lock = w.lock();
-    let pack = &lock.packs()[0];
+    let plugin = &lock.plugins()[0];
     let opened = |w: &World| {
         w.store()
             .installed_tree(
                 w.tmp.path(),
-                pack,
+                plugin,
                 slopvac_plugins::extract::Limits::default(),
             )
             .unwrap()
@@ -703,14 +706,14 @@ fn the_data_check_reads_the_opened_tree_and_never_the_path_again() {
     write(&plugins.join("acme"), &valid);
     let accepted = opened(&w);
 
-    let err = check_installed_data(pack, &refused).unwrap_err();
-    let checked = check_installed_data(pack, &accepted);
+    let err = check_installed_data(plugin, &refused).unwrap_err();
+    let checked = check_installed_data(plugin, &accepted);
 
     assert_eq!(err.code(), Some("plugin-manifest-mismatch"), "{err}");
     assert_eq!(checked.ok(), Some(()));
     // The check takes the tree and nothing it could open a directory from.
     let _: fn(
-        &slopvac_plugins::lock::LockedPack,
+        &slopvac_plugins::lock::LockedPlugin,
         &slopvac_plugins::sync::VerifiedTree,
     ) -> Result<(), SyncedError> = check_installed_data;
 }
@@ -789,9 +792,9 @@ fn a_code_plugin_whose_program_is_over_32_mib_loads() {
         tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
     );
 
-    let packs = w.load_trusting(&["acme"], &record).unwrap();
+    let plugins = w.load_trusting(&["acme"], &record).unwrap();
 
-    assert_eq!(loaded_ids(&packs), ["acme"]);
+    assert_eq!(loaded_ids(&plugins), ["acme"]);
 }
 
 /// A code plugin's manifest has its own 1 MiB capture cap (policies.md, section 1.9). At the
@@ -885,7 +888,7 @@ fn an_unreadable_cached_archive_is_a_store_failure_and_not_a_missing_plugin() {
 }
 
 #[test]
-fn a_tampered_dependency_stops_the_load_of_the_pack_that_requires_it() {
+fn a_tampered_dependency_stops_the_load_of_the_plugin_that_requires_it() {
     let mut w = World::new();
     w.install(&Spec::new("top").requires("base"));
     let tree = w.install(&Spec::new("base"));
@@ -900,9 +903,9 @@ fn a_tampered_dependency_stops_the_load_of_the_pack_that_requires_it() {
 }
 
 #[rstest]
-#[case::listed_pack(&["ghost"])]
-#[case::required_pack(&["top"])]
-fn a_pack_the_lock_does_not_pin_is_refused(#[case] request: &[&str]) {
+#[case::listed_plugin(&["ghost"])]
+#[case::required_plugin(&["top"])]
+fn a_plugin_the_lock_does_not_pin_is_refused(#[case] request: &[&str]) {
     let mut w = World::new();
     w.install(&Spec::new("top").requires("ghost"));
 
@@ -916,7 +919,7 @@ fn a_pack_the_lock_does_not_pin_is_refused(#[case] request: &[&str]) {
 }
 
 #[test]
-fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
+fn a_plugin_in_the_store_but_not_in_the_lock_is_not_loaded() {
     let mut w = World::new();
     w.install(&Spec::new("acme"));
     let lock = Lockfile::parse("schema_version = 3\nplugins = []\n").unwrap();
@@ -937,7 +940,7 @@ fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
 }
 
 #[test]
-fn a_locked_pack_with_no_stored_tree_is_not_installed() {
+fn a_locked_plugin_with_no_stored_tree_is_not_installed() {
     let mut w = World::new();
     w.lock_entry(&Spec::new("acme"));
 
@@ -965,7 +968,7 @@ fn a_requires_cycle_is_an_error_that_names_the_cycle() {
 }
 
 #[test]
-fn a_pack_that_requires_itself_is_a_cycle() {
+fn a_plugin_that_requires_itself_is_a_cycle() {
     let mut w = World::new();
     w.install(&Spec::new("a").requires("a"));
 
@@ -1216,9 +1219,9 @@ fn a_data_plugin_trusted_at_its_tree_hash_loads() {
         ..Recorded::trusting("acme", &root, tree)
     };
 
-    let packs = w.load_trusting(&["acme"], &record).unwrap();
+    let plugins = w.load_trusting(&["acme"], &record).unwrap();
 
-    assert_eq!(loaded_ids(&packs), ["acme"]);
+    assert_eq!(loaded_ids(&plugins), ["acme"]);
 }
 
 /// A store that cannot answer for a data plugin refuses it, as for a code plugin.
@@ -1260,7 +1263,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
     let mut w = World::new();
     let root = w.install(&code_plugin(&["a"]));
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1344,7 +1347,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
     );
 
-    let sets = Packs::with_synced(
+    let sets = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1360,7 +1363,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
-        .map(|s| (s.pack().to_string(), s.rules().count()))
+        .map(|s| (s.plugin().to_string(), s.rules().count()))
         .collect();
     assert_eq!(got, [("acme".to_owned(), 2)]);
 }
@@ -1463,7 +1466,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
     let mut w = World::new();
     w.install(&code_plugin(&["("]));
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1542,7 +1545,7 @@ fn an_unparseable_rule_file_in_a_trusted_code_plugin_is_a_file_error() {
     let err = w.load_trusting(&["acme"], &record).unwrap_err();
 
     match err {
-        SyncedError::Pack(PackError::Rules { problems }) => {
+        SyncedError::Plugin(PluginLoadError::Rules { problems }) => {
             assert_eq!(problems.len(), 1, "{problems:?}");
             assert_eq!(problems[0].file, "categories/c.json");
             assert!(
@@ -1575,7 +1578,7 @@ fn a_misspelled_rule_key_in_a_plugin_keeps_its_column_and_the_nearest_key() {
     let err = w.load_trusting(&["acme"], &record).unwrap_err();
 
     match &err {
-        SyncedError::Pack(PackError::Rules { problems }) => {
+        SyncedError::Plugin(PluginLoadError::Rules { problems }) => {
             assert_eq!(problems.len(), 1, "{problems:?}");
             assert_eq!(
                 (problems[0].line, problems[0].column),
@@ -1617,7 +1620,7 @@ fn a_trusted_data_plugin_loads_its_rules() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["a"]));
 
-    let sets = Packs::with_synced(
+    let sets = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1633,7 +1636,7 @@ fn a_trusted_data_plugin_loads_its_rules() {
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
-        .map(|s| (s.pack().to_string(), s.rules().count()))
+        .map(|s| (s.plugin().to_string(), s.rules().count()))
         .collect();
     assert_eq!(got, [("acme".to_owned(), 1)]);
 }
@@ -1666,7 +1669,7 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     ));
     w.install(&spec);
 
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1679,12 +1682,12 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     )
     .unwrap();
 
-    let ids: Vec<&str> = packs.taggers().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids.len(), Packs::core().unwrap().taggers().count() + 1);
+    let ids: Vec<&str> = plugins.taggers().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids.len(), Plugins::core().unwrap().taggers().count() + 1);
     assert_eq!(ids.last(), Some(&"t"));
 
     // The run's registry holds the engine's built-in taggers, then the plugin's, by bare id.
-    let registry = packs.tag_registry().unwrap();
+    let registry = plugins.tag_registry().unwrap();
     let built_in = slopvac_context::builtin_registry().unwrap();
     let mut expected = built_in.ids();
     expected.push("t");
@@ -1695,16 +1698,16 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
 /// A run over the core alone gets the engine's built-in taggers.
 #[test]
 fn the_core_alone_gives_the_built_in_taggers() {
-    let packs = Packs::core().unwrap();
+    let plugins = Plugins::core().unwrap();
 
     assert_eq!(
-        packs.tag_registry().unwrap().ids(),
+        plugins.tag_registry().unwrap().ids(),
         slopvac_context::builtin_registry().unwrap().ids()
     );
 }
 
 // Policies section 1.9: an authored tagger pattern over 8,192 bytes is refused with the code
-// `tagger-pattern-too-long`, whichever pack supplies it. The text names the length and the cap.
+// `tagger-pattern-too-long`, whichever plugin supplies it. The text names the length and the cap.
 #[test]
 fn a_synced_tagger_over_the_pattern_cap_is_refused() {
     let mut w = World::new();
@@ -1719,7 +1722,7 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
     ));
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1741,10 +1744,10 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
 }
 
 #[test]
-fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
+fn a_bare_genre_name_that_a_synced_plugin_shares_with_the_core_is_ambiguous() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1758,7 +1761,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
     .unwrap();
     let at = Reference::new("docs/config.toml", 4, 9);
 
-    let err = packs.resolve_genre("consumer", &at).unwrap_err();
+    let err = plugins.resolve_genre("consumer", &at).unwrap_err();
 
     let shown = err.to_string();
     assert_eq!(err.code(), Some("plugin-name-ambiguous"));
@@ -1773,10 +1776,10 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
 }
 
 #[test]
-fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
+fn a_qualified_genre_name_resolves_to_the_plugin_that_supplies_it() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("consumer", "rules:\n  r: \"off\"\n"));
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1790,10 +1793,13 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
     .unwrap();
     let at = Reference::new("docs/config.toml", 4, 9);
 
-    let (spec, from) = packs.resolve_genre("acme:consumer", &at).unwrap();
+    let (spec, from) = plugins.resolve_genre("acme:consumer", &at).unwrap();
 
-    assert_eq!((spec.id.as_str(), from.pack.as_str()), ("consumer", "acme"));
-    let chain = packs.genre_chain("acme:consumer");
+    assert_eq!(
+        (spec.id.as_str(), from.plugin.as_str()),
+        ("consumer", "acme")
+    );
+    let chain = plugins.genre_chain("acme:consumer");
     assert!(
         chain
             .iter()
@@ -1804,10 +1810,10 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
 }
 
 #[test]
-fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
+fn a_bare_genre_name_only_a_synced_plugin_defines_resolves() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("memo", ""));
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -1820,16 +1826,16 @@ fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
     )
     .unwrap();
 
-    let (_, from) = packs
+    let (_, from) = plugins
         .resolve_genre("memo", &Reference::new("c.toml", 1, 1))
         .unwrap();
 
-    assert_eq!(from.pack.as_str(), "acme");
+    assert_eq!(from.plugin.as_str(), "acme");
 }
 
 proptest! {
-    /// Whatever acyclic requirements the lock holds, a pack loads after every pack it requires,
-    /// and each pack loads once.
+    /// Whatever acyclic requirements the lock holds, a plugin loads after every plugin it requires,
+    /// and each plugin loads once.
     #[test]
     fn dependencies_always_load_before_their_dependents(
         edges in proptest::collection::vec(proptest::collection::vec(any::<bool>(), 5), 5),
@@ -1838,7 +1844,7 @@ proptest! {
     ) {
         const NAMES: [&str; 5] = ["p0", "p1", "p2", "p3", "p4"];
         let mut w = World::new();
-        // Pack i may require pack j only when j < i, so the graph has no cycle.
+        // Plugin i may require plugin j only when j < i, so the graph has no cycle.
         let required = |i: usize| -> Vec<&'static str> {
             (0..i).filter(|&j| edges[i][j]).map(|j| NAMES[j]).collect()
         };
@@ -1879,7 +1885,7 @@ fn small(limits: impl FnOnce(&mut Limits)) -> Limits {
     l
 }
 
-/// Two packs: `base` is installed, `top` requires it and is locked but never installed, so a
+/// Two plugins: `base` is installed, `top` requires it and is locked but never installed, so a
 /// load that read past `base` would fail with `NotInstalled` instead of a budget error.
 fn base_then_unread_top(base: &Spec) -> World {
     let mut w = World::new();
@@ -1888,7 +1894,7 @@ fn base_then_unread_top(base: &Spec) -> World {
     w
 }
 
-fn run_error(w: &World, limits: Limits) -> PackError {
+fn run_error(w: &World, limits: Limits) -> PluginLoadError {
     let mut budget = Budget::new(limits);
     match load_synced_within(
         &ids(&["top"]),
@@ -1901,13 +1907,13 @@ fn run_error(w: &World, limits: Limits) -> PackError {
         &no_floors(),
         &mut budget,
     ) {
-        Err(SyncedError::Pack(e)) => e,
+        Err(SyncedError::Plugin(e)) => e,
         other => panic!("{other:?}"),
     }
 }
 
 #[test]
-fn the_run_byte_budget_stops_the_load_before_the_next_pack_is_read() {
+fn the_run_byte_budget_stops_the_load_before_the_next_plugin_is_read() {
     let w = base_then_unread_top(&Spec::new("base").genre("memo", ""));
 
     let e = run_error(&w, small(|l| l.run_bytes = 10));
@@ -1915,8 +1921,8 @@ fn the_run_byte_budget_stops_the_load_before_the_next_pack_is_read() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunBytes,
                 limit: 10,
                 ..
             }
@@ -1927,16 +1933,16 @@ fn the_run_byte_budget_stops_the_load_before_the_next_pack_is_read() {
 }
 
 #[test]
-fn the_pack_byte_budget_names_the_pack() {
+fn the_plugin_byte_budget_names_the_plugin() {
     let w = base_then_unread_top(&Spec::new("base").genre("memo", ""));
 
-    let e = run_error(&w, small(|l| l.pack_bytes = 10));
+    let e = run_error(&w, small(|l| l.plugin_bytes = 10));
 
     assert!(
         matches!(
             &e,
-            PackError::Budget {
-                budget: PackBudget::Bytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::Bytes,
                 limit: 10,
                 ..
             }
@@ -1956,8 +1962,8 @@ fn the_run_rule_budget_is_checked_before_a_pattern_compiles() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunRules,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunRules,
                 limit: 1,
                 ..
             }
@@ -1967,7 +1973,7 @@ fn the_run_rule_budget_is_checked_before_a_pattern_compiles() {
 }
 
 #[test]
-fn the_compiled_pattern_budget_stops_the_load_after_a_pack_compiles() {
+fn the_compiled_pattern_budget_stops_the_load_after_a_plugin_compiles() {
     let w = base_then_unread_top(&Spec::new("base").rules(&["abcdef"]));
 
     let e = run_error(&w, small(|l| l.run_pattern_bytes = 5));
@@ -1975,8 +1981,8 @@ fn the_compiled_pattern_budget_stops_the_load_after_a_pack_compiles() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 limit: 5,
                 ..
             }
@@ -1986,11 +1992,11 @@ fn the_compiled_pattern_budget_stops_the_load_after_a_pack_compiles() {
 }
 
 #[test]
-fn the_core_pack_counts_toward_the_run_budget() {
+fn the_core_plugin_counts_toward_the_run_budget() {
     let mut w = World::new();
     w.install(&Spec::new("acme"));
 
-    let err = Packs::with_synced_within(
+    let err = Plugins::with_synced_within(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2008,8 +2014,8 @@ fn the_core_pack_counts_toward_the_run_budget() {
     assert!(
         matches!(
             err,
-            SyncedError::Pack(PackError::Budget {
-                budget: PackBudget::RunRules,
+            SyncedError::Plugin(PluginLoadError::Budget {
+                budget: PluginBudget::RunRules,
                 ..
             })
         ),
@@ -2021,9 +2027,9 @@ fn the_core_pack_counts_toward_the_run_budget() {
 fn a_synced_load_takes_the_core_that_the_presets_already_compiled() {
     let mut w = World::new();
     w.install(&Spec::new("acme"));
-    let presets = Packs::core().unwrap();
+    let presets = Plugins::core().unwrap();
 
-    let run = Packs::with_synced_within(
+    let run = Plugins::with_synced_within(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2042,21 +2048,21 @@ fn a_synced_load_takes_the_core_that_the_presets_already_compiled() {
         &presets.shared_rule_sets()[0],
         &run.shared_rule_sets()[0]
     ));
-    assert_eq!(run.packs().len(), 2);
+    assert_eq!(run.plugins().len(), 2);
 }
 
 #[rstest]
-#[case::bytes(|l: &mut Limits| l.run_bytes = 10, PackBudget::RunBytes)]
-#[case::rules(|l: &mut Limits| l.run_rules = 1, PackBudget::RunRules)]
-#[case::patterns(|l: &mut Limits| l.run_pattern_bytes = 5, PackBudget::RunPatternBytes)]
-fn registering_packs_applies_the_same_budgets_as_loading_them(
+#[case::bytes(|l: &mut Limits| l.run_bytes = 10, PluginBudget::RunBytes)]
+#[case::rules(|l: &mut Limits| l.run_rules = 1, PluginBudget::RunRules)]
+#[case::patterns(|l: &mut Limits| l.run_pattern_bytes = 5, PluginBudget::RunPatternBytes)]
+fn registering_plugins_applies_the_same_budgets_as_loading_them(
     #[case] set: fn(&mut Limits),
-    #[case] what: PackBudget,
+    #[case] what: PluginBudget,
 ) {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["abcdef", "ghi"]));
     // Loaded under the default limits, then registered under small ones.
-    let packs = load_synced(
+    let plugins = load_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2068,17 +2074,17 @@ fn registering_packs_applies_the_same_budgets_as_loading_them(
     )
     .unwrap();
 
-    let err = Packs::new_within(packs, small(set), &[]).unwrap_err();
+    let err = Plugins::new_within(plugins, small(set), &[]).unwrap_err();
 
     assert!(
-        matches!(err, PackError::Budget { budget, .. } if budget == what),
+        matches!(err, PluginLoadError::Budget { budget, .. } if budget == what),
         "{err}"
     );
 }
 
 #[test]
 fn manifests_alone_exhaust_the_run_byte_budget() {
-    // Neither pack lists a file, so only the manifests are counted.
+    // Neither plugin lists a file, so only the manifests are counted.
     let mut w = World::new();
     w.install(&Spec::new("top").requires("base"));
     w.install(&Spec::new("base"));
@@ -2090,8 +2096,8 @@ fn manifests_alone_exhaust_the_run_byte_budget() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunBytes,
                 ..
             }
         ),
@@ -2100,16 +2106,16 @@ fn manifests_alone_exhaust_the_run_byte_budget() {
 }
 
 #[test]
-fn a_manifest_counts_toward_the_pack_byte_budget() {
+fn a_manifest_counts_toward_the_plugin_byte_budget() {
     let w = base_then_unread_top(&Spec::new("base"));
 
-    let e = run_error(&w, small(|l| l.pack_bytes = 10));
+    let e = run_error(&w, small(|l| l.plugin_bytes = 10));
 
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::Bytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::Bytes,
                 ..
             }
         ),
@@ -2128,8 +2134,8 @@ fn a_pattern_is_charged_its_compiled_size_not_its_source_size() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 limit: 500,
                 ..
             }
@@ -2148,8 +2154,8 @@ fn an_exhausted_pattern_budget_compiles_nothing() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 limit: 0,
                 ..
             }
@@ -2159,16 +2165,16 @@ fn an_exhausted_pattern_budget_compiles_nothing() {
 }
 
 #[rstest]
-#[case::files(PackBudget::Files, "plugin-files")]
-#[case::bytes(PackBudget::Bytes, "plugin-bytes")]
-#[case::run_bytes(PackBudget::RunBytes, "plugin-run-bytes")]
-#[case::run_rules(PackBudget::RunRules, "plugin-run-rules")]
-#[case::run_pattern_bytes(PackBudget::RunPatternBytes, "plugin-run-pattern-bytes")]
+#[case::files(PluginBudget::Files, "plugin-files")]
+#[case::bytes(PluginBudget::Bytes, "plugin-bytes")]
+#[case::run_bytes(PluginBudget::RunBytes, "plugin-run-bytes")]
+#[case::run_rules(PluginBudget::RunRules, "plugin-run-rules")]
+#[case::run_pattern_bytes(PluginBudget::RunPatternBytes, "plugin-run-pattern-bytes")]
 fn every_budget_refusal_has_one_code_and_names_its_budget(
-    #[case] budget: PackBudget,
+    #[case] budget: PluginBudget,
     #[case] name: &str,
 ) {
-    let error = PackError::Budget {
+    let error = PluginLoadError::Budget {
         budget,
         limit: 1,
         plugin: None,
@@ -2180,23 +2186,23 @@ fn every_budget_refusal_has_one_code_and_names_its_budget(
 }
 
 #[rstest]
-#[case::files(PackBudget::Files, 256, "plugin-files")]
-#[case::bytes(PackBudget::Bytes, 33_554_432, "plugin-bytes")]
-#[case::run_bytes(PackBudget::RunBytes, 134_217_728, "plugin-run-bytes")]
-#[case::run_rules(PackBudget::RunRules, 20_000, "plugin-run-rules")]
-#[case::run_pattern_bytes(PackBudget::RunPatternBytes, 67_108_864, "plugin-run-pattern-bytes")]
+#[case::files(PluginBudget::Files, 256, "plugin-files")]
+#[case::bytes(PluginBudget::Bytes, 33_554_432, "plugin-bytes")]
+#[case::run_bytes(PluginBudget::RunBytes, 134_217_728, "plugin-run-bytes")]
+#[case::run_rules(PluginBudget::RunRules, 20_000, "plugin-run-rules")]
+#[case::run_pattern_bytes(PluginBudget::RunPatternBytes, 67_108_864, "plugin-run-pattern-bytes")]
 fn a_budget_refusal_exposes_its_budget_name_and_limit(
-    #[case] budget: PackBudget,
+    #[case] budget: PluginBudget,
     #[case] limit: u64,
     #[case] name: &str,
 ) {
-    let pack = PackError::Budget {
+    let plugin = PluginLoadError::Budget {
         budget,
         limit,
         plugin: None,
         tree: None,
     };
-    let synced = SyncedError::Pack(PackError::Budget {
+    let synced = SyncedError::Plugin(PluginLoadError::Budget {
         budget,
         limit,
         plugin: None,
@@ -2204,14 +2210,14 @@ fn a_budget_refusal_exposes_its_budget_name_and_limit(
     });
 
     for (got, code) in [
-        (pack.budget(), pack.code()),
+        (plugin.budget(), plugin.code()),
         (synced.budget(), synced.code()),
     ] {
         let (b, l) = got.unwrap();
         assert_eq!((b.as_str(), l), (name, limit));
         assert_eq!(code, Some("rules-budget-exceeded"));
     }
-    assert!(PackError::NotCore.budget().is_none());
+    assert!(PluginLoadError::NotCore.budget().is_none());
 }
 
 /// A synced load's budget refusal keeps the tree its load read for the caller only: the text,
@@ -2220,8 +2226,8 @@ fn a_budget_refusal_exposes_its_budget_name_and_limit(
 #[test]
 fn a_budget_refusal_renders_no_tree_path() {
     let dir = "/srv/elsewhere/slopvac-store/trees/tree-0f1e2d3c4b5a";
-    let err = SyncedError::Pack(PackError::Budget {
-        budget: PackBudget::RunBytes,
+    let err = SyncedError::Plugin(PluginLoadError::Budget {
+        budget: PluginBudget::RunBytes,
         limit: 134_217_728,
         plugin: Some("e".to_owned()),
         tree: Some(slopvac_plugin_loader::TreePath::new(dir)),
@@ -2243,21 +2249,23 @@ fn a_budget_refusal_renders_no_tree_path() {
 }
 
 #[rstest]
-#[case::pack_error(SyncedError::Pack(PackError::Budget { budget: PackBudget::Files, limit: 1, plugin: None, tree: None }), Some("rules-budget-exceeded"))]
-#[case::pack_glob(
-    SyncedError::Pack(PackError::GlobTooComplex),
+#[case::plugin_error(SyncedError::Plugin(PluginLoadError::Budget { budget: PluginBudget::Files, limit: 1, plugin: None, tree: None }), Some("rules-budget-exceeded"))]
+#[case::plugin_glob(
+    SyncedError::Plugin(PluginLoadError::GlobTooComplex),
     Some("plugin-glob-too-complex")
 )]
-#[case::pack_link(SyncedError::Pack(PackError::Source(slopvac_plugin_loader::SourceError::Link { path: "l".into() })), Some("plugin-file-link"))]
-#[case::pack_entries(
-    SyncedError::Pack(PackError::Source(slopvac_plugin_loader::SourceError::TooManyEntries)),
+#[case::plugin_link(SyncedError::Plugin(PluginLoadError::Source(slopvac_plugin_loader::SourceError::Link { path: "l".into() })), Some("plugin-file-link"))]
+#[case::plugin_entries(
+    SyncedError::Plugin(PluginLoadError::Source(
+        slopvac_plugin_loader::SourceError::TooManyEntries
+    )),
     Some("plugin-too-many-entries")
 )]
-#[case::pack_tagger(
-    SyncedError::Pack(PackError::TaggerCollision { plugin: "a".into(), tagger: "t".into() }),
+#[case::plugin_tagger(
+    SyncedError::Plugin(PluginLoadError::TaggerCollision { plugin: "a".into(), tagger: "t".into() }),
     Some("plugin-tagger-collision")
 )]
-#[case::pack_without_code(SyncedError::Pack(PackError::NotCore), None)]
+#[case::plugin_without_code(SyncedError::Plugin(PluginLoadError::NotCore), None)]
 #[case::not_locked(SyncedError::NotLocked { id: "a".into() }, Some("plugin-not-locked"))]
 #[case::not_installed(SyncedError::NotInstalled { id: "a".into() }, Some("plugin-not-installed"))]
 #[case::tampered(SyncedError::Tampered { id: "a".into() }, Some("plugin-tampered"))]
@@ -2273,7 +2281,7 @@ fn every_error_reports_its_catalog_code(#[case] error: SyncedError, #[case] code
     assert_eq!(error.code(), code);
 }
 
-/// A pack that supplies one tagger file.
+/// A plugin that supplies one tagger file.
 fn with_tagger(id: &'static str, tagger: &str) -> Spec {
     let mut spec = Spec::new(id);
     spec.provides = "taggers = [\"taggers/t.yaml\"]".into();
@@ -2282,8 +2290,8 @@ fn with_tagger(id: &'static str, tagger: &str) -> Spec {
 }
 
 fn core_tagger() -> (String, String) {
-    let packs = Packs::core().unwrap();
-    let t = packs.taggers().next().unwrap();
+    let plugins = Plugins::core().unwrap();
+    let t = plugins.taggers().next().unwrap();
     (t.id.clone(), t.tag.clone())
 }
 
@@ -2293,7 +2301,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
     w.install(&Spec::new("base").rules(&["a"]));
     w.install(&Spec::new("top").requires("base").rules(&["b", "c"]));
 
-    let sets = Packs::with_synced(
+    let sets = Plugins::with_synced(
         &ids(&["top"]),
         &w.lock(),
         w.tmp.path(),
@@ -2309,7 +2317,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
 
     let got: Vec<(String, usize)> = sets
         .iter()
-        .map(|s| (s.pack().to_string(), s.rules().count()))
+        .map(|s| (s.plugin().to_string(), s.rules().count()))
         .collect();
     assert_eq!(got[1..], [("base".to_owned(), 1), ("top".to_owned(), 2)]);
     assert_eq!(got[0].0, "core");
@@ -2325,9 +2333,9 @@ const PATTERN: &str = "zq-secret-pattern";
 
 /// `err` is the stable tagger refusal for `tagger` of `plugin`: the code
 /// `plugin-tagger-collision`, and a message that names both and never the pattern.
-fn assert_tagger_collision(err: &PackError, plugin: &str, tagger: &str) {
+fn assert_tagger_collision(err: &PluginLoadError, plugin: &str, tagger: &str) {
     match err {
-        PackError::TaggerCollision {
+        PluginLoadError::TaggerCollision {
             plugin: got_plugin,
             tagger: got_tagger,
         } => {
@@ -2344,8 +2352,8 @@ fn assert_tagger_collision(err: &PackError, plugin: &str, tagger: &str) {
 }
 
 /// The synced load of `requested` from `w`, with `reserved` held back.
-fn synced(w: &World, requested: &[&str], reserved: &[String]) -> Result<Packs, SyncedError> {
-    Packs::with_synced(
+fn synced(w: &World, requested: &[&str], reserved: &[String]) -> Result<Plugins, SyncedError> {
+    Plugins::with_synced(
         &ids(requested),
         &w.lock(),
         w.tmp.path(),
@@ -2358,10 +2366,10 @@ fn synced(w: &World, requested: &[&str], reserved: &[String]) -> Result<Packs, S
     )
 }
 
-/// The pack refusal inside a synced refusal.
-fn pack_error(err: SyncedError) -> PackError {
+/// The plugin refusal inside a synced refusal.
+fn plugin_error(err: SyncedError) -> PluginLoadError {
     match err {
-        SyncedError::Pack(e) => e,
+        SyncedError::Plugin(e) => e,
         other => panic!("not a pack refusal: {other:?}"),
     }
 }
@@ -2374,7 +2382,7 @@ fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
 
     let err = synced(&w, &["acme"], &[]).err().unwrap();
 
-    assert_tagger_collision(&pack_error(err), "acme", &id);
+    assert_tagger_collision(&plugin_error(err), "acme", &id);
 }
 
 #[test]
@@ -2385,7 +2393,7 @@ fn a_synced_tagger_that_emits_a_core_tag_is_refused() {
 
     let err = synced(&w, &["acme"], &[]).err().unwrap();
 
-    assert_tagger_collision(&pack_error(err), "acme", "acme-t");
+    assert_tagger_collision(&plugin_error(err), "acme", "acme-t");
 }
 
 // Plugin tagger ids share one namespace: a plugin whose tagger takes the id of a tagger that an
@@ -2398,7 +2406,7 @@ fn a_synced_tagger_that_takes_an_earlier_plugin_tagger_id_is_refused() {
 
     let err = synced(&w, &["top"], &[]).err().unwrap();
 
-    assert_tagger_collision(&pack_error(err), "top", "shared-t");
+    assert_tagger_collision(&plugin_error(err), "top", "shared-t");
 }
 
 /// A plugin `acme` with two tagger files, `a.yaml` and `b.yaml`.
@@ -2421,7 +2429,7 @@ fn two_taggers_of_one_plugin_with_the_same_id_are_refused() {
 
     let err = synced(&w, &["acme"], &[]).err().unwrap();
 
-    assert_tagger_collision(&pack_error(err), "acme", "acme-t");
+    assert_tagger_collision(&plugin_error(err), "acme", "acme-t");
 }
 
 // Only ids collide among plugin taggers: two taggers may set the same context tag, in one
@@ -2435,9 +2443,9 @@ fn plugin_taggers_that_share_a_context_tag_load() {
     ));
     w.install(&with_tagger("top", &tagger_yaml("top-t", "acme-shared")).requires("acme"));
 
-    let packs = synced(&w, &["top"], &[]);
+    let plugins = synced(&w, &["top"], &[]);
 
-    assert!(packs.is_ok(), "{:?}", packs.err());
+    assert!(plugins.is_ok(), "{:?}", plugins.err());
 }
 
 // A tagger id and an emitted tag are two namespaces. A built-in tagger id reserves only ids and
@@ -2465,7 +2473,7 @@ fn a_plugin_tagger_is_checked_against_built_in_ids_and_tags_separately(
     // The plugin loads on its own, so the refusal below is the assembly check.
     let loaded = w.load(&["acme"]).unwrap();
 
-    let assembled = Packs::new(loaded, &[]);
+    let assembled = Plugins::new(loaded, &[]);
 
     match (refused, assembled) {
         (false, Ok(_)) => {}
@@ -2491,7 +2499,7 @@ fn a_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
     w.install(&with_tagger("acme", &tagger_yaml("acme-t", tag)));
     let loaded = w.load(&["acme"]).unwrap();
 
-    let assembled = Packs::new(loaded, &reserved);
+    let assembled = Plugins::new(loaded, &reserved);
 
     match (refused, assembled) {
         (false, Ok(_)) => {}
@@ -2515,7 +2523,7 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
 
     match (refused, synced(&w, &["acme"], &reserved)) {
         (false, Ok(_)) => {}
-        (true, Err(err)) => assert_tagger_collision(&pack_error(err), "acme", "acme-t"),
+        (true, Err(err)) => assert_tagger_collision(&plugin_error(err), "acme", "acme-t"),
         (_, other) => panic!("refused={refused}: {:?}", other.err()),
     }
 }
@@ -2533,8 +2541,8 @@ fn a_tagger_pattern_is_charged_to_the_compiled_pattern_budget() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 limit: 1,
                 ..
             }
@@ -2559,8 +2567,8 @@ fn a_genre_signal_pattern_is_charged_to_the_compiled_pattern_budget(#[case] kind
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 limit: 1,
                 ..
             }
@@ -2579,7 +2587,7 @@ fn the_directory_source_caps_a_file_at_two_mebibytes(
     #[case] len: usize,
     #[case] code: Option<&str>,
 ) {
-    use slopvac_plugin_loader::{DirSource, PackSource};
+    use slopvac_plugin_loader::{DirSource, PluginSource};
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), "x".repeat(len)).unwrap();
 
@@ -2618,7 +2626,7 @@ fn plugin_with_style_of(len: usize, utf8: bool) -> World {
 fn a_plugin_style_of_exactly_one_mebibyte_loads() {
     let w = plugin_with_style_of(MIB, true);
 
-    let loaded = Packs::with_synced(
+    let loaded = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2648,7 +2656,7 @@ fn a_plugin_config_over_one_mebibyte_is_refused_as_too_large(#[case] len: usize)
     let mut w = World::new();
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2661,7 +2669,8 @@ fn a_plugin_config_over_one_mebibyte_is_refused_as_too_large(#[case] len: usize)
     )
     .unwrap_err();
 
-    let SyncedError::Pack(PackError::Source(SourceError::ConfigTooLarge { path, cap })) = &err
+    let SyncedError::Plugin(PluginLoadError::Source(SourceError::ConfigTooLarge { path, cap })) =
+        &err
     else {
         panic!("{err:?}");
     };
@@ -2682,7 +2691,7 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
 ) {
     let w = plugin_with_style_of(len, utf8);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2695,7 +2704,8 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
     )
     .unwrap_err();
 
-    let SyncedError::Pack(PackError::Source(SourceError::StyleTooLarge { style, cap })) = &err
+    let SyncedError::Plugin(PluginLoadError::Source(SourceError::StyleTooLarge { style, cap })) =
+        &err
     else {
         panic!("{err:?}");
     };
@@ -2716,7 +2726,7 @@ fn a_one_and_a_half_mebibyte_category_still_loads() {
     let mut w = World::new();
     w.install(&spec);
 
-    let loaded = Packs::with_synced(
+    let loaded = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2742,7 +2752,7 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
     let mut w = World::new();
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2755,7 +2765,7 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
     )
     .unwrap_err();
 
-    let SyncedError::Pack(PackError::Source(SourceError::TooLarge { cap })) = &err else {
+    let SyncedError::Plugin(PluginLoadError::Source(SourceError::TooLarge { cap })) = &err else {
         panic!("{err:?}");
     };
     assert_eq!(*cap, 2_097_152);
@@ -2770,7 +2780,7 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
     w.install(&Spec::new("base").rules(&["a"]));
     w.install(&Spec::new("top").requires("base").rules(&["b"]));
 
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["top"]),
         &w.lock(),
         w.tmp.path(),
@@ -2783,7 +2793,7 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
     )
     .unwrap();
 
-    let ids: Vec<String> = packs
+    let ids: Vec<String> = plugins
         .rule_sets()
         .flat_map(|s| s.rules().map(|r| r.id().to_string()))
         .filter(|id| id.ends_with(":c.r0"))
@@ -2791,15 +2801,15 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
     assert_eq!(ids, ["base:c.r0", "top:c.r0"]);
 }
 
-/// A plugin `acme` whose one rule has the id of the first rule of the core pack, and that id.
+/// A plugin `acme` whose one rule has the id of the first rule of the core plugin, and that id.
 fn colliding_with_core() -> (Spec, String) {
     colliding_with_core_as("acme")
 }
 
 /// As [`colliding_with_core`], for the plugin `id`.
 fn colliding_with_core_as(id: &'static str) -> (Spec, String) {
-    let packs = Packs::core().unwrap();
-    let core_rule = packs.rule_sets().next().unwrap().rules().next().unwrap();
+    let plugins = Plugins::core().unwrap();
+    let core_rule = plugins.rule_sets().next().unwrap().rules().next().unwrap();
     colliding_with(id, core_rule.id().local())
 }
 
@@ -2822,7 +2832,7 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
     let mut w = World::new();
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2848,8 +2858,8 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
 /// A plugin `acme` whose category has the id of a core category and whose one rule has a fresh
 /// id, and that category id.
 fn colliding_category_with_a_fresh_rule() -> (Spec, String) {
-    let packs = Packs::core().unwrap();
-    let core_rule = packs.rule_sets().next().unwrap().rules().next().unwrap();
+    let plugins = Plugins::core().unwrap();
+    let core_rule = plugins.rule_sets().next().unwrap().rules().next().unwrap();
     let category = core_rule.id().local().split_once('.').unwrap().0.to_owned();
     let text = format!(
         r#"{{"schema_version":3,"id":"{category}","title":"T","description":"D","rules":[{{"id":"zz-fresh-rule","name":"N","message":"m","match":{{"kind":"pattern","pattern":"a"}},"citation":{{"source":"s"}}}}]}}"#
@@ -2868,7 +2878,7 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
     let mut w = World::new();
     w.install(&spec);
 
-    let packs = Packs::with_synced(
+    let plugins = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2881,13 +2891,13 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
     )
     .unwrap();
 
-    let shared: Vec<(String, String)> = packs
+    let shared: Vec<(String, String)> = plugins
         .rule_sets()
         .flat_map(|s| {
             s.categories()
                 .iter()
                 .filter(|c| c.id().as_str() == category)
-                .map(|c| (s.pack().to_string(), c.title().as_str().to_owned()))
+                .map(|c| (s.plugin().to_string(), c.title().as_str().to_owned()))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -2906,7 +2916,7 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
 fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_in_either_order(
     #[case] rule_clash_first: bool,
 ) {
-    let core = Packs::core().unwrap();
+    let core = Plugins::core().unwrap();
     let locals: Vec<String> = core
         .rule_sets()
         .flat_map(|s| s.rules().map(|r| r.id().local().to_owned()))
@@ -2942,7 +2952,7 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
     let mut w = World::new();
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -2958,7 +2968,7 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
     assert!(
         matches!(
             &err,
-            SyncedError::Pack(PackError::RuleIdCollision { plugin, rule })
+            SyncedError::Plugin(PluginLoadError::RuleIdCollision { plugin, rule })
                 if plugin == "acme" && *rule == locals[0]
         ),
         "{err:?}"
@@ -3012,14 +3022,14 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
         )
         .unwrap(),
     );
-    loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
+    loaded.push(LoadedPlugin::load(&core_source(), Source::Core).unwrap());
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert!(
         matches!(
             &err,
-            PackError::RuleIdCollision { plugin, rule } if plugin == "other" && *rule == local
+            PluginLoadError::RuleIdCollision { plugin, rule } if plugin == "other" && *rule == local
         ),
         "{err:?}"
     );
@@ -3031,7 +3041,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
 #[case::first_listed_is_lowest(true)]
 #[case::first_listed_is_highest(false)]
 fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] lowest_first: bool) {
-    let core = Packs::core().unwrap();
+    let core = Plugins::core().unwrap();
     let locals: Vec<String> = core
         .rule_sets()
         .flat_map(|s| s.rules().map(|r| r.id().local().to_owned()))
@@ -3065,7 +3075,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
     let mut w = World::new();
     w.install(&spec);
 
-    let err = Packs::with_synced(
+    let err = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -3081,7 +3091,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
     assert!(
         matches!(
             &err,
-            SyncedError::Pack(PackError::RuleIdCollision { plugin, rule })
+            SyncedError::Plugin(PluginLoadError::RuleIdCollision { plugin, rule })
                 if plugin == "acme" && *rule == low
         ),
         "{err:?}"
@@ -3097,7 +3107,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
 #[case::beta_first(&[1, 1, 2, 0])]
 #[case::gamma_first(&[2, 0, 1, 1])]
 fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case] order: &[usize]) {
-    let core = Packs::core().unwrap();
+    let core = Plugins::core().unwrap();
     let locals: Vec<String> = core
         .rule_sets()
         .flat_map(|s| s.rules().map(|r| r.id().local().to_owned()))
@@ -3132,14 +3142,14 @@ fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case]
             .unwrap(),
         );
     }
-    loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
+    loaded.push(LoadedPlugin::load(&core_source(), Source::Core).unwrap());
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert!(
         matches!(
             &err,
-            PackError::RuleIdCollision { plugin, rule } if plugin == "alpha" && *rule == expected
+            PluginLoadError::RuleIdCollision { plugin, rule } if plugin == "alpha" && *rule == expected
         ),
         "{err:?}"
     );
@@ -3173,12 +3183,12 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
         );
     }
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert!(
         matches!(
             &err,
-            PackError::RuleIdCollision { plugin, rule } if plugin == "acme" && rule == "c.r0"
+            PluginLoadError::RuleIdCollision { plugin, rule } if plugin == "acme" && rule == "c.r0"
         ),
         "{err:?}"
     );
@@ -3193,7 +3203,7 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
 fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
     #[case] order: &[&'static str],
 ) {
-    let core = Packs::core().unwrap();
+    let core = Plugins::core().unwrap();
     let locals: Vec<String> = core
         .rule_sets()
         .flat_map(|s| s.rules().map(|r| r.id().local().to_owned()))
@@ -3219,14 +3229,14 @@ fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
             .unwrap(),
         );
     }
-    loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
+    loaded.push(LoadedPlugin::load(&core_source(), Source::Core).unwrap());
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert!(
         matches!(
             &err,
-            PackError::RuleIdCollision { plugin, rule }
+            PluginLoadError::RuleIdCollision { plugin, rule }
                 if plugin == "acme-extra" && *rule == expected
         ),
         "{err:?}"
@@ -3259,12 +3269,12 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
         );
     }
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert!(
         matches!(
             &err,
-            PackError::RuleIdCollision { plugin, rule }
+            PluginLoadError::RuleIdCollision { plugin, rule }
                 if plugin == "acme-extra" && rule == "c.r0"
         ),
         "{err:?}"
@@ -3300,7 +3310,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
         .unwrap(),
     );
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert_eq!(err.code(), Some("plugin-rule-id-collision"), "{err}");
 }
@@ -3322,9 +3332,9 @@ fn a_plugin_listed_before_the_core_is_still_checked_against_the_core_ids() {
         &no_floors(),
     )
     .unwrap();
-    loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
+    loaded.push(LoadedPlugin::load(&core_source(), Source::Core).unwrap());
 
-    let err = Packs::new(loaded, &[]).unwrap_err();
+    let err = Plugins::new(loaded, &[]).unwrap_err();
 
     assert_eq!(err.code(), Some("plugin-rule-id-collision"), "{err}");
 }
@@ -3345,8 +3355,8 @@ fn a_tagger_stops_compiling_at_the_first_pattern_that_crosses_the_budget() {
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunPatternBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunPatternBytes,
                 ..
             }
         ),
@@ -3382,8 +3392,12 @@ fn a_rule_with_4097_tokens_is_refused_with_the_rule_entries_budget() {
     .unwrap_err();
 
     assert_eq!(err.code(), Some("rules-budget-exceeded"), "{err}");
-    assert_eq!(err.budget(), Some((PackBudget::RuleEntries, 4096)), "{err}");
-    let SyncedError::Pack(plugin) = &err else {
+    assert_eq!(
+        err.budget(),
+        Some((PluginBudget::RuleEntries, 4096)),
+        "{err}"
+    );
+    let SyncedError::Plugin(plugin) = &err else {
         panic!("{err}");
     };
     assert_eq!(plugin.budget_plugin(), Some("acme"), "{err}");
@@ -3411,7 +3425,7 @@ fn a_three_mebibyte_genre_from_an_embedded_source_loads() {
     let tables: &'static [&'static [(&'static str, &'static str)]] = Box::leak(Box::new([files]));
     let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\ngenres = [\"c/big.yaml\"]\n";
 
-    let loaded = LoadedPack::load(&EmbeddedSource::new(manifest, tables), Source::Pack);
+    let loaded = LoadedPlugin::load(&EmbeddedSource::new(manifest, tables), Source::Data);
 
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
@@ -3428,9 +3442,9 @@ fn a_malformed_manifest_over_the_run_byte_allowance_is_a_run_byte_refusal(
     // The manifest fits the per-plugin cap and crosses the 10-byte run allowance.
     let mut budget = Budget::new(small(|l| l.run_bytes = 10));
 
-    let e = LoadedPack::load_within(
+    let e = LoadedPlugin::load_within(
         &EmbeddedSource::new(manifest, &[]),
-        Source::Pack,
+        Source::Data,
         &mut budget,
     )
     .unwrap_err();
@@ -3438,8 +3452,8 @@ fn a_malformed_manifest_over_the_run_byte_allowance_is_a_run_byte_refusal(
     assert!(
         matches!(
             e,
-            PackError::Budget {
-                budget: PackBudget::RunBytes,
+            PluginLoadError::Budget {
+                budget: PluginBudget::RunBytes,
                 limit: 10,
                 plugin: None,
                 tree: None
@@ -3458,18 +3472,18 @@ fn a_malformed_manifest_keeps_its_charge_so_the_next_plugin_crosses_the_run_byte
     let limit = (malformed.len() + valid.len() - 1) as u64;
     let mut budget = Budget::new(small(|l| l.run_bytes = limit));
 
-    let first = LoadedPack::load_within(
+    let first = LoadedPlugin::load_within(
         &EmbeddedSource::new(malformed, &[]),
-        Source::Pack,
+        Source::Data,
         &mut budget,
     );
     let second =
-        LoadedPack::load_within(&EmbeddedSource::new(valid, &[]), Source::Pack, &mut budget);
+        LoadedPlugin::load_within(&EmbeddedSource::new(valid, &[]), Source::Data, &mut budget);
 
     assert!(
         matches!(
             &first,
-            Err(PackError::Manifest(ManifestError::Invalid { pointer, message }))
+            Err(PluginLoadError::Manifest(ManifestError::Invalid { pointer, message }))
                 if pointer.is_empty() && message == "unknown key"
         ),
         "{first:?}"
@@ -3477,8 +3491,8 @@ fn a_malformed_manifest_keeps_its_charge_so_the_next_plugin_crosses_the_run_byte
     assert!(
         matches!(
             second,
-            Err(PackError::Budget {
-                budget: PackBudget::RunBytes,
+            Err(PluginLoadError::Budget {
+                budget: PluginBudget::RunBytes,
                 limit: l,
                 plugin: None,
                 tree: None
@@ -3675,9 +3689,12 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
         &no_floors(),
     );
 
-    let loaded: Vec<String> = result
-        .as_ref()
-        .map_or_default(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect());
+    let loaded: Vec<String> = result.as_ref().map_or_default(|plugins| {
+        plugins
+            .iter()
+            .map(|p| p.manifest().id.to_string())
+            .collect()
+    });
     assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
     let err = result.unwrap_err();
     assert_eq!(err.code(), Some("signature-invalid"));
@@ -3759,9 +3776,12 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
         &no_floors(),
     );
 
-    let loaded: Vec<String> = result
-        .as_ref()
-        .map_or_default(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect());
+    let loaded: Vec<String> = result.as_ref().map_or_default(|plugins| {
+        plugins
+            .iter()
+            .map(|p| p.manifest().id.to_string())
+            .collect()
+    });
     assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
     let err = result.unwrap_err();
     assert_eq!(err.code(), Some("signature-invalid"));
@@ -3791,8 +3811,8 @@ fn prime_plugin(kind: &'static str, entries: &str, files: Vec<(&'static str, Str
     spec
 }
 
-fn prime_load(w: &World, trust: &dyn TrustQuery) -> Result<Packs, SyncedError> {
-    Packs::with_synced_for_prime(
+fn prime_load(w: &World, trust: &dyn TrustQuery) -> Result<Plugins, SyncedError> {
+    Plugins::with_synced_for_prime(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -3820,8 +3840,8 @@ fn the_prime_load_expands_a_glob_and_reads_each_snippet() {
         ],
     ));
 
-    let packs = prime_load(&w, NO_TRUST).unwrap();
-    let got: Vec<(String, &str, &str)> = packs
+    let plugins = prime_load(&w, NO_TRUST).unwrap();
+    let got: Vec<(String, &str, &str)> = plugins
         .prime_snippets()
         .map(|s| (s.plugin.to_string(), s.path, s.text))
         .collect();
@@ -3833,7 +3853,7 @@ fn the_prime_load_expands_a_glob_and_reads_each_snippet() {
         ]
     );
 
-    let run = Packs::with_synced(
+    let run = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -3865,13 +3885,13 @@ fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] c
     assert!(
         matches!(
             err,
-            SyncedError::Pack(PackError::Glob { .. } | PackError::GlobTooComplex)
+            SyncedError::Plugin(PluginLoadError::Glob { .. } | PluginLoadError::GlobTooComplex)
         ),
         "{err:?}"
     );
     assert_eq!(err.code(), code, "{err}");
 
-    let run = Packs::with_synced(
+    let run = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -3888,8 +3908,8 @@ fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] c
 // Snippets count toward the per-plugin file cap in the prime load: one past the cap is
 // refused with `rules-budget-exceeded` for `plugin-files`, and exactly the cap loads.
 #[rstest]
-#[case::at_the_cap(slopvac_plugin_loader::MAX_PACK_FILES, true)]
-#[case::one_over(slopvac_plugin_loader::MAX_PACK_FILES + 1, false)]
+#[case::at_the_cap(slopvac_plugin_loader::MAX_PLUGIN_FILES, true)]
+#[case::one_over(slopvac_plugin_loader::MAX_PLUGIN_FILES + 1, false)]
 fn prime_snippets_count_toward_the_file_cap(#[case] count: usize, #[case] loads: bool) {
     let files: Vec<(&'static str, String)> = (0..count)
         .map(|n| {
@@ -3901,16 +3921,16 @@ fn prime_snippets_count_toward_the_file_cap(#[case] count: usize, #[case] loads:
     w.install(&prime_plugin("data", "\"prime/*.md\"", files));
 
     match prime_load(&w, NO_TRUST) {
-        Ok(packs) => {
+        Ok(plugins) => {
             assert!(loads, "loaded past the cap");
-            assert_eq!(packs.prime_snippets().count(), count);
+            assert_eq!(plugins.prime_snippets().count(), count);
         }
         Err(err) => {
             assert!(!loads, "{err}");
             assert_eq!(err.code(), Some("rules-budget-exceeded"), "{err}");
             assert_eq!(
                 err.budget().map(|(b, _)| b),
-                Some(PackBudget::Files),
+                Some(PluginBudget::Files),
                 "{err}"
             );
         }
@@ -3932,7 +3952,7 @@ fn the_prime_load_refuses_an_untrusted_code_plugin_with_snippets() {
     assert!(matches!(err, SyncedError::Untrusted { .. }), "{err:?}");
     assert_eq!(err.code(), Some("plugin-untrusted"));
 
-    let run = Packs::with_synced(
+    let run = Plugins::with_synced(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -3960,10 +3980,10 @@ fn the_prime_load_reads_the_snippets_of_a_trusted_code_plugin() {
         tree_hash_as(&tree, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
     );
 
-    let packs = prime_load(&w, &record).unwrap();
+    let plugins = prime_load(&w, &record).unwrap();
 
     assert_eq!(
-        packs.prime_snippets().map(|s| s.text).collect::<Vec<_>>(),
+        plugins.prime_snippets().map(|s| s.text).collect::<Vec<_>>(),
         ["A\n"]
     );
 }
@@ -4002,7 +4022,7 @@ fn floored(w: &World, ids: &[&str]) -> (ProvenanceStore, PathBuf) {
 /// The `rulepack` entry of `lock` from [`signed_world`] with `source`, and with its signature
 /// table or without one.
 fn rulepack_entry(lock: &Lockfile, source: &str, signed: bool) -> String {
-    let digest = &lock.packs()[0].digest;
+    let digest = &lock.plugins()[0].digest;
     let signature = if signed {
         format!(
             "[plugins.signature]\nkey_id = \"{}\"\nnot_before = \"2026-11-01T00:00:00Z\"\n",
@@ -4025,7 +4045,7 @@ fn floored_load(
     w: &World,
     lock: &Lockfile,
     floors: &ProvenanceStore,
-) -> Result<Vec<LoadedPack>, SyncedError> {
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
     load_synced(
         &ids(&["rulepack"]),
         lock,
@@ -4049,7 +4069,7 @@ fn the_prime_load_refuses_an_entry_that_drops_the_signature_its_floor_recorded()
     let (floors, record) = floored(&w, &["rulepack"]);
     let before = fs::read(&record).unwrap();
     let prime = |lock: &Lockfile| {
-        Packs::with_synced_for_prime(
+        Plugins::with_synced_for_prime(
             &ids(&["rulepack"]),
             lock,
             w.tmp.path(),
@@ -4166,7 +4186,7 @@ fn load_acme_at(
     w: &World,
     root: &Path,
     floors: &ProvenanceStore,
-) -> Result<Vec<LoadedPack>, SyncedError> {
+) -> Result<Vec<LoadedPlugin>, SyncedError> {
     load_synced(
         &ids(&["acme"]),
         &lock_of(&w.entries),
@@ -4219,7 +4239,7 @@ fn a_project_root_that_does_not_resolve_refuses_the_load_when_the_record_holds_a
 fn acme_jit(limits: Limits) -> Vec<(bool, usize)> {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
-    let packs = load_synced_within(
+    let plugins = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -4231,7 +4251,7 @@ fn acme_jit(limits: Limits) -> Vec<(bool, usize)> {
         &mut Budget::new(limits),
     )
     .unwrap();
-    packs[0]
+    plugins[0]
         .rules()
         .categories()
         .iter()
@@ -4254,7 +4274,7 @@ fn a_run_compiles_plugin_patterns_for_the_jit_where_the_target_has_one() {
 }
 
 /// The JIT budget counts the JIT code of each pattern. A pattern whose JIT code would cross it
-/// compiles for the interpreter, and the pack still loads. A budget of zero asks for no JIT.
+/// compiles for the interpreter, and the plugin still loads. A budget of zero asks for no JIT.
 #[rstest]
 #[case::none(|_| 0, 0)]
 #[case::one_pattern(|one| one, 1)]
@@ -4280,14 +4300,14 @@ fn patterns_past_the_jit_budget_compile_for_the_interpreter(
     assert!(flags.iter().take(on_jit).all(|(jit, _)| *jit), "{flags:?}");
 }
 
-/// Registration counts JIT code again under its own limits: packs that `load_synced_within`
-/// compiled for the JIT under a roomy budget lose their JIT code when `Packs::new_within`
+/// Registration counts JIT code again under its own limits: plugins that `load_synced_within`
+/// compiled for the JIT under a roomy budget lose their JIT code when `Plugins::new_within`
 /// registers them under a zero JIT budget (slopvac-8l4.14.95).
 #[test]
 fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_interpreter() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["abc", "abx", "aby"]));
-    let packs = load_synced_within(
+    let plugins = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
         w.tmp.path(),
@@ -4309,11 +4329,11 @@ fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_
             .collect()
     };
     // A target without a JIT has no JIT code to drop.
-    if !jit_flags(packs[0].rules()).iter().all(|jit| *jit) {
+    if !jit_flags(plugins[0].rules()).iter().all(|jit| *jit) {
         return;
     }
 
-    let registered = Packs::new_within(packs, small(|l| l.run_jit_bytes = 0), &[]).unwrap();
+    let registered = Plugins::new_within(plugins, small(|l| l.run_jit_bytes = 0), &[]).unwrap();
 
     let flags: Vec<bool> = registered.rule_sets().flat_map(jit_flags).collect();
     assert_eq!(flags, [false, false, false]);
@@ -4327,7 +4347,7 @@ fn registration_under_a_zero_jit_budget_compiles_loaded_plugin_patterns_for_the_
 }
 
 /// An installed data plugin whose rule names a scope its check does not read is refused with
-/// the loader's stable code, not with a code-less pack error that a caller reports as
+/// the loader's stable code, not with a code-less plugin error that a caller reports as
 /// `plugin-not-loaded`.
 #[test]
 fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
@@ -4344,13 +4364,13 @@ fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
     let err = w.load(&["acme"]).unwrap_err();
 
     assert!(
-        matches!(err, SyncedError::Pack(PackError::Rules { .. })),
+        matches!(err, SyncedError::Plugin(PluginLoadError::Rules { .. })),
         "{err}"
     );
     assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
 }
 
-/// Conformance test V5 (policies.md section 4): a pack for an unsupported extension API stays
+/// Conformance test V5 (policies.md section 4): a plugin for an unsupported extension API stays
 /// unloaded, and the refusal names the rejected and the supported API.
 mod conformance {
     use super::*;
@@ -4359,7 +4379,7 @@ mod conformance {
     #[rstest]
     #[case::locked_entry(2, 1)]
     #[case::installed_manifest(1, 2)]
-    fn a_pack_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
+    fn a_plugin_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
         let mut w = World::new();
         let spec = Spec {
             locked_api,

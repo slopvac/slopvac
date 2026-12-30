@@ -7,8 +7,8 @@
 
 use serde_json::{Value, json};
 use slopvac_model::{
-    AiSignal, CategoryName, ContextTag, Contexts, Extent, Finding, LineCol, NonEmptyString, PackId,
-    Report, RuleId, RuleProvenance, Severity, Span,
+    AiSignal, CategoryName, ContextTag, Contexts, Extent, Finding, LineCol, NonEmptyString,
+    PluginId, Report, RuleId, RuleProvenance, Severity, Span,
 };
 use slopvac_report::{Format, NoSources, RenderError, Sources, render};
 use std::collections::HashMap;
@@ -294,7 +294,7 @@ fn typed_report() -> Report {
     doc["gate"] = json!({"passed": true, "reasons": []});
     base["documents"] = json!([doc]);
     let mut report: Report = serde_json::from_value(base).unwrap();
-    let core = PackId::new("core").unwrap();
+    let core = PluginId::new("core").unwrap();
     report.documents[0].findings.push(
         Finding::new(
             RuleId::new("core:test.rule").unwrap(),
@@ -312,7 +312,7 @@ fn typed_report() -> Report {
         .with_contexts(Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap())
         .with_matched_text("x")
         .with_provenance(Some(RuleProvenance {
-            pack: core,
+            plugin: core,
             version: Some("3.0.0".into()),
             source: None,
         })),
@@ -321,7 +321,7 @@ fn typed_report() -> Report {
 }
 
 /// A json finding and its provenance name their plugin under the key `plugin`, never under
-/// the retired key `pack`.
+/// the retired key `plugin`.
 #[test]
 fn json_names_the_plugin_under_the_key_plugin() {
     let json: Value = serde_json::from_str(&out(Format::Json, &typed_report(), "x")).unwrap();
@@ -333,7 +333,7 @@ fn json_names_the_plugin_under_the_key_plugin() {
 }
 
 /// The SARIF rule properties name the rule's plugin under the key `plugin`, never under the
-/// retired key `pack`.
+/// retired key `plugin`.
 #[test]
 fn sarif_rule_properties_name_the_plugin_under_the_key_plugin() {
     let sarif: Value = serde_json::from_str(&out(Format::Sarif, &typed_report(), "x")).unwrap();
@@ -429,7 +429,7 @@ fn json_formats_escape_bidi_and_control_text_the_same_way(#[case] format: Format
     finding["category"] = json!("acme-style");
     finding["provenance"] = json!({"plugin": "acme", "version": "1.2.3"});
     let report: Report = serde_json::from_value(value).unwrap();
-    assert_eq!(report.documents[0].findings[0].rule_id().pack(), "acme");
+    assert_eq!(report.documents[0].findings[0].rule_id().plugin(), "acme");
     let rendered = out(format, &report, "a");
     for c in hostile.chars().filter(|c| !c.is_ascii_alphabetic()) {
         assert!(

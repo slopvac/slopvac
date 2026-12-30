@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 use std::path::Path;
 
-use slopvac_plugins::lock::PackId;
+use slopvac_plugins::lock::PluginId;
 
 use crate::rule_catalog::{Catalog, RunPlugins};
 
@@ -40,7 +40,7 @@ pub trait PluginLoad {
     ///
     /// # Errors
     /// The [`Refusal`] of the first plugin that does not load.
-    fn load(&self, project_root: &Path, id: &PackId) -> Result<(), Refusal>;
+    fn load(&self, project_root: &Path, id: &PluginId) -> Result<(), Refusal>;
 }
 
 /// The load of a lint run that lists one plugin: the core rules and the binary's built-in sets
@@ -52,7 +52,7 @@ pub struct RunLoad {
 }
 
 impl PluginLoad for RunLoad {
-    fn load(&self, project_root: &Path, id: &PackId) -> Result<(), Refusal> {
+    fn load(&self, project_root: &Path, id: &PluginId) -> Result<(), Refusal> {
         let catalog = self
             .catalog
             .get_or_init(|| Catalog::load().map_err(|e| e.code))

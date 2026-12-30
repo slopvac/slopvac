@@ -8,7 +8,7 @@ use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
     Index, IndexEntry, Listing, MAX_DESCRIPTION_CHARS, MAX_ENTRIES, MAX_INDEX_BYTES,
-    MAX_SOURCE_CHARS, PackKind, PublisherKey, build_index, search,
+    MAX_SOURCE_CHARS, PluginKind, PublisherKey, build_index, search,
 };
 
 fn key() -> PublisherKey {
@@ -25,7 +25,7 @@ fn listing(namespace: &str, id: &str, name: &str, description: &str) -> Listing 
         name: Some(name.into()),
         description: description.into(),
         version: Version::new(1, 0, 0),
-        kind: PackKind::Data,
+        kind: PluginKind::Data,
         slopvac_api: 1,
         source: format!("oci://ghcr.io/{namespace}/{id}"),
         publisher_key: key(),
@@ -486,7 +486,7 @@ fn build_uses_the_id_as_name_when_the_manifest_gives_none() {
 #[test]
 fn output_round_trips_and_has_a_fixed_shape() {
     let mut plugin = listing("beta", "bridge", "Bridge", "Runs linters.");
-    plugin.kind = PackKind::Code;
+    plugin.kind = PluginKind::Code;
     plugin.version = Version::parse("0.3.1-rc.1").unwrap();
     plugin.slopvac_api = 2;
     plugin.source = format!(

@@ -1,6 +1,6 @@
 //! Style presets: loading, ordered resolution and conflict reporting.
 //!
-//! A style is a data-pack file that sets rule levels, category dials and terms
+//! A style is a data-plugin file that sets rule levels, category dials and terms
 //! settings. Its settings are layer 2 of the config stack in `slopvac-config`, each
 //! value carrying the preset and line that set it. `styles = [...]` in `slopvac.toml` lists them in order and the last
 //! listed wins per setting. A style's `extends` entries resolve before it.

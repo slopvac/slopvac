@@ -7,7 +7,7 @@
 //! styles share one layer stack, so the resolver decides every level. An unknown category name
 //! in the config is an error, and an unknown rule id is a warning notice.
 //!
-//! Styles, genre chains and pack configs come from the packs of the run: the core pack
+//! Styles, genre chains and plugin configs come from the plugins of the run: the core plugin
 //! ([`presets`]) and, in a run with synced plugins, theirs (`Catalog::presets`). A document's
 //! `slopvac:` front-matter block and its inline directives join the stack as the
 //! `front-matter` and `directive` layers ([`DocumentLayers`]), each value with its file, line
@@ -26,7 +26,7 @@ use slopvac_config::{
     ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
 use slopvac_config::{
-    Inputs, PackFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_fixer_rules,
+    Inputs, PluginFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_fixer_rules,
     renamed_rules, unknown_rules,
 };
 use slopvac_context::GenreAssignment;
@@ -36,7 +36,7 @@ use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
     NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
 };
-use slopvac_plugin_loader::Packs;
+use slopvac_plugin_loader::Plugins;
 use slopvac_rules::MatchKind;
 use slopvac_styles::{BuiltinSource, Style};
 
@@ -580,8 +580,8 @@ enum FileIdentity {
     /// The resolved path of a file on disk, kept as a path: two names that are not UTF-8 can
     /// read alike as text.
     Disk(PathBuf),
-    /// The pack file that a source names, for a file that is not on disk.
-    Pack(String),
+    /// The plugin file that a source names, for a file that is not on disk.
+    Plugin(String),
 }
 
 /// Where a renamed key sits: the identity of its file ([`file_identity`]), its line and column,
@@ -618,7 +618,7 @@ fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<FileIde
         .find(|file| file.display == display)
         .and_then(|file| file.resolved.as_ref());
     Some(resolved.map_or_else(
-        || FileIdentity::Pack(display.to_owned()),
+        || FileIdentity::Plugin(display.to_owned()),
         |path| FileIdentity::Disk(path.clone()),
     ))
 }
@@ -805,7 +805,7 @@ fn check_plugin_layers(
     Ok(())
 }
 
-/// Whether `file` is a file of the core pack, as a preset's provenance shows it.
+/// Whether `file` is a file of the core plugin, as a preset's provenance shows it.
 fn is_core_file(file: &str) -> bool {
     file.starts_with(&format!("plugin:{RESERVED_ID}/"))
 }
@@ -840,7 +840,7 @@ pub(crate) fn unknown_style(config: &LoadedConfig, presets: &dyn Presets) -> Opt
 }
 
 /// Refuse a project `styles` list that reaches a bare style name that more than one of the
-/// run's packs, the core included, defines: a listed name or the parent of a listed style.
+/// run's plugins, the core included, defines: a listed name or the parent of a listed style.
 /// `lint`, `rules` and `explain` check it before [`unknown_style`], as genres are checked.
 ///
 /// # Errors
@@ -902,7 +902,7 @@ pub(crate) fn legacy_name(listed: &str) -> Option<&'static Style> {
 }
 
 /// Qualify the bare `categories` and `rules` keys of a shipped layer to the plugin `core`,
-/// which owns every shipped preset. A pack's layer comes qualified to its own plugin, so this
+/// which owns every shipped preset. A plugin's layer comes qualified to its own plugin, so this
 /// changes only a `core:legacy-*` style. A key written in a config file keeps its own spelling,
 /// so the two never meet: a bare key that two plugins share stays ambiguous for a file and is
 /// `core`'s for a preset.
@@ -913,16 +913,16 @@ fn qualified_to_core(mut layer: Vec<Setting>) -> Vec<Setting> {
     layer
 }
 
-/// The styles, genres and configs of a run's packs, the core's included, plus the
+/// The styles, genres and configs of a run's plugins, the core's included, plus the
 /// `core:legacy-<profile>` styles.
 pub(crate) struct ShippedPresets {
-    packs: Arc<Packs>,
+    plugins: Arc<Plugins>,
 }
 
 impl ShippedPresets {
-    /// The presets of `packs`.
-    pub(crate) const fn new(packs: Arc<Packs>) -> Self {
-        Self { packs }
+    /// The presets of `plugins`.
+    pub(crate) const fn new(plugins: Arc<Plugins>) -> Self {
+        Self { plugins }
     }
 
     /// The declared conflicts among the styles that `listed` activates, in the sequence that
@@ -930,7 +930,7 @@ impl ShippedPresets {
     /// legacy style at its place. A list that does not resolve has none; the run reports that
     /// failure elsewhere.
     pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
-        let source = ShippedStyles(self.packs.style_source());
+        let source = ShippedStyles(self.plugins.style_source());
         let mut applied = Vec::new();
         let mut run: Vec<String> = Vec::new();
         let flush = |run: &mut Vec<String>, applied: &mut Vec<(String, Style)>| {
@@ -951,9 +951,9 @@ impl ShippedPresets {
         slopvac_styles::conflicts(&applied, &source)
     }
 
-    /// Refuse a bare name that two packs define among the styles that the `styles` list
-    /// `listed` reaches, its parents included, as [`Packs::check_style_names`] does. A legacy
-    /// style is no style of a pack.
+    /// Refuse a bare name that two plugins define among the styles that the `styles` list
+    /// `listed` reaches, its parents included, as [`Plugins::check_style_names`] does. A legacy
+    /// style is no style of a plugin.
     pub(crate) fn check_style_names(
         &self,
         listed: &[String],
@@ -964,12 +964,12 @@ impl ShippedPresets {
             .filter(|n| legacy_name(n).is_none())
             .cloned()
             .collect();
-        self.packs.check_style_names(&ordinary, at)
+        self.plugins.check_style_names(&ordinary, at)
     }
 }
 
-/// The styles of the packs plus the `core:legacy-*` styles, for conflict detection.
-struct ShippedStyles<'a>(slopvac_plugin_loader::PackStyles<'a>);
+/// The styles of the plugins plus the `core:legacy-*` styles, for conflict detection.
+struct ShippedStyles<'a>(slopvac_plugin_loader::PluginStyles<'a>);
 
 impl slopvac_styles::StyleSource for ShippedStyles<'_> {
     fn load(&self, name: &str) -> Result<Style, slopvac_styles::StyleError> {
@@ -985,7 +985,7 @@ impl Presets for ShippedPresets {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         match legacy_name(name) {
             Some(style) => Some(style.layer().to_vec()),
-            None => self.packs.style(name),
+            None => self.plugins.style(name),
         }
         .map(qualified_to_core)
     }
@@ -998,7 +998,7 @@ impl Presets for ShippedPresets {
         for name in listed {
             if let Some(style) = legacy_name(name) {
                 if !run.is_empty() {
-                    layers.extend(self.packs.style_layers(&std::mem::take(&mut run)));
+                    layers.extend(self.plugins.style_layers(&std::mem::take(&mut run)));
                 }
                 layers.push(style.layer().to_vec());
             } else {
@@ -1006,7 +1006,7 @@ impl Presets for ShippedPresets {
             }
         }
         if !run.is_empty() {
-            layers.extend(self.packs.style_layers(&run));
+            layers.extend(self.plugins.style_layers(&run));
         }
         layers.into_iter().map(qualified_to_core).collect()
     }
@@ -1017,7 +1017,7 @@ impl Presets for ShippedPresets {
             .filter(|n| legacy_name(n).is_none())
             .cloned()
             .collect();
-        self.packs.check_styles(&ordinary)
+        self.plugins.check_styles(&ordinary)
     }
 
     fn genre_settings(&self, listed: &[String]) -> bool {
@@ -1030,23 +1030,23 @@ impl Presets for ShippedPresets {
             .iter()
             .filter_map(|n| legacy_name(n))
             .all(|style| style.genre_settings)
-            && self.packs.genre_settings(&ordinary)
+            && self.plugins.genre_settings(&ordinary)
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
-        self.packs
+        self.plugins
             .genre_chain(name)
             .into_iter()
             .map(qualified_to_core)
             .collect()
     }
 
-    fn pack_config(&self, name: &str) -> Option<PackFile> {
-        self.packs.pack_config(name)
+    fn plugin_config(&self, name: &str) -> Option<PluginFile> {
+        self.plugins.plugin_config(name)
     }
 }
 
-/// The presets of a run without synced plugins: the core pack's.
+/// The presets of a run without synced plugins: the core plugin's.
 #[must_use]
 pub fn presets() -> &'static (dyn Presets + Send + Sync) {
     core_presets()
@@ -1060,7 +1060,7 @@ pub(crate) fn core_presets() -> &'static ShippedPresets {
                 clippy::expect_used,
                 reason = "the core plugin is compiled into the binary, so a failed load is a build defect"
             )]
-            Packs::core().expect("the embedded core plugin loads"),
+            Plugins::core().expect("the embedded core plugin loads"),
         ))
     })
 }
@@ -1099,7 +1099,7 @@ pub(crate) fn declared_contexts() -> Vec<String> {
 ///
 /// # Errors
 /// `plugin-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
-/// more than one of the run's packs, the core included, has a genre of that name. Otherwise
+/// more than one of the run's plugins, the core included, has a genre of that name. Otherwise
 /// `config-invalid-value` at the location of the `genre` key. That message names the
 /// location and never the value, which is document or config text (policies.md, section
 /// 1.7).
@@ -1150,7 +1150,7 @@ fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)>
     Some((source.file.as_deref()?, source.line?, source.column?))
 }
 
-/// Refuse a bare genre `name` that more than one of the run's packs has, with
+/// Refuse a bare genre `name` that more than one of the run's plugins has, with
 /// `plugin-name-ambiguous` at `place` when it is known. A qualified name passes.
 pub(crate) fn check_unambiguous(
     names: &slopvac_plugin_loader::Registry<()>,
@@ -1865,7 +1865,7 @@ fn turned_off_on_the_command_line(
         rules.sets().iter().flat_map(|set| {
             set.categories()
                 .iter()
-                .map(move |c| (CategoryName::of(set.pack(), c.id()), c))
+                .map(move |c| (CategoryName::of(set.plugin(), c.id()), c))
         })
     };
     let kept: HashSet<CategoryName> = copies()
@@ -2024,7 +2024,7 @@ fn build_keyed(
     let categories = rules
         .sets()
         .iter()
-        .flat_map(|set| set.categories().iter().map(move |c| (set.pack(), c)));
+        .flat_map(|set| set.categories().iter().map(move |c| (set.plugin(), c)));
     for (plugin, category) in categories {
         let name = category.id().as_str();
         let qualified = format!("{plugin}:{name}");
@@ -2145,7 +2145,7 @@ pub fn config_sources(files: &[(String, bool)]) -> Vec<ConfigSource> {
 #[cfg(test)]
 pub(crate) mod tests {
 
-    /// The `core:legacy-*` presets are not in the core pack: the binary embeds them apart, and
+    /// The `core:legacy-*` presets are not in the core plugin: the binary embeds them apart, and
     /// they read a bare key as a core rule too. Each must parse, and none names the old id.
     #[test]
     fn no_legacy_preset_names_the_old_spelling_rule() {
@@ -2256,7 +2256,7 @@ pub(crate) mod tests {
     use serde_json::json;
     use slopvac_config::load;
 
-    /// No packs behind the loader: these tests cover the settings builder, not packs.
+    /// No plugins behind the loader: these tests cover the settings builder, not plugins.
     struct NoPresets;
 
     impl Presets for NoPresets {
@@ -2268,7 +2268,7 @@ pub(crate) mod tests {
             Vec::new()
         }
 
-        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+        fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
             None
         }
     }

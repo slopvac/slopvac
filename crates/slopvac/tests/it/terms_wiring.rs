@@ -297,8 +297,8 @@ fn projects_with_the_same_settings_and_different_terms_files_stay_apart() {
 }
 
 #[test]
-fn a_category_qualified_with_the_wrong_pack_is_a_config_error() {
-    // `orwell` is a core category; the `terms` pack has no such category.
+fn a_category_qualified_with_the_wrong_plugin_is_a_config_error() {
+    // `orwell` is a core category; the `terms` plugin has no such category.
     let config = "schema_version = 3\n\n[categories]\n\"terms:orwell\" = \"off\"\n";
     let (_dir, path) = project(config, &[], MISCASED);
     slopvac()
@@ -310,7 +310,7 @@ fn a_category_qualified_with_the_wrong_pack_is_a_config_error() {
 }
 
 #[test]
-fn disabling_a_category_with_the_wrong_pack_does_not_disable_the_core_category() {
+fn disabling_a_category_with_the_wrong_plugin_does_not_disable_the_core_category() {
     let (_dir, path) = project("schema_version = 3\n", &[], MISCASED);
     slopvac()
         .args(["lint", "--disable", "terms:orwell"])
@@ -321,7 +321,7 @@ fn disabling_a_category_with_the_wrong_pack_does_not_disable_the_core_category()
 }
 
 #[test]
-fn a_category_qualified_with_its_own_pack_still_resolves() {
+fn a_category_qualified_with_its_own_plugin_still_resolves() {
     let config = "schema_version = 3\n\n[categories]\n\"core:orwell\" = \"off\"\n";
     let (_dir, path) = project(config, &[], MISCASED);
     slopvac().arg("lint").arg(&path).assert().code(0);

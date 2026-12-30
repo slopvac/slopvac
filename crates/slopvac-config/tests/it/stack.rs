@@ -17,7 +17,7 @@ use common::NoPresets;
 use serde_json::{Value as Json, json};
 use slopvac_config::{
     BudgetData, Code, ConfigBudget, ConfigError, ConfigLayer, ConfigSource, Discovery, Inputs,
-    LoadedConfig, PackFile, Presets, Setting, bare_source, load,
+    LoadedConfig, PluginFile, Presets, Setting, bare_source, load,
 };
 use tempfile::TempDir;
 
@@ -535,9 +535,9 @@ fn a_later_layer_replaces_a_hooks_list_and_the_explanation_names_both() {
     );
 }
 
-struct Packs;
+struct Plugins;
 
-impl Presets for Packs {
+impl Presets for Plugins {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         (name == "acme:house").then(|| {
             vec![
@@ -570,8 +570,8 @@ impl Presets for Packs {
         }
     }
 
-    fn pack_config(&self, name: &str) -> Option<PackFile> {
-        (name == "acme:base").then(|| PackFile {
+    fn plugin_config(&self, name: &str) -> Option<PluginFile> {
+        (name == "acme:base").then(|| PluginFile {
             display: "plugin:acme/base.toml".into(),
             text: "schema_version = 3\n[thresholds]\nmax_errors = 7\n".into(),
         })
@@ -585,8 +585,8 @@ fn styles_then_genre_sit_below_extends_and_the_project() {
         "slopvac.toml",
         "schema_version = 3\nstyles = [\"acme:house\"]\n\n[rules]\n\"core:other\" = \"off\"\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"ref/**\"]\n",
     );
-    let cfg = load(&fx.root().join("slopvac.toml"), &Packs).unwrap();
-    let plain = cfg.resolve(Path::new("a.md"), &inputs(&Packs));
+    let cfg = load(&fx.root().join("slopvac.toml"), &Plugins).unwrap();
+    let plain = cfg.resolve(Path::new("a.md"), &inputs(&Plugins));
     assert_eq!(plain.get(&["locale"]), Some(&json!("en-US")));
     assert_eq!(
         plain.source(&["locale"]).map(|s| s.layer),
@@ -597,19 +597,19 @@ fn styles_then_genre_sit_below_extends_and_the_project() {
         Some(&json!("suggestion"))
     );
 
-    let genre = cfg.resolve(Path::new("ref/a.md"), &inputs(&Packs));
+    let genre = cfg.resolve(Path::new("ref/a.md"), &inputs(&Plugins));
     assert_eq!(genre.get(&["locale"]), Some(&json!("en-GB")));
     assert_eq!(genre.get(&["rules", "core:one"]), Some(&json!("error")));
     assert_eq!(genre.get(&["rules", "core:other"]), Some(&json!("off")));
     assert_eq!(genre.get(&["genre"]), Some(&json!("reference")));
 }
 
-/// [`Packs`] with a `styles` list that turns the genre layer off.
+/// [`Plugins`] with a `styles` list that turns the genre layer off.
 struct GenreLayerOff;
 
 impl Presets for GenreLayerOff {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
-        Packs.style(name)
+        Plugins.style(name)
     }
 
     fn genre_settings(&self, _listed: &[String]) -> bool {
@@ -617,11 +617,11 @@ impl Presets for GenreLayerOff {
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
-        Packs.genre_chain(name)
+        Plugins.genre_chain(name)
     }
 
-    fn pack_config(&self, name: &str) -> Option<PackFile> {
-        Packs.pack_config(name)
+    fn plugin_config(&self, name: &str) -> Option<PluginFile> {
+        Plugins.plugin_config(name)
     }
 }
 
@@ -646,7 +646,7 @@ fn a_style_list_that_turns_the_genre_layer_off_keeps_the_genres_blocks() {
 fn a_front_matter_genre_picks_the_genre_chain() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
-    let cfg = load(&fx.root().join("slopvac.toml"), &Packs).unwrap();
+    let cfg = load(&fx.root().join("slopvac.toml"), &Plugins).unwrap();
     let front = [Setting {
         path: vec!["genre".into()],
         value: json!("reference"),
@@ -657,21 +657,21 @@ fn a_front_matter_genre_picks_the_genre_chain() {
         Path::new("a.md"),
         &Inputs {
             front_matter: &front,
-            ..inputs(&Packs)
+            ..inputs(&Plugins)
         },
     );
     assert_eq!(r.get(&["locale"]), Some(&json!("en-GB")));
 }
 
 #[test]
-fn a_pack_config_can_be_extended() {
+fn a_plugin_config_can_be_extended() {
     let fx = Fixture::new();
     fx.write(
         "slopvac.toml",
         "schema_version = 3\nextends = [\"acme:base\"]\n",
     );
-    let cfg = load(&fx.root().join("slopvac.toml"), &Packs).unwrap();
-    let r = cfg.resolve(Path::new("a.md"), &inputs(&Packs));
+    let cfg = load(&fx.root().join("slopvac.toml"), &Plugins).unwrap();
+    let r = cfg.resolve(Path::new("a.md"), &inputs(&Plugins));
     assert_eq!(r.get(&["thresholds", "max_errors"]), Some(&json!(7)));
     assert_eq!(
         r.source(&["thresholds", "max_errors"])
@@ -681,7 +681,7 @@ fn a_pack_config_can_be_extended() {
 }
 
 #[test]
-fn an_unknown_pack_config_is_an_error_at_the_entry() {
+fn an_unknown_plugin_config_is_an_error_at_the_entry() {
     let fx = Fixture::new();
     let p = fx.write(
         "slopvac.toml",
@@ -877,7 +877,7 @@ fn genre_and_override_blocks_apply_in_the_order_they_are_written() {
 fn a_flag_can_pick_the_genre_before_its_chain_loads() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
-    let cfg = load(&fx.root().join("slopvac.toml"), &Packs).unwrap();
+    let cfg = load(&fx.root().join("slopvac.toml"), &Plugins).unwrap();
     let cli = [Setting::bare(
         ConfigLayer::Cli,
         &["genre"],
@@ -887,7 +887,7 @@ fn a_flag_can_pick_the_genre_before_its_chain_loads() {
         Path::new("a.md"),
         &Inputs {
             cli: &cli,
-            ..inputs(&Packs)
+            ..inputs(&Plugins)
         },
     );
     assert_eq!(r.get(&["locale"]), Some(&json!("en-GB")));
@@ -947,7 +947,7 @@ impl Presets for Styled {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

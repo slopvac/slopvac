@@ -1,4 +1,4 @@
-//! A glob in `provides` expands against the files the pack holds.
+//! A glob in `provides` expands against the files the plugin holds.
 
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
@@ -9,11 +9,11 @@ use std::os::unix::fs::symlink;
 use proptest::prelude::*;
 use rstest::rstest;
 use slopvac_plugin_loader::{
-    DirSource, LoadedPack, MANIFEST_FILE, MAX_PACK_FILES, PackError, PackSource, Packs, Source,
-    SourceError,
+    DirSource, LoadedPlugin, MANIFEST_FILE, MAX_PLUGIN_FILES, PluginLoadError, PluginSource,
+    Plugins, Source, SourceError,
 };
 
-fn pack(genres: &str, files: &[&str]) -> tempfile::TempDir {
+fn plugin(genres: &str, files: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let manifest = format!(
         "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\ngenres = {genres}\n"
@@ -28,10 +28,10 @@ fn pack(genres: &str, files: &[&str]) -> tempfile::TempDir {
     dir
 }
 
-fn genre_ids(dir: &tempfile::TempDir) -> Result<Vec<String>, PackError> {
-    let loaded = LoadedPack::load(&DirSource::new(dir.path()), Source::Pack)?;
-    let packs = Packs::new(vec![loaded], &[])?;
-    Ok(packs.genres().map(|g| g.id.clone()).collect())
+fn genre_ids(dir: &tempfile::TempDir) -> Result<Vec<String>, PluginLoadError> {
+    let loaded = LoadedPlugin::load(&DirSource::new(dir.path()), Source::Data)?;
+    let plugins = Plugins::new(vec![loaded], &[])?;
+    Ok(plugins.genres().map(|g| g.id.clone()).collect())
 }
 
 const FILES: [&str; 3] = ["genres/b.yaml", "genres/a.yaml", "genres/sub/c.yaml"];
@@ -43,23 +43,23 @@ const FILES: [&str; 3] = ["genres/b.yaml", "genres/a.yaml", "genres/sub/c.yaml"]
 #[case::a_listed_file_is_not_repeated(r#"["genres/b.yaml", "genres/*.yaml"]"#, &["b", "a"])]
 #[case::no_match_adds_nothing(r#"["genres/*.json"]"#, &[])]
 fn a_glob_expands_to_the_files_it_matches(#[case] genres: &str, #[case] ids: &[&str]) {
-    let dir = pack(genres, &FILES);
+    let dir = plugin(genres, &FILES);
 
     assert_eq!(genre_ids(&dir).unwrap(), ids);
 }
 
 #[test]
 fn a_glob_that_does_not_parse_is_refused() {
-    let dir = pack(r#"["genres/[.yaml"]"#, &FILES);
+    let dir = plugin(r#"["genres/[.yaml"]"#, &FILES);
 
     let err = genre_ids(&dir).unwrap_err();
 
-    assert!(matches!(err, PackError::Glob { .. }), "{err}");
+    assert!(matches!(err, PluginLoadError::Glob { .. }), "{err}");
 }
 
 #[test]
-fn a_link_in_a_pack_that_a_glob_lists_is_refused() {
-    let dir = pack(r#"["genres/*.yaml"]"#, &FILES);
+fn a_link_in_a_plugin_that_a_glob_lists_is_refused() {
+    let dir = plugin(r#"["genres/*.yaml"]"#, &FILES);
     symlink(
         dir.path().join("genres/a.yaml"),
         dir.path().join("genres/link.yaml"),
@@ -69,18 +69,18 @@ fn a_link_in_a_pack_that_a_glob_lists_is_refused() {
     let err = genre_ids(&dir).unwrap_err();
 
     assert!(
-        matches!(err, PackError::Source(SourceError::Link { .. })),
+        matches!(err, PluginLoadError::Source(SourceError::Link { .. })),
         "{err}"
     );
 }
 
 #[test]
-fn a_pack_over_the_file_cap_is_refused_before_a_file_is_read() {
-    let names: Vec<String> = (0..=MAX_PACK_FILES)
+fn a_plugin_over_the_file_cap_is_refused_before_a_file_is_read() {
+    let names: Vec<String> = (0..=MAX_PLUGIN_FILES)
         .map(|i| format!("genres/g{i}.yaml"))
         .collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let dir = pack(r#"["genres/*.yaml"]"#, &refs);
+    let dir = plugin(r#"["genres/*.yaml"]"#, &refs);
     // Unreadable content proves the cap is checked first.
     for name in &names {
         fs::write(dir.path().join(name), "not: a genre\n").unwrap();
@@ -91,8 +91,8 @@ fn a_pack_over_the_file_cap_is_refused_before_a_file_is_read() {
     assert!(
         matches!(
             err,
-            PackError::Budget {
-                budget: slopvac_rules::PackBudget::Files,
+            PluginLoadError::Budget {
+                budget: slopvac_rules::PluginBudget::Files,
                 ..
             }
         ),
@@ -102,7 +102,7 @@ fn a_pack_over_the_file_cap_is_refused_before_a_file_is_read() {
 
 /// A manifest entry holding `glob` as a TOML literal string, which needs no escapes.
 fn hostile(glob: &str) -> tempfile::TempDir {
-    pack(&format!("['{glob}']"), &[])
+    plugin(&format!("['{glob}']"), &[])
 }
 
 #[rstest]
@@ -115,7 +115,7 @@ fn hostile(glob: &str) -> tempfile::TempDir {
 fn a_hostile_glob_is_refused_with_a_typed_error(#[case] glob: String) {
     let err = genre_ids(&hostile(&glob)).unwrap_err();
 
-    assert!(matches!(err, PackError::GlobTooComplex), "{err}");
+    assert!(matches!(err, PluginLoadError::GlobTooComplex), "{err}");
     assert_eq!(err.code(), Some("plugin-glob-too-complex"));
 }
 
@@ -127,7 +127,7 @@ fn hidden_nesting_behind_literal_brackets_is_refused_not_a_panic() {
 
     let err = genre_ids(&hostile(&glob)).unwrap_err();
 
-    assert!(matches!(err, PackError::GlobTooComplex), "{err}");
+    assert!(matches!(err, PluginLoadError::GlobTooComplex), "{err}");
 }
 
 #[test]
@@ -179,7 +179,7 @@ proptest! {
         let yaml: Vec<String> = stems.iter().map(|s| format!("genres/{s}.yaml")).collect();
         let text: Vec<String> = other.iter().map(|s| format!("genres/{s}.txt")).collect();
         let refs: Vec<&str> = yaml.iter().chain(&text).map(String::as_str).collect();
-        let dir = pack(r#"["genres/*.yaml"]"#, &refs);
+        let dir = plugin(r#"["genres/*.yaml"]"#, &refs);
 
         let ids = genre_ids(&dir).unwrap();
 
@@ -196,7 +196,7 @@ fn a_file_name_that_is_not_utf8_is_refused_by_the_listing() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    let dir = pack(r#"["genres/*.yaml"]"#, &["genres/a\u{fffd}.yaml"]);
+    let dir = plugin(r#"["genres/*.yaml"]"#, &["genres/a\u{fffd}.yaml"]);
     let raw = dir
         .path()
         .join("genres")

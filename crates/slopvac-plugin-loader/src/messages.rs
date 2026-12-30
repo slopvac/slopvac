@@ -279,7 +279,7 @@ pub(crate) fn rule_key_unknown(nearest: Option<&str>) -> PackMessage {
     }
 }
 
-/// The entries of the packs catalog.
+/// The entries of the plugins catalog.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     PackMessage::entries()

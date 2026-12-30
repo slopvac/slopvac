@@ -1,4 +1,4 @@
-//! Context lookups on a wrapped table cell are bounded by a budget, so a pack cannot make a
+//! Context lookups on a wrapped table cell are bounded by a budget, so a plugin cannot make a
 //! document cost kinds times matches.
 //!
 //! A left cell wraps over many lines. Many taggers of distinct kinds each tag the whole

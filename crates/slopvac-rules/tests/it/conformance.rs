@@ -30,7 +30,7 @@ mod conformance {
     use serde_json::{Value, json};
     use std::path::PathBuf;
 
-    use slopvac_model::PackId;
+    use slopvac_model::PluginId;
     use slopvac_rules::{
         Category, CompileOptions, Rule, RuleFile, RuleSet, category_schema, rule_file_schema,
         rule_schema,
@@ -247,7 +247,7 @@ mod conformance {
                 "rules": [value],
             });
             let errors = RuleSet::from_sources(
-                &PackId::new("acme").unwrap(),
+                &PluginId::new("acme").unwrap(),
                 [(PathBuf::from("c.json"), category.to_string())],
                 &CompileOptions::default(),
             )

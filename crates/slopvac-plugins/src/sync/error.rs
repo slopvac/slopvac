@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::error::PluginError;
 use crate::extract::ExtractError;
-use crate::lock::{LockDiff, PackId};
+use crate::lock::{LockDiff, PluginId};
 use crate::messages::sync as messages;
 use crate::oci::OciError;
 use crate::pyenv::PyEnvError;
@@ -74,7 +74,7 @@ impl std::error::Error for CacheCause {}
 
 impl SyncError {
     /// A [`SyncError::Source`] with no I/O cause.
-    pub(crate) fn source_text(id: PackId, why: String) -> Self {
+    pub(crate) fn source_text(id: PluginId, why: String) -> Self {
         Self::Source {
             id,
             why,
@@ -85,7 +85,7 @@ impl SyncError {
     /// A [`SyncError::Source`] that keeps `cause` as its typed source, scrubbed to its kind and
     /// raw OS code by `scrub_io`, as the trust and Python environment stores do: the error can carry a path,
     /// and the path may leave the root.
-    pub(crate) fn source_io(id: PackId, why: String, cause: &std::io::Error) -> Self {
+    pub(crate) fn source_io(id: PluginId, why: String, cause: &std::io::Error) -> Self {
         Self::Source {
             id,
             why,
@@ -107,14 +107,14 @@ impl CacheCause {
 
 /// Why a sync, status or check failed. Every variant makes the command exit 2
 /// (policies.md, section 3.5): the run could not establish that the installed
-/// packs are the locked packs.
+/// plugins are the locked plugins.
 #[derive(Debug, Error)]
 pub enum SyncError {
     /// Offline mode and the cache lacks content the lock needs.
     #[error("{}", messages::offline_missing(id, digest, what))]
-    OfflinePackMissing {
-        /// Pack id.
-        id: PackId,
+    OfflinePluginMissing {
+        /// Plugin id.
+        id: PluginId,
         /// The digest the lock pins.
         digest: String,
         /// What is missing.
@@ -123,8 +123,8 @@ pub enum SyncError {
     /// The lock entry cannot be resolved as written.
     #[error("{}", messages::source_failed(id, why))]
     Source {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// What is wrong.
         why: String,
         /// The I/O failure behind `why`, when there is one, scrubbed to its kind and raw OS code
@@ -137,17 +137,17 @@ pub enum SyncError {
     /// path is the source as the lock writes it, relative to the project root.
     #[error("{}", messages::source_failed(id, &messages::path_link(rel)))]
     PathLink {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The path source, relative to the project root.
         rel: String,
     },
     /// Fetching or exporting a pinned git commit failed, or the commit holds
-    /// something a pack may not (a link or a submodule).
+    /// something a plugin may not (a link or a submodule).
     #[error("{}", messages::git_source(id, why))]
     Git {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// What went wrong.
         why: String,
     },
@@ -156,8 +156,8 @@ pub enum SyncError {
     /// `launcher-not-installed`). No git process ran and nothing was installed.
     #[error("{}", messages::plugin_cause(id, source))]
     Launcher {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The cause.
         #[source]
         source: PluginError,
@@ -166,16 +166,16 @@ pub enum SyncError {
     /// the expanded size.
     #[error("{}", messages::git_source_limit(id, why))]
     GitLimit {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// Which limit.
         why: String,
     },
     /// The registry or the network failed.
     #[error("{}", messages::fetch_cause(id, source))]
     Fetch {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The cause.
         #[source]
         source: OciError,
@@ -183,31 +183,31 @@ pub enum SyncError {
     /// The signature check failed for the artifact.
     #[error("{}", messages::sign_failed(id, source))]
     Sign {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The cause.
         #[source]
         source: SignError,
     },
-    /// An OCI entry has no `[plugins.signature]` table. Data packs must be signed.
+    /// An OCI entry has no `[plugins.signature]` table. Data plugins must be signed.
     #[error("{}", messages::unsigned(id))]
     Unsigned {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
     },
     /// The signed statement is valid but is not the one the lock records.
     #[error("{}", messages::sign_differs(id, why))]
     SignatureDiffersFromLock {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// What differs.
         why: String,
     },
     /// Fetched or read content does not hash to the locked digest.
     #[error("{}", messages::digest_mismatch(id, expected, actual, relock.as_deref()))]
     DigestMismatch {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// Locked digest.
         expected: String,
         /// Computed digest.
@@ -218,11 +218,11 @@ pub enum SyncError {
         /// explains.
         relock: Option<String>,
     },
-    /// The manifest does not have the shape of a pack artifact.
+    /// The manifest does not have the shape of a plugin artifact.
     #[error("{}", messages::layout(id, why))]
     Layout {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// What is wrong.
         why: String,
     },
@@ -230,8 +230,8 @@ pub enum SyncError {
     /// again. The tree was removed.
     #[error("{}", messages::cache_tampered(id, path))]
     CacheTampered {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The tree.
         path: PathBuf,
     },
@@ -239,8 +239,8 @@ pub enum SyncError {
     /// `plugin-store-unreadable`, as for a load that cannot read the cached files.
     #[error("{}", messages::cache_unreadable(id, path, cause))]
     CacheUnreadable {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The file, already redacted: `<external>/<file name>`, never an absolute path.
         path: PathBuf,
         /// Why it cannot be read.
@@ -253,16 +253,16 @@ pub enum SyncError {
     /// `plugin-manifest-mismatch`, as for a load whose manifest differs from the lock.
     #[error("{}", messages::manifest_mismatch(id, field))]
     ManifestMismatch {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The field that differs.
         field: &'static str,
     },
     /// A field of the manifest of a new version cannot go in the lock. The code is `sync-failed`.
     #[error("{}", messages::manifest_field(id, field, *fault))]
     ManifestField {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The field: `slopvac_api` or `requires`.
         field: &'static str,
         /// What is wrong with it.
@@ -273,8 +273,8 @@ pub enum SyncError {
     /// such a plugin.
     #[error("{}", messages::api_unsupported(id, version, *api, *locked))]
     ApiUnsupported {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The new version.
         version: crate::lock::Version,
         /// The extension API that the new version targets.
@@ -288,8 +288,8 @@ pub enum SyncError {
     /// `plugin-api-unsupported`, as for `plugins add` and `plugins update`.
     #[error("{}", messages::api_unsupported_publish(id, version, *api))]
     ApiUnsupportedPublish {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The version to publish.
         version: crate::lock::Version,
         /// The extension API that the manifest declares.
@@ -304,8 +304,8 @@ pub enum SyncError {
         _ => messages::manifest_no_kind(id),
     })]
     ManifestNoKind {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// Why the manifest gives no kind.
         reason: NoKind,
     },
@@ -314,8 +314,8 @@ pub enum SyncError {
     /// two are split so that the `Utf8Error`, which holds offsets only, is the one source field.
     #[error("{}", messages::manifest_no_kind(id))]
     ManifestNotUtf8 {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// Where the bytes stop being UTF-8.
         #[source]
         source: std::str::Utf8Error,
@@ -323,17 +323,17 @@ pub enum SyncError {
     /// Safe extraction refused the archive, or a file operation failed.
     #[error("{}", messages::plugin_cause(id, source))]
     Extract {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The cause.
         #[source]
         source: ExtractError,
     },
-    /// The managed Python environment of a plugin pack could not be built.
-    #[error("{}", messages::pack_env(id, source))]
+    /// The managed Python environment of a plugin plugin could not be built.
+    #[error("{}", messages::plugin_env(id, source))]
     PythonEnv {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// The cause.
         #[source]
         source: PyEnvError,
@@ -352,19 +352,19 @@ pub enum SyncError {
     /// committed, so the file it names is not the one that was hashed.
     #[error("{}", messages::download_replaced())]
     DownloadReplaced,
-    /// The revocation list names the pack's artifact or its signing key
+    /// The revocation list names the plugin's artifact or its signing key
     /// (threat model K5).
     #[error("{}", messages::revoked(id, what))]
     Revoked {
-        /// Pack id.
-        id: PackId,
+        /// Plugin id.
+        id: PluginId,
         /// What is revoked.
         what: String,
     },
     /// The revocation list could not be fetched, verified or read from the cache.
     #[error(transparent)]
     Revocation(#[from] RevocationError),
-    /// The resolved packs differ from the lock.
+    /// The resolved plugins differ from the lock.
     #[error("{}", messages::lock_mismatch(.0))]
     LockMismatch(Box<LockDiff>),
 }
@@ -381,7 +381,7 @@ impl SyncError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::OfflinePackMissing { .. } => "offline-plugin-missing",
+            Self::OfflinePluginMissing { .. } => "offline-plugin-missing",
             Self::LockMismatch(_) => "lock-mismatch",
             Self::CacheTampered { .. } => "cache-tampered",
             Self::CacheUnreadable { .. } => "plugin-store-unreadable",
@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helper_refusal_while_fetching_a_pack_keeps_its_code() {
+    fn a_helper_refusal_while_fetching_a_plugin_keeps_its_code() {
         let err = SyncError::Fetch {
             id: "demo".parse().unwrap(),
             source: refusal(),

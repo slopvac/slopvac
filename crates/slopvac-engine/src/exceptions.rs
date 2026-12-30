@@ -6,7 +6,7 @@
 //! - `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term` are built in.
 //! - A name registered with [`Detectors::register`] runs that detector.
 //! - Any other name is a context tag, so `requirement` and `enforced-invariant` come from
-//!   the taggers in `slopvac-context`, and a pack's own tag works the same way. The finding
+//!   the taggers in `slopvac-context`, and a plugin's own tag works the same way. The finding
 //!   is dropped when that tag covers its span.
 
 use std::collections::BTreeMap;

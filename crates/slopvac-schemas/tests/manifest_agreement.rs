@@ -175,7 +175,7 @@ fn a_native_command_gets_one_verdict_from_the_reader_and_the_schema(
     );
 }
 
-/// A bare program name with no `runtime`, and a Python script, which keeps the rules of a pack
+/// A bare program name with no `runtime`, and a Python script, which keeps the rules of a plugin
 /// path.
 #[rstest]
 #[case::bare_without_runtime("run", None)]

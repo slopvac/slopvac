@@ -238,21 +238,21 @@ fn build_with(
     if let Some(problem) = excluded_input(&root, &source) {
         return Err(problem);
     }
-    let packs = match load_captured(dir, cwd, &source)? {
-        Loaded::Plugin(packs) => packs,
+    let plugins = match load_captured(dir, cwd, &source)? {
+        Loaded::Plugin(plugins) => plugins,
         Loaded::Invalid(problem) => return Err(problem),
     };
-    let Some(pack) = plugin(&packs) else {
+    let Some(plugin) = plugin(&plugins) else {
         return Ok(exit::INCOMPLETE);
     };
-    let manifest = pack.manifest();
+    let manifest = plugin.manifest();
     let id = manifest.id.as_str().to_owned();
     let version = manifest.version.to_string();
     if !author::is_tag(&version) {
         return Err(refusal(&AuthorText::VersionUntaggable { version }));
     }
     let artifact_type = match manifest.kind {
-        slopvac_plugin_loader::PackKind::Data => slopvac_plugins::sync::ARTIFACT_TYPE_DATA,
+        slopvac_plugin_loader::PluginKind::Data => slopvac_plugins::sync::ARTIFACT_TYPE_DATA,
         // The enum is open; every kind but data runs code.
         _ => slopvac_plugins::sync::ARTIFACT_TYPE_CODE,
     };
@@ -274,7 +274,7 @@ fn build_with(
             },
         })
     };
-    let layer = author::pack_layer(source.entries()).map_err(|e| write_failed(&e))?;
+    let layer = author::plugin_layer(source.entries()).map_err(|e| write_failed(&e))?;
     author::check_layer(&layer).map_err(|e| {
         refusal(&AuthorText::LayerRefused {
             reason: e.to_string(),
@@ -361,7 +361,7 @@ mod tests {
         .unwrap();
     }
 
-    /// The files of the pack layer in the layout under `dir`.
+    /// The files of the plugin layer in the layout under `dir`.
     fn layer_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         let layout = dir.join(author::LAYOUT_DIR);
         let read_json = |p: &Path| -> serde_json::Value {

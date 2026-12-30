@@ -2,14 +2,14 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use rstest::rstest;
-use slopvac_model::{PackId, RuleProvenance};
+use slopvac_model::{PluginId, RuleProvenance};
 use slopvac_plugin_loader::{
     Provenance, QualifiedName, Reference, Registry, RegistryError, Source,
 };
 
-fn prov(pack: &str, version: &str, source: Source, file: &str) -> Provenance {
+fn prov(plugin: &str, version: &str, source: Source, file: &str) -> Provenance {
     Provenance::new(
-        PackId::new(pack).unwrap(),
+        PluginId::new(plugin).unwrap(),
         version.parse().unwrap(),
         source,
         file,
@@ -37,7 +37,7 @@ fn registry() -> Registry<u32> {
     r.insert(
         q("acme:howto"),
         3,
-        prov("acme", "1.2.0", Source::Pack, "g/howto.toml"),
+        prov("acme", "1.2.0", Source::Data, "g/howto.toml"),
     )
     .unwrap();
     r
@@ -48,7 +48,7 @@ fn get_finds_an_exact_qualified_name() {
     let r = registry();
     let e = r.get(&q("acme:howto")).unwrap();
     assert_eq!(e.value, 3);
-    assert_eq!(e.provenance.pack.as_str(), "acme");
+    assert_eq!(e.provenance.plugin.as_str(), "acme");
     assert!(r.get(&q("acme:memo")).is_none());
 }
 
@@ -75,14 +75,14 @@ fn a_duplicate_names_both_suppliers_and_keeps_the_first() {
 
 #[rstest]
 #[case::qualified_core("core:howto", 1)]
-#[case::qualified_pack("acme:howto", 3)]
+#[case::qualified_plugin("acme:howto", 3)]
 #[case::bare_with_one_claim("memo", 2)]
 fn resolve_finds_one_entry(#[case] text: &str, #[case] want: u32) {
     assert_eq!(registry().resolve(text).unwrap().value, want);
 }
 
 #[test]
-fn a_bare_name_claimed_by_two_packs_is_ambiguous_and_names_both() {
+fn a_bare_name_claimed_by_two_plugins_is_ambiguous_and_names_both() {
     let err = registry().resolve("howto").unwrap_err();
     let RegistryError::Ambiguous { name, claims, .. } = &err else {
         panic!("{err:?}");
@@ -111,7 +111,7 @@ fn resolve_reports_an_unknown_name(#[case] text: &str) {
 #[rstest]
 #[case::empty("")]
 #[case::space("a b")]
-#[case::uppercase_pack("Acme:howto")]
+#[case::uppercase_plugin("Acme:howto")]
 #[case::empty_local("acme:")]
 fn resolve_rejects_text_that_is_no_name(#[case] text: &str) {
     assert!(matches!(
@@ -133,33 +133,33 @@ fn a_qualified_name_prints_as_it_parses() {
 
 #[test]
 fn provenance_converts_to_the_report_shape() {
-    let p = prov("acme", "1.2.0", Source::Pack, "rules/a.yml");
+    let p = prov("acme", "1.2.0", Source::Data, "rules/a.yml");
     let r = RuleProvenance::from(&p);
-    assert_eq!(r.pack.as_str(), "acme");
+    assert_eq!(r.plugin.as_str(), "acme");
     assert_eq!(r.version.as_deref(), Some("1.2.0"));
     assert_eq!(r.source.as_deref(), Some("rules/a.yml"));
 }
 
-fn pack_vs_pack() -> Registry<u32> {
+fn plugin_vs_plugin() -> Registry<u32> {
     let mut r = Registry::new();
     r.insert(
         q("acme:memo"),
         1,
-        prov("acme", "1.0.0", Source::Pack, "g/memo.toml"),
+        prov("acme", "1.0.0", Source::Data, "g/memo.toml"),
     )
     .unwrap();
     r.insert(
         q("zed:memo"),
         2,
-        prov("zed", "2.0.0", Source::Pack, "genres/memo.toml"),
+        prov("zed", "2.0.0", Source::Data, "genres/memo.toml"),
     )
     .unwrap();
     r
 }
 
 #[rstest]
-#[case::core_vs_pack(registry(), "howto", &["acme:howto", "core:howto"])]
-#[case::pack_vs_pack(pack_vs_pack(), "memo", &["acme:memo", "zed:memo"])]
+#[case::core_vs_plugin(registry(), "howto", &["acme:howto", "core:howto"])]
+#[case::plugin_vs_plugin(plugin_vs_plugin(), "memo", &["acme:memo", "zed:memo"])]
 fn an_ambiguous_bare_name_has_a_stable_code_names_both_ids_and_points_at_the_reference(
     #[case] r: Registry<u32>,
     #[case] bare: &str,

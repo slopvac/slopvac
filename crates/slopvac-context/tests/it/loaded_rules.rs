@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use slopvac_context::{ChecklistRule, checklist, checklist_rules, rule_allows};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn judgement(id: &str, contexts: &str) -> String {
@@ -47,7 +47,7 @@ fn loaded() -> Vec<ChecklistRule> {
         "recommended_for":["consumer"],"rules":[{rules}]}}"#
     );
     let set = RuleSet::from_sources(
-        &PackId::new("core").unwrap(),
+        &PluginId::new("core").unwrap(),
         [(PathBuf::from("cat.json"), text)],
         &CompileOptions::default(),
     )

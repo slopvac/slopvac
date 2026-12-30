@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use slopvac_config::{Code, ConfigError, LoadedConfig, PackFile, Presets, Setting};
+use slopvac_config::{Code, ConfigError, LoadedConfig, PluginFile, Presets, Setting};
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value, value};
 
 use crate::capped::{Blockers, SourceLabel};
@@ -172,13 +172,13 @@ pub(crate) fn migrate_config_in(
 /// config loader, so `migrate` never writes a config that 3.0 refuses. `label` names it in
 /// the error. Only the directory of `path` must exist.
 ///
-/// No pack is consulted: migrate writes no `extends` or genre, and a style name is checked
+/// No plugin is consulted: migrate writes no `extends` or genre, and a style name is checked
 /// when the lint resolves it.
 ///
 /// # Errors
 /// [`Error::InvalidOutput`], with every problem the loader names as its [`LoadRefusal`].
 pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<LoadedConfig, Error> {
-    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks).map_err(|e| {
+    slopvac_config::load_text(path, label, text.to_owned(), &NoPlugins).map_err(|e| {
         Error::InvalidOutput {
             file: label.to_owned(),
             cause: LoadRefusal::new(e),
@@ -331,7 +331,7 @@ pub(crate) fn load_scope(
     bounds: &Bounds,
     budget: &mut Budget,
 ) -> Result<Option<LoadedConfig>, Error> {
-    match load_bounded(path, label, text.to_owned(), &NoPacks, bounds, budget)? {
+    match load_bounded(path, label, text.to_owned(), &NoPlugins, bounds, budget)? {
         Ok(config) => Ok(Some(config)),
         Err(ConfigError::Rejected(rejected))
             if rejected
@@ -516,10 +516,10 @@ fn describe(codes: &[Code]) -> String {
         .join("; ")
 }
 
-/// The loader's view of packs for [`check_loads`]: none.
-struct NoPacks;
+/// The loader's view of plugins for [`check_loads`]: none.
+struct NoPlugins;
 
-impl Presets for NoPacks {
+impl Presets for NoPlugins {
     fn style(&self, _name: &str) -> Option<Vec<Setting>> {
         None
     }
@@ -528,7 +528,7 @@ impl Presets for NoPacks {
         Vec::new()
     }
 
-    fn pack_config(&self, _name: &str) -> Option<PackFile> {
+    fn plugin_config(&self, _name: &str) -> Option<PluginFile> {
         None
     }
 }

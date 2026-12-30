@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use serde_json::{Value, json};
-use slopvac_model::PackId;
+use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn main() -> ExitCode {
@@ -59,8 +59,8 @@ fn record(path: &Path) -> Result<Value, String> {
         jit: true,
         ..CompileOptions::default()
     };
-    let pack = PackId::new("core").map_err(|e| e.to_string())?;
-    let set = RuleSet::load_dir(&pack, &core_dir(), &options).map_err(|e| e.to_string())?;
+    let plugin = PluginId::new("core").map_err(|e| e.to_string())?;
+    let set = RuleSet::load_dir(&plugin, &core_dir(), &options).map_err(|e| e.to_string())?;
     let mut lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
     lexical.sort_by(|a, b| a.id().local().cmp(b.id().local()));
     let mut out = Vec::with_capacity(lexical.len());

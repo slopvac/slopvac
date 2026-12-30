@@ -20,10 +20,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use slopvac_messages::Catalog as _;
 use slopvac_model::x_extensions;
-use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
+use slopvac_plugins::lock::{LockError, Lockfile, PluginKind};
 use slopvac_plugins::oci::valid_registry;
 use slopvac_plugins::sign::{PinScope, PublicKey};
-use slopvac_plugins::sync::{PackState, Store, status};
+use slopvac_plugins::sync::{PluginState, Store, status};
 use slopvac_plugins::trust::{MAX_STORE_FILE_BYTES, parse_store};
 
 use crate::env::Env;
@@ -164,7 +164,7 @@ impl Located {
 pub trait Dirs {
     /// The cache directory.
     fn cache(&self, env: &dyn Env) -> Located;
-    /// The data directory, which is the pack store root.
+    /// The data directory, which is the plugin store root.
     fn data(&self, env: &dyn Env) -> Located;
     /// The state directory, which holds the trust store.
     fn state(&self, env: &dyn Env) -> Located;
@@ -354,7 +354,7 @@ pub struct Report {
     update: Update,
     offline: Offline,
     config: Config,
-    plugins: Packs,
+    plugins: Plugins,
     /// One entry per hook that `[formats]` or `[hooks]` routes to a plugin, in config order.
     /// Doctor checks each route as a run does before it lints, and starts no plugin. Absent
     /// when the config routes no hook.
@@ -652,7 +652,7 @@ struct Config {
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(rename = "LockedPlugin", transform = x_extensions)]
-struct PackEntry {
+struct PluginEntry {
     #[schemars(length(min = 1))]
     id: String,
     #[schemars(length(min = 1))]
@@ -740,10 +740,10 @@ struct Lock {
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(rename = "Plugins", transform = x_extensions)]
-struct Packs {
+struct Plugins {
     lockfile: Lock,
     /// One entry per locked plugin, sorted by id. Empty unless the lockfile status is `ok`.
-    items: Vec<PackEntry>,
+    items: Vec<PluginEntry>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -881,12 +881,12 @@ fn walk_size(root: &Path, limit: usize) -> (u64, bool) {
     (total, false)
 }
 
-fn pack_state(state: &PackState) -> &'static str {
+fn plugin_state(state: &PluginState) -> &'static str {
     match state {
-        PackState::NotInstalled => "not-installed",
-        PackState::Recorded(_) => "recorded",
-        PackState::Tampered(_) => "tampered",
-        PackState::InPlace(_) => "in-place",
+        PluginState::NotInstalled => "not-installed",
+        PluginState::Recorded(_) => "recorded",
+        PluginState::Tampered(_) => "tampered",
+        PluginState::InPlace(_) => "in-place",
     }
 }
 
@@ -896,12 +896,12 @@ fn lock_diagnostic(e: &LockError) -> String {
     e.diagnostic()
 }
 
-fn packs_report(
+fn plugins_report(
     project_root: &Path,
     cwd: &Path,
     store_root: Option<&Path>,
     plugin_load: &dyn load::PluginLoad,
-) -> Packs {
+) -> Plugins {
     let lock_path = project_root.join(".slopvac").join("plugins.lock");
     let file = path_for_log(&lock_path, cwd);
     let lock = |status, error: Option<String>| Lock {
@@ -909,7 +909,7 @@ fn packs_report(
         status,
         error,
     };
-    let empty = |lockfile| Packs {
+    let empty = |lockfile| Plugins {
         lockfile,
         items: Vec::new(),
     };
@@ -933,22 +933,22 @@ fn packs_report(
         return empty(lock("unreadable", Some(Doctor::LockNoDataDir.to_string())));
     };
     match status(&Store::new(root), project_root, &parsed) {
-        Ok(statuses) => Packs {
+        Ok(statuses) => Plugins {
             lockfile: lock("ok", None),
             items: parsed
-                .packs()
+                .plugins()
                 .iter()
                 .zip(statuses)
-                .map(|(pack, s)| PackEntry {
-                    id: pack.id.to_string(),
-                    version: pack.version.to_string(),
-                    kind: match pack.kind {
-                        PackKind::Data => "data",
-                        PackKind::Code => "code",
+                .map(|(plugin, s)| PluginEntry {
+                    id: plugin.id.to_string(),
+                    version: plugin.version.to_string(),
+                    kind: match plugin.kind {
+                        PluginKind::Data => "data",
+                        PluginKind::Code => "code",
                     },
-                    state: pack_state(&s.state),
-                    load: matches!(s.state, PackState::Recorded(_) | PackState::InPlace(_))
-                        .then(|| Load::of(plugin_load.load(project_root, &pack.id))),
+                    state: plugin_state(&s.state),
+                    load: matches!(s.state, PluginState::Recorded(_) | PluginState::InPlace(_))
+                        .then(|| Load::of(plugin_load.load(project_root, &plugin.id))),
                 })
                 .collect(),
         },
@@ -959,7 +959,7 @@ fn packs_report(
     }
 }
 
-/// A pinned namespace: the pack id pattern, `^[a-z][a-z0-9-]{0,63}$`.
+/// A pinned namespace: the plugin id pattern, `^[a-z][a-z0-9-]{0,63}$`.
 fn is_namespace(s: &str) -> bool {
     let mut chars = s.chars();
     s.len() <= 64
@@ -999,7 +999,7 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
         Err(_) => return none("unreadable", Some(Doctor::TrustDamaged)),
     };
     // Nothing stored is printed as it stands. The key must parse, the fingerprint is derived from
-    // it (a stored one must agree), and the namespace must look like a pack id, so a hand-edited
+    // it (a stored one must agree), and the namespace must look like a plugin id, so a hand-edited
     // file cannot put arbitrary text into the report (CWE-209).
     let mut pinned = Vec::new();
     for p in snapshot.pins {
@@ -1035,7 +1035,7 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
 
 /// Whether nothing needs attention (doctor.md, section 2.4): a plugin that only awaits
 /// `plugins trust` does not count, and any other refused load does.
-fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
+fn report_ok(config: &Config, plugins: &Plugins, trust: &Trust) -> bool {
     config.ok
         && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
         && plugins.items.iter().all(|p| p.state != "tampered")
@@ -1153,7 +1153,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
         .and_then(|s| s.path.parent())
         .map_or_else(|| i.cwd.to_owned(), Path::to_owned);
 
-    let plugins = packs_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
+    let plugins = plugins_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
     let trust = trust_report(state.path.as_deref());
 
     let config = config_section(scan, i.cwd);
@@ -1653,13 +1653,13 @@ mod tests {
     struct Loads;
 
     impl load::PluginLoad for Loads {
-        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PackId) -> Result<(), load::Refusal> {
+        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PluginId) -> Result<(), load::Refusal> {
             Ok(())
         }
     }
 
-    fn entry(state: &'static str, load: Option<Result<(), load::Refusal>>) -> PackEntry {
-        PackEntry {
+    fn entry(state: &'static str, load: Option<Result<(), load::Refusal>>) -> PluginEntry {
+        PluginEntry {
             id: "acme".into(),
             version: "1.0.0".into(),
             kind: "code",

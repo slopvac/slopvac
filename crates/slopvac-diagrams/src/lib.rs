@@ -95,7 +95,7 @@ pub use messages::{message_entries, phrase_entries};
 #[doc(hidden)]
 pub use signals::prose_analyses;
 pub use signals::{
-    PACK, ProseAnalysis, ProseBlock, Signal, SignalHit, check_labels, check_prose,
+    PLUGIN, ProseAnalysis, ProseBlock, Signal, SignalHit, check_labels, check_prose,
     check_prose_analysed,
 };
 pub use sink::{MAX_FRAGMENTS, MAX_IDENT_CHARS, MAX_RETAINED_BYTES};

@@ -7,7 +7,7 @@ use std::fs;
 
 use rstest::rstest;
 use slopvac_config::{ConfigLayer, Presets};
-use slopvac_plugin_loader::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source};
+use slopvac_plugin_loader::{DirSource, LoadedPlugin, MANIFEST_FILE, Plugins, Source};
 
 /// The files that every setting of `settings` names, each once, after checking that every
 /// setting has layer `style`.
@@ -28,17 +28,17 @@ fn files(settings: &[slopvac_config::Setting]) -> Vec<String> {
 #[case::ste("ste")]
 #[case::google("core:google")]
 fn a_built_in_style_value_names_its_file_in_the_core(#[case] name: &str) {
-    let packs = Packs::core().unwrap();
+    let plugins = Plugins::core().unwrap();
     let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
     assert_eq!(
-        files(&packs.style(name).unwrap()),
+        files(&plugins.style(name).unwrap()),
         [format!("plugin:core/styles/{bare}.toml")]
     );
 }
 
 #[rstest]
 fn a_plugin_style_value_names_its_file_in_the_plugin(
-    #[values(Source::Pack, Source::Plugin)] origin: Source,
+    #[values(Source::Data, Source::Plugin)] origin: Source,
 ) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
@@ -52,10 +52,10 @@ fn a_plugin_style_value_names_its_file_in_the_plugin(
         "schema_version = 3\n\n[rules]\n\"ste-verbs.passive-voice\" = \"off\"\n",
     )
     .unwrap();
-    let pack = LoadedPack::load(&DirSource::new(dir.path()), origin).unwrap();
-    let packs = Packs::new(vec![pack], &[]).unwrap();
+    let plugin = LoadedPlugin::load(&DirSource::new(dir.path()), origin).unwrap();
+    let plugins = Plugins::new(vec![plugin], &[]).unwrap();
     assert_eq!(
-        files(&packs.style("acme:s").unwrap()),
+        files(&plugins.style("acme:s").unwrap()),
         ["plugin:acme/styles/house/s.toml"]
     );
 }

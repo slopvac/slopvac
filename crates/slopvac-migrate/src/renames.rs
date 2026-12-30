@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_2x_rule_moves_into_the_core_pack() {
+    fn a_2x_rule_moves_into_the_core_plugin() {
         let t = RenameTable::bundled();
         assert_eq!(
             t.rule("prose-format.no-unicode-dash").as_deref(),
