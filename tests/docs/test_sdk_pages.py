@@ -83,6 +83,14 @@ def test_llms_lists_a_published_section_and_only_that_one() -> None:
     assert "](../" not in out["llms-full.txt"]
 
 
+def test_llms_full_points_a_same_page_link_at_its_page_and_the_index_lists_it() -> None:
+    pages = {**PAGES, "guides/quick-start.md": "# Quick start\n\n[up](#quick-start)\n\n```\n[x](#y)\n```\n"}
+    out = llms.generate_llms(pages, "https://x.org/", "v3")
+    assert "[up](https://x.org/v3/guides/quick-start/#quick-start)" in out["llms-full.txt"]
+    assert "[x](#y)" in out["llms-full.txt"]
+    assert "(https://x.org/llms-full.txt)" in out["llms.txt"]
+
+
 def test_llms_without_a_published_language_has_no_sdk_section() -> None:
     out = llms.generate_llms(PAGES, "https://x.org/", "v3")
     assert "/sdk/" not in out["llms.txt"] + out["llms-full.txt"]
