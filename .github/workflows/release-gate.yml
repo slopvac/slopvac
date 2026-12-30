@@ -23,8 +23,8 @@ on:
         type: string
       # A stable tag starts publish-pypi.yml and release.yml. Only publish-pypi.yml runs the
       # gate's jobs; release.yml passes its peer here, and this workflow then runs one job that
-      # waits for that peer run's gate and axe jobs on the same push (check-peer-gate of
-      # scripts/release_provenance.py) and fails unless both succeeded.
+      # waits for that peer run's gate, axe and TypeScript SDK referee jobs on the same push
+      # (check-peer-gate of scripts/release_provenance.py) and fails unless all three succeeded.
       peer-workflow:
         description: "The release workflow whose gate run this call waits for instead of running the gate"
         required: false
@@ -192,8 +192,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/ts-sdk-referee.yml
 
-  # A call that names a peer runs no gate job of its own: it waits for the peer's gate and axe
-  # jobs on this push, so each stable tag runs the gate's items once.
+  # A call that names a peer runs no gate job of its own: it waits for the peer's gate, axe and
+  # referee jobs on this push, so each stable tag runs the gate's items once.
   peer-gate:
     name: Release gate (peer run)
     if: inputs.peer-workflow != ''

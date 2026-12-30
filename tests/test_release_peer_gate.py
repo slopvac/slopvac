@@ -48,6 +48,9 @@ GATE_JOB = "Release gate (command items)"
 # The axe job of a11y.yml, reached through release-gate.yml's `a11y` job, so a run lists
 # it as "<caller job name> / HTML report accessibility / <this name>".
 AXE_JOB = "axe-core on the HTML report"
+# The TypeScript SDK referee job of ts-sdk-referee.yml, reached through release-gate.yml's
+# `ts-sdk-referee` job.
+REFEREE_JOB = "Referee the TypeScript examples"
 MINUTE = 60
 PER_PAGE = prov.PER_PAGE
 
@@ -108,6 +111,8 @@ class FakeActions:
         # Every run's job list also gets this axe job at read time, so a test about the
         # gate job alone stays about it. Set it to None to leave the job out.
         self.axe: dict | None = axe_job()
+        # The same for the TypeScript SDK referee job.
+        self.referee: dict | None = referee_job()
 
     def __call__(self, argv, timeout=None):
         self.calls.append(list(argv))
@@ -153,8 +158,8 @@ class FakeActions:
         if page == 1:
             self.job_reads.append(run_id)
         latest = self.jobs.get(run_id, [])
-        if self.axe is not None and latest:
-            latest = [*latest, self.axe]
+        if latest:
+            latest = [*latest, *(job for job in (self.axe, self.referee) if job is not None)]
         # The API's default is the latest attempt only; `filter=all` adds the earlier ones.
         if query.get("filter", "latest") == "all":
             listed = [j for attempt in self.earlier.get(run_id, []) for j in attempt]
@@ -213,6 +218,17 @@ def gate(conclusion: str | None = "success", status: str = "completed", **o) -> 
 def axe_job(conclusion: str | None = "success", status: str = "completed", **o) -> dict:
     return {
         "name": f"release-gate / HTML report accessibility / {AXE_JOB}",
+        "status": status,
+        "conclusion": conclusion,
+        **o,
+    }
+
+
+def referee_job(
+    conclusion: str | None = "success", status: str = "completed", **o
+) -> dict:
+    return {
+        "name": f"release-gate / TypeScript SDK referee / {REFEREE_JOB}",
         "status": status,
         "conclusion": conclusion,
         **o,
@@ -760,6 +776,59 @@ def test_a_peer_axe_job_still_running_is_waited_for():
     assert len(clock.sleeps) == 1
 
 
+def test_the_referee_job_names_are_the_ones_the_check_looks_for():
+    caller = load("release-gate.yml")["jobs"]["ts-sdk-referee"]
+    assert caller["uses"] == "./.github/workflows/ts-sdk-referee.yml"
+    (referee,) = load("ts-sdk-referee.yml")["jobs"].values()
+    name = f"x / {caller['name']} / {referee['name']}"
+    assert name.endswith(prov.REFEREE_JOB_SUFFIX)
+
+
+def test_a_call_that_skips_the_referee_waits_for_the_peers_referee_instead():
+    # release.yml names publish-pypi.yml as its peer, so its call skips the referee; its
+    # `peer-gate` job then runs the check with its default job set, which holds the peer's
+    # referee job.
+    jobs = load("release-gate.yml")["jobs"]
+    assert "inputs.peer-workflow" in jobs["ts-sdk-referee"]["if"]
+    assert jobs["peer-gate"]["if"] == "inputs.peer-workflow != ''"
+    (wait,) = [s for s in jobs["peer-gate"]["steps"] if "check-peer-gate" in s.get("run", "")]
+    assert "--job-suffix" not in wait["run"]
+    (referee,) = load("ts-sdk-referee.yml")["jobs"].values()
+    listed = f"release-gate / {jobs['ts-sdk-referee']['name']} / {referee['name']}"
+    assert [s for s, _ in prov.PEER_GATE_JOBS if listed.endswith(s)] == [prov.REFEREE_JOB_SUFFIX]
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", None])
+def test_a_failed_peer_referee_blocks_even_when_the_gate_and_axe_succeeded(conclusion):
+    # Release.yml signs and hosts the dist only after this check, so a referee that did not
+    # succeed on the same tag push stops both before they start.
+    api = FakeActions([run()], {101: [gate()]})
+    api.referee = referee_job(conclusion)
+    clock = Clock()
+    with pytest.raises(ValueError, match="TypeScript SDK referee.*did not succeed"):
+        check(api, clock)
+    assert clock.sleeps == []
+
+
+def test_a_finished_peer_run_without_the_referee_job_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    api.referee = None
+    with pytest.raises(ValueError, match="no TypeScript SDK referee job"):
+        check(api)
+
+
+def test_a_peer_referee_still_running_is_waited_for():
+    api = FakeActions([run()], {101: [gate()]})
+    api.referee = referee_job(None, "in_progress")
+
+    def finish(polls: int) -> None:
+        api.referee = referee_job()
+
+    clock = Clock(on_sleep=finish)
+    check(api, clock)
+    assert len(clock.sleeps) == 1
+
+
 def test_a_peer_run_with_two_gate_jobs_blocks():
     api = FakeActions([run()], {101: [gate(), gate(name=f"other / {GATE_JOB}")]})
     with pytest.raises(ValueError, match="exactly one release gate job"):
@@ -925,7 +994,7 @@ def test_a_jobs_list_shorter_than_its_total_blocks():
         if "/jobs" not in argv[2]:
             return text
         body = json.loads(text)
-        body["total_count"] = 3
+        body["total_count"] = len(body["jobs"]) + 1
         return json.dumps(body)
 
     clock = Clock()

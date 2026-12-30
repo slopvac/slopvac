@@ -26,8 +26,8 @@ Subcommands:
       an upload job, after the download and before the upload
   check-peer-gate TAG --repo OWNER/NAME --sha SHA --workflow FILE --own-workflow FILE
                   --run-id ID
-      exit 0 when the other release workflow (--workflow) ran its release gate job for
-      this same tag push and it concluded success. This run (ID, of --own-workflow) and
+      exit 0 when the other release workflow (--workflow) ran its release gate, axe and
+      TypeScript SDK referee jobs for this same tag push and each concluded success. This run (ID, of --own-workflow) and
       the peer run must each be the only push run of their workflow for this tag and
       commit within 10 minutes of the anchor, which is this run's creation time. A
       manual dispatch anchors on the push run of --own-workflow, and needs exactly one
@@ -123,10 +123,15 @@ _RUN_ID = re.compile(r"[0-9]+")
 GATE_JOB_SUFFIX = "/ Release gate (command items)"
 # The axe job of a11y.yml, listed as "<caller> / HTML report accessibility / <name>".
 AXE_JOB_SUFFIX = "/ axe-core on the HTML report"
-# The jobs `check-peer-gate` waits for by default, as (name suffix, label) pairs.
+# The referee job of ts-sdk-referee.yml, listed as "<caller> / TypeScript SDK referee / <name>".
+REFEREE_JOB_SUFFIX = "/ Referee the TypeScript examples"
+# The jobs `check-peer-gate` waits for by default, as (name suffix, label) pairs: every job of
+# the peer's release-gate.yml call, so a release that waits for its peer signs and hosts
+# nothing before the peer's TypeScript SDK referee passed on the same tag push.
 PEER_GATE_JOBS = (
     (GATE_JOB_SUFFIX, "release gate"),
     (AXE_JOB_SUFFIX, "axe"),
+    (REFEREE_JOB_SUFFIX, "TypeScript SDK referee"),
 )
 _WORKFLOW_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml")
 
@@ -1016,7 +1021,7 @@ def _peer_gate_state(
     budget: _Budget,
     wanted: Sequence[tuple[str, str]] = PEER_GATE_JOBS,
 ) -> bool:
-    """True when each wanted job of the run (the gate and axe jobs by default)
+    """True when each wanted job of the run (the gate, axe and referee jobs by default)
     succeeded, False while any can still change.
 
     Raises ``ValueError`` when one did not succeed or cannot be told apart.
@@ -1152,7 +1157,8 @@ def check_peer_gate(
     window_seconds: float = PEER_WINDOW_SECONDS,
     job_suffix: str | None = None,
 ) -> None:
-    """Fail unless the peer workflow's release gate job succeeded for this tag push.
+    """Fail unless the peer workflow's release gate, axe and referee jobs succeeded for this
+    tag push.
 
     This run (``run_id`` of ``own_workflow``) and the peer run must each be the only push
     run of their workflow for ``tag`` at ``sha`` in ``repo`` within ``window_seconds`` of
@@ -1164,7 +1170,7 @@ def check_peer_gate(
     after that.
 
     With ``job_suffix`` the check waits for the one job whose name ends in that suffix
-    instead of the gate and axe jobs, under the same runs, window and wait.
+    instead of the gate, axe and referee jobs, under the same runs, window and wait.
     """
     if _STABLE_TAG.fullmatch(tag) is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
@@ -1288,7 +1294,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     peer.add_argument(
         "--job-suffix",
         default=None,
-        help="wait for the one job ending in this name instead of the gate and axe jobs",
+        help="wait for the one job ending in this name instead of the gate, axe and referee jobs",
     )
     draft = sub.add_parser("check-draft")
     draft.add_argument("tag")
