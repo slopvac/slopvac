@@ -12,8 +12,10 @@ name: Release Please
 # so a merged release PR bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. Its tag keeps the
 # `rc/` prefix (component `rc`, `tag-separator: /`) that publish-pypi.yml, the
 # candidate-signing environment, the rc/v* ruleset and the provenance gate match.
-# Stable mode sets `prerelease: false` and drops the component keys, so the next
-# release PR cuts plain `vX.Y.Z`.
+# Stable mode sets `prerelease: false`, drops the component keys and sets
+# `skip-github-release: true`, so the next release PR cuts plain `vX.Y.Z` and its merge creates
+# no tag and no release. The `stable-release` job below then dispatches cargo-dist's release.yml
+# with the tag, which creates the tag and the GitHub Release last.
 #
 # Version fan-out: release-please owns the lint package metadata and pre-commit
 # hook revision declared as extra-files in release-please-config.json.
@@ -71,6 +73,15 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # A merge that moves the root package of .release-please-manifest.json to a stable X.Y.Z
+  # dispatches release.yml with tag=vX.Y.Z on main. A candidate version dispatches nothing.
+  stable-release:
+    permissions:
+      contents: read
+      actions: write
+    # The sjors-agentic/ci-workflows branch commit; move the pin to its release tag before merging.
+    uses: sjors-agentic/ci-workflows/.github/workflows/cargo-dist-dispatch.yml@18e2c5ba97fa7f2b5cad77aa9c7a2c41200661ba
 
   # A release bumps plugins/terms, which changes the trust pin the prose gate reads
   # (.slopvac/ci-trust.txt, scripts/ci/terms_trust.py). Three jobs regenerate it on each release

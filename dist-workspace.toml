@@ -6,7 +6,6 @@ cargo-dist-version = "0.34.0"
 ci = "github"
 installers = ["shell", "homebrew"]
 tap = "slopvac/homebrew-tap"
-publish-jobs = ["homebrew"]
 targets = [
   "aarch64-apple-darwin",
   "aarch64-unknown-linux-gnu",
@@ -16,20 +15,41 @@ targets = [
 install-path = "CARGO_HOME"
 install-success-msg = "slopvac is installed. Run `slopvac --help` to start."
 unix-archive = ".tar.gz"
-create-release = false
 github-attestations = true
 cargo-auditable = true
 cargo-cyclonedx = true
-pr-run-mode = "plan"
+# release.yml runs only from a dispatch. On a pull request it would run the release build of
+# plan-jobs too; CI checks the file against `dist generate --check` instead.
+pr-run-mode = "skip"
 # Build each released package with `cargo build --package`, not the `--workspace` build dist
 # picks by default. The musl archive adds `-Ctarget-feature=+crt-static`, which cannot
 # produce a cdylib, so a workspace build fails on the slopvac-plugin-py extension module.
 precise-builds = true
-# A stable tag publishes only after a passed release candidate (release-provenance.yml).
-plan-jobs = ["./release-provenance"]
-# scripts/patch_release_workflow.py hardens the generated workflow, so the file differs
-# from the template on purpose. Regenerate it with scripts/dist_generate.sh.
-allow-dirty = ["ci"]
+# A stable release starts from release-please.yml's `stable-release` job, which dispatches this
+# workflow with the tag vX.Y.Z once the release PR has merged. The dispatch form's default tag,
+# `dry-run`, runs the plan, the tests and the builds and publishes nothing.
+dispatch-releases = true
+# The GitHub Release, and with it the tag, comes last: after the tests, the builds, the
+# signatures and the tap pull request.
+github-release = "announce"
+# The candidate's release build (release gate, heavy tier, wheels, archives) on this commit,
+# beside dist's builds. `host` waits for its success, so a failed test publishes nothing. A plan
+# job would run first, but dist's `host` and `announce` ignore a plan job's result.
+local-artifacts-jobs = ["./release-tests"]
+# Signs every release asset and opens the formula pull request on the tap. The GitHub Release
+# waits for it.
+publish-jobs = ["./release-sign"]
+# dist skips publish jobs for a prerelease by default, and the GitHub Release would then go out
+# unsigned. With this set, release-sign runs for every version and refuses any tag that is not a
+# stable vX.Y.Z, so a prerelease tag gets no release at all.
+publish-prereleases = true
+# Marks the release PR tagged and starts the PyPI upload of this tag.
+post-announce-jobs = ["./release-after"]
+
+[dist.github-custom-job-permissions]
+"release-tests" = { contents = "read", actions = "read" }
+"release-sign" = { contents = "read" }
+"release-after" = { actions = "write", pull-requests = "read" }
 
 # The pin check in CI (the shared security workflow) requires actions pinned by commit.
 [dist.github-action-commits]

@@ -308,11 +308,22 @@ def test_an_enforced_run_ignores_a_local_pin_on_a_clean_candidate(tmp_path):
     assert "README.md:1" in rc_run.evidence
 
 
-def test_an_enforced_run_whose_tag_does_not_resolve_is_incomplete(tmp_path):
+def test_an_enforced_run_whose_candidate_tag_does_not_resolve_is_incomplete(tmp_path):
     root = tree(tmp_path, {}, tags=False)
-    for result in (item(root, STABLE), item(root, None, candidate=RC, full=True)):
-        assert result.status == gate.INCOMPLETE
-        assert "cannot read the install docs" in result.evidence
+    result = item(root, None, candidate=RC, full=True)
+    assert result.status == gate.INCOMPLETE
+    assert "cannot read the install docs" in result.evidence
+
+
+def test_a_stable_tag_not_created_yet_enforces_the_commit_it_will_tag(tmp_path):
+    """The release creates the stable tag last, so its gate reads HEAD's committed files."""
+    root = tree(tmp_path, {"README.md": "pip install slopvac==3.0.0rc9\n"}, tags=False)
+    write(root, {"README.md": "pip install slopvac==3.0.0\n"})
+    result = item(root, STABLE)
+    assert result.status == gate.FAIL
+    assert git(root, "rev-parse", "HEAD") in result.evidence
+    assert "README.md:1" in result.evidence
+    assert item(tree(tmp_path / "clean", {}, tags=False), STABLE).status == gate.PASS
 
 
 def _refuse(argv):

@@ -1,7 +1,6 @@
 """Every 3.x release job that publishes waits for the release gate, which runs for its tag.
 
-`release.yml` runs the job `release-gate` (the reusable `release-gate.yml`). `publish-pypi.yml`
-runs the job `verified` instead, which fetches the build of the merge queue's run of test.yml
+`publish-pypi.yml` runs the job `verified`, which fetches the build of the merge queue's run of test.yml
 for the tag's commit; that run passed only when its `release-build` job (release-build.yml) ran
 the gate. Any job that signs, uploads, attests, publishes, hosts or announces depends on that
 job, directly or through other jobs. A job that uses a status
@@ -9,6 +8,9 @@ function in its `if:` (`always()`, `!cancelled()`) runs even when a needed job f
 it must name the gate's result itself. The publishing jobs are found from what their
 steps do, not from a list of names. The gate job holds only read access, no secret and
 no environment.
+
+`release.yml` is `dist generate` output and is checked by tests/test_release_workflow.py:
+its plan job runs release-build.yml, whose gate this file checks through test.yml's call.
 
 The other tests run `scripts/release_gate.py` and the gate step's `run:` script, to check
 which tag the gate runs for and that it reports every command row.
@@ -34,19 +36,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 GATE = "release-gate"
 GATE_WORKFLOW = "release-gate.yml"
-RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
-# The job each tag workflow's publishing jobs wait for: the gate itself, or the fetch of the
-# merge queue's verified build, which the queue's release build gated.
-GATE_OF = {"publish-pypi.yml": "verified", "release.yml": GATE}
+RELEASE_WORKFLOWS = ("publish-pypi.yml",)
+# The job each tag workflow's publishing jobs wait for: the fetch of the merge queue's verified
+# build, which the queue's release build gated.
+GATE_OF = {"publish-pypi.yml": "verified"}
 VERIFIED_RUN = "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
 RELEASE_BUILD = "release-build.yml"
 
-# The 2.x path inside release.yml. It publishes a draft that release-please made and
-# never builds a 3.x artifact; the route job sends only tags before major 3 there.
-UNGATED_2X = {("release.yml", "publish-legacy-release")}
-# A stable tag runs the gate's items once, in publish-pypi.yml; release.yml's gate job waits
-# for that run (the `peer-gate` job of release-gate.yml).
-PEER_OF = {"release.yml": {"peer-workflow": "publish-pypi.yml", "own-workflow": "release.yml"}}
 
 # Actions whose steps upload, attest, mint a write token or publish.
 PUBLISHING_ACTIONS = (
@@ -116,7 +112,6 @@ def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
         name
         for name, job in jobs.items()
         if name != GATE_OF[workflow]
-        and (workflow, name) not in UNGATED_2X
         and (publishes(job, docs) or STATUS_FUNCTION.search(str(job.get("if", ""))))
     ]
 
@@ -267,47 +262,6 @@ def test_the_gate_verdict_fails_when_a_gate_job_did_not_succeed(job, result):
     assert gate_verdict(dict.fromkeys(GATE_JOBS, "success") | {job: result}) == (1, "")
 
 
-CANDIDATE_OUTPUTS = {
-    "validate": {
-        "cargo-version": "3.0.0-rc.2",
-        "pypi-version": "3.0.0rc2",
-        "stable": "false",
-        "active": "true",
-        "publish": "true",
-    }
-}
-STABLE_OUTPUTS = {"validate": {**CANDIDATE_OUTPUTS["validate"], "stable": "true"}}
-
-
-def plan_outputs(*, prerelease: bool, publish_prereleases: bool) -> dict:
-    """The plan job's outputs on a tag push, with the manifest `dist plan` emits.
-
-    Only the fields release.yml reads are set. A release.yml expression that reads
-    another field raises in the simulator, so the fixture must grow with the workflow.
-    """
-    manifest = {
-        "announcement_tag": "v3.0.0-rc.1" if prerelease else "v3.0.0",
-        "announcement_tag_is_implicit": False,
-        "announcement_is_prerelease": prerelease,
-        "publish_prereleases": publish_prereleases,
-        "ci": {
-            "github": {
-                "pr_run_mode": "plan",
-                "artifacts_matrix": {
-                    "include": [
-                        {"targets": ["x86_64-unknown-linux-gnu"], "runner": "ubuntu"}
-                    ]
-                },
-            }
-        },
-    }
-    return {
-        "route": {"gated": "true"},
-        "plan": {"publishing": "true", "val": json.dumps(manifest)},
-    }
-
-
-RELEASE_OUTPUTS = plan_outputs(prerelease=False, publish_prereleases=False)
 def gate_job(docs: dict[str, dict]) -> dict:
     return docs[GATE_WORKFLOW]["jobs"][GATE]
 

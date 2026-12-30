@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -24,22 +25,21 @@ import yaml
 from tests.workflow_expr import evaluate, render, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / ".github" / "workflows" / "release.yml"
-GENERATED = ROOT / "tests" / "fixtures" / "release.generated.yml"
+SIGN = ROOT / ".github" / "workflows" / "release-sign.yml"
 PYPI = ROOT / ".github" / "workflows" / "publish-pypi.yml"
 ACTION = ROOT / "action.yml"
 DIST = ROOT / "dist-workspace.toml"
 
 
-def load(path: Path) -> dict:
+def load(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text())
 
 
-def steps(job: dict) -> list[dict]:
+def steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     return job["steps"]
 
 
-def downloads(job: dict) -> list[dict]:
+def downloads(job: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         s["with"]
         for s in steps(job)
@@ -52,46 +52,93 @@ def test_the_release_builds_a_shell_installer_and_a_formula():
     assert set(dist["installers"]) == {"shell", "homebrew"}
 
 
+# release-sign.yml is dist's publish job: `sign` signs every artifact of the run, `homebrew`
+# verifies the signatures and opens the tap pull request. dist's `announce` waits for both.
+PLANNED = ["slopvac-installer.sh", "slopvac.rb", "slopvac-x86_64-unknown-linux-gnu.tar.gz"]
+PLAN: dict[str, object] = {
+    "announcement_tag": "v3.0.0",
+    "announcement_is_prerelease": False,
+    "releases": [{"artifacts": PLANNED}],
+}
+
+
+def plan_context(plan: dict[str, object] | None = None) -> dict[str, object]:
+    return {"inputs.plan": json.dumps(PLAN if plan is None else plan)}
+
+
+def run_step(step: dict[str, Any], cwd: Path, context: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    """Run one `run` step as Actions would, its `env` rendered from ``context``."""
+    env = {key: render(str(value), context) for key, value in step.get("env", {}).items()}
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=cwd,
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def sign_step(name: str) -> dict[str, Any]:
+    return next(s for s in steps(load(SIGN)["jobs"]["sign"]) if s.get("name") == name)
+
+
 def test_the_release_signs_every_dist_artifact_but_the_manifests():
-    """Structural: the installer and the formula are dist artifacts, so both get a signature."""
-    job = load(RELEASE)["jobs"]["sign"]
-    assert downloads(job) == [
-        {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True}
-    ]
-    cleanup = next(s for s in steps(job) if s.get("name") == "Cleanup")["run"]
-    removed = [
-        line.split()[2:]
-        for line in cleanup.splitlines()
-        if line.strip().startswith("rm ")
-    ]
-    assert removed == [
-        ["artifacts/*-dist-manifest.json"],
-        ["artifacts/dist-manifest.json"],
-    ]
-    sign = next(s for s in steps(job) if s.get("name") == "Sign the release artifacts")
-    assert "release_signing.py sign artifacts" in sign["run"]
+    """Structural: the sign job signs the directory that holds every `artifacts-*` file."""
+    job = load(SIGN)["jobs"]["sign"]
+    assert {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True} in downloads(job)
+    assert "release_signing.py sign artifacts" in sign_step("Sign the release artifacts")["run"]
 
 
-def test_the_tap_job_runs_after_the_signatures_are_verified():
-    """Structural: the verification step runs the verifier on the artifacts.
+def stage_artifacts(tmp_path: Path, names: list[str]) -> Path:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    for name in names:
+        (artifacts / name).write_text(name)
+    return artifacts
 
-    The outcome, that a failed or skipped verification keeps the tap unpublished, is
-    proved by the gate tests below.
-    """
-    release = load(RELEASE)["jobs"]
-    verify = next(s for s in steps(release["host"]) if s.get("name") == VERIFY_STEP)
-    assert "release_signing.py verify-dir artifacts" in verify["run"]
+
+def test_the_sign_job_drops_the_manifests_and_accepts_a_complete_build(tmp_path):
+    artifacts = stage_artifacts(tmp_path, [*PLANNED, "global-dist-manifest.json", "dist-manifest.json"])
+    done = run_step(sign_step("Require every planned artifact"), tmp_path, plan_context())
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sorted(p.name for p in artifacts.iterdir()) == sorted(PLANNED)
+
+
+def test_a_missing_artifact_stops_the_release_before_it_is_signed(tmp_path):
+    stage_artifacts(tmp_path, PLANNED[:1])
+    done = run_step(sign_step("Require every planned artifact"), tmp_path, plan_context())
+    assert done.returncode != 0
+    assert "planned artifact slopvac.rb was not built" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("tag", "accepted"),
+    [("v3.0.0", True), ("v3.0.0-rc.1", False), ("rc/v3.0.0-rc.1", False), ("v3.0.0$(id)", False)],
+)
+def test_the_sign_job_signs_only_a_stable_tag(tag, accepted):
+    """publish-prereleases keeps dist from skipping the job, so a prerelease fails here."""
+    done = run_step(sign_step("Require a stable release tag"), ROOT, plan_context({**PLAN, "announcement_tag": tag}))
+    assert (done.returncode == 0) is accepted, done.stdout + done.stderr
+
+
+def test_dist_never_skips_the_sign_job_for_a_prerelease():
+    """Structural: dist skips a publish job for a prerelease unless publish-prereleases is set."""
+    dist = tomllib.loads(DIST.read_text())["dist"]
+    assert dist["publish-prereleases"] is True
+    assert "./release-sign" in dist["publish-jobs"]
 
 
 # --- K17: the tap waits for a verification that ran and passed ------------------------
 
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
 VERIFY_STEP = "Verify the signatures against the committed key"
-TAP_JOB = "publish-homebrew-formula"
+TAP_JOB = "homebrew"
+PUBLISH_STEP = "Open the formula pull request on the tap"
 
 
-def host_steps(job: dict, fail: frozenset[str]) -> tuple[str, set[str]]:
-    """Run the host job's step conditions as Actions does; return its result and steps.
+def job_steps_run(job: dict[str, Any], fail: frozenset[str]) -> tuple[str, set[str]]:
+    """Run a job's step conditions as Actions does; return its result and the steps that ran.
 
     A step with no status function in its `if` gets an implicit `success()`. A step
     named in ``fail`` fails; with `continue-on-error` its failure does not fail the job.
@@ -113,57 +160,27 @@ def host_steps(job: dict, fail: frozenset[str]) -> tuple[str, set[str]]:
     return status, passed
 
 
-def tap_publishes(
-    release: dict, fail: frozenset[str] = frozenset()
-) -> tuple[bool, set[str]]:
-    """Whether the tap job runs after a host job whose steps in ``fail`` fail.
-
-    The jobs before `host` are stand-ins that succeed, with their `needs` kept. The tap
-    job's own `if` (a prerelease filter) must have no status function, so Actions adds
-    `success()` to it; the proof asserts that, then keeps only the implicit `success()`,
-    which can run the tap more often, never less, so a "not published" outcome holds
-    for the real condition too.
-    """
-    status_call = STATUS_FUNCTION.search(str(release[TAP_JOB].get("if", "")))
-    assert not status_call, (
-        f"the tap job's `if` has a status function, {status_call.group(0)}, "
-        "so the proof's implicit success() no longer stands for it"
-    )
-    result, passed = host_steps(release["host"], fail)
-    jobs = {
-        name: job if name == "host" else {"needs": job.get("needs", [])}
-        for name, job in release.items()
-        if name in {"host", TAP_JOB} | _all_needs(release, "host")
-    }
-    outputs = {"plan": {"publishing": "true"}}
-    ran = run_jobs(
-        jobs,
-        {"github.event.pull_request": None},
-        outputs,
-        fail=frozenset({"host"}) if result == "failure" else frozenset(),
-    )
-    assert "host" in ran, "the proof expects the host job to run"
-    return TAP_JOB in ran, passed
-
-
-def _all_needs(jobs: dict, name: str) -> set[str]:
-    needs = jobs[name].get("needs", [])
-    needs = [needs] if isinstance(needs, str) else needs
-    return set(needs).union(*(_all_needs(jobs, n) for n in needs))
-
-
-def verification_gates_the_tap(release: dict) -> None:
-    """Fail unless the tap publishes only after the verification step ran and passed."""
-    published, passed = tap_publishes(release)
-    assert published, "the proof expects the tap to publish after a clean run"
+def verification_gates_the_tap(jobs: dict[str, Any]) -> None:
+    """Fail unless the tap pull request opens only after the verification step ran and passed."""
+    tap = jobs[TAP_JOB]
+    status_call = STATUS_FUNCTION.search(str(tap.get("if", "")))
+    assert not status_call, f"the tap job's `if` has a status function, {status_call and status_call.group(0)}"
+    _, passed = job_steps_run(tap, frozenset())
+    assert PUBLISH_STEP in passed, "the proof expects the tap to publish after a clean run"
     assert VERIFY_STEP in passed, "the tap published without the verification step"
-    published, _ = tap_publishes(release, fail=frozenset({VERIFY_STEP}))
-    assert not published, "the tap published after the verification step failed"
+    _, passed = job_steps_run(tap, frozenset({VERIFY_STEP}))
+    assert PUBLISH_STEP not in passed, "the tap published after the verification step failed"
 
 
 def test_a_failed_or_skipped_verification_blocks_the_tap():
-    """K17: the tap publishes only after the host job verified the signatures."""
-    verification_gates_the_tap(load(RELEASE)["jobs"])
+    """K17: the tap pull request opens only after every signature verified."""
+    verification_gates_the_tap(load(SIGN)["jobs"])
+
+
+def test_a_failed_sign_job_blocks_the_tap():
+    jobs = load(SIGN)["jobs"]
+    ran = run_jobs({name: {"needs": job.get("needs", [])} for name, job in jobs.items()}, {}, {}, fail=frozenset({"sign"}))
+    assert TAP_JOB not in ran
 
 
 @pytest.mark.parametrize(
@@ -171,10 +188,10 @@ def test_a_failed_or_skipped_verification_blocks_the_tap():
     ["${{ !cancelled() }}", "always()", "success()", "failure()", "${{ cancelled() }}"],
 )
 def test_the_gate_check_rejects_a_tap_condition_with_a_status_function(condition):
-    release = copy.deepcopy(load(RELEASE)["jobs"])
-    release[TAP_JOB]["if"] = condition
+    jobs = copy.deepcopy(load(SIGN)["jobs"])
+    jobs[TAP_JOB]["if"] = condition
     with pytest.raises(AssertionError, match="status function"):
-        verification_gates_the_tap(release)
+        verification_gates_the_tap(jobs)
 
 
 @pytest.mark.parametrize(
@@ -183,16 +200,19 @@ def test_the_gate_check_rejects_a_tap_condition_with_a_status_function(condition
     ids=["skipped", "continue-on-error"],
 )
 def test_the_gate_check_catches_a_verification_that_cannot_block(change):
-    release = copy.deepcopy(load(RELEASE)["jobs"])
-    next(s for s in steps(release["host"]) if s.get("name") == VERIFY_STEP).update(change)
+    jobs = copy.deepcopy(load(SIGN)["jobs"])
+    next(s for s in steps(jobs[TAP_JOB]) if s.get("name") == VERIFY_STEP).update(change)
     with pytest.raises(AssertionError, match="the tap published"):
-        verification_gates_the_tap(release)
+        verification_gates_the_tap(jobs)
 
 
 # --- K17: the tap receives the signed formula bytes -----------------------------------
 
 PUBLISH_HOMEBREW = "sjors-agentic/ci-workflows/actions/publish-homebrew@"
 DOWNLOAD_ARTIFACT = "actions/download-artifact@"
+CHECKOUT = "actions/checkout@"
+# The gate tests above prove these; the bytes tests stage the files they verify.
+VERIFIED_BY_THE_GATE = {"Install minisign", VERIFY_STEP}
 ARCHIVE = "slopvac-x86_64-unknown-linux-gnu.tar.gz"
 SIGNED_FORMULA = (
     b'class Slopvac < Formula\n  desc "Prose linter"\n'
@@ -208,63 +228,64 @@ class StepFailed(Exception):
 
 
 def stage_dist(tmp_path: Path, formula: bytes | None) -> None:
-    dist = tmp_path / "dist"
+    dist = tmp_path / "artifacts"
     dist.mkdir()
     if formula is not None:
         (dist / "slopvac.rb").write_bytes(formula)
     (dist / f"{ARCHIVE}.sha256").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
 
 
-def formula_at_publish(tmp_path: Path, job_steps: list[dict], formula: bytes | None) -> bytes:
+def formula_at_publish(tmp_path: Path, job_steps: list[dict[str, Any]], formula: bytes | None) -> bytes:
     """Run the tap job up to publish-homebrew; return the formula bytes that step reads.
 
     The fixture puts the signed formula and an archive checksum where the artifact
     download puts them, then runs every `run` step in order. publish-homebrew is the
-    render boundary: its `formula-file` is read there. Any other action could change
-    the formula, so it fails the run. A formula of None leaves the file out, as a
-    download that did not carry it would.
+    render boundary: its `formula-file` is read there. Any other action than the checkout,
+    which runs before the download, could change the formula, so it fails the run. A
+    formula of None leaves the file out, as a download that did not carry it would.
     """
     stage_dist(tmp_path, formula)
     for step in job_steps:
         uses = step.get("uses", "")
-        if uses.startswith(DOWNLOAD_ARTIFACT):
+        if uses.startswith((DOWNLOAD_ARTIFACT, CHECKOUT)) or step.get("name") in VERIFIED_BY_THE_GATE:
             continue
         if uses.startswith(PUBLISH_HOMEBREW):
             return (tmp_path / step["with"]["formula-file"]).read_bytes()
         assert not uses, f"an unexpected action may change the formula: {uses}"
-        done = subprocess.run(
-            ["bash", "-e", "-c", step["run"]],
-            cwd=tmp_path,
-            env={"PATH": os.environ["PATH"], **step.get("env", {})},
-            capture_output=True,
-            check=False,
-        )
-        if done.returncode != 0:
+        if run_step(step, tmp_path, plan_context()).returncode != 0:
             raise StepFailed(step.get("name", ""))
     raise AssertionError("the job has no publish-homebrew step")
 
 
-def _tap_steps() -> list[dict]:
-    return copy.deepcopy(steps(load(RELEASE)["jobs"][TAP_JOB]))
+def _tap_steps() -> list[dict[str, Any]]:
+    return copy.deepcopy(steps(load(SIGN)["jobs"][TAP_JOB]))
 
 
-def _publish_index(job_steps: list[dict]) -> int:
+def _publish_index(job_steps: list[dict[str, Any]]) -> int:
     return next(
         i for i, s in enumerate(job_steps) if s.get("uses", "").startswith(PUBLISH_HOMEBREW)
     )
 
 
+def test_the_checkout_comes_before_the_download():
+    """Structural: the one action the bytes test lets through cannot touch the formula."""
+    uses = [s.get("uses", "") for s in _tap_steps()]
+    checkout = next(i for i, u in enumerate(uses) if u.startswith(CHECKOUT))
+    download = next(i for i, u in enumerate(uses) if u.startswith(DOWNLOAD_ARTIFACT))
+    assert checkout < download
+
+
 def test_the_tap_receives_the_signed_formula_bytes(tmp_path):
     """K17: publish-homebrew reads the formula with the bytes the release signed."""
-    job = load(RELEASE)["jobs"][TAP_JOB]
+    job = load(SIGN)["jobs"][TAP_JOB]
     assert downloads(job) == [
-        {"pattern": "artifacts-*", "path": "dist/", "merge-multiple": True}
+        {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True}
     ]
     publish = _tap_steps()[_publish_index(_tap_steps())]
     assert publish["with"]["kind"] == "formula"
     assert "template" not in publish["with"]
     assert formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA) == SIGNED_FORMULA
-    assert (tmp_path / "dist" / "SHA256SUMS").read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
+    assert (tmp_path / "artifacts" / "SHA256SUMS").read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
 
 
 def test_a_formula_with_carriage_returns_is_refused_before_publish_homebrew(tmp_path):
@@ -289,7 +310,7 @@ RENDER_STEP = "publish-homebrew / render"
 TAG = "v3.0.0"
 
 
-def pinned_checkout(publish: dict) -> Path:
+def pinned_checkout(publish: dict[str, Any]) -> Path:
     raw = os.environ.get(CHECKOUT_ENV)
     if not raw and os.environ.get(REQUIRE_ENV):
         pytest.fail(f"{CHECKOUT_ENV} is not set and {REQUIRE_ENV} is: CI must check the action out")
@@ -306,10 +327,10 @@ def pinned_checkout(publish: dict) -> Path:
 def stage_for_action(tmp_path: Path, formula: bytes | None) -> None:
     """The files the job's earlier steps leave for the action."""
     stage_dist(tmp_path, formula)
-    (tmp_path / "dist" / "SHA256SUMS").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+    (tmp_path / "artifacts" / "SHA256SUMS").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
 
 
-def run_pinned_render(tmp_path: Path, publish: dict, checkout: Path):
+def run_pinned_render(tmp_path: Path, publish: dict[str, Any], checkout: Path):
     """Run the pinned action's `render` step as a dry-run on a hosted Linux runner."""
     action_dir = checkout / PUBLISH_HOMEBREW.split("@")[0].split("ci-workflows/", 1)[1]
     action = yaml.safe_load((action_dir / "action.yml").read_text(encoding="utf-8"))
@@ -317,10 +338,8 @@ def run_pinned_render(tmp_path: Path, publish: dict, checkout: Path):
     context: dict[str, object] = {
         f"inputs.{name}": spec.get("default", "") for name, spec in action["inputs"].items()
     }
-    given = {
-        name: render(str(value), {"needs.plan.outputs.tag": TAG})
-        for name, value in publish["with"].items()
-    }
+    given = {name: render(str(value), plan_context()) for name, value in publish["with"].items()}
+    assert given["tag"] == TAG
     context.update({f"inputs.{name}": value for name, value in given.items()})
     context["inputs.dry-run"] = "true"
     context.update(
@@ -394,7 +413,7 @@ def test_the_formula_check_catches_a_script_that_rewrites_the_formula(tmp_path):
         _publish_index(job_steps),
         {
             "name": "Tidy",
-            "env": {"FORMULA": "dist/slopvac.rb"},
+            "env": {"FORMULA": "artifacts/slopvac.rb"},
             "run": f'{sys.executable} -c "import os, pathlib; '
             "p = pathlib.Path(os.environ['FORMULA']); "
             "p.write_bytes(p.read_bytes().replace(b'  ', b'\\t'))\"",
@@ -562,7 +581,7 @@ def fake_uv() -> str:
     )
 
 
-def install_step() -> dict:
+def install_step() -> dict[str, Any]:
     """The Action step that installs slopvac, found by what it does."""
     found = [
         s

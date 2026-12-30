@@ -17,7 +17,7 @@ JOB = load("test.yml")["jobs"]["test-tools"]
 STEPS = {s["name"]: s for s in JOB["steps"]}
 
 
-def test_the_pin_step_reads_the_commit_release_yml_pins(tmp_path):
+def test_the_pin_step_reads_the_commit_release_sign_yml_pins(tmp_path):
     out = tmp_path / "out"
     subprocess.run(
         ["bash", "-c", STEPS["Read the ci-workflows pin"]["run"]],
@@ -26,6 +26,6 @@ def test_the_pin_step_reads_the_commit_release_yml_pins(tmp_path):
         check=True,
         timeout=30,
     )
-    pins = set(PIN.findall((ROOT / ".github" / "workflows" / "release.yml").read_text()))
+    pins = set(PIN.findall((ROOT / ".github" / "workflows" / "release-sign.yml").read_text()))
     assert len(pins) == 1
     assert out.read_text() == f"sha={pins.pop()}\n"

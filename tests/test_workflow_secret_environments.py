@@ -101,6 +101,16 @@ def has_reviewed_environment(job: dict) -> bool:
     return environment_name(job) in ALLOWED_ENVIRONMENTS
 
 
+# release.yml is `dist generate` output: dist calls each custom job with `secrets: inherit`.
+# That forwards repository and organisation secrets only, and this repository keeps every
+# secret in an environment, which a called job reaches only by naming the environment itself.
+DIST_INHERITS = {
+    ("release.yml", "custom-release-tests"),
+    ("release.yml", "custom-release-sign"),
+    ("release.yml", "custom-release-after"),
+}
+
+
 def violations(workflows: dict[str, dict]) -> list[str]:
     found = []
     for name, workflow in workflows.items():
@@ -111,7 +121,7 @@ def violations(workflows: dict[str, dict]) -> list[str]:
         if forwards_all_secrets(outside):
             found.append(f"{name} forwards the whole secrets context outside any job")
         for job_id, job in (workflow.get("jobs") or {}).items():
-            if forwards_all_secrets(job):
+            if forwards_all_secrets(job) and (name, job_id) not in DIST_INHERITS:
                 found.append(
                     f"{name}:{job_id} forwards the whole secrets context"
                     " (inherit or bulk use)"
@@ -135,7 +145,7 @@ def test_the_scan_sees_the_signing_jobs_it_is_meant_to_guard():
         if reads_signing_secret(job)
     }
     assert {
-        "release.yml:sign",
+        "release-sign.yml:sign",
         "revocations.yml:build-sign",
         "publish-pypi.yml:sign",
         "plugin-release.yml:sign-data",
