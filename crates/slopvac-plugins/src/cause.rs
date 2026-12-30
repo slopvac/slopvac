@@ -19,7 +19,8 @@ use crate::messages::sync::{
     store_moved, update_busy,
 };
 use crate::messages::trust::{
-    TrustPhrase, key_not_pinned_first_use, program_refused, store_damaged, trust_env_invalid,
+    RevokePhrase, TrustPhrase, key_not_pinned_first_use, program_refused, store_damaged,
+    trust_env_invalid,
 };
 use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
@@ -260,8 +261,11 @@ fn under(path: &Path, root: &Path) -> String {
 /// A revocation failure.
 pub(crate) fn revocation(e: &RevocationError) -> Reported {
     let text = match e {
-        // The parser's text can quote the file, so only the code is kept.
-        RevocationError::CacheInvalid { .. } => e.code().to_owned(),
+        // The parser's text can quote the file and the path names the state directory, so a
+        // fixed phrase names the cache by its file name and the recovery.
+        RevocationError::CacheInvalid { .. } => {
+            crate::messages::trust::revoke_floor(RevokePhrase::CacheDamaged)
+        }
         // The recovery is a catalog phrase and names no path.
         RevocationError::FloorDamaged | RevocationError::FloorNotRegular => {
             format!("{}: {e}", e.code())

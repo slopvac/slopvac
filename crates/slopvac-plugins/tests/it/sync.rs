@@ -2246,10 +2246,10 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
             "plugin-revoked",
             revoked(format!("publisher key {}", p.key_id)),
         )),
-        Cached::Unverified | Cached::Unreadable => Some((
-            "revocation-cache-invalid",
-            "revocation-cache-invalid".to_owned(),
-        )),
+        // The damaged cache is named by its file name only.
+        Cached::Unverified | Cached::Unreadable => {
+            Some(("revocation-cache-invalid", DAMAGED_CACHE.to_owned()))
+        }
         Cached::Neither | Cached::Nothing => None,
     };
     match expected {
@@ -2268,6 +2268,10 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
     assert_eq!(env.list.server.requests().len(), fetched);
     assert_eq!(server.requests().len(), 0);
 }
+
+/// The message of a revocation cache that cannot be read or does not verify: it names the
+/// cache by its file name and the recovery, never its path.
+const DAMAGED_CACHE: &str = "the revocation cache revocations.json in the slopvac state directory cannot be read or does not hold a list the release key signed; an online `slopvac plugins sync` replaces it";
 
 #[test]
 fn tm27_a_forged_list_fails_online_sync_with_exit_2() {

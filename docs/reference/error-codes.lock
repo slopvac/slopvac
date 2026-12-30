@@ -2084,6 +2084,7 @@ plugins-revoke-invalid text
 plugins-revoke-layout text
 plugins-revoke-phrase-artifact-type text
 plugins-revoke-phrase-bad-signature text
+plugins-revoke-phrase-cache-damaged text
 plugins-revoke-phrase-cache-schema text
 plugins-revoke-phrase-cache-too-large text
 plugins-revoke-phrase-create-dir text

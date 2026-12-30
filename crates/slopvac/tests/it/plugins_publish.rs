@@ -411,8 +411,8 @@ fn an_unpinned_key_is_refused_without_the_key_id_of_the_statement(
 }
 
 /// A cached revocation list that does not parse is refused with `revocation-cache-invalid`, and
-/// the message names neither the cache file, which sits in the state directory, nor any text
-/// of the file.
+/// the message names the cache by its file name only, never by its path in the state directory,
+/// and quotes no text of the file.
 #[test]
 fn a_damaged_revocation_cache_names_no_path_and_no_text_of_the_file() {
     let sandbox = Sandbox::new();
@@ -430,9 +430,10 @@ fn a_damaged_revocation_cache_names_no_path_and_no_text_of_the_file() {
         .code(2)
         .stderr_starts("error[revocation-cache-invalid]: ");
     let root = sandbox.dir.path().to_string_lossy().into_owned();
-    for leak in [root.as_str(), "revocations.json", "marker-from-the-cache"] {
+    for leak in [root.as_str(), "state/slopvac", "marker-from-the-cache"] {
         assert!(!ran.err.contains(leak), "{leak:?} in\n{}", ran.err);
     }
+    assert!(ran.err.contains("revocations.json"), "{}", ran.err);
 }
 
 /// The signature is read with the cap of sync's signature blob, in one read: one byte over it is

@@ -945,6 +945,13 @@ pub(crate) enum RevokePhrase {
     #[code("plugins-revoke-phrase-cache-schema")]
     #[text("unsupported schema_version or fetch time")]
     CacheSchema,
+    /// The cache cannot be read or does not hold a signed list. It names the file by its name
+    /// only, because the state directory can lie outside the project.
+    #[code("plugins-revoke-phrase-cache-damaged")]
+    #[text(
+        "the revocation cache revocations.json in the slopvac state directory cannot be read or does not hold a list the release key signed; an online `slopvac plugins sync` replaces it"
+    )]
+    CacheDamaged,
     /// The cache is missing or damaged and the rollback floor beside it is damaged too.
     #[code("plugins-revoke-phrase-floor-damaged")]
     #[text(
