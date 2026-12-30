@@ -19,8 +19,11 @@ on:
 permissions: {}
 
 jobs:
+  # DO NOT MERGE: the proof that a failed test stops the release.
   release-build:
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: read
-    uses: ./.github/workflows/release-build.yml
+    steps:
+      - name: A failing test
+        run: exit 1
