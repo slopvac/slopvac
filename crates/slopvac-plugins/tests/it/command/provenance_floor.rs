@@ -3,7 +3,7 @@
 //! `--allow-provenance-downgrade` (plugins.md, section 7; threat model TM-95 and TM-96).
 
 use super::*;
-use slopvac_plugins::provenance::{Floor, ProvenanceStore};
+use slopvac_plugins::provenance::{DowngradeCause, Floor, ProvenanceError, ProvenanceStore};
 
 /// The first-party key policy that verifies artifacts signed by the primary test key.
 fn first_party() -> KeyPolicy {
@@ -199,6 +199,49 @@ fn a_floor_binds_only_the_project_that_set_it() {
     ProvenanceStore::open(f.state())
         .check(&other, lock.plugins(), false)
         .unwrap();
+}
+
+/// The floor names a registry host as the pin scope does: in ASCII lowercase, with the HTTPS
+/// port 443 implied. Another spelling of the same host meets the floor in the check of `sync`,
+/// `trust` and the load, and in the check of `update`; another port is another origin.
+#[rstest::rstest]
+#[case::upper_case("R.Example", true)]
+#[case::explicit_https_port("r.example:443", true)]
+#[case::both("R.EXAMPLE:443", true)]
+#[case::another_port("r.example:8443", false)]
+fn a_floor_compares_the_registry_host_as_the_pin_scope_does(
+    #[case] host: &str,
+    #[case] meets: bool,
+) {
+    let (f, signed) = synced_signed_style();
+    let respelled = signed.replace("oci://r.example/", &format!("oci://{host}/"));
+    assert_ne!(respelled, signed);
+    let lock = slopvac_plugins::lock::Lockfile::parse(&format!("schema_version = 3\n{respelled}"))
+        .unwrap();
+    let store = ProvenanceStore::open(f.state());
+
+    let checked = store.check(&f.project(), lock.plugins(), false);
+    let held = store.hold().unwrap();
+    let updated = held.check_update(&f.project(), lock.plugins(), false);
+
+    // Meeting the floor is no error; another origin is a downgrade that names the change.
+    let refused = |e: ProvenanceError| {
+        matches!(
+            e,
+            ProvenanceError::Downgrade {
+                cause: DowngradeCause::Changed,
+                ..
+            }
+        )
+    };
+    assert_eq!(
+        checked.map_err(refused),
+        if meets { Ok(()) } else { Err(true) }
+    );
+    assert_eq!(
+        updated.map(|deferred| deferred.len()).map_err(refused),
+        if meets { Ok(0) } else { Err(true) }
+    );
 }
 
 /// Record the floor that the signed code plugin `fake` sets in the fixture's project, as a

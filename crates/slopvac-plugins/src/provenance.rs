@@ -29,6 +29,7 @@ use thiserror::Error;
 use crate::lock::{LockedPlugin, PluginId, SourceKind};
 use crate::messages::provenance::{self as messages, ProvenancePhrase};
 use crate::oci::Reference;
+use crate::sign::PinScope;
 
 /// The file name of the record in the state directory.
 pub const FILE_NAME: &str = "provenance.json";
@@ -210,7 +211,12 @@ fn change(floor: &Floor, plugin: &LockedPlugin) -> Option<(String, DowngradeCaus
         ));
     }
     match oci_origin(text) {
-        Ok((registry, namespace)) if registry == floor.registry && namespace == floor.namespace => {
+        // The host is compared as a pin scope compares it: case and the HTTPS port 443 name the
+        // same origin, any other port another one.
+        Ok((registry, namespace))
+            if PinScope::new(&registry, &namespace)
+                == PinScope::new(&floor.registry, &floor.namespace) =>
+        {
             None
         }
         Ok((registry, namespace)) => Some((
