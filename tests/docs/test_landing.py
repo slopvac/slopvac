@@ -258,10 +258,23 @@ def test_missing_or_empty_facts_fail_the_build(tmp_path) -> None:
         landing.load_facts(empty)
 
 
-def test_the_catalog_counts_the_core_category_files(tmp_path) -> None:
-    for name, count in (("a", 2), ("b", 0), ("c", 1)):
-        (tmp_path / f"{name}.json").write_text(json.dumps({"rules": [{}] * count}))
-    assert landing.catalog_counts(tmp_path) == (3, 3)
+def _fake_binary(tmp_path, body: str, code: int = 0):
+    path = tmp_path / "slopvac"
+    path.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\nexit {code}\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_the_catalog_counts_what_the_rules_listing_holds(tmp_path) -> None:
+    listing = json.dumps({"rules": [{}] * 5, "categories": [{}] * 2})
+    assert landing.catalog_counts(_fake_binary(tmp_path, listing)) == (5, 2)
+
+
+def test_the_catalog_count_fails_on_a_bad_listing(tmp_path) -> None:
+    with pytest.raises(landing.LandingError):
+        landing.catalog_counts(_fake_binary(tmp_path, "{}"))
+    with pytest.raises(landing.LandingError):
+        landing.catalog_counts(_fake_binary(tmp_path, '{"rules": [], "categories": []}', code=2))
     with pytest.raises(landing.LandingError):
         landing.catalog_counts(tmp_path / "missing")
 
@@ -610,8 +623,15 @@ def test_the_sentence_and_its_rewrite_are_the_scenario_s(real) -> None:
 
 
 @pytest.mark.landing_real
-def test_the_counts_come_from_the_core_plugin_and_the_facts(real) -> None:
-    rules, categories = landing.catalog_counts()
+def test_the_counts_come_from_the_rules_listing_and_the_facts(real, tmp_path) -> None:
+    listing = json.loads(
+        subprocess.run(
+            [str(build_site.slopvac_binary()), "--offline", "rules", "--format", "json"],
+            cwd=tmp_path, capture_output=True, text=True, check=True,
+            env={"PATH": "/usr/bin:/bin", "SLOPVAC_OFFLINE": "1", "HOME": str(tmp_path)},
+        ).stdout
+    )
+    rules, categories = len(listing["rules"]), len(listing["categories"])
     lede = real.section("tune").blocks[0].text
     assert lede.startswith(f"{rules} rules in {categories} categories")
     facts = landing.load_facts()
