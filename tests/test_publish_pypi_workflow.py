@@ -101,6 +101,16 @@ def test_with_every_candidate_prerequisite_green_the_upload_starts():
     assert publish_runs(CANDIDATE_TAG, {"sign-stable": "skipped", "provenance": "skipped"})
 
 
+def test_the_candidate_runbook_names_every_job_the_candidate_upload_waits_for():
+    # docs/release/candidates.md step 7 lists the upload's candidate prerequisites; the
+    # stable-only jobs and `validate`, which every job needs, are left out.
+    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
+    (line,) = [row for row in text.splitlines() if row.startswith("7. `publish` waits")]
+    stable_only = {"sign-stable", "provenance"}
+    for job in sorted(set(JOBS["publish"]["needs"]) - stable_only - {"validate"}):
+        assert f"`{job}`" in line, job
+
+
 @pytest.mark.parametrize("job", sorted(HEAVY_TIER))
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
 def test_a_candidate_upload_needs_the_heavy_tier_and_its_suite_check_to_succeed(job, result):
