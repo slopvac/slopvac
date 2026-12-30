@@ -1,6 +1,6 @@
 # Distribution
 
-The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives in `dist-workspace.toml`, and `dist generate` writes `.github/workflows/release.yml` from it. Do not edit the workflow by hand. Regenerate it with `scripts/dist_generate.sh`, never with a bare `dist generate`.
+The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives in `dist-workspace.toml`, and `dist generate` writes `.github/workflows/release.yml` from it. Do not edit the workflow by hand: run `dist generate` and commit its output unedited. The `release-workflow: regenerate and compare` step of the Fast checks job in `test.yml` runs `dist generate --check` with dist at its pin and fails on any difference.
 
 ## What a release contains
 
@@ -26,26 +26,35 @@ Native Windows is a 3.x feature (epic `slopvac-8l4.18.8`). The release builds no
 
 ## How a release flows
 
-Release-please owns the version, the tag, and the release notes. dist owns the artifacts. Neither creates the other's objects:
+The flow follows cargo-dist's documented setup: `dispatch-releases = true` and `github-release = "announce"` in `dist-workspace.toml`. Release-please owns the version and the changelog, and dist owns the artifacts, the tag and the GitHub Release:
 
-1. A maintainer merges the release PR. Release-please creates the `vX.Y.Z` tag and an unpublished GitHub release for it (`"draft": true` and `"force-tag-creation": true` in `release-please-config.json`). Without `force-tag-creation`, GitHub creates no tag until a release is published.
-2. The tag push starts `release.yml`. The `route` job reads the major version. From major 3 on, the dist pipeline runs; earlier tags take the 2.x path below.
-3. The pipeline runs the provenance gate and the tag ruleset check (`release-provenance.yml`), and builds the artifacts only after both pass.
-4. The `host` job checks all signatures against the committed key. It then mints the release token and uploads the verified artifacts and signatures to the unpublished release. It runs no dist. Before it publishes, it waits until the `Attach the stable wheel signatures` job of the `publish-pypi.yml` run for the same tag and commit has succeeded (`release_provenance.py check-peer-gate --job-suffix`), because a published release is immutable and refuses later assets. The wait fails closed: no such run, two runs, a failed or skipped job, or two hours without a result stops the job and leaves the release unpublished. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so the release stays the one release-please made).
-5. Last, the Homebrew job opens a `ciwf/slopvac-<version>` pull request on the tap through the ci-workflows `publish-homebrew` action. The release ends with that pull request open. The job leaves `auto-merge` off and the tap has auto-merge disabled, so nothing merges it by itself:
+1. A maintainer merges the stable release PR. In stable mode the root package sets `skip-github-release: true` in `release-please-config.json` ([promotion steps](candidates.md#promote-to-stable)), so the merge creates no tag and no release, and the PR keeps the label `autorelease: pending`.
+2. On the push of that merge, the `stable-release` job of `release-please.yml` compares the root version of `.release-please-manifest.json` with the parent commit. When the pushed commit moved it to a stable `X.Y.Z`, the job dispatches `release.yml` on `main` with `tag=vX.Y.Z` (sjors-agentic/ci-workflows `cargo-dist-dispatch.yml`). A candidate version dispatches nothing.
+3. dist's `plan` job checks that the tag names the workspace version. dist then builds the archives, the installer, the formula, the checksums and the SBOM. Beside the builds, the `custom-release-tests` job (`release-tests.yml`) runs the candidate's release build on this commit (`release-build.yml`). That build covers the release gate, axe, the TypeScript SDK referee, the heavy tier in its `surface` scope with heavy-suites, the wheels and the archives. Its one verdict fails on any skip. dist's `host` job runs only when every build and the tests succeeded.
+4. The `custom-release-sign` job (`release-sign.yml`) hardens the shell installer, checks its embedded sha256 of every archive, and signs every artifact with the release key. It then verifies every signature and opens a `ciwf/slopvac-<version>` pull request on the tap through the ci-workflows `publish-homebrew` action, with the signed formula.
+5. dist's `announce` job creates the tag `vX.Y.Z` on the dispatched commit and the GitHub Release, with every artifact and signature, and the release notes from `CHANGELOG.md`. It is the first step that creates the tag.
+6. The `custom-release-after` job (`release-after.yml`) marks the release PR `autorelease: tagged`, so release-please can open a new release PR. It also dispatches `publish-pypi.yml` on the tag, which publishes the wheels to PyPI and attaches their signatures to the release, and `release-smoke.yml` with the tag.
 
-   1. A maintainer lands the tap pull request with `delivery_land`, and only for a release the owner cut.
-   2. Dispatch `release-smoke-homebrew.yml` by hand (see [Test an installed release](#test-an-installed-release)). The tap does not send its `homebrew-tap-merged` event yet, so no run starts on its own. Once the tap sender is deployed, use the run it starts and dispatch by hand only when no run appears.
+Then land the tap pull request. The job leaves `auto-merge` off and the tap has auto-merge disabled, so nothing merges it by itself:
 
-   The job runs for a prerelease only when dist's `publish_prereleases` is true. The config does not set `publish-prereleases`, so a candidate opens no tap pull request. If one opens anyway, close it instead of landing it. The [promotion steps](candidates.md#promote-to-stable) list the smoke dispatch as the step before the announcement.
+1. A maintainer lands the tap pull request with `delivery_land`, and only for a release the owner cut.
+2. Dispatch `release-smoke-homebrew.yml` by hand (see [Test an installed release](#test-an-installed-release)). The tap does not send its `homebrew-tap-merged` event yet, so no run starts on its own. Once the tap sender is deployed, use the run it starts and dispatch by hand only when no run appears.
 
-   If nobody lands the pull request, `brew install slopvac/tap/slopvac` keeps installing the last published version, and no check reports it. If it is landed but nobody dispatches the smoke test, the tap serves the new version and no check has installed it.
+If nobody lands the pull request, `brew install slopvac/tap/slopvac` keeps installing the last published version, and no check reports it. If it is landed but nobody dispatches the smoke test, the tap serves the new version and no check has installed it. The formula names release assets, and the tap serves it only after the pull request merges, so the window that dist's configuration reference describes for `github-release = "announce"` (a published formula whose URLs do not exist yet) does not open.
 
-The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow mints the GitHub App token from the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment. A failed mint fails the job, so the workflow never falls back to `GITHUB_TOKEN`, whose tags would leave the release unpublished. Configure the App before relying on this flow.
+A failure anywhere before `announce` leaves no tag and no release. `workflow_dispatch` takes a branch, so dist releases the head of `main` when the run starts: merge nothing else between the release PR and that start. A tag that `announce` creates with `GITHUB_TOKEN` starts no workflow, which is why `release-after.yml` dispatches the PyPI and smoke workflows itself.
+
+`announce` creates the tag with `GITHUB_TOKEN`. GitHub accepts no ruleset bypass for that token, so the `v*` creation ruleset, which admits only the release App ([maintainer setup](maintainer-setup.md#the-release-app-environment)), stops `announce`, and the release ends with no tag and no GitHub Release.
+
+To check the flow without publishing, dispatch `release.yml` with its default tag `dry-run`. That run plans, tests and builds every artifact, and runs no `host`, sign, tap or `announce` job:
+
+```sh
+gh workflow run release.yml --ref <branch> -f tag=dry-run
+```
 
 ### Releases before 3.0
 
-A tag with major version below 3 does not go through dist. The `publish-legacy-release` job publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. There is no 2.x PyPI flow any more: `publish-lint.yml` is gone and `task release` refuses a version below 3.0.0. The `route` job fails on a tag it cannot parse instead of skipping the checks.
+`main` carries 3.x only, and the 2.x package is frozen at the `v2.18.1` tag. `release.yml` releases the workspace version, so it has no 2.x path, and `task release` refuses a version below 3.0.0.
 
 ### Plugin versions
 
@@ -129,8 +138,9 @@ How the workflows sign:
 
 - `scripts/install_minisign.sh` installs a pinned minisign release and checks its sha256 before it runs anything.
 - `scripts/release_signing.py sign` writes the secret from `MINISIGN_SECRET_KEY` to a mode 600 file under `RUNNER_TEMP`. It signs every file in the artifact directory with the trusted comment for the version in `--version`, deletes the key file, and verifies each signature against `keys/slopvac-release.pub`. Only the signing step sees the secret. The step never prompts, so an encrypted key fails the job.
-- Both workflows pass the version from the validated tag through an environment variable. The `sign` job signs in `release.yml`, before the `host` job uploads to the unpublished release. In `publish-pypi.yml` the `sign` job signs the archives, checksums and wheels before the PyPI upload, and the `prerelease` job attaches the signatures. A published release holds no unsigned asset.
-- The step fails closed. Without the public key file or the secret, the job stops before it uploads. `publish-pypi.yml` also checks for the key in `validate`. Candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease. A stable release has no wheels on GitHub. The `sign-stable` job signs the stable wheels before the PyPI upload, and the `stable-signatures` job attaches the `.minisig` files to the stable GitHub release as release assets. It uploads only to the unpublished release that `release.yml` later publishes, so it fails when that release is already published. `release.yml` does not publish until this job has succeeded. Candidate signatures have no such race: the `prerelease` job of `publish-pypi.yml` creates the release and attaches them, and `release.yml` never runs for a candidate tag.
+- `release-sign.yml` signs every dist artifact, the installer and the formula included, before `announce` uploads them, and `announce` waits for it. It refuses any tag that is not a stable `vX.Y.Z`. dist runs it for a prerelease too (`publish-prereleases = true`), because `announce` accepts a skipped publish job.
+- In `publish-pypi.yml` the `sign` job signs a candidate's archives, checksums and wheels before the PyPI upload, and the `prerelease` job attaches the signatures. For a stable tag, the `sign-stable` job signs the wheels before the PyPI upload, and the `stable-signatures` job attaches the `.minisig` files to the release that `release.yml` published. A published release holds no unsigned dist asset.
+- The step fails closed. Without the public key file or the secret, the job stops before it uploads. `publish-pypi.yml` also checks for the key in `validate`. Candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease. A stable release has no wheels on GitHub, only their signatures.
 
 To rotate the key, follow [Rotate the key](maintainer-setup.md#rotate-the-key). Releases already published keep verifying against the key that signed them. Keep the old public key under `keys/` with its key id in the file name, and record the change in the release notes.
 
@@ -142,9 +152,7 @@ dist generate --check
 dist build --artifacts=local --tag v<version>
 ```
 
-`dist plan` needs a tag whose version equals the version in `Cargo.toml`. On pull requests the `plan` job in `release.yml` runs the same check (`pr-run-mode = "plan"`), so nothing builds or publishes from a branch.
-
-The dry run starts only when a pull request changes a file it reads: `dist-workspace.toml`, `Cargo.toml`, `Cargo.lock`, any `crates/*/Cargo.toml`, `release.yml`, `release-provenance.yml`, or the install and provenance scripts (`scripts/install_cargo_dist.sh`, `scripts/release_provenance.py`, `scripts/release_ruleset.py`). `dist plan` reads the whole Cargo workspace, so every workspace manifest counts: a manifest edit that turns dist on for another binary starts it. Source-only and documentation-only changes skip it. The filter lives in `scripts/patch_release_workflow.py`; change it there and update the `on` pin.
+`dist plan` needs a tag whose version equals the version in `Cargo.toml`. `release.yml` runs on no pull request (`pr-run-mode = "skip"`): it would run the release build of `release-tests.yml` too. To run the whole workflow, dispatch it with `tag=dry-run`, as [How a release flows](#how-a-release-flows) shows.
 
 ## Maintainer setup
 
@@ -152,12 +160,12 @@ A maintainer must do these once. No workflow does them.
 
 - Create the `MINISIGN_SECRET_KEY` secret from the key described in [maintainer setup](maintainer-setup.md#release-signing-key) in the `release`, `candidate-signing` and `revocations` environments. No repository-level copy exists, and a test fails when a job reads a `MINISIGN_*` secret without declaring an environment. Release and candidate jobs stop without the secret or the committed public key.
 - Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents and Pull requests: read and write). The `publish-homebrew` action mints a short-lived token for the tap alone from the App credentials, the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment, so no tap token secret exists.
-- Configure the release-please GitHub App, as the flow section describes, and set the repository variable `RELEASE_APP_SLUG` to the App's slug. It is required: the 2.x publish job accepts only releases authored by `github-actions[bot]` or `<slug>[bot]`, and stops otherwise.
+- Configure the release-please GitHub App, as the flow section describes, and set the repository variable `RELEASE_APP_SLUG` to the App's slug. `pin-check.yml` and the ruleset pins read it.
 - Give the release GitHub App the repository permission Administration: Read-only, and accept the new permission on the organization installation. The tag ruleset check mints a token from the App with only that permission to read bypass actors. If minting fails, the release stops with a message that names the permission.
 - Create the tag ruleset described next.
 - Enable GitHub immutable releases in the repository settings. Once a release is published, its tag and assets then cannot change. The flow above fits this: assets attach before the release is published.
 
-A pushed version tag starts the workflow, so only maintainers tag. The workflow starts only on plain `v<major>.<minor>.<patch>` tags, so it never publishes a prerelease. `publish-pypi.yml` also starts on the same tag. It publishes the binary wheels to PyPI, behind the same provenance gate. It touches the GitHub release only to attach the wheel signatures to the unpublished release. This workflow never uploads to PyPI, so the two cannot publish the same thing. [Release candidates](candidates.md) run from `publish-pypi.yml` on `rc/vX.Y.Z-rc.N` tags; this workflow does not handle them.
+Only a user with write access can dispatch `release.yml`, and `release-sign.yml` stops any tag that is not a plain `v<major>.<minor>.<patch>`, so it never publishes a prerelease. `publish-pypi.yml` publishes the binary wheels to PyPI. It touches the GitHub release only to attach the wheel signatures. `release.yml` never uploads to PyPI, so the two cannot publish the same thing. [Release candidates](candidates.md) run from `publish-pypi.yml` on `rc/vX.Y.Z-rc.N` tags; this workflow does not handle them.
 
 ### Protect version tags
 
@@ -218,45 +226,27 @@ The ruleset endpoints are documented in the GitHub REST reference for [repositor
 
 To test the token and the check without a release, a maintainer dispatches `release-provenance.yml` with a `tag` input (for example `gh workflow run release-provenance.yml -f tag=v2.9.1`). That run mints the token and runs only the ruleset check against the tag. It skips the candidate checks. The workflow must exist on the default branch before it can be dispatched.
 
-## Tag safety
+## Workflow safety
 
-A git tag name can hold `$(...)` or backticks, and the generated workflow pastes the tag into shell commands. `scripts/patch_release_workflow.py` rewrites the generated file after `dist generate`:
+`release.yml` is dist's template, unedited. It reads the dispatch input `tag` in `run:` scripts as `${{ }}` text, and holds a workflow-level `contents: write` that `announce` uses (an approved departure in [engineering.md](../engineering.md)). Only a user with write access can dispatch it. `.github/zizmor.yml` and `.github/actionlint.yaml` list the template's findings for this one file.
 
-- Only tags that match `v<digits>.<digits>.<digits>` start the workflow.
-- The first step of the plan job rejects any tag that is not exactly `vX.Y.Z`, before dist runs.
-- The tag reaches each shell step through an environment variable, never through `${{ }}` inside the script.
-- The `custom-release-provenance` plan job runs `release-provenance.yml` and passes it no secrets, and never `secrets: inherit`. The called workflow reads `RELEASE_APP_PRIVATE_KEY` from its own `release-app` environment on a tag or a manual run, and mints nothing on a pull request. The `host` job needs it, so a failed gate cannot let a release through when dist skips the build jobs. The gate runs on every `vX.Y.Z` tag of major 3 and later. It can pass only when a passed [candidate](candidates.md) run exists.
-- The gate binds to the commit. `release_provenance.py check-stable` takes the commit the workflow runs on (`$GITHUB_SHA`) and fails when the tag points anywhere else. It reads the candidate runs page by page, up to 1000 runs, and fails closed beyond that. A stable tag inherits the candidate's heavy tier: a passed run counts only when its latest attempt lists one `heavy / heavy-gate` job and one "Heavy tier suites" job, and both concluded success. A skipped, failed, cancelled or missing job, or a job list that cannot be read in full, does not prove the tag.
-- The host job re-resolves the tag on the remote (`release_provenance.py verify-tag`, peeled for annotated tags) before it downloads any artifact and again right before it publishes the release. It fails unless the tag still equals `$GITHUB_SHA`. The host job installs and runs no dist and no downloaded file. It verifies all signatures against the committed key, then mints the release token and uploads only the verified files. The tag and commit reach the script through environment variables only.
-- The build step runs under bash, and the dist flags reach it through environment variables.
-- The CycloneDX step output is read as `outputs.paths`, so the SBOM reaches the upload. dist 0.34.0 writes `output`, which is a typo.
-- The stable PyPI upload of 3.0.0 and later is the `publish` job in `publish-pypi.yml`. Its `provenance` job calls the same `release-provenance.yml`, and the upload needs it to pass. The wheels are built from the tagged commit that the gate checked, and the upload job runs `verify-tag` first. Both PyPI publishers also run `release_provenance.py check-dist` before each upload. The files must be exactly the expected set, and the project name and version in each file's metadata must match. A build step therefore cannot add a file that the version check never saw.
-- Every job in `release.yml` runs with a read-only workflow token (`contents: read`). Two jobs mint a release App token with Contents write: the `host` job (this repository, after it verifies the signatures) and the `publish-legacy-release` job (this repository, for 2.x). The `publish-homebrew-formula` job holds no write permission here: its `publish-homebrew` action mints a token for the `slopvac/homebrew-tap` repository only, with Contents and Pull requests write.
+The repository's own jobs keep the earlier rules:
 
-`dist-workspace.toml` sets `allow-dirty = ["ci"]` so dist accepts the hardened file. The script fails if a dist upgrade changes the template, and `tests/test_patch_release_workflow.py` hardens dist's raw output, `tests/fixtures/release.generated.yml`, and requires the result to equal the committed workflow byte for byte. After changing `dist-workspace.toml` or upgrading dist, run `scripts/dist_generate.sh --save-raw tests/fixtures/release.generated.yml` and commit both files.
-
-The `release-workflow: regenerate and compare` step of the Fast checks job in `test.yml` runs `scripts/dist_generate.sh` with dist at its pin and fails on any diff to `release.yml`, `release_workflow_pins.json` or `dist-workspace.toml`. It catches a hand edit to `release.yml` and a patcher change that was not applied to the committed file. The `release-workflow` class in `.github/ci-paths.yml` scopes it to the generator's inputs on a pull request, and it runs on a merge group and on a manual dispatch. Fast checks skips `push`, so those two events are the backstops after a pull request. The step also fails when HEAD lacks `release.yml`, `release_workflow_pins.json` or `dist-workspace.toml`, because the generator would recreate a deleted file as an untracked one that `git diff` ignores. The job holds read-only permissions and no secret.
-
-### Pinned jobs
-
-`scripts/release_workflow_pins.json` holds a sha256 for every job in `release.yml` and for each workflow-level block (`name`, `on` and `permissions`). Generation fails when a job changes, appears, disappears or gets a new name. It also fails when one of those blocks changes. The error names the job or block. The pins exist because no pattern list can recognize every way a shell step hides a command, so every change to the workflow needs a person to read it.
-
-When a pin fails:
-
-1. Run `git diff .github/workflows/release.yml`. The generator writes the hardened file before it checks the pins, so the diff shows the change.
-2. Read the diff for each job the error names. Treat it as you would any change to a release workflow.
-3. Run `scripts/dist_generate.sh --update-pins`. This rewrites the pin file. No other command writes it.
-4. Commit the workflow and the pin file together. After a dist upgrade, add the raw fixture.
+- `release-tests.yml`, `release-sign.yml` and `release-after.yml` read the tag from dist's plan through an environment variable, never as `${{ }}` inside a script.
+- dist calls them with `secrets: inherit`. That forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and the environments deploy only from `main` and `v*` tags.
+- The sign job installs and runs no dist and no downloaded file. It reads the installer as text and hashes the archives.
+- The tap job mints a token for `slopvac/homebrew-tap` alone, with Contents and Pull requests write, through `publish-homebrew`.
+- The stable PyPI upload is the `publish` job of `publish-pypi.yml`. It uploads the wheels of the merge queue's release build for the tag's commit, and its `provenance` job runs the tag ruleset check of `release-provenance.yml`.
 
 ## Publish order and recovery
 
-Each release of major 3 and later publishes in this order: build, upload to the unpublished release, provenance and tag checks, publish with attestations, then the Homebrew formula. The formula points at the release assets, so it must come last, and a merged tap pull request cannot be undone by the workflow. If the formula job fails, rerun that job. If a published release is bad, first handle its tap pull request (`ciwf/slopvac-<version>` in `slopvac/homebrew-tap`). While it is unmerged, remove it from the merge queue if it is queued, then close it and delete its branch, so it can never merge URLs for deleted assets. Once it has merged, revert its commit in the tap by hand. Then delete the GitHub release and the tag. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
+Each release of major 3 and later publishes in this order: tests and builds with attestations, signatures, the tap pull request, the tag and the GitHub Release, then PyPI. The tap pull request merges only after the release exists, and a merged tap pull request cannot be undone by the workflow. If the tap job fails, rerun the failed jobs of the run; `announce` waits for them. If `announce` fails after the tap pull request opened, close that pull request. If PyPI fails, rerun the `publish-pypi.yml` run. If a published release is bad, first handle its tap pull request (`ciwf/slopvac-<version>` in `slopvac/homebrew-tap`). While it is unmerged, remove it from the merge queue if it is queued, then close it and delete its branch, so it can never merge URLs for deleted assets. Once it has merged, revert its commit in the tap by hand. Then delete the GitHub release and the tag. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
 
 ## Test an installed release
 
 `.github/workflows/release-smoke.yml` installs a published release from the archive of each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file. It runs `slopvac --version` and compares the output with the tag.
 
-It starts after the `Release` workflow succeeds on a tag push. The workflow has no `release: published` trigger: the host job publishes the release with the release App token, and a `release: published` trigger could start before the assets exist. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+The `smoke` job of `release-after.yml` dispatches it with the tag once `announce` has published the release. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
 
 `.github/workflows/release-smoke-homebrew.yml` runs `brew install slopvac/tap/slopvac` on Linux and macOS and compares `slopvac --version` with the tag, once, with no retry. When `Release` completes, the tap pull request is still open, so `release-smoke.yml` does not check Homebrew. The workflow also accepts a `repository_dispatch` event of type `homebrew-tap-merged` with `client_payload.tag` set to the tag, for the tap to send when a `ciwf/slopvac-*` pull request merges. No sender exists yet: an event in `slopvac/homebrew-tap` starts no workflow here on its own, so the tap needs a workflow and a token that may write to this repository. Until that is deployed, dispatch the check by hand. After the tap pull request lands (step 5 of the release order), run `gh workflow run release-smoke-homebrew.yml -f tag=vX.Y.Z` or start it from the Actions tab. When the sender is deployed and no run appears after the merge, dispatch by hand the same way. The check runs only when the tag is the repository's latest stable release, because the tap serves only that one; for any other tag it logs why it skipped.
 

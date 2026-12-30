@@ -84,9 +84,7 @@ To publish from a dispatch, turn `dry-run` off and start the run on the candidat
 
 ## Promote to stable
 
-Stable tags are paused. `publish-pypi.yml` refuses a stable tag in `validate` until `release.yml` also fetches its files from the merge queue's release build. The steps below describe the flow before the release build, and change with that follow-up.
-
-The provenance gate (`check_stable` in `scripts/release_provenance.py`) accepts a stable tag when a passed candidate has the same tree, or a tree that differs only in the version that release-please promotes. A passed candidate is a successful push run of `publish-pypi.yml` on the candidate tag whose `heavy / heavy-gate` and "Heavy tier suites" jobs both succeeded. The gate reads those jobs from the attempt that the list of runs reports, then reads the run again. A rerun started in between fails the check, because the jobs count only while that attempt is still the run's current completed, successful attempt. The stable tag inherits that heavy result, because `publish-pypi.yml` runs the heavy tier on candidates only. The gate conditions below list the accepted differences. The steps below cut the final candidate from the tree of the stable release PR, so its tree equals the stable tag's tree.
+A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-please.yml` then dispatches `release.yml` with `tag=vX.Y.Z`, which runs the release build on that commit beside dist's builds, signs every asset, opens the tap pull request, and creates the tag and the GitHub Release last. It then starts `publish-pypi.yml` on the tag. The steps below cut the final candidate from the tree of the stable release PR, so the candidate that testers verified has the stable release's tree.
 
 To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 1 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
 
@@ -100,6 +98,7 @@ To promote `X.Y.Z`:
 
 1. Change the root package in `release-please-config.json` in a pull request, and merge it:
    - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
+   - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, last. A candidate needs release-please's tag, so this key must not be set in candidate mode.
    - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
    - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
    - In the same pull request, set `RELEASE_MODE = "stable"` in `scripts/ci/check_release_guards.py`. The guard then accepts `X.Y.Z` at rest as well as the last `X.Y.Z-rc.N`, which the manifest holds until the stable release PR writes `X.Y.Z`. The release guards check that resting version on every other pull request. So does the required tooling pytest lane (`tests/test_release_please_config.py`), on every pull request and merge queue entry except a release-please pull request from this repository. In the default `candidate` mode a stable manifest fails both, so the stable release PR's merge queue entry would fail.
@@ -139,9 +138,11 @@ To promote `X.Y.Z`:
 
    The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. That needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
 
-   Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
+   Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-please.yml` dispatches `release.yml` on `main` with `tag=vX.Y.Z`. Watch that run. It reruns the release build on the merge commit beside dist's builds, and creates the tag only after every test, build and signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
 
-8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The Homebrew job of `release.yml` ends by opening the `ciwf/slopvac-X.Y.Z` pull request on the tap, and the tap serves the new version only once that pull request merges:
+   When the run fails before `announce`, no tag exists. Fix the cause and dispatch `release.yml` again on `main` with the same tag, as long as `main` still holds the merge commit.
+
+8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The `homebrew` job of `release-sign.yml` opened the `ciwf/slopvac-X.Y.Z` pull request on the tap before `announce`, and the tap serves the new version only once that pull request merges:
    1. Land the tap pull request with `delivery_land`, for a release the owner cut.
    2. Dispatch the smoke test with the tag. The tap does not send its merge event yet, so no run starts on its own; once it does, use that run and dispatch only when none appears. Replace `vX.Y.Z` with the stable tag:
 
@@ -151,73 +152,19 @@ To promote `X.Y.Z`:
 
    3. Wait for that run to pass. Do not announce the release before it does. The workflow skips a tag that is not the latest stable release, and a skip is not a pass.
 
-   A candidate does not need this step. The `publish-homebrew-formula` job runs for a prerelease only when the plan output `publish_prereleases` is true, and `dist-workspace.toml` does not set `publish-prereleases`, so an `rc/` tag opens no tap pull request. When someone sets it and a candidate opens one, do not land that pull request: it would serve the candidate to `brew install slopvac/tap/slopvac`. Close it.
+   A candidate does not need this step. `release.yml` never runs for a candidate: `release-sign.yml` refuses any tag that is not a stable `vX.Y.Z` before the tap job, so no candidate opens a tap pull request.
 
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
 
 To cut candidates of a later version such as `3.1.0`, restore the candidate keys, restore the candidate-mode tests that step 1 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number. Keep `RELEASE_MODE = "stable"` in that pull request, because the manifest still holds `X.Y.Z`. After the `3.1.0-rc.1` release PR merges and the manifest holds the candidate, set `RELEASE_MODE = "candidate"` again in a separate pull request.
 
-Release-please makes the unpublished release for the stable `vX.Y.Z` tag, as [distribution](distribution.md) describes. A candidate prerelease uses a different tag and never touches that release.
+What stops a stable release, in `release.yml`:
 
-The stable tag starts two workflows: the cargo-dist release workflow, which makes the GitHub release, and `publish-pypi.yml`, which publishes the wheels as `X.Y.Z` after approval in the `pypi` environment. Each first runs `release-gate`. In the cargo-dist workflow (`release.yml`) it runs only on pushes of gated 3.x tags, and `plan` and `custom-release-provenance` wait for it. Each also calls the provenance gate (`release-provenance.yml`, backed by `scripts/release_provenance.py`), which requires all of these:
+- A failed release build (`release-tests.yml`), or a failed dist build, skips `host`, and with it the sign, tap and `announce` jobs: no tag and no GitHub Release.
+- A failed signature, digest check, signature verification or tap job stops `announce`.
+- `announce` creates the tag, so a stable tag exists only once all of the above passed.
 
-- An `rc/vX.Y.Z-rc.N` tag exists for the same version.
-- That candidate's tree is the stable tag's tree, or differs from it only in the version that release-please promotes. The gate checks each changed path against these rules:
-  - The root package's changelog, `CHANGELOG.md` at the root of the tree, may change in any way while both versions stay text. The gate uses this fixed path and ignores `changelog-path`, so the config cannot exempt another file.
-  - Only the files that release-please versions for the root package may change otherwise. The gate reads them from `release-please-config.json` in the stable tree:
-    - the `extra-files` of the root package
-    - `.release-please-manifest.json`
-    - `version.txt`, for the `simple` release type
-  - In these files, each changed line must be the candidate's line with its version replaced by `X.Y.Z`. The gate reads each file as strict UTF-8 and compares lines with their endings. A change from LF to CRLF or CR blocks the promotion, and a file that is not UTF-8 counts as binary. The version can be `X.Y.Z-rc.N`, `X.Y.ZrcN` or `X.Y.Z-rcN`, with the candidate tag's own `X.Y.Z` and `N`. So a file that says `3.0.1-rc.2` blocks the promotion of `3.0.0`. The gate replaces only a whole version token. A letter, digit, dot, `+` or `-` before it, except a `v` prefix, keeps it as it is. So does any of them after it, except a dot that ends the token. So `3.0.0-rc.2.preview` to `3.0.0.preview` blocks the promotion.
-  - `release-please-config.json` may carry the changes of the going-stable pull request, in the root package (`"."`) only. The gate parses both versions as JSON and ignores these changes:
-    - `prerelease` goes from `true` to `false`, or the key goes away.
-    - `component`, `tag-separator` and `include-component-in-tag` change or go away.
-    - `extra-files` gains entries for `README.md`, as a path string or as an object with that `path`. The other entries keep their content and order. The gate compares the key's presence too. The stable config can add the key only with `README.md` entries in it, and a removed key blocks the promotion.
-
-    The rest of the two configs must be equal. The gate compares JSON types too, so `false` is not `0`. Any other difference blocks the promotion, and the message names its key path, such as `["packages"]["."]["draft"]`. A config that does not parse blocks it too, and so does one that holds `NaN`, `Infinity` or `-Infinity`, which are not JSON.
-  - In `README.md`, a changed line may also move its pre-commit pin from `rev: vA.B.C` to `rev: vX.Y.Z`, the stable version that the gate promotes. Candidates leave that pin at the last stable release. These README changes block the promotion:
-    - a pin moved to another version, to a prerelease or to a longer version
-    - any other changed line
-    - a changed line count
-  - Any other change blocks the promotion: another changed file, an added, removed or renamed file, a mode change, a binary file, or a git error. The message names each path that blocked it. A git error while the gate compares any candidate fails the gate at once, so an older candidate cannot pass in its place.
-
-  A squash merge of the tested release PR keeps the tree.
-- A run of `publish-pypi.yml` for the push of that exact tag, at that commit, finished with success. Runs of other workflows, other events, other refs or other commits do not count.
-
-Each workflow runs its own `release-gate` job. A gate that fails or cannot run stops the workflow it runs in, before that workflow builds a release artifact or publishes:
-
-- In `publish-pypi.yml`, nothing is uploaded to PyPI.
-- In the cargo-dist workflow (`release.yml`), no GitHub release is created and no archive is published.
-
-On a stable tag, a failure stops the other workflow as well. The provenance job of each workflow waits for two jobs of the other workflow's push run for the tag: its `release-gate` job and its axe-core job. The conclusion of the run as a whole does not count. Only those two jobs do. The provenance job checks the runs as follows:
-
-- A push run measures from the time it was created.
-- A manual dispatch measures from the push run of its own workflow for the tag and commit. Every later listing of that workflow's runs must show that same run.
-- The dispatch fails when that workflow has no such push run or more than one. It also fails when that run changes or disappears while the check runs. Rerun the push run instead.
-- Only runs created within ten minutes of that time, before or after, count.
-- Every listing refuses two or more visible push runs of either workflow in that window. A poll that lists no run of the other workflow waits. Acceptance needs exactly one such run in the first and in the final listing.
-- It lists the runs of both workflows again on every poll and once more just before it passes. It fails when the other workflow's run ids in the window differ between them. A run created or deleted after the final listing is not seen.
-- It reads the jobs of the other workflow's run on each poll. It does not read them again after the last listing of the runs.
-
-When a workflow has two push runs of the tag within ten minutes, the provenance job fails and names both runs. The tag rulesets should prevent a second push, so a maintainer looks into how it happened. The check cannot pass while both runs exist.
-
-The provenance job also fails in these cases:
-
-- The other workflow's gate job or axe-core job fails or is canceled. The provenance job fails at once.
-- No such run, gate job or axe-core job appears or finishes within two hours.
-- The workflow token cannot read the runs.
-- A list of runs or jobs is incomplete.
-
-To recover:
-
-- After a failed gate, rerun the gate job, and then rerun the provenance job that waited for it.
-- After a failure because the other workflow's runs changed between the last two reads, rerun the provenance job. A rerun keeps the run id, so the check measures from the same push.
-
-Each workflow also checks the conditions above with its own provenance job. In `release.yml`, a failure there stops the archives and the GitHub release as well. In `publish-pypi.yml`, `provenance` is a separate job beside `wheels`, so the wheels may still build and stay files of the run, but nothing reaches PyPI. The upload job needs `provenance`, and it checks again that the tag still points at the built commit. The wheels come from the tagged commit, the one the gate checked.
-
-Stable runs build no archives and make no minisign signatures, because the cargo-dist workflow owns those. The PyPI upload still attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default. The upload does not skip an existing version, so a repeated run fails. The cargo-dist workflow does not start on candidate tags, so a candidate cannot publish through it. `publish-pypi.yml` ignores a stable tag below major 3.
-
-`tests/test_publish_pypi_workflow.py` checks that the gate accepts a passed push run of this workflow file.
+`release.yml` dispatches `publish-pypi.yml` on the tag. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the tag ruleset check, and `sign-stable` signs the wheels before the upload. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
 
 ## Planning slices
 
