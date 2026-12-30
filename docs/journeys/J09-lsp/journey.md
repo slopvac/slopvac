@@ -1,7 +1,7 @@
 ---
 id: J09
 title: Lint in an editor through the language server
-version: 7
+version: 8
 status: draft
 last_reviewed: 2026-12-13
 actors: [editor-user]
@@ -133,9 +133,9 @@ grep '^  action' o.out | awk '{print $2, $3, ($0 ~ /core:prose-craft.wordiness/)
 cmp a.md a.before && echo "document unchanged"
 ```
 
-- **Expect:** `client exit=0`. The first request gives `actions count=1`, and its action line is `kind=quickfix edits=1 1`: a quick fix with one edit that names the rule `core:prose-craft.wordiness` and allows the rule in the document. No action applies a fix, because slopvac withholds the `utilize` fix: its short form depends on the sentence. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
-- **Expect (negative):** no action offers a replacement for `utilize`. A code action request changes no file on disk. Only an edit that the client applies changes a document.
-- **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding), PR #1831 (withheld fixes).
+- **Expect:** `client exit=0`. The first request gives `actions count=2`, and its two action lines are each `kind=quickfix edits=1 1`: a quick fix with one edit that names the rule `core:prose-craft.wordiness`. One applies the fix, which replaces `utilize` with `use`, and the other allows the rule in the document. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
+- **Expect (negative):** the request applies no action. A code action request changes no file on disk. Only an edit that the client applies changes a document.
+- **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding), PR #1862 (the `utilize` fix).
 
 ### S6 -- Show a broken config and recover {#S6}
 
@@ -443,6 +443,9 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ8** 2026-12-29 · S5 · behavior-change
+  `utilize` has its fix again (PR #1862), so the code actions at `utilize` offer the fix and the allow action: `actions count=2`.
+  Evidence: PR #1862 (`b9d7fad54`), run of S5 on the rc.15 candidate · by: rc.15 cut fixes
 - **Δ7** 2026-12-29 · S5 · behavior-change
   `--fix` withholds the `utilize` replacement, so the code actions at `utilize` offer only the allow action: `actions count=1`.
   Evidence: PR #1831 (`a40fbf306`), journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)
