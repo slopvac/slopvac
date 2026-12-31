@@ -15,7 +15,8 @@ findings: []
 Template for one run record: copy it to J<id>-<slug>/runs/<UTC timestamp>.md and fill it.
 `python3 docs/journeys/lib/jreport.py run <record> <journey.md>` checks the record and exits 1
 when it is incomplete. The journey states 3.0 behaviour; only the record says what one
-candidate did. `candidate` is the SLOPVAC_RC of the run, in PyPI spelling.
+candidate did. `candidate` is the SLOPVAC_VERSION of the run, in PyPI spelling. `commit` is the commit
+of SLOPVAC_TAG, which is `v<version>` for a stable release.
 
 A step result is pass, fail, blocked or skipped (FORMAT.md, Run files). `result` is fail when a
 step failed, else blocked when a step is blocked, else pass. Each blocked step gets a section
@@ -37,10 +38,10 @@ Delete this comment in the record.
 
 ## Candidate
 
-Recipe output of `docs/journeys/README.md` (`cli-rc-wheel`), `SLOPVAC_RC=3.0.0rcN`.
+Recipe output of `docs/journeys/README.md` (`cli-rc-wheel`), `SLOPVAC_VERSION=<version>`.
 
 ```text
-slopvac 3.0.0-rc.N
+slopvac <SLOPVAC_SEMVER>
 ```
 
 ## Environment

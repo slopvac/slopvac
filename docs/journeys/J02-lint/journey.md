@@ -1,7 +1,7 @@
 ---
 id: J02
 title: Lint files, directories and standard input
-version: 6
+version: 7
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -371,14 +371,38 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
 - **Expect (negative):** no output holds the password, the port, the file name outside the root or the path of the URL.
 - **Trace:** `docs/contract/config.md` section 1.4.1 (the four classes of a `terms.files` or `terms.blocklists` entry), PR #1669.
 
+### S21 -- Check claim wording by genre {#S21}
+
+- **Do:** lint one page under three genres: the default `consumer` genre, `informal` and `reference`. The page holds a `nothing` guarantee, a restrictive `only` before a verb, `no longer` before a verb in a `that` clause and two uses of "every". Then lint a page whose phrasings the four rules let pass.
+
+```sh
+cd "$JROOT/work/j02"; rm -rf claims; mkdir claims; cd claims
+B='# Notes\n\nThe installer writes nothing.\n\nThe plan command only prints the plan.\n\nThe loader keeps a cache that no longer flushes to disk.\n\nThe server checks every request and every reply.\n'
+printf "$B" > default.md
+for g in informal reference; do printf -- "---\nslopvac:\n  v: 3\n  genre: $g\n---\n$B" > $g.md; done
+printf '# Notes\n\nThe installer writes nothing except the lock file.\n\nThe plan command is the only reader of the plan.\n\nThe test confirms that the loop no longer spins.\n\nThe server checks the queue every 5 minutes, not every second.\n' > quiet.md
+for f in default informal reference quiet; do rc=0; "$SLOPVAC" lint $f.md --json > r.json || rc=$?; echo "$f: exit=$rc"; "$VENV/bin/python" -c 'import json,sys
+ids = {"core:ai-tells-structure.negative-guarantee-nothing", "core:ai-tells-structure.only-verb-restriction", "core:docs-discipline.no-longer-change", "core:ai-tells-structure.blanket-universal-density"}
+docs = json.load(open("r.json"))["documents"]
+assert [d["path"] for d in docs] == sys.argv[1:], "wrong documents: %r" % [d["path"] for d in docs]
+print("checked", docs[0]["path"])
+for rule, severity in sorted((x["rule_id"], x["severity"]) for x in docs[0]["findings"] if x["rule_id"] in ids):
+    print(rule, severity)' "$f.md"; done
+```
+
+- **Expect:** `default: exit=1`, then `checked default.md`, `core:ai-tells-structure.blanket-universal-density suggestion`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `informal: exit=0`, because the `informal` gate sets no error limit, then `checked informal.md`, `core:ai-tells-structure.negative-guarantee-nothing suggestion`, `core:ai-tells-structure.only-verb-restriction suggestion` and `core:docs-discipline.no-longer-change error`, with no `blanket-universal-density` line. `reference: exit=1`, then `checked reference.md`, `core:ai-tells-structure.blanket-universal-density warning`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `quiet: exit=0` prints, then `checked quiet.md` and no rule line. A report that does not parse, or that does not list the linted file, stops the step.
+- **Expect (negative):** an exceptive `nothing except`, "the only reader", a `no longer` after `confirms that` and the time phrases "every 5 minutes" and "not every" give no finding from the four rules.
+- **Trace:** `docs/reference/rules.md` (`core:ai-tells-structure.negative-guarantee-nothing`, `core:ai-tells-structure.only-verb-restriction`, `core:ai-tells-structure.blanket-universal-density`, `core:docs-discipline.no-longer-change`), `crates/slopvac-context/src/builtin/genres/informal.yaml` and `reference.yaml`, PR #1905, PR #1907, PR #1908, PR #1909.
+
 ## Success criteria
 
-- SC1: The 20 steps give the exit code that each Expect names, and 0, 1 and 2 each appear at least once.
+- SC1: The 21 steps give the exit code that each Expect names, and 0, 1 and 2 each appear at least once.
 - SC2: Steps S1 to S5 list `F` lines only at the files and lines that each Expect names, and no step lists a finding in `docs/b.md` or `docs/c.txt` before S12 edits `docs/b.md`.
 - SC3: Steps S6 to S10 change the selection or the gate as stated: each rule list and gate result named in an Expect is present, and no other rule id appears.
 - SC4: Steps S11 and S12 scope the report to the changed lines: S11 gives 1 file and 1 line, S12 gives 3 files and 3 lines.
 - SC5: Steps S13 to S19 change only `fix.md`, write files only at the paths that the steps name, and leave `dry.md`, `dry2.md` and the clean file byte for byte unchanged.
 - SC6: Step S20 shows each of the 5 `terms.files` and `terms.blocklists` entries as the label of its class, and 0 of the 4 secret strings of the config reach the JSON, its standard error or the text.
+- SC7: Step S21 reports 4 rules at their `consumer` levels, 3 under `informal` and 4 under `reference`, and 0 of them on the quiet page.
 
 ## Known gaps
 
@@ -390,6 +414,9 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
 
 ## Delta log
 
+- **Δ7** 2026-12-31 · +S21 · behavior-change
+  The core reports a `nothing` guarantee and a restrictive `only` before a verb as warnings. It reports `no longer` before a verb in a short `which` or `that` clause as `no-longer-change`, with exceptions for runtime state, and a page dense with "every" as a suggestion. These rules match wording and do not check the evidence for a claim. The `informal` and `reference` genres change these levels.
+  Evidence: PR #1905, PR #1907, PR #1908, PR #1909 · by: rc.17 sweep (intent-gated)
 - **Δ6** 2026-12-29 · S13, S18 · behavior-change
   `--fix` replaces `utilize` with `use` again (PR #1862), together with `in order to`. S13 reads the fixed file and S18 reads both replacements in the diff.
   Evidence: PR #1862 (`b9d7fad54`), run of S13 and S18 on the rc.15 candidate · by: rc.15 cut fixes

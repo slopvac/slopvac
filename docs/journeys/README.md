@@ -9,7 +9,7 @@ runs_keep: 20
 
 # User journeys
 
-These journeys record the scenario validation of the slopvac 3.0 release candidates. [Design 0003, part 2](../design/0003-release-validation.md#2-scenario-validation) defines the campaign. Each journey states what a user does with the published candidate wheel and what the user must observe.
+These journeys record the scenario validation of slopvac 3.0. [Design 0003, part 2](../design/0003-release-validation.md#2-scenario-validation) defines the campaign. Each journey states what a user does with a published wheel and what the user must observe.
 
 - `FORMAT.md` is the format for the files in this directory.
 - `INDEX.md` is the routing table. `journeys.py` generates it. Do not edit it by hand. To regenerate it from this directory, run `python3 journeys.py index .`.
@@ -21,13 +21,16 @@ The fix loop is `report-only`. A validator records findings and does not change 
 
 ## Interface profiles
 
-Scenarios run against the published candidate wheel `slopvac==3.0.0rcN`, never against a local build. The candidate version is a parameter of the run. Set it once, for example `SLOPVAC_RC=3.0.0rc5`, and use the same value in every step.
+Scenarios run against a published wheel from PyPI, never against a local build. By default the recipe installs the latest stable release. To test an exact version, such as a candidate, set `SLOPVAC_VERSION` to its PyPI spelling before the recipe runs: `SLOPVAC_VERSION=3.0.0rcNN`. `pip index versions slopvac --pre` lists the published versions, the latest candidate included, newest first. The journeys call the installed version the candidate.
+
+The journeys describe slopvac 3.0. While the latest stable release on PyPI is 2.x, the default installs 2.x, so set `SLOPVAC_VERSION` to a candidate.
 
 ### Run parameters
 
 A journey states the behaviour of slopvac 3.0 as it ships: the contract in `docs/contract/`, the user docs and the 3.0 scope. A step that a candidate cannot pass yet keeps its 3.0 expectation, and a `<!-- 3.0: ... -->` comment after it names the bead or pull request that brings the behaviour. The journey never marks a step `blocked`: the run record does.
 
-- `SLOPVAC_RC` names the candidate, in its PyPI spelling such as `3.0.0rc11`, and the run record repeats it as `candidate`.
+- `SLOPVAC_VERSION` is optional before the recipe runs. It names the version to install, in its PyPI spelling. After the install the recipe sets it to the installed version, and the run record repeats it as `candidate`.
+- The recipe also exports `SLOPVAC_SEMVER`, the spelling that `--version` prints (`3.0.0-rc.NN` for `3.0.0rcNN`), and `SLOPVAC_TAG`, the release tag (`rc/v<semver>` for a candidate, `v<semver>` for a stable release).
 - A step that the candidate lacks, or that the host cannot run, is `blocked` in the run record, with a `## S<n> -- BLOCKED` section and one `Reason:` line of the kind `candidate`, `environment` or `prior-failure`. A `candidate` reason cites the bead or pull request.
 - Each run record starts from `RUN-TEMPLATE.md`. `python3 lib/jreport.py run <record> <journey.md>` checks it and fails closed. It exits 1 and prints `invalid-run` when a key is missing or a step of the journey has no result. It does the same when `result` disagrees with the step results, or a blocked step has no reason.
 - Journeys read further parameters with a default: `VP` and `SDK_PY` (J18), `J08_INDEX_PLUGIN` and `J08_OLD_VERSION` (J08), and `CONTAINER` (J19). Each journey's Preconditions say what they hold.
@@ -37,11 +40,10 @@ A journey states the behaviour of slopvac 3.0 as it ships: the contract in `docs
 - kind: `cli`
 - exclusive: false
 
-Launch: run the recipe below in one `sh` session. It stops at the first failed command. It moves `HOME`, the `XDG_*` directories and `TMPDIR` into a scratch directory before its first `uv` call, so uv uses no cache or user-level configuration directory of the operator. `--no-config` skips `uv.toml` and `pyproject.toml` discovery. It then installs the candidate from PyPI and no other index, and accepts only a wheel.
+Launch: run the recipe below in one `sh` session. It stops at the first failed command. It moves `HOME`, the `XDG_*` directories and `TMPDIR` into a scratch directory before its first `uv` call, so uv uses no cache or user-level configuration directory of the operator. `--no-config` skips `uv.toml` and `pyproject.toml` discovery. It then installs slopvac with `uv tool install`, the install command of the repository `README.md`, from PyPI and no other index, and builds nothing from source.
 
 ```sh
 set -eu
-export SLOPVAC_RC=3.0.0rcN
 case ${REPO:?set REPO to the slopvac checkout that holds docs/journeys} in /*) ;; *) REPO=./$REPO ;; esac
 REPO="$(CDPATH= cd -P -- "$REPO" && pwd -P)"
 JLIB="$REPO/docs/journeys/lib/sv.sh"
@@ -51,7 +53,7 @@ for f in "$JLIB" "$JFIX" "$JDIR/lsp_client.py"; do
   test -f "$f" || { echo "missing: $f" >&2; exit 1; }
 done
 JROOT="$(mktemp -d "${TMPDIR:-/tmp}/journey.XXXXXX")"
-VENV="$JROOT/venv"
+VENV="$JROOT/tool/slopvac"
 SLOPVAC="$VENV/bin/slopvac"
 for name in $(env | sed -n 's/^\(UV_[A-Z0-9_]*\)=.*/\1/p'); do unset "$name"; done
 export HOME="$JROOT/home"
@@ -65,9 +67,13 @@ export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
 export TMPDIR="$JROOT/tmp"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
-uv venv --no-config --python 3.12 "$VENV"
-uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
-  --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
+export UV_TOOL_DIR="$JROOT/tool" UV_TOOL_BIN_DIR="$JROOT/tool-bin"
+uv tool install --no-config --no-cache --no-build --python 3.12 --default-index https://pypi.org/simple "slopvac${SLOPVAC_VERSION:+==$SLOPVAC_VERSION}"
+unset UV_TOOL_DIR UV_TOOL_BIN_DIR
+SLOPVAC_VERSION="$("$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))')"
+SLOPVAC_SEMVER="$(printf '%s\n' "$SLOPVAC_VERSION" | sed 's/rc/-rc./')"
+case $SLOPVAC_SEMVER in *-rc.*) SLOPVAC_TAG="rc/v$SLOPVAC_SEMVER" ;; *) SLOPVAC_TAG="v$SLOPVAC_SEMVER" ;; esac
+export SLOPVAC_VERSION SLOPVAC_SEMVER SLOPVAC_TAG
 export PATH="$VENV/bin:$PATH"
 test "$(command -v slopvac)" = "$SLOPVAC"
 export OPEN_RECORD="$JROOT/open.record"
@@ -142,9 +148,9 @@ shasum -a 256 "$SLOPVAC"
 - What the launch redirects: `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `TMPDIR` point into `$JROOT`, and the loop strips the `UV_*` variables. What it still inherits, on purpose, because corporate networks need it: `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case forms). `PIP_*` variables are inherited as well; uv does not read them. The launch does not strip them, so a validator who sets one of these records it as part of the environment.
 
 - The validator sets `REPO` to the checkout under test before the recipe runs, and the recipe stops with `REPO: set REPO ...` when it is unset. The recipe derives `JLIB` (`docs/journeys/lib/sv.sh`), `JFIX` (`docs/journeys/lib/jfixtures.py`) and `JDIR` (`docs/journeys/J09-lsp`) from it as absolute paths, and stops when one of those files is missing. A journey's Preconditions name these variables and do not set them.
-- The loop unsets the `UV_` variables, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--only-binary :all:` refuses an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
-- Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate. These tools are pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the run records the step as `blocked` with the reason kind `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
-- The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
+- The loop unsets the `UV_` variables, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--no-build` refuses to build an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
+- Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch tool environment `$VENV`. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate. These tools are pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact version under test in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: <SLOPVAC_VERSION>`. When the tool cannot run the candidate, the run records the step as `blocked` with the reason kind `environment`, never `pass`. A failed install of the requested version ends the run as `blocked` with triage `environment`.
+- The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac <SLOPVAC_SEMVER>`. `SLOPVAC_VERSION` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-<SLOPVAC_VERSION>-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the requested version fails to install, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
 - The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so no `--open` call in any journey starts a browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
@@ -154,7 +160,7 @@ shasum -a 256 "$SLOPVAC"
 - A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them and not run under `"$DENY"` stays an unconfirmed Known gap. [Network journeys](#network-journeys) lists them.
 - Fixtures: input files live under `$JROOT/work`. In a shared journey (see [Step state](#step-state)), fixtures come from the preconditions, from earlier steps or from the same step. In an independent journey, each step creates its own. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
-- Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.
+- Commit: the run file's `commit` is the commit of the release tag, from `git rev-parse "$SLOPVAC_TAG^{commit}"` in a checkout with tags fetched.
 - Reset: in the launch shell, run `rm -rf "$JROOT"` and `exit`. Then launch again in a new `sh` session started from the original environment. Each run starts from a new `$JROOT`. A relaunch inside the old launch shell fails, because its `TMPDIR` still points into the removed `$JROOT`. The reset happens between runs, not between steps: the steps of a run share the one session and `$JROOT/work`, and each journey states in a `Step state` precondition whether its steps rely on that ([Step state](#step-state)).
 
 ### `lsp-stdio`

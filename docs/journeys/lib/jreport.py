@@ -35,7 +35,7 @@ so a boolean is `true` or `false` and a string keeps its quotes.
   R <result> candidate=<version> steps=<n> pass=<n> fail=<n> blocked=<n> skipped=<n>
   B <step> <kind> <reason>           one per blocked step, in the order of `steps`
 A run record is valid when its front matter has every key of the template, `candidate`
-is a published version such as `3.0.0rc11` (the `SLOPVAC_RC` of the run), every step
+is a published version such as `3.0.0rcNN` (the `SLOPVAC_VERSION` of the run), every step
 result is pass, fail, blocked or skipped, and `result` is `fail` when a step failed,
 else `blocked` when a step is blocked, else `pass`. Each blocked step needs a section
 `## <step> -- BLOCKED` whose `Reason:` line names one kind, `candidate`, `environment`

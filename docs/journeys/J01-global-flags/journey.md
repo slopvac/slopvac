@@ -202,7 +202,7 @@ rc=0; "$SLOPVAC" --version > v.txt || rc=$?; echo "version exit=$rc"
 v=$("$VENV/bin/python" "$JREP" get d.json slopvac.version | tr -d '"'); [ "$(cat v.txt)" = "slopvac $v" ] && echo "version matches doctor: $v"
 ```
 
-- **Expect:** the lint run prints `exit=0`, and the summary line starts with `S passed=true documents=1 findings=0`. The help run prints `help exit=0`. The version run prints `version exit=0`, and `version matches doctor: 3.0.0-rc.N` prints, where `N` is the candidate number of `SLOPVAC_RC`.
+- **Expect:** the lint run prints `exit=0`, and the summary line starts with `S passed=true documents=1 findings=0`. The help run prints `help exit=0`. The version run prints `version exit=0`, and `version matches doctor:` prints, followed by the value of `$SLOPVAC_SEMVER`.
 - **Expect (negative):** the passing run writes nothing to standard error that carries an `error[` code.
 - **Trace:** `slopvac --help` ("Exit codes: 0 pass"), `docs/contract/lint-report.md` ("summary.passed ... exactly when `lint` exits 0"), `docs/contract/doctor.md` section 2.
 
