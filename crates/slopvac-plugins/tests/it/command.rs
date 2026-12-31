@@ -275,6 +275,9 @@ impl Fixture {
         if let Some(hooks) = setup.provenance_hooks {
             runner = runner.with_provenance_hooks(hooks);
         }
+        if let Some(hooks) = setup.trust_hooks {
+            runner = runner.with_trust_hooks(hooks);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         if json {
@@ -296,6 +299,7 @@ struct Setup<'a> {
     host_api: Option<u64>,
     lock_write_fault: bool,
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
+    trust_hooks: Option<slopvac_plugins::trust::TrustStoreHooks>,
     index_cache_unavailable: Option<&'static str>,
     status_observer: Option<StatusObserver>,
 }
@@ -379,6 +383,12 @@ impl<'a> Setup<'a> {
     /// command holds it.
     fn provenance_hooks(mut self, hooks: slopvac_plugins::provenance::ProvenanceHooks) -> Self {
         self.provenance_hooks = Some(hooks);
+        self
+    }
+
+    /// Run `hooks` around the pins that the trust store holds.
+    fn trust_hooks(mut self, hooks: slopvac_plugins::trust::TrustStoreHooks) -> Self {
+        self.trust_hooks = Some(hooks);
         self
     }
 }
