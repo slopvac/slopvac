@@ -209,7 +209,7 @@ These settings stop the background update check and its notice:
 - The `CI` environment variable
 
 For an install from the channels above, `slopvac self update` prints the upgrade command of your
-channel and stops before any network step.
+channel, or the releases page URL for an archive or `cargo binstall` install, and stops before any network step.
 
 The 24-hour cache is the file `update-check.json` in the first of these directories, on macOS,
 Linux and WSL:

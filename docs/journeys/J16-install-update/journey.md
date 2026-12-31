@@ -352,23 +352,39 @@ rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
 
 ### S10 -- Install a stable release with Homebrew {#S10}
 
-- **Do:** ask GitHub for the latest release, and request the Homebrew formula of the tap and a `slopvac-installer.sh` asset of the latest release and of the candidate's prerelease.
+- **Do:** ask GitHub for the latest release. When it is a stable 3.x release, fetch the metadata of that exact tag and of the candidate's tag. Look for `slopvac-installer.sh` in both asset lists, and check that the Homebrew formula of the tap names the stable tag.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
-latest="$(curl -s --max-time 30 https://api.github.com/repos/slopvac/slopvac/releases/latest | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+api="https://api.github.com/repos/slopvac/slopvac/releases"
+latest="$(curl -fsS --max-time 30 "$api/latest" | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
 echo "latest $latest"
-for u in "https://github.com/slopvac/slopvac/releases/latest/download/slopvac-installer.sh" "https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}/slopvac-installer.sh" "https://raw.githubusercontent.com/slopvac/homebrew-tap/main/Formula/slopvac.rb"; do
-  printf '%s %s\n' "$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -L "$u")" "${u##*/}"
-done
-case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "needs: no stable 3.x release" ;; esac
+case "$latest" in
+  v3.*)
+    for tag in "$latest" "rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"; do
+      curl -fsS --max-time 30 "$api/tags/$tag" | "$VENV/bin/python" -c '
+import json, sys
+release, tag = json.load(sys.stdin), sys.argv[1]
+names = [asset["name"] for asset in release["assets"]]
+assert release["tag_name"] == tag and names, "no release with assets for " + tag
+print(tag, "assets", len(names), "installer", names.count("slopvac-installer.sh"))
+' "$tag" || echo "$tag unverified"
+    done
+    if curl -fsS --max-time 30 -o slopvac.rb https://raw.githubusercontent.com/slopvac/homebrew-tap/main/Formula/slopvac.rb && grep -q -F "/releases/download/$latest/" slopvac.rb; then
+      echo "formula names $latest"
+    else
+      echo "formula pending"
+    fi
+    ;;
+  *) echo "needs: no stable 3.x release" ;;
+esac
 ```
 
-- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the Homebrew formula answers `200`, and `stable 3.x exists` prints. Both `slopvac-installer.sh` requests answer `404`: 3.0.0 ships no shell installer. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
-- **Expect (negative):** no release has a shell installer, and the candidate's prerelease has no formula, so no route of this journey installs a candidate with Homebrew.
+- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, then one line for `v3.x.y` and one for `rc/v3.0.0-rc.N`, each with a positive asset count and `installer 0`, then `formula names v3.x.y`. A tag that prints `unverified` fails the step: a missing release earns no credit for a missing asset. `formula pending` means that the tap does not serve that release yet, and the run records the formula as pending, not passed.
+- **Expect (negative):** neither of the two releases lists a shell installer, and no route of this journey installs a candidate with Homebrew.
 - **Trace:** `docs/release/distribution.md` (What a release contains: a Homebrew formula and no shell installer; the tap serves stable releases), `docs/release/candidates.md`.
-- **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The Homebrew formula therefore has no run, and the replacement path of `self update` (S9) has no successful run either.
+- **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, the step is blocked, not passed, and the run records the reason kind `candidate`. The Homebrew formula therefore has no run, and the replacement path of `self update` (S9) has no successful run either.
 
 ### S11 -- Load the Elvish completion script {#S11}
 
@@ -468,5 +484,5 @@ echo "more than the top page"
   S2 and S3 assert exit 0 and compare both versions with the candidate. S9 runs an installer-managed update through the codes that need no release, and S10 probes the stable-only installer and tap. S11 loads the Elvish script, and S12 derives the man page inventory from the command tree.
   Evidence: `docs/release/distribution.md` (the codes of `self update`), `docs/reference/cli.md` (`slopvac man`, `slopvac completions`) · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-31 · S8, S9, S10 · behavior-change
-  3.0.0 ships no shell installer. S9 reaches the replacement path of `self update` through a hand-written cargo-dist receipt, and S10 probes the Homebrew formula and expects no `slopvac-installer.sh` asset.
+  3.0.0 ships no shell installer. S9 reaches the replacement path of `self update` through a hand-written cargo-dist receipt. S10 reads the asset lists of the exact stable and candidate tags and expects no `slopvac-installer.sh` in them. It also checks that the Homebrew formula names the stable tag.
   Evidence: `docs/contract/policies.md` (section 1.2.1), `docs/contract/threat-model.md` (K16 retired), `docs/release/distribution.md` · by: drop-installer worker

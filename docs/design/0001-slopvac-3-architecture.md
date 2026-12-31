@@ -121,6 +121,8 @@ Distribute data and code plugins as OCI artifacts on GHCR or any registry. Ship 
 
 cargo-dist builds archives and installers and feeds a Homebrew tap (`slopvac/homebrew-tap`). maturin builds binary wheels, so `uvx slopvac` stays the default install. Each release also carries GitHub attestations, an SBOM, and an auditable binary. Release targets: macOS (arm64, x86_64) and Linux (arm64 and x86_64 glibc, x86_64 musl). Amended 2026-11-16: decision 26 supersedes the earlier Windows target and PowerShell installer.
 
+- Amended 2026-12-31: 3.0.0 ships no shell installer. This supersedes the shell installer in this decision and in decision 26. The channels are uv, pip, Homebrew, mise and the signed release archives, which `cargo binstall` reads.
+
 ### 13. Dependabot only
 
 Remove Renovate and use Dependabot for cargo and workflow updates. Patch and security updates merge automatically through `dependabot/fetch-metadata`. This landed for 2.x in [#260](https://github.com/slopvac/slopvac/pull/260), together with a weekly check of the mise and Vale pins. The Vale pin check ends when Vale is removed.
@@ -275,7 +277,7 @@ Port the averaged-perceptron tagger from the `prose` library v3.3.1, which Vale 
 
 Decided 2026-11-16. 3.0 ships with no native Windows support. Windows users run the Linux build under WSL. Inside WSL they install with one of these:
 
-- the shell installer.
+- the shell installer (removed by the 2026-12-31 amendment to decision 12).
 - Homebrew on Linux.
 - `uvx slopvac`.
 
