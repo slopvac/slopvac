@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "5408ddaece48a485fa89c2013efe076a9aeb1235",
+  "commit": "bdcffff66e2671d8b772671fe2c9fdf5166a4bb5",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -408,6 +408,9 @@
         "n": 3
       },
       "human_findings": 4
+    },
+    "core:ai-tells-structure.only-verb-restriction": {
+      "human_findings": 8
     },
     "core:ai-tells-structure.rhetorical-question-transition": {
       "human_findings": 37
