@@ -386,11 +386,14 @@ The runner lints `input` with only this rule enabled.
 It lints under the `normal` profile and the `reference` genre.
 A rule whose `applies_to.genres` leaves out `reference` runs its cases and examples under the first genre it lists.
 It lints in `prose` mode.
-A rule whose `applies_to.modes` leaves out `prose` runs its cases and examples in the first mode it lists, and `input` still lints as written.
+A rule whose `applies_to.modes` leaves out `prose` runs its cases and examples in the first mode it lists.
+In `code-comments` mode the runner lints each `input` as the text of a code comment, the way lint reads the comments of a source file.
+Only the rule kinds that lint runs on code comments execute there, so any other rule reports each of its checks as incomplete, with the reason `engine-rule-not-run`, and counts as unchecked.
 A rule whose `applies_to.genres` names a genre that no built-in genre answers to is invalid, because no lint selects that genre.
 Its cases and examples do not run.
 The runner reports each such genre as an incomplete check of the rule, with the reason `context-genre-unknown` naming the genre, so the rule counts as unchecked.
-A switched-off rule reports nothing, whatever it `applies_to`.
+This holds even when the rule is switched off: the invalid genre wins over the level.
+Any other switched-off rule reports nothing, whatever it `applies_to`.
 
 - `want` is the finding count, or an inclusive `{min, max}` range.
 - `contains` lists strings that each appear in the matched text or message of some finding.
@@ -404,7 +407,7 @@ and `good` as a case with none.
 A diagram structure rule reads a diagram in a fenced `mermaid` or `plantuml` block, so its case inputs and examples hold that block.
 A rule that reads the prose next to a diagram also holds that prose.
 
-The case runner exits 1 when any case or example of a mechanically checkable rule fails, whatever else it could not check. Otherwise it exits 2 when an active rule of a mechanically checkable kind was not checked, which it reports as the warning notice `cases-rule-unchecked` with the rule ids in `data.rules`. Otherwise it exits 0. Judgement rules are documentation only: they never run as cases and never change the exit code.
+The case runner exits 1 when any case or example of a mechanically checkable rule fails, whatever else it could not check. Otherwise it exits 2 when a rule of a mechanically checkable kind was not checked, which it reports as the warning notice `cases-rule-unchecked` with the rule ids in `data.rules`. Otherwise it exits 0. Judgement rules are documentation only: they never run as cases and never change the exit code.
 
 A judgement rule has examples and no cases.
 

@@ -1445,6 +1445,19 @@ impl Engine {
         self.diagram_rules.contains_key(id)
     }
 
+    /// The rules that code-comment mode runs: the lexical and term-casing rules.
+    fn comment_rules(&self) -> impl Iterator<Item = &RuleId> {
+        self.active
+            .iter()
+            .chain(&self.casing_rules)
+            .map(|a| self.sets[a.set].categories()[a.category].rules()[a.rule].id())
+    }
+
+    /// Whether code-comment mode runs `id`.
+    pub(crate) fn runs_on_comments(&self, id: &RuleId) -> bool {
+        self.comment_rules().any(|rule| rule == id)
+    }
+
     /// The loaded rule for a qualified id.
     fn loaded(&self, id: &str) -> Option<&LoadedRule> {
         let Catalog::Loaded(set) = self.catalog.get(id)? else {
@@ -1901,12 +1914,7 @@ impl Engine {
     /// it cannot apply to comments, which is not a failed check. A rule the user enabled by
     /// name (`Settings::named_rules`) goes into a `warning` notice, so the run is incomplete.
     fn comment_notices(&self, genre: &GenreRef) -> Vec<Notice> {
-        let runs: HashSet<&RuleId> = self
-            .active
-            .iter()
-            .chain(&self.casing_rules)
-            .map(|a| self.sets[a.set].categories()[a.category].rules()[a.rule].id())
-            .collect();
+        let runs: HashSet<&RuleId> = self.comment_rules().collect();
         let mut skipped: Vec<&str> = Vec::new();
         for set in &self.sets {
             for rule in set.rules() {

@@ -330,6 +330,88 @@ fn a_rule_that_applies_to_an_unknown_genre_is_unchecked(
     assert_eq!(report.exit_code(), 2);
 }
 
+/// An unknown genre makes a rule invalid even when the run switches the rule off: the
+/// invalid rule reports the genre, counts as unchecked and the run exits 2 (rules.md, "Test
+/// cases").
+#[test]
+fn a_switched_off_rule_that_applies_to_an_unknown_genre_is_unchecked() {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"genres": ["no-such-genre"]},
+            "cases": [{"input": "foo", "want": 1}],
+        }))],
+    )]);
+    let mut s = default_settings().unwrap();
+    s.rule_levels.insert(id("core:cat.r"), Level::Off);
+    let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
+    assert_eq!(
+        reasons(&report),
+        [(Origin::Missing, "unknown genre `no-such-genre`".to_owned())]
+    );
+    let notice = report.unchecked_notice().expect("an unchecked notice");
+    assert_eq!(notice.code.as_str(), "cases-rule-unchecked");
+    assert_eq!(report.exit_code(), 2);
+}
+
+/// A case in `code-comments` mode lints its input as the text of a code comment, as lint reads
+/// a source file, so a fenced block in the input is comment prose, not a Markdown code block
+/// (rules.md, "Test cases").
+#[test]
+fn a_code_comments_case_lints_its_input_as_comment_text() {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"modes": ["code-comments"]},
+            "cases": [{"input": "```\nfoo\n```\n", "want": 1}],
+        }))],
+    )]);
+    let report = run_cases(
+        &Engine::new(vec![set], default_settings().unwrap()).unwrap(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(outcomes(&report), [(Origin::Case(0), true)], "{report}");
+    assert_eq!(report.exit_code(), 0);
+}
+
+/// A rule that code-comment lint never runs, here a metric, is unchecked when its cases run in
+/// `code-comments` mode: neither case passes, each reports the rule as not run, and the run
+/// exits 2 (rules.md, "Test cases").
+#[test]
+fn a_code_comments_rule_of_a_kind_comment_lint_never_runs_is_unchecked() {
+    let rule = common::rule(
+        "r",
+        &json!({"kind": "metric", "metric": "sentence_words", "threshold": 3, "comparison": "gt"}),
+        &json!({
+            "applies_to": {"modes": ["code-comments"]},
+            "cases": [
+                {"input": "One two.", "want": 0},
+                {"input": "One two three four five six.", "want": 1},
+            ],
+        }),
+    );
+    let set = ruleset(vec![common::category("cat", &[rule])]);
+    let report = run_cases(
+        &Engine::new(vec![set], default_settings().unwrap()).unwrap(),
+        None,
+    )
+    .unwrap();
+    let not_run = "the engine does not run this kind, style or metric of rule".to_owned();
+    assert_eq!(
+        reasons(&report),
+        [
+            (Origin::Case(0), not_run.clone()),
+            (Origin::Case(1), not_run)
+        ]
+    );
+    assert_eq!(report.passed(), 0, "{report}");
+    assert_eq!(incomplete_count(&report), 2, "{report}");
+    let notice = report.unchecked_notice().expect("an unchecked notice");
+    assert_eq!(notice.code.as_str(), "cases-rule-unchecked");
+    assert_eq!(report.exit_code(), 2);
+}
+
 fn passed_flags(report: &CaseReport) -> Vec<bool> {
     report
         .results
@@ -925,7 +1007,7 @@ fn the_command_exits_2_on_an_incomplete_check() {
         out,
         "core:cat.bare cases: incomplete: the rule has no cases or checkable examples\n\
          0 passed, 0 failed, 1 incomplete\n\
-         notice[cases-rule-unchecked]: 1 active rule(s) of a mechanically checkable kind were not checked by the case runner\n"
+         notice[cases-rule-unchecked]: 1 rule(s) of a mechanically checkable kind were not checked by the case runner\n"
     );
 }
 

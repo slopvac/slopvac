@@ -78,7 +78,7 @@
       "kind": "notice",
       "retired": false,
       "source": "EngineNotice",
-      "summary": "The case runner could not check active rules of a checkable kind."
+      "summary": "The case runner could not check rules of a checkable kind."
     },
     {
       "catalog": "engine",

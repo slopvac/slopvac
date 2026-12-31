@@ -1059,9 +1059,9 @@ pub(crate) enum EngineNotice {
         count: usize,
         rules: String,
     },
-    /// The case runner could not check active rules of a checkable kind.
+    /// The case runner could not check rules of a checkable kind.
     #[code("cases-rule-unchecked")]
-    #[notice("{count} active rule(s) of a mechanically checkable kind were not checked by the case runner")]
+    #[notice("{count} rule(s) of a mechanically checkable kind were not checked by the case runner")]
     CasesRuleUnchecked {
         #[count]
         count: usize,

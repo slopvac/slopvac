@@ -14,9 +14,12 @@
 //!
 //! A check passes only after the engine executed the rule. A rule that `applies_to` other
 //! genres than the engine's runs its checks under the first genre it lists, and one that
-//! `applies_to` other modes runs them in the first mode it lists, so its cases count. A rule
+//! `applies_to` other modes runs them in the first mode it lists, so its cases count. In
+//! `code-comments` mode a check lints its text as the text of a code comment, as lint reads a
+//! source file, and a rule that mode never runs reports [`Outcome::Incomplete`]. A rule
 //! whose `applies_to.genres` names a genre no built-in genre answers to is invalid and
-//! reports [`Outcome::Incomplete`]. A switched-off rule is skipped and reports nothing.
+//! reports [`Outcome::Incomplete`], even when it is switched off. Any other switched-off rule
+//! is skipped and reports nothing.
 //! An active rule of a kind or style the engine does not implement, and one that has no
 //! cases or checkable examples, report [`Outcome::Incomplete`], never [`Outcome::Passed`]. A
 //! judgement rule is documentation only: it never runs and never reports. An id that
@@ -37,6 +40,7 @@ pub mod cli;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use slopvac_comments::Language;
 use slopvac_context::GenreRegistry;
 use slopvac_model::{GenreRef, Notice, NoticeData, NoticeLevel, RuleId};
 use slopvac_rules::{ApplyMode, Case, LoadedRule, MatchKind, Scope, Want};
@@ -305,7 +309,14 @@ impl Seen {
 }
 
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
-    let linted = engine.lint_outcome(&Input::markdown("case.md", text))?;
+    let comment;
+    let input = if engine.settings.mode == Mode::CodeComments {
+        comment = as_comment(text);
+        Input::comments("case.toml", &comment, Language::Toml)
+    } else {
+        Input::markdown("case.md", text)
+    };
+    let linted = engine.lint_outcome(&input)?;
     let doc = linted.document;
     let mut seen = Seen {
         diagram: linted.diagrams_read > 0,
@@ -318,6 +329,20 @@ fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, Engin
         seen.texts.push(f.message().as_str().to_owned());
     }
     Ok(seen)
+}
+
+/// `text` as the text of a TOML comment: each line that is not blank gets a `# ` marker, so
+/// code-comment mode reads `text` the way it reads the comments of a source file.
+fn as_comment(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            if line.trim().is_empty() {
+                line.to_owned()
+            } else {
+                format!("# {line}")
+            }
+        })
+        .collect()
 }
 
 fn check_case(case: &Case, seen: &Seen) -> Vec<String> {
@@ -491,7 +516,10 @@ fn run_checks(
     rule: &LoadedRule,
     checks: Vec<Check<'_>>,
 ) -> Vec<(Origin, Outcome)> {
-    let unexecuted = isolated.unexecuted(rule);
+    let unexecuted = isolated.unexecuted(rule).or_else(|| {
+        (isolated.settings.mode == Mode::CodeComments && !isolated.runs_on_comments(rule.id()))
+            .then(|| crate::messages::EnginePhrase::RuleNotRun.as_static())
+    });
     let diagram_rule = isolated.runs_diagram_rule(rule.id());
     let prose_only = reads_only_neighbour_prose(rule);
     let mut outcomes = Vec::with_capacity(checks.len());
@@ -550,8 +578,7 @@ fn unknown_genres(genres: &GenreRegistry, rule: &LoadedRule) -> Vec<String> {
 }
 
 /// The mode to run `rule`'s checks in when `applies_to` lists modes and leaves out the
-/// engine's: the first mode listed. The engine runs every mode, and the mode only selects
-/// rules, so the case text still lints as written. `None` when no mode needs to change.
+/// engine's: the first mode listed. `None` when no mode needs to change.
 fn case_mode(engine: &Engine, rule: &LoadedRule) -> Option<Mode> {
     let modes = rule.rule().applies_to.as_ref()?.modes.as_ref()?;
     if modes.contains(&engine.settings.mode.apply_mode()) {
@@ -592,8 +619,9 @@ fn reads_only_neighbour_prose(rule: &LoadedRule) -> bool {
 /// `only`.
 ///
 /// A checkable rule that has no cases and no example reports
-/// [`Outcome::Incomplete`], as does every check of a rule the engine does not execute, and a
-/// rule whose `applies_to.genres` names a genre that no built-in genre answers to.
+/// [`Outcome::Incomplete`], as does every check of a rule the engine does not execute, or does
+/// not execute in the `code-comments` mode its checks run in, and a rule whose
+/// `applies_to.genres` names a genre that no built-in genre answers to, switched off or not.
 /// A judgement rule reports nothing, even when `only` selects it. A run whose rules are all
 /// judgement or switched off is an empty report that exits 0. An id that names no rule is an
 /// error.
