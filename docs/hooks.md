@@ -9,9 +9,10 @@ Put `slopvac` on `PATH` before the first commit. Any install method works:
 ```sh
 brew install slopvac/tap/slopvac
 uv tool install slopvac==3.0.0
+mise use pipx:slopvac
 ```
 
-The shell installer attached to each GitHub release also works.
+`pip install slopvac` and the release archives attached to each GitHub release also work.
 
 Linting `.rst` files also needs a trusted Python interpreter that can import docutils 0.21 or later. Without it, the check is incomplete (see [Formats](guides/formats.md)).
 

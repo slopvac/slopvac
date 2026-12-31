@@ -35,7 +35,8 @@ Pick a channel from the table. uv is the default.
 | uv (default) | `uv tool install slopvac` installs the tool. To run it once without installing, use `uvx slopvac` |
 | pip | `pip install slopvac` installs it into the active environment |
 | Homebrew | `brew install slopvac/tap/slopvac` |
-| Release archive or installer | Downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page |
+| mise | `mise use pipx:slopvac` |
+| Release archive | Downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page. `cargo binstall` reads these archives too |
 
 Release archives carry minisign signatures and GitHub attestations, so you can check that a
 download came from the slopvac release pipeline before you run it. See
@@ -45,15 +46,15 @@ for the command, and [the release public key](https://github.com/slopvac/slopvac
 Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows is supported through
 WSL: inside a WSL distribution, install the Linux build through one of these channels.
 
-- The shell installer and Homebrew on Linux work as on macOS.
+- uv, pip, mise, Homebrew on Linux and the Linux release archives work as on any Linux machine.
 - `uvx slopvac` works without an install.
 
 Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
-To update later, run `slopvac self update`. It updates only an install that the slopvac installer
-made. For any other install it updates nothing and exits with status 2. For a known channel, such
-as pip, uv, Homebrew or mise, the refusal prints the upgrade command of that channel. For an
-unknown install, it points you to the releases page.
+To update later, run `slopvac self update`. It prints the upgrade command of the channel that
+installed slopvac, such as uv, pip, Homebrew or mise, changes nothing and exits with status 2. Run
+that command to upgrade. For a release archive, or an install it cannot place, it points you to the
+releases page.
 
 ## Quick start
 
@@ -207,8 +208,8 @@ These settings stop the background update check and its notice:
 - `NO_UPDATE_NOTIFIER=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, or `DO_NOT_TRACK=1`
 - The `CI` environment variable
 
-`slopvac self update` is an explicit request. It looks up the latest release every time it runs, and
-of the settings above only offline mode stops it.
+For an install from the channels above, `slopvac self update` prints the upgrade command of your
+channel, or the releases page URL for an archive or `cargo binstall` install, and stops before any network step.
 
 The 24-hour cache is the file `update-check.json` in the first of these directories, on macOS,
 Linux and WSL:
@@ -217,7 +218,7 @@ Linux and WSL:
 - `$XDG_CACHE_HOME/slopvac`
 - `$HOME/.cache/slopvac`
 
-When the variable that picks the directory is set but is not valid UTF-8, slopvac does not fall back to the next one. The update notice stays silent and reads no cache. An online `slopvac self update` on an installer-managed install refuses with `self-update-failed` before it sends any request. With `--offline` it still refuses with `offline-network-needed` first, and a copy that the installer does not manage still gets `self-update-unmanaged`.
+When the variable that picks the directory is set but is not valid UTF-8, slopvac does not fall back to the next one. The update notice stays silent and reads no cache.
 
 Offline mode is sticky. When any source turns it on, no other source turns it off.
 

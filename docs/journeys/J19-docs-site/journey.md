@@ -426,7 +426,7 @@ EOF
 - G1: Only one rule page, one category index and one guide are read. The other pages are left to `probe_site.py` and the lychee check of the site build (`docs/site.md`). Unconfirmed.
 - G2: `/api/` itself has no index page, so S6 fetches `/api/slopvac/`. `docs/site.md` lists `/api/` as the Rustdoc path. Unconfirmed.
 - G3: The site and the release are published separately. A run can meet a site built from a later `main`, so a difference between the release that the site describes and the version under test needs the date of P4 before it is triaged. Unconfirmed.
-- G4: The README install line covers `uv tool install` only. J16 covers `uvx`, `pip` and the installers. Out of scope.
+- G4: The README install line covers `uv tool install` only. J16 covers `uvx`, `pip` and the other install channels. Out of scope.
 - G5: The quick start uses `init --skip-agents` and `lint --format json` only. J06 covers `init --force`, `--path`, `--harness` and `--no-skills`. J04 covers `explain --config` and its text, Markdown, `--json` and `--md` forms. J17 covers `reference` to standard output, `--write` and `--check`. J02 and J03 cover the other `lint` options and formats, and J01 covers `--offline`, `--color` and `--no-color`. Out of scope.
 - G6: S10 and S11 have no run in this checkout: S10 needs the browser image of the `site-http` profile, and the formats page of S11 is not on the deployed site yet (404 on 2026-12-24). The theme code is covered by `tests/docs/test_theme_default.py`. Unconfirmed.
 

@@ -83,7 +83,9 @@ impl InstallMethod {
             Self::Wheel(WheelTool::Pip) => "python -m pip install --upgrade slopvac",
             Self::Wheel(WheelTool::UvPip) => "uv pip install --upgrade slopvac",
             Self::Homebrew => "brew upgrade slopvac/tap/slopvac",
-            Self::Mise => "mise upgrade slopvac",
+            // The documented mise route is `mise use pipx:slopvac`; `mise upgrade slopvac` names
+            // no tool of that install and upgrades nothing.
+            Self::Mise => "mise upgrade pipx:slopvac",
             // No crate is published, so `cargo install slopvac` would fetch whoever registers the
             // name. Archive installs without a readable receipt land here too, and a `--git`
             // install builds unreleased code. Callers fall back to the signed releases page.
@@ -859,7 +861,7 @@ mod tests {
                 InstallMethod::Homebrew,
                 Some("brew upgrade slopvac/tap/slopvac"),
             ),
-            (InstallMethod::Mise, Some("mise upgrade slopvac")),
+            (InstallMethod::Mise, Some("mise upgrade pipx:slopvac")),
             (InstallMethod::Cargo, None),
             (InstallMethod::Unknown, None),
         ];

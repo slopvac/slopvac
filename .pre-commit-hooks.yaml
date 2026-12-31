@@ -4,7 +4,7 @@
     Lint staged prose with Slopvac for AI writing patterns, prose quality,
     documentation discipline, and technical-writing constraints.
   # `language: system` runs the `slopvac` binary already on PATH. Install it with
-  # Homebrew, the shell installer, or `uv tool install slopvac`; see docs/hooks.md.
+  # `uv tool install slopvac`, Homebrew or mise; see docs/hooks.md.
   entry: slopvac lint
   language: system
   types_or: [markdown, rst, plain-text, html]
