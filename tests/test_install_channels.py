@@ -96,7 +96,8 @@ def sign_step(name: str) -> dict[str, Any]:
 def test_the_release_signs_every_dist_artifact_but_the_per_build_manifests():
     """Structural: the sign job signs the directory that holds every `artifacts-*` file."""
     job = load(SIGN)["jobs"]["sign"]
-    assert {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True} in downloads(job)
+    # Every artifacts-* but the signatures an earlier attempt of the run uploaded.
+    assert {"pattern": "artifacts-!(minisign)", "path": "artifacts", "merge-multiple": True} in downloads(job)
     assert "release_signing.py sign artifacts" in sign_step("Sign the release artifacts")["run"]
 
 
