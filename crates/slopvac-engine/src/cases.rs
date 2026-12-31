@@ -12,8 +12,14 @@
 //! Each rule runs in an engine of its own with every other rule switched off
 //! ([`Engine::isolate`]), so an unrelated rule cannot change or abort a case.
 //!
-//! A check passes only after the engine executed the rule. An inactive rule (switched off,
-//! or limited by `applies_to` to another genre or mode) is skipped and reports nothing.
+//! A check passes only after the engine executed the rule. A rule that `applies_to` other
+//! genres than the engine's runs its checks under the first genre it lists, and one that
+//! `applies_to` other modes runs them in the first mode it lists, so its cases count. In
+//! `code-comments` mode a check lints its text as the text of a code comment, as lint reads a
+//! source file, and a rule that mode never runs reports [`Outcome::Incomplete`]. A rule
+//! whose `applies_to.genres` names a genre no built-in genre answers to is invalid and
+//! reports [`Outcome::Incomplete`], even when it is switched off. Any other switched-off rule
+//! is skipped and reports nothing.
 //! An active rule of a kind or style the engine does not implement, and one that has no
 //! cases or checkable examples, report [`Outcome::Incomplete`], never [`Outcome::Passed`]. A
 //! judgement rule is documentation only: it never runs and never reports. An id that
@@ -34,10 +40,12 @@ pub mod cli;
 use std::collections::BTreeMap;
 use std::fmt;
 
-use slopvac_model::{Notice, NoticeData, NoticeLevel, RuleId};
-use slopvac_rules::{Case, LoadedRule, MatchKind, Scope, Want};
+use slopvac_comments::Language;
+use slopvac_context::GenreRegistry;
+use slopvac_model::{GenreRef, Notice, NoticeData, NoticeLevel, RuleId};
+use slopvac_rules::{ApplyMode, Case, LoadedRule, MatchKind, Scope, Want};
 
-use crate::{Engine, EngineError, Input, Level};
+use crate::{Engine, EngineError, Input, Level, Mode};
 
 /// Where a checked text comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -244,7 +252,26 @@ impl Engine {
     /// runs. Category weights and budgets stay, and so does the blocklist. Detectors,
     /// taggers, diagram checkers and RST options return to their defaults.
     pub fn isolate(&self, rule: &RuleId) -> Result<Self, EngineError> {
+        self.isolate_in(rule, None, None)
+    }
+
+    /// [`Engine::isolate`], pinned to `genre` and `mode` when they are `Some`: every document
+    /// lints under that genre and in that mode, even when the engine chooses a genre per
+    /// document.
+    fn isolate_in(
+        &self,
+        rule: &RuleId,
+        genre: Option<&GenreRef>,
+        mode: Option<Mode>,
+    ) -> Result<Self, EngineError> {
         let mut settings = self.settings.clone();
+        if let Some(genre) = genre {
+            settings.genre.id = genre.clone();
+            settings.genre_assignments = None;
+        }
+        if let Some(mode) = mode {
+            settings.mode = mode;
+        }
         for other in self.sets.iter().flat_map(|set| set.rules()) {
             if other.id() != rule {
                 settings.rule_levels.insert(other.id().clone(), Level::Off);
@@ -282,7 +309,14 @@ impl Seen {
 }
 
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
-    let linted = engine.lint_outcome(&Input::markdown("case.md", text))?;
+    let comment;
+    let input = if engine.settings.mode == Mode::CodeComments {
+        comment = as_comment(text);
+        Input::comments("case.toml", &comment, Language::Toml)
+    } else {
+        Input::markdown("case.md", text)
+    };
+    let linted = engine.lint_outcome(&input)?;
     let doc = linted.document;
     let mut seen = Seen {
         diagram: linted.diagrams_read > 0,
@@ -295,6 +329,20 @@ fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, Engin
         seen.texts.push(f.message().as_str().to_owned());
     }
     Ok(seen)
+}
+
+/// `text` as the text of a TOML comment: each line that is not blank gets a `# ` marker, so
+/// code-comment mode reads `text` the way it reads the comments of a source file.
+fn as_comment(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            if line.trim().is_empty() {
+                line.to_owned()
+            } else {
+                format!("# {line}")
+            }
+        })
+        .collect()
 }
 
 fn check_case(case: &Case, seen: &Seen) -> Vec<String> {
@@ -419,6 +467,7 @@ fn checks_of(rule: &LoadedRule) -> Vec<Check<'_>> {
 
 fn run_rule(
     engine: &Engine,
+    genres: &GenreRegistry,
     rule: &LoadedRule,
     out: &mut Vec<CaseResult>,
 ) -> Result<(), EngineError> {
@@ -430,30 +479,55 @@ fn run_rule(
         });
     };
     let checks = checks_of(rule);
-    if !engine.running.contains(rule.id().as_str()) {
-        // A switched-off rule, or one limited to another genre or mode, is not active:
-        // nothing is expected of it, so it neither runs nor counts as unchecked.
+    if checks.is_empty() && rule.kind() == MatchKind::Judgement {
+        // A judgement rule with nothing to check is documentation only.
         return Ok(());
     }
-    if checks.is_empty() {
-        // A judgement rule is documentation only: it never runs and never reports.
-        if rule.kind() != MatchKind::Judgement {
+    let unknown = unknown_genres(genres, rule);
+    if !unknown.is_empty() {
+        for genre in unknown {
             push(
                 Origin::Missing,
-                Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoExamples.text()),
+                Outcome::Incomplete(slopvac_context::Error::UnknownGenre(genre).to_string()),
             );
         }
         return Ok(());
     }
-    let isolated = engine.isolate(rule.id())?;
-    let unexecuted = isolated.unexecuted(rule);
+    let Some(isolated) = case_engine(engine, rule)? else {
+        return Ok(());
+    };
+    if checks.is_empty() {
+        push(
+            Origin::Missing,
+            Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoExamples.text()),
+        );
+        return Ok(());
+    }
+    for (origin, outcome) in run_checks(&isolated, rule, checks) {
+        push(origin, outcome);
+    }
+    Ok(())
+}
+
+/// Lint each of `checks` with `isolated`, the engine of [`case_engine`], and judge what
+/// `rule` found, in order.
+fn run_checks(
+    isolated: &Engine,
+    rule: &LoadedRule,
+    checks: Vec<Check<'_>>,
+) -> Vec<(Origin, Outcome)> {
+    let unexecuted = isolated.unexecuted(rule).or_else(|| {
+        (isolated.settings.mode == Mode::CodeComments && !isolated.runs_on_comments(rule.id()))
+            .then(|| crate::messages::EnginePhrase::RuleNotRun.as_static())
+    });
     let diagram_rule = isolated.runs_diagram_rule(rule.id());
     let prose_only = reads_only_neighbour_prose(rule);
+    let mut outcomes = Vec::with_capacity(checks.len());
     for check in checks {
         let outcome = if let Some(reason) = unexecuted {
             Outcome::Incomplete(reason.to_owned())
         } else {
-            match findings_of(&isolated, rule.id(), &check.text) {
+            match findings_of(isolated, rule.id(), &check.text) {
                 // A diagram rule needs a diagram read in full, so any other text proves nothing.
                 // The meta-reference check needs only a fence beside its prose.
                 Ok(seen) if diagram_rule && !(seen.diagram || prose_only && seen.fence) => {
@@ -468,9 +542,67 @@ fn run_rule(
                 ]),
             }
         };
-        push(check.origin, outcome);
+        outcomes.push((check.origin, outcome));
     }
-    Ok(())
+    outcomes
+}
+
+/// The engine that runs `rule`'s checks: `rule` isolated, pinned to the genre of
+/// [`case_genre`] and the mode of [`case_mode`] when it has them. `None` when the rule is
+/// switched off, so nothing is expected of it: it neither runs nor counts as unchecked.
+fn case_engine(engine: &Engine, rule: &LoadedRule) -> Result<Option<Engine>, EngineError> {
+    let genre = case_genre(engine, rule);
+    let mode = case_mode(engine, rule);
+    if genre.is_none() && mode.is_none() && !engine.running.contains(rule.id().as_str()) {
+        return Ok(None);
+    }
+    let isolated = engine.isolate_in(rule.id(), genre.as_ref(), mode)?;
+    Ok(isolated
+        .running
+        .contains(rule.id().as_str())
+        .then_some(isolated))
+}
+
+/// The genres in `rule`'s `applies_to.genres` that `genres` does not hold, in list order. A
+/// rule that names one is invalid: no lint ever selects that genre.
+fn unknown_genres(genres: &GenreRegistry, rule: &LoadedRule) -> Vec<String> {
+    rule.rule()
+        .applies_to
+        .as_ref()
+        .and_then(|a| a.genres.as_ref())
+        .into_iter()
+        .flat_map(|listed| listed.iter())
+        .filter(|g| genres.spec(g.as_str()).is_none())
+        .map(|g| g.as_str().to_owned())
+        .collect()
+}
+
+/// The mode to run `rule`'s checks in when `applies_to` lists modes and leaves out the
+/// engine's: the first mode listed. `None` when no mode needs to change.
+fn case_mode(engine: &Engine, rule: &LoadedRule) -> Option<Mode> {
+    let modes = rule.rule().applies_to.as_ref()?.modes.as_ref()?;
+    if modes.contains(&engine.settings.mode.apply_mode()) {
+        return None;
+    }
+    Some(match modes.first()? {
+        ApplyMode::Prose => Mode::Prose,
+        ApplyMode::CodeComments => Mode::CodeComments,
+    })
+}
+
+/// The genre to run `rule`'s checks under when `applies_to` lists genres: the engine's genre
+/// when the list holds it, else the first genre listed. It does not read `engine.running`,
+/// because an engine that chooses a genre per document runs every genre-limited rule and
+/// drops its findings later, by the genre it detects for the case text. `None` when the rule
+/// names no genres.
+fn case_genre(engine: &Engine, rule: &LoadedRule) -> Option<GenreRef> {
+    let genres = rule.rule().applies_to.as_ref()?.genres.as_ref()?;
+    let current = engine.settings.genre.id.as_str();
+    let chosen = genres
+        .iter()
+        .find(|g| g.as_str() == current)
+        .or_else(|| genres.first())?;
+    GenreRef::new(chosen.as_str()).ok()
 }
 
 /// Whether `rule` is a diagram rule that reads only the prose beside a fence, never the
@@ -487,15 +619,20 @@ fn reads_only_neighbour_prose(rule: &LoadedRule) -> bool {
 /// `only`.
 ///
 /// A checkable rule that has no cases and no example reports
-/// [`Outcome::Incomplete`], as does every check of a rule the engine does not execute.
+/// [`Outcome::Incomplete`], as does every check of a rule the engine does not execute, or does
+/// not execute in the `code-comments` mode its checks run in, and a rule whose
+/// `applies_to.genres` names a genre that no built-in genre answers to, switched off or not.
 /// A judgement rule reports nothing, even when `only` selects it. A run whose rules are all
-/// judgement or inactive is an empty report that exits 0. An id that names no rule is an error.
+/// judgement or switched off is an empty report that exits 0. An id that names no rule is an
+/// error.
 pub fn run_cases(engine: &Engine, only: Option<&RuleId>) -> Result<CaseReport, CasesError> {
+    // The isolated engine of each rule lints under the built-in genres.
+    let genres = slopvac_context::builtin_genres().map_err(|e| EngineError::from_context(&e))?;
     let mut report = CaseReport::default();
     let mut found = false;
     for rule in effective_rules(engine).filter(|r| only.is_none_or(|o| o == r.id())) {
         found = true;
-        run_rule(engine, rule, &mut report.results)?;
+        run_rule(engine, &genres, rule, &mut report.results)?;
     }
     match only {
         Some(id) if !found => Err(CasesError::UnknownRule(id.clone())),

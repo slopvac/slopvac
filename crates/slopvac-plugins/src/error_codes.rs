@@ -223,7 +223,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "binary-input-changed",
-        "A binary file grew between the preflight and the read (section 5.5.6).",
+        "A binary file grew between the preflight and the read (section 5.5.6). The 3.0 CLI reads the file before the preflight, so it never reports this code.",
     ),
     HostCode::new(
         "binary-format-ambiguous",

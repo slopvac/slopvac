@@ -627,7 +627,7 @@ A `fix` that fails for any other reason, such as an I/O error during the write, 
 
 A command that would start a plugin process, such as `review` for its `[review] provider`, reports `plugin-not-code` when the plugin it names is a data plugin. Plugin-protocol.md, section 10, lists it with the other plugin host codes.
 
-The binary runs the `plugins` group. The subcommands `new`, `validate`, `test`, `build` and `publish` are not available yet: each reports `command-not-wired` and exits 2. The codes below are errors that the `slopvac-plugins` library returns. Each one exits 2, because slopvac did not finish the part of the run that it names. The `Raised by` column names the command that reports the code. Plugin-protocol.md, section 10, lists the codes of the plugin host, including `trust-key-missing`, `trust-key-mismatch`, `trust-key-unusable` and `plugin-usage`.
+The binary runs the `plugins` group. It runs `new`, `validate`, `test`, `build` and `publish` itself; the `slopvac-plugins` library's own `run` reports those five as `command-not-wired` and exits 2. The codes below are errors that the `slopvac-plugins` library returns. Each one exits 2, because slopvac did not finish the part of the run that it names. The `Raised by` column names the command that reports the code. Plugin-protocol.md, section 10, lists the codes of the plugin host, including `trust-key-missing`, `trust-key-mismatch`, `trust-key-unusable` and `plugin-usage`.
 
 <!-- codes:sync-trust begin -->
 | Code | Meaning | Raised by |

@@ -676,6 +676,24 @@ fn test_exits_1_when_a_case_fails() {
     sandbox.plugins(&["test", "acme"]).code(1);
 }
 
+/// The case of a rule that `applies_to` another genre than `reference` still runs, under the
+/// first genre the rule lists, so its failure fails the run (rules.md, "Test cases"). It
+/// starts the real binary, which is slower than an engine test, because the engine test
+/// `cases::a_genre_limited_rule_runs_its_cases_under_a_genre_it_applies_to` checks only the
+/// report: only a process proves that `plugins test` turns the failed case into exit 1.
+#[test]
+fn test_exits_1_when_a_case_of_a_genre_limited_rule_fails() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    let file = category(&plugin);
+    edit(&file, "\"want\": 1", "\"want\": 2");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    value["rules"][0]["applies_to"] = serde_json::json!({"genres": ["internal"]});
+    fs::write(&file, serde_json::to_string(&value).unwrap()).unwrap();
+    sandbox.plugins(&["test", "acme"]).code(1);
+}
+
 #[test]
 fn test_exits_2_for_a_rule_with_nothing_to_check() {
     let sandbox = Sandbox::new();
