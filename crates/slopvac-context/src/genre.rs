@@ -184,8 +184,8 @@ pub struct CategoryTable {
     /// Level of the category.
     #[serde(default, deserialize_with = "present_level")]
     pub severity: Option<RuleLevel>,
-    /// Lowest level that a winning category level rises to. A rule that a `rules` entry or no
-    /// layer names keeps its own level.
+    /// Lowest level that a winning category level rises to. A winning `rules` entry or the
+    /// shipped level is not floored.
     #[serde(default, deserialize_with = "present_level")]
     pub minimum_severity: Option<RuleLevel>,
     /// Density budget.

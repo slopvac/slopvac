@@ -52,9 +52,9 @@ impl<'de> Deserialize<'de> for CategoryPatch {
 pub struct CategoryDials {
     /// Level the category reports at.
     pub severity: Option<Level>,
-    /// Lowest level that a winning category level rises to. A rule that a `rules` entry or no
-    /// layer names keeps its own level. `off` means no floor and cancels a floor set by a
-    /// lower layer.
+    /// Lowest level that a winning category level rises to. A winning `rules` entry or the
+    /// shipped level is not floored. `off` means no floor and cancels a floor set by a lower
+    /// layer.
     pub minimum_severity: Option<Level>,
     /// Density budget. `"none"` removes a budget set by a lower layer.
     pub max_per_100_words: Option<Budget>,

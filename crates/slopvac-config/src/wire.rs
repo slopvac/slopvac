@@ -227,9 +227,9 @@ impl JsonSchema for Budget {
 )]
 pub(crate) struct CategoryTable {
     severity: Option<RuleLevel>,
-    /// Lowest level that a winning category level of this category rises to. A rule that a
-    /// `rules` entry or no layer names keeps its own level. `off` means no floor, and it
-    /// cancels a floor set in a lower layer.
+    /// Lowest level that a winning category level of this category rises to. A winning `rules`
+    /// entry or the shipped level is not floored. `off` means no floor, and it cancels a floor
+    /// set in a lower layer.
     minimum_severity: Option<RuleLevel>,
     /// Density budget; above it the category fails even with no error finding. The string
     /// none clears a budget that a lower layer set, so the category has no budget.
