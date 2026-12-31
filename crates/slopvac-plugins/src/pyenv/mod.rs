@@ -62,7 +62,7 @@
 //! executable bits and link targets with the record, and the interpreter's
 //! size and modification time. It hashes nothing. [`ManagedEnv::verify_full`]
 //! hashes every file and the interpreter. `plugins trust` runs it
-//! ([`crate::trust::TrustGate::record_trust`]), and it is the check for
+//! ([`crate::trust::TrustGate::record_trust_held`]), and it is the check for
 //! `plugins status` and `doctor`. An edit that keeps the size and restores the
 //! modification time passes the quick check and fails the full one. Writing
 //! the environment needs the user's own rights, so that gap is residual risk

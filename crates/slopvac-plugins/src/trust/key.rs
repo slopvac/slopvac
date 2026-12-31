@@ -296,6 +296,7 @@ impl TrustStore {
     ///
     /// # Errors
     /// [`TrustError::KeyUnusable`], whatever `make` returns, plus store failures.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn record_with_key(
         &self,
         make: impl FnOnce(&TrustKey) -> Result<TrustRecord, TrustError>,

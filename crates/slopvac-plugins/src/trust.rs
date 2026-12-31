@@ -2,7 +2,8 @@
 //!
 //! Trust is a content hash recorded by `slopvac plugins trust` (mise-style, no
 //! prompts). Nothing else writes it: [`TrustGate::check`] only reads the store,
-//! and the fetch, sync and update code has no handle to [`TrustStore::record`].
+//! and the fetch, sync and update code has no handle to [`HeldPins::record_data`] or
+//! [`TrustGate::record_trust_held`].
 //! A check that allows a spawn writes the private copy of the tree that the
 //! plugin runs from, in the run directory ([`TrustGate::with_run_dir`]). CI can
 //! name hashes in `SLOPVAC_TRUST`. The store lives in the user's state
@@ -1319,10 +1320,12 @@ impl TrustStore {
             .map(|r| r.declaration.diff(new)))
     }
 
-    /// Record trust. Only `slopvac plugins trust` calls this.
+    /// Record trust, under a store lock that this call takes. A test seam: `slopvac plugins
+    /// trust` records through [`HeldPins`], under the lock that held the pins it checked.
     ///
     /// # Errors
     /// Lock, read or write failures.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record(&self, rec: TrustRecord) -> Result<(), TrustError> {
         self.update(|f| {
             f.schema_version = SCHEMA_VERSION;
@@ -2270,13 +2273,13 @@ impl TrustGate {
         ))
     }
 
-    /// What `slopvac plugins trust` does: verify the tree and, for a managed
-    /// Python environment, run its full check, then record the hash.
+    /// The checks and record of [`Self::record_trust_held`], under a store lock that this call
+    /// takes, with no pins held. A test seam: no production path records trust without holding
+    /// the pins that the plugin's signature was checked against.
     ///
     /// # Errors
-    /// [`TrustError::Tree`] when the tree no longer matches,
-    /// [`TrustError::PythonEnv`] when the environment does not, a refused
-    /// spec, plus store failures.
+    /// As [`Self::record_trust_held`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record_trust(
         &self,
         vp: &VerifiedPlugin,
@@ -2288,13 +2291,16 @@ impl TrustGate {
             .record_with_key(|key| self.trust_record(vp, spec, python, key, now))
     }
 
-    /// [`Self::record_trust`] under the lock that `pins` holds, into the store that `pins`
-    /// read: so the pins that the caller checked the plugin's signature against are the store's
-    /// pins when the record is written, and a `pin` or `rotate` that starts after that check
-    /// waits until `pins` drops. `slopvac plugins trust` records a code plugin through this.
+    /// What `slopvac plugins trust` does for a code plugin: verify the tree and, for a managed
+    /// Python environment, run its full check, then record the hash under the lock that `pins`
+    /// holds, into the store that `pins` read. So the pins that the caller checked the plugin's
+    /// signature against are the store's pins when the record is written, and a `pin` or
+    /// `rotate` that starts after that check waits until `pins` drops.
     ///
     /// # Errors
-    /// As [`Self::record_trust`].
+    /// [`TrustError::Tree`] when the tree no longer matches,
+    /// [`TrustError::PythonEnv`] when the environment does not, a refused
+    /// spec, plus store failures.
     pub fn record_trust_held(
         &self,
         pins: &HeldPins,
