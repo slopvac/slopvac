@@ -664,6 +664,7 @@ Cut the strawman half of a contrastive frame
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** off in `explanation`.
 - **Scope.** prose
 - **What.** Flags a sentence that denies a claim nobody made in order to state its real one.
 - **Why.** The negated half answers a claim nobody made, so the reader reads a strawman before the fact.
@@ -3078,6 +3079,7 @@ Judge whether a contrast names a real alternative
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
+- **Genre levels.** off in `explanation`.
 - **Scope.** paragraph
 - **What.** Checks for a contrast against an alternative nobody proposed.
 - **Why.** A contrast with an alternative nobody proposed delays the statement of what the thing is, and it asks the reader to hold a position they never had.

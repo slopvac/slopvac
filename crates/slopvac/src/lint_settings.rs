@@ -2287,6 +2287,26 @@ pub fn config_sources(files: &[(String, bool)]) -> Vec<ConfigSource> {
 #[cfg(test)]
 pub(crate) mod tests {
 
+    /// A run checks the keys of a plugin's genres but not those of the core's, so a built-in
+    /// genre that names no rule or category of the core would be read and then ignored. Every
+    /// built-in genre's chain is checked here, as a run checks a plugin's.
+    #[test]
+    fn every_built_in_genre_names_only_core_rules_and_categories() {
+        let rules = Catalog::load().expect("the rules load");
+        let mut unknown = Vec::new();
+        for id in super::genre_registry().ids() {
+            let layers = super::core_presets().genre_chain(id);
+            assert!(!layers.is_empty(), "the genre {id} has no chain");
+            for layer in layers {
+                let mut notes = RuleNotes::default();
+                check_names(&layer, &rules, Path::new("."), &mut notes)
+                    .unwrap_or_else(|located| panic!("the genre {id}: {}", located.error));
+                unknown.extend(notes.unknown.iter().map(|u| format!("{id}: {}", u.rule())));
+            }
+        }
+        assert_eq!(unknown, Vec::<String>::new());
+    }
+
     /// The `core:legacy-*` presets are not in the core plugin: the binary embeds them apart, and
     /// they read a bare key as a core rule too. Each must parse, and none names the old id.
     #[test]

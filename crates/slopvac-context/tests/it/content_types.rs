@@ -96,7 +96,7 @@ fn rule_levels_follow_the_content_type() {
         RuleLevel::Off
     );
     assert_eq!(
-        reg.rules("explanation").unwrap()["prose-scope.contrastive-inversion-frames"],
+        reg.rules("explanation").unwrap()["ai-tells-structure.contrastive-inversion-frames"],
         RuleLevel::Off
     );
     // A content type inherits the consumer tolerance and adds none of its own.
