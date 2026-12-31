@@ -22,10 +22,10 @@ const CLEAN: &str = "// Parse the input.\nfn main() {}\n";
 
 /// The default rules that read no comment, sorted: the rules of
 /// kind metric, structure and vocabulary in `crates/slopvac-plugin-loader/core/categories`
-/// and no capitalization rule that checks the sentence style, and the vocabulary rule
-/// `core:terms.casing` of the terms rule set (`slopvac-engine/src/terms.rs`). The STE rules
-/// ship off, so none of them is listed.
-const NOT_RUN_BY_DEFAULT: [&str; 14] = [
+/// and no capitalization rule that checks the sentence style. The term-casing rule
+/// `core:terms.casing` reads comments, so it is not listed. The STE rules ship off, so none of
+/// them is listed.
+const NOT_RUN_BY_DEFAULT: [&str; 13] = [
     "core:ai-tells-content-shape.adjective-per-noun-spray",
     "core:ai-tells-formatting.bold-spray",
     "core:ai-tells-formatting.em-dash-density",
@@ -39,7 +39,6 @@ const NOT_RUN_BY_DEFAULT: [&str; 14] = [
     "core:prose-craft.sentence-length",
     "core:prose-discipline.run-on",
     "core:prose-format.prose-block",
-    "core:terms.casing",
 ];
 
 /// Lint `file` (relative to a fresh project with `config`) and return the exit code and report.

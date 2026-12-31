@@ -251,8 +251,8 @@ impl<'a> Input<'a> {
     /// Only the prose of the comments is read, and a finding points at its exact bytes in
     /// `source`. As in 2.x `--mode code-comments`:
     ///
-    /// - The tokens, pattern and substitution rules run, and the capitalization rules the
-    ///   engine runs. A comment is the unit for every one of them, whatever the `scope` of
+    /// - The tokens, pattern, substitution and term-casing rules run, and the capitalization
+    ///   rules the engine runs. A comment is the unit for every one of them, whatever the `scope` of
     ///   the rule, and its text carries the context `code-comment`.
     /// - Every other active rule is listed in one `info` notice, `comment-rules-not-run`,
     ///   with their ids in `data.rules`. The run stays complete. A rule the user enabled by name
@@ -1649,7 +1649,9 @@ impl Engine {
             scratch: DetectorScratch::default(),
         };
         let mut findings = run.lexical()?;
-        // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
+        // Code-comment mode runs the lexical and term-casing rules only; `comment_notices`
+        // lists the rest.
+        findings.extend(run.term_casing()?);
         let mut diagram_notices = Vec::new();
         let mut diagrams_read = 0;
         let mut diagrams_dispatched = 0;
@@ -1657,7 +1659,6 @@ impl Engine {
         seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
             findings.extend(run.vocabulary()?);
-            findings.extend(run.term_casing()?);
             findings.extend(run.metrics()?);
             findings.extend(run.structure()?);
             let diagrams = run.diagrams()?;
@@ -1903,6 +1904,7 @@ impl Engine {
         let runs: HashSet<&RuleId> = self
             .active
             .iter()
+            .chain(&self.casing_rules)
             .map(|a| self.sets[a.set].categories()[a.category].rules()[a.rule].id())
             .collect();
         let mut skipped: Vec<&str> = Vec::new();

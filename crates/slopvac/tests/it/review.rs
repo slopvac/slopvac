@@ -279,3 +279,18 @@ fn a_review_of_a_comparison_past_the_work_budget_names_the_revised_file() {
         "{stderr}"
     );
 }
+
+/// A `--config` file that does not exist stops a review with `config-not-found`, the code that
+/// `lint` gives it (bead slopvac-8l4.23.177.131).
+#[test]
+fn a_missing_config_file_is_config_not_found() {
+    let dir = project();
+    let out = slopvac(dir.path())
+        .args(["review", "new.md", "--original", "old.md"])
+        .args(["--config", "missing.toml", "--dry-run"])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[config-not-found]:"), "{stderr}");
+}

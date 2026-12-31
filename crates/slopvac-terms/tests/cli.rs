@@ -1320,3 +1320,93 @@ fn suggest_accept_refuses_a_target_that_changed_after_its_check() {
     assert_eq!(std::fs::read_to_string(&vocab).unwrap(), edited);
     assert!(buf.is_empty(), "{}", String::from_utf8_lossy(&buf));
 }
+
+/// Review r4, P1: `terms add`, `remove` and `import` edit the snapshot of their target that
+/// the pattern check passed. An editor replaces a valid target with one whose pattern does not
+/// compile once the check has passed, and the change is refused: the file keeps the editor's
+/// bytes and the change writes nothing.
+#[rstest::rstest]
+#[case::add(&["add", "Zephyr"])]
+#[case::remove(&["remove", "Zorblax"])]
+#[case::import(&["import", "--from", "vale", "accept.txt"])]
+fn a_change_refuses_a_target_that_changed_after_its_check(#[case] args: &[&str]) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(dir.join("accept.txt"), "Zephyr\n").unwrap();
+    let vocab = dir.join("vocab.toml");
+    let checked = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\n";
+    let edited = format!("{checked}\n[[patterns]]\npattern = 'ACME-('\n");
+    std::fs::write(&vocab, checked).unwrap();
+    let checks = std::cell::Cell::new(0);
+    let patterns = |path: &Path, shown: &str, file: &slopvac_terms::TermsFile| {
+        checks.set(checks.get() + 1);
+        if file.patterns.iter().any(|p| p.pattern == "ACME-(") {
+            return Err(slopvac_terms::TermsError::Entry {
+                path: shown.to_owned(),
+                message: "ACME-(".to_owned(),
+                number: Some(1),
+                problem: slopvac_terms::EntryProblem::PatternInvalid,
+            });
+        }
+        if path == vocab {
+            std::fs::write(&vocab, &edited).unwrap();
+        }
+        Ok(())
+    };
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(&dir, path)?]);
+    let source =
+        slopvac_terms::cli::SuggestSource::new(&given, slopvac_terms::cli::SUGGEST_INPUT_BYTES)
+            .with_pattern_check(&patterns);
+    let mut argv = vec!["terms"];
+    argv.extend_from_slice(args);
+    argv.extend_from_slice(&["--files", "vocab.toml"]);
+    let m = command().try_get_matches_from(argv).unwrap();
+    let mut buf = Vec::new();
+
+    let result = slopvac_terms::cli::run_in_project(
+        &m,
+        &dir,
+        &slopvac_terms::cli::Project::in_dir(&dir),
+        &Compared,
+        &mut buf,
+        &source,
+    );
+
+    assert!(
+        matches!(
+            result,
+            Err(slopvac_terms::TermsError::Write {
+                problem: slopvac_terms::WriteProblem::Conflict,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert_eq!(checks.get(), 1);
+    assert_eq!(std::fs::read_to_string(&vocab).unwrap(), edited);
+    assert!(buf.is_empty(), "{}", String::from_utf8_lossy(&buf));
+}
+
+/// A `--files` file that a read names must exist: `check` and `list` refuse a missing one as
+/// `lint` refuses a listed terms file it cannot read, rather than reading no terms from it
+/// (bead slopvac-8l4.23.177.132). A change creates the file, as `add` above shows.
+#[test]
+fn a_read_refuses_a_missing_files_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("e.md"), "Use Github.\n").unwrap();
+    for args in [
+        &["check", "--files", "nope.toml", "e.md"][..],
+        &["list", "--files", "nope.toml"][..],
+    ] {
+        let mut argv = vec!["terms"];
+        argv.extend_from_slice(args);
+        let m = command().try_get_matches_from(argv).unwrap();
+        let mut buf = Vec::new();
+        let result = run(&m, dir.path(), &mut buf);
+        assert!(
+            matches!(result, Err(slopvac_terms::TermsError::Io { .. })),
+            "{args:?}: {result:?}"
+        );
+        assert_eq!(String::from_utf8(buf).unwrap(), "", "{args:?}");
+    }
+}

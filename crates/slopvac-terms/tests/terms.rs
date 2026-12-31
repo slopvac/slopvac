@@ -1067,3 +1067,21 @@ fn an_unknown_key_of_a_pattern_names_its_entry() {
         if key == "patterns[1].flags" && p == "patterns[1]")
     );
 }
+
+/// A term of more than one word takes no plural ending in the casing check: `Cloud runs` is a
+/// noun and a verb, not the plural of `Cloud Run` (bead slopvac-8l4.23.177.128). The bare and
+/// the possessive forms still match.
+#[test]
+fn a_multi_word_term_takes_no_plural_ending() {
+    let terms = TermSet::new([term("Cloud Run"), term("Zephyr")]);
+    let found = |text: &str| -> Vec<String> {
+        terms
+            .check_casing(text, &[])
+            .into_iter()
+            .map(|f| f.found)
+            .collect()
+    };
+    assert_eq!(found("zephyr Cloud runs on Zephyr."), ["zephyr"]);
+    assert_eq!(found("The Cloud run failed."), ["Cloud run"]);
+    assert_eq!(found("The Cloud run's logs."), ["Cloud run"]);
+}

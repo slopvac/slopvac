@@ -103,6 +103,7 @@ impl Severities {
             // it is its own entry. The name is debug-quoted and not escaped, as before:
             // slopvac-8l4.21.26 tracks the fix.
             let code = LintOptionError::UnknownStyle {
+                location: String::new(),
                 name: String::new(),
                 shipped: String::new(),
             }

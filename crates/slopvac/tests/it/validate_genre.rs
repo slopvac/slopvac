@@ -411,3 +411,88 @@ fn the_same_plugin_id_failing_from_two_sources_is_refused_twice() {
         "{out}"
     );
 }
+
+/// `validate` with no document checks the config as `lint` checks it against the catalogue:
+/// a `[[genres]]` block that names no registered genre and a style that does not ship are each
+/// a problem of the config (bead slopvac-8l4.23.177.124). `lint_engine.rs` pins that `lint`
+/// refuses the style.
+#[test]
+fn validate_refuses_the_catalogue_checks_that_lint_refuses() {
+    let cases = [
+        (
+            "schema_version = 3\n\n[[genres]]\ngenre = \"adr\"\nfiles = [\"rec/**\"]\n",
+            "error[config-invalid-value]",
+        ),
+        (
+            "schema_version = 3\nstyles = [\"nope\"]\n",
+            "error[unknown-style]: project slopvac.toml:2:1: unknown style \"nope\";",
+        ),
+    ];
+    for (config, id) in cases {
+        let project = Project::new(config);
+        project.write("rec/a.md", "# Title\n");
+
+        let (code, out) = project.validate(&[]);
+
+        assert_eq!(code, 1, "{config}: {out}");
+        assert!(out.starts_with(id), "{config}: {out}");
+        assert!(out.ends_with("1 problem(s)\n"), "{config}: {out}");
+    }
+}
+
+/// Review r4, P2: an unknown style names the setting that won, as a path from the directory
+/// `validate` runs in, so a run over several projects tells the user which file to fix: a
+/// fragment that `a/slopvac.toml` extends, `b` and `c` whose files share a name, and a project
+/// outside that directory, whose path stays redacted.
+#[test]
+fn an_unknown_style_names_the_file_of_the_styles_setting() {
+    let bad = "schema_version = 3\nstyles = [\"nope\"]\n";
+    let project = Project::new(EMPTY_CONFIG);
+    project.write("a/base.toml", bad);
+    project.write(
+        "a/slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    project.write("b/slopvac.toml", bad);
+    project.write("c/slopvac.toml", bad);
+    project.write("../outside/slopvac.toml", bad);
+    let documents = ["a/x.md", "b/x.md", "c/x.md", "../outside/x.md"];
+    for document in documents {
+        project.write(document, "# Title\n");
+    }
+
+    let (code, out) = project.validate(&documents);
+
+    assert_eq!(code, 1, "{out}");
+    let places: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("error[unknown-style]: "))
+        .filter_map(|rest| rest.split_once(": unknown style \"nope\";"))
+        .map(|(place, _)| place)
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "extends a/base.toml:2:1",
+            "project b/slopvac.toml:2:1",
+            "project c/slopvac.toml:2:1",
+            "project <external>/slopvac.toml:2:1",
+        ],
+        "{out}"
+    );
+}
+
+/// A `[[genres]]` block that names a built-in genre passes.
+#[test]
+fn a_genres_block_with_a_registered_genre_passes() {
+    let project = Project::new(
+        "schema_version = 3\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"rec/**\"]\n",
+    );
+
+    let (code, out) = project.validate(&[]);
+
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 1 file(s): 0 problem(s)\n")
+    );
+}

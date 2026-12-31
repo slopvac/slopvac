@@ -1042,7 +1042,7 @@ pub(crate) enum EngineNotice {
     /// Nonlexical rules do not run on comments.
     #[code("comment-rules-not-run")]
     #[notice(
-        "{count} active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: {rules}"
+        "{count} active rule(s) do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: {rules}"
     )]
     CommentRules {
         #[count]
@@ -1052,7 +1052,7 @@ pub(crate) enum EngineNotice {
     /// Rules the user enabled by name cannot run on comments.
     #[code("comment-rule-named-not-run")]
     #[notice(
-        "{count} rule(s) you enabled by name do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: {rules}"
+        "{count} rule(s) you enabled by name do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: {rules}"
     )]
     CommentRuleNamed {
         #[count]

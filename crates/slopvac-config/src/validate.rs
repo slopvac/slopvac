@@ -125,6 +125,14 @@ pub trait ContentChecks {
     /// Check the plugins that `config` lists with a path source.
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
 
+    /// Check the settings of `config` that need the rule catalogue, as `lint` checks them: the
+    /// rule, category and style names, and the genre of each `[[genres]]` block. The default
+    /// checks nothing.
+    fn settings(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding> {
+        let _ = (config, cwd);
+        Vec::new()
+    }
+
     /// Check the genre that the document at `file` names in its front
     /// matter or a directive against the genres that `lint` registers for it: the built-in ones
     /// and those of the plugins that `config`, the config that governs the document, lists. A
@@ -378,6 +386,9 @@ fn check_config_once(
     }
     report.warnings.extend(terms.warnings);
     for finding in checks.plugins(config, cwd) {
+        add_finding(report, finding);
+    }
+    for finding in checks.settings(config, cwd) {
         add_finding(report, finding);
     }
 }

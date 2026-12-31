@@ -421,6 +421,13 @@ fn failed_as(
         // A read never writes; a write refusal reads as a file that cannot be reached.
         TermsError::Io { .. } | TermsError::Write { .. } => say(&TermsMessage::NotReadable),
         TermsError::TooLarge { cap, .. } => say(&TermsMessage::TooLarge { cap: *cap }),
+        TermsError::Parse {
+            at: Some((line, column)),
+            ..
+        } => say(&TermsMessage::MalformedAt {
+            line: *line,
+            column: *column,
+        }),
         TermsError::Parse { .. } => say(&TermsMessage::Malformed),
         TermsError::MissingSchemaVersion { .. } => {
             say(&TermsMessage::NoSchemaVersion { version: version() })
@@ -434,6 +441,12 @@ fn failed_as(
         TermsError::SchemaVersion { .. } => {
             say(&TermsMessage::SchemaVersionUnsupported { version: version() })
         }
+        TermsError::UnknownKey {
+            parent: Some(entry),
+            ..
+        } => say(&TermsMessage::UnknownKeyIn {
+            entry: entry.clone(),
+        }),
         TermsError::UnknownKey { .. } => say(&TermsMessage::UnknownKey),
         TermsError::Entry {
             number: Some(number),
@@ -788,6 +801,33 @@ mod tests {
     use slopvac_engine::Input;
 
     const SENTINEL: &str = "SENTINEL-NOT-A-TERMS-FILE {{{";
+
+    /// A terms file that does not load is refused with the place of the problem: the entry
+    /// that holds an unknown key, and the line and column the parser points at for a missing
+    /// field or a value of the wrong type. The key and the value stay out (bead
+    /// slopvac-8l4.23.177.135).
+    #[test]
+    fn a_refused_terms_file_names_the_place_of_the_problem() {
+        let refusal = |error: TermsError| {
+            let what = TermsMessage::LoadTermsFile;
+            let refused = failed_as("t.toml".to_owned(), &what, &error, &UpgradeHelp::default());
+            assert_eq!(refused.code, "terms-invalid");
+            refused.to_string()
+        };
+        let unknown = refusal(TermsError::UnknownKey {
+            path: "t.toml".to_owned(),
+            key: "terms[2].zz-secret".to_owned(),
+            parent: Some("terms[2]".to_owned()),
+        });
+        assert!(unknown.contains("terms[2]"), "{unknown}");
+        assert!(!unknown.contains("zz-secret"), "{unknown}");
+        let text = "schema_version = 3\n\n[[terms]]\nterm = 3\n";
+        let Err(malformed) = slopvac_terms::TermsFile::parse("t.toml", text) else {
+            panic!("a term that is a number is refused");
+        };
+        let malformed = refusal(malformed);
+        assert!(malformed.contains("line 4"), "{malformed}");
+    }
 
     /// A local config in a directory named `plugin:local` names its files on disk, so its
     /// `terms.files` and `terms.blocklists` stay, resolved against that directory. Its

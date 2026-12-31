@@ -17,7 +17,7 @@ The PyPI trusted publisher owner is the `slopvac` GitHub organisation. The relea
 
 The 2.x registration of `publish-lint.yml` is no longer used: the workflow is gone, and 2.x is frozen at the `v2.18.1` tag.
 
-The plugin SDK is a separate PyPI project, `slopvac-plugin`, and `publish-plugin-sdk.yml` uploads it. The project does not exist yet. Before the first SDK release, add a pending publisher at <https://pypi.org/manage/account/publishing/>. Use project name `slopvac-plugin`, workflow name `publish-plugin-sdk.yml`, and the same owner, repository and environment as above. Release-please tags the SDK `slopvac-plugin-vX.Y.Z`, and that tag starts the workflow. No other workflow uploads to PyPI.
+The plugin SDK is a separate PyPI project, `slopvac-plugin`, and `publish-plugin-sdk.yml` uploads it. The project exists on PyPI and holds releases 0.2.0 and 0.2.1. Its trusted publisher is workflow `publish-plugin-sdk.yml`, with the same owner, repository and environment as above. To register it again, for example on a new project, add a publisher at <https://pypi.org/manage/account/publishing/> with those values. Release-please tags the SDK `slopvac-plugin-vX.Y.Z`, and that tag starts the workflow. No other workflow uploads to PyPI.
 
 ## The `pypi` environment
 

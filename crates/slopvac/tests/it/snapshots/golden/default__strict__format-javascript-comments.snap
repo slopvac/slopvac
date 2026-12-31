@@ -492,12 +492,11 @@ expression: document
           "core:diagram.prose-restates-labels",
           "core:prose-craft.sentence-length",
           "core:prose-discipline.run-on",
-          "core:prose-format.prose-block",
-          "core:terms.casing"
+          "core:prose-format.prose-block"
         ]
       },
       "level": "info",
-      "message": "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing"
+      "message": "13 active rule(s) do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block"
     }
   ],
   "warnings": 0,

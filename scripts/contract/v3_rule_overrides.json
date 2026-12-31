@@ -1780,9 +1780,9 @@
     }
   },
   "ai-tells-formatting.emoji-list-markers": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review). The owner's rule review (2026-12-24, rule 163) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review). The owner's rule review (2026-12-24, rule 163) sets the rule text. The leading white space of a line is possessive, so a long run of it does not backtrack past the match limit (slopvac-8l4.23.177.133); no list marker starts with white space, so the matches are the same.",
     "source_pattern_sha256": "659746c575f93e8502d3e1252fb8b79c2f21693644caed0c4e5756e62b2fc858",
-    "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
+    "pattern": "(?m)^[ \\t]*+(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
     "fields": {
       "exclude_blocks": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6957,7 +6957,9 @@
     }
   },
   "prose-craft.command-prompt": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 167) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 167) sets the rule text, which the frozen 2.x YAML does not carry. The leading white space of a line is possessive, so a long run of it does not backtrack past the match limit (slopvac-8l4.23.177.133); no prompt starts with white space, so the matches are the same.",
+    "source_pattern_sha256": "3ae0f5656602e28b1274ecfd75d385b88609c67924d18c4b0a9bce9b469aadbd",
+    "pattern": "(?m)^[ \\t]*+(?:\\$|❯|PS[ \\t]*[A-Za-z]:\\\\[^\\n>]*>)[ \\t]+[A-Za-z_./~-]",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

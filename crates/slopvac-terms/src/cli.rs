@@ -152,14 +152,16 @@ fn add_command() -> Command {
         .arg(files_arg())
 }
 
-/// The terms files of the command, and whether each must exist: a file that `--files` names, or
-/// the default file, is skipped when it is missing, and a file the config lists is not.
+/// The terms files of the command, and whether each must exist: the default file, and a file
+/// that `--files` names for a change, is skipped when it is missing; a file that `--files` names
+/// for a read, and a file the config lists, is not.
 fn term_files(name: &str, m: &ArgMatches, cwd: &Path, project: &Project) -> (Vec<PathBuf>, bool) {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
         .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
     if !given.is_empty() {
-        (given, false)
+        // A change creates the file it names; a read refuses a file that is not there.
+        (given, !writes(name, m))
     } else if writes(name, m) {
         (project.write.iter().cloned().collect(), false)
     } else {
@@ -350,6 +352,27 @@ impl CheckedFiles {
     }
 }
 
+/// Open the terms file `file`, the first a change names, for the change to edit, refusing it
+/// when a read of it would refuse its patterns, so a change never rewrites a file that `lint`
+/// cannot load. The change edits the snapshot that the check passed, so a change made since
+/// then fails the save as a conflict. A missing file starts a new document.
+fn open_checked(
+    file: &Path,
+    cwd: &Path,
+    source: &SuggestSource<'_>,
+) -> Result<TermsDoc, TermsError> {
+    let shown = label(cwd, file);
+    let text = match crate::read::read(file, &shown, crate::MAX_TERMS_FILE_BYTES) {
+        Ok(text) => text,
+        Err(crate::read::ReadFailure::Missing(_)) => return Ok(TermsDoc::default()),
+        Err(crate::read::ReadFailure::Error(e)) => return Err(e),
+    };
+    if let Some(check) = source.patterns {
+        check(file, &shown, &TermsFile::parse(&shown, &text)?)?;
+    }
+    TermsDoc::from_snapshot(&shown, text)
+}
+
 fn io_err(e: &std::io::Error) -> TermsError {
     TermsError::Io {
         path: "output".to_owned(),
@@ -525,7 +548,8 @@ fn cmd_search(
 fn cmd_add(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    file: &Path,
+    mut doc: TermsDoc,
     saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
@@ -547,8 +571,6 @@ fn cmd_add(
         ignore_case,
         case_sensitive,
     };
-    let file = &paths[0];
-    let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     doc.add(&entry)?;
     doc.save_through(saver, file, &label(cwd, file))?;
     let mode = if ignore_case {
@@ -569,13 +591,12 @@ fn cmd_add(
 fn cmd_remove(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    file: &Path,
+    mut doc: TermsDoc,
     saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
     let term = required(m, "term");
-    let file = &paths[0];
-    let mut doc = TermsDoc::open_labeled(file, &label(cwd, file))?;
     if doc.remove(term) {
         doc.save_through(saver, file, &label(cwd, file))?;
         let removed = TermsText::Removed { term: term.clone() };
@@ -820,7 +841,8 @@ fn cmd_suggest(
 fn cmd_import(
     m: &ArgMatches,
     cwd: &Path,
-    paths: &[PathBuf],
+    target: &Path,
+    mut doc: TermsDoc,
     saver: &dyn Save,
     out: &mut dyn Write,
 ) -> Result<i32, TermsError> {
@@ -829,8 +851,6 @@ fn cmd_import(
     let file = required(m, "file");
     let text = read_input(cwd, file, crate::MAX_TERMS_FILE_BYTES)?;
     let imported = import::parse(&label(cwd, &cwd.join(file)), source, &text)?;
-    let target = &paths[0];
-    let mut doc = TermsDoc::open_labeled(target, &label(cwd, target))?;
     let (mut added, mut existing) = (0, 0);
     for w in &imported.words {
         if doc.contains(w) {
@@ -1021,10 +1041,31 @@ pub fn run_in_project(
     match name {
         "list" => cmd_list(m, cwd, read, out, source),
         "search" => cmd_search(m, cwd, read, out, source),
-        "add" => cmd_add(m, cwd, &paths, saver, out),
-        "remove" => cmd_remove(m, cwd, &paths, saver, out),
+        "add" => cmd_add(
+            m,
+            cwd,
+            &paths[0],
+            open_checked(&paths[0], cwd, source)?,
+            saver,
+            out,
+        ),
+        "remove" => cmd_remove(
+            m,
+            cwd,
+            &paths[0],
+            open_checked(&paths[0], cwd, source)?,
+            saver,
+            out,
+        ),
         "check" => cmd_check(m, cwd, read, out, source),
-        "import" => cmd_import(m, cwd, &paths, saver, out),
+        "import" => cmd_import(
+            m,
+            cwd,
+            &paths[0],
+            open_checked(&paths[0], cwd, source)?,
+            saver,
+            out,
+        ),
         "suggest" => cmd_suggest(m, cwd, read, saver, out, source),
         _ => Ok(2),
     }

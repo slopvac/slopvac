@@ -529,7 +529,7 @@ expression: document
         ]
       },
       "level": "info",
-      "message": "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list"
+      "message": "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution, capitalization and term-casing rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:ste-descriptive.paragraph-too-many-sentences, core:ste-descriptive.sentence-too-long-descriptive, core:ste-nouns.multiword-noun-too-long, core:ste-procedural.sentence-too-long-procedural, core:ste-punctuation.colon-terminates-sentence-for-count, core:ste-sentences.complex-text-not-in-vertical-list"
     }
   ],
   "warnings": 1,

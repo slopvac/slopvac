@@ -551,7 +551,21 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
-    validate_reported(config, rules, &mut ReportedRenames::default())
+    validate_reported(config, rules, &mut ReportedRenames::default(), None)
+}
+
+/// As [`validate_located`], for `slopvac validate`, which checks the configs of several
+/// projects in one run: an unknown style shows its file from `cwd`, the directory of the run,
+/// as two projects can name their config files alike.
+///
+/// # Errors
+/// As [`validate`].
+pub(crate) fn validate_from(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    cwd: &Path,
+) -> Result<Vec<Notice>, Box<Located>> {
+    validate_reported(config, rules, &mut ReportedRenames::default(), Some(cwd))
 }
 
 /// As [`validate`], for one config of a run that checks several: a renamed key that
@@ -565,7 +579,7 @@ pub(crate) fn validate_in_run(
     rules: &Catalog,
     reported: &mut ReportedRenames,
 ) -> Result<Vec<Notice>, CliError> {
-    validate_reported(config, rules, reported).map_err(|located| located.error)
+    validate_reported(config, rules, reported, None).map_err(|located| located.error)
 }
 
 /// The renamed keys that a run has reported, by the file that holds each key and not by the
@@ -623,11 +637,13 @@ fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<FileIde
     ))
 }
 
-/// The notices of [`validate_located`]; a renamed key that `reported` holds gets none.
+/// The notices of [`validate_located`]; a renamed key that `reported` holds gets none. An
+/// unknown style shows its file from `invocation`, else from the root of `config`.
 fn validate_reported(
     config: &LoadedConfig,
     rules: &Catalog,
     reported: &mut ReportedRenames,
+    invocation: Option<&Path>,
 ) -> Result<Vec<Notice>, Box<Located>> {
     // The `styles` setting that won is the one with the bad name.
     let styles = config
@@ -643,12 +659,27 @@ fn validate_reported(
         })
     })?;
     if let Some(name) = unknown_style(config, rules.presets()) {
+        // With no `styles` setting in a file, the list is the core default.
+        let location = styles.as_ref().map_or_else(
+            || slopvac_config::layer_name(ConfigLayer::Core).to_owned(),
+            |source| {
+                let shown = match (invocation, file_identity(config, source)) {
+                    (Some(cwd), Some(FileIdentity::Disk(path))) => ConfigSource {
+                        file: Some(crate::redact::shown_path(&path, cwd)),
+                        ..source.clone()
+                    },
+                    _ => redacted(source, &config.root),
+                };
+                describe(&shown)
+            },
+        );
+        let unknown = LintOptionError::UnknownStyle {
+            location,
+            name: format!("{name:?}"),
+            shipped: shipped_styles(),
+        };
         return Err(Box::new(Located {
-            error: LintOptionError::UnknownStyle {
-                name: format!("{name:?}"),
-                shipped: shipped_styles(),
-            }
-            .into(),
+            error: CliError::escaping(unknown.code(), &slopvac_messages::render(&unknown)),
             source: styles,
         }));
     }
@@ -1131,6 +1162,12 @@ pub(crate) fn check_genre(
     if let Some(key) = genres.key(name) {
         return Ok(Some(key.to_owned()));
     }
+    Err(genre_unregistered(place))
+}
+
+/// The `config-invalid-value` refusal of a `genre` key at `place` that names no registered
+/// genre. It names the place, never the value.
+fn genre_unregistered(place: Option<(&str, NonZeroUsize, NonZeroUsize)>) -> CliError {
     let text = match place {
         Some((file, line, column)) => {
             slopvac_messages::render(&LintSettingsText::GenreUnregistered {
@@ -1139,10 +1176,39 @@ pub(crate) fn check_genre(
         }
         None => slopvac_messages::render(&LintSettingsText::GenreUnregisteredUnplaced),
     };
-    Err(CliError::escaping(
-        slopvac_config::Code::InvalidValue.as_str(),
-        &text,
-    ))
+    CliError::escaping(slopvac_config::Code::InvalidValue.as_str(), &text)
+}
+
+/// Check the genre of each `[[genres]]` block of `config` against `catalog`, as
+/// [`check_genre`] checks it for a document that the block matches, so `slopvac validate`
+/// refuses a block whether or not a document under it is checked.
+///
+/// # Errors
+/// As [`check_genre`], for the first block whose genre is ambiguous or not registered.
+pub(crate) fn check_genre_blocks(config: &LoadedConfig, catalog: &Catalog) -> Result<(), CliError> {
+    let context = catalog.context();
+    let genres: &slopvac_context::GenreRegistry = match context {
+        Some(context) => context.genres(),
+        None => genre_registry(),
+    };
+    let blocks = config.files.iter().flat_map(|file| file.blocks.iter());
+    for setting in blocks
+        .filter(|block| block.genre().is_some())
+        .flat_map(|block| block.settings.iter())
+        .filter(|setting| setting.path == ["genre"])
+    {
+        let Some(name) = setting.value.as_str() else {
+            continue;
+        };
+        let place = place_of(&setting.source);
+        if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names) {
+            check_unambiguous(names, name, place)?;
+        }
+        if genres.key(name).is_none() {
+            return Err(genre_unregistered(place));
+        }
+    }
+    Ok(())
 }
 
 /// The file, line and column that `source` points at, when it names all three.

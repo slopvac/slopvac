@@ -134,7 +134,11 @@ The output of one binary on one input is then the same from run to run, from hos
 
 A reference may go down in any change. To raise one, measure again, apply the same rule and say in the pull request why the cost rose. A reference holds the measured cost and does not approve it: a command that uses more memory or prints more than it needs stays a defect.
 
-The harness sets no time limit on a scenario's runs, its setup steps or the `cc` build of the shim. The job bounds a command that hangs: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`. A time limit inside the harness is bead `slopvac-8l4.23.177.95`.
+The harness bounds each command it starts. The job stays the outer bound: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`. The deadlines of the harness:
+
+- A measured run, a setup step and the `cc` build of the shim each get 120 s, and the version probe gets 30 s. When one of these deadlines passes, the harness kills the command's process group and the bench fails. A `cc` build that times out is a tooling failure: the harness then runs `<target> --version` once, with 5 s, and exits 3 only if that command succeeds, else 2.
+- The report-only I/O run gets 60 s. When that deadline passes, the harness kills the run's process group and the scenario reports `io_unavailable`. Its other measurements stand, and the bench does not fail.
+- When the shim cannot be built or started, the harness runs `<target> --version` once, with 5 s, so that a target that cannot start exits 2 and a broken tool exits 3. This check starts the target binary, not the shim.
 
 The harness checks the budgets file before it measures, with or without `--enforce`. A file that it cannot read or that breaks the schema exits 2. Each scenario entry holds `peak_rss_kb`, a finite number above zero. Any other key, such as `output_bytes`, `median_ms`, `p95_ms` or `binary_size_bytes`, is an unknown key.
 

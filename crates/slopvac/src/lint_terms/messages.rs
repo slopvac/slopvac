@@ -48,6 +48,17 @@ pub(crate) enum TermsMessage {
     #[code("cli-terms-malformed")]
     #[text("is malformed")]
     Malformed,
+    /// The file does not parse at a place the parser names.
+    #[code("cli-terms-malformed-at")]
+    #[text("is malformed at line {line}, column {column}")]
+    MalformedAt {
+        /// The one-based line.
+        #[count]
+        line: usize,
+        /// The one-based column.
+        #[count]
+        column: usize,
+    },
     /// The file has no `schema_version`.
     #[code("cli-terms-no-schema-version")]
     #[text("has no `schema_version`; set `schema_version = {version}`")]
@@ -77,6 +88,14 @@ pub(crate) enum TermsMessage {
     #[code("cli-terms-unknown-key")]
     #[text("has an unknown key")]
     UnknownKey,
+    /// An entry of the file has a key that is not known. The key is file text, so only the
+    /// entry is named.
+    #[code("cli-terms-unknown-key-in")]
+    #[text("has an unknown key in {entry}")]
+    UnknownKeyIn {
+        /// The entry, such as `terms[3]`.
+        entry: String,
+    },
     /// An entry, counted from one, is not valid.
     #[code("cli-terms-entry-numbered")]
     #[text("entry {number} {problem}")]
