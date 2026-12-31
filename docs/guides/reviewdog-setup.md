@@ -72,5 +72,5 @@ When the comments do not appear as expected, find the symptom in the table:
 | No comments, annotations instead | The token is read-only, as on a fork, or the pull request is from a bot. Use two workflows. |
 | `changed-files-only` fails under `pull_request_target` | The checkout holds only the base branch. See "Pull requests from forks" in github-action.md. |
 | The comment job finds no artifact | The lint job wrote no report: no prose file changed, or the lint step never ran. The artifact can also have expired. |
-| The comment job runs and posts nothing | The report is empty, because the lint found nothing on the files it checked. |
+| The comment job succeeds without a comment | The report is empty, because the lint found nothing on the files it checked. |
 | The job fails and there is no lint output | `plugins sync` failed, so lint never ran. Run `slopvac plugins sync` outside CI and commit `.slopvac/plugins.lock`. |

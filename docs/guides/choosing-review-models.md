@@ -82,7 +82,7 @@ In either case, the reviewer can end up on the author's model. Setup then warns 
 
 A review that uses a reviewer compares model names. A mechanical review calls no reviewer, so it compares nothing and adds no model notice. Slopvac compares the author name with the requested reviewer name, with the name that the provider declares and with the model that the provider reports for its answers. When the author and a reviewer name match, the review still runs, and the plan carries the warning `review-model-same`, and `reviewer_model_checked` is `true`. The comparison ignores the provider prefix and the `#variant` suffix, so `anthropic/claude-sonnet-5-5#high` matches `claude-sonnet-5-5`.
 
-When the reported model differs from the requested one, the report adds `review-model-reported-mismatch`. A `--dry-run` calls nothing, so it can show only what the requested and declared names say.
+When the reported model differs from the requested one, the report adds `review-model-reported-mismatch`. A `--dry-run` stops before the provider call, so it can show only what the requested and declared names say.
 
 When either name is unknown, slopvac cannot run the check. The plan then carries the notice `review-model-unchecked`, which names the missing side, and `reviewer_model_checked` stays `false`. To close the gap, pass `--author-model` and `--reviewer-model`, or set `author_model` and `model` under `[review]` in the config.
 
@@ -102,7 +102,7 @@ To see what a review would do before it calls any provider, run it as a dry run:
 slopvac review revised.md --original original.md --dry-run
 ```
 
-The command prints the review type and the reason for it, the scope, the exact payload, the models it resolved and any notices. A dry run sends nothing to a provider, so it makes no provider call and sends no document text.
+The command prints the review type and the reason for it, the scope, the exact payload, the models it resolved and any notices. A dry run ends after this preview, before any provider call.
 
 ## Model recommendations
 

@@ -129,7 +129,7 @@ Two cases decide which plugins a file gets:
 
 In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
 
-A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. A nested config grants nothing. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
+A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. Only the root config passes variables, even when a nested config lists them. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
 
 All plugins of one run share an output budget: 2 GiB of standard output, 512 MiB of standard error and 4000 messages that match no request. When a plugin crosses a limit, it fails with `plugin-protocol-violation`, and the run starts no further plugin. A binary extractor has its own budgets, such as 32 MiB of extracted text for each document. A breach is `extract-budget`, with `data.budget` and `data.limit`, and the run exits 2. A config that routes the hooks of more than 8 code plugins fails with `config-budget-exceeded` and `data.budget = "plugin-hosts"`.
 
