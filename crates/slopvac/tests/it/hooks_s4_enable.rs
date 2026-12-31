@@ -52,7 +52,8 @@ fn heavy_lint_without_fix_never_starts_the_fixer() {
     assert_eq!(world.text("a.md"), DOC);
 }
 
-/// > A listed plugin whose hook is not named in `[hooks]` changes nothing.
+/// > A listed plugin whose hook is not named in `[hooks]` never starts, and `lint --fix` leaves
+/// > the file as it was.
 ///
 /// (Shared routing rule: a route is one hook that an allowlist names.)
 #[test]

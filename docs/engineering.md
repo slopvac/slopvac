@@ -124,7 +124,7 @@ Each heading names the crate or edge that a rule covers.
 - It reads only the cache and never fetches the list.
 - It refuses a plugin whose locked digest or signing key the list names with `plugin-revoked`, also when its hash is trusted.
 - A cached list that does not verify or cannot be read stops the load with `revocation-cache-invalid`, and the refusal names no path.
-- A list that was never fetched changes nothing.
+- When the list was never fetched, the load goes on without this check.
 - An unreadable file in an untrusted plugin reports `SyncedError::StoreUnreadable`, because the install is damaged whatever its trust state.
 
 ##### Parsing and budgets
@@ -557,7 +557,7 @@ The sync install works from a private copy of the cached archive. The copy is ma
 - A spawn that the lint cannot see is still outside the fence.
 - Such spawns are one inside a dependency, an `assert_cmd` or `snapbox` launch in a test, and those of the two fuzz workspaces, which the workspace lint run does not cover.
 - Those test and fuzz launches start a separate process that holds none of the run copy's descriptors.
-- The launcher on macOS replaces its own process with `exec` and spawns nothing, and Windows starts a plugin without the launcher.
+- The launcher on macOS replaces its own process with the plugin through `exec`, so the plugin keeps the launcher's process, and Windows starts a plugin without the launcher.
 - For such a fork, the launcher starts a busy plugin file at most six times.
 - It doubles a short wait between tries and does not wait after the last; [`launch.rs`](../crates/slopvac-plugins/src/launch.rs) sets the waits.
 - The retries are silent: the launcher's only way to the host's log is the plugin's standard error, which the host charges to the plugin's budget and shows in a failed start's error.
@@ -774,7 +774,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The default file `.slopvac/terms.toml` resolves too, but must stay under the root of its config, so a symlinked file or `.slopvac` directory that leads outside is refused with `terms-write-unsafe`.
   - Whether a target is named or the default comes from the command's `--files` flag, carried in the write target, never from comparing its path with the default file's.
   - The write itself, the random temporary name, the permission copy and the refusal of a symlink destination come from `slopvac_fs::write_atomic_if`. Its guard compares the file with the text the edit read, so a change made since is refused with `terms-write-conflict`.
-  - The read, the edit, the compare and the rename of an existing file run under an exclusive `flock` on `.<name>.lock` beside the file. A file that does not exist yet is locked at its save, so a refused command creates no lock file or directory for it. The lock is opened through `slopvac_fs::owned::open_lock_file`, as the recipe journal opens its lock. A second `slopvac terms` writer that finds it held is refused with `terms-write-conflict`, so two writers from one snapshot never both commit. The OS releases the lock when its holder exits, so a lock file left behind blocks nothing. A lock that cannot be opened or taken is `terms-io`, and the file is not written.
+  - The read, the edit, the compare and the rename of an existing file run under an exclusive `flock` on `.<name>.lock` beside the file. A file that does not exist yet is locked at its save, so a refused command creates no lock file or directory for it. The lock is opened through `slopvac_fs::owned::open_lock_file`, as the recipe journal opens its lock. A second `slopvac terms` writer that finds it held is refused with `terms-write-conflict`, so two writers from one snapshot never both commit. The OS releases the lock when its holder exits, so the next writer takes the lock of a lock file left behind. A lock that cannot be opened or taken is `terms-io`, and the file is not written.
   - An editor that rewrites the file without taking the lock is not ordered by it: the compare refuses a rewrite made before it, and a rewrite between the compare and the rename is lost.
   - The resolved path is checked once and opened later; a same-user process that retargets a link in that gap is residual risk R6.
 - Source: [`terms_write.rs`](../crates/slopvac/src/owners/terms_write.rs)
@@ -804,7 +804,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Standard: [Handle-relative link resolution in slopvac-agents](#handle-relative-link-resolution-in-slopvac-agents), the one resolver for setup's targets
 - Reason:
   - The `init` preflight compares the targets of several harnesses and the config before any of them exists. So it must follow every link, also a dangling one, an absolute one and one that leaves the project. `Project::resolve` refuses the last two by policy, and `Project::retained_identity` sees only files that exist.
-  - So `landing.rs` walks the absolute path one name at a time and follows each link it finds. It only reads link metadata and link text, and it writes nothing.
+  - So `landing.rs` walks the absolute path one name at a time and follows each link it finds. It only reads link metadata and link text.
   - A lookup that fails for any reason but a missing name refuses with `setup-io`. A name below a file that is no directory counts as missing, as in `retained_path_identity`. The refusal covers a path past `PATH_MAX` and a permission error. Such a name could still be a link, so the walk never takes it for a plain name. A project root deep enough that a target passes `PATH_MAX` therefore refuses `init`, even where the handle-relative install would succeed.
   - The walk reads the tree once. Each install still checks its own targets through `fsx.rs` before it writes, and that check is the write guard.
   - Revisit when `slopvac-fs` gains link-following resolution under a policy hook. Then one resolver with an unconfined policy can serve both callers.
@@ -1848,11 +1848,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The rules, the engine and the plugin host stay outside it, and an uncontained panic there exits 101 on the main thread.
   - In the language server, a panic on the lint worker is joined and reported as `lsp-worker-panicked` with exit 2 (`crates/slopvac-lsp/src/server.rs`, [policies](contract/policies.md#35-error-codes)).
   - A contained front-matter panic is not malformed front matter.
-  - `ParseError::is_parser_failure` is true for it, and the engine reports it as `ParseError::Parser` (the file is incomplete, `lint-failed`, exit 2, and `--fix` writes nothing).
+  - `ParseError::is_parser_failure` is true for it, and the engine reports it as `ParseError::Parser` (the file is incomplete, `lint-failed`, exit 2, and `--fix` leaves every file as it was).
   - The config read of the `slopvac:` block reports a `config-parse` diagnostic for a candidate block (one that holds the word `slopvac` or a backslash) even when it has no `slopvac` key, because the block cannot be read.
   - The engine also parses a block that the config reader recognises and `detect` does not (a fence with trailing Unicode whitespace).
   - It does so for every kind the config reader reads front matter from: Markdown, MDX, reStructuredText, diagram and code-comment files, but not HTML.
-  - The run is incomplete for each of those kinds, and `--fix` writes nothing.
+  - The run is incomplete for each of those kinds, and `--fix` leaves every file as it was.
   - Malformed front matter keeps its handling: the body is linted without the front matter.
   - No library crate installs a panic hook, so the aborting hook of the fuzz harness still reports each parser panic that is not on the allow-list of the fuzz-crates row below.
   - Each of the four crates (`slopvac-parse`, `frontmatter-spans`, `slopvac-config` and `slopvac-plugins`) keeps a thread-local depth and exposes `panic_is_contained()`.

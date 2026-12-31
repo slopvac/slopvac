@@ -98,7 +98,7 @@ The campaign adds the paired human-versus-twin delta. For a rule `r`, a family `
 Precision needs labels. The judge workflow in the evals README makes them:
 
 1. Run the candidate's engine on the corpus, as [Coverage](#coverage) requires.
-2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total. It writes nothing (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
+2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total, and only prints (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
 3. `python -m evals label sample <results>` writes the new items to `items.jsonl`. It picks up to 40 unlabelled findings for each rule, balanced across documents. Sampling reads only `human` and `stated-llm` text. The campaign adds an `--origins` option and samples `model-twin` findings too.
 4. `label judge` runs once for each primary family, `anthropic` and `openai`, at the frontier tier, on the items in `items.jsonl`. Each judge answers every item twice, with the options in swapped order.
 5. `label merge` writes automatic labels where both primary families are stable and agree, and puts the rest in `disputes.jsonl`.
@@ -309,7 +309,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 
 A no-panic target is not a full oracle. These checks run in the targets and over the eval corpus:
 
-- `lint --fix` is idempotent. A second fix of the fixed text leaves it as it is, and every edit lies inside the span of the finding it fixes. The `fix_document` target asserts both. Each round also runs `lint --fix` twice on a copy of every corpus document and golden input and checks that the second run changes nothing.
+- `lint --fix` is idempotent. A second fix of the fixed text leaves it as it is, and every edit lies inside the span of the finding it fixes. The `fix_document` target asserts both. Each round also runs `lint --fix` twice on a copy of every corpus document and golden input and checks that the second run leaves the text as the first run wrote it.
 - The output formats agree. For each corpus document and golden input, `json`, `sarif` and `text` report the same set of rule, line, column and severity. `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and `github` join the same check.
 - Budgets and timeouts hold (CWE-400). The run refuses an input one byte over its cap with exit 2 and the cap's code. The caps:
   - 64 MiB for a document (`document-too-large`).
@@ -404,7 +404,7 @@ One round:
 5. The lead triages every result into findings. Each finding has an id (`RV<round>-<seq>`), the area (eval, scenario or fuzz), a severity, the repro and the evidence. A finding cites document ids and line numbers and quotes no corpus text. Results files stay in the evals cache, because they quote corpus text.
    - The round's records are the findings file and the scorecard summary, and they stay outside the release tree. The lead attaches both to a GitHub issue titled `Release validation: 3.0.0-rc.N <candidate SHA>`. The issue body and the round's bead record the SHA-256 of each file. A correction is a new attachment with a new hash.
    - The fuzz evidence is the round's `rust-fuzz.yml` run, named by its run id in the issue.
-   - An earlier round may also commit a summary as `docs/release/validation/rc.N.md`, and its labels in `evals/labels/`, to `main` before the next candidate is cut. The final round commits nothing, because the stable tag must keep the final candidate's tree ([release candidates, Promote to stable](../release/candidates.md#promote-to-stable)).
+   - An earlier round may also commit a summary as `docs/release/validation/rc.N.md`, and its labels in `evals/labels/`, to `main` before the next candidate is cut. The final round leaves `main` as it is, because the stable tag must keep the final candidate's tree ([release candidates, Promote to stable](../release/candidates.md#promote-to-stable)).
 6. The lead files each P1 and P2 finding as a bead in the next slice (`rc.8` after the `rc.7` round, and so on), with the finding id in the bead. After the `rc.14` round the next slice is `rc.15`, which needs a new slice and cut bead. P3 findings become beads too and may go to a later slice.
 7. Fix lanes land the beads. The lead cuts the next candidate, and the next round runs on it.
 

@@ -559,7 +559,7 @@ fn zero_segments_add_an_info_notice() {
     assert_eq!(run.doc("guide.adoc")["gate"]["passed"], true);
 }
 
-/// **Enable (routing).** A listed plugin whose hook no `[hooks]` key names changes nothing: an
+/// **Enable (routing).** A listed plugin whose hook no `[hooks]` key names stays off: an
 /// `.adoc` file is not selected by a walk, and the process never starts.
 #[test]
 fn an_extractor_hook_without_a_mapping_changes_nothing() {

@@ -52,9 +52,9 @@ WSL: inside a WSL distribution, install the Linux build through one of these cha
 Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
 To update later, run `slopvac self update`. It prints the upgrade command of the channel that
-installed slopvac, such as uv, pip, Homebrew or mise, changes nothing and exits with status 2. Run
-that command to upgrade. For a release archive, or an install it cannot place, it points you to the
-releases page.
+installed slopvac, such as uv, pip, Homebrew or mise, leaves the binary as it is and exits with
+status 2. Run that command to upgrade. For a release archive, or an install it cannot place, it
+points you to the releases page.
 
 ## Quick start
 

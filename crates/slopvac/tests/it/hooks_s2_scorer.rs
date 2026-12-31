@@ -100,7 +100,7 @@ fn heavy_a_scorer_without_min_is_scored_and_leaves_the_exit_alone() {
 }
 
 /// **Field.** With no scorer route the field is absent, so such a report matches one from
-/// 3.0.0. A listed plugin whose scorer hook `[[hooks.scorers]]` does not name changes nothing.
+/// 3.0.0. A listed plugin whose scorer hook `[[hooks.scorers]]` does not name never starts.
 #[test]
 fn heavy_without_a_scorer_route_the_field_is_absent_and_the_plugin_never_starts() {
     let world = world(&["quality"], &[]);

@@ -216,7 +216,7 @@ GitHub matches ref patterns with `fnmatch` under `File::FNM_PATHNAME` and adds t
 
 The ruleset endpoints are documented in the GitHub REST reference for [repository rules](https://docs.github.com/en/rest/repos/rules). GitHub returns `bypass_actors` only to a caller that can write the ruleset, which the release token cannot, so the pin stands in for reading them. `updated_at` changes on every edit of a ruleset, and `current_user_can_bypass` tells the reading token whether it can bypass the ruleset. The workflow mints a token from the release App (`actions/create-github-app-token`), scoped to this repository with `permission-administration: read` and nothing else. That token is `GH_TOKEN` for this one step only. If the first release fails with a 403 or 404 although the ruleset exists, the check failed closed as designed; confirm that the App has Administration: Read-only on the installation.
 
-To test the token and the check without a release, a maintainer dispatches `release-provenance.yml` with a `tag` input (for example `gh workflow run release-provenance.yml -f tag=v2.9.1`). That run mints the token and runs only the ruleset check against the tag. It skips the candidate checks and publishes nothing. The workflow must exist on the default branch before it can be dispatched.
+To test the token and the check without a release, a maintainer dispatches `release-provenance.yml` with a `tag` input (for example `gh workflow run release-provenance.yml -f tag=v2.9.1`). That run mints the token and runs only the ruleset check against the tag. It skips the candidate checks. The workflow must exist on the default branch before it can be dispatched.
 
 ## Tag safety
 
