@@ -378,6 +378,16 @@ fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
 
 /// The compiled set of one shipped core rule.
 pub(crate) fn one_core_rule_set(category: &str, rule: &str) -> RuleSet {
+    core_rule_set(category, &[rule])
+}
+
+/// The named rules of one core category, as one set.
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+pub(crate) fn core_rule_set(category: &str, ids: &[&str]) -> RuleSet {
     let file = format!("{category}.json");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories")
@@ -385,8 +395,8 @@ pub(crate) fn one_core_rule_set(category: &str, rule: &str) -> RuleSet {
     let mut category: Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let rules = category["rules"].as_array_mut().unwrap();
-    rules.retain(|r| r["id"] == rule);
-    assert_eq!(rules.len(), 1, "no rule {rule}");
+    rules.retain(|r| ids.iter().any(|id| r["id"] == *id));
+    assert_eq!(rules.len(), ids.len(), "no rule among {ids:?}");
     RuleSet::from_sources(
         &PluginId::new("core").unwrap(),
         vec![(PathBuf::from(file), category.to_string())],
