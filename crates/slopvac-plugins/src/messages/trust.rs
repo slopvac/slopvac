@@ -656,14 +656,14 @@ pub(crate) enum SignText {
     /// the unverified statement. The text sends the user to the publisher for the key.
     #[code("plugins-sign-key-not-pinned-first-use")]
     #[text(
-        "key {key_id} is not pinned for namespace `{namespace}`; only the artifact names this key id, and nothing has verified it: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+        "key {key_id} is not pinned for namespace `{namespace}`; this run could not verify the key id that the artifact claims: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
     )]
     KeyNotPinnedFirstUse { key_id: String, namespace: String },
     /// As [`Self::KeyNotPinnedFirstUse`], for an artifact on a registry other than the default
     /// host.
     #[code("plugins-sign-key-not-pinned-first-use-registry")]
     #[text(
-        "key {key_id} is not pinned for namespace `{namespace}`; only the artifact names this key id, and nothing has verified it: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+        "key {key_id} is not pinned for namespace `{namespace}`; this run could not verify the key id that the artifact claims: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
     )]
     KeyNotPinnedFirstUseOn {
         key_id: String,

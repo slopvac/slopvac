@@ -2734,7 +2734,7 @@ fn first_use_refusal(id: &str, signer: &Key, host: &str, listed: bool) -> String
         )
     } else {
         format!(
-            "{refused}; only the artifact names this key id, and nothing has verified it: get \
+            "{refused}; this run could not verify the key id that the artifact claims: get \
              the key and its fingerprint from the intended publisher's own channel, and pin only \
              that key, with {pin}"
         )

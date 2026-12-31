@@ -826,7 +826,7 @@ mod tests {
         assert_eq!(
             sync_first_use(root, &not_pinned(KEY_ID, "acme"), &unpinned).to_string(),
             "plugin `style`: signature check failed: key 0123456789ABCDEF is not pinned for \
-             namespace `acme`; only the artifact names this key id, and nothing has verified it: \
+             namespace `acme`; this run could not verify the key id that the artifact claims: \
              get the key and its fingerprint from the intended publisher's own channel, and pin \
              only that key, with `slopvac plugins pin acme <fingerprint> --key <file>`"
         );
