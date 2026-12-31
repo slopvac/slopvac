@@ -224,7 +224,7 @@ impl ContentChecks for RunLoaders {
         };
         let sets = sets.borrow();
         let checked = match sets.for_validation(config) {
-            Some(Ok((_, catalog))) => crate::lint_settings::validate_located(config, catalog)
+            Some(Ok((_, catalog))) => crate::lint_settings::validate_from(config, catalog, cwd)
                 .map_err(|located| located.error)
                 .and_then(|_| crate::lint_settings::check_genre_blocks(config, catalog)),
             Some(Err(_)) => Ok(()),

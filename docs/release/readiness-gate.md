@@ -136,7 +136,7 @@ A reference may go down in any change. To raise one, measure again, apply the sa
 
 The harness bounds each command it starts. The job stays the outer bound: the `release-gate` job of `.github/workflows/release-gate.yml`, which runs the `perf-installed-binary` item, sets `timeout-minutes: 90`. The deadlines of the harness:
 
-- A measured run, a setup step and the `cc` build of the shim each get 120 s, and the version probe gets 30 s. When one of these deadlines passes, the harness kills the command's process group and the bench fails. A `cc` build that times out exits 3 as a tooling failure.
+- A measured run, a setup step and the `cc` build of the shim each get 120 s, and the version probe gets 30 s. When one of these deadlines passes, the harness kills the command's process group and the bench fails. A `cc` build that times out is a tooling failure: the harness then runs `<target> --version` once, with 5 s, and exits 3 only if that command succeeds, else 2.
 - The report-only I/O run gets 60 s. When that deadline passes, the harness kills the run's process group and the scenario reports `io_unavailable`. Its other measurements stand, and the bench does not fail.
 - When the shim cannot be built or started, the harness runs `<target> --version` once, with 5 s, so that a target that cannot start exits 2 and a broken tool exits 3. This check starts the target binary, not the shim.
 

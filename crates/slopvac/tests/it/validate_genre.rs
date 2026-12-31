@@ -440,25 +440,28 @@ fn validate_refuses_the_catalogue_checks_that_lint_refuses() {
     }
 }
 
-/// Review r4, P2: an unknown style names the setting that won, so a run over several configs
-/// tells the user which file to fix: here one inherited from a fragment that `a/slopvac.toml`
-/// extends, and one in `b/slopvac.toml` itself.
+/// Review r4, P2: an unknown style names the setting that won, as a path from the directory
+/// `validate` runs in, so a run over several projects tells the user which file to fix: a
+/// fragment that `a/slopvac.toml` extends, `b` and `c` whose files share a name, and a project
+/// outside that directory, whose path stays redacted.
 #[test]
 fn an_unknown_style_names_the_file_of_the_styles_setting() {
+    let bad = "schema_version = 3\nstyles = [\"nope\"]\n";
     let project = Project::new(EMPTY_CONFIG);
-    project.write("a/base.toml", "schema_version = 3\nstyles = [\"nope\"]\n");
+    project.write("a/base.toml", bad);
     project.write(
         "a/slopvac.toml",
         "schema_version = 3\nextends = [\"base.toml\"]\n",
     );
-    project.write("a/x.md", "# Title\n");
-    project.write(
-        "b/slopvac.toml",
-        "schema_version = 3\nstyles = [\"nope\"]\n",
-    );
-    project.write("b/x.md", "# Title\n");
+    project.write("b/slopvac.toml", bad);
+    project.write("c/slopvac.toml", bad);
+    project.write("../outside/slopvac.toml", bad);
+    let documents = ["a/x.md", "b/x.md", "c/x.md", "../outside/x.md"];
+    for document in documents {
+        project.write(document, "# Title\n");
+    }
 
-    let (code, out) = project.validate(&["a/x.md", "b/x.md"]);
+    let (code, out) = project.validate(&documents);
 
     assert_eq!(code, 1, "{out}");
     let places: Vec<&str> = out
@@ -469,7 +472,12 @@ fn an_unknown_style_names_the_file_of_the_styles_setting() {
         .collect();
     assert_eq!(
         places,
-        ["extends base.toml:2:1", "project slopvac.toml:2:1"],
+        [
+            "extends a/base.toml:2:1",
+            "project b/slopvac.toml:2:1",
+            "project c/slopvac.toml:2:1",
+            "project <external>/slopvac.toml:2:1",
+        ],
         "{out}"
     );
 }

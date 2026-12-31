@@ -551,7 +551,21 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
-    validate_reported(config, rules, &mut ReportedRenames::default())
+    validate_reported(config, rules, &mut ReportedRenames::default(), None)
+}
+
+/// As [`validate_located`], for `slopvac validate`, which checks the configs of several
+/// projects in one run: an unknown style shows its file from `cwd`, the directory of the run,
+/// as two projects can name their config files alike.
+///
+/// # Errors
+/// As [`validate`].
+pub(crate) fn validate_from(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    cwd: &Path,
+) -> Result<Vec<Notice>, Box<Located>> {
+    validate_reported(config, rules, &mut ReportedRenames::default(), Some(cwd))
 }
 
 /// As [`validate`], for one config of a run that checks several: a renamed key that
@@ -565,7 +579,7 @@ pub(crate) fn validate_in_run(
     rules: &Catalog,
     reported: &mut ReportedRenames,
 ) -> Result<Vec<Notice>, CliError> {
-    validate_reported(config, rules, reported).map_err(|located| located.error)
+    validate_reported(config, rules, reported, None).map_err(|located| located.error)
 }
 
 /// The renamed keys that a run has reported, by the file that holds each key and not by the
@@ -623,11 +637,13 @@ fn file_identity(config: &LoadedConfig, source: &ConfigSource) -> Option<FileIde
     ))
 }
 
-/// The notices of [`validate_located`]; a renamed key that `reported` holds gets none.
+/// The notices of [`validate_located`]; a renamed key that `reported` holds gets none. An
+/// unknown style shows its file from `invocation`, else from the root of `config`.
 fn validate_reported(
     config: &LoadedConfig,
     rules: &Catalog,
     reported: &mut ReportedRenames,
+    invocation: Option<&Path>,
 ) -> Result<Vec<Notice>, Box<Located>> {
     // The `styles` setting that won is the one with the bad name.
     let styles = config
@@ -646,7 +662,16 @@ fn validate_reported(
         // With no `styles` setting in a file, the list is the core default.
         let location = styles.as_ref().map_or_else(
             || slopvac_config::layer_name(ConfigLayer::Core).to_owned(),
-            |source| describe(&redacted(source, &config.root)),
+            |source| {
+                let shown = match (invocation, file_identity(config, source)) {
+                    (Some(cwd), Some(FileIdentity::Disk(path))) => ConfigSource {
+                        file: Some(crate::redact::shown_path(&path, cwd)),
+                        ..source.clone()
+                    },
+                    _ => redacted(source, &config.root),
+                };
+                describe(&shown)
+            },
         );
         let unknown = LintOptionError::UnknownStyle {
             location,
