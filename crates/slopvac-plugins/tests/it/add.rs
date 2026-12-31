@@ -2033,15 +2033,43 @@ fn with_default_index(entries: Vec<IndexEntry>) -> (Server, Fixture) {
     (server, f)
 }
 
+/// The kind of `root`, or `None` when it is missing, and every entry under it.
+fn tree_of(root: &Path) -> (Option<fs::FileType>, BTreeMap<PathBuf, Option<Vec<u8>>>) {
+    (
+        fs::symlink_metadata(root).ok().map(|m| m.file_type()),
+        support::entries(root),
+    )
+}
+
+/// The namespace, id and version of each listing in the JSON document of a search.
+fn listed(out: &str) -> Vec<(String, String, String)> {
+    let doc = plugins_output::document(out);
+    doc["result"]["listings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no listings: {out}"))
+        .iter()
+        .map(|l| {
+            let field = |name: &str| l[name].as_str().unwrap().to_owned();
+            (field("namespace"), field("id"), field("version"))
+        })
+        .collect()
+}
+
+/// The one listing of `acme/style 2.0.0`, as [`listed`] gives it.
+fn acme_style() -> Vec<(String, String, String)> {
+    vec![("acme".into(), "style".into(), "2.0.0".into())]
+}
+
 /// A search result only lists a plugin (plugin-index.md, section 10): the plugin store and every
-/// configuration file stay as they were.
+/// configuration file stay as they were, and the store directory is not created.
 #[test]
 fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() {
     let online = Online::new();
     let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    let f = f.json();
     f.write_config(CONFIG);
     let store = f.base.path().join("cache");
-    let before = (support::entries(&f.project()), support::entries(&store));
+    let before = (tree_of(&f.project()), tree_of(&store));
 
     let ran = search(&f, &online.remote());
 
@@ -2051,11 +2079,8 @@ fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() 
         "{}",
         ran.out
     );
-    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
-    assert_eq!(
-        (support::entries(&f.project()), support::entries(&store)),
-        before
-    );
+    assert_eq!(listed(&ran.out), acme_style());
+    assert_eq!((tree_of(&f.project()), tree_of(&store)), before);
 }
 
 /// A listing only shows a plugin (threat-model.md, R18 and N14): a third-party index lists
@@ -2065,7 +2090,9 @@ fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() 
 fn a_third_party_listing_is_trusted_only_by_plugins_trust() {
     let online = Online::new();
     let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
-    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    let f = Fixture::new()
+        .with_indexes(vec![index_spec(&server, "acme")])
+        .json();
     // `trust` checks the signature against the pins of the trust store.
     let client = client();
     let remote = Remote {
@@ -2087,11 +2114,7 @@ fn a_third_party_listing_is_trusted_only_by_plugins_trust() {
 
     let searched = search(&f, &remote);
     assert_eq!(searched.result.unwrap(), 0, "{}", searched.out);
-    assert!(
-        searched.out.contains("acme/style 2.0.0"),
-        "{}",
-        searched.out
-    );
+    assert_eq!(listed(&searched.out), acme_style());
     assert_eq!((f.trees(), records()), (Vec::new(), 0));
 
     let added = f.add_with(&["style"], &["first"], &Config::Own, &remote);
@@ -2104,6 +2127,15 @@ fn a_third_party_listing_is_trusted_only_by_plugins_trust() {
         &Config::Own,
         &remote,
     );
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    let kept: Vec<_> = plugins_output::document(&synced.out)["result"]["plugins"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no plugins: {}", synced.out))
+        .iter()
+        .filter(|p| p["id"] == "style")
+        .map(|p| p["change"].clone())
+        .collect();
+    assert_eq!(kept, ["unchanged"], "{}", synced.out);
     assert_eq!(records(), 0, "{}", synced.out);
 
     let trusted = f.run_words(

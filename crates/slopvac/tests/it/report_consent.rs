@@ -12,6 +12,7 @@
 )]
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -51,6 +52,25 @@ fn record_path(state_home: &Path) -> PathBuf {
 fn stage(state_home: &Path, bytes: &[u8]) {
     fs::create_dir_all(record_path(state_home).parent().unwrap()).unwrap();
     fs::write(record_path(state_home), bytes).unwrap();
+}
+
+/// Every entry under `state_home` by its path: a file's bytes, or `None` for a directory.
+fn state_tree(state_home: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut out = BTreeMap::new();
+    let mut pending = vec![state_home.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let content = if fs::symlink_metadata(&path).unwrap().is_dir() {
+                pending.push(path.clone());
+                None
+            } else {
+                Some(fs::read(&path).unwrap())
+            };
+            out.insert(path, content);
+        }
+    }
+    out
 }
 
 fn now() -> u64 {
@@ -218,8 +238,8 @@ mod conformance {
     }
 
     /// In CI the refusal comes before any process starts (threat-model.md, TM-93). `PATH` holds
-    /// only stand-ins for `gh` and `git`, which record each start, and an existing record keeps
-    /// its bytes.
+    /// only stand-ins for `gh` and `git`, which record each start, and the state directory, which
+    /// holds a record, stays as it was.
     #[rstest]
     fn a_consent_change_in_ci_starts_no_process(
         #[values("CI", "GITHUB_ACTIONS")] var: &str,
@@ -228,6 +248,7 @@ mod conformance {
         let dir = tempfile::tempdir().unwrap();
         let record = br#"{"schema":1,"consent":"off","recorded":5,"unattended":[]}"#;
         stage(dir.path(), record);
+        let before = state_tree(dir.path());
         let bin = tempfile::tempdir().unwrap();
         let started = bin.path().join("started");
         for name in ["gh", "git"] {
@@ -254,7 +275,7 @@ mod conformance {
             stderr(&out)
         );
         assert!(!started.exists(), "{:?}", fs::read_to_string(&started));
-        assert_eq!(fs::read(record_path(dir.path())).unwrap(), record);
+        assert_eq!(state_tree(dir.path()), before);
     }
 
     #[test]

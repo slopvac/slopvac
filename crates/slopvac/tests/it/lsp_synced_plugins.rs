@@ -515,12 +515,19 @@ fn heavy_the_language_server_loads_a_plugin_under_its_baseline_launch() {
     let lint = sandbox
         .command()
         .env("TOKEN", "synthetic-secret")
-        .args(["--offline", "lint", "doc.md"])
+        .args(["--offline", "lint", "--format", "json", "doc.md"])
         .output_fenced()
         .unwrap();
     let stderr = String::from_utf8_lossy(&lint.stderr);
     assert_eq!(lint.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("error[plugin-untrusted]"), "{stderr}");
+    let report: Value = serde_json::from_slice(&lint.stdout).unwrap();
+    let refused: Vec<_> = report["notices"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no notices: {report}"))
+        .iter()
+        .map(|n| n["code"].clone())
+        .collect();
+    assert_eq!(refused, ["plugin-untrusted"], "{report}\n{stderr}");
 
     let mut server = sandbox.command();
     server.env("TOKEN", "synthetic-secret").arg("lsp");

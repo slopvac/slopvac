@@ -4662,27 +4662,38 @@ fn trust_refused_before_it_records_leaves_the_trust_store_as_it_was(
     assert_eq!(trust_files(&f), before);
 }
 
-#[cfg(unix)]
+/// A loader whose tree moves away once it is loaded, so the trust gate cannot resolve the tree's
+/// location whatever the privileges of the user who runs the test.
+struct MovedTreeLoader(TreeLoader);
+
+impl PluginLoader for MovedTreeLoader {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let loaded = self.0.load(locked)?;
+        fs::rename(&self.0.root, self.0.root.with_extension("moved")).unwrap();
+        Ok(loaded)
+    }
+}
+
+/// A tree whose path stops resolving during `plugins trust` is refused as a trust input, and
+/// the trust store, which holds a record of another plugin, stays as it was (threat-model.md,
+/// TM-82).
 #[test]
 fn trust_that_cannot_resolve_the_tree_leaves_the_trust_store_as_it_was() {
     let f = Fixture::new();
     trust_another(&f);
     f.write_lock(&[fake_code_entry()]);
-    let loader = UnresolvableTreeLoader::new(f.base.path());
     let before = trust_files(&f);
-    let ran = f.run(&["trust", "fake"], false, |s| s.loader(&loader));
-    // Root resolves a path below a mode 000 directory, so the test cannot trigger the refusal.
-    let searchable = fs::canonicalize(&loader.inner.root).is_ok();
-    loader.set_mode(0o755);
-    if searchable {
-        eprintln!(
-            "skipped: this user resolves a path below a mode 000 directory (running as root)"
-        );
-        return;
-    }
+    assert!(!before.is_empty(), "the store holds a record");
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(MovedTreeLoader(TreeLoader::new(f.base.path(), "fake")))
+    });
+
+    let err = ran.result.unwrap_err();
     assert_eq!(
-        ran.result.unwrap_err().code(),
-        "plugins-trust-inputs-failed"
+        (err.code(), err.exit_code()),
+        ("plugins-trust-inputs-failed", 2),
+        "{err}"
     );
     assert_eq!(trust_files(&f), before);
 }

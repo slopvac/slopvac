@@ -293,8 +293,9 @@ fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
 }
 
 /// The stop comes before any write (config.md, section 5): a preview and `--write` add, remove
-/// and change no file, under the project or above it. The same project without the plugin list
-/// above it makes `--write` add files, so the stopped run had files to write.
+/// and change no file, under the project or above it, each compared on its own. The same project
+/// without the plugin list above it makes `--write` rewrite the 2.x config as a 3.0 one, so the
+/// stopped run had a file to write.
 #[cfg(unix)]
 #[test]
 fn migrate_that_stops_on_a_plugin_list_adds_and_changes_no_file() {
@@ -304,8 +305,9 @@ fn migrate_that_stops_on_a_plugin_list_adds_and_changes_no_file() {
         home: TestHome::new().expect("create the private home"),
     };
     let project = sandbox.project();
+    let words = project.join("words/slopvac.toml");
     write(
-        &project.join("words/slopvac.toml"),
+        &words,
         "schema_version = 2\nprofile = \"normal\"\n\n[vocabulary]\npath = \"words.toml\"\n",
     );
     write(
@@ -316,20 +318,32 @@ fn migrate_that_stops_on_a_plugin_list_adds_and_changes_no_file() {
     write(&above, PLUGINS_ONLY);
     let before = snapshot(sandbox.dir.path());
 
-    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+    for args in [
+        &["migrate", "--format", "json", "."][..],
+        &["migrate", "--format", "json", "--write", "."],
+    ] {
         let out = sandbox.run(args);
-        let shown = text(&out);
-        assert_eq!(out.status.code(), Some(2), "{shown}");
-        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", text(&out));
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+        assert_eq!(report["error"]["code"], "migrate-lint-failed", "{report}");
+        assert_eq!(snapshot(sandbox.dir.path()), before, "{args:?}");
     }
-    assert_eq!(snapshot(sandbox.dir.path()), before);
 
     fs::remove_file(&above).unwrap();
+    let ready = snapshot(sandbox.dir.path());
     let out = sandbox.run(&["migrate", "--write", "."]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let migrated = snapshot(sandbox.dir.path());
+    assert_ne!(
+        migrated.get(&words),
+        ready.get(&words),
+        "--write left the config"
+    );
     assert!(
-        !snapshot(sandbox.dir.path()).keys().eq(before.keys()),
-        "--write added no file"
+        fs::read_to_string(&words)
+            .unwrap()
+            .starts_with("schema_version = 3\n"),
+        "--write did not migrate the config"
     );
 }
 
