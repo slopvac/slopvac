@@ -173,7 +173,7 @@ A segment from an extractor keeps the span of the source it came from. When the 
 
 ### 5.5 Binary extraction
 
-The `binary-extractor` kind reads a file that is not UTF-8 text and returns its prose as segments. This contract covers binary extraction. Sections 5.5.1 to 5.5.5 hold for any binary extractor, wherever it runs. First-party extractors run inside the host through a native adapter, and plugins run through the wire adapter. Both adapters pass extractor output through one shared validator. The shared validator reports a failure as `extract-output-invalid` for the output of a first-party (built-in) extractor only. Output from a third-party plugin keeps `plugin-output-invalid`. Both are host-only codes in section 10 with no numeric code, and the two never share a meaning. Below, `plugin-output-invalid` stands for both. Section 5.5.6 applies to the wire only. The conformance suite also runs the first-party extractors through the wire adapter.
+The `binary-extractor` kind reads a file that is not UTF-8 text and returns its prose as segments. This contract covers binary extraction. Sections 5.5.1 to 5.5.5 hold for each binary extractor, wherever it runs. First-party extractors run inside the host through a native adapter, and plugins run through the wire adapter. Both adapters pass extractor output through one shared validator. The shared validator reports a failure as `extract-output-invalid` for the output of a first-party (built-in) extractor only. Output from a third-party plugin keeps `plugin-output-invalid`. Both are host-only codes in section 10 with no numeric code, and the two never share a meaning. Below, `plugin-output-invalid` stands for both. Section 5.5.6 applies to the wire only. The conformance suite also runs the first-party extractors through the wire adapter.
 
 #### 5.5.1 Formats and eligibility
 
@@ -427,7 +427,7 @@ Only recipes return paths. Each is relative to the project root with the same re
 
 ## 9. Compatibility rules
 
-- A reader ignores a field it does not know, in any message and at any depth. It may log the field at debug level.
+- A reader ignores a field it does not know, in each message and at each depth. It may log the field at debug level.
 - A key with the prefix `x-` is ignored everywhere. Its meaning stays undefined. A plugin or host may use one for private data.
 - The schema leaves `additionalProperties` open on all protocol messages. This differs from user-written files, where an unknown key is an error (policies.md section 3.3).
 - A reader ignores an enum value it does not know only where the schema marks the enum as extensible. In v1 those are hook kinds, feature names, segment roles, binary format ids and binary budget names (section 5.5). The schema marks an extensible enum with `x-slopvac-extensible: true`, and `BinaryFormat` and `BinaryBudget` carry it. Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version.

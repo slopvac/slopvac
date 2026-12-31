@@ -23,15 +23,15 @@ min_score = 80
 [terms]
 allow = ["slopvac"]
 """
-"docs/guide.md" = "We leverage a robust parser that reads every file.\n"
-"drafts/old.md" = "We leverage a robust parser that reads every file.\n"
+"docs/guide.md" = "We leverage a robust parser that reads each file.\n"
+"drafts/old.md" = "We leverage a robust parser that reads each file.\n"
 "docs/nested/slopvac.toml" = """
 schema_version = 3
 extends = ["../../slopvac.toml"]
 profile = "relaxed"
 """
-"docs/nested/page.md" = "We leverage a robust parser that reads every file.\n"
-"docs/nested/build/generated.md" = "We leverage a robust parser that reads every file.\n"
+"docs/nested/page.md" = "We leverage a robust parser that reads each file.\n"
+"docs/nested/build/generated.md" = "We leverage a robust parser that reads each file.\n"
 
 [[steps]]
 name = "Check the config"

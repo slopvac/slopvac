@@ -4,7 +4,7 @@ summary = "One sentence fails and its rewrite passes; a house-style config turns
 hooks = ["built-in core rules"]
 
 [files]
-"note.md" = "In today's fast-paced world, it's worth noting that our parser seamlessly handles every file.\n"
+"note.md" = "In today's fast-paced world, it's worth noting that our parser seamlessly handles each file.\n"
 
 [[steps]]
 name = "Lint the note"
@@ -28,7 +28,7 @@ exit = 0
 parse = "json"
 rule_ids = []
 [steps.write]
-"note.md" = "The parser reads every file.\n"
+"note.md" = "The parser reads each file.\n"
 [steps.expect]
 "summary.passed" = true
 

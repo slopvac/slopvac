@@ -2,7 +2,7 @@
 
 Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Config: [config.md](config.md). Plugins and styles: [plugins.md](plugins.md). Compatibility matrix: [compat/](compat/).
 
-A 2.x profile cannot be a threshold plus a severity shift. `profiles.py` sets a severity, a density budget and a weight for each category. It also sets per-rule defaults, and each rule YAML file carries a `tiers` entry per profile. The dispositions are not monotonic. `orwell-voice` is a warning at strict and an error at normal, and `meta` is an error at all three profiles. 3.0 removes `tiers` and gives a profile two jobs: gate thresholds and a severity shift. This document says where the rest goes.
+A 2.x profile cannot be a threshold plus a severity shift. `profiles.py` sets a severity, a density budget and a weight for each category. It also sets per-rule defaults, and each rule YAML file carries a `tiers` entry per profile. The dispositions are not monotonic. `orwell-voice` is a warning at strict and an error at normal, and `meta` is an error under each profile. 3.0 removes `tiers` and gives a profile two jobs: gate thresholds and a severity shift. This document says where the rest goes.
 
 ## 1. Mapping
 
@@ -62,7 +62,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 
 1. The highest layer that names the rule or its category wins. For a migrated config the layers are the style layer, the project config, and then each matching override block in file order. That is the reduced case: a legacy style turns the genre chain off and 2.x had no `extends`. The full order, with the genre chain, `extends`, front matter, directives and command-line flags, is in [config.md](config.md), section 1.1.
 2. Within one layer, a `rules` entry beats a `categories` entry.
-3. A `rules` entry at `off` holds against any `categories` entry. Only a `rules` entry in a higher layer revives the rule.
+3. A `rules` entry at `off` holds against each `categories` entry. Only a `rules` entry in a higher layer revives the rule.
 4. A winning category level rises to the merged `minimum_severity` of the category. `off` sets no floor. A category level of `off` stays `off` under any floor, whichever layer set the level or the floor, so a floor never turns a category back on.
 5. A rule that no layer names reports at the level of its definition.
 
