@@ -361,6 +361,9 @@ pub struct Runner<'a> {
     /// The hooks at the provenance record's guard, when a test sets them.
     #[cfg(feature = "test-support")]
     provenance_hooks: crate::provenance::ProvenanceHooks,
+    /// The hooks around the trust store's held pins, when a test sets them.
+    #[cfg(feature = "test-support")]
+    trust_hooks: crate::trust::TrustStoreHooks,
     /// The plugins key that the default index verifies against, when a test sets one.
     #[cfg(feature = "test-support")]
     index_key: Option<IndexKey>,
@@ -420,6 +423,8 @@ impl<'a> Runner<'a> {
             lock_write_fault: false,
             #[cfg(feature = "test-support")]
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
+            #[cfg(feature = "test-support")]
+            trust_hooks: crate::trust::TrustStoreHooks::default(),
             #[cfg(feature = "test-support")]
             index_key: None,
             #[cfg(feature = "test-support")]
@@ -593,6 +598,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: run `hooks` around the pins that the trust store holds
+    /// ([`TrustStore::with_hooks`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_trust_hooks(mut self, hooks: crate::trust::TrustStoreHooks) -> Self {
+        self.trust_hooks = hooks;
+        self
+    }
+
     /// Test seam: `add` without `--source` verifies the default index against `key` in place
     /// of the compiled plugins key. Not part of the supported API.
     #[doc(hidden)]
@@ -655,7 +670,10 @@ impl<'a> Runner<'a> {
     }
 
     fn trust_store(&self) -> TrustStore {
-        TrustStore::open(&self.dirs.state_dir)
+        let store = TrustStore::open(&self.dirs.state_dir);
+        #[cfg(feature = "test-support")]
+        let store = store.with_hooks(self.trust_hooks.clone());
+        store
     }
 
     /// Take the trust store's lock and check that the key that verified each signed OCI entry of
@@ -3589,16 +3607,18 @@ fn run_trust_code(
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
     // cached files only, before a person's trust is recorded for what they hold.
     let store = Store::new(&runner.dirs.data_dir);
-    let verify_cached = || {
+    let verify_cached = |policy: &KeyPolicy| {
         Syncer::new(
             &store,
             Network::Offline,
-            runner.policy,
+            policy,
             &runner.dirs.project_root,
             runner.revocations,
         )
         .verify_cached_signature(plugin)
         .map_err(|e| {
+            // A statement or signature file that is gone is a missing signature, as at load.
+            let e = crate::sync::missing_signature_file(e);
             let reported = cause::sync(&runner.dirs.project_root, &e);
             match e {
                 // A cached file that is not what its name says is an input that `trust` cannot
@@ -3613,7 +3633,7 @@ fn run_trust_code(
     // with a pin, because the cache is not trusted.
     let load = match loader.load(plugin) {
         Err(LoadError::KeyRefused { refusal }) => {
-            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
+            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached(runner.policy) {
                 return Err(e);
             }
             return Err(RunError::Failed { source: refusal });
@@ -3630,7 +3650,9 @@ fn run_trust_code(
     if revoked(plugin, &current.list, vp.in_place.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let signer = verify_cached()?;
+    // Checked first against the run's policy, so this refusal comes before one of the inputs
+    // below; the check that decides is the one under the store's lock.
+    verify_cached(runner.policy)?;
     let (gate, spec) = runner
         .prepared(env, &vp, spec, TRUST_INPUTS)
         .map_err(refused)?;
@@ -3640,16 +3662,41 @@ fn run_trust_code(
     if state == TrustState::Revoked {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let record = gate
-        .record_trust(&vp, &spec, &runner.now)
+    // The signature is checked again against the pins as they are now, under the store's lock,
+    // which is held through the record. So a rotation that returned after the check above
+    // refuses the trust here, and one that starts now waits until the record is written: no
+    // approval is left for a signature that the new pin does not verify (threat model E8).
+    let pins = runner
+        .trust_store()
+        .hold_pins()
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
-    say(
-        out,
-        &CliText::Trusted {
-            id: line(id),
-            hash: record.hash,
-        },
-    )?;
+    let live = KeyPolicy {
+        pinned: pins.pinned().clone(),
+        ..runner.policy.clone()
+    };
+    let signer = verify_cached(&live)?;
+    #[cfg(feature = "test-support")]
+    if let Some(hook) = &runner.trust_hooks.checked {
+        hook();
+    }
+    let record = gate
+        .record_trust_held(&pins, &vp, &spec, &runner.now)
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    drop(pins);
+    say_trusted_code(out, runner, plugin, id, record.hash, signer)
+}
+
+/// The success output of `plugins trust` for the code plugin `id` of `plugin`: its trust hash
+/// `hash`, where its bytes came from and the key id `signer` of its signature, if any.
+fn say_trusted_code(
+    out: &mut dyn Write,
+    runner: &Runner<'_>,
+    plugin: &LockedPlugin,
+    id: &str,
+    hash: String,
+    signer: Option<String>,
+) -> Result<u8, RunError> {
+    say(out, &CliText::Trusted { id: line(id), hash })?;
     let (kind, source) = provenance(&runner.dirs.project_root, plugin);
     say(
         out,
@@ -3734,6 +3781,10 @@ fn run_trust_data(
         .hold_pins()
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
     verify_data_signature(runner, &plugin, &pins)?;
+    #[cfg(feature = "test-support")]
+    if let Some(hook) = &runner.trust_hooks.checked {
+        hook();
+    }
     let (kind, source) = provenance(&runner.dirs.project_root, &plugin);
     let record = pins
         .record_data(

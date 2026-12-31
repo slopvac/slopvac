@@ -2,7 +2,8 @@
 //!
 //! Trust is a content hash recorded by `slopvac plugins trust` (mise-style, no
 //! prompts). Nothing else writes it: [`TrustGate::check`] only reads the store,
-//! and the fetch, sync and update code has no handle to [`TrustStore::record`].
+//! and the fetch, sync and update code has no handle to [`HeldPins::record_data`] or
+//! [`TrustGate::record_trust_held`].
 //! A check that allows a spawn writes the private copy of the tree that the
 //! plugin runs from, in the run directory ([`TrustGate::with_run_dir`]). CI can
 //! name hashes in `SLOPVAC_TRUST`. The store lives in the user's state
@@ -1109,6 +1110,39 @@ pub struct HeldPins {
     pinned: BTreeMap<PinScope, Vec<PublicKey>>,
 }
 
+/// Test seams around the pins that [`TrustStore::hold_pins`] holds. Not part of the supported
+/// API.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+#[derive(Clone, Default)]
+pub struct TrustStoreHooks {
+    /// Runs when `plugins trust` has checked a signature against the pins it holds, before it
+    /// records.
+    pub checked: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Runs right after [`TrustStore::hold_pins`] has taken the store's lock and read the pins.
+    pub held: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Runs right after a [`HeldPins`] guard releases the store's lock.
+    pub released: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+}
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for TrustStoreHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrustStoreHooks").finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for HeldPins {
+    fn drop(&mut self) {
+        if let Some(hook) = &self.store.hooks.released {
+            // Closing the file releases the lock in any case; this releases it before the hook.
+            let _ = self.lock.unlock();
+            hook();
+        }
+    }
+}
+
 impl HeldPins {
     /// Every pinned key by pair of registry host and namespace, as
     /// [`TrustStore::pinned_map`] gives them.
@@ -1122,13 +1156,29 @@ impl HeldPins {
 #[derive(Debug, Clone)]
 pub struct TrustStore {
     dir: PathBuf,
+    #[cfg(feature = "test-support")]
+    hooks: TrustStoreHooks,
 }
 
 impl TrustStore {
     /// A store in `dir`, the user's state directory. Nothing is created until a write.
     #[must_use]
     pub fn open(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            #[cfg(feature = "test-support")]
+            hooks: TrustStoreHooks::default(),
+        }
+    }
+
+    /// Test seam: run `hooks` around the pins that this store holds. Not part of the supported
+    /// API.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_hooks(mut self, hooks: TrustStoreHooks) -> Self {
+        self.hooks = hooks;
+        self
     }
 
     /// The file that holds the store's records, which a reader that caches what the records
@@ -1272,10 +1322,12 @@ impl TrustStore {
             .map(|r| r.declaration.diff(new)))
     }
 
-    /// Record trust. Only `slopvac plugins trust` calls this.
+    /// Record trust, under a store lock that this call takes. A test seam: `slopvac plugins
+    /// trust` records through [`HeldPins`], under the lock that held the pins it checked.
     ///
     /// # Errors
     /// Lock, read or write failures.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record(&self, rec: TrustRecord) -> Result<(), TrustError> {
         self.update(|f| {
             f.schema_version = SCHEMA_VERSION;
@@ -1448,6 +1500,11 @@ impl TrustStore {
     /// revocation list, because a stolen key can sign a rotation to its thief's
     /// key (K5). The new pin records the rotation's `notBefore`.
     ///
+    /// A rotation changes the pin only: it does not remove an approval written before it. The
+    /// store lock orders it after a `plugins trust` that checked a signature under that lock, so
+    /// the approval that trust writes was checked against the old pin. A load checks the signature
+    /// against the new pin, and refuses an entry that the old key signed.
+    ///
     /// # Errors
     /// [`TrustError::ReservedNamespace`] for `slopvac` and `core`, before the store is read,
     /// [`TrustError::NotPinned`] for a pair with no pin,
@@ -1526,18 +1583,24 @@ impl TrustStore {
     /// Take the store's lock and read every pin under it, for a command that publishes what an
     /// earlier snapshot of the pins verified, or that checks a signature against the pins and
     /// records trust under the same lock ([`HeldPins::record_data`]). A `pin` or `rotate` waits
-    /// until the guard drops, so the pins it holds stay the store's pins until then.
+    /// until the guard drops, so the pins it holds stay the store's pins until then. A rotation
+    /// that waited keeps the records written under the guard ([`Self::rotate_key`]).
     ///
     /// # Errors
     /// As [`Self::pinned_map`], and [`TrustError::Io`] when the lock cannot be taken.
     pub fn hold_pins(&self) -> Result<HeldPins, TrustError> {
         let lock = self.lock()?;
         let pinned = self.pinned_map()?;
-        Ok(HeldPins {
+        let held = HeldPins {
             store: self.clone(),
             lock,
             pinned,
-        })
+        };
+        #[cfg(feature = "test-support")]
+        if let Some(hook) = &self.hooks.held {
+            hook();
+        }
+        Ok(held)
     }
 
     /// Every pinned key by pair of registry host and namespace, ready for
@@ -2223,38 +2286,79 @@ impl TrustGate {
         ))
     }
 
-    /// What `slopvac plugins trust` does: verify the tree and, for a managed
-    /// Python environment, run its full check, then record the hash.
+    /// The checks and record of [`Self::record_trust_held`], under a store lock that this call
+    /// takes, with no pins held. A test seam: no production path records trust without holding
+    /// the pins that the plugin's signature was checked against.
     ///
     /// # Errors
-    /// [`TrustError::Tree`] when the tree no longer matches,
-    /// [`TrustError::PythonEnv`] when the environment does not, a refused
-    /// spec, plus store failures.
+    /// As [`Self::record_trust_held`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record_trust(
         &self,
         vp: &VerifiedPlugin,
         spec: &PluginSpec,
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
+        let python = self.checked_for_trust(vp)?;
+        self.store
+            .record_with_key(|key| self.trust_record(vp, spec, python, key, now))
+    }
+
+    /// What `slopvac plugins trust` does for a code plugin: verify the tree and, for a managed
+    /// Python environment, run its full check, then record the hash under the lock that `pins`
+    /// holds, into the store that `pins` read. So the pins that the caller checked the plugin's
+    /// signature against are the store's pins when the record is written, and a `pin` or
+    /// `rotate` that starts after that check waits until `pins` drops.
+    ///
+    /// # Errors
+    /// [`TrustError::Tree`] when the tree no longer matches,
+    /// [`TrustError::PythonEnv`] when the environment does not, a refused
+    /// spec, plus store failures.
+    pub fn record_trust_held(
+        &self,
+        pins: &HeldPins,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        now: &str,
+    ) -> Result<TrustRecord, TrustError> {
+        let python = self.checked_for_trust(vp)?;
+        pins.store.record_with_key_held(&pins.lock, |key| {
+            self.trust_record(vp, spec, python, key, now)
+        })
+    }
+
+    /// The checks of `vp` before its trust is recorded: its tree, and for a managed Python
+    /// environment the full check, which is returned.
+    fn checked_for_trust(&self, vp: &VerifiedPlugin) -> Result<Option<&ManagedEnv>, TrustError> {
         verify_tree_as(&vp.root, &vp.tree, vp.exec)?;
         let python = self.python.get(&vp.name);
         if let Some(env) = python {
             env.verify_full()?;
         }
-        self.store.record_with_key(|key| {
-            let hash = hash_for(vp, spec, &self.external, python, key)?;
-            Ok(TrustRecord {
-                hash: hash.to_string(),
-                name: vp.name.clone(),
-                version: vp.version.clone(),
-                source: vp.source.clone(),
-                key_fingerprint: vp.key_fingerprint.clone(),
-                manifest_digest: vp.manifest_digest.clone(),
-                key_id: vp.key_id.clone(),
-                trust_key_id: Some(key.id().to_owned()),
-                declaration: DeclSummary::of(&spec.declaration),
-                recorded_at: now.to_owned(),
-            })
+        Ok(python)
+    }
+
+    /// The trust record of `vp` under the store key `key`.
+    fn trust_record(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        python: Option<&ManagedEnv>,
+        key: &TrustKey,
+        now: &str,
+    ) -> Result<TrustRecord, TrustError> {
+        let hash = hash_for(vp, spec, &self.external, python, key)?;
+        Ok(TrustRecord {
+            hash: hash.to_string(),
+            name: vp.name.clone(),
+            version: vp.version.clone(),
+            source: vp.source.clone(),
+            key_fingerprint: vp.key_fingerprint.clone(),
+            manifest_digest: vp.manifest_digest.clone(),
+            key_id: vp.key_id.clone(),
+            trust_key_id: Some(key.id().to_owned()),
+            declaration: DeclSummary::of(&spec.declaration),
+            recorded_at: now.to_owned(),
         })
     }
 }

@@ -4,6 +4,7 @@
 
 use super::*;
 use slopvac_plugins::provenance::{DowngradeCause, Floor, ProvenanceError, ProvenanceStore};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The first-party key policy that verifies artifacts signed by the primary test key.
 fn first_party() -> KeyPolicy {
@@ -905,6 +906,59 @@ fn a_sync_interrupted_after_its_first_record_write_keeps_the_floor_of_the_replac
     );
 }
 
+/// The rotation of `acme` from the primary to the secondary test key, signed by both.
+struct AcmeRotation {
+    statement: String,
+    old_signature: String,
+    new_signature: String,
+    new_key: slopvac_plugins::sign::PublicKey,
+}
+
+impl AcmeRotation {
+    fn new() -> Self {
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        let (old_pk, new_key) = (old.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_key.to_base64(),
+            new_key.key_id(),
+            old_pk.key_id()
+        );
+        Self {
+            old_signature: old.sign(statement.as_bytes()),
+            new_signature: new.sign(statement.as_bytes()),
+            statement,
+            new_key,
+        }
+    }
+
+    /// Write the three files of the rotation and return the `rotate` arguments for the pin of
+    /// `acme` on `registry`.
+    fn command(&self, f: &Fixture, registry: &str) -> Vec<String> {
+        let file = |name: &str, text: &str| {
+            let path = f.base.path().join(name);
+            fs::write(&path, text).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        vec![
+            "rotate".into(),
+            "acme".into(),
+            self.new_key.fingerprint(),
+            "--registry".into(),
+            registry.into(),
+            "--statement".into(),
+            file("rotation.json", &self.statement),
+            "--old-signature".into(),
+            file("old.minisig", &self.old_signature),
+            "--new-signature".into(),
+            file("new.minisig", &self.new_signature),
+        ]
+    }
+}
+
 /// A hook that, the first time the provenance check of a run passes, rotates the pin of `acme` on
 /// `registry` from the primary to the secondary test key, as a `plugins rotate` that returns
 /// while the run is between its policy snapshot and its signature check.
@@ -915,7 +969,6 @@ fn rotation_after_the_check(
     use slopvac_plugins::revoke::RevocationList;
     use slopvac_plugins::sign::RotationProof;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     let done = AtomicBool::new(false);
     slopvac_plugins::provenance::ProvenanceHooks {
@@ -923,25 +976,15 @@ fn rotation_after_the_check(
             if done.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let (old, new) = (
-                signed_fixture::Key::primary(),
-                signed_fixture::Key::secondary(),
-            );
-            let (old_pk, new_pk) = (old.public(), new.public());
-            let statement = format!(
-                "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
-                new_pk.to_base64(),
-                new_pk.key_id(),
-                old_pk.key_id()
-            );
+            let rotation = AcmeRotation::new();
             TrustStore::open(&state)
                 .rotate_key(
                     &PinScope::new(&registry, "acme"),
                     &RotationProof {
-                        statement: statement.as_bytes(),
-                        old_signature: &old.sign(statement.as_bytes()),
-                        new_signature: &new.sign(statement.as_bytes()),
-                        new_key: &new_pk,
+                        statement: rotation.statement.as_bytes(),
+                        old_signature: &rotation.old_signature,
+                        new_signature: &rotation.new_signature,
+                        new_key: &rotation.new_key,
                     },
                     &RevocationList::default(),
                     "2026-11-14T00:00:00Z",
@@ -1090,5 +1133,330 @@ fn a_rotation_that_returns_during_a_data_trust_leaves_no_approval() {
     assert_eq!(
         fs::read(f.state().join("trust.json")).unwrap(),
         *rotated.lock().unwrap()
+    );
+}
+
+/// What a `plugins trust` run saw when a `plugins rotate` started at its signature check.
+struct RaceAtTheCheck {
+    trusted: Ran,
+    /// The rotation's run and the store's records when it returned, or `None` when `trust`
+    /// never checked a signature, so the rotation never started.
+    rotated: Option<(Ran, Vec<slopvac_plugins::trust::TrustRecord>)>,
+    /// The store file when `trust` had checked the signature.
+    at_check: Vec<u8>,
+}
+
+/// Run `trust` with hooks that start `plugins rotate <rotate>` in a second thread once `trust`
+/// has checked a signature, and report what each saw.
+///
+/// If the store's lock is free at the check, or once `trust` releases it, `trust` waits there
+/// until the rotation returns: a release before the write therefore always puts the whole
+/// rotation before the write, on every run. A probe of the lock that fails, and a rotation that
+/// has not returned within [`ROTATION_DEADLINE`], fail the test in place of a wait. The release
+/// hook also runs as such a failure drops the pins, and never waits then: a second panic would
+/// abort the test process.
+fn rotate_at_the_trust_check(
+    f: &Fixture,
+    rotate: &[String],
+    trust: impl FnOnce(slopvac_plugins::trust::TrustStoreHooks) -> Ran,
+) -> RaceAtTheCheck {
+    use slopvac_plugins::trust::TrustStoreHooks;
+    use std::sync::{Arc, Mutex, mpsc};
+    let (start, started) = mpsc::channel::<()>();
+    let (report, returned) = mpsc::channel::<()>();
+    // Returns once the rotation has, the first time only. A `trust` that never checked leaves
+    // the rotation unstarted, and nothing waits for it.
+    let returned = Mutex::new(Some(returned));
+    let wait_for_rotation = Arc::new(move || {
+        let taken = returned.lock().unwrap().take();
+        if let Some(returned) = taken {
+            returned
+                .recv_timeout(ROTATION_DEADLINE)
+                .expect("the rotation did not return while `trust` waited for it");
+        }
+    });
+    let checked = Arc::new(AtomicBool::new(false));
+    let at_check = Arc::new(Mutex::new(Vec::new()));
+    let hooks = TrustStoreHooks {
+        checked: Some({
+            let (wait, checked, at_check) = (
+                Arc::clone(&wait_for_rotation),
+                Arc::clone(&checked),
+                Arc::clone(&at_check),
+            );
+            let state = f.state();
+            Arc::new(move || {
+                *at_check.lock().unwrap() = fs::read(state.join("trust.json")).unwrap();
+                let locked = trust_lock_held(&state);
+                start.send(()).unwrap();
+                // Set only now: the release hook waits only for a rotation that was started.
+                checked.store(true, Ordering::SeqCst);
+                if !locked {
+                    wait();
+                }
+            })
+        }),
+        released: Some({
+            let checked = Arc::clone(&checked);
+            Arc::new(move || {
+                if checked.load(Ordering::SeqCst) && !std::thread::panicking() {
+                    wait_for_rotation();
+                }
+            })
+        }),
+        ..TrustStoreHooks::default()
+    };
+
+    let (trusted, rotated) = std::thread::scope(|scope| {
+        let rotation = scope.spawn(move || {
+            started.recv().ok()?;
+            let words: Vec<&str> = rotate.iter().map(String::as_str).collect();
+            let ran = f.run(&words, false, |s| s);
+            // The store as the rotation found it on return.
+            let records = TrustStore::open(f.state()).records().unwrap();
+            // `trust` stops listening once its wait has failed the test.
+            let _ = report.send(());
+            Some((ran, records))
+        });
+        let trusted = trust(hooks);
+        (trusted, rotation.join().unwrap())
+    });
+    let at_check = at_check.lock().unwrap().clone();
+    RaceAtTheCheck {
+        trusted,
+        rotated,
+        at_check,
+    }
+}
+
+/// How long `trust` waits for the rotation to return before the test fails. Only a lock
+/// regression comes near it: the rotation then waits on the lock that `trust` holds.
+const ROTATION_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether another holder has the trust store's lock in `state` now: a second open of the file
+/// cannot take the lock. `trust` has created the file by its check, so a probe that cannot open
+/// or lock it fails the test rather than reading as a free lock.
+fn trust_lock_held(state: &Path) -> bool {
+    let path = state.join("trust.lock");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
+    match file.try_lock() {
+        Ok(()) => false,
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(e)) => panic!("probe the lock {}: {e}", path.display()),
+    }
+}
+
+/// The names of `records`.
+fn record_names(records: &[slopvac_plugins::trust::TrustRecord]) -> Vec<String> {
+    records.iter().map(|r| r.name.clone()).collect()
+}
+
+/// A `plugins rotate` that starts between the signature check of `trust` on a data plugin and
+/// its approval write cannot finish before that write, so no approval is recorded for a
+/// signature whose key was already rotated out (threat model section 5.3).
+#[test]
+fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_after_it() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let policy = acme.policy.clone();
+    let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    let rotation = AcmeRotation::new();
+    let args = rotation.command(&f, &acme.registry());
+    let before = fs::read(f.state().join("trust.json")).unwrap();
+
+    let race = rotate_at_the_trust_check(&f, &args, |hooks| {
+        f.run(&["trust", "style"], false, |s| {
+            s.policy(policy).trust_hooks(hooks)
+        })
+    });
+
+    assert_eq!(race.trusted.result.unwrap(), 0, "{}", race.trusted.out);
+    let (rotated, records_at_return) = race.rotated.expect("`trust` never checked a signature");
+    assert_eq!(rotated.result.unwrap(), 0, "{}", rotated.out);
+    assert_eq!(
+        record_names(&records_at_return),
+        ["style"],
+        "the rotation finished before the approval was written"
+    );
+    assert_eq!(
+        race.at_check, before,
+        "the approval was written before the signature was checked"
+    );
+    // The rotation then kept the approval and replaced the pin.
+    let store = TrustStore::open(f.state());
+    assert_eq!(store.records().unwrap(), records_at_return);
+    assert_eq!(
+        f.pinned(),
+        [(
+            acme.registry(),
+            "acme".to_owned(),
+            rotation.new_key.fingerprint()
+        )]
+    );
+}
+
+/// The registry of the signed code plugin `fake`.
+const ACME_CODE_REGISTRY: &str = "r.example";
+
+/// The code plugin `fake` 1.0.0, signed in `acme` on [`ACME_CODE_REGISTRY`] by the primary test
+/// key, cached as a sync leaves it and locked, with that key pinned for the pair and a cached
+/// revocation list, as `rotate` needs. Returns the key policy with that pin.
+fn signed_acme_code(f: &Fixture) -> KeyPolicy {
+    let key = signed_fixture::Key::primary();
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
+        &key,
+        "acme",
+        "fake",
+        "1.0.0",
+        NOT_BEFORE,
+        &[("slopvac-plugin.toml", b"x")],
+    );
+    p.cache_into(&f.cache());
+    f.write_lock(&[format!(
+        "\n[[plugins]]\nid = \"fake\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"oci://{ACME_CODE_REGISTRY}/acme/fake:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+        p.digest, p.key_id
+    )]);
+    let policy = common::pinned_in_store(
+        &f.state(),
+        &[(PinScope::new(ACME_CODE_REGISTRY, "acme"), key.public())],
+    );
+    f.revoke(&[]);
+    policy
+}
+
+/// A rotation that returns after `trust` on a code plugin read its key policy and before it
+/// takes the store's lock refuses the trust: the signature is checked again against the pins
+/// under that lock, and no approval is written for the rotated-out key (threat model section
+/// 5.3).
+#[test]
+fn a_rotation_that_returns_during_a_code_trust_leaves_no_approval() {
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let hooks = rotation_after_the_check(f.state(), ACME_CODE_REGISTRY.to_owned());
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+            .policy(policy)
+            .provenance_hooks(hooks)
+    });
+
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    assert_eq!(
+        record_names(&TrustStore::open(f.state()).records().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+/// The one cached blob of `f` that holds a minisign signature.
+fn cached_minisig(f: &Fixture) -> PathBuf {
+    let blobs = f.cache().join("blobs");
+    let mut found = fs::read_dir(&blobs)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| fs::read(p).unwrap().starts_with(b"untrusted comment:"));
+    let minisig = found.next().expect("no cached signature");
+    assert!(found.next().is_none(), "more than one cached signature");
+    minisig
+}
+
+/// A cached signature that is gone by the time `trust` on a code plugin checks it again under
+/// the store's lock is a missing signature, as at load: `signature-invalid`, and no approval is
+/// recorded (docs/contract/plugins.md, section 8).
+#[test]
+fn a_signature_removed_between_the_checks_of_a_code_trust_is_a_missing_signature() {
+    use std::sync::Arc;
+
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let minisig = cached_minisig(&f);
+    let removed = Arc::new(AtomicBool::new(false));
+    let hooks = slopvac_plugins::trust::TrustStoreHooks {
+        // The check against the run's policy has read the signature by the time `trust` takes
+        // the lock for its second check.
+        held: Some({
+            let removed = Arc::clone(&removed);
+            Arc::new(move || {
+                fs::remove_file(&minisig).unwrap();
+                removed.store(true, Ordering::SeqCst);
+            })
+        }),
+        ..slopvac_plugins::trust::TrustStoreHooks::default()
+    };
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+            .policy(policy)
+            .trust_hooks(hooks)
+    });
+
+    assert!(
+        removed.load(Ordering::SeqCst),
+        "`trust` never took the lock"
+    );
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    assert_eq!(
+        record_names(&TrustStore::open(f.state()).records().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+/// A `plugins rotate` that starts between the signature check of `trust` on a code plugin and
+/// its approval write either finishes after that write, or `trust` records nothing: no approval
+/// is written for a signature whose key the store no longer pins (threat model section 5.3).
+#[test]
+fn a_rotation_started_between_the_check_and_the_record_of_a_code_trust_finishes_after_it() {
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let rotation = AcmeRotation::new();
+    let args = rotation.command(&f, ACME_CODE_REGISTRY);
+    let before = fs::read(f.state().join("trust.json")).unwrap();
+
+    let race = rotate_at_the_trust_check(&f, &args, |hooks| {
+        f.run(&["trust", "fake"], false, |s| {
+            s.loader(TreeLoader::new(f.base.path(), "fake"))
+                .policy(policy)
+                .trust_hooks(hooks)
+        })
+    });
+
+    let (rotated, records_at_return) = race.rotated.expect("`trust` never checked a signature");
+    assert_eq!(rotated.result.unwrap(), 0, "{}", rotated.out);
+    let records = TrustStore::open(f.state()).records().unwrap();
+    match race.trusted.result {
+        // Recorded: the rotation found the approval when it returned, and kept it.
+        Ok(code) => {
+            assert_eq!(code, 0, "{}", race.trusted.out);
+            assert_eq!(
+                record_names(&records_at_return),
+                ["fake"],
+                "the rotation finished before the approval was written"
+            );
+            assert_eq!(records, records_at_return);
+        }
+        // Refused as a signature that the live pins do not verify, and nothing was recorded.
+        Err(e) => {
+            assert_eq!(e.code(), "signature-invalid", "{e}");
+            assert_eq!(record_names(&records), Vec::<String>::new());
+        }
+    }
+    assert_eq!(
+        race.at_check, before,
+        "the approval was written before the signature was checked"
+    );
+    assert_eq!(
+        f.pinned(),
+        [(
+            ACME_CODE_REGISTRY.to_owned(),
+            "acme".to_owned(),
+            rotation.new_key.fingerprint()
+        )]
     );
 }

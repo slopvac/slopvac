@@ -170,6 +170,14 @@ repos:
         language: system
         pass_filenames: false
         files: (^|/)Cargo\.toml$
+      # The fast check of test.yml's "No normal edge enables test-support" step: only a
+      # dev-dependency may turn on a crate's test seams.
+      - id: test-support-edges
+        name: no normal edge enables test-support
+        entry: python3 scripts/ci/check_test_support_edges.py
+        language: system
+        pass_filenames: false
+        files: ^((crates/[^/]+/)?Cargo\.toml|scripts/ci/check_test_support_edges\.py)$
       - id: cargo-shear
         name: cargo shear
         entry: scripts/rust-hook.sh cargo-shear

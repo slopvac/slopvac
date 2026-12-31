@@ -257,17 +257,27 @@ pub fn verified_signer<'p>(
                 },
             ));
         }
-        // A cached statement or signature file that is absent is a missing signature. A
-        // missing manifest stays what it is: sync installed nothing.
-        Err(SyncError::OfflinePluginMissing { what, .. })
+        Err(e) => return Err(missing_signature_file(e)),
+    };
+    Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
+/// `e` from [`Syncer::verify_cached_signature`], with a cached statement or signature file that
+/// is absent reported as a missing signature ([`SignError::MissingSignature`]). A missing
+/// manifest stays what it is: sync installed nothing. Any other error is returned unchanged.
+pub(crate) fn missing_signature_file(e: SyncError) -> SyncError {
+    match e {
+        SyncError::OfflinePluginMissing { id, what, .. }
             if what == SyncPhrase::WhatStatement.as_static()
                 || what == SyncPhrase::WhatSignature.as_static() =>
         {
-            return Err(sign(SignError::MissingSignature));
+            SyncError::Sign {
+                id,
+                source: SignError::MissingSignature,
+            }
         }
-        Err(e) => return Err(e),
-    };
-    Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+        e => e,
+    }
 }
 
 /// Refuse `plugin` at load when the cached revocation list names its locked artifact or the key
