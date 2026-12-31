@@ -976,14 +976,19 @@ fn doctor_changes_nothing_on_disk() {
     let w = World::new();
     w.write("slopvac.toml", "schema_version = 3\n");
     w.write(".slopvac/plugins.lock", LOCK);
-    let snapshot = |dir: &Path| -> Vec<PathBuf> {
+    // Every path, with the bytes of each file.
+    let snapshot = |dir: &Path| -> Vec<(PathBuf, Option<Vec<u8>>)> {
         let mut found = Vec::new();
         let mut stack = vec![dir.to_owned()];
         while let Some(d) = stack.pop() {
             for e in fs::read_dir(d).unwrap().flatten() {
-                found.push(e.path());
-                if e.path().is_dir() {
-                    stack.push(e.path());
+                let path = e.path();
+                if path.is_dir() {
+                    stack.push(path.clone());
+                    found.push((path, None));
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    found.push((path, Some(bytes)));
                 }
             }
         }

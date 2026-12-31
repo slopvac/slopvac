@@ -122,6 +122,42 @@ def test_suite_fails_a_broken_plugin_on_the_violated_case(mode, failing, quiet_c
     assert report.exit_code == 1
 
 
+RECIPE_PLUGIN = """from pathlib import Path
+
+from slopvac_plugin import Plugin, RecipeFile
+
+plugin = Plugin("recipe", "0.0.1")
+
+
+@plugin.recipe("files")
+def plan(harness, options, ctx):
+    {effect}
+    return [RecipeFile("AGENTS.md", "write", "# Agents\\n")]
+
+
+plugin.run()
+"""
+
+
+@pytest.mark.parametrize(
+    ("effect", "status"),
+    [
+        ("pass", "pass"),
+        ('Path("AGENTS.md").write_text("# Agents\\n")', "fail"),
+    ],
+)
+def test_a_recipe_passes_p17_only_when_it_returns_a_plan_without_writing(
+    effect, status, quiet_cwd, tmp_path_factory
+):
+    """A recipe only returns a plan (plugin-protocol.md, section 8)."""
+    plugin = tmp_path_factory.mktemp("recipe") / "plugin.py"
+    plugin.write_text(RECIPE_PLUGIN.format(effect=effect), encoding="utf-8")
+    report = run_conformance(
+        [sys.executable, str(plugin)], only=["P17"], pass_env=SDK_ENV
+    )
+    assert statuses(report) == {"P17": status}, report.to_text()
+
+
 def test_a_reply_over_the_negotiated_limit_is_a_framing_violation(start):
     s = start(script("raw_plugin.py", "big-reply"))
     handshake(s, max_message_bytes=65536)

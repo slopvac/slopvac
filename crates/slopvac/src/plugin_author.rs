@@ -58,7 +58,7 @@ pub(crate) fn handles(m: &ArgMatches) -> bool {
 pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     let cwd = std::env::current_dir().unwrap_or_default();
     match m.subcommand() {
-        Some(("new", m)) => new(m, &cwd, out),
+        Some(("new", m)) => new(m, &cwd, out, new_file_mode),
         Some(("validate", m)) => validate(&plugin_dir(m), &cwd, out),
         Some(("test", m)) => test(&plugin_dir(m), &cwd, out),
         Some(("build", m)) => build::build(m, &plugin_dir(m), &cwd, out),
@@ -144,8 +144,14 @@ fn say(out: &mut dyn Write, message: &AuthorText) -> Result<(), CliError> {
     writeln!(out, "{}", slopvac_messages::render(message)).map_err(|e| output_failed(&e))
 }
 
-/// `plugins new <name> [--kind data|code] [--dir <path>]`.
-fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
+/// `plugins new <name> [--kind data|code] [--dir <path>]`. `mode` gives the mode of each
+/// scaffolded file; its error refuses the command before anything is created.
+fn new(
+    m: &ArgMatches,
+    cwd: &Path,
+    out: &mut dyn Write,
+    mode: impl FnOnce() -> std::io::Result<u32>,
+) -> Result<u8, CliError> {
     let name = m.get_one::<String>("name").map_or("", String::as_str);
     let kind = m.get_one::<String>("kind").map_or("data", String::as_str);
     if kind != "data" {
@@ -188,7 +194,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
             kind,
         })
     };
-    let file_mode = new_file_mode().map_err(|e| write_failed(&dir, e.kind().to_string()))?;
+    let file_mode = mode().map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     std::fs::create_dir_all(base).map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let handle = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
         .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
@@ -785,6 +791,32 @@ mod tests {
             report.contains("a\\b") && !report.contains("a\\\\b"),
             "{report}"
         );
+    }
+
+    /// When the umask cannot be read, `plugins new` refuses with `plugin-write-failed` before
+    /// it creates a directory or a file (plugins.md, section 8).
+    #[test]
+    fn new_without_a_readable_umask_creates_no_directory_or_file() {
+        let cwd = tempfile::tempdir().expect("cwd");
+        let dir = cwd.path().join("parent/p");
+        let matches = slopvac_plugins::command()
+            .try_get_matches_from([
+                "plugins".into(),
+                "new".into(),
+                "p".into(),
+                "--dir".into(),
+                dir.into_os_string(),
+            ])
+            .expect("args");
+        let new_matches = matches.subcommand_matches("new").expect("new");
+
+        let err = new(new_matches, cwd.path(), &mut Vec::new(), || {
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        })
+        .expect_err("refused");
+
+        assert_eq!(err.code, "plugin-write-failed");
+        assert_eq!(std::fs::read_dir(cwd.path()).expect("list").count(), 0);
     }
 
     /// A `Umask:` line gives its octal value; a missing or malformed line gives none; bits

@@ -292,6 +292,61 @@ fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
     assert_stops_naming(&sandbox, "<external>/slopvac.toml");
 }
 
+/// The stop comes before any write (config.md, section 5): a preview and `--write` add, remove
+/// and change no file, under the project or above it, each compared on its own. The same project
+/// without the plugin list above it makes `--write` rewrite the 2.x config as a 3.0 one, so the
+/// stopped run had a file to write.
+#[cfg(unix)]
+#[test]
+fn migrate_that_stops_on_a_plugin_list_adds_and_changes_no_file() {
+    // The stop reads the plugin list alone, so no plugin is installed here.
+    let sandbox = Sandbox {
+        dir: tempfile::tempdir().unwrap(),
+        home: TestHome::new().expect("create the private home"),
+    };
+    let project = sandbox.project();
+    let words = project.join("words/slopvac.toml");
+    write(
+        &words,
+        "schema_version = 2\nprofile = \"normal\"\n\n[vocabulary]\npath = \"words.toml\"\n",
+    );
+    write(
+        &project.join("words/words.toml"),
+        "[[entries]]\nword = \"utilize\"\npos = \"verb\"\nreason = \"Use `use`.\"\n",
+    );
+    let above = sandbox.dir.path().join("slopvac.toml");
+    write(&above, PLUGINS_ONLY);
+    let before = snapshot(sandbox.dir.path());
+
+    for args in [
+        &["migrate", "--format", "json", "."][..],
+        &["migrate", "--format", "json", "--write", "."],
+    ] {
+        let out = sandbox.run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", text(&out));
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+        assert_eq!(report["error"]["code"], "migrate-lint-failed", "{report}");
+        assert_eq!(snapshot(sandbox.dir.path()), before, "{args:?}");
+    }
+
+    fs::remove_file(&above).unwrap();
+    let ready = snapshot(sandbox.dir.path());
+    let out = sandbox.run(&["migrate", "--write", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let migrated = snapshot(sandbox.dir.path());
+    assert_ne!(
+        migrated.get(&words),
+        ready.get(&words),
+        "--write left the config"
+    );
+    assert!(
+        fs::read_to_string(&words)
+            .unwrap()
+            .starts_with("schema_version = 3\n"),
+        "--write did not migrate the config"
+    );
+}
+
 /// A root config replaces the config above it, so a plugin list above does not stop a project
 /// whose own root config lists none.
 #[test]

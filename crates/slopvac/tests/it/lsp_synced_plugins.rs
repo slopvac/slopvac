@@ -473,6 +473,78 @@ fn range_of<'a>(diagnostics: &'a [Value], code: &str) -> Option<&'a Value> {
         .map(|d| &d["range"])
 }
 
+/// The language server has no run root, so a plugin it loads receives the baseline alone
+/// (config.md, section 1.3.5). The root config grants `TOKEN`, so `lint` launches the code
+/// plugin with it, and the trust recorded for the baseline launch does not cover that launch.
+/// The server takes the baseline launch, so the same trust loads the plugin's rule in it. The
+/// server starts no plugin process.
+#[cfg(unix)]
+#[test]
+fn heavy_the_language_server_loads_a_plugin_under_its_baseline_launch() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.project().join("plugins/acme");
+    fs::create_dir_all(plugin.join("categories")).unwrap();
+    fs::create_dir_all(plugin.join("bin")).unwrap();
+    fs::write(
+        plugin.join("slopvac-plugin.toml"),
+        "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"code\"\n[provides]\ncategories = [\"categories/c.json\"]\n[plugin]\n\
+         command = \"bin/acme\"\nenv = [\"TOKEN\"]\nnetwork = false\nhooks = []\n\
+         features = { required = [], optional = [] }\n",
+    )
+    .unwrap();
+    fs::write(plugin.join("categories/c.json"), category()).unwrap();
+    let command = plugin.join("bin/acme");
+    fs::write(&command, "#!/bin/sh\ntouch \"$0.started\"\n").unwrap();
+    fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
+    sandbox.write(
+        ".slopvac/plugins.lock",
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+         version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n",
+    );
+    let listed = "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n";
+    // Trusted while the root config grants nothing, so the record covers the baseline launch.
+    sandbox.write("slopvac.toml", listed);
+    sandbox.ok(&["--offline", "plugins", "sync"]);
+    sandbox.ok(&["--offline", "plugins", "trust", "acme"]);
+    sandbox.write("slopvac.toml", &format!("{listed}env = [\"TOKEN\"]\n"));
+    sandbox.write("doc.md", CORE_DOC);
+
+    let lint = sandbox
+        .command()
+        .env("TOKEN", "synthetic-secret")
+        .args(["--offline", "lint", "--format", "json", "doc.md"])
+        .output_fenced()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&lint.stderr);
+    assert_eq!(lint.status.code(), Some(2), "{stderr}");
+    let report: Value = serde_json::from_slice(&lint.stdout).unwrap();
+    let refused: Vec<_> = report["notices"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no notices: {report}"))
+        .iter()
+        .map(|n| n["code"].clone())
+        .collect();
+    assert_eq!(refused, ["plugin-untrusted"], "{report}\n{stderr}");
+
+    let mut server = sandbox.command();
+    server.env("TOKEN", "synthetic-secret").arg("lsp");
+    let mut session = Session {
+        server: Server::spawn(server, &json!({}), WAIT).unwrap(),
+    };
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, CORE_DOC);
+    let shown = session.diagnostics(&doc);
+    session.finish();
+
+    let found = codes(&shown);
+    assert!(found.contains(&CORE_HIT), "{found:?}");
+    assert!(found.contains(&"acme:c.hit"), "{found:?}");
+    assert!(!plugin.join("bin/acme.started").exists(), "the plugin ran");
+}
+
 /// The language server reports a synced plugin's rule under the id and at the place where
 /// `slopvac lint` reports it.
 #[test]

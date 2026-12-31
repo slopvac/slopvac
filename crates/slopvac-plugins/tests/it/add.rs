@@ -34,6 +34,7 @@ use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, Store};
+use slopvac_plugins::trust::TrustStore;
 use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run, run_json};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -1516,23 +1517,28 @@ fn a_value_that_the_config_refuses_is_refused(#[case] args: &[&str], #[case] exp
     assert_eq!(f.config(), CONFIG);
 }
 
+/// `plugins-add-no-config` stops before it writes (policies.md, section 3.5): nothing under the
+/// project, the store or the state directory changes.
 #[test]
-fn a_project_with_no_config_is_refused() {
+fn a_project_with_no_config_is_refused_before_any_write() {
     let f = Fixture::new();
+    let before = support::entries(f.base.path());
     let ran = f.add(
         &["acme", "--source", "oci://ghcr.io/acme/acme"],
         &[],
         &Config::Missing,
     );
     assert_eq!(refusal(&ran).0, "plugins-add-no-config");
-    assert!(!f.config_path().exists());
+    assert_eq!(support::entries(f.base.path()), before);
 }
 
+/// `plugins-add-inherited` stops before it writes (policies.md, section 3.5): nothing under the
+/// project, the store or the state directory changes.
 #[test]
-fn a_list_from_an_extended_file_is_refused() {
+fn a_list_from_an_extended_file_is_refused_before_any_write() {
     let f = Fixture::new();
-    let text = "schema_version = 3\nextends = [\"base.toml\"]\n";
-    f.write_config(text);
+    f.write_config("schema_version = 3\nextends = [\"base.toml\"]\n");
+    let before = support::entries(f.base.path());
     let ran = f.add(
         &["acme", "--source", "oci://ghcr.io/acme/acme"],
         &["first"],
@@ -1541,7 +1547,7 @@ fn a_list_from_an_extended_file_is_refused() {
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-add-inherited");
     assert!(message.contains("`base.toml`"), "{message}");
-    assert_eq!(f.config(), text);
+    assert_eq!(support::entries(f.base.path()), before);
 }
 
 #[test]
@@ -2025,6 +2031,121 @@ fn with_default_index(entries: Vec<IndexEntry>) -> (Server, Fixture) {
         .with_indexes(vec![spec])
         .with_index_key(IndexKey::for_tests(Key::secondary().public()));
     (server, f)
+}
+
+/// The kind of `root`, or `None` when it is missing, and every entry under it.
+fn tree_of(root: &Path) -> (Option<fs::FileType>, BTreeMap<PathBuf, Option<Vec<u8>>>) {
+    (
+        fs::symlink_metadata(root).ok().map(|m| m.file_type()),
+        support::entries(root),
+    )
+}
+
+/// The namespace, id and version of each listing in the JSON document of a search.
+fn listed(out: &str) -> Vec<(String, String, String)> {
+    let doc = plugins_output::document(out);
+    doc["result"]["listings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no listings: {out}"))
+        .iter()
+        .map(|l| {
+            let field = |name: &str| l[name].as_str().unwrap().to_owned();
+            (field("namespace"), field("id"), field("version"))
+        })
+        .collect()
+}
+
+/// The one listing of `acme/style 2.0.0`, as [`listed`] gives it.
+fn acme_style() -> Vec<(String, String, String)> {
+    vec![("acme".into(), "style".into(), "2.0.0".into())]
+}
+
+/// A search result only lists a plugin (plugin-index.md, section 10): the plugin store and every
+/// configuration file stay as they were, and the store directory is not created.
+#[test]
+fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    let f = f.json();
+    f.write_config(CONFIG);
+    let store = f.base.path().join("cache");
+    let before = (tree_of(&f.project()), tree_of(&store));
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(listed(&ran.out), acme_style());
+    assert_eq!((tree_of(&f.project()), tree_of(&store)), before);
+}
+
+/// A listing only shows a plugin (threat-model.md, R18 and N14): a third-party index lists
+/// `acme/style`. A search installs nothing and records no trust; `plugins add` installs the
+/// plugin, `plugins sync` keeps it, and neither records trust; only `plugins trust` does.
+#[test]
+fn a_third_party_listing_is_trusted_only_by_plugins_trust() {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let f = Fixture::new()
+        .with_indexes(vec![index_spec(&server, "acme")])
+        .json();
+    // `trust` checks the signature against the pins of the trust store.
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: common::pinned_in_store(
+            &f.base.path().join("state"),
+            &[(
+                PinScope::new(&online.registry.registry(), "acme"),
+                Key::primary().public(),
+            )],
+        ),
+    };
+    let records = || {
+        TrustStore::open(f.base.path().join("state"))
+            .records()
+            .unwrap()
+            .len()
+    };
+
+    let searched = search(&f, &remote);
+    assert_eq!(searched.result.unwrap(), 0, "{}", searched.out);
+    assert_eq!(listed(&searched.out), acme_style());
+    assert_eq!((f.trees(), records()), (Vec::new(), 0));
+
+    let added = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+    assert_eq!(added.result.unwrap(), 0, "{}", added.out);
+    assert!(!f.trees().is_empty(), "add installs");
+    assert_eq!(records(), 0);
+    let synced = f.run_words(
+        &["plugins", "sync"],
+        &["first", "style"],
+        &Config::Own,
+        &remote,
+    );
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    let kept: Vec<_> = plugins_output::document(&synced.out)["result"]["plugins"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no plugins: {}", synced.out))
+        .iter()
+        .filter(|p| p["id"] == "style")
+        .map(|p| p["change"].clone())
+        .collect();
+    assert_eq!(kept, ["unchanged"], "{}", synced.out);
+    assert_eq!(records(), 0, "{}", synced.out);
+
+    let trusted = f.run_words(
+        &["plugins", "trust", "style"],
+        &["first", "style"],
+        &Config::Own,
+        &remote,
+    );
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    assert_eq!(records(), 1);
 }
 
 /// On a fresh machine the search refreshes the revocation list first, so the default index
@@ -2537,11 +2658,12 @@ fn an_add_whose_lock_write_fails_leaves_no_floor_and_a_later_add_from_another_or
 }
 
 /// The record cannot be written after the lock write, when the pending mark is cleared: the
-/// config and the lock that `add` wrote stay together and the failure is reported. The floor
+/// config and the lock that `add` wrote stay together, the failure is reported and the command
+/// stops before the install (plugins.md, section 7). The floor
 /// still marks the locked entry as pending, and the sync that installs it completes the floor.
 #[cfg(unix)]
 #[test]
-fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_the_lock() {
+fn an_add_whose_floor_cleanup_fails_keeps_the_config_and_lock_and_does_not_install() {
     let f = Fixture::new();
     f.write_config(CONFIG);
     let p = style(DATA_TYPE, "2.0.0");
@@ -2577,6 +2699,7 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-store-failed", "{message}");
+    assert_eq!(f.trees(), Vec::<String>::new(), "the refused add installed");
     let config = f.config();
     assert!(
         config.contains(&format!(
@@ -2601,6 +2724,7 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
 
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
     assert_eq!(floors(&f), style_floor(false));
+    assert!(!f.trees().is_empty(), "the sync installs");
 }
 
 // ---- threat-model cases of the index (threat-model.md, section 7.3: TM-22, TM-62 to TM-65) ----

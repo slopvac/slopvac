@@ -778,6 +778,63 @@ fn k16_rotate_replaces_the_pin_and_names_both_fingerprints() {
     assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), new)]);
 }
 
+/// A rotation runs from local files alone (threat-model.md, section 5.3): online, with a cached
+/// revocation list, it asks neither the registry of the pin nor the revocation source.
+#[test]
+fn an_online_rotate_sends_no_request() {
+    let f = Fixture::new();
+    let registry = Server::start(|_| Response::new(404));
+    let key = f.key_file("old.pub", OLD_PUB);
+    let fp = pub_key(OLD_PUB).fingerprint();
+    let pinned = f.run(
+        &[
+            "pin",
+            "acme",
+            &fp,
+            "--key",
+            &key,
+            "--registry",
+            &registry.registry(),
+        ],
+        false,
+        |s| s,
+    );
+    assert_eq!(pinned.result.unwrap(), 0, "{}", pinned.out);
+    let dir = f.base.path();
+    fs::write(dir.join("rotation.json"), ROTATION).unwrap();
+    fs::write(dir.join("old.minisig"), ROTATION_OLD_SIG).unwrap();
+    fs::write(dir.join("new.minisig"), ROTATION_NEW_SIG).unwrap();
+    let path = |n: &str| dir.join(n).to_string_lossy().into_owned();
+    let new = pub_key(NEW_PUB).fingerprint();
+    let fetched = f.list.fetches();
+
+    let ran = f.run(
+        &[
+            "rotate",
+            "acme",
+            &new,
+            "--registry",
+            &registry.registry(),
+            "--statement",
+            &path("rotation.json"),
+            "--old-signature",
+            &path("old.minisig"),
+            "--new-signature",
+            &path("new.minisig"),
+        ],
+        true,
+        |s| s,
+    );
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(f.pinned(), [(registry.registry(), "acme".to_owned(), new)]);
+    assert_eq!(
+        (registry.requests().len(), f.list.fetches()),
+        (0, fetched),
+        "the rotation sent a request"
+    );
+}
+
 /// `rotate` with a statement that cannot be a rotation reports the fixed cause from the
 /// catalog, with the code `rotation-invalid`. The statement holds the marker `LEAKME`, and no
 /// output and no `source()` text quotes it.
@@ -4474,6 +4531,171 @@ fn trust_with_an_invalid_lock_exits_2_with_its_code_and_records_nothing() {
     assert_eq!(err.code(), "plugins-lock-invalid");
     assert_eq!(err.exit_code(), 2);
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+/// A loader whose refusal is a manifest that differs from the lock entry.
+struct MismatchLoader;
+
+impl PluginLoader for MismatchLoader {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err(LoadError::ManifestMismatch {
+            id: locked.id.clone(),
+            field: "version",
+        })
+    }
+}
+
+/// A refusal of `plugins trust` that comes before it records.
+#[derive(Debug, Clone, Copy)]
+enum Refusal {
+    NotLocked,
+    Revoked,
+    BelowFloor,
+    Unsigned,
+    SignatureNotAllowed,
+    LoadFailed,
+    StoreUnreadable,
+    ManifestMismatch,
+    DataNotInstalled,
+    LockInvalid,
+    RecordDamaged,
+}
+
+/// The lock, floors, revocations and records that make `plugins trust fake` meet `refusal`.
+fn arrange(f: &Fixture, refusal: Refusal) {
+    match refusal {
+        // The lock holds `other` alone, from `trust_another`.
+        Refusal::NotLocked => {}
+        Refusal::Revoked => {
+            f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+            f.revoke(&[OTHER_HASH]);
+        }
+        Refusal::BelowFloor => {
+            provenance_floor::floor_for_signed_fake(f);
+            f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+        }
+        Refusal::Unsigned => {
+            f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+        }
+        Refusal::SignatureNotAllowed => {
+            let p = signed_fixture::publish_as(
+                signed_fixture::CODE_TYPE,
+                &signed_fixture::Key::primary(),
+                "slopvac",
+                "fake",
+                "1.0.0",
+                NOT_BEFORE,
+                &[("slopvac-plugin.toml", b"x")],
+            );
+            f.write_lock(&[signed_oci_entry(&p)]);
+            // The cache holds the artifact; its key is not the key of the `slopvac` namespace.
+            p.cache_into(&f.cache());
+        }
+        Refusal::DataNotInstalled => {
+            f.write_lock(&[oci_entry("fake", "data", "1.0.0", "r.example", OTHER_HASH)]);
+        }
+        Refusal::LockInvalid => {
+            let lock = f.project().join(".slopvac/plugins.lock");
+            fs::write(lock, "schema_version = [\n").unwrap();
+        }
+        Refusal::RecordDamaged => {
+            f.write_lock(&[fake_code_entry()]);
+            fs::write(f.state().join("provenance.json"), b"{").unwrap();
+        }
+        Refusal::LoadFailed | Refusal::StoreUnreadable | Refusal::ManifestMismatch => {
+            f.write_lock(&[fake_code_entry()]);
+        }
+    }
+}
+
+/// Record trust of another plugin, `other`, so the trust store holds a record and its key.
+fn trust_another(f: &Fixture) {
+    f.write_lock(&[code_path_entry("other", "plugins/other", OTHER_HASH)]);
+    let loader = TreeLoader::new(f.base.path(), "other");
+    let ran = f.run(&["trust", "other"], false, |s| s.loader(loader));
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+}
+
+/// The files of the trust store under the state directory, by name.
+fn trust_files(f: &Fixture) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut files = support::entries(&f.state());
+    files.retain(|path, _| path.to_string_lossy().starts_with("trust"));
+    files
+}
+
+/// When `plugins trust` exits 2 with a code, or with any other refusal that comes before it
+/// records, it leaves the trust store as it was (plugins.md, section 6). The store already holds
+/// a record of another plugin.
+#[rstest::rstest]
+#[case::not_locked(Refusal::NotLocked, "plugins-unknown-plugin")]
+#[case::revoked(Refusal::Revoked, "plugins-trust-revoked-plugin")]
+#[case::below_floor(Refusal::BelowFloor, "lock-provenance-downgrade")]
+#[case::unsigned(Refusal::Unsigned, "sync-unsigned")]
+#[case::signature_not_allowed(Refusal::SignatureNotAllowed, "signature-invalid")]
+#[case::load_failed(Refusal::LoadFailed, "plugins-trust-inputs-failed")]
+#[case::store_unreadable(Refusal::StoreUnreadable, "plugin-store-unreadable")]
+#[case::manifest_mismatch(Refusal::ManifestMismatch, "plugin-manifest-mismatch")]
+#[case::data_not_installed(Refusal::DataNotInstalled, "plugins-trust-inputs-failed")]
+#[case::lock_invalid(Refusal::LockInvalid, "plugins-lock-invalid")]
+#[case::record_damaged(Refusal::RecordDamaged, "plugins-store-failed")]
+fn trust_refused_before_it_records_leaves_the_trust_store_as_it_was(
+    #[case] refusal: Refusal,
+    #[case] code: &str,
+) {
+    let f = Fixture::new();
+    trust_another(&f);
+    arrange(&f, refusal);
+    let before = trust_files(&f);
+    assert!(!before.is_empty(), "the store holds a record");
+
+    let err = f
+        .run(&["trust", "fake"], false, |s| match refusal {
+            Refusal::LoadFailed => s.loader(FailingLoader),
+            Refusal::StoreUnreadable => s.loader(UnreadableCacheLoader),
+            Refusal::ManifestMismatch => s.loader(MismatchLoader),
+            _ => s.loader(TreeLoader::new(f.base.path(), "fake")),
+        })
+        .result
+        .unwrap_err();
+
+    assert_eq!((err.code(), err.exit_code()), (code, 2), "{err}");
+    assert_eq!(trust_files(&f), before);
+}
+
+/// A loader whose tree moves away once it is loaded, so the trust gate cannot resolve the tree's
+/// location whatever the privileges of the user who runs the test.
+struct MovedTreeLoader(TreeLoader);
+
+impl PluginLoader for MovedTreeLoader {
+    fn load(&self, locked: &LockedPlugin) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let loaded = self.0.load(locked)?;
+        fs::rename(&self.0.root, self.0.root.with_extension("moved")).unwrap();
+        Ok(loaded)
+    }
+}
+
+/// A tree whose path stops resolving during `plugins trust` is refused as a trust input, and
+/// the trust store, which holds a record of another plugin, stays as it was (threat-model.md,
+/// TM-82).
+#[test]
+fn trust_that_cannot_resolve_the_tree_leaves_the_trust_store_as_it_was() {
+    let f = Fixture::new();
+    trust_another(&f);
+    f.write_lock(&[fake_code_entry()]);
+    let before = trust_files(&f);
+    assert!(!before.is_empty(), "the store holds a record");
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(MovedTreeLoader(TreeLoader::new(f.base.path(), "fake")))
+    });
+
+    let err = ran.result.unwrap_err();
+    assert_eq!(
+        (err.code(), err.exit_code()),
+        ("plugins-trust-inputs-failed", 2),
+        "{err}"
+    );
+    assert_eq!(trust_files(&f), before);
 }
 
 // ---- conformance (policies.md section 4) ---------------------------------------------------
