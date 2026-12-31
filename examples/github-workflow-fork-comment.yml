@@ -9,7 +9,7 @@ env:
   # A pinned release and the sha256 from its checksums.txt, copied here so a
   # replaced release asset cannot vouch for itself.
   # <reviewdog version>: gh release view -R reviewdog/reviewdog --json tagName -q '.tagName[1:]'
-  # <reviewdog SHA-256>: gh release download -R reviewdog/reviewdog -p checksums.txt -O - | grep 'Linux_x86_64.tar.gz$'
+  # <reviewdog SHA-256>: gh release download v<reviewdog version> -R reviewdog/reviewdog -p checksums.txt -O - | awk '$2 == "reviewdog_<reviewdog version>_Linux_x86_64.tar.gz" {print $1}'
   REVIEWDOG_VERSION: "<reviewdog version>"
   REVIEWDOG_SHA256: "<reviewdog SHA-256>"
 jobs:
