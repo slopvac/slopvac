@@ -348,3 +348,7 @@ expression: out
 5914	core:ai-tells-formatting.title-case-heading	0..48	"Install It With `Pip Install Slopvac==3.0.0Rc1`."
 5928	core:ai-tells-formatting.title-case-heading	0..40	"This Guide Covers The Release Candidate."
 5959	core:ai-tells-formatting.title-case-heading	0..21	"Version 1.4 And Older"
+6019	core:ai-tells-formatting.title-case-heading	0..29	"Preview. This Writes Nothing."
+6032	core:ai-tells-formatting.title-case-heading	0..55	"It Posts Nothing. It Prints A Prefilled Issue-Form Url."
+6046	core:ai-tells-formatting.title-case-heading	0..43	"With No Other Flag It Only Prints The Plan."
+6059	core:ai-tells-formatting.title-case-heading	0..29	"A Recipe Only Returns A Plan."

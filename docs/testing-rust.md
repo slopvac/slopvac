@@ -57,7 +57,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 
 `linux-arm64-musl` runs the units of `linux-arm64` and `linux-x64-musl` together.
 
-Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
+Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition skips. The cdylibs `slopvac-plugin-py` and `slopvac-plugin-node` build per platform in wheels.yml and the SDK workflows. `tests/test_ci_os_surface.py` fails when a crate whose sources name a target OS, libc or architecture is in no leg and not listed in `NOT_OS_SURFACE`.
 
 When a leg runs:
 
@@ -72,7 +72,7 @@ On a pull request or in the merge queue, the changed files are the diff from the
 
 The `macos-arm64` leg runs in `heavy.yml` only: nightly and on release candidates, which require it. Before merge, macOS-only code is linted, not tested: the macOS cross-check of `Rust build checks` runs clippy with `-D warnings` for `aarch64-apple-darwin`.
 
-`Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS cross-check runs clippy, so a lint that only macOS code trips fails before merge.
+`Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that builds for those targets alone. The macOS cross-check runs clippy, so a lint that only macOS code trips fails before merge.
 
 ## Conformance tests
 

@@ -370,7 +370,7 @@ When color is `never`, output also drops bold, italic, underline, and cursor con
 
 ### 2.2 Text that does not depend on sight
 
-- Words carry every signal, and color only reinforces them. Every severity, verdict, and status appears as a word.
+- Words carry every signal, and color reinforces them. Every severity, verdict, and status appears as a word.
   - 2.x text output prints `PASS`, `FAIL`, and `UNCHECKED` (`pipeline.py`).
   - 2.x HTML prints `PASS`, `FAIL`, the severity word of each finding, and a heading that counts the checks that did not run (`html.py`).
 - `lint` picks its format in this order:

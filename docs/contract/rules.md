@@ -255,7 +255,7 @@ A suppression annotation must cite one by name.
 
 With `detector`, the engine drops the finding when the named detector holds at the match.
 The detector is a built-in or a context tag of the same name (see [Context tags as detectors](#context-tags-as-detectors)).
-Without `detector`, the exception only legitimizes an annotation.
+Without `detector`, the exception legitimizes an annotation that cites it, and the finding stays until such an annotation suppresses it.
 The converter from 2.x rules sets `detector` for three exception names, `quotation`, `negated-antecedent` and `proper-noun`, and leaves every other exception without one.
 The 2.x engine resolves `quotation` itself and does not run `negated-antecedent` or `proper-noun`, so there those names only legitimize an annotation.
 
@@ -263,7 +263,7 @@ The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`
 
 The engine has five built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term`.
 A built-in name wins over a context tag of the same name.
-A detector only removes a finding. It never changes the span or the message of the finding it keeps.
+A detector can remove a finding. A finding that it keeps has the span and the message that the rule gave it.
 When a detector cannot reach a verdict, the finding stays.
 
 `quotation` holds when the match lies inside a quotation in the text the rule matched in, with both quote marks outside the match.
@@ -277,7 +277,7 @@ The marks pair from left to right.
 A straight single quote does not open a quotation, because the same mark is an apostrophe.
 
 `code-span` holds when the source span of the match lies wholly inside one of the spans that the parser records in `Document::code_spans`.
-A match that only overlaps a recorded span stays.
+A match that overlaps a recorded span without lying wholly inside it stays.
 The parser records these spans:
 
 - In Markdown and MDX, each inline code span, backticks included. Code inside an image description is not recorded.

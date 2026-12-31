@@ -13,11 +13,11 @@ Slopvac ships support for the harnesses below. The table comes from `slopvac set
 
 <!-- embed: harness-table -->
 
-The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skills`, so the built-in `pi` writes the same files as `agents`. `codex` writes them too, except that it targets a non-empty `AGENTS.override.md` when the project has one. A listed recipe that claims `pi` wins: the bare `slopvac setup pi` then plans through the recipe and, by default, only prints the plan. Run `slopvac setup agents` to select the built-in files explicitly.
+The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skills`, so the built-in `pi` writes the same files as `agents`. `codex` writes them too, except that it targets a non-empty `AGENTS.override.md` when the project has one. A listed recipe that claims `pi` wins: the bare `slopvac setup pi` then plans through the recipe and, by default, prints the plan and does not apply its file changes. With `--apply` it applies them. Run `slopvac setup agents` to select the built-in files explicitly.
 
 ## Install, check and remove
 
-`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which only reports whether the managed files are current. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
+`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. To see whether the managed files are current, run it with `--check` first. `--check` reports their state and leaves the files as they are. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
 
 The reviewer is opt-in, and each run states the whole selection. To install it, run `slopvac setup claude --agent`. Pass `--agent` again when you check it or install again: a plain `slopvac setup claude` removes an installed reviewer, and a plain `--check` does not report on it.
 
@@ -32,7 +32,7 @@ You do not always need to run setup yourself. `slopvac init` runs the same setup
 A plugin recipe supports a harness that slopvac does not ship. The recipe plans the files for that harness, and slopvac writes them only when you ask it to. Follow these steps:
 
 1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) explains trust.
-2. Run `slopvac setup <plugin>:<harness>`. With no other flag it only prints the plan, so you can read it before step 3 applies it with `--apply`. Add `--diff` to see the content of each file.
+2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan for you to read, and step 3 applies it with `--apply`. Add `--diff` to see the content of each file.
 3. Run the command again with `--apply` to write the plan. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
 4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 

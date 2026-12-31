@@ -98,7 +98,7 @@ The campaign adds the paired human-versus-twin delta. For a rule `r`, a family `
 Precision needs labels. The judge workflow in the evals README makes them:
 
 1. Run the candidate's engine on the corpus, as [Coverage](#coverage) requires.
-2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total, and only prints (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
+2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total, and printing is all it does (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
 3. `python -m evals label sample <results>` writes the new items to `items.jsonl`. It picks up to 40 unlabelled findings for each rule, balanced across documents. Sampling reads only `human` and `stated-llm` text. The campaign adds an `--origins` option and samples `model-twin` findings too.
 4. `label judge` runs once for each primary family, `anthropic` and `openai`, at the frontier tier, on the items in `items.jsonl`. Each judge answers each item twice, with the options in swapped order.
 5. `label merge` writes automatic labels where both primary families are stable and agree, and puts the rest in `disputes.jsonl`.
@@ -223,7 +223,7 @@ So the `--max-invocations` ceiling of a run is the `reserve` events already in t
 | `label judge`, tie-break family, prepass | 0 | 1,200 | 1,320 |
 | `label judge`, tie-break family, round 1 | 1,200 | 300 | 1,530 |
 
-Before each judge run, the lead counts the `reserve` events in the family's ledger and takes the new item count from `label sample --dry-run`. The ceiling comes from those two numbers. The table only estimates them. Retries spend reservations too, so the real count can be above the estimate.
+Before each judge run, the lead counts the `reserve` events in the family's ledger and takes the new item count from `label sample --dry-run`. The ceiling comes from those two numbers. The table gives estimates. Retries spend reservations too, so the real count can be above the estimate.
 
 `label judge` and `twins generate` both require `--max-invocations`, a cumulative cap over the family ledger. `label judge` keeps it in `judgments/<family>.ledger.jsonl`, and `twins generate` in `twins/<family>.ledger.jsonl` in the eval cache. `twins generate` also keeps `--limit`, which bounds the slots of one run.
 
@@ -348,7 +348,7 @@ Seed corpora come from these sources:
 
 #### Budgets and runners
 
-The repository is public (`gh repo view slopvac/slopvac --json visibility`), so GitHub-hosted standard runners cost nothing. A standard Linux runner for a public repository has 4 vCPUs and 16 GB of memory ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and a job may run for up to 6 hours ([GitHub usage limits](https://docs.github.com/en/actions/reference/limits)). The maintainer's laptop is shared and load-constrained, so it only reproduces and minimises findings, one job at a time with `CARGO_BUILD_JOBS=4`.
+The repository is public (`gh repo view slopvac/slopvac --json visibility`), so GitHub-hosted standard runners cost nothing. A standard Linux runner for a public repository has 4 vCPUs and 16 GB of memory ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and a job may run for up to 6 hours ([GitHub usage limits](https://docs.github.com/en/actions/reference/limits)). The maintainer's laptop is shared and load-constrained, so its work is limited to reproducing and minimising findings, one job at a time with `CARGO_BUILD_JOBS=4`.
 
 `rust-fuzz.yml` changes for the campaign:
 

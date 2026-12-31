@@ -44,6 +44,7 @@ mod metrics;
 mod nearby_prose;
 mod nearby_prose_work;
 mod negative_guarantee_nothing;
+mod only_verb_restriction;
 mod plugin_categories;
 mod preparsed;
 mod private_dir;

@@ -311,7 +311,7 @@ Decided 2026-11-16. 3.0 lints text inside Office and OpenDocument containers and
 
 ### 28. Renovate for dependency updates
 
-Decided 2026-11-18. Supersedes decision 13. Renovate opens the version-update and security-update pull requests for cargo, workflows, mise tools and the site packages. Dependabot only raises alerts, and its version updates and automated security fixes stay off.
+Decided 2026-11-18. Supersedes decision 13. Renovate opens the version-update and security-update pull requests for cargo, workflows, mise tools and the site packages. Dependabot raises alerts, and its version updates and automated security fixes stay off.
 
 - Auto-merge: minor, patch, digest and lock file updates merge once the CI gate passes. Majors and 0.x versions never do.
 - Removed: `.github/dependabot.yml` and the `dependabot/fetch-metadata` auto-merge workflow.

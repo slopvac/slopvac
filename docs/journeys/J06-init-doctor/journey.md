@@ -17,7 +17,7 @@ A user creates a starter config and steering with `slopvac init`, then checks th
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: `git` is on `PATH`. Steps make the project directories under `$JROOT/work/j06` (`p1`, `p2`) that later steps reuse, so this block only creates the parent:
+- P2: `git` is on `PATH`. Steps make the project directories under `$JROOT/work/j06` (`p1`, `p2`) that later steps reuse, so this block creates the parent and those steps create the rest:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac

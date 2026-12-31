@@ -18,7 +18,7 @@ Pick the row that matches where your pull requests come from:
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
-In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one. A report that cannot be written fails the job. So does a `reporter` value that the action does not know, except on a run with no file to lint, which passes without checking the value.
+In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post adds a warning and leaves the result to the exit code, so a review that cannot be posted does not turn a failing job into a passing one. A report that cannot be written fails the job. So does a `reporter` value that the action does not know, except on a run with no file to lint, which passes without checking the value.
 
 ## One workflow
 
@@ -29,7 +29,7 @@ Both workflows on this page are templates: replace each placeholder with what th
 
 The gate lints only the changed prose files (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`), because `changed-files-only: true` overrides `paths`. When none changed, the job passes with zero documents. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
 
-The token step runs only for a pull request from the same repository that Dependabot or Renovate did not open, which is when the action posts a review. For every other pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
+The token step runs only for a pull request from the same repository that Dependabot or Renovate did not open, which is when the action posts a review. For every other pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` is read-only. Create the App as described under "Two workflows for forks".
 
 The action picks the reporter from the pull request, and the token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, for example because the token is read-only, the action warns and falls back to annotations.
 

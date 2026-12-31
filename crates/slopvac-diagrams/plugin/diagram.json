@@ -140,7 +140,7 @@
       "name": "Add what the diagram cannot show",
       "message": "diagram label words recur in the text: {match} -- if the text only repeats the diagram, say what the diagram cannot show, such as reasons, limits, numbers and failure modes.",
       "what": "Flags text that names most of the labels in the diagram next to it.",
-      "why": "Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.",
+      "why": "A walk through the labels, with nothing added, repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {"kind": "structure", "check": "diagram-prose-restates-labels"},
@@ -159,7 +159,7 @@
           "good": "The auth service is the only part that holds keys, so a breach of the gateway exposes no secrets.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n"
         }
       ],
-      "fix": "If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.",
+      "fix": "Where the text walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -207,7 +207,7 @@
     },
     {
       "id": "prose-restates",
-      "name": "Judge whether the text only walks through the diagram",
+      "name": "Judge whether the text restates the diagram",
       "message": "diagram prose: the text repeats the diagram and adds no insight. Delete it, or replace it with one sentence that adds a reason, a limit or a number.",
       "what": "Checks for text that walks through a diagram and adds no insight.",
       "why": "Text that walks through the diagram repeats it, and the reader gets no insight the figure cannot give.",
