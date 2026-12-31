@@ -1,8 +1,8 @@
 """A setup recipe that adds a GitHub Actions workflow running `slopvac lint`.
 
 For the harness `github-actions` it plans `.github/workflows/slopvac.yml`, a workflow that lints
-the project's Markdown on each pull request. The workflow installs the pinned `slopvac` CLI
-with `pipx run`. The option `paths`, a string of space-separated relative paths, replaces the
+the project's Markdown on each pull request. The workflow runs the latest stable `slopvac`
+with `pipx run`, and leaves the checkout action's commit SHA for you to fill in. The option `paths`, a string of space-separated relative paths, replaces the
 default `docs`. Each path is checked against a safe character set and written as one quoted
 argument, so no option text reaches the YAML or the shell as syntax. A workflow file sits on the `--allow-path` rows of the setup deny
 list, so `--apply` writes it only with `--allow-path .github/workflows/slopvac.yml`.
@@ -23,12 +23,14 @@ jobs:
   slopvac:
     runs-on: ubuntu-24.04
     steps:
-      # Pin the action to a full commit SHA before you use the workflow.
-      - uses: actions/checkout@v6
+      # Fill in the commit SHA of a checkout release before you use the workflow.
+      # <checkout tag>: gh release view -R actions/checkout --json tagName -q .tagName
+      # <checkout SHA>: gh api repos/actions/checkout/commits/<checkout tag> -q .sha
+      - uses: actions/checkout@<checkout SHA>
         with:
           persist-credentials: false
-      # Pinned CLI: the hosted runner has pipx, and the version is the one this workflow was written for.
-      - run: pipx run --spec slopvac==3.0.0 slopvac lint {paths}
+      # The hosted runner has pipx. To keep one release, add --spec with a slopvac version.
+      - run: pipx run slopvac lint {paths}
 """
 
 SAFE_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
