@@ -167,6 +167,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # install-rust-toolchain.sh and the packaged-binary checks need Python 3.11 or newer;
+      # the ubuntu-22.04 images that dist builds on carry 3.10.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
