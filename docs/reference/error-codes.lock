@@ -2122,6 +2122,10 @@ plugins-setup-failed error
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text
+plugins-sign-key-not-pinned-first-use text
+plugins-sign-key-not-pinned-first-use-registry text
+plugins-sign-key-not-pinned-listed text
+plugins-sign-key-not-pinned-listed-registry text
 plugins-sign-key-not-pinned-registry text
 plugins-sign-key-replaced text
 plugins-sign-lockfile-version text

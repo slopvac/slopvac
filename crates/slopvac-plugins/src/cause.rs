@@ -10,17 +10,20 @@ use std::path::Path;
 use slopvac_fs::display_under_root;
 use slopvac_messages::{Catalog, Entry, render};
 
+use crate::index::PublisherKey;
 use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::host::HostMessage;
 use crate::messages::sync::{
-    cache_tampered, cache_unreadable, candidate_manifest_mismatch, config_drift, store_moved,
-    update_busy,
+    cache_tampered, cache_unreadable, candidate_manifest_mismatch, config_drift, sign_failed,
+    store_moved, update_busy,
 };
-use crate::messages::trust::{TrustPhrase, program_refused, store_damaged, trust_env_invalid};
+use crate::messages::trust::{
+    TrustPhrase, key_not_pinned_first_use, program_refused, store_damaged, trust_env_invalid,
+};
 use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
-use crate::sign::{SignError, is_key_id};
+use crate::sign::{KeyPolicy, SignError, is_key_id, is_reserved_namespace};
 use crate::sync::SyncError;
 use crate::trust::{TrustError, is_fixed_store_reason};
 use crate::update::UpdateError;
@@ -403,7 +406,8 @@ pub(crate) fn signature(e: &SyncError) -> Reported {
 /// [`signature`], and it also shows a key that its pair never pinned when the key id is
 /// well formed and its namespace is one `plugins pin` accepts (valid and not reserved), because that key id comes from
 /// the lock and the text names the next step. Sync
-/// and add keep [`signature`], because the key id they can refuse comes from the statement.
+/// and add use [`sync_first_use`], whose text says that the key id is not verified, because
+/// their key id comes from the statement.
 pub(crate) fn load_signature(e: &SyncError) -> Reported {
     match e {
         SyncError::Sign {
@@ -419,6 +423,61 @@ pub(crate) fn load_signature(e: &SyncError) -> Reported {
         }
         _ => signature(e),
     }
+}
+
+/// A refusal of a `plugins sync` or `plugins add` install that verified against `policy`. As
+/// [`sync`], and a first-use refusal also shows: a key that its pair never pinned, when
+/// `policy` holds no key for the registry host and namespace, the key id is well formed and
+/// the namespace is one `plugins pin` accepts (valid and not reserved). The namespace is the
+/// entry's own. A pair that holds a key, pinned or first-party, keeps the refusal withheld,
+/// because the statement names another key and `plugins pin` cannot fix that.
+pub(crate) fn sync_first_use(root: &Path, e: &SyncError, policy: &KeyPolicy) -> Reported {
+    add_refusal(root, e, policy, None)
+}
+
+/// The key id, namespace and registry host of a first-use refusal (see [`sync_first_use`]).
+fn first_use<'e>(e: &'e SyncError, policy: &KeyPolicy) -> Option<(&'e str, &'e str, &'e str)> {
+    match e {
+        SyncError::Sign {
+            source:
+                SignError::KeyNotPinned {
+                    key_id,
+                    namespace,
+                    registry,
+                },
+            ..
+        } if is_key_id(key_id)
+            && crate::cli::valid_namespace(namespace)
+            && !is_reserved_namespace(namespace)
+            && !policy.holds_keys_for(registry, namespace) =>
+        {
+            Some((key_id, namespace, registry))
+        }
+        _ => None,
+    }
+}
+
+/// A refusal of the version that `plugins add` checks against `policy`. As [`sync_first_use`],
+/// and a first-use refusal also shows the fingerprint that the index lists for the key
+/// (`listed`, the publisher key of the one listing that add resolved its source from), when
+/// that listing names the statement's key id. A listing of another key id says nothing about
+/// the signer, so that refusal shows no fingerprint.
+pub(crate) fn add_refusal(
+    root: &Path,
+    e: &SyncError,
+    policy: &KeyPolicy,
+    listed: Option<&PublisherKey>,
+) -> Reported {
+    if let (SyncError::Sign { id, .. }, Some((key_id, namespace, registry))) =
+        (e, first_use(e, policy))
+    {
+        let fingerprint = listed
+            .filter(|listed| listed.key_id == key_id)
+            .map(|listed| listed.fingerprint.as_str());
+        let cause = key_not_pinned_first_use(key_id, namespace, registry, fingerprint);
+        return Reported::new(e.code(), sign_failed(id, &cause));
+    }
+    sync(root, e)
 }
 
 /// An update failure.
@@ -728,6 +787,108 @@ mod tests {
         assert_eq!(
             store(Path::new("/project"), &e).unwrap_err(),
             "plugins-store-failed: details are withheld because they can name paths outside the project"
+        );
+    }
+
+    /// A statement key id of the right form.
+    const KEY_ID: &str = "0123456789ABCDEF";
+
+    /// The first-use refusal of plugin `style` on the default registry: the statement names
+    /// `key_id`, and no key that the policy holds for `namespace` has it.
+    fn not_pinned(key_id: &str, namespace: &str) -> SyncError {
+        SyncError::Sign {
+            id: "style".parse().unwrap(),
+            source: SignError::KeyNotPinned {
+                key_id: key_id.to_owned(),
+                namespace: namespace.to_owned(),
+                registry: crate::sign::DEFAULT_REGISTRY.to_owned(),
+            },
+        }
+    }
+
+    /// A policy that pins a key, with another key id, for `acme` on the default registry.
+    fn keyed_pair() -> KeyPolicy {
+        let key = crate::sign::PublicKey::from_pub_file(crate::sign::RELEASE_KEY_FILE).unwrap();
+        assert_ne!(key.key_id(), KEY_ID);
+        KeyPolicy {
+            pinned: std::collections::BTreeMap::from([(
+                crate::sign::PinScope::new(crate::sign::DEFAULT_REGISTRY, "acme"),
+                vec![key],
+            )]),
+            ..KeyPolicy::default()
+        }
+    }
+
+    #[test]
+    fn a_first_use_sync_names_the_key_only_for_a_key_id_and_namespace_that_plugins_pin_takes() {
+        let root = Path::new("/project");
+        let unpinned = KeyPolicy::default();
+        assert_eq!(
+            sync_first_use(root, &not_pinned(KEY_ID, "acme"), &unpinned).to_string(),
+            "plugin `style`: signature check failed: key 0123456789ABCDEF is not pinned for \
+             namespace `acme`; this run could not verify the key id that the artifact claims: \
+             get the key and its fingerprint from the intended publisher's own channel, and pin \
+             only that key, with `slopvac plugins pin acme <fingerprint> --key <file>`"
+        );
+        for (key_id, namespace, policy) in [
+            (KEY_ID, "slopvac", &unpinned),
+            (KEY_ID, "core", &unpinned),
+            (KEY_ID, "not_a_namespace", &unpinned),
+            ("0123456789abcdef", "acme", &unpinned),
+            (KEY_ID, "acme", &keyed_pair()),
+        ] {
+            let e = not_pinned(key_id, namespace);
+            let reported = sync_first_use(root, &e, policy);
+            assert_eq!(
+                slopvac_messages::Catalog::code(&reported),
+                "signature-invalid"
+            );
+            assert_eq!(
+                reported.to_string(),
+                withheld("signature-invalid"),
+                "{key_id} {namespace}"
+            );
+            // Any other command keeps the sync redaction.
+            assert_eq!(sync(root, &e).to_string(), withheld("signature-invalid"));
+        }
+    }
+
+    #[test]
+    fn a_first_use_add_shows_the_listed_fingerprint_only_for_the_statements_key_id() {
+        let root = Path::new("/project");
+        let unpinned = KeyPolicy::default();
+        let listed = |key_id: &str| PublisherKey {
+            key_id: key_id.to_owned(),
+            fingerprint: "a".repeat(64),
+        };
+        let e = not_pinned(KEY_ID, "acme");
+        assert_eq!(
+            add_refusal(root, &e, &unpinned, Some(&listed(KEY_ID))).to_string(),
+            format!(
+                "plugin `style`: signature check failed: key 0123456789ABCDEF is not pinned for \
+                 namespace `acme`; an index lists fingerprint {} for it, but an index is not an \
+                 authority for keys: get the key and its fingerprint from the intended \
+                 publisher's own channel, and compare the two fingerprints; if they differ, do \
+                 not pin; if they match, pin that key with `slopvac plugins pin acme \
+                 <fingerprint> --key <file>`",
+                "a".repeat(64)
+            )
+        );
+        let plain = sync_first_use(root, &e, &unpinned).to_string();
+        let other = listed("FEDCBA9876543210");
+        assert_eq!(
+            add_refusal(root, &e, &unpinned, Some(&other)).to_string(),
+            plain
+        );
+        assert_eq!(add_refusal(root, &e, &unpinned, None).to_string(), plain);
+        let reserved = not_pinned(KEY_ID, "slopvac");
+        assert_eq!(
+            add_refusal(root, &reserved, &unpinned, Some(&listed(KEY_ID))).to_string(),
+            withheld("signature-invalid")
+        );
+        assert_eq!(
+            add_refusal(root, &e, &keyed_pair(), Some(&listed(KEY_ID))).to_string(),
+            withheld("signature-invalid")
         );
     }
 }
