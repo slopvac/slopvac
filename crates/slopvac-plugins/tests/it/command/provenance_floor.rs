@@ -4,6 +4,7 @@
 
 use super::*;
 use slopvac_plugins::provenance::{DowngradeCause, Floor, ProvenanceError, ProvenanceStore};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The first-party key policy that verifies artifacts signed by the primary test key.
 fn first_party() -> KeyPolicy {
@@ -905,6 +906,59 @@ fn a_sync_interrupted_after_its_first_record_write_keeps_the_floor_of_the_replac
     );
 }
 
+/// The rotation of `acme` from the primary to the secondary test key, signed by both.
+struct AcmeRotation {
+    statement: String,
+    old_signature: String,
+    new_signature: String,
+    new_key: slopvac_plugins::sign::PublicKey,
+}
+
+impl AcmeRotation {
+    fn new() -> Self {
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        let (old_pk, new_key) = (old.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_key.to_base64(),
+            new_key.key_id(),
+            old_pk.key_id()
+        );
+        Self {
+            old_signature: old.sign(statement.as_bytes()),
+            new_signature: new.sign(statement.as_bytes()),
+            statement,
+            new_key,
+        }
+    }
+
+    /// Write the three files of the rotation and return the `rotate` arguments for the pin of
+    /// `acme` on `registry`.
+    fn command(&self, f: &Fixture, registry: &str) -> Vec<String> {
+        let file = |name: &str, text: &str| {
+            let path = f.base.path().join(name);
+            fs::write(&path, text).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        vec![
+            "rotate".into(),
+            "acme".into(),
+            self.new_key.fingerprint(),
+            "--registry".into(),
+            registry.into(),
+            "--statement".into(),
+            file("rotation.json", &self.statement),
+            "--old-signature".into(),
+            file("old.minisig", &self.old_signature),
+            "--new-signature".into(),
+            file("new.minisig", &self.new_signature),
+        ]
+    }
+}
+
 /// A hook that, the first time the provenance check of a run passes, rotates the pin of `acme` on
 /// `registry` from the primary to the secondary test key, as a `plugins rotate` that returns
 /// while the run is between its policy snapshot and its signature check.
@@ -915,7 +969,6 @@ fn rotation_after_the_check(
     use slopvac_plugins::revoke::RevocationList;
     use slopvac_plugins::sign::RotationProof;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     let done = AtomicBool::new(false);
     slopvac_plugins::provenance::ProvenanceHooks {
@@ -923,25 +976,15 @@ fn rotation_after_the_check(
             if done.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let (old, new) = (
-                signed_fixture::Key::primary(),
-                signed_fixture::Key::secondary(),
-            );
-            let (old_pk, new_pk) = (old.public(), new.public());
-            let statement = format!(
-                "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
-                new_pk.to_base64(),
-                new_pk.key_id(),
-                old_pk.key_id()
-            );
+            let rotation = AcmeRotation::new();
             TrustStore::open(&state)
                 .rotate_key(
                     &PinScope::new(&registry, "acme"),
                     &RotationProof {
-                        statement: statement.as_bytes(),
-                        old_signature: &old.sign(statement.as_bytes()),
-                        new_signature: &new.sign(statement.as_bytes()),
-                        new_key: &new_pk,
+                        statement: rotation.statement.as_bytes(),
+                        old_signature: &rotation.old_signature,
+                        new_signature: &rotation.new_signature,
+                        new_key: &rotation.new_key,
                     },
                     &RevocationList::default(),
                     "2026-11-14T00:00:00Z",
@@ -1090,5 +1133,112 @@ fn a_rotation_that_returns_during_a_data_trust_leaves_no_approval() {
     assert_eq!(
         fs::read(f.state().join("trust.json")).unwrap(),
         *rotated.lock().unwrap()
+    );
+}
+
+/// A `plugins rotate` that starts between the signature check of `trust` on a data plugin and
+/// its approval write cannot finish before that write, so no approval is recorded for a
+/// signature whose key was already rotated out (threat model section 5.3).
+///
+/// The rotation starts at the check. If the store's lock is free then, or once `trust` releases
+/// it, `trust` waits there until the rotation returns: a release before the write therefore
+/// always puts the whole rotation before the write, on every run.
+#[test]
+fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_after_it() {
+    use slopvac_plugins::trust::TrustStoreHooks;
+    use std::sync::{Arc, Mutex, mpsc};
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let policy = acme.policy.clone();
+    let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    let rotation = AcmeRotation::new();
+    let args = rotation.command(&f, &acme.registry());
+    let before = fs::read(f.state().join("trust.json")).unwrap();
+
+    let (start, started) = mpsc::channel::<()>();
+    let (report, returned) = mpsc::channel::<()>();
+    // Returns once the rotation has, the first time only. A `trust` that never checked leaves
+    // the rotation unstarted, and nothing waits for it.
+    let returned = Mutex::new(Some(returned));
+    let wait_for_rotation = Arc::new(move || {
+        if let Some(returned) = returned.lock().unwrap().take() {
+            returned.recv().unwrap();
+        }
+    });
+    let checked = Arc::new(AtomicBool::new(false));
+    let at_check = Arc::new(Mutex::new(Vec::new()));
+    let hooks = TrustStoreHooks {
+        checked: Some({
+            let (wait, checked, at_check) = (
+                Arc::clone(&wait_for_rotation),
+                Arc::clone(&checked),
+                Arc::clone(&at_check),
+            );
+            let state = f.state();
+            Arc::new(move || {
+                checked.store(true, Ordering::SeqCst);
+                *at_check.lock().unwrap() = fs::read(state.join("trust.json")).unwrap();
+                let locked = crate::revoke::held_by_another(&state, "trust.lock");
+                start.send(()).unwrap();
+                if !locked {
+                    wait();
+                }
+            })
+        }),
+        released: Some({
+            let checked = Arc::clone(&checked);
+            Arc::new(move || {
+                if checked.load(Ordering::SeqCst) {
+                    wait_for_rotation();
+                }
+            })
+        }),
+    };
+
+    let (trusted, rotated) = std::thread::scope(|scope| {
+        let (f, args) = (&f, &args);
+        let rotation = scope.spawn(move || {
+            started.recv().ok()?;
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            let ran = f.run(&words, false, |s| s);
+            // The store as the rotation found it on return.
+            let records = TrustStore::open(f.state()).records().unwrap();
+            report.send(()).unwrap();
+            Some((ran, records))
+        });
+        let trusted = f.run(&["trust", "style"], false, |s| {
+            s.policy(policy).trust_hooks(hooks)
+        });
+        (trusted, rotation.join().unwrap())
+    });
+
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    let (rotated, records_at_return) = rotated.expect("`trust` never checked a signature");
+    assert_eq!(rotated.result.unwrap(), 0, "{}", rotated.out);
+    let names = |records: &[slopvac_plugins::trust::TrustRecord]| -> Vec<String> {
+        records.iter().map(|r| r.name.clone()).collect()
+    };
+    assert_eq!(
+        names(&records_at_return),
+        ["style"],
+        "the rotation finished before the approval was written"
+    );
+    assert_eq!(
+        *at_check.lock().unwrap(),
+        before,
+        "the approval was written before the signature was checked"
+    );
+    // The rotation then kept the approval and replaced the pin.
+    let store = TrustStore::open(f.state());
+    assert_eq!(store.records().unwrap(), records_at_return);
+    assert_eq!(
+        f.pinned(),
+        [(
+            acme.registry(),
+            "acme".to_owned(),
+            rotation.new_key.fingerprint()
+        )]
     );
 }

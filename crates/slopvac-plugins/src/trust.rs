@@ -1109,6 +1109,36 @@ pub struct HeldPins {
     pinned: BTreeMap<PinScope, Vec<PublicKey>>,
 }
 
+/// Test seams around the pins that [`TrustStore::hold_pins`] holds. Not part of the supported
+/// API.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+#[derive(Clone, Default)]
+pub struct TrustStoreHooks {
+    /// Runs when `plugins trust` on a data plugin has checked its signature, before it records.
+    pub checked: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Runs right after a [`HeldPins`] guard releases the store's lock.
+    pub released: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+}
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for TrustStoreHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrustStoreHooks").finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for HeldPins {
+    fn drop(&mut self) {
+        if let Some(hook) = &self.store.hooks.released {
+            // Closing the file releases the lock in any case; this releases it before the hook.
+            let _ = self.lock.unlock();
+            hook();
+        }
+    }
+}
+
 impl HeldPins {
     /// Every pinned key by pair of registry host and namespace, as
     /// [`TrustStore::pinned_map`] gives them.
@@ -1122,13 +1152,29 @@ impl HeldPins {
 #[derive(Debug, Clone)]
 pub struct TrustStore {
     dir: PathBuf,
+    #[cfg(feature = "test-support")]
+    hooks: TrustStoreHooks,
 }
 
 impl TrustStore {
     /// A store in `dir`, the user's state directory. Nothing is created until a write.
     #[must_use]
     pub fn open(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            #[cfg(feature = "test-support")]
+            hooks: TrustStoreHooks::default(),
+        }
+    }
+
+    /// Test seam: run `hooks` around the pins that this store holds. Not part of the supported
+    /// API.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_hooks(mut self, hooks: TrustStoreHooks) -> Self {
+        self.hooks = hooks;
+        self
     }
 
     /// The file that holds the store's records, which a reader that caches what the records

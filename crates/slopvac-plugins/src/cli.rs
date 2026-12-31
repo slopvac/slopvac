@@ -361,6 +361,9 @@ pub struct Runner<'a> {
     /// The hooks at the provenance record's guard, when a test sets them.
     #[cfg(feature = "test-support")]
     provenance_hooks: crate::provenance::ProvenanceHooks,
+    /// The hooks around the trust store's held pins, when a test sets them.
+    #[cfg(feature = "test-support")]
+    trust_hooks: crate::trust::TrustStoreHooks,
     /// The plugins key that the default index verifies against, when a test sets one.
     #[cfg(feature = "test-support")]
     index_key: Option<IndexKey>,
@@ -420,6 +423,8 @@ impl<'a> Runner<'a> {
             lock_write_fault: false,
             #[cfg(feature = "test-support")]
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
+            #[cfg(feature = "test-support")]
+            trust_hooks: crate::trust::TrustStoreHooks::default(),
             #[cfg(feature = "test-support")]
             index_key: None,
             #[cfg(feature = "test-support")]
@@ -593,6 +598,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: run `hooks` around the pins that the trust store holds
+    /// ([`TrustStore::with_hooks`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_trust_hooks(mut self, hooks: crate::trust::TrustStoreHooks) -> Self {
+        self.trust_hooks = hooks;
+        self
+    }
+
     /// Test seam: `add` without `--source` verifies the default index against `key` in place
     /// of the compiled plugins key. Not part of the supported API.
     #[doc(hidden)]
@@ -655,7 +670,10 @@ impl<'a> Runner<'a> {
     }
 
     fn trust_store(&self) -> TrustStore {
-        TrustStore::open(&self.dirs.state_dir)
+        let store = TrustStore::open(&self.dirs.state_dir);
+        #[cfg(feature = "test-support")]
+        let store = store.with_hooks(self.trust_hooks.clone());
+        store
     }
 
     /// Take the trust store's lock and check that the key that verified each signed OCI entry of
@@ -3734,6 +3752,10 @@ fn run_trust_data(
         .hold_pins()
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
     verify_data_signature(runner, &plugin, &pins)?;
+    #[cfg(feature = "test-support")]
+    if let Some(hook) = &runner.trust_hooks.checked {
+        hook();
+    }
     let (kind, source) = provenance(&runner.dirs.project_root, &plugin);
     let record = pins
         .record_data(
