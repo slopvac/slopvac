@@ -111,6 +111,11 @@ DIST_INHERITS = {
 }
 
 
+def forwards_undeclared(name: str, job_id: str, job: dict) -> bool:
+    """Whether the job forwards the whole secrets context and is not one of dist's calls."""
+    return forwards_all_secrets(job) and (name, job_id) not in DIST_INHERITS
+
+
 def violations(workflows: dict[str, dict]) -> list[str]:
     found = []
     for name, workflow in workflows.items():
@@ -121,7 +126,7 @@ def violations(workflows: dict[str, dict]) -> list[str]:
         if forwards_all_secrets(outside):
             found.append(f"{name} forwards the whole secrets context outside any job")
         for job_id, job in (workflow.get("jobs") or {}).items():
-            if forwards_all_secrets(job) and (name, job_id) not in DIST_INHERITS:
+            if forwards_undeclared(name, job_id, job):
                 found.append(
                     f"{name}:{job_id} forwards the whole secrets context"
                     " (inherit or bulk use)"
