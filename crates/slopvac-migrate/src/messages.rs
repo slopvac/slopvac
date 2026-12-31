@@ -81,13 +81,13 @@ pub(crate) enum MigrateMessage {
     #[code("migrate-io-failed")]
     #[message("{path}: {reason}")]
     IoFailed { path: String, reason: String },
-    /// A rule that 3.0 no longer has was dropped. The run goes on.
+    /// A rule that 3.0 does not have was dropped. The run goes on.
     #[code("migrate-rule-removed")]
     #[notice(
         "migrate-rule-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )]
     RuleRemoved { setting: String, tag: String },
-    /// A category that 3.0 no longer has was dropped. The run goes on.
+    /// A category that 3.0 does not have was dropped. The run goes on.
     #[code("migrate-category-removed")]
     #[notice(
         "migrate-category-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"

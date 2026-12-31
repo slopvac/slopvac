@@ -57,7 +57,7 @@ python -m evals.build_derived --materialise    # defects, controls, rewrite pair
 python -m evals.notice                         # NOTICE
 ```
 
-`curate` pins each repository to its last commit before 2022-11-01 and seeds each choice from the source. With `--only`, it merges the selected sources into the existing manifest. Other records, their files and their repositories stay as they are. A new record replaces an old one with the same id. A record that the selected sources no longer produce stays until a full run.
+`curate` pins each repository to its last commit before 2022-11-01 and seeds each choice from the source. With `--only`, it merges the selected sources into the existing manifest. Other records, their files and their repositories stay as they are. A new record replaces an old one with the same id. A record that the selected sources stop producing stays until a full run.
 
 A `files` source may set `contains`, a regular expression that each file's text must match. The pattern joins the seed, so a filtered source draws in its own order.
 
@@ -318,7 +318,7 @@ It writes `items.jsonl` and `resampled.jsonl` to temporary files and renames bot
 
 If the second rename fails, it restores the first file from a backup, so a failure leaves both files as they were. A finding already stored in `items.jsonl` under another id (the same document, rule, line, text and column) keeps its item and is not added again. The comparison with `resampled.jsonl` ignores row order and the order of new ids.
 
-`revisions.jsonl` is evals data in the same way, with no TypeSpec schema or message registry, which cover product output only. Each line has `item`, `from`, `to`, `source` and `date`; a human label also has `reviewer` and `reason`. A label that a merge no longer holds adds a removal row, `{"item", "from": <old label>, "to": null, "source": "removed", "from_source": <earlier source or null>, "date"}`. The removal row is the only row with `to` null and `from_source`.
+`revisions.jsonl` is evals data in the same way, with no TypeSpec schema or message registry, which cover product output only. Each line has `item`, `from`, `to`, `source` and `date`; a human label also has `reviewer` and `reason`. A label that a merge drops adds a removal row, `{"item", "from": <old label>, "to": null, "source": "removed", "from_source": <earlier source or null>, "date"}`. The removal row is the only row with `to` null and `from_source`.
 
 The old labels, revisions and disputes of the ambiguous ids (48 labels, 48 revisions and 4 disputes) are kept unchanged, under their old ids, in `evals/labels/archive/{labels,revisions,disputes}.jsonl`. Scoring, `merge` and `score --labels` never read the archive. The raw judgments of those ids (196 rows) stay in `judgments/<family>.jsonl` under the old ids; `merge` ignores them because no item has that id.
 

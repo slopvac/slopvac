@@ -972,7 +972,7 @@ Keep "no longer" change claims out of a doc body
 - **Ships as.** error
 - **Scope.** prose
 - **What.** Flags `no longer` that narrates a change.
-- **Why.** `No longer` before a change verb describes the old behavior, and the reader came for the current one.
+- **Why.** `No longer` before a change verb, or before any verb in a `which` or `that` clause, describes the old behavior, and the reader came for the current one.
 - **Fix.** State the current behavior. A changelog or release note carries the delta.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/no-longer-change/>
@@ -987,7 +987,7 @@ Keep prerelease pins out of user docs
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
 - **What.** Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
-- **Why.** User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.
+- **Why.** User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.
 - **Fix.** Describe the released product, and name no prerelease. A changelog or release note carries that history.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/prerelease-reference/>

@@ -1579,7 +1579,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - What sharing would cost: that copy or those lifetimes, and schema attributes on types the request path serializes.
   - What it would buy: one definition for each request, so the request and the published def cannot drift, and no hand-written twin or conformance test to keep.
   - The row keeps the hand-written types until that buy outweighs the cost; generate Rust types from the published schema, which adds a code generator and a build step for two shapes.
-  - Residual risk: a field changed on one side only, such as a request that no longer matches the published `BinaryExtractParams` def.
+  - Residual risk: a field changed on one side only, such as a request that does not match the published `BinaryExtractParams` def.
   - Bounds: `a_binary_request_satisfies_the_published_def_and_root` checks the request output against that def, and `a_first_party_reply_survives_the_wire_adapter` in `binary_extract.rs` runs the first-party extractors through the adapter.
   - Revisit when the schema twins can serve as the request types.
   - Scope: the types named here.
