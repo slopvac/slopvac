@@ -206,6 +206,39 @@ fn check_treats_a_missing_file_as_stale_at_line_1() {
     );
 }
 
+/// `--check` only compares (`docs/contract/compat`, `behavior:reference-check`): a file that
+/// matches or differs keeps its bytes and modification time, and nothing is added beside it.
+#[rstest]
+#[case::matching(false, 0)]
+#[case::stale(true, 1)]
+fn check_only_compares_an_existing_file_and_leaves_it_as_it_was(
+    #[case] stale: bool,
+    #[case] code: i32,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = if stale {
+        "stale\n".to_owned()
+    } else {
+        printed()
+    };
+    let file = dir.path().join("rules.md");
+    fs::write(&file, &doc).unwrap();
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+
+    let out = run(dir.path(), &["--write", "rules.md", "--check"]);
+
+    assert_eq!(out.status.code(), Some(code), "{}", stderr(&out));
+    assert_eq!(fs::read_to_string(&file).unwrap(), doc);
+    assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), long_ago);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
 #[rstest]
 #[case::dot_dot_to_a_current_file("new/../rules.md")]
 #[case::dot_dot_to_a_link_loop("new/../loop/x")]
