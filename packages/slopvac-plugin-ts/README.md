@@ -6,7 +6,7 @@ the hood it is a Node-API addon over `slopvac-plugin`, the Rust driver that the 
 also uses. That driver reads requests, answers the lifecycle, checks each result against the
 contract and owns standard output.
 
-Status: 0.1.0, not yet published. Each npm publish needs the owner's approval. The npm registry has no `@slopvac/plugin` package yet, so `npm install @slopvac/plugin` fails with a 404. Until the first publish, work from a checkout, as the last section of this file shows.
+The [npm registry page](https://www.npmjs.com/package/@slopvac/plugin) shows whether the package is published, and at which versions. Each npm publish needs the owner's approval. While the registry has no `@slopvac/plugin` package, `npm install @slopvac/plugin` fails with a 404, so work from a checkout, as the last section of this file shows.
 
 ## A plugin
 
@@ -30,8 +30,8 @@ new Plugin({ name: "fence-tagger", version: "1.0.0" })
 
 The builder has one method per hook kind: `tagger`, `extractor`, `fixer`, `scorer`,
 `reporter`, `provider`, `recipe` and `binaryExtractor`. The `examples` directory holds one
-plugin for each kind. The package is not published, so those examples import `../src/index`; a plugin in
-the checkout does the same, and one that installs the package imports `@slopvac/plugin`.
+plugin for each kind. Those examples import `../src/index`, as a plugin in the checkout does. A plugin that
+installs the package imports `@slopvac/plugin`.
 
 ## What the SDK takes care of
 
@@ -68,7 +68,7 @@ the checkout does the same, and one that installs the package imports `@slopvac/
 
 ## Ship it as one executable
 
-Build with Bun 1.2.13 or later:
+Build with a Bun release that the `engines` field of [package.json](https://github.com/slopvac/slopvac/blob/main/packages/slopvac-plugin-ts/package.json) allows:
 
 ```sh
 bun build --compile plugin.ts --outfile my-plugin

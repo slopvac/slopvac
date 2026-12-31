@@ -1,5 +1,9 @@
-# Template: replace <full commit SHA of the v3.0.0 tag> with the commit that
-# `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
+# Template: replace each placeholder with what its command prints.
+#   <release tag>: gh release view -R slopvac/slopvac --json tagName -q .tagName
+#   <commit SHA of the release tag>: gh api repos/slopvac/slopvac/commits/<release tag> -q .sha
+#   <checkout tag>: gh release view -R actions/checkout --json tagName -q .tagName
+#   <app token tag>: gh release view -R actions/create-github-app-token --json tagName -q .tagName
+#   <app token SHA>: gh api repos/actions/create-github-app-token/commits/<app token tag> -q .sha
 name: slopvac
 on: pull_request
 permissions:
@@ -8,7 +12,7 @@ jobs:
   slopvac:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@<checkout tag>
         with:
           fetch-depth: 0
       - name: Mint the review comment token
@@ -16,15 +20,14 @@ jobs:
         # Only the runs that post a review get the token. Fork and Dependabot runs
         # cannot read the App key, and the action only annotates for Renovate.
         if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.actor != 'renovate[bot]' }}
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@<app token SHA> # <app token tag>
         with:
           client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: write
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
         with:
-          version: "3.0.0" # the CLI version to install
           changed-files-only: true
           github-token: ${{ steps.comment-token.outputs.token || github.token }}
           sarif: false # the SARIF upload needs security-events: write

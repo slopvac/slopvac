@@ -254,13 +254,13 @@ does not call a model. Set `[guidance] level` in `slopvac.toml` to change the de
 ### pre-commit
 
 The hook runs the `slopvac` on your `PATH`, so install it first, for example with
-`uv tool install slopvac==3.0.0`. The `rev` pins the hook definition and not the tool. See
+`uv tool install slopvac`. The `rev` pins the hook definition and not the tool. See
 [Git hooks](docs/hooks.md).
 
 ```yaml
 repos:
   - repo: https://github.com/slopvac/slopvac
-    rev: v3.0.0 # x-release-please-version
+    rev: <release tag> # gh release view -R slopvac/slopvac --json tagName -q .tagName
     hooks:
       - id: slopvac
       - id: slopvac
@@ -274,18 +274,17 @@ files. The second checks the comments of staged source files. Drop it, or change
 languages.
 
 The hook runs the `slopvac` on your `PATH`. `rev` neither installs nor pins the CLI, so install it
-first, for example with `uv tool install slopvac==3.0.0`. See [Git hooks](docs/hooks.md).
+first, for example with `uv tool install slopvac`. See [Git hooks](docs/hooks.md).
 
 ### GitHub Actions
 
-This snippet is a template. Replace the placeholder with the commit SHA of the `v3.0.0` tag, which
-`gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
+This snippet is a template. Replace `<release tag>` with what `gh release view -R slopvac/slopvac --json tagName -q .tagName`
+prints, and `<commit SHA of the release tag>` with what `gh api repos/slopvac/slopvac/commits/<release tag> -q .sha` prints.
 
 ```yaml
-- uses: actions/checkout@v7
-- uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+- uses: actions/checkout@<checkout tag> # gh release view -R actions/checkout --json tagName -q .tagName
+- uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
   with:
-    version: "3.0.0" # x-release-please-version
     paths: README.md docs/
 ```
 

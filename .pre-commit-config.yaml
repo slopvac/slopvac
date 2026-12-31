@@ -268,6 +268,52 @@ repos:
             |tests/contract/fixtures/semicolon-messages\.txt
             |scripts/ci/check_rule_text\.py
           )$
+      # User docs pin no version and no digest: a literal goes stale at the next release. Write a
+      # placeholder, and beside it the command that prints the current value.
+      # Covered pages: README.md, docs/guides/, docs/ci/, docs/hooks.md, docs/landing.md,
+      # docs/migrate-2-to-3.md, the package READMEs and the files under examples/. Not covered:
+      # the py-ci-recipe plugin and its fixture, whose generated workflow is code that users run,
+      # so it keeps a resolvable checkout tag and CLI version. Plugin manifest versions
+      # (`version = "..."` in TOML, `version: "..."` inside plugin code) are the plugin's own and
+      # match no pattern here: a `version:` pin counts at the start of a line or of a code span.
+      - id: doc-pins
+        name: no pinned versions in user docs
+        language: pygrep
+        entry: >-
+          (?x)
+          \b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b
+          |(?<![\w.])v[0-9]+\.[0-9]+\.[0-9]+
+          |@v[0-9]+
+          |@[0-9]+\.[0-9]+
+          |\buses:\s*["']?[^\s"'#]+@[0-9]
+          |slopvac[\w/-]*(\[[\w,]+\])?\s*(==|>=|~=|<=|@|\s)\s*["']?v?[0-9]+\.[0-9]+\.[0-9]+
+          |(^\s*(-\s+)?|`)(rev|version|\w*_(version|VERSION))\s*:\s*["']?v?[0-9]+\.[0-9]+
+          |\b([Vv]ersion|[Ff]rom|[Ss]ince|[Uu]ntil|[Ww]ith|for)\s+v?[0-9]+\.[0-9]+\.[0-9]+
+          |[0-9]+\.[0-9]+\.[0-9]+\s+or\s+later
+        files: |-
+          (?x)^(
+            README\.md
+            |docs/(guides|ci)/.*\.md
+            |docs/(hooks|landing|migrate-2-to-3)\.md
+            |packages/[^/]+/README\.md
+            |examples/.*\.(md|ya?ml|toml|json|py|ts|rs)
+          )$
+        exclude: >-
+          (?x)(^|/)(package-lock\.json|Cargo\.lock)$
+          |^examples/validation-plugins/(python/py-ci-recipe/plugin\.py$|fixtures/py-ci-recipe/)
+      # action.yml: no `description:` field (inputs, outputs, the Action's own) holds a digest, a
+      # three-part version or an `@<tag>` reference, and no line names a slopvac version. Its
+      # `uses:` commit pins and tool versions elsewhere are CI configuration and pass.
+      - id: doc-pins-action
+        name: no pinned versions in action.yml descriptions
+        language: pygrep
+        args: [--multiline]
+        entry: >-
+          (?x)
+          slopvac\b[^\n]*[^\w.\n]v?[0-9]+\.[0-9]+\.[0-9]+
+          |^([ ]*)description:(?:[^\n]|\n(?=\1[ ]|[ ]*\n))*?
+          (?:\b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b|(?<![\w.])v?[0-9]+\.[0-9]+\.[0-9]+|@v?[0-9])
+        files: ^action\.yml$
       - id: generated
         name: generated files
         entry: python3 scripts/generated.py --changed

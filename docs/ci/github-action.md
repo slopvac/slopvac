@@ -2,7 +2,7 @@
 
 The action installs slopvac, lints the files you choose, and reports the findings. The exit code of `slopvac lint` is the gate: the job passes or fails on it, whatever the reporters do. The action lives at the repository root, so the examples below need no path inside the repository.
 
-Pin the action to a full commit SHA, with the version as a trailing comment. The repository publishes only immutable full-version tags such as `v3.0.0`, without a moving major tag such as `v3`. The snippets on this page are templates: replace the placeholder before you run them. Take the SHA from `git ls-remote https://github.com/slopvac/slopvac 'refs/tags/v3.0.0' 'refs/tags/v3.0.0^{}'`. Copy it from the `^{}` row when that row is present (an annotated tag), otherwise from the plain row. Dependabot and Renovate update a SHA pin and its version comment together.
+Pin the action to a full commit SHA, with the release tag as a trailing comment. The repository publishes only immutable full-version tags, without a moving major tag. The snippets on this page are templates: replace each placeholder before you run them. `<release tag>` is what `gh release view -R slopvac/slopvac --json tagName -q .tagName` prints, and `<commit SHA of the release tag>` is what `gh api repos/slopvac/slopvac/commits/<release tag> -q .sha` prints. Dependabot and Renovate update a SHA pin and its tag comment together.
 
 ```yaml
 name: slopvac
@@ -13,12 +13,11 @@ jobs:
   slopvac:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@<checkout tag> # gh release view -R actions/checkout --json tagName -q .tagName
         with:
           fetch-depth: 0
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
         with:
-          version: "3.0.0"
           changed-files-only: true
           reporter: annotations
           sarif: false
@@ -44,7 +43,7 @@ Protect `.github/workflows/` with code owners, so a code owner reviews every cha
 A sync installs plugins and records no trust, and a fresh runner holds no trust record. A project with plugins therefore names each hash it approves in `SLOPVAC_TRUST`, on the job or on the action step:
 
 ```yaml
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
         env:
           SLOPVAC_TRUST: >-
             sha256:<hash of the first plugin>
@@ -102,8 +101,10 @@ To fix a `lock-mismatch`, run `slopvac plugins sync` outside CI. It updates `.sl
 The `config` input applies to the lint only. It does not move the sync, which works on the project of the working directory: the nearest `slopvac.toml`, or else the working directory. A nested project with its own lock needs its own sync before the action runs:
 
 ```yaml
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - run: uvx slopvac==3.0.0 plugins sync
+      # <setup-uv tag>: gh release view -R astral-sh/setup-uv --json tagName -q .tagName
+      # <setup-uv SHA>: gh api repos/astral-sh/setup-uv/commits/<setup-uv tag> -q .sha
+      - uses: astral-sh/setup-uv@<setup-uv SHA> # <setup-uv tag>
+      - run: uvx slopvac plugins sync
         working-directory: docs
 ```
 
@@ -129,10 +130,9 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: actions/checkout@<checkout tag> # gh release view -R actions/checkout --json tagName -q .tagName
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
         with:
-          version: "3.0.0" # the CLI version to install
           reporter: none
           sarif: false
           rdjsonl-file: findings/findings.rdjsonl
@@ -146,7 +146,7 @@ jobs:
           printf '%s\n' "$PR_NUMBER" > findings/pr-number
           printf '%s\n' "$HEAD_SHA" > findings/head-sha
       - if: ${{ !cancelled() && hashFiles('findings/findings.rdjsonl') != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@<upload-artifact tag> # gh release view -R actions/upload-artifact --json tagName -q .tagName
         with:
           name: slopvac-findings
           path: findings

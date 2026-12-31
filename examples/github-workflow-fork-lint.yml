@@ -1,0 +1,31 @@
+# .github/workflows/slopvac.yml
+name: slopvac
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<checkout tag> # gh release view -R actions/checkout --json tagName -q .tagName
+      # <release tag>: gh release view -R slopvac/slopvac --json tagName -q .tagName
+      # <commit SHA of the release tag>: gh api repos/slopvac/slopvac/commits/<release tag> -q .sha
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
+        with:
+          reporter: none
+          sarif: false
+          rdjsonl-file: findings/findings.rdjsonl
+      # A finding fails the action, so the steps below need !cancelled().
+      - if: ${{ !cancelled() }}
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p findings
+          printf '%s\n' "$PR_NUMBER" > findings/pr-number
+          printf '%s\n' "$HEAD_SHA" > findings/head-sha
+      - if: ${{ !cancelled() && hashFiles('findings/findings.rdjsonl') != '' }}
+        uses: actions/upload-artifact@<upload-artifact tag> # gh release view -R actions/upload-artifact --json tagName -q .tagName
+        with:
+          name: slopvac-findings
+          path: findings

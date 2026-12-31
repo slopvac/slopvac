@@ -172,7 +172,7 @@ fn action_notice_states_the_empty_source_trigger() {
     );
     let point = action_point("- A 2.x root Action with an empty `version` and an empty `source`");
     assert!(
-        point.contains("resolves the latest stable release on PyPI, which is 3.0.0 or later"),
+        point.contains("resolves the latest stable release on PyPI, which is 3.0 or later"),
         "trigger point: {point}"
     );
 }
@@ -182,7 +182,7 @@ fn action_notice_states_the_empty_source_trigger() {
 fn action_notice_maps_vale_false_to_no_vale() {
     let point = action_point("- 3.0 removes");
     assert!(
-        point.contains("A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later)"),
+        point.contains("A 2.x Action passes `--no-vale` when `vale` is false (2.1 and later)"),
         "vale mapping: {point}"
     );
 }
@@ -215,8 +215,13 @@ fn action_notice_maps_rules_dir_to_rules_dir_flag() {
 fn action_notice_gives_the_pin_advice() {
     let point = action_point("- To stay on 2.x");
     assert!(
-        point.contains("set `version: 2.18.1` and leave `source` empty"),
+        point.contains("set `version` to the latest 2.x release")
+            && point.contains("leave `source` empty"),
         "pin advice: {point}"
+    );
+    assert!(
+        point.contains(r#"select(startswith("v2."))"#),
+        "2.x lookup: {point}"
     );
     assert!(
         point.contains("To move to 3.0, follow the rest of this guide"),

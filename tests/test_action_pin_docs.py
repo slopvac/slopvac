@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# The marker stands in for the SHA of the v3.0.0 tag until that tag exists.
-PLACEHOLDER = "<full commit SHA of the v3.0.0 tag>"
+# Docs name no release, so a reference is a placeholder and its comment names the tag placeholder.
+PLACEHOLDER = "<commit SHA of the release tag>"
 
 _USES = re.compile(
     r"""uses:\s*["']?slopvac/slopvac(?:/[^@\s"']*)?@(?P<ref><[^>]+>|[^\s#"']+)["']?(?P<rest>[^\n]*)"""
@@ -21,7 +21,9 @@ _USES = re.compile(
 # The 2.x surface (README.md until the 3.0 cutover) still names its release tag.
 _LEGACY = re.compile(r"v[12]\.\d+\.\d+")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_VERSION_COMMENT = re.compile(r"\s+# v\d+\.\d+\.\d+\s*$")
+# A literal SHA names its concrete release tag; the placeholder SHA names the tag placeholder.
+_SHA_COMMENT = re.compile(r"\s+# v\d+\.\d+\.\d+\s*$")
+_PLACEHOLDER_COMMENT = re.compile(r"\s+# <release tag>\s*$")
 
 # Repository-relative roots that hold generated output or sample input text,
 # which may quote a floating reference on purpose. A directory that merely has
@@ -46,8 +48,11 @@ def problems(text: str) -> list[str]:
         ref, rest = match["ref"], match["rest"]
         if _LEGACY.fullmatch(ref):
             continue
-        if ref == PLACEHOLDER or _SHA.fullmatch(ref):
-            if not _VERSION_COMMENT.match(rest):
+        if ref == PLACEHOLDER:
+            if not _PLACEHOLDER_COMMENT.match(rest):
+                found.append(f"{ref}: missing '# <release tag>' comment")
+        elif _SHA.fullmatch(ref):
+            if not _SHA_COMMENT.match(rest):
                 found.append(f"{ref}: missing '# vX.Y.Z' comment")
         else:
             found.append(f"{ref}: not a full commit SHA")
@@ -64,13 +69,15 @@ def _in_excluded_root(rel: Path) -> bool:
 
 
 def doc_files(root: Path = ROOT) -> list[Path]:
-    return sorted(
+    """Markdown files and the workflow files that the docs site embeds."""
+    markdown = (
         p
         for p in root.glob("**/*.md")
         if not p.name.startswith("CHANGELOG")
         and not _EXCLUDED_PARTS & set(p.relative_to(root).parts)
         and not _in_excluded_root(p.relative_to(root))
     )
+    return sorted([*markdown, *root.glob("examples/github-workflow-*.yml")])
 
 
 def test_repository_docs_pin_the_action() -> None:

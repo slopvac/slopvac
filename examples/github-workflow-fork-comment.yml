@@ -8,8 +8,10 @@ permissions: {}
 env:
   # A pinned release and the sha256 from its checksums.txt, copied here so a
   # replaced release asset cannot vouch for itself.
-  REVIEWDOG_VERSION: "0.21.3"
-  REVIEWDOG_SHA256: "7029c2faf54e1237454cae8f1adf876c965b3d13d054f1a392206459091af4a1"
+  # <reviewdog version>: gh release view -R reviewdog/reviewdog --json tagName -q '.tagName[1:]'
+  # <reviewdog SHA-256>: gh release download v<reviewdog version> -R reviewdog/reviewdog -p checksums.txt -O - | awk '$2 == "reviewdog_<reviewdog version>_Linux_x86_64.tar.gz" {print $1}'
+  REVIEWDOG_VERSION: "<reviewdog version>"
+  REVIEWDOG_SHA256: "<reviewdog SHA-256>"
 jobs:
   comment:
     if: ${{ github.event.workflow_run.event == 'pull_request' }}
@@ -20,7 +22,8 @@ jobs:
       contents: read # check out the default branch
       pull-requests: read # find the pull request; the App token writes
     steps:
-      - uses: actions/checkout@v7 # the default branch, never the pull request
+      # <checkout tag>: gh release view -R actions/checkout --json tagName -q .tagName
+      - uses: actions/checkout@<checkout tag> # the default branch, never the pull request
         with:
           persist-credentials: false
           sparse-checkout: scripts/fork_review.py
@@ -72,7 +75,9 @@ jobs:
       - name: Mint the review comment token
         id: comment-token
         if: ${{ steps.findings.outputs.pr != '' }}
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        # <app token tag>: gh release view -R actions/create-github-app-token --json tagName -q .tagName
+        # <app token SHA>: gh api repos/actions/create-github-app-token/commits/<app token tag> -q .sha
+        uses: actions/create-github-app-token@<app token SHA> # <app token tag>
         with:
           client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
