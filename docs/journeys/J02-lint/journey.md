@@ -389,7 +389,6 @@ for x in json.load(open("r.json"))["documents"][0]["findings"]:
 
 - **Expect:** `default: exit=1`, then `blanket-universal-density suggestion`, `negative-guarantee-nothing warning`, `no-longer-change error` and `only-verb-restriction warning`. `informal: exit=0`, because the `informal` gate sets no error limit, then `negative-guarantee-nothing suggestion`, `no-longer-change error` and `only-verb-restriction suggestion`, with no `blanket-universal-density` line. `reference: exit=1`, then `blanket-universal-density warning`, `negative-guarantee-nothing warning`, `no-longer-change error` and `only-verb-restriction warning`. `quiet: exit=0` prints with no rule line.
 - **Expect (negative):** an exceptive `nothing except`, "the only reader", a `no longer` after `confirms that` and the time phrases "every 5 minutes" and "not every" give no finding from the four rules.
-<!-- 3.0: slopvac-8l4.24.209 (PR #1909) brings `only-verb-restriction`. -->
 - **Trace:** `docs/reference/rules.md` (`core:ai-tells-structure.negative-guarantee-nothing`, `core:ai-tells-structure.only-verb-restriction`, `core:ai-tells-structure.blanket-universal-density`, `core:docs-discipline.no-longer-change`), `crates/slopvac-context/src/builtin/genres/informal.yaml` and `reference.yaml`, PR #1905, PR #1907, PR #1908, PR #1909.
 
 ## Success criteria

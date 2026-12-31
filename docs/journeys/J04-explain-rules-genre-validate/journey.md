@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 6
+version: 7
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -142,17 +142,19 @@ awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 
 ### S6 -- Filter rules by category {#S6}
 
-- **Do:** list one category, then two categories, then a category and a kind, as JSON.
+- **Do:** list one category, then two categories, then a category and a kind, as JSON. Then name an unknown category.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j04"
 c() { "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sorted({x["category"] for x in r}), sorted({x["kind"] for x in r}))'; }
 "$SLOPVAC" rules --category prose-inflation --json | c
 "$SLOPVAC" rules --category prose-inflation --category orwell --json | c
 "$SLOPVAC" rules --category prose-inflation --kind pattern --json | c
+sv_run "nosuch category" rc.out "$SLOPVAC" rules --category nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the first line starts with `12 ['prose-inflation']`. The second line has a count above 12 and the categories `['orwell', 'prose-inflation']`. The third line has the categories `['prose-inflation']` and the kinds `['pattern']`.
+- **Expect:** the first line starts with `12 ['prose-inflation']`. The second line has a count above 12 and the categories `['orwell', 'prose-inflation']`. The third line has the categories `['prose-inflation']` and the kinds `['pattern']`. `--category nosuch` prints `nosuch category exit=2` and the code `usage`.
 - **Expect (negative):** the first list holds no rule of another category.
 - **Trace:** `docs/reference/cli.md` (`--category`: only this category, repeatable; `--kind`), `docs/reference/rules.md`.
 
@@ -374,7 +376,7 @@ cd "$JROOT/work/j04"
 ## Known gaps
 
 - G1: S8 shows that `--include-excluded` keeps at least the rules of the plain list. It does not show that the flag brings back a rule whose `applies_to.genres` excludes the genre, because the evidence names no shipped rule that does. Checking that needs a plugin rule. Unconfirmed.
-- G2: The documents do not say what `slopvac rules --category nosuch` or `--genre nosuch` should print. Both exit 0 with an empty list. No step asserts either. Unconfirmed: the maintainer has not said whether an unknown value is an error.
+- G2: The documents do not say what `slopvac rules --genre nosuch` should print. It exits 0 with an empty list. No step asserts it. Unconfirmed: the maintainer has not said whether an unknown value is an error.
 - G3: The documents give no exit code for `validate` problems in a document. S13, S15 and S17 observe 1, and S14 observes 2 for a config that does not load. Unconfirmed.
 - G4: The steps cover the core catalogue only. Rules, genres and categories from plugins belong to J08. Unconfirmed.
 - G5: Resolved by the genre-rules-listing fix (PR #1306). `rules --genre` inherits recommended categories through `extends`, so six genres list rules and `ui-copy` lists none because no shipped category names it.
@@ -388,6 +390,9 @@ cd "$JROOT/work/j04"
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ7** 2026-12-31 · S5, S6 · behavior-change
+  `rules --category` with a value that names no category is a usage error (exit 2). The core ships 245 rules: 173 checked rules and 72 judgement rules, in 28 categories.
+  Evidence: PR #1752 (`a54dd3397`), PR #1908, PR #1909, `docs/reference/cli.md` · by: rc.17 sweep (intent-gated)
 - **Δ6** 2026-12-29 · S5, S7, S10, S18 · behavior-change
   The core ships 242 rules: 170 checked rules and 72 judgement rules, in 28 categories. The steps read the count from `rules --json` instead of a literal.
   Evidence: `slopvac rules --format json` on the rc.15 candidate · by: rc.15 cut fixes
