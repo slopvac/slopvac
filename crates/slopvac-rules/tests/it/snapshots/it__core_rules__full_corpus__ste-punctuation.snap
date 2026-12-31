@@ -464,3 +464,4 @@ expression: out
 5972	core:ste-punctuation.semicolon-used	7617..7618	";"
 5972	core:ste-punctuation.hyphen-missing-in-compound-modifier	3296..3306	"read only "
 5972	core:ste-punctuation.hyphen-group-too-long	5442..5464	"cli-terms-files-scoped"
+5987	core:ste-punctuation.hyphen-group-too-long	290..319	"inventory-of-network-features"

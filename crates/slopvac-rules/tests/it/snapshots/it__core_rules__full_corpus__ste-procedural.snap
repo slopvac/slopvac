@@ -132,3 +132,4 @@ expression: out
 5358	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the bacKup has finished."
 5359	core:ste-procedural.condition-after-command	0..53	"Do\r\nnot run the job unless the backup has finished.\r\n"
 5745	core:ste-procedural.multiple-instructions-per-sentence	0..64	"The guide opens with the install step, then configure and verify"
+5974	core:ste-procedural.multiple-instructions-per-sentence	0..55	"Coding agents use the CLI to inspect findings and apply"
