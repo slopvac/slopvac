@@ -65,7 +65,7 @@ Fixers also have size limits, so one plugin cannot flood a document with edits. 
 
 Slopvac refuses every fixer edit to a protected file. The protected files are `.git`, `.slopvac`, `.env` files, the CI and editor settings, the config file and the files it extends. When a fix targets one of them, the run reports `fix-plugin-protected`. Some files get no plugin fix at all: source files, standalone HTML files, binary hosts and files read through an extractor.
 
-To see what the fixes would change before they touch any file, add `--dry-run`. It only prints the unified diff. It works with the `text`, `pretty` and `full` formats only. The exit code follows the report of the file as it is now, not as it would be after the fixes.
+To see what the fixes would change before they touch any file, add `--dry-run`. It prints the unified diff and leaves the linted files as they were. It works with the `text`, `pretty` and `full` formats only. The exit code follows the report of the file as it is now, not as it would be after the fixes.
 
 ### Make the command packable
 

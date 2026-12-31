@@ -403,5 +403,5 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
   `--explain-config` shows each `terms.files` and `terms.blocklists` entry as the label of one of four classes, so a configured URL secret never reaches the output.
   Evidence: PR #1669, `docs/contract/config.md` section 1.4.1 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S18, +S19 · behavior-change
-  `lint --fix --dry-run` only prints the diff of each fix. It refuses a missing `--fix`, a report destination and a format that is not text-shaped, each with exit 2.
+  `lint --fix --dry-run` prints the diff of each fix and leaves the linted files as they were. It refuses a missing `--fix`, a report destination and a format that is not text-shaped, each with exit 2.
   Evidence: PR #1621 (`609e14ae`), `docs/reference/cli.md` (`--dry-run`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
