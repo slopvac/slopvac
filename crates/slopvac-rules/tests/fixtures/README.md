@@ -28,7 +28,7 @@ The core category files in `crates/slopvac-plugin-loader/core/categories/` are g
 4. Run the span snapshot tests of `tests/it/token_spans.rs` and `nightly_full_corpus` in `tests/it/core_rules.rs`. A changed snapshot fails its test and leaves a pending `.snap.new` file beside the accepted one. Review each change, then accept or reject it:
 
    ```sh
-   INSTA_UPDATE=new cargo nextest run -p slopvac-rules --ignore-default-filter --no-fail-fast -E 'test(/^token_spans::|^core_rules::nightly_full_corpus::/)'
+   INSTA_UPDATE=new cargo nextest run -p slopvac-rules --ignore-default-filter --no-fail-fast -E 'test(/^token_spans::|^core_rules::nightly_full_corpus/)'
    cargo insta review
    ```
 
