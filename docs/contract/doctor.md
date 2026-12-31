@@ -2,7 +2,7 @@
 
 Status: contract for 3.0. Network policy: `policies.md`, sections 1.2, 1.3 and 1.7. The JSON shape is [`doctor-report`](../../schemas/v3/doctor-report.schema.json), and the schema holds the field descriptions.
 
-`slopvac doctor` reports the state of the binary, its configuration and its local data. It answers one question: what does a run on this machine see? It reads local files only, opens no connection, and leaves the set of files on disk as it was.
+`slopvac doctor` reports the state of the binary, its configuration and its local data. It answers one question: what does a run on this machine see? It reads local files only, opens no connection, and leaves the files on disk as they were.
 
 ## 1. Command line
 
