@@ -153,14 +153,23 @@ fn heavy_the_core_plugin_loads_every_category_and_rule() {
 }
 
 #[test]
-fn nightly_only_lexical_rules_carry_a_matcher() {
+fn nightly_only_lexical_rules_and_pattern_metrics_carry_a_matcher() {
     let set = core();
     for rule in set.rules() {
+        let counted = matches!(
+            &rule.rule().match_,
+            slopvac_rules::Match::Metric(m) if m.pattern.is_some()
+        );
         let lexical = matches!(
             rule.kind(),
             MatchKind::Tokens | MatchKind::Pattern | MatchKind::Substitution
         );
-        assert_eq!(rule.matcher().is_some(), lexical, "{}", rule.id());
+        assert_eq!(
+            rule.matcher().is_some(),
+            lexical || counted,
+            "{}",
+            rule.id()
+        );
     }
 }
 

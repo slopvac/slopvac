@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 5,
-      "per_100_words": 0.142,
+      "findings": 6,
+      "per_100_words": 0.171,
       "warnings": 5
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 5,
+      "findings": 6,
       "gating_per_100_words": 0.071,
       "over_budget": false,
-      "per_100_words": 0.142,
-      "score": 99.3,
-      "suggestions": 0,
+      "per_100_words": 0.171,
+      "score": 99.2,
+      "suggestions": 1,
       "warnings": 5
     },
     {
@@ -358,6 +358,16 @@ expression: document
   "errors": 3,
   "findings": [
     {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "universal density: 3.91 \"every\" per 1000 words, on lines 57, 62, 75, 96, 111, 150, 151, 156, 190, 212, 253, 326, 479 -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
+      "rule_id": "core:ai-tells-structure.blanket-universal-density",
+      "severity": "suggestion"
+    },
+    {
       "ai_signal": "none",
       "category": "prose-agency",
       "column": 51,
@@ -526,7 +536,7 @@ expression: document
   },
   "paragraphs": 83,
   "path": "stacklok-after.md",
-  "per_100_words": 0.285,
+  "per_100_words": 0.313,
   "profile": "strict",
   "prose": {
     "errors": 3,
@@ -534,10 +544,10 @@ expression: document
     "per_100_words": 0.142,
     "warnings": 2
   },
-  "score": 96.3,
+  "score": 96.2,
   "sentences": 351,
-  "suggestions": 0,
-  "total_findings": 10,
+  "suggestions": 1,
+  "total_findings": 11,
   "unchecked": [],
   "warnings": 7,
   "words": 3514

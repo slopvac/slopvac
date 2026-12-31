@@ -16,10 +16,11 @@ const WIDTH: usize = 78;
 /// Plain keys, in the order the template lists them.
 const SCALARS: [&str; 6] = ["mode", "extends", "styles", "exclude", "profile", "locale"];
 /// Tables.
-const TABLES: [&str; 11] = [
+const TABLES: [&str; 12] = [
     "thresholds",
     "categories",
     "rules",
+    "rule_thresholds",
     "terms",
     "frontmatter",
     "guidance",
@@ -102,9 +103,15 @@ impl Ctx<'_> {
         }
         match s.get("type").and_then(Value::as_str) {
             Some("boolean") => "false".into(),
-            Some("integer" | "number") => s
-                .get("minimum")
-                .map_or_else(|| "0".into(), ToString::to_string),
+            Some("integer" | "number") => s.get("minimum").map_or_else(
+                || {
+                    // A bound the value must exceed takes the next whole number as its example.
+                    s.get("exclusiveMinimum")
+                        .and_then(Value::as_f64)
+                        .map_or_else(|| "0".into(), |above| (above.floor() + 1.0).to_string())
+                },
+                ToString::to_string,
+            ),
             Some("array") => {
                 let needed = s.get("minItems").and_then(Value::as_u64).unwrap_or(0);
                 match s.get("items") {

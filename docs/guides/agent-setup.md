@@ -19,7 +19,7 @@ The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skill
 
 `slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which only reports whether the managed files are current. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
 
-The reviewer is opt-in, and every run states the whole selection. To install it, run `slopvac setup claude --agent`. Pass `--agent` again when you check it or install again: a plain `slopvac setup claude` removes an installed reviewer, and a plain `--check` does not report on it.
+The reviewer is opt-in, and each run states the whole selection. To install it, run `slopvac setup claude --agent`. Pass `--agent` again when you check it or install again: a plain `slopvac setup claude` removes an installed reviewer, and a plain `--check` does not report on it.
 
 The recorded run below checks, installs and removes the steering for `claude`, and then shows that setup refuses to run without a harness name:
 
@@ -36,7 +36,7 @@ A plugin recipe supports a harness that slopvac does not ship. The recipe plans 
 3. Run the command again with `--apply` to write the plan. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
 4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 
-The [CLI reference](../reference/cli.md) lists every flag of setup, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.json) name each refusal.
+The [CLI reference](../reference/cli.md) lists the setup flags, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.json) name each refusal.
 
 ## Read setup from a script
 

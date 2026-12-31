@@ -362,6 +362,172 @@ fn dashes_are_counted_per_thousand_prose_words() {
     assert_eq!(hits(&doc), [(1, "Got 500.00 over 5.00.".to_owned())]);
 }
 
+/// A `pattern_per_1000_words` rule over `pattern`, with a message that shows `{lines}`.
+fn counted(pattern: &str, threshold: f64, more: &Value) -> Value {
+    let mut matcher = json!({"kind": "metric", "metric": "pattern_per_1000_words",
+        "threshold": threshold, "pattern": pattern});
+    for (k, v) in more.as_object().into_iter().flatten() {
+        matcher[k] = v.clone();
+    }
+    rule(
+        "m",
+        &matcher,
+        &json!({"scope": "document", "message": "Got {match} over {replacement} on {lines}."}),
+    )
+}
+
+#[test]
+fn a_pattern_metric_counts_its_matches_per_thousand_prose_words_and_lists_their_lines() {
+    // Two matches over six prose words, on lines 1 and 7: the fenced and the inline code are
+    // no prose, so neither their matches nor their words count.
+    let text = "Every word here.\n\n```\nevery every\n```\n\nAnd `every` every one.\n";
+    let doc = lint(&counted("(?i)\\bevery\\b", 5.0, &json!({})), text);
+    assert_eq!(
+        hits(&doc),
+        [(1, "Got 333.33 over 5.00 on 1, 7.".to_owned())]
+    );
+    assert!(
+        doc.findings[0].extent().is_none(),
+        "a page finding has no range"
+    );
+}
+
+#[test]
+fn a_pattern_metric_without_its_case_flag_matches_the_case_it_names() {
+    let doc = lint(
+        &counted("\\bevery\\b", 5.0, &json!({})),
+        "Every word here.\n",
+    );
+    assert_eq!(hits(&doc), []);
+}
+
+/// A `good` example may hold a match and stay under the threshold, so the loader leaves a
+/// metric's examples to the case runner, which measures them as lint does.
+#[test]
+fn a_pattern_metric_example_is_judged_by_its_measure_not_by_a_match() {
+    let mut rule = counted("\\bmark\\b", 300.0, &json!({"comparison": "gt"}));
+    rule["examples"] = json!([{"bad": "mark.", "good": "mark appears only once in these words."}]);
+    let engine = engine(&[rule]);
+    let count = |text: &str| {
+        engine
+            .lint(&slopvac_engine::Input::markdown("a.md", text))
+            .unwrap()
+            .findings
+            .len()
+    };
+    assert_eq!(count("mark."), 1);
+    assert_eq!(count("mark appears only once in these words."), 0);
+    let report = slopvac_engine::cases::run_cases(&engine, None).unwrap();
+    assert!(report.is_clean(), "{report}");
+}
+
+/// The masked subject keeps the line terminator that ends the file, so a pattern sees it.
+#[test]
+fn a_pattern_metric_sees_the_line_terminator_that_ends_the_file() {
+    let doc = lint(&counted("\\n", 1.0, &json!({})), "word\n");
+    assert_eq!(hits(&doc), [(1, "Got 1000.00 over 1.00 on 1.".to_owned())]);
+    let doc = lint(&counted("word\\z", 1.0, &json!({})), "word\n");
+    assert_eq!(hits(&doc), []);
+}
+
+/// The shipped `core:ai-tells-formatting.em-dash-density` rule, as the core plugin ships it.
+fn shipped_dash_rule() -> Value {
+    let category = common::read_json(
+        &common::root()
+            .join("crates/slopvac-plugin-loader/core/categories/ai-tells-formatting.json"),
+    );
+    category["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "em-dash-density")
+        .expect("the shipped rule")
+        .clone()
+}
+
+#[test]
+fn the_shipped_dash_rule_counts_its_pattern() {
+    assert_eq!(
+        shipped_dash_rule()["match"]["metric"],
+        "pattern_per_1000_words"
+    );
+}
+
+/// The shipped rule measures what the legacy `dash_per_1000_words` metric measures, which stays
+/// the independent oracle: the same value on prose, tables, arrows and code.
+#[test]
+fn the_shipped_dash_rule_measures_what_the_dash_metric_measures() {
+    let text = "A — b -- c. The x--y and <-- arrow stay.\n\n| — | -- |\n|---|---|\n\n`a -- b` d.\n";
+    let dash = lint(
+        &metric(
+            "dash_per_1000_words",
+            1.0,
+            "gt",
+            &json!({"scope": "document"}),
+        ),
+        text,
+    );
+    let mut shipped = shipped_dash_rule();
+    shipped["match"]["threshold"] = json!(1.0);
+    shipped["message"] = json!("Got {match} over {replacement}.");
+    let shipped = lint(&shipped, text);
+    assert_eq!(dash.findings.len(), 1);
+    assert_eq!(hits(&shipped), hits(&dash));
+}
+
+/// Masking turns each byte of inline code into a space, so a pattern that matches a space can
+/// match inside a character of the source, here inside `é`. The finding still reports its line.
+#[test]
+fn a_match_inside_a_masked_character_reports_its_line() {
+    let doc = lint(&counted("[ ]", 1.0, &json!({})), "A `é` word.\n");
+    let hits = hits(&doc);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].0, 1);
+    assert!(hits[0].1.ends_with(" on 1."), "{hits:?}");
+}
+
+/// `{lines}` names the first 20 lines that hold a match and counts the rest.
+#[test]
+fn the_lines_of_the_matches_stop_at_twenty_and_count_the_rest() {
+    let text = "every word here.\n".repeat(25);
+    let doc = lint(&counted("every", 5.0, &json!({})), &text);
+    let first: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
+    assert_eq!(
+        hits(&doc),
+        [(
+            1,
+            format!("Got 333.33 over 5.00 on {}, +5 more.", first.join(", "))
+        )]
+    );
+}
+
+#[rstest]
+#[case::pattern_metric_without_a_pattern(
+    json!({"kind": "metric", "metric": "pattern_per_1000_words", "threshold": 1}),
+    "needs a `pattern`"
+)]
+#[case::pattern_on_another_metric(
+    json!({"kind": "metric", "metric": "dash_per_1000_words", "threshold": 1, "pattern": "x"}),
+    "reads a `pattern`"
+)]
+#[case::pattern_that_does_not_compile(
+    json!({"kind": "metric", "metric": "pattern_per_1000_words", "threshold": 1, "pattern": "("}),
+    "pattern"
+)]
+fn a_metric_rule_with_a_missing_or_misplaced_pattern_does_not_load(
+    #[case] matcher: Value,
+    #[case] reason: &str,
+) {
+    let file = common::category("cat", &[rule("m", &matcher, &json!({"scope": "document"}))]);
+    let error = slopvac_rules::RuleSet::from_sources(
+        &slopvac_model::PluginId::new("core").unwrap(),
+        vec![file],
+        &slopvac_rules::CompileOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
+}
+
 #[test]
 fn bold_spans_are_counted_per_thousand_prose_words_outside_code() {
     let rule = metric(

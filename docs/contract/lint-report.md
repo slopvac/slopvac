@@ -10,7 +10,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
 
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
-- JSON escapes: every JSON that slopvac writes through its shared writer spells some code points as lowercase `\uXXXX` escapes. The writer covers `lint --format json`, `codeclimate`, `rdjsonl` and `sarif`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands. The escaped code points are the C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF also keeps its percent-encoded artifact URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
+- JSON escapes: all JSON that slopvac writes through its shared writer spells some code points as lowercase `\uXXXX` escapes. The writer covers `lint --format json`, `codeclimate`, `rdjsonl` and `sarif`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands. The escaped code points are the C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF also keeps its percent-encoded artifact URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
 - `plugin_scores` is an optional field of a document in the 3.0.0 schema, present only when the config routes a scorer. It lists one entry per scorer with `hook` and `status`, plus `score` when one was accepted and `min` when one is set. The status is `scored`, `below-min`, `missing` or `failed`. A reader that does not use scorers may skip the field, but a failed gate or an exit 2 can come from it, as follows. A `failed` status makes the run exit 2. A `missing` status makes it exit 2 only when `min` is set. A `below-min` status makes it exit 1, or 2 when the run is incomplete. A file read in segments, through a binary extractor or an `extractor` hook, is scored once. The scorer reads the segment texts in reading order, joined by a blank line, with each finding's span in that text. A file read with no text is scored on empty text, so a `min` can fail it. A file whose extraction failed is not scored.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
@@ -63,7 +63,7 @@ An integer field of a report, such as a line, a column or a count, follows the [
 - The document `score` and the `max_total_per_100_words`, `max_errors` and
   `max_warnings` gates count the findings of the categories that have a positive weight.
   The findings of a category with weight 0 stay in the report and count toward none of
-  them. When no category has a positive weight, every finding counts, as in 2.x, so the
+  them. When no category has a positive weight, all findings count, as in 2.x, so the
   gates fail closed.
 - A document of fewer than 60 words has no density, as in 2.x. The `max_total_per_100_words`
   gate and the category density budgets never fail it, and its score counts findings, not
@@ -115,7 +115,7 @@ An integer field of a report, such as a line, a column or a count, follows the [
   generated-file marker is new or changed. A fix that fails is dropped. When a file holds
   a NUL or a carriage return outside a CRLF, when the Go grammar finds an error in it,
   such as an unclosed string, or when the checks pass their budget, no comment fix of the
-  file applies and the file keeps every byte. `--fix` then reports one
+  file applies and the file keeps all its bytes. `--fix` then reports one
   `fix-comment-unverified` notice at level `info` for it. The Go grammar is looser than
   the compiler: it accepts a statement at the top level, and reads an unclosed `/*` after
   an operand as a division, so a file that does not compile but parses still gets its
@@ -311,7 +311,7 @@ A report that a built-in format writes with `--out` never has color or terminal 
 
 A reporter run has two more guarantees. `--open` with a plugin format is a usage error that exits 2 before `lint` reads or fixes any input, so a refused command writes no file, `--fix` included. A timeout, an invalid result or a dead plugin exits 2 with the plugin's code, leaves standard output empty, and creates no `--out` file or changes an existing one.
 
-With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its gate reasons. The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too.
+With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its gate reasons. The table has one row for each entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too.
 
 A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
 
@@ -326,7 +326,7 @@ A finding has one of three severities: `error`, `warning` and `suggestion`. Each
 | `sarif` | `error` | `warning` | `note` | `level` of the result. |
 | `rdjsonl` | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
 | `codeclimate` | `major` | `minor` | `info` | `severity` of the issue. |
-| `junit` | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| `junit` | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at any severity; only the document's `gate` case fails. |
 | `checkstyle` | `error` | `warning` | `info` | `severity` of the `<error>`. |
 | `github` | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
 
@@ -344,7 +344,7 @@ A refused run, such as a config past a budget (`config-budget-exceeded`), exits 
 
 A refused config writes its diagnostics on standard error as a lint run lays them out: each `-->` pointer and `help:` line on a line of its own, and a second diagnostic on the next line. Its notice carries the same parts on one line, because a text report prints a notice as one line. The pointer follows the message after a space, and a semicolon followed by a space joins each `help:` and each further diagnostic. An example: ``…accepted value --> slopvac.toml:2:11; help: use one of `strict`, `normal`, `relaxed` ``. The decoded `message` of the JSON notice holds no newline either, and its `path` names the config file.
 
-A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in `json`, `sarif`, `junit`, `markdown`, `html`, `text`, `pretty` and `full`. Rdjsonl, `codeclimate` and `checkstyle` leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the `rdjsonl` report, so it carries findings and the notices that name a file.
+A notice that names a file appears in all the formats below. A notice that names no file, such as `directory-entries-skipped`, appears only in `json`, `sarif`, `junit`, `markdown`, `html`, `text`, `pretty` and `full`. Rdjsonl, `codeclimate` and `checkstyle` leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the `rdjsonl` report, so it carries findings and the notices that name a file.
 
 | Format | Where the notice goes | Level `info` / `warning` |
 | --- | --- | --- |

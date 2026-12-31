@@ -487,6 +487,7 @@ config-label-only-toml text
 config-label-only-version-3 text
 config-label-out-of-range text
 config-label-parser-stopped text
+config-label-range-above text
 config-label-range-at-least text
 config-label-range-at-most text
 config-label-range-between text
@@ -540,6 +541,7 @@ config-rejected-one text
 config-renamed-rule notice
 config-renamed-rule-applied text
 config-renamed-rule-shadowed text
+config-rule-threshold-not-metric error
 config-schema-index-extra text
 config-schema-version-legacy text
 config-schema-version-newer text
@@ -2637,6 +2639,8 @@ rules-list-item-repeats text
 rules-list-items-not-unique text
 rules-list-too-short text
 rules-match-failed text
+rules-metric-pattern-missing text
+rules-metric-pattern-unread text
 rules-parse-failed text
 rules-pattern-invalid text
 rules-pattern-too-long error

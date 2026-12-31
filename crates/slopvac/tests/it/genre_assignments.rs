@@ -349,12 +349,16 @@ fn a_hostile_file_name_is_escaped_in_the_block_error() {
     "/slopvac/terms/allow"
 )]
 #[case::key_the_schema_does_not_own_under_terms("  terms:\n    files: true\n", "/slopvac/terms")]
+#[case::rule_threshold_key(
+    "  rule_thresholds:\n    PRIVATE_SENTINEL: not-a-number\n",
+    "/slopvac/rule_thresholds"
+)]
 fn heavy_block_errors_show_only_the_schema_owned_key_path(
     #[case] body: &str,
     #[case] pointer: &str,
 ) {
     let config = format!(
-        "{ASSIGNED}\n[frontmatter]\nallow = [\"genre\", \"locale\", \"thresholds\", \"rules\", \"terms\"]\n"
+        "{ASSIGNED}\n[frontmatter]\nallow = [\"genre\", \"locale\", \"thresholds\", \"rules\", \"rule_thresholds\", \"terms\"]\n"
     );
     let text = format!("---\nslopvac:\n  v: 3\n{body}---\n{HISTORY}");
     for format in ["text", "json"] {

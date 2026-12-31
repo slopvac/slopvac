@@ -2719,6 +2719,7 @@ const SCHEMA_PATHS: &[&[&str]] = &[
     &["slopvac", "thresholds", "max_unicode_dashes"],
     &["slopvac", "categories"],
     &["slopvac", "rules"],
+    &["slopvac", "rule_thresholds"],
     &["slopvac", "terms"],
     &["slopvac", "terms", "allow"],
 ];

@@ -11,14 +11,16 @@
 //! | Plain text and code | `# slopvac: ...`, `// slopvac: ...`, `-- slopvac: ...`, `; slopvac: ...` or `/* slopvac: ... */` |
 //!
 //! A dotted key sets a nested field: `thresholds.min_score=60`, `rules.core:no-dash=off`.
-//! `terms.allow` takes a comma-separated list.
+//! Under `rules` and `rule_thresholds` the rest of the key is one rule id, dots included:
+//! `rule_thresholds.core:ai-tells-structure.blanket-universal-density=2`. `terms.allow` takes a
+//! comma-separated list.
 
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
 use crate::diag::{Code, Diagnostic};
-use crate::flatten::{Origin, flatten_with};
+use crate::flatten::{Origin, flatten_with, is_rule_map};
 use crate::frontmatter::{Policy, Read, denied};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::schema::validate_directive;
@@ -622,6 +624,15 @@ enum Rawish<'a> {
     Value(Value),
 }
 
+/// The segments of the dotted key `dotted`. Under a map keyed by rule id (`rules`,
+/// `rule_thresholds`), the rest of the key is one segment, since a rule id holds dots.
+fn segments(dotted: &str) -> Vec<&str> {
+    match dotted.split_once('.') {
+        Some((head, id)) if is_rule_map(head) => vec![head, id],
+        _ => dotted.split('.').collect(),
+    }
+}
+
 /// Add `dotted.key = value`, creating or extending the nested tables.
 ///
 /// The pair costs one unit. Each segment past the first and each list item past the first
@@ -638,6 +649,7 @@ fn insert(
     if depth > DIRECTIVE_MAX_DEPTH {
         return Err(Over);
     }
+    let segments = segments(dotted);
     let mut cost = depth;
     if let Rawish::Str(text) = raw
         && dotted == "terms.allow"
@@ -648,7 +660,7 @@ fn insert(
     let mut offset = key_span.start;
     let mut cur = &mut *target.entries;
     let mut table = 0;
-    let mut segments = dotted.split('.').peekable();
+    let mut segments = segments.into_iter().peekable();
     while let Some(seg) = segments.next() {
         let span = offset..offset + seg.len();
         offset += seg.len() + 1;

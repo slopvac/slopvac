@@ -44,6 +44,8 @@ pub enum Shape {
     },
     /// A density budget: a non-negative number, or `none` to clear the budget of a lower layer.
     Budget,
+    /// A finite number above 0, such as a metric rule's threshold.
+    Positive,
     /// An integer or float within optional bounds.
     Num {
         /// Inclusive lower bound.
@@ -490,6 +492,7 @@ pub(crate) const SETTINGS_KEYS: &[&str] = &[
     "thresholds",
     "categories",
     "rules",
+    "rule_thresholds",
     "terms",
 ];
 /// The fields a document may set when its project config says nothing.
@@ -632,6 +635,7 @@ fn settings_fields() -> Vec<(&'static str, Shape)> {
         ("thresholds", thresholds()),
         ("categories", keyed(category_settings())),
         ("rules", keyed(rule_level())),
+        ("rule_thresholds", keyed(Shape::Positive)),
         ("terms", terms()),
     ]
 }
@@ -876,6 +880,7 @@ pub fn block_shape() -> Shape {
             ("thresholds", thresholds()),
             ("categories", keyed(category_settings())),
             ("rules", keyed(rule_level())),
+            ("rule_thresholds", keyed(Shape::Positive)),
             ("terms", table(vec![("allow", strings())], &[])),
         ],
         &["v"],
@@ -1025,6 +1030,7 @@ fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
             _ => check_num(ctx, node, Some(f64::from(MINIMUM)), None, path),
         },
         Shape::Num { min, max } => check_num(ctx, node, *min, *max, path),
+        Shape::Positive => check_positive(ctx, node, path),
         Shape::Choice { values, table_help } => check_choice(ctx, node, values, *table_help, path),
         Shape::Version => check_version_value(ctx, node, path),
         Shape::Capped { max_items, list } => check_capped(ctx, node, *max_items, list, path),
@@ -1184,6 +1190,30 @@ fn check_num(ctx: &mut Ctx<'_>, node: &Node, min: Option<f64>, max: Option<f64>,
             }
             .to_string(),
             range_label(min, max),
+            None,
+        );
+    }
+}
+
+/// A finite number above 0. A number of another kind is refused as [`check_num`] refuses it.
+fn check_positive(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
+    let n = match node.value {
+        Value::Int(i) => as_f64(i),
+        Value::Float(f) if f.is_finite() => f,
+        _ => return check_num(ctx, node, None, None, path),
+    };
+    if n <= 0.0 {
+        ctx.value_error(
+            node,
+            path,
+            ConfigText::OutOfRange {
+                value: n.to_string(),
+            }
+            .to_string(),
+            ConfigText::RangeAbove {
+                min: f64::from(MINIMUM).to_string(),
+            }
+            .to_string(),
             None,
         );
     }

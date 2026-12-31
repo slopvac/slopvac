@@ -37,7 +37,7 @@ Content-Length: 33\r\n
 - The plugin writes nothing but frames to standard output. Any other byte there is a framing error. Logs go to standard error (section 7).
 - A stream that ends between frames is end of input. A stream that ends after the first byte of a frame and before its last body byte is a framing error, whether or not the process has exited.
 
-A framing error is fatal. The host kills the plugin, fails every pending request with `plugin-protocol-violation`, and does not reuse the plugin during the run. A plugin that detects a framing error from the host exits with status 1.
+A framing error is fatal. The host kills the plugin, fails all pending requests with `plugin-protocol-violation`, and does not reuse the plugin during the run. A plugin that detects a framing error from the host exits with status 1.
 
 ### 2.2 Message size and depth
 
@@ -52,7 +52,7 @@ A sender must not send a body over the limit. A reader checks `Content-Length` b
 
 A duplicate key in an object is a framing error in v1, because readers disagree about which value wins.
 
-Numbers follow checked rules in v1. A field the schema types as an integer must parse as an integer: `1.0` and `1e2` are invalid. An integer outside ±(2^53-1), the range that JSON readers in every language keep exact, is invalid. Signed values are valid where the schema allows them, such as the negative JSON-RPC error `code`. Fields for sizes, counts, spans and finding indices also require 0 or more, and request ids require 1 or more. One out-of-range field therefore invalidates only that message or, for a per-document `error`, only that entry.
+Numbers follow checked rules in v1. A field the schema types as an integer must parse as an integer: `1.0` and `1e2` are invalid. An integer outside ±(2^53-1), the range that JSON readers in all languages keep exact, is invalid. Signed values are valid where the schema allows them, such as the negative JSON-RPC error `code`. Fields for sizes, counts, spans and finding indices also require 0 or more, and request ids require 1 or more. One out-of-range field therefore invalidates only that message or, for a per-document `error`, only that entry.
 
 A reader converts to its internal type with checked arithmetic, and a failed conversion makes the message invalid. All size and span arithmetic in the host is checked. Overflow is a `plugin-output-invalid` or a framing error, never a wrap.
 
@@ -146,7 +146,7 @@ The lifecycle methods are `initialize`, `initialized`, `shutdown`, `exit` and `$
 
 - **Hooks are pure.** A hook reads the request and returns a result. It may keep a cache, but its result for a request must not depend on earlier requests. The host may retry or reorder requests, or skip them on a cache hit.
 - **Taggers, extractors, binary extractors, fixers and scorers are deterministic.** The same request gets the same result. Run-to-run differences would break the golden suite and the cache. A provider is the one exception.
-- **A provider is the only hook that may use the network.** Slopvac core calls a provider only from `slopvac review`, and `lint` leaves every provider idle. The call needs a plugin that the user trusted and named under `[review] provider`. The host sends the text the review type needs and no more (policies.md section 1.5). The `model` in each result entry is the name the provider reports. The host compares it with the author model and the requested reviewer model, and adds the notices in policies.md section 1.5.
+- **A provider is the only hook that may use the network.** Slopvac core calls a provider only from `slopvac review`, and `lint` leaves all providers idle. The call needs a plugin that the user trusted and named under `[review] provider`. The host sends the text the review type needs and no more (policies.md section 1.5). The `model` in each result entry is the name the provider reports. The host compares it with the author model and the requested reviewer model, and adds the notices in policies.md section 1.5.
 - **A fixer works inside host-authorized envelopes.** The request holds only the findings the user selected. Each edit names one of them by index in `finding` and must lie inside that finding's span, endpoints included. A zero-width edit at the start or end of the span counts as inside. The host rejects every edit of a document when one edit names a missing finding, lies outside its finding span, or overlaps another edit. It reports that document as failed with `plugin-output-invalid`. v1 has no approval path for wider edits, so a fixer that needs a wider range reports the finding unfixed. The host applies accepted edits atomically per file (section 11.2). The host requests fixer edits against the text that it read and linted for the write, and commits them with that text as the expected original. A plugin fix passes the same checks as a built-in fix. It is skipped whole when an edit touches a protected region or overlaps an accepted edit. Under `--diff-base` or `--diff-working-tree`, it is also skipped when an edit touches a line that did not change. Two insertions at one offset overlap. The host accepts at most 1,000 edits and 1 MiB of inserted text per result and per document across all fixers. A result that would pass a limit across fixers is dropped whole with the `fix-plugin-budget` notice. A file read through an extractor gets no fixer request.
 - **A recipe only returns a plan.** The host checks each path, shows the plan, and applies it only when the command allows writes (section 8.2).
 - **A reporter returns text.** It does not write files. The host writes `output` unchanged only to the file that `--out` names. Before it writes `output` to standard output, it escapes every control character other than newline and tab as `\u{..}`, each backslash as `\\`, each `::` at a line start and each `##[`. The host writes the same bytes whatever the result's `media_type`.
@@ -165,7 +165,7 @@ Each request names one hook id, so a batch holds documents for a single hook.
 
 The rules below cover hooks that receive a UTF-8 `PluginDocument`. Spans from a binary extractor follow section 5.5.3 instead.
 
-Spans use the [`WireSpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs/WireSpan) def in `plugin-protocol.schema.json`. Like every protocol message (section 9), a `WireSpan` is open: the host ignores a key other than `start` and `end`. The closed `Span` def in `common.schema.json` stays the span of the lint report. Spans are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
+Spans use the [`WireSpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs/WireSpan) def in `plugin-protocol.schema.json`. Like all protocol messages (section 9), a `WireSpan` is open: the host ignores a key other than `start` and `end`. The closed `Span` def in `common.schema.json` stays the span of the lint report. Spans are half-open byte ranges into the UTF-8 `text` of the document in the same request. A span must lie inside the text and on character boundaries. The host drops a span that does not. It counts that as `plugin-output-invalid`, which makes the run incomplete. Semantics for line and column conversion are in the position rules in [positions.md](positions.md). A plugin reports spans in bytes.
 
 The segments of one document must be in source order and must not overlap. A segment may start where the one before it ends. A list that breaks this rule is `plugin-output-invalid` for that document.
 
@@ -173,7 +173,7 @@ A segment from an extractor keeps the span of the source it came from. When the 
 
 ### 5.5 Binary extraction
 
-The `binary-extractor` kind reads a file that is not UTF-8 text and returns its prose as segments. This contract covers binary extraction. Sections 5.5.1 to 5.5.5 hold for every binary extractor, wherever it runs. First-party extractors run inside the host through a native adapter, and plugins run through the wire adapter. Both adapters pass extractor output through one shared validator. The shared validator reports a failure as `extract-output-invalid` for the output of a first-party (built-in) extractor only. Output from a third-party plugin keeps `plugin-output-invalid`. Both are host-only codes in section 10 with no numeric code, and the two never share a meaning. Below, `plugin-output-invalid` stands for both. Section 5.5.6 applies to the wire only. The conformance suite also runs the first-party extractors through the wire adapter.
+The `binary-extractor` kind reads a file that is not UTF-8 text and returns its prose as segments. This contract covers binary extraction. Sections 5.5.1 to 5.5.5 hold for each binary extractor, wherever it runs. First-party extractors run inside the host through a native adapter, and plugins run through the wire adapter. Both adapters pass extractor output through one shared validator. The shared validator reports a failure as `extract-output-invalid` for the output of a first-party (built-in) extractor only. Output from a third-party plugin keeps `plugin-output-invalid`. Both are host-only codes in section 10 with no numeric code, and the two never share a meaning. Below, `plugin-output-invalid` stands for both. Section 5.5.6 applies to the wire only. The conformance suite also runs the first-party extractors through the wire adapter.
 
 #### 5.5.1 Formats and eligibility
 
@@ -270,7 +270,7 @@ The optional `media_type` of a BinaryDocument and of a BinaryUnsupported entry i
 
 The span is a [`BinarySpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySpan). The schema defines it locally because the common `Span` does not fit:
 
-- The common `Span` is closed and requires character boundaries. A binary span indexes raw bytes, so it has no boundary rule, and it is an open object like every protocol message (section 9).
+- The common `Span` is closed and requires character boundaries. A binary span indexes raw bytes, so it has no boundary rule, and it is an open object like all protocol messages (section 9).
 - `start` is at most `end`, and `end` is at most `byte_length`. The host checks both bounds, and a breach is `plugin-output-invalid`.
 - The span is the smallest range the extractor can name that holds the source. For a stored entry, that is the bytes of the text. For a deflated entry or a compressed chunk, it is the whole compressed data. Two or more segments may share one span, and spans may overlap.
 - The span is provenance only. Matching, contexts, exclusions, fingerprints and rendered positions use byte offsets into `text`. A finding shows the locator and a line and column inside the segment, never a position in the container. Positions follow the positions contract, and the finding's `origin` follows the lint-report contract.
@@ -315,11 +315,11 @@ Each document ends in exactly one outcome. The last column gives what the host a
 - The native adapter returns the same outcomes with the same codes.
 - The vectors in [`binary-outcomes.json`](../../schemas/v3/conformance/plugin-protocol/binary-outcomes.json) give the report and the exit for each outcome. They also cover the inputs that the host decides alone: an explicitly named EPUB or PDF file (`input-unsupported`), an encrypted Office Open XML package, and a plain or a promising SVG name.
 
-Every machine output format carries each `extract-unsupported` notice with its code, its `info` level and its path: JSON (root `notices`), SARIF, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `markdown` and `html`. Each format maps the notice to its own lowest severity or informational form. The language server publishes it as a diagnostic with severity Information on the document it concerns. The notice never changes the exit code. Host row H46 checks every format.
+Every machine output format carries each `extract-unsupported` notice with its code, its `info` level and its path: JSON (root `notices`), SARIF, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `markdown` and `html`. Each format maps the notice to its own lowest severity or informational form. The language server publishes it as a diagnostic with severity Information on the document it concerns. The notice never changes the exit code. Host row H46 checks all formats.
 
 #### 5.5.5 Limits
 
-These budgets hold for every binary extractor. They are fixed host constants, and `initialize` does not negotiate them. A later raise is additive. A cut breaks compatibility, and policies.md section 3.6 applies.
+These budgets hold for all binary extractors. They are fixed host constants, and `initialize` does not negotiate them. A later raise is additive. A cut breaks compatibility, and policies.md section 3.6 applies.
 
 | `data.budget` | Budget | Value | Unit of `data.limit` |
 |---|---|---|---|
@@ -387,7 +387,7 @@ Cancellation is advisory. A cancel for an unknown or finished id is ignored. The
 
 ### 6.3 Timeouts
 
-The host owns every timeout. The plugin has no way to ask for more time.
+The host owns all timeouts. The plugin has no way to ask for more time.
 
 | Timer | Default | On expiry |
 |---|---|---|
@@ -427,9 +427,9 @@ Only recipes return paths. Each is relative to the project root with the same re
 
 ## 9. Compatibility rules
 
-- A reader ignores a field it does not know, in every message and at every depth. It may log the field at debug level.
+- A reader ignores a field it does not know, in each message and at each depth. It may log the field at debug level.
 - A key with the prefix `x-` is ignored everywhere. Its meaning stays undefined. A plugin or host may use one for private data.
-- The schema leaves `additionalProperties` open on every protocol message. This differs from user-written files, where an unknown key is an error (policies.md section 3.3).
+- The schema leaves `additionalProperties` open on all protocol messages. This differs from user-written files, where an unknown key is an error (policies.md section 3.3).
 - A reader ignores an enum value it does not know only where the schema marks the enum as extensible. In v1 those are hook kinds, feature names, segment roles, binary format ids and binary budget names (section 5.5). The schema marks an extensible enum with `x-slopvac-extensible: true`, and `BinaryFormat` and `BinaryBudget` carry it. Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version.
 - A required field that is missing or has the wrong type makes the message invalid, however lenient the rest of the rules are.
 - Additive changes within version 1 are: a new optional field, a new hook kind, a new feature, a new optional notification. Everything else needs version 2.
@@ -647,7 +647,7 @@ A later `--remove` reports each entry of its plugin and harness that was `abando
 
 The schema and the instances under `schemas/v3/conformance/plugin-protocol/` check message shapes. The tests below check behavior. Policies.md tests V3, V4, N8 and N12 depend on the rows marked with them.
 
-A host passes when it satisfies every H test against a scripted fake plugin. A plugin passes when it satisfies every P test against a scripted fake host. Both suites replay the schema instances first and treat any message that fails the schema as a failure.
+A host passes when it satisfies all H tests against a scripted fake plugin. A plugin passes when it satisfies all P tests against a scripted fake host. Both suites replay the schema instances first and treat any message that fails the schema as a failure.
 
 ### 12.1 Host
 

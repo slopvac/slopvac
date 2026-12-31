@@ -18,5 +18,5 @@ Rust changes must meet `docs/engineering.md`; reviewers check against it.
 This file has the `agent-instructions` genre in `slopvac.toml`. Write each instruction as a
 direct command with its reason in the same sentence, and name the exact command or path it
 applies to. Do not add history, status or marketing text: an agent reads this file at the
-start of every session, so each line costs context. Check a change to this file with
+start of each session, so each line costs context. Check a change to this file with
 `cargo run -p slopvac --target-dir target/prose -- lint AGENTS.md`.

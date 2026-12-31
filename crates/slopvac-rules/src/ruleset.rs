@@ -13,7 +13,9 @@ use crate::error::{LoadError, LoadErrorKind, LoadErrors, PluginBudget};
 use crate::matcher::{
     CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
 };
-use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
+use crate::model::{
+    Category, LocalRuleId, Match, MatchKind, Pcre2Pattern, ProfileName, Rule, Scope, Weight,
+};
 use crate::parse_error;
 use crate::scan_cost::scan_refusal;
 
@@ -83,13 +85,15 @@ impl LoadedRule {
         self.rule.match_.kind()
     }
 
-    /// The compiled matcher of a `tokens`, `pattern` or `substitution` rule.
+    /// The compiled matcher of a `tokens`, `pattern` or `substitution` rule, or the pattern a
+    /// `pattern_per_1000_words` metric counts.
     #[must_use]
     pub fn matcher(&self) -> Option<&LexicalMatcher> {
         self.matcher.as_ref()
     }
 
-    /// Byte ranges of every match of a lexical rule in `text`. Other kinds have none.
+    /// Byte ranges of every match of a lexical rule in `text`, or of the pattern a metric
+    /// counts. Other kinds have none.
     ///
     /// # Errors
     /// A match limit was exhausted.
@@ -608,7 +612,8 @@ fn load_rules(
     // JIT code it does not admit compiles again for the interpreter (slopvac-8l4.14.89).
     let jit = options.jit;
     // Every load runs each rule's examples against its pattern, so a set that disagrees with
-    // itself never loads. Only the load of the core plugin built into the binary opts out
+    // itself never loads; a metric's examples run through the case runner instead
+    // (`check_examples`). Only the load of the core plugin built into the binary opts out
     // (`CompileOptions::skip_example_check`): a load cannot change that plugin, and
     // `core_rules.rs` runs the same check. A caller's files under the `core` id stay checked, and
     // so does a rule whose pattern takes caller options (`depends_on_options`), because those
@@ -728,11 +733,12 @@ fn compile_within(
     Ok(matcher)
 }
 
-/// The authored patterns of a match: the `pattern` of a pattern match and the keys of a
-/// substitution map. Tokens are literals, and the loader builds their pattern.
+/// The authored patterns of a match: the `pattern` of a pattern match or of a metric, and the
+/// keys of a substitution map. Tokens are literals, and the loader builds their pattern.
 fn authored_patterns(m: &Match) -> Vec<&str> {
     match m {
         Match::Pattern(p) => vec![p.pattern.as_str()],
+        Match::Metric(metric) => metric.pattern.iter().map(Pcre2Pattern::as_str).collect(),
         Match::Substitution(s) => s
             .substitutions
             .entries()
@@ -761,8 +767,12 @@ fn entry_count(m: &Match) -> usize {
     }
 }
 
-/// Every `bad` example must match and every `good` one must not.
+/// Every `bad` example must match and every `good` one must not. A metric's examples are left to
+/// the case runner: a `good` text may hold a match and still measure under the threshold.
 fn check_examples(rule: &Rule, matcher: &LexicalMatcher, mut report: impl FnMut(LoadErrorKind)) {
+    if matches!(rule.match_, Match::Metric(_)) {
+        return;
+    }
     for (index, example) in rule.examples().iter().enumerate() {
         match matcher.is_match(&example.bad) {
             Ok(true) => {}

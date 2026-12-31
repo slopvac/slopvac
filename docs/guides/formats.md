@@ -6,7 +6,7 @@ label: Input and output formats
 
 # Input and output formats
 
-slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 built-in formats or through a plugin reporter. A usage error exits without a report. A lint run that refuses an input, such as a missing file, exits 2 and still writes a report that gives the reason. This page lists every input and every report format. Each section links to the page that holds the detail.
+slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 built-in formats or through a plugin reporter. A usage error exits without a report. A lint run that refuses an input, such as a missing file, exits 2 and still writes a report that gives the reason. This page lists the full set of inputs and report formats. Each section links to the page that holds the detail.
 
 ## Input formats
 

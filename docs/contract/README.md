@@ -1,7 +1,7 @@
 # Slopvac 3.0 contract
 
 This directory holds the specs for the 3.0 contract. The schemas live in `schemas/v3/`.
-The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written. The Python schema check accepts every `valid/` instance and rejects every `invalid/` instance, and `invalid/cases.toml` names the JSON Pointer of each defect. The Rust readers agree except for the intentional exceptions that their corpus tests name.
+The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written. The Python schema check accepts all `valid/` instances and rejects all `invalid/` instances, and `invalid/cases.toml` names the JSON Pointer of each defect. The Rust readers agree except for the intentional exceptions that their corpus tests name.
 
 ## Layout
 

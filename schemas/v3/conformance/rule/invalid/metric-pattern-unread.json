@@ -1,0 +1,16 @@
+{
+  "schema_version": 3,
+  "id": "dash-density",
+  "name": "Space the dashes",
+  "message": "{match} dashes per 1000 words",
+  "scope": "document",
+  "match": {
+    "kind": "metric",
+    "metric": "dash_per_1000_words",
+    "threshold": 6,
+    "pattern": "—"
+  },
+  "citation": {
+    "source": "s"
+  }
+}

@@ -1,13 +1,13 @@
 # Walk-through card coverage
 
-`scripts/release/walkthrough_coverage.py` compares what the GA walk-through cards exercise with what the code ships. A card states what it exercises on `covers:` lines in the typed grammar below. The script rejects every entry it does not recognise and reports it. Prose elsewhere on a card is never read.
+`scripts/release/walkthrough_coverage.py` compares what the GA walk-through cards exercise with what the code ships. A card states what it exercises on `covers:` lines in the typed grammar below. The script rejects any entry it does not recognise and reports it. Prose elsewhere on a card is never read.
 
 ```sh
 python3 scripts/release/walkthrough_coverage.py --binary target/debug/slopvac --cards-dir DIR
 python3 scripts/release/walkthrough_coverage.py --binary target/debug/slopvac cards-a.md cards-b.md --json
 ```
 
-`--cards-dir` reads every `cards-*.md` file in `DIR`, so it runs against the shared walk-through directory. Exit 0: every entry was accepted. Exit 1: at least one entry was rejected. Exit 2: the inventory could not be built.
+`--cards-dir` reads all `cards-*.md` files in `DIR`, so it runs against the shared walk-through directory. Exit 0: every entry was accepted. Exit 1: at least one entry was rejected. Exit 2: the inventory could not be built.
 
 ## Inventory
 

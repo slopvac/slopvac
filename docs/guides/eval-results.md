@@ -32,7 +32,7 @@ A score is a rate with an interval, because the corpus is a sample. For seeded r
 
 ## Results that exist
 
-So far, the diagram eval has measured results. The "LLM-written diagram set" section of the evals README lists them with their dates. They cover 53 samples and 39 labels, and every interval is wide. `diagram.label-title-plus-gloss` has the lowest recall, 0.71, because an exemption for lists of names also skips a title-cased gloss after a line break.
+So far, the diagram eval has measured results. The "LLM-written diagram set" section of the evals README lists them with their dates. They cover 53 samples and 39 labels, and the intervals are wide. `diagram.label-title-plus-gloss` has the lowest recall, 0.71, because an exemption for lists of names also skips a title-cased gloss after a line break.
 
 ## Reviewer model results
 
@@ -56,7 +56,7 @@ On 11 tasks, all but one of these gaps are noise. A paired resample of the 11 ta
 Until more results exist, these points help you choose:
 
 - Use a reviewer from a different model family than the author. [Choosing models for review](choosing-review-models.md) says where to set each model, and what slopvac checks when the two match.
-- Do not treat the published mechanical and update rows as a ranking. Nearly every model scored 1.00 on them, so they do not separate the models. The rewrite rows rank `gpt-6.1-sol` first, but on 11 tasks only its lead over `gpt-6-luna` is clear of noise.
+- Do not treat the published mechanical and update rows as a ranking. Nearly all models scored 1.00 on them, so they do not separate the models. The rewrite rows rank `gpt-6.1-sol` first, but on 11 tasks only its lead over `gpt-6-luna` is clear of noise.
 - Run your own comparison when the choice matters. A comparison spends money on a provider, so get approval first. Each step needs its inputs:
 
   ```sh
@@ -71,6 +71,6 @@ Until more results exist, these points help you choose:
 
 ## Publish a result
 
-When a run is ready to publish, pass every results file that the recommendations rest on to `python -m evals models recommend`, not only the new run. The command writes only the rows of the files you name; it does not read the committed file. Preview with `python -m evals models recommend <results>... --out preview.json --publish`, compare it with `crates/slopvac-agents/data/model-evals.json`, and then run it again with `--out crates/slopvac-agents/data/model-evals.json`. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that every reviewer of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
+When a run is ready to publish, pass the full set of results files that the recommendations rest on to `python -m evals models recommend`, not only the new run. The command writes only the rows of the files you name; it does not read the committed file. Preview with `python -m evals models recommend <results>... --out preview.json --publish`, compare it with `crates/slopvac-agents/data/model-evals.json`, and then run it again with `--out crates/slopvac-agents/data/model-evals.json`. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that all reviewers of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
 
 Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test it models::`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.

@@ -161,7 +161,10 @@ pub fn spans(
     texts: &[String],
     indexes: std::ops::Range<usize>,
 ) -> String {
-    let lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    let lexical: Vec<_> = set
+        .rules()
+        .filter(|r| r.matcher().is_some() && r.kind() != slopvac_rules::MatchKind::Metric)
+        .collect();
     assert!(!lexical.is_empty(), "the core data has no lexical rule");
     let mut out = String::new();
     for index in indexes {

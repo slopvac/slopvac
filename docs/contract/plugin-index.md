@@ -19,7 +19,7 @@ The root holds `schema_version = 3` and `plugins`, an array with one entry per p
 
 ## 2. Build
 
-A build reads each plugin manifest and builds the document from the manifest fields, the plugin's source and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts.
+A build reads each plugin manifest and builds the document from the manifest fields, the plugin's source and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so any index that it returns is one that a reader accepts.
 
 The default index is rebuilt after each first-party plugin release, by the index jobs of `plugin-release.yml` (plugins.md, section 11). The build reads `plugins/<name>/slopvac-plugin.toml` of each plugin in the released commit and the default index published under `latest`, and writes the canonical form of section 1.
 
@@ -28,17 +28,17 @@ The default index is rebuilt after each first-party plugin release, by the index
 - The registry must serve each listed version under its version tag. For the released plugin, that tag must name the digest that the release pushed.
 - The index names no digest. Integrity rests on the artifact signature that `plugins sync` checks, and the lock pins the digest (plugins.md, section 7).
 
-The constructor of an index holds the same rules for every index, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
+The constructor of an index holds the same rules for all indexes, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
 
 The manifest has no display name. A build without a name uses the plugin `id`.
 
 ## 3. Search
 
-The query is lowercased and split into tokens at every character that is not a letter or digit. An entry matches when every token is a substring of its `id`, `name` or `description`, compared in lowercase. A query with no token matches nothing.
+The query is lowercased and split into tokens at each character that is not a letter or digit. An entry matches when each token is a substring of its `id`, `name` or `description`, compared in lowercase. A query with no token matches nothing.
 
 Each token scores its best field: the whole `id` gives 100, the start of the `id` 60, elsewhere in the `id` 40, the `name` 30 and the `description` 10. The scores add up. A query whose tokens, joined by `-`, spell the `id` adds 50. Results sort by score, highest first, then by `namespace` and `id`. When a search reads several indexes, a further key breaks the remaining ties (section 7).
 
-A result shows the namespace, id, version, kind, API, name, description, source and the publisher key with its fingerprint. Every one of these values is a claim by the index, and the result says so in an `unverified` line that names the pinning command. An entry in the first-party namespace `slopvac` gets a further line, `claims first-party namespace; not verified`. Only the plugins key compiled into the binary verifies the `slopvac` namespace (plugins.md, section 10), so a first-party identity comes from that signature check and not from the index.
+A result shows the namespace, id, version, kind, API, name, description, source and the publisher key with its fingerprint. Each of these values is a claim by the index, and the result says so in an `unverified` line that names the pinning command. An entry in the first-party namespace `slopvac` gets a further line, `claims first-party namespace; not verified`. Only the plugins key compiled into the binary verifies the `slopvac` namespace (plugins.md, section 10), so a first-party identity comes from that signature check and not from the index.
 
 ## 4. Untrusted input
 
@@ -67,7 +67,7 @@ The default index uses the plugin statement format of [threat-model.md](threat-m
 - The reader verifies the artifact with `sign::verify` against the plugins key compiled into the binary (plugins.md, section 10). The compiled-in key is the only key source: a pin, a config value and a flag supply none. The verifier builds a key policy that holds the plugins key alone, so a statement signed by the release key fails the key check.
 - The reader refuses a statement whose version does not have the form `1.0.<run_number>`, and a document whose bytes differ from the digest and size that the manifest gives for its layer.
 - A verifier that expects an index refuses an artifact of a plugin type, and a verifier that expects a plugin refuses an artifact of the index type. A plugin with the id `plugin-index` therefore cannot pass as the index.
-- A binary without a usable plugins key, without a revocation list that the compiled release root signed, or whose plugins key that list names, verifies no default index. This holds for a fetched index and for the cached one, which every read verifies again (section 8). A fetched index fails with `index-signature-invalid` when the build has no usable plugins key. It fails with `index-revocations-unavailable` when no such list is in force (the library error that carries it has the code `revocation-cache-invalid`, and the search notice uses `index-revocations-unavailable`), and with `index-key-revoked` when the list names the plugins key. The search shows the cache only if the cache passes the same check (section 9). Policy for the key is the one of plugins.md, section 10.
+- A binary without a usable plugins key, without a revocation list that the compiled release root signed, or whose plugins key that list names, verifies no default index. This holds for a fetched index and for the cached one, which each read verifies again (section 8). A fetched index fails with `index-signature-invalid` when the build has no usable plugins key. It fails with `index-revocations-unavailable` when no such list is in force (the library error that carries it has the code `revocation-cache-invalid`, and the search notice uses `index-revocations-unavailable`), and with `index-key-revoked` when the list names the plugins key. The search shows the cache only if the cache passes the same check (section 9). Policy for the key is the one of plugins.md, section 10.
 - Statement version and `notBefore` give the rollback floor of section 8.
 
 ### 5.2 Extra indexes are unsigned
@@ -97,19 +97,19 @@ source = "https://plugins.acme.example/index.json"
 
 ## 7. Merging results
 
-A search reads every selected index and shows the union of their entries. Each index passes through the checks of section 4 on its own, so a bad entry in one index refuses that index, not the others.
+A search reads all selected indexes and shows the union of their entries. Each index passes through the checks of section 4 on its own, so a bad entry in one index refuses that index, not the others.
 
-- **Listing.** A listing is an entry with the same `namespace`, `id`, `source` and publisher key fingerprint. Two entries that agree on these four values are the same listing, whatever else they hold. The result shows the listing once, with every index that lists it: `listed by slopvac, acme`. It shows the other fields, such as the version and the description, from the first index in the order of section 5.
+- **Listing.** A listing is an entry with the same `namespace`, `id`, `source` and publisher key fingerprint. Two entries that agree on these four values are the same listing, whatever else they hold. The result shows the listing once, with all indexes that list it: `listed by slopvac, acme`. It shows the other fields, such as the version and the description, from the first index in the order of section 5.
 - **Conflicting listings.** Entries with the same `namespace` and `id` that differ in `source` or in the key fingerprint are different listings. The search shows each one as its own result and marks all of them `conflicting listings`. It never merges them and never picks one. Each shows its own source and key fingerprint, so a user can tell them apart.
-- **Not in the `slopvac` index.** A listing in the namespace `slopvac` that the default index does not list gets the further line `not in the slopvac index`. This covers an entry that only an extra index lists, a conflicting listing from an extra index, and every `slopvac` entry when the default index is off. The existing line `claims first-party namespace; not verified` (section 3) stays on every `slopvac` entry.
+- **Not in the `slopvac` index.** A listing in the namespace `slopvac` that the default index does not list gets the further line `not in the slopvac index`. This covers an entry that only an extra index lists, a conflicting listing from an extra index, and every `slopvac` entry when the default index is off. The existing line `claims first-party namespace; not verified` (section 3) stays on each `slopvac` entry.
 - **Ranking.** Score, then `namespace`, then `id`, as in section 3. A remaining tie, which only conflicting listings can produce, goes to the listing whose first index comes earlier in the order of section 5. Equal results are then ordered by `source`.
-- **Display only.** Every field of a listing stays a claim of the index that lists it. The result says `listed by <name>` and never says that an index vouches for a plugin.
+- **Display only.** Each field of a listing stays a claim of the index that lists it. The result says `listed by <name>` and never says that an index vouches for a plugin.
 
 ## 8. Cache and rollback floor
 
-Every index has its own cache file in the per-user cache directory (policies.md, section 1.8), named after the index. The file holds the verified document, the index source and the time of the fetch. A change of `source` for a name discards that name's cache.
+Each index has its own cache file in the per-user cache directory (policies.md, section 1.8), named after the index. The file holds the verified document, the index source and the time of the fetch. A change of `source` for a name discards that name's cache.
 
-- Only a fetch that passes every check replaces the cache file, and it replaces it atomically. A read uses a cache file only when its source matches, its document parses as an index and its fetch time is valid. For the default index, the read also verifies the stored evidence again, as the next item sets out, so a cache file of the default index edited after the write is refused.
+- Only a fetch that passes all checks replaces the cache file, and it replaces it atomically. A read uses a cache file only when its source matches, its document parses as an index and its fetch time is valid. For the default index, the read also verifies the stored evidence again, as the next item sets out, so a cache file of the default index edited after the write is refused.
 - **Floor for the default index.** The cache file of the default index also holds the signed evidence of the accepted fetch: its manifest, statement and `.minisig`, and the `version` and `notBefore` of the statement. Each read of the cache, as an online fallback or offline, verifies that evidence again against the plugins key and the revocation list in force. A cache that fails, such as one signed by a plugins key that the list names since, is not shown. A later fetch whose version is lower, or whose `notBefore` is earlier, is a rollback. The search ignores that document, reports `index-rollback` and uses the cache only if it can reopen and verify it. The floor rises with each accepted fetch, and no flag lowers it. A user who deletes the cache file drops the floor with it, as with the lockfile floor (threat-model.md, section 5.3).
 - **Fallback reads the cache as it is now.** A fallback reads the cache file under the cache lock after the failed fetch, so it sees the file as it is at that moment. A search that runs at the same time may have raised the floor meanwhile. When the lock cannot be taken, the fallback shows no cache, and the log gives the code `plugins-index-cache-lock`. The code `plugins-index-cache-dir` names a cache directory that cannot be created or opened, for a read or for a write. On a read, a reason other than its absence makes the fallback show no cache. On a write after a successful fetch, the cache keeps its old file. For the default index, that search then does not show the fetched document: it falls back to the cache and reports `index-fetch-failed`. An extra index still shows the fetched document. A missing directory counts as an empty cache.
 - **Size.** A write that would give a cache file larger than a read accepts is refused with `plugins-index-too-big`. The old file and its floor stay.
@@ -144,9 +144,9 @@ Every index fetch uses the OCI transport of `slopvac-plugins` (`oci/http.rs`), w
 
 An entry in an index, in any index, is a claim. Adding an index leaves the key policy, the pins and trust as they were, as the list below sets out.
 
-- An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over every index, and the compiled keys win for `slopvac` on any registry.
+- An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over any index, and the compiled keys win for `slopvac` on any registry.
 - A pin binds to a pair of registry host and namespace (plugins.md, section 8). It does not depend on which index listed the plugin, so a second index cannot rebind a namespace.
-- A search result only lists a plugin: the plugin store and every configuration file stay as they were. `plugins add` adds the `[[plugins]]` entry, writes its lock entry and installs the plugin in one step. `plugins sync` installs what the lock pins for the entries a config lists. Neither records trust: a data plugin and a code plugin each need `plugins trust`, or a `SLOPVAC_TRUST` grant in CI, before they load (plugins.md, section 8).
+- A search result only lists a plugin: the plugin store and all configuration files stay as they were. `plugins add` adds the `[[plugins]]` entry, writes its lock entry and installs the plugin in one step. `plugins sync` installs what the lock pins for the entries a config lists. Neither records trust: a data plugin and a code plugin each need `plugins trust`, or a `SLOPVAC_TRUST` grant in CI, before they load (plugins.md, section 8).
 - `plugins add <id>` without `--source` takes the source string from the one listing of the id (plugins.md, section 8), and the listing's publisher key only for display, subject to threat model section 5.2 (section 4). The lock, the key and pin checks, the provenance floor and trust then treat that source as a `--source` value. No field of the listing other than the source string, such as its namespace or publisher key, reaches the config or the lock.
 - An extra index that lists the namespace `slopvac` gets no first-party standing. Only an artifact that verifies against the compiled plugins key is first-party (plugins.md, section 9).
 

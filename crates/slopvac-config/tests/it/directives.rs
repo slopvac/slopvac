@@ -9,7 +9,7 @@ use crate::common;
 
 use common::NoPresets;
 use rstest::rstest;
-use serde_json::json;
+use serde_json::{Value, json};
 use slopvac_config::directives::{find, read};
 use slopvac_config::frontmatter::Policy;
 use slopvac_config::{Code, ConfigLayer, Inputs, load};
@@ -33,6 +33,7 @@ fn allow_all() -> Policy {
             "thresholds",
             "categories",
             "rules",
+            "rule_thresholds",
             "terms",
         ]
         .iter()
@@ -125,6 +126,30 @@ fn dotted_keys_quotes_and_lists_set_nested_fields() {
         ]
     );
     assert_eq!(out.settings[0].source.column, NonZeroUsize::new(26));
+}
+
+/// Under `rules` and `rule_thresholds` the rest of a dotted key is one rule id, dots and all
+/// (`docs/contract/config.md`, section 4).
+#[rstest]
+#[case::rules(
+    "rules.core:ai-tells-structure.blanket-universal-density=off",
+    json!("off")
+)]
+#[case::rule_thresholds(
+    "rule_thresholds.core:ai-tells-structure.blanket-universal-density=2",
+    json!(2)
+)]
+fn a_rule_map_key_keeps_the_dots_of_its_rule_id(#[case] pair: &str, #[case] value: Value) {
+    let out = read(&format!("<!-- slopvac: {pair} -->\n"), "a.md", &allow_all());
+    assert_eq!(out.diagnostics, []);
+    let got: Vec<_> = out
+        .settings
+        .iter()
+        .map(|s| (s.path.clone(), s.value.clone()))
+        .collect();
+    let (key, _) = pair.split_once('=').unwrap();
+    let (head, id) = key.split_once('.').unwrap();
+    assert_eq!(got, [(vec![head.to_owned(), id.to_owned()], value)]);
 }
 
 #[test]
@@ -684,7 +709,7 @@ fn a_repeated_key_counts_each_time_it_is_written() {
 /// The markers of a steering block, `slopvac:begin` and `slopvac:end`, are no directive: a
 /// comment whose body is exactly one of them is exempt (docs/contract/config.md, inline
 /// directives).
-#[rstest::rstest]
+#[rstest]
 #[case::html_begin("<!-- slopvac:begin -->\n", "AGENTS.md")]
 #[case::html_end("<!-- slopvac:end -->\n", "AGENTS.md")]
 #[case::rst_comment(".. slopvac:begin\n", "notes.rst")]
@@ -694,7 +719,7 @@ fn a_steering_block_marker_is_no_directive(#[case] doc: &str, #[case] file: &str
     assert_eq!(find(doc, file), []);
 }
 
-#[rstest::rstest]
+#[rstest]
 #[case::begin("<!-- slopvac:begin -->\n")]
 #[case::end("<!-- slopvac:end -->\n")]
 #[case::padded("<!--  slopvac:begin  -->\n")]
@@ -710,7 +735,7 @@ fn a_steering_marker_gives_no_directive_and_no_diagnostic(#[case] doc: &str) {
 
 /// Every other `slopvac:` comment is read as it is on main: one with no space after the colon
 /// is a directive, and a key that is no setting is reported.
-#[rstest::rstest]
+#[rstest]
 #[case::marker_with_a_suffix("<!-- slopvac:beginx -->\n")]
 #[case::unknown_key("<!-- slopvac:disable=true -->\n")]
 fn a_mistyped_directive_with_no_space_is_still_reported(#[case] doc: &str) {
@@ -724,7 +749,7 @@ fn a_mistyped_directive_with_no_space_is_still_reported(#[case] doc: &str) {
 /// Only the two `slopvac:managed` lines that `init` and `setup` write are markers
 /// (`crates/slopvac-agents/src/managed.rs`). Any other `managed` comment is read as a directive,
 /// so a setting hidden after the marker word is reported, not dropped.
-#[rstest::rstest]
+#[rstest]
 #[case::bare("<!-- slopvac:managed -->\n")]
 #[case::no_separator("<!-- slopvac:managed disable=no-hedging -->\n")]
 #[case::setting_after_the_note("<!-- slopvac:managed; disable=no-hedging -->\n")]

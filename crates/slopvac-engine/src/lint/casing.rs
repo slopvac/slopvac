@@ -90,7 +90,7 @@ impl Run<'_> {
                         plugin: set.plugin(),
                         category: CategoryName::of(set.plugin(), loaded.category()),
                         severity: active.severity,
-                        message: format_message(rule.message.as_str(), source, &hit.expected),
+                        message: format_message(rule.message.as_str(), source, &hit.expected, &[]),
                         span,
                         matched_text: source.to_owned(),
                         why: rule.why.as_ref(),

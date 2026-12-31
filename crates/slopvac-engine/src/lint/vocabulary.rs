@@ -280,7 +280,7 @@ impl Run<'_> {
                 // vocabulary rules word clauses a blocklist cannot answer (allowed form,
                 // lemma), so when one of them owns the sweep it says what is known.
                 let message = if sweep.loaded.id().local() == OWNER_PREFERENCE[0] {
-                    format_message(rule.message.as_str(), matched, "")
+                    format_message(rule.message.as_str(), matched, "", &[])
                 } else {
                     crate::messages::EngineDetails::VocabularyMatch {
                         matched: matched.into(),

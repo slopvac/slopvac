@@ -17,13 +17,13 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 
 ## Test profiles
 
-- Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect. A selection of three crates or fewer runs in one leg, and a larger one in six shards. The profile leaves out every test whose name has a segment that starts with `heavy_` or `nightly_` (`.config/nextest.toml`).
+- Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect. A selection of three crates or fewer runs in one leg, and a larger one in six shards. The profile leaves out the tests whose name has a segment that starts with `heavy_` or `nightly_` (`.config/nextest.toml`).
 - The merge queue runs `--profile ci` in six shards. It runs the `heavy_` tests and leaves out the `nightly_` tests.
 - Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`.
-- Nightly and every release candidate run `.github/workflows/heavy.yml`, which invokes nextest twice on each leg: `--profile ci`, then `--profile nightly`, the `nightly_` tests. `linux-x64` runs the whole suite. The other platform legs run their [OS surface](#os-surface) on the daily nightly runs. Monday's nightly run and a release candidate run the whole suite there, so they run both tiers on every leg. On a whole-suite leg, a `nightly` selection with no test fails the leg.
+- Nightly and each release candidate run `.github/workflows/heavy.yml`, which invokes nextest twice on each leg: `--profile ci`, then `--profile nightly`, the `nightly_` tests. `linux-x64` runs the whole suite. The other platform legs run their [OS surface](#os-surface) on the daily nightly runs. Monday's nightly run and a release candidate run the whole suite there, so they run both tiers on all legs. On a whole-suite leg, a `nightly` selection with no test fails the leg.
 - The coverage workflow (`.github/workflows/rust-coverage.yml`) runs both profiles, the stress test left out, and writes one report.
 - None of `ci-pr`, `ci` and `nightly` runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun. The `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate.
-- `runner_start::stress` in `slopvac-plugins`, the run copy's stress test of about a minute, is in the `nightly` profile only. It runs in heavy.yml nightly and on every release candidate. Run it by hand with `cargo nextest run -p slopvac-plugins --profile nightly -E 'test(/^runner_start::stress::/)'`.
+- `runner_start::stress` in `slopvac-plugins`, the run copy's stress test of about a minute, is in the `nightly` profile only. It runs in heavy.yml nightly and on each release candidate. Run it by hand with `cargo nextest run -p slopvac-plugins --profile nightly -E 'test(/^runner_start::stress::/)'`.
 - None of the three runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly.
 
 ## Rules
@@ -32,7 +32,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 - Parametrize cases that differ only in data. Do not copy a test for each input.
 - Use the lowest level that catches the fault. Unit tests sit next to the code; the binary is tested from `tests/`.
 - Never edit a snapshot or an expected value just to pass. Read the diff, decide which side is wrong, then change that side.
-- Do not snapshot text that changes with every edit, such as timestamps or absolute paths. Redact it first.
+- Do not snapshot text that changes from one edit to the next, such as timestamps or absolute paths. Redact it first.
 
 ## OS surface
 
@@ -70,13 +70,13 @@ When a leg runs:
 
 On a pull request or in the merge queue, the changed files are the diff from the base that `scripts/ci/diff_base.py` resolves, plus the files deleted since it. In the queue they also include every path of the entry's own diff from the entry ahead (`merge_group.base_sha`). When a base is unknown or git cannot diff it, every Linux leg the event allows runs, whatever the change touches: both legs on a pull request, all three in the merge queue.
 
-The `macos-arm64` leg runs in `heavy.yml` only: nightly and on every release candidate, which require it. Before merge, macOS-only code is linted, not tested: the macOS cross-check of `Rust build checks` runs clippy with `-D warnings` for `aarch64-apple-darwin`.
+The `macos-arm64` leg runs in `heavy.yml` only: nightly and on release candidates, which require it. Before merge, macOS-only code is linted, not tested: the macOS cross-check of `Rust build checks` runs clippy with `-D warnings` for `aarch64-apple-darwin`.
 
 `Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS cross-check runs clippy, so a lint that only macOS code trips fails before merge.
 
 ## Conformance tests
 
-A conformance test's name starts with `conformance::`, or with `<file module>::conformance::` in a crate that links its integration tests into one `it` binary, where each former test file is a module. Every release candidate's `heavy` run executes them on each shipped target. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file. Begin the block with `use super::*;` when it needs the helpers of the file. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
+A conformance test's name starts with `conformance::`, or with `<file module>::conformance::` in a crate that links its integration tests into one `it` binary, where each former test file is a module. The `heavy` run of a release candidate executes them on each shipped target. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file. Begin the block with `use super::*;` when it needs the helpers of the file. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
 
 Mark each row test with the doc line `/// Conformance: <ID>`, for example `/// Conformance: N11`. One test can name more than one row: `/// Conformance: N11, N17`. A pytest, `tests/contract/test_policies_section4_rows.py`, reads the row IDs from the table. It fails in these cases:
 
@@ -91,13 +91,13 @@ The H1 row also has an axe-core run, which a Rust test cannot do. The reusable w
 
 To run it locally, install the pinned dependencies with `npm ci --prefix tests/a11y` and the browser with `npx --prefix tests/a11y playwright install chromium`. The job first runs the script on `tests/a11y/fixtures/missing-alt.html` and requires exit 1, so a script that cannot fail fails the job.
 
-The marker belongs to the item just below its block of doc comments and attributes, and that item must be the test function. Keep the marker and the `#[test]` in one block with no blank line, and no other item between them. The pytest reads every attribute of the block, including those above the marker, so an `#[ignore]` or a `cfg` there stops the marker from counting. Put marked tests in a top-level `crates/<crate>/tests/<name>.rs` file that uses the default test harness. A marker in a subdirectory of `tests/`, in a target with `harness = false`, or in a crate with `autotests = false` does not count, and the pytest reports it with the reason.
+The marker belongs to the item just below its block of doc comments and attributes, and that item must be the test function. Keep the marker and the `#[test]` in one block with no blank line, and no other item between them. The pytest reads all the attributes of the block, including those above the marker, so an `#[ignore]` or a `cfg` there stops the marker from counting. Put marked tests in a top-level `crates/<crate>/tests/<name>.rs` file that uses the default test harness. A marker in a subdirectory of `tests/`, in a target with `harness = false`, or in a crate with `autotests = false` does not count, and the pytest reports it with the reason.
 
 ## Temporary directories
 
-A test that creates files gets its directory from `tempfile` and holds the guard until the test ends. Do not call `into_path()`, `keep()` or `mem::forget`, do not bind the guard to `_`, and do not store it in a `static`, which is never dropped. A directory that every test process shares, such as an empty working directory, has one fixed name under the temp directory.
+A test that creates files gets its directory from `tempfile` and holds the guard until the test ends. Do not call `into_path()`, `keep()` or `mem::forget`, do not bind the guard to `_`, and do not store it in a `static`, which is never dropped. A directory that the test processes share, such as an empty working directory, has one fixed name under the temp directory.
 
-The plugin extractor seals every tree it installs, with directories at `0555` and files at `0444`. `TempDir` ignores the error when it cannot delete inside a sealed directory, so the whole directory stays in the temp directory. A test in `slopvac-plugins` that installs, extracts or syncs a tree takes its directory from `support::scratch()` in `tests/support/mod.rs`. That wrapper restores owner access first and then deletes the tree.
+The plugin extractor seals the trees it installs, with directories at `0555` and files at `0444`. `TempDir` ignores the error when it cannot delete inside a sealed directory, so the whole directory stays in the temp directory. A test in `slopvac-plugins` that installs, extracts or syncs a tree takes its directory from `support::scratch()` in `tests/support/mod.rs`. That wrapper restores owner access first and then deletes the tree.
 
 A test that removes permissions from a directory restores them with a drop guard, so the guard runs when the test panics and `TempDir` can delete the tree.
 
@@ -121,7 +121,7 @@ The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untruste
 task fuzz TARGET=config_load SECONDS=120   # target, then seconds (default 60)
 ```
 
-The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each night and uploads crashing inputs as artifacts. Reproduce one with `cargo +nightly fuzz run <target> <artifact>`. Fix the bug, then add a regression test that uses the minimised input, and add the input to `fuzz/seeds/<target>/`.
+The scheduled workflow `rust-fuzz.yml` runs each target for 5 minutes each night and uploads crashing inputs as artifacts. Reproduce one with `cargo +nightly fuzz run <target> <artifact>`. Fix the bug, then add a regression test that uses the minimised input, and add the input to `fuzz/seeds/<target>/`.
 
 ## Mutation testing
 
@@ -151,11 +151,11 @@ Every engine bench builds its engine with the `normal` profile and the `referenc
 
 The `exec` job benchmarks the shipped binary as a program. It builds `slopvac` with the `codspeed` profile, which has the release settings and keeps the symbols. It then runs the `exec` entries of `codspeed.yml` at the repository root: `--version`, `rules`, `explain` and the lint of the clean fixture.
 
-Every run measures them under simulation and Memory. Each command must exit 0, which is why the lint of the README fixture, which has findings, isn't one. A push to `main`, the nightly run and a release candidate run every benchmark.
+Each run measures them under simulation and Memory. Each command must exit 0, which is why the lint of the README fixture, which has findings, isn't one. A push to `main`, the nightly run and a release candidate run all the benchmarks.
 
 The `exec` entries spend most of their time in system calls, which the simulation leaves out, so CodSpeed also measures them in walltime mode on a Gen 1 macro runner (arm64). Walltime runs on the nightly schedule, on a release-candidate tag and on a manual dispatch with `macro_test` set (`gen: gen2` picks the x64 runner). A push to `main` does not start it.
 
-The `plan` job (`scripts/ci/codspeed_plan.py`) keeps a pull request mode, unused while the workflow has no `pull_request` trigger, that builds and runs only the benchmarks a diff can move, on small cases. It reads the changed paths and the dependency edges of the workspace crates. It selects the small lint fixture (`lint_markdown` on `clean.md`), the 50-sentence claims cases and the `exec` entries that the diff reaches, and it cuts `codspeed.yml` to those entries before the exec run. A shared crate, the lockfile, the toolchain or the workflow selects every family. A change under a crate's `tests/` selects nothing, because only `cargo test` compiles it. A change to a benchmark file selects only the family that owns it, and a change to the walltime bench selects none of the simulation families.
+The `plan` job (`scripts/ci/codspeed_plan.py`) keeps a pull request mode, unused while the workflow has no `pull_request` trigger, that builds and runs only the benchmarks a diff can move, on small cases. It reads the changed paths and the dependency edges of the workspace crates. It selects the small lint fixture (`lint_markdown` on `clean.md`), the 50-sentence claims cases and the `exec` entries that the diff reaches, and it cuts `codspeed.yml` to those entries before the exec run. A shared crate, the lockfile, the toolchain or the workflow selects all families. A change under a crate's `tests/` selects nothing, because only `cargo test` compiles it. A change to a benchmark file selects only the family that owns it, and a change to the walltime bench selects none of the simulation families.
 
 The bench builds the core rule set from the category files in `crates/slopvac-plugin-loader/core/categories`, as the binary does. The bench target shares the crate's dev-dependencies, so it is built with the work-counter features that some tests turn on. Updating the counters adds overhead to the lint path. A bench number measures the engine in-process with those counters on. Compare bench numbers with each other, on one machine. The numbers for the installed binary come from `scripts/perf/binary_bench.py` and `scripts/perf/binary-budgets.toml` (see [the readiness gate](release/readiness-gate.md#installed-binary-budgets)).
 

@@ -12,7 +12,7 @@ use slopvac_model::NonEmptyString;
 use slopvac_text::{Pattern, TextError, escape};
 
 use crate::model::{
-    Match, MatchKind, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
+    Match, MatchKind, MetricMatch, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
 };
 
 /// Values the loader substitutes into patterns, and how it compiles them.
@@ -48,7 +48,8 @@ pub struct CompileError {
     source_text: String,
 }
 
-/// The compiled form of a `tokens`, `pattern` or `substitution` match.
+/// The compiled form of a `tokens`, `pattern` or `substitution` match, or of the `pattern` that
+/// a `pattern_per_1000_words` metric counts.
 #[derive(Debug)]
 pub struct LexicalMatcher {
     kind: MatchKind,
@@ -59,7 +60,8 @@ pub struct LexicalMatcher {
 }
 
 impl LexicalMatcher {
-    /// Which of the three lexical kinds this came from.
+    /// Which kind this came from: one of the three lexical kinds, or `metric` for the pattern a
+    /// metric counts.
     #[must_use]
     pub const fn kind(&self) -> MatchKind {
         self.kind
@@ -131,6 +133,15 @@ impl LexicalMatcher {
         self.pattern.find_all(text)
     }
 
+    /// Hand each non-overlapping match, left to right, to `f` as it is found, keeping none.
+    /// `f` must not search.
+    ///
+    /// # Errors
+    /// A match limit was exhausted.
+    pub fn for_each_match(&self, text: &str, f: impl FnMut(Range<usize>)) -> Result<(), TextError> {
+        self.pattern.for_each_match(text, f)
+    }
+
     /// Whether the pattern matches anywhere in `text`.
     ///
     /// # Errors
@@ -192,7 +203,8 @@ pub(crate) fn depends_on_options(m: &Match) -> bool {
         })
 }
 
-/// Build the pattern text of the lexical kinds; every other kind has nothing to compile.
+/// Build the pattern text of the lexical kinds and of a metric's counted pattern; every other
+/// kind has nothing to compile. A counted pattern compiles as written: its `(?i)` sets the case.
 pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
     let (kind, source, ignore_case, match_all_caps) = match m {
         Match::Tokens(t) => (
@@ -213,6 +225,9 @@ pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
             s.ignore_case,
             s.match_all_caps,
         ),
+        Match::Metric(MetricMatch {
+            pattern: Some(p), ..
+        }) => (MatchKind::Metric, p.as_str().to_owned(), false, true),
         _ => return None,
     };
     Some(Planned {

@@ -84,6 +84,11 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 `paragraph_words_stdev`, `adjectives_per_noun`, `consecutive_bold_colon_bullets`,
 `multiword_noun_words`, `coordinated_items`, `bold_spans_per_1000_words` and `dash_per_1000_words`.
 A plugin can add a metric. A rule that names a metric nothing measures is reported as unchecked, never as clean.
+3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.
+Only this metric takes a `pattern`, and it needs one: a rule file that breaks either half does not load.
+The pattern compiles as written: `(?i)` makes it ignore case.
+A metric message may show `{lines}`, the lines of the counted matches: each line once, in ascending order, separated by commas. Past 20 lines it shows the first 20 and then `+N more`, where `N` counts the other lines.
+A project replaces the `threshold` of a metric rule with `rule_thresholds` ([config.md](config.md), section 4).
 
 `structure` and `vocabulary` rules carry no data of their own.
 In 2.x the engine picks the check from the rule id.
@@ -213,7 +218,7 @@ The Rust test `conformance` checks that loading fails for each invalid vector wi
 
 In three places this contract follows the native engine of 2.x, not the behavior of Vale. They are the procedural or descriptive `text_type`, a match that spans more than one line, and `match_all_caps`.
 
-A metric finding does not follow 2.x, which put it at column 1 of a line. It carries the unit span: the span of the sentence or paragraph that the metric measured, with that source text as the matched text. The sentence metrics are `sentence_words`, `clause_boundaries`, `lead_in_words` and `coordinated_items`. The paragraph metrics are `paragraph_sentences` and `enumerating_paragraph_words`. `multiword_noun_words` reports the span of the longest noun stack inside the sentence, not the whole sentence. A document-wide metric (`adjectives_per_noun`, `consecutive_bold_colon_bullets`, `bold_spans_per_1000_words` and `dash_per_1000_words`) has no unit and stays a point at column 1 of its line.
+A metric finding does not follow 2.x, which put it at column 1 of a line. It carries the unit span: the span of the sentence or paragraph that the metric measured, with that source text as the matched text. The sentence metrics are `sentence_words`, `clause_boundaries`, `lead_in_words` and `coordinated_items`. The paragraph metrics are `paragraph_sentences` and `enumerating_paragraph_words`. `multiword_noun_words` reports the span of the longest noun stack inside the sentence, not the whole sentence. A document-wide metric (`adjectives_per_noun`, `consecutive_bold_colon_bullets`, `bold_spans_per_1000_words`, `dash_per_1000_words` and `pattern_per_1000_words`) has no unit and stays a point at column 1 of its line.
 
 A word, and the class of a character, follow the Python reference as `slopvac-text` implements it. The reference is [`analyze.py`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/src/slopvac/analyze.py) at the `v2.18.1` tag, and [`metrics.md`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/docs/metrics.md) states the word-counting phases.
 

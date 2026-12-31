@@ -68,6 +68,18 @@ pub enum LintOptionError {
         /// The key as written, quoted.
         category: String,
     },
+    /// A `rule_thresholds` key in a config layer names a rule that measures no metric, so the
+    /// rule has no threshold to set.
+    #[code("config-rule-threshold-not-metric")]
+    #[message(
+        "{location}: {rule} is not a metric rule, so `rule_thresholds` cannot set its threshold; remove the key"
+    )]
+    RuleThresholdNotMetric {
+        /// Where the key is, as the report shows the config file: `<layer> <file>:<line>:<column>`.
+        location: String,
+        /// The key as written, quoted.
+        rule: String,
+    },
     /// A bare category name that more than one plugin ships.
     #[code("ambiguous-category")]
     #[message(

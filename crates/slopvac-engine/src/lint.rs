@@ -30,7 +30,7 @@ use slopvac_model::{
     RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
-use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
+use slopvac_rules::{LoadedRule, Match, MatchKind, MetricMatch, RuleSet, Scope};
 use slopvac_terms::{Blocklist, TermSet};
 use slopvac_text::{Sentence, TextError, TextType};
 
@@ -2799,6 +2799,16 @@ impl Run<'_> {
             .any(|d| self.engine.detectors.detects_with(d, &site, &self.scratch))
     }
 
+    /// `shipped` measured against `threshold`, the threshold that the settings give the rule,
+    /// or as the rule defines it when they give none.
+    fn with_threshold(shipped: &MetricMatch, threshold: Option<f64>) -> Cow<'_, MetricMatch> {
+        threshold.map_or(Cow::Borrowed(shipped), |threshold| {
+            let mut metric = shipped.clone();
+            metric.threshold = threshold;
+            Cow::Owned(metric)
+        })
+    }
+
     /// Findings of metric rules: one per sentence or paragraph over its threshold, or one for
     /// the document. A finding has a line and column 1 and no source range.
     fn metrics(&self) -> Result<Vec<Finding>, EngineError> {
@@ -2815,9 +2825,13 @@ impl Run<'_> {
             if !self.applies(rule) {
                 continue;
             }
-            let Match::Metric(metric) = &rule.match_ else {
+            let Match::Metric(shipped) = &rule.match_ else {
                 continue;
             };
+            let metric = Self::with_threshold(
+                shipped,
+                engine.settings.rule_thresholds.get(loaded.id()).copied(),
+            );
             let exceptions: Vec<&str> = rule.exceptions().iter().map(|e| e.name.as_str()).collect();
             let detectors: Vec<&str> = rule
                 .exceptions()
@@ -2826,8 +2840,13 @@ impl Run<'_> {
                 .collect();
             // A metric measures prose whatever its scope, so it skips what a prose rule skips.
             let skip = self.rule_skip(rule, Scope::Prose, &inline_code);
+            // Only a message that shows `{lines}` keeps the lines of the matches.
+            let counted = loaded.matcher().map(|pattern| metrics::Counted {
+                pattern,
+                lines: rule.message.as_str().contains("{lines}"),
+            });
             matcher_work::entered(MatchKind::Metric);
-            for hit in self.subject.measure(metric, rule.text_type)? {
+            for hit in self.subject.measure(&metric, rule.text_type, counted)? {
                 // The guards read the measured sentence or paragraph. A document-wide
                 // measurement has no unit to guard.
                 if let Some(unit) = &hit.unit
@@ -2849,10 +2868,12 @@ impl Run<'_> {
                     continue;
                 }
                 let line = self.index.line_col(hit.at)?.line();
+                let lines = hit.lines.as_ref().map_or_else(String::new, shown_lines);
                 let message = NonEmptyString::new(format_message(
                     rule.message.as_str(),
                     &hit.shown,
                     &hit.limit,
+                    &[("lines", &lines)],
                 ))
                 .map_err(|e| EngineError::Internal(e.to_string()))?;
                 let (start, extent, matched) = self.metric_place(&hit, line)?;
@@ -2980,7 +3001,7 @@ impl Run<'_> {
                         category: CategoryName::of(set.plugin(), loaded.category()),
                         severity: active.severity,
                         // The 2.x report folded the whitespace left where `{match}` was empty.
-                        message: format_message(rule.message.as_str(), "", "")
+                        message: format_message(rule.message.as_str(), "", "", &[])
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" "),
@@ -3076,6 +3097,7 @@ impl Run<'_> {
                 rule.message.as_str(),
                 shown,
                 candidate.as_deref().unwrap_or(""),
+                &[],
             ),
             span,
             matched_text: shown.to_owned(),
@@ -3492,7 +3514,7 @@ impl Run<'_> {
         let rule_id = hit.rule.clone();
         let message = rule.map_or_else(
             || hit.message.clone(),
-            |r| format_message(r.message.as_str(), &matched, ""),
+            |r| format_message(r.message.as_str(), &matched, "", &[]),
         );
         self.finding(Candidate {
             rule_id: &rule_id,
@@ -3865,4 +3887,14 @@ pub(crate) fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive
         .filter(|(_, n)| ranges.iter().any(|r| r.contains(n)))
         .map(|(line, _)| line.chars().filter(|c| is_dash(*c)).count())
         .sum()
+}
+
+/// The lines of the counted matches as `{lines}` shows them: comma-separated in ascending
+/// order, and past [`metrics::SHOWN_LINES`] lines, `+N more` for the rest.
+fn shown_lines(lines: &metrics::MatchLines) -> String {
+    let mut shown: Vec<String> = lines.shown.iter().map(usize::to_string).collect();
+    if lines.more > 0 {
+        shown.push(format!("+{} more", lines.more));
+    }
+    shown.join(", ")
 }

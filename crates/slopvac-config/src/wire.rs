@@ -302,6 +302,28 @@ impl JsonSchema for RulesMap {
     }
 }
 
+/// A metric rule's threshold in place of the one its definition sets: a finite number above 0.
+#[derive(JsonSchema)]
+#[schemars(with = "f64", extend("exclusiveMinimum" = MINIMUM))]
+pub(crate) struct RuleThreshold;
+
+// Metric rule names to thresholds.
+struct RuleThresholdsMap;
+
+impl JsonSchema for RuleThresholdsMap {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "RuleThresholdsMap".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        keyed::<RuleThreshold>(generator)
+    }
+}
+
 /// Settings that a layer below the project config, an override, a genre block and front
 /// matter can all set. Each layer patches the one below field by field. Maps merge by key.
 /// Lists and scalars replace.
@@ -319,6 +341,9 @@ pub(crate) struct Settings {
     categories: Option<CategoriesMap>,
     /// Rule levels by rule name.
     rules: Option<RulesMap>,
+    /// Thresholds of metric rules by rule name, each in place of the threshold of the rule's
+    /// definition. A key that names a rule of another kind is an error.
+    rule_thresholds: Option<RuleThresholdsMap>,
     terms: Option<Terms>,
 }
 
@@ -793,6 +818,8 @@ pub(crate) struct Block {
     categories: Option<String>,
     #[schemars(with = "Option<String>", transform = SettingsField("rules"))]
     rules: Option<String>,
+    #[schemars(with = "Option<String>", transform = SettingsField("rule_thresholds"))]
+    rule_thresholds: Option<String>,
     /// Words this document uses its own way.
     terms: Option<BlockTerms>,
 }

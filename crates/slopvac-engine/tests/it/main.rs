@@ -70,6 +70,7 @@ mod term_patterns;
 mod terms;
 mod terms_exempt;
 mod terms_rule;
+mod universal_density;
 mod unsafe_fix;
 mod versions_fix;
 mod vocabulary;

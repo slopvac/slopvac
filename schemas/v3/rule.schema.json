@@ -338,6 +338,20 @@
     "MetricMatch": {
       "additionalProperties": false,
       "description": "A counted measurement compared with a threshold. The finding fires when `measured <comparison> threshold` holds.",
+      "else": {
+        "not": {
+          "required": [
+            "pattern"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "metric": {
+            "const": "pattern_per_1000_words"
+          }
+        }
+      },
       "patternProperties": {
         "^x-": true
       },
@@ -360,6 +374,10 @@
           "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])",
           "type": "string"
         },
+        "pattern": {
+          "$ref": "#/$defs/Pcre2Pattern",
+          "description": "What `pattern_per_1000_words` counts: each match of this pattern in the document's prose, code masked. Only that metric reads it, and that metric needs it. Case matters unless the pattern sets `(?i)`."
+        },
         "threshold": {
           "description": "The threshold.",
           "type": "number"
@@ -370,6 +388,11 @@
         "metric",
         "threshold"
       ],
+      "then": {
+        "required": [
+          "pattern"
+        ]
+      },
       "type": "object"
     },
     "PatternMatch": {

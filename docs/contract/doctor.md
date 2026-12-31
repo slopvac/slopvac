@@ -18,7 +18,7 @@ The exit code is 0 when `ok` is true and 2 when it is false. Doctor prints the r
 
 ## 2. Report
 
-The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like every versioned v3 artifact ([README.md](README.md#conventions)). The Python and Vale sections are gone. Sections:
+The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like all versioned v3 artifacts ([README.md](README.md#conventions)). The Python and Vale sections are gone. Sections:
 
 | Key | Content |
 |---|---|
@@ -47,7 +47,7 @@ A newer release does not make `ok` false.
 
 ### 2.2 Offline
 
-`offline.sources` lists every source that turned offline mode on: `flag`, `env` and `config`, in that order. Offline is sticky, so one source is enough, and an empty list means online.
+`offline.sources` lists all sources that turned offline mode on: `flag`, `env` and `config`, in that order. Offline is sticky, so one source is enough, and an empty list means online.
 
 ### 2.3 Configuration
 
@@ -63,7 +63,7 @@ Each entry has a `layer`, a `file` and a `status`. The layer is `explicit` for t
 | `unreadable` | The path is not a regular file, is over 1 MiB, is not valid UTF-8, or cannot be read. |
 | `invalid` | The file is not valid TOML, has an unsupported `schema_version`, fails validation, or holds an `extends` entry that the resolution refuses. |
 
-Resolution stops at the first failure, and the files after it in the read order are not read or listed. Each entry keeps its place in the read order. The failing file is the one entry that is not `ok`. A file is checked before the files it extends are read, so every entry read before it is `ok`. A file whose later `extends` entry is refused has already loaded the files that its earlier entries name. Those files follow it in the list and are `ok`. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
+Resolution stops at the first failure, and the files after it in the read order are not read or listed. Each entry keeps its place in the read order. The failing file is the one entry that is not `ok`. A file is checked before the files it extends are read, so all entries read before it are `ok`. A file whose later `extends` entry is refused has already loaded the files that its earlier entries name. Those files follow it in the list and are `ok`. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
 
 The `error` text is one of these fixed messages. It holds no file content and no accepted values. `<line>` is the one-based line of the first problem in the file. The hint ``run `slopvac lint --config <entry config path> .` `` is fixed text: `<entry config path>` stays as written. It stands for the first entry of the list, the `explicit` or `project` file, and not for the file that holds the problem. A file that an `extends` entry names can sit outside the entry config's directory. A loop or a budget also belongs to the chain that the entry config starts. So pass the entry config to `--config`, not the failing file. The failing file's own path is in its entry's `file`, redacted as policies.md, section 1.7 requires.
 
@@ -83,7 +83,7 @@ The `error` text is one of these fixed messages. It holds no file content and no
 | An `extends` budget is passed. | `` the `extends` chain is over its budget (line <line>): run `slopvac lint --config <entry config path> .` `` |
 | An `extends` entry names a plugin config that is not available. | `` an `extends` entry names a plugin config that is not available (line <line>): run `slopvac lint --config <entry config path> .` `` |
 
-A file that an `extends` entry names and that cannot be read shows `file not found` when it does not exist, the size message when it is too large, and `cannot read the file` for any other cause. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. The schema marks it optional, and doctor gives it on every entry that is not `ok`. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
+A file that an `extends` entry names and that cannot be read shows `file not found` when it does not exist, the size message when it is too large, and `cannot read the file` for any other cause. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. The schema marks it optional, and doctor gives it on each entry that is not `ok`. The text line ends with the code in brackets. `config.ok` is true when all sources have status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
 
 ### 2.4 Plugins and trust
 
@@ -113,7 +113,7 @@ Doctor reads the trust file like every other project file: without blocking, onl
 
 A run checks the limit on live plugin hosts (policies.md, section 1.9) before any route, so a config whose routes reach more code plugins than the limit allows stops every `lint` run with `config-budget-exceeded`. Doctor then reports each route that `lint` calls as `refused` with that code. A reporter route keeps its own status, because its host starts only when a run selects it.
 
-`code` is null for every status except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
+`code` is null for all statuses except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
 
 `ok` is false when any of these holds:
 
@@ -188,7 +188,7 @@ A symlink is a case that only doctor refuses. The cache reader of a run follows 
 
 ## 3. Redaction
 
-A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on every platform. Messages hold no absolute path and no file content. A per-user directory is the exception: it shows its location spelled from its source (section 2.5), because `<external>/slopvac` would print the same for all three. That spelling holds a variable name or `~`, never the value.
+A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on all platforms. Messages hold no absolute path and no file content. A per-user directory is the exception: it shows its location spelled from its source (section 2.5), because `<external>/slopvac` would print the same for all three. That spelling holds a variable name or `~`, never the value.
 
 ## 4. Build status
 
@@ -196,4 +196,4 @@ The directory locations come from the shared resolver in `slopvac-fs`, the same 
 
 ## 5. Conformance
 
-The corpus is `schemas/v3/conformance/doctor-report/`. The binary tests in `crates/slopvac/tests/it/doctor.rs` validate every document they capture against the schema. They cover the rows `cmd:doctor`, `opt:doctor:--format`, `opt:doctor:--binary` and `opt:doctor:--config` of the compatibility matrix.
+The corpus is `schemas/v3/conformance/doctor-report/`. The binary tests in `crates/slopvac/tests/it/doctor.rs` validate each document they capture against the schema. They cover the rows `cmd:doctor`, `opt:doctor:--format`, `opt:doctor:--binary` and `opt:doctor:--config` of the compatibility matrix.

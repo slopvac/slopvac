@@ -1565,6 +1565,43 @@
         "source": "Owner rule review, 2026-12-31 (slopvac-8l4.24.203)",
         "note": "Sibling of ai-tells-structure.negative-guarantee-core, which matches `<verb>s no <noun>` and keeps its verb list as shipped. This rule matches 67 side-effect verbs with `nothing` as the object, in lower case or capitalised for a fragment such as a table cell, plus `does nothing` and `leaves nothing`. It skips result verbs (`returns`, `prints`, `outputs`, `emits`, `finds`), epistemic verbs and idioms (`says nothing about`, `adds nothing to`, `has nothing to do with`), an exceptive tail (`nothing but`, `except`, `other than`, `else`, `beyond`) and a conditional tail (`until`, `unless`, `without`, `if`, `when`, `while`, `once`). `does nothing` also skips `more`, `for`, `about`, `wrong`, `useful` and `special`. `leaves nothing` fires only at a clause end or before `in`, `on`, `at`, `under`, `outside` or `inside`: `leaves nothing unclear` is an idiom, and `leaves nothing behind` belongs to prose-scope.unrequested-reassurance. Passives (`nothing is written`) belong to prose-discipline.negative-guarantee-remainder. Plural, base and past forms (`they write nothing`, `wrote nothing`) and `does not write anything` are left to review. It reads table cells as well as paragraphs, list items and quotes (prose scope), and masks inline code. The rule is silent in a sentence that the expectation tagger tags, a line under an `Expect` label. Unlike negative-guarantee-core it does not skip the requirement and enforced-invariant tags: an `only` or a `, so` consequence clause does not back a `nothing` claim, and on this repository's docs those two tags silenced 43 of 114 matches, five of them review cases the owner marked to fire. On the eval corpus the pattern fired 0 times on 483 human documents (395,045 words) and 0 times on 72 stated-LLM documents (24,680 words), so the signal is unmeasured. Any `<verb>s nothing` is 35 times as frequent in this repository's agent-written docs (0.53 per 1,000 words) as in the human corpus (0.015 per 1,000 words). By owner decision it ships as a warning, so reference and consumer docs (profiles strict and normal) report it at that level. The informal genre, whose profile is relaxed, lowers it to a suggestion. The legacy styles turn it off, because they reproduce 2.x, which had no such rule. It has no fix: the rewrite needs the positive behaviour, which the sentence often lacks."
       }
+    },
+    {
+      "id": "blanket-universal-density",
+      "name": "Name the set instead of writing every",
+      "message": "universal density: {match} \"every\" per 1000 words, on lines {lines} -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
+      "what": "Flags a page that writes \"every\" more than 3 times per 1,000 words. A time phrase such as \"every day\" or \"every 5 minutes\" and \"not every\" do not count. The finding lists the lines.",
+      "why": "Two of three model families write \"every\" about eight times as often as the human documents they were drafted from. Each use reads as plain English, so the page rate is the signal: a page full of \"every\" claims more coverage than it shows.",
+      "severity": "suggestion",
+      "scope": "document",
+      "match": {
+        "kind": "metric",
+        "metric": "pattern_per_1000_words",
+        "threshold": 3,
+        "comparison": "gt",
+        "pattern": "(?i)(?<![\\w-])(?<!\\bnot\\s)(?<!\\bnot\\s\\s)(?<!\\bnot\\s\\s\\s)every(?![\\w-])(?!\\s{1,3}(?:\\d|other\\b|few\\b|(?:time|day|night|morning|evening|week|weekday|weekend|month|quarter|year|hour|minute|second)s?\\b))"
+      },
+      "examples": [
+        {
+          "bad": "The inventory covers every command, flag and output format.",
+          "good": "The inventory lists the commands, flags and output formats that the CLI reference names."
+        },
+        {
+          "bad": "Slopvac matches every rule itself.",
+          "good": "Slopvac matches its rules with its own engine."
+        },
+        {
+          "bad": "The lead triages every result into findings.",
+          "good": "The lead reads the results and records each defect as a finding."
+        }
+      ],
+      "fix": "Replace \"every X\" with the count, the named set or \"the X\". Keep \"every\" where the universal is the invariant the reader must rely on, such as a check that runs on each reply.",
+      "ai_signal": "weak",
+      "ai_signal_source": "measured",
+      "citation": {
+        "source": "Blanket-universals study, structure A (owner decision 2026-12-31, slopvac-8l4.24.208)",
+        "note": "Measured in Python on the committed eval corpus and the model twins. \"every\" runs at 0.21 per 1,000 words in the 96 human source documents, at 1.68 in the OpenAI twins and 1.62 in the Anthropic twins, and at 0.23 in the Mistral twins. A page metric of more than 3 per 1,000 words flags 1 of 54 paired human pages of 500 words or more and 18 of 109 OpenAI and Anthropic twin pages. \"all\" is left out because human text prefers it (2.16 per 1,000 words against 1.14 in the twins), and \"each\" because most of its uses are distributive (\"each path\", \"each X ... its\"), which a pattern cannot tell from a blanket claim. A single match is normal technical English, so the rule counts a page and reports once. The study measured pages of 500 words or more, but the rule reads every page, so on a short page one \"every\" can pass the threshold. The threshold is measured with the prototype's tokenizer, not slopvac's. By lead decision it ships as a suggestion, the reference genre raises it to a warning, and the informal genre turns it off. The legacy styles turn it off, because they reproduce 2.x, which had no such rule. A project tunes the threshold with `rule_thresholds`."
+      }
     }
   ]
 }

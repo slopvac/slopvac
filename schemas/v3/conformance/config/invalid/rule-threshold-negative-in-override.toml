@@ -1,0 +1,5 @@
+schema_version = 3
+
+[[overrides]]
+files = ["docs/**"]
+rule_thresholds."core:ai-tells-structure.blanket-universal-density" = -1

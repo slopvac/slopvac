@@ -566,6 +566,11 @@ impl SubstitutionMatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "MetricMatch")]
 #[schemars(transform = x_extensions, transform = Kind("metric"))]
+#[schemars(extend(
+    "if" = {"properties": {"metric": {"const": MetricMatch::PATTERN_DENSITY}}},
+    "then" = {"required": ["pattern"]},
+    "else" = {"not": {"required": ["pattern"]}}
+))]
 pub struct MetricMatch {
     /// Metric name. docs/contract/rules.md, section "Reference behavior", lists the metrics
     /// the engine measures. An active rule that names another metric does not run: the
@@ -576,9 +581,36 @@ pub struct MetricMatch {
     /// How the measured value compares with the threshold.
     #[serde(default)]
     pub comparison: Comparison,
+    /// What `pattern_per_1000_words` counts: each match of this pattern in the document's
+    /// prose, code masked. Only that metric reads it, and that metric needs it. Case matters
+    /// unless the pattern sets `(?i)`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pattern: Option<Pcre2Pattern>,
     #[serde(flatten)]
     #[schemars(skip)]
     ext: Extensions<MetricMatch>,
+}
+
+impl MetricMatch {
+    /// The metric that counts the matches of the rule's own `pattern`.
+    pub const PATTERN_DENSITY: &'static str = "pattern_per_1000_words";
+
+    /// The check a file's metric passes on read: `pattern_per_1000_words` takes a `pattern`,
+    /// and no other metric does.
+    fn check(&self) -> Result<(), String> {
+        let counts_pattern = self.metric.as_str() == Self::PATTERN_DENSITY;
+        if counts_pattern && self.pattern.is_none() {
+            return Err(RulesMessage::MetricPatternMissing.to_string());
+        }
+        if !counts_pattern && self.pattern.is_some() {
+            return Err(RulesMessage::MetricPatternUnread.to_string());
+        }
+        Ok(())
+    }
 }
 
 /// A block-level shape check implemented by the engine and selected by name.
@@ -1375,6 +1407,9 @@ impl Rule {
         if let Match::Pattern(pattern) = &self.match_ {
             pattern.check()?;
         }
+        if let Match::Metric(metric) = &self.match_ {
+            metric.check()?;
+        }
         if let Some(contexts) = &self.contexts {
             contexts.check()?;
         }
@@ -1491,6 +1526,9 @@ impl TryFrom<RuleFields> for Rule {
             f.exceptions.as_ref(),
             f.cases.as_deref(),
         )?;
+        if let Match::Metric(metric) = &f.match_ {
+            metric.check()?;
+        }
         let judgement = matches!(f.match_, Match::Judgement(_));
         let severity = f.severity.unwrap_or(if judgement {
             Severity::Suggestion

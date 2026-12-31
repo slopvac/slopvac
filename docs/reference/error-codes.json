@@ -294,6 +294,14 @@
       "summary": "A rule id that 3.0 renamed. A layer that still names the old id is read as the new one."
     },
     {
+      "catalog": "lint options",
+      "code": "config-rule-threshold-not-metric",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "A `rule_thresholds` key in a config layer names a rule that measures no metric, so the rule has no threshold to set."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-too-large",
       "kind": "error",
