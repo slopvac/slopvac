@@ -30,12 +30,13 @@ The descriptor is `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.me
 
 ```yaml
 PLUGINS:
-  - https://raw.githubusercontent.com/slopvac/slopvac/v3.0.0/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml
+  # <release tag>: gh release view -R slopvac/slopvac --json tagName -q .tagName
+  - https://raw.githubusercontent.com/slopvac/slopvac/<release tag>/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml
 ```
 
 The linter is `PROSE_SLOPVAC`. It runs `slopvac lint` on `.md`, `.markdown`, `.rst`, `.txt` and `.html` files, and passes `slopvac.toml` as `--config` when the repository has one. When MegaLinter's SARIF reporter is on, it adds `--format sarif --out <file>` and counts findings from the report.
 
-MegaLinter plugins can install only through `RUN` instructions in `install.dockerfile` ([plugin limitations](https://megalinter.io/latest/plugins/#limitations)). The descriptor creates a virtual environment, installs `slopvac==3.0.0` from a binary wheel, and links the executable into `/usr/local/bin`. The `--only-binary` option stops pip from building from source. The musllinux x86_64 wheel from `wheels.yml` serves the Alpine-based image, so the descriptor supports `linux/amd64` only.
+MegaLinter plugins can install only through `RUN` instructions in `install.dockerfile` ([plugin limitations](https://megalinter.io/latest/plugins/#limitations)). The descriptor creates a virtual environment, installs the pinned `slopvac` release from a binary wheel, and links the executable into `/usr/local/bin`. The `--only-binary` option stops pip from building from source. The musllinux x86_64 wheel from `wheels.yml` serves the Alpine-based image, so the descriptor supports `linux/amd64` only.
 
 ## Trunk
 
@@ -48,7 +49,8 @@ A Trunk plugin source needs a root `plugin.yaml`, which this repository does not
 ```yaml
 lint:
   enabled:
-    - slopvac@3.0.0
+    # <version>: gh release view -R slopvac/slopvac --json tagName -q '.tagName[1:]'
+    - slopvac@<version>
 ```
 
 The definition turns result caching off. Trunk would invalidate a cached result only for the files it is told about, and a lint also reads nested and extended configs, terms files, the plugin lockfile and plugin files.
