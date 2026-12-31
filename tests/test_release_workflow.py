@@ -125,6 +125,118 @@ def test_the_tag_is_written_with_the_app_token_at_the_release_commit():
     assert env["GH_TOKEN"] == "${{ github.token }}"
 
 
+RULESET_STEP = "Require an immutable tag ruleset"
+
+
+def test_the_tag_job_checks_the_tag_ruleset_before_it_creates_the_tag():
+    """Structural: a tag-writer who can move vX.Y.Z could publish other code under it, so the
+    tag job runs scripts/release_ruleset.py check before it mints the tag token or writes the
+    tag. It reads with a release App token that holds Administration: read and nothing else,
+    runs unconditionally, and a failure skips every later step."""
+    steps = SIGN_JOBS["tag"]["steps"]
+    names = [s.get("name") for s in steps]
+    check = names.index(RULESET_STEP)
+    mint = steps[names.index("Mint the ruleset read token")]
+    assert names.index("Mint the ruleset read token") < check
+    assert check < names.index("Mint the release token")
+    assert check < names.index("Create the tag at the release commit")
+    assert mint["uses"].startswith("actions/create-github-app-token@")
+    assert {k for k in mint["with"] if k.startswith("permission-")} == {
+        "permission-administration"
+    }
+    assert mint["with"]["permission-administration"] == "read"
+    step = steps[check]
+    assert "scripts/release_ruleset.py check" in step["run"]
+    assert step["env"]["GH_TOKEN"] == "${{ steps.ruleset-token.outputs.token }}"
+    assert "if" not in step and "continue-on-error" not in step
+    assert "if" not in mint and "continue-on-error" not in mint
+    for later in steps[check + 1 :]:
+        assert "if" not in later and "continue-on-error" not in later, later.get("name")
+
+
+# A `gh` stand-in for `gh api PATH`: it prints $FAKE_LIST for the ruleset list and
+# $FAKE_DETAIL for a ruleset, and exits with $FAKE_STATUS (an API error) when that is set.
+FAKE_RULESET_GH = """#!/usr/bin/env bash
+set -euo pipefail
+if [ -n "${FAKE_STATUS:-}" ]; then
+  echo "gh: HTTP 403" >&2
+  exit "$FAKE_STATUS"
+fi
+path="${*: -1}"
+case "$path" in
+  repos/*/rulesets\\?*) printf '%s' "$FAKE_LIST" ;;
+  repos/*/rulesets/*) printf '%s' "$FAKE_DETAIL" ;;
+  *) exit 2 ;;
+esac
+"""
+
+
+def run_ruleset_step(tmp_path: Path, **fake: str) -> subprocess.CompletedProcess[str]:
+    """Run the tag job's ruleset step for a v3.0.0 plan against the committed pin file."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _ = (bin_dir / "gh").write_text(FAKE_RULESET_GH)
+    (bin_dir / "gh").chmod(0o755)
+    step = next(s for s in SIGN_JOBS["tag"]["steps"] if s.get("name") == RULESET_STEP)
+    manifest = plan("v3.0.0")["plan"]["val"]
+    env = {
+        key: render(value, {"inputs.plan": manifest, "steps.ruleset-token.outputs.token": "t"})
+        for key, value in step["env"].items()
+    }
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=ROOT,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "slopvac/slopvac",
+            **fake,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def pinned_release_ruleset() -> dict[str, object]:
+    """The pinned v* immutability ruleset as the release App's ruleset read token sees it."""
+    pins = json.loads((ROOT / "scripts/release_ruleset_pins.json").read_text())
+    rid, entry = next(iter(pins["rulesets"].items()))
+    return {
+        "id": int(rid),
+        "target": "tag",
+        "enforcement": "active",
+        "updated_at": entry["updated_at"],
+        "current_user_can_bypass": "never",
+        "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+        "rules": [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}],
+    }
+
+
+def test_the_tag_ruleset_step_passes_for_the_plan_tag_under_the_pinned_ruleset(tmp_path):
+    ruleset = pinned_release_ruleset()
+    done = run_ruleset_step(
+        tmp_path,
+        FAKE_LIST=json.dumps([{"id": ruleset["id"]}]),
+        FAKE_DETAIL=json.dumps(ruleset),
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        pytest.param({"FAKE_STATUS": "1"}, id="api-error"),
+        pytest.param({"FAKE_LIST": "[]", "FAKE_DETAIL": "{}"}, id="no-ruleset-visible"),
+        pytest.param({"FAKE_LIST": "not json", "FAKE_DETAIL": "{}"}, id="unreadable-list"),
+    ],
+)
+def test_the_tag_ruleset_step_fails_closed(tmp_path, fake):
+    """An API error, a token that sees no ruleset, or an unreadable answer stops the tag job."""
+    done = run_ruleset_step(tmp_path, **fake)
+    assert done.returncode != 0
+    assert "error:" in done.stderr
+
 def test_the_app_made_stable_tag_starts_no_publish_pypi_run():
     """An App token's tag push starts workflows. release-after.yml dispatches the one stable
     PyPI run after announce, so publish-pypi.yml must not also start on the push of vX.Y.Z."""

@@ -7,7 +7,8 @@ name: Release signatures, tap and tag
 #
 # `sign` signs every release asset with the release key and uploads the signatures as
 # `artifacts-minisign`. `homebrew` then verifies every signature and opens the formula pull
-# request on the tap with the signed bytes (K17). `tag` comes last: it creates the tag vX.Y.Z at
+# request on the tap with the signed bytes (K17). `tag` comes last: it requires the pinned tag
+# ruleset that makes vX.Y.Z immutable (scripts/release_ruleset.py), then creates the tag at
 # the release commit with the release App's token, the one actor the v* creation ruleset admits.
 # 3.0.0 ships no shell installer, so nothing here edits a built artifact.
 #
@@ -200,6 +201,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A tag-writer who can move vX.Y.Z after the release could publish other code under it, so
+      # the tag is created only while a pinned ruleset makes it immutable. The check needs
+      # current_user_can_bypass for the reading token, which GitHub omits for a reader it does
+      # not identify, and the release App's token with Administration: read has returned it on a
+      # hosted run. This token is scoped to this repository with that permission alone. A failed
+      # mint, any API error or no visible ruleset fails the job before the tag token exists.
+      - name: Mint the ruleset read token
+        id: ruleset-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+
+      - name: Explain a failed token mint
+        if: ${{ failure() && steps.ruleset-token.outcome == 'failure' }}
+        run: |
+          echo "::error::Could not mint the ruleset read token."
+          echo "::error::The release app needs Administration: Read-only on the slopvac/slopvac installation."
+          exit 1
+
+      - name: Require an immutable tag ruleset
+        env:
+          GH_TOKEN: ${{ steps.ruleset-token.outputs.token }}
+          PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
+          python3 scripts/release_ruleset.py check "$tag" --repo "$GITHUB_REPOSITORY"
 
       - name: Mint the release token
         id: release-token
