@@ -2220,7 +2220,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@eb4ed7cf0fb21bca8f1960ca66727a6839a68523 # v3.13.1
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
