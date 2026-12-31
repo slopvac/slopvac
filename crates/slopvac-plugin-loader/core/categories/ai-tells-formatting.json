@@ -21,9 +21,10 @@
       "scope": "document",
       "match": {
         "kind": "metric",
-        "metric": "dash_per_1000_words",
+        "metric": "pattern_per_1000_words",
         "threshold": 6,
-        "comparison": "gt"
+        "comparison": "gt",
+        "pattern": "—|(?<![-\\w])--(?![-\\w>])"
       },
       "fix": "Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.",
       "ai_signal": "weak",

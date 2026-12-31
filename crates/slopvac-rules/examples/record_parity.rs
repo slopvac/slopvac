@@ -61,7 +61,10 @@ fn record(path: &Path) -> Result<Value, String> {
     };
     let plugin = PluginId::new("core").map_err(|e| e.to_string())?;
     let set = RuleSet::load_dir(&plugin, &core_dir(), &options).map_err(|e| e.to_string())?;
-    let mut lexical: Vec<_> = set.rules().filter(|r| r.matcher().is_some()).collect();
+    let mut lexical: Vec<_> = set
+        .rules()
+        .filter(|r| r.matcher().is_some() && r.kind() != slopvac_rules::MatchKind::Metric)
+        .collect();
     lexical.sort_by(|a, b| a.id().local().cmp(b.id().local()));
     let mut out = Vec::with_capacity(lexical.len());
     for rule in lexical {

@@ -85,13 +85,17 @@ pub(crate) fn place(source: &ConfigSource) -> String {
     place
 }
 
-/// The `rules` keys in `settings` for which `is_known` is false, in the order the settings
+/// The `rules` and `rule_thresholds` keys in `settings` for which `is_known` is false, in the order the settings
 /// list them.
 pub fn unknown_rules(settings: &[Setting], is_known: impl Fn(&str) -> bool) -> Vec<UnknownRule> {
     settings
         .iter()
         .filter_map(|setting| match setting.path.as_slice() {
-            [head, key, ..] if head == "rules" && setting.renamed.is_none() && !is_known(key) => {
+            [head, key, ..]
+                if crate::flatten::is_rule_map(head)
+                    && setting.renamed.is_none()
+                    && !is_known(key) =>
+            {
                 Some(UnknownRule {
                     rule: key.clone(),
                     source: setting.source.clone(),

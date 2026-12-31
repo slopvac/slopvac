@@ -229,9 +229,17 @@ fn trim_edges(text: &str) -> &str {
 /// kills a run. The matched text is trimmed of surrounding white space, so a pattern that
 /// ends on a space (`will `) does not print a double space before the next word. A match of
 /// only white space keeps its text, so the message does not lose what it names.
-pub(crate) fn format_message(template: &str, matched: &str, replacement: &str) -> String {
+///
+/// `extra` adds placeholders, such as the `{lines}` of a metric that counts a pattern. A name
+/// in `extra` that the shared vocabulary also has loses to it.
+pub(crate) fn format_message(
+    template: &str,
+    matched: &str,
+    replacement: &str,
+    extra: &[(&str, &str)],
+) -> String {
     let matched = trim_edges(matched);
-    let fields: [(&str, &str); 8] = [
+    let shared: [(&str, &str); 8] = [
         ("match", matched),
         ("value", matched),
         ("count", matched),
@@ -241,6 +249,7 @@ pub(crate) fn format_message(template: &str, matched: &str, replacement: &str) -
         ("max", replacement),
         ("threshold", replacement),
     ];
+    let fields: Vec<(&str, &str)> = shared.iter().chain(extra).copied().collect();
     let mut out = String::with_capacity(template.len());
     let mut chars = template.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
@@ -424,7 +433,12 @@ mod tests {
     #[test]
     fn messages_fill_both_placeholder_vocabularies() {
         assert_eq!(
-            format_message("use {replacement} for {match} ({limit}/{value})", "a", "b"),
+            format_message(
+                "use {replacement} for {match} ({limit}/{value})",
+                "a",
+                "b",
+                &[]
+            ),
             "use b for a (b/a)"
         );
     }
@@ -432,23 +446,35 @@ mod tests {
     #[test]
     fn messages_trim_the_matched_text() {
         assert_eq!(
-            format_message("future tense: {match} -- x", "will ", ""),
+            format_message("future tense: {match} -- x", "will ", "", &[]),
             "future tense: will -- x"
         );
     }
 
     #[test]
+    fn extra_placeholders_fill_in_and_lose_to_the_shared_names() {
+        let extra = [("lines", "1, 2"), ("match", "x")];
+        assert_eq!(
+            format_message("{match} on {lines} {{lines}}", "a", "b", &extra),
+            "a on 1, 2 {lines}"
+        );
+    }
+
+    #[test]
     fn messages_keep_unknown_placeholders_and_unescape_doubled_braces() {
-        assert_eq!(format_message("{other} {{x}}", "a", "b"), "{other} {x}");
+        assert_eq!(
+            format_message("{other} {{x}}", "a", "b", &[]),
+            "{other} {x}"
+        );
     }
 
     #[test]
     fn messages_with_a_stray_brace_come_back_unchanged() {
         assert_eq!(
-            format_message("close } here {match}", "a", "b"),
+            format_message("close } here {match}", "a", "b", &[]),
             "close } here {match}"
         );
-        assert_eq!(format_message("open { here", "a", "b"), "open { here");
+        assert_eq!(format_message("open { here", "a", "b", &[]), "open { here");
     }
 
     #[test]

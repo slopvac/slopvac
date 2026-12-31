@@ -58,6 +58,11 @@ schema_version = 3
 # [rules]
 # "example" = "error"
 
+# Thresholds of metric rules by rule name, each in place of the threshold of
+# the rule's definition.
+# [rule_thresholds]
+# "example" = 1
+
 # Project vocabulary.
 # [terms]
 # Words this project spells or uses its own way.

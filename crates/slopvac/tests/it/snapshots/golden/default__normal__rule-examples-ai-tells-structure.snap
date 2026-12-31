@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 6,
-      "findings": 44,
-      "per_100_words": 5.379,
+      "findings": 45,
+      "per_100_words": 5.501,
       "warnings": 38
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 10,
-      "findings": 51,
+      "findings": 52,
       "gating_per_100_words": 3.729,
       "over_budget": false,
-      "per_100_words": 6.235,
-      "score": 62.7,
-      "suggestions": 0,
+      "per_100_words": 6.357,
+      "score": 62.4,
+      "suggestions": 1,
       "warnings": 41
     },
     {
@@ -357,6 +357,16 @@ expression: document
   ],
   "errors": 12,
   "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "universal density: 9.73 \"every\" per 1000 words, on lines 7, 27, 39, 67, 71, 91, 109, 177 -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
+      "rule_id": "core:ai-tells-structure.blanket-universal-density",
+      "severity": "suggestion"
+    },
     {
       "ai_signal": "strong",
       "category": "ai-tells-structure",
@@ -1259,12 +1269,12 @@ expression: document
     "reasons": [
       "12 error(s), limit 0",
       "4.16 severity-weighted findings per 100 words, budget 3.0",
-      "score 61.0, minimum 70.0"
+      "score 60.7, minimum 70.0"
     ]
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 6.846,
+  "per_100_words": 6.968,
   "profile": "normal",
   "prose": {
     "errors": 2,
@@ -1272,10 +1282,10 @@ expression: document
     "per_100_words": 0.611,
     "warnings": 3
   },
-  "score": 61.0,
+  "score": 60.7,
   "sentences": 111,
-  "suggestions": 0,
-  "total_findings": 56,
+  "suggestions": 1,
+  "total_findings": 57,
   "unchecked": [],
   "warnings": 44,
   "words": 818

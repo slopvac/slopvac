@@ -30,7 +30,7 @@ use slopvac_model::{
     RuleId, RuleProvenance, Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
-use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
+use slopvac_rules::{LoadedRule, Match, MatchKind, MetricMatch, RuleSet, Scope};
 use slopvac_terms::{Blocklist, TermSet};
 use slopvac_text::{Sentence, TextError, TextType};
 
@@ -2799,6 +2799,16 @@ impl Run<'_> {
             .any(|d| self.engine.detectors.detects_with(d, &site, &self.scratch))
     }
 
+    /// `shipped` measured against `threshold`, the threshold that the settings give the rule,
+    /// or as the rule defines it when they give none.
+    fn with_threshold(shipped: &MetricMatch, threshold: Option<f64>) -> Cow<'_, MetricMatch> {
+        threshold.map_or(Cow::Borrowed(shipped), |threshold| {
+            let mut metric = shipped.clone();
+            metric.threshold = threshold;
+            Cow::Owned(metric)
+        })
+    }
+
     /// Findings of metric rules: one per sentence or paragraph over its threshold, or one for
     /// the document. A finding has a line and column 1 and no source range.
     fn metrics(&self) -> Result<Vec<Finding>, EngineError> {
@@ -2815,9 +2825,13 @@ impl Run<'_> {
             if !self.applies(rule) {
                 continue;
             }
-            let Match::Metric(metric) = &rule.match_ else {
+            let Match::Metric(shipped) = &rule.match_ else {
                 continue;
             };
+            let metric = Self::with_threshold(
+                shipped,
+                engine.settings.rule_thresholds.get(loaded.id()).copied(),
+            );
             let exceptions: Vec<&str> = rule.exceptions().iter().map(|e| e.name.as_str()).collect();
             let detectors: Vec<&str> = rule
                 .exceptions()
@@ -2827,7 +2841,10 @@ impl Run<'_> {
             // A metric measures prose whatever its scope, so it skips what a prose rule skips.
             let skip = self.rule_skip(rule, Scope::Prose, &inline_code);
             matcher_work::entered(MatchKind::Metric);
-            for hit in self.subject.measure(metric, rule.text_type)? {
+            for hit in self
+                .subject
+                .measure(&metric, rule.text_type, loaded.matcher())?
+            {
                 // The guards read the measured sentence or paragraph. A document-wide
                 // measurement has no unit to guard.
                 if let Some(unit) = &hit.unit
@@ -2849,10 +2866,12 @@ impl Run<'_> {
                     continue;
                 }
                 let line = self.index.line_col(hit.at)?.line();
+                let lines = self.mark_lines(&hit.marks)?;
                 let message = NonEmptyString::new(format_message(
                     rule.message.as_str(),
                     &hit.shown,
                     &hit.limit,
+                    &[("lines", &lines)],
                 ))
                 .map_err(|e| EngineError::Internal(e.to_string()))?;
                 let (start, extent, matched) = self.metric_place(&hit, line)?;
@@ -2879,6 +2898,22 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The lines of `marks`, each once in ascending order and comma-separated, as `{lines}`
+    /// shows them.
+    fn mark_lines(&self, marks: &[usize]) -> Result<String, EngineError> {
+        let mut lines = Vec::with_capacity(marks.len());
+        for &at in marks {
+            lines.push(self.index.line_col(at)?.line());
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        Ok(lines
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(", "))
     }
 
     /// Where a metric finding sits: the span of the sentence or paragraph it measured, or of
@@ -2980,7 +3015,7 @@ impl Run<'_> {
                         category: CategoryName::of(set.plugin(), loaded.category()),
                         severity: active.severity,
                         // The 2.x report folded the whitespace left where `{match}` was empty.
-                        message: format_message(rule.message.as_str(), "", "")
+                        message: format_message(rule.message.as_str(), "", "", &[])
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" "),
@@ -3076,6 +3111,7 @@ impl Run<'_> {
                 rule.message.as_str(),
                 shown,
                 candidate.as_deref().unwrap_or(""),
+                &[],
             ),
             span,
             matched_text: shown.to_owned(),
@@ -3492,7 +3528,7 @@ impl Run<'_> {
         let rule_id = hit.rule.clone();
         let message = rule.map_or_else(
             || hit.message.clone(),
-            |r| format_message(r.message.as_str(), &matched, ""),
+            |r| format_message(r.message.as_str(), &matched, "", &[]),
         );
         self.finding(Candidate {
             rule_id: &rule_id,

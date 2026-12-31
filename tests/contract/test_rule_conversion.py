@@ -759,6 +759,62 @@ def test_a_match_fields_override_replaces_the_substitutions(
     assert out["match"]["substitutions"] == {"utili[sz]e": "use"}
 
 
+def _metric_source(**extra: object) -> dict[str, object]:
+    """A 2.x-shaped dash density rule, plus ``extra``."""
+    return {
+        "id": "rule-a",
+        "name": "Rule A",
+        "message": "m",
+        "kind": "metric",
+        "metric": "dash_per_1000_words",
+        "threshold": 6,
+        "comparison": "gt",
+        "provenance": {"source": "s", "note": "n"},
+        **extra,
+    }
+
+
+def test_a_match_fields_override_moves_a_metric_onto_the_pattern_metric(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = convert._value_sha256
+    source = _metric_source()
+    monkeypatch.setattr(
+        convert,
+        "RULE_OVERRIDES",
+        {
+            "cat.rule-a": {
+                "match_fields": {
+                    "metric": {
+                        "source_sha256": sha("dash_per_1000_words"),
+                        "value": "pattern_per_1000_words",
+                    },
+                    "pattern": {"source_sha256": sha(None), "value": "--"},
+                }
+            }
+        },
+    )
+    out = convert.apply_rule_override("cat", source, convert.convert_rule(source))
+    assert out["match"] == {
+        "kind": "metric",
+        "metric": "pattern_per_1000_words",
+        "threshold": 6,
+        "comparison": "gt",
+        "pattern": "--",
+    }
+
+
+def test_an_added_metric_rule_keeps_the_pattern_it_counts() -> None:
+    source = _metric_source(metric="pattern_per_1000_words", pattern=r"(?i)\bevery\b")
+    assert convert.convert_rule(source)["match"]["pattern"] == r"(?i)\bevery\b"
+
+
+def test_a_metric_pattern_with_a_unicode_escape_is_refused() -> None:
+    source = _metric_source(metric="pattern_per_1000_words", pattern=r"\u2014")
+    with pytest.raises(convert.ConversionError, match="Unicode escape"):
+        convert.convert_rule(source)
+
+
 def _tokens_override(
     monkeypatch: pytest.MonkeyPatch, **entry: object
 ) -> tuple[dict, dict]:

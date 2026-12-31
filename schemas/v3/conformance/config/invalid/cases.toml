@@ -51,3 +51,6 @@
 "formats-unknown-id.toml" = "/formats"
 "formats-hook-unqualified.toml" = "/formats/docx"
 "formats-in-override.toml" = "/overrides/0"
+"rule-threshold-zero.toml" = "/rule_thresholds/core:ai-tells-structure.blanket-universal-density"
+"rule-threshold-negative-in-override.toml" = "/overrides/0/rule_thresholds/core:ai-tells-structure.blanket-universal-density"
+"rule-threshold-string.toml" = "/rule_thresholds/core:ai-tells-structure.blanket-universal-density"

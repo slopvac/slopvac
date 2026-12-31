@@ -168,6 +168,7 @@
               "thresholds",
               "categories",
               "rules",
+              "rule_thresholds",
               "terms"
             ]
           },
@@ -532,6 +533,11 @@
         "off"
       ]
     },
+    "RuleThreshold": {
+      "description": "A metric rule's threshold in place of the one its definition sets: a finite number above 0.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
     "ScorerRoute": {
       "additionalProperties": false,
       "description": "A scorer hook and the least score that passes the document's gate.",
@@ -571,6 +577,16 @@
         "profile": {
           "$ref": "#/$defs/Profile",
           "description": "The strictness tier of every file, as a name or as a table that adds a severity shift; while it is unset, each file's genre selects its own tier."
+        },
+        "rule_thresholds": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RuleThreshold"
+          },
+          "description": "Thresholds of metric rules by rule name, each in place of the threshold of the rule's definition. A key that names a rule of another kind is an error.",
+          "propertyNames": {
+            "$ref": "#/$defs/RuleKey"
+          },
+          "type": "object"
         },
         "rules": {
           "additionalProperties": {

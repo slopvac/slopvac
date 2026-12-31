@@ -26,8 +26,8 @@ use slopvac_config::{
     ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
 use slopvac_config::{
-    Inputs, PluginFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_fixer_rules,
-    renamed_rules, unknown_rules,
+    Inputs, PluginFile, PresetFailure, Presets, RenamedRule, UnknownRule, flatten::is_rule_map,
+    renamed_fixer_rules, renamed_rules, unknown_rules,
 };
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
@@ -325,15 +325,15 @@ fn check_names(
             // its bare name is not validated: it may be ambiguous between plugins. It stays in
             // `renamed_rules`, which reports its notice.
             [head, ..]
-                if head == "rules"
+                if is_rule_map(head)
                     && setting
                         .renamed
                         .as_ref()
                         .is_some_and(|r| r.lost_to.is_some()) => {}
             // An unknown rule is a notice, so only an ambiguous one stops the run.
-            [head, key, ..] if head == "rules" => {
-                if let Err(ambiguous) = rule_id_of(rules, key) {
-                    return Err(located(ambiguous.into()));
+            [head, key, ..] if is_rule_map(head) => {
+                if let Some(refused) = rule_key_refusal(rules, head, key, setting, root) {
+                    return Err(located(refused));
                 }
             }
             _ => {}
@@ -344,6 +344,53 @@ fn check_names(
     }));
     notes.renamed.extend(renamed_rules(settings));
     Ok(())
+}
+
+/// The settings map of metric rule thresholds.
+const RULE_THRESHOLDS: &str = "rule_thresholds";
+
+/// The refusal of the rule key `key` under the map `head`: a bare id that more than one plugin
+/// ships, or a `rule_thresholds` key that names no metric rule. An unknown id is a notice, so
+/// it is no refusal.
+fn rule_key_refusal(
+    rules: &Catalog,
+    head: &str,
+    key: &str,
+    setting: &Setting,
+    root: &Path,
+) -> Option<CliError> {
+    if let Err(ambiguous) = rule_id_of(rules, key) {
+        return Some(ambiguous.into());
+    }
+    if head == RULE_THRESHOLDS {
+        return threshold_without_metric(rules, key, setting, root);
+    }
+    None
+}
+
+/// The refusal of a `rule_thresholds` key that names a rule of another kind than a metric,
+/// or `None` when the key names a metric rule or no rule at all.
+fn threshold_without_metric(
+    rules: &Catalog,
+    key: &str,
+    setting: &Setting,
+    root: &Path,
+) -> Option<CliError> {
+    let named = rules.rules_named(key);
+    let [rule] = named.as_slice() else {
+        return None;
+    };
+    if rule.kind() == MatchKind::Metric {
+        return None;
+    }
+    let refused = LintOptionError::RuleThresholdNotMetric {
+        location: describe(&redacted(&setting.source, root)),
+        rule: format!("{key:?}"),
+    };
+    Some(CliError::escaping(
+        refused.code(),
+        &slopvac_messages::render(&refused),
+    ))
 }
 
 /// Check the names in a document's `slopvac:` front matter as a config file's are: an unknown
@@ -511,7 +558,7 @@ pub(crate) fn validate_core_keys(
 ) -> Result<Vec<Notice>, CliError> {
     let is_core = |setting: &&Setting| {
         matches!(setting.path.as_slice(), [head, key, ..]
-            if (head == "rules" || head == "categories") && key.starts_with("core:"))
+            if (is_rule_map(head) || head == "categories") && key.starts_with("core:"))
     };
     let mut notes = RuleNotes::default();
     for file in &config.files {
@@ -1407,7 +1454,7 @@ fn explain_layers(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_config:
         let mut rank = 0;
         let mut fallback = None;
         if let [head, key, ..] = shown.as_mut_slice()
-            && (head == "categories" || head == "rules")
+            && (head == "categories" || is_rule_map(head))
         {
             rank = spelling_rank(key);
             // A preset key keeps the spelling its author wrote, whether or not it resolves.
@@ -1453,7 +1500,7 @@ fn identity_of(catalog: &Catalog, section: &str, key: &str) -> Option<String> {
             [(plugin, category)] => Some(format!("{}:{}", plugin.as_str(), category.id().as_str())),
             _ => None,
         },
-        "rules" => match catalog.rules_named(key).as_slice() {
+        "rules" | RULE_THRESHOLDS => match catalog.rules_named(key).as_slice() {
             [rule] => Some(rule.id().as_str().to_owned()),
             _ => None,
         },
@@ -2002,6 +2049,25 @@ fn rule_level(
     }
 }
 
+/// The threshold that the layers give a metric rule in `rule_thresholds`, read as
+/// [`rule_level`] reads its `rules` key: the highest layer wins, and in one layer the qualified
+/// key wins over the bare one. `None` for a rule of another kind, or when no layer sets one.
+fn rule_threshold(
+    rules: &Catalog,
+    resolved: &Resolved,
+    rule: &slopvac_rules::LoadedRule,
+) -> Option<f64> {
+    if rule.kind() != MatchKind::Metric {
+        return None;
+    }
+    let id = rule.id();
+    let mut keys = vec![(id.as_str(), vec![RULE_THRESHOLDS, id.as_str()])];
+    if bare_rule_key(rules, id.local()) {
+        keys.push((id.local(), vec![RULE_THRESHOLDS, id.local()]));
+    }
+    resolved.get_by_any(&by_rank(keys)).and_then(Json::as_f64)
+}
+
 /// A rule whose level a layer set, with that level and the layer that set it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RuleOrigin {
@@ -2144,6 +2210,9 @@ fn build_keyed(
                 named_by_config,
                 source,
             } = rule_level(rules, resolved, rule, &key, shift, floor);
+            settings
+                .rule_thresholds
+                .extend(rule_threshold(rules, resolved, rule).map(|t| (id.clone(), t)));
             if let Some(level) = level {
                 settings.rule_levels.insert(id.clone(), level);
                 if let Some(source) = source {
@@ -3313,5 +3382,128 @@ pub(crate) mod tests {
             error,
             CliError::escaping("settings-invalid", "profile: invalid text: empty string")
         );
+    }
+
+    /// A core metric rule and a core token rule, in the category `cat`.
+    const DENSITY: &str = "core:cat.density";
+    const WORD: &str = "core:cat.word";
+
+    /// The catalogue of [`DENSITY`] and [`WORD`]: loading it costs far less than the core's.
+    fn threshold_catalog() -> Catalog {
+        let file = json!({
+            "schema_version": 3, "id": "cat", "title": "t", "description": "d",
+            "rules": [
+                {
+                    "id": "density", "name": "n", "message": "{match} per 1000 words.",
+                    "severity": "suggestion", "scope": "document",
+                    "match": {"kind": "metric", "metric": "dash_per_1000_words", "threshold": 3},
+                    "citation": {"source": "s"}
+                },
+                {
+                    "id": "word", "name": "n", "message": "Found {match}.", "severity": "warning",
+                    "match": {"kind": "tokens", "tokens": ["leverage"]},
+                    "citation": {"source": "s"}
+                }
+            ],
+        });
+        let set = slopvac_rules::RuleSet::from_sources(
+            &slopvac_model::PluginId::new("core").expect("a plugin id"),
+            vec![(PathBuf::from("cat.json"), file.to_string())],
+            &slopvac_rules::CompileOptions::default(),
+        )
+        .expect("the rule set loads");
+        Catalog::from_sets(vec![set])
+    }
+
+    fn threshold(settings: &Settings, rule: &str) -> Option<f64> {
+        settings
+            .rule_thresholds
+            .get(&RuleId::new(rule).expect("a rule id"))
+            .copied()
+    }
+
+    /// The config `config` written to a scratch directory and loaded.
+    fn loaded(config: &str) -> (tempfile::TempDir, LoadedConfig) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        (dir, loaded)
+    }
+
+    /// The settings that `config` gives `doc.md` with the text `doc`, its front matter read
+    /// under the config's `[frontmatter] allow`.
+    fn document_settings(config: &str, doc: &str) -> Result<Settings, CliError> {
+        let rules = threshold_catalog();
+        let (_dir, loaded) = loaded(config);
+        let layers = DocumentLayers::read(doc, "doc.md", Kind::Markdown, Some(&loaded));
+        // No style or genre layer: the core plugin that holds them costs a test 100 ms.
+        let resolved = resolve(&loaded, Path::new("doc.md"), &layers, &NoPresets);
+        build(&rules, &resolved, Vec::new(), &Overrides::default())
+    }
+
+    /// `rule_thresholds` gives a metric rule its threshold, keyed qualified or bare, and an
+    /// override and front matter each set it above the project config, higher or lower
+    /// (`docs/contract/config.md`, section 4).
+    #[rstest]
+    #[case::none(HEAD.to_owned(), "", None)]
+    #[case::qualified(format!("{HEAD}[rule_thresholds]\n\"{DENSITY}\" = 5\n"), "", Some(5.0))]
+    #[case::bare(format!("{HEAD}[rule_thresholds]\n\"cat.density\" = 1.5\n"), "", Some(1.5))]
+    #[case::an_override_raises_it(
+        format!(
+            "{HEAD}[rule_thresholds]\n\"{DENSITY}\" = 5\n\n\
+             [[overrides]]\nfiles = [\"doc.md\"]\nrule_thresholds.\"{DENSITY}\" = 8\n"
+        ),
+        "",
+        Some(8.0)
+    )]
+    #[case::front_matter_lowers_it(
+        format!(
+            "{HEAD}[frontmatter]\nallow = [\"rule_thresholds\"]\n\n\
+             [rule_thresholds]\n\"{DENSITY}\" = 5\n"
+        ),
+        "---\nslopvac:\n  v: 3\n  rule_thresholds:\n    cat.density: 2\n---\n# T\n",
+        Some(2.0)
+    )]
+    fn rule_thresholds_layer_as_rules_do(
+        #[case] config: String,
+        #[case] doc: &str,
+        #[case] expected: Option<f64>,
+    ) {
+        let settings = document_settings(&config, doc).expect("the settings build");
+        assert_eq!(threshold(&settings, DENSITY), expected);
+    }
+
+    /// The names that the project file of `config` uses, checked as [`validate`] checks them,
+    /// without the style check, which loads the core plugin.
+    fn checked_names(config: &str) -> (Result<(), Box<Located>>, RuleNotes) {
+        let (_dir, loaded) = loaded(config);
+        let mut notes = RuleNotes::default();
+        let checked = check_names(
+            &loaded.files[0].settings,
+            &threshold_catalog(),
+            &loaded.root,
+            &mut notes,
+        );
+        (checked, notes)
+    }
+
+    /// A `rule_thresholds` key that names a rule of another kind is refused.
+    #[test]
+    fn a_threshold_for_a_rule_that_is_no_metric_is_refused() {
+        let (checked, _) = checked_names(&format!("{HEAD}[rule_thresholds]\n\"{WORD}\" = 2\n"));
+        let refused = checked.expect_err("a token rule has no threshold");
+        assert_eq!(refused.error.code, "config-rule-threshold-not-metric");
+    }
+
+    /// A `rule_thresholds` key that no rule has is an unknown rule, which the run reports as
+    /// the `config-unknown-rule` notice.
+    #[test]
+    fn a_threshold_for_an_unknown_rule_is_an_unknown_rule() {
+        let (checked, notes) =
+            checked_names(&format!("{HEAD}[rule_thresholds]\n\"core:no.such\" = 2\n"));
+        checked.expect("an unknown rule is a notice");
+        let unknown: Vec<&str> = notes.unknown.iter().map(UnknownRule::rule).collect();
+        assert_eq!(unknown, ["core:no.such"]);
     }
 }

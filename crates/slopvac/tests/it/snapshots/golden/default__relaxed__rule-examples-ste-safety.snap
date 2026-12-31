@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 0,
-      "per_100_words": 0.0,
+      "findings": 1,
+      "per_100_words": 1.01,
       "warnings": 0
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 1.01,
+      "score": 97.5,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -356,14 +356,25 @@ expression: document
     }
   ],
   "errors": 0,
-  "findings": [],
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "universal density: 20.20 \"every\" per 1000 words, on lines 3, 11 -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
+      "rule_id": "core:ai-tells-structure.blanket-universal-density",
+      "severity": "suggestion"
+    }
+  ],
   "gate": {
     "passed": true,
     "reasons": []
   },
   "paragraphs": 6,
   "path": "rule-examples-ste-safety.md",
-  "per_100_words": 0.0,
+  "per_100_words": 1.01,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
@@ -371,10 +382,10 @@ expression: document
     "per_100_words": 0.0,
     "warnings": 0
   },
-  "score": 100.0,
+  "score": 97.5,
   "sentences": 9,
-  "suggestions": 0,
-  "total_findings": 0,
+  "suggestions": 1,
+  "total_findings": 1,
   "unchecked": [],
   "warnings": 0,
   "words": 99

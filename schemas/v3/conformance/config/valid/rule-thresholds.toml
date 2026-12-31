@@ -1,0 +1,14 @@
+schema_version = 3
+
+[rule_thresholds]
+"core:ai-tells-structure.blanket-universal-density" = 5
+"ai-tells-formatting.em-dash-density" = 0.5
+
+[[overrides]]
+files = ["docs/journeys/**"]
+rule_thresholds."core:ai-tells-structure.blanket-universal-density" = 12
+
+[[genres]]
+genre = "core:reference"
+files = ["docs/reference/**"]
+rule_thresholds."core:ai-tells-structure.blanket-universal-density" = 2

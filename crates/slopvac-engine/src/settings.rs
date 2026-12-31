@@ -160,6 +160,9 @@ pub struct Settings {
     pub mode: Mode,
     /// Levels set for single rules. These win over a category level.
     pub rule_levels: BTreeMap<RuleId, Level>,
+    /// Thresholds set for single metric rules. Each one replaces the `threshold` of the
+    /// rule's definition; a rule of another kind ignores its entry.
+    pub rule_thresholds: BTreeMap<RuleId, f64>,
     /// Rules the user turned on by name: a config `rules` entry or an id given to `--category`, not a category,
     /// preset, style or genre. In code-comment mode, one of these that cannot read comments
     /// makes the run incomplete instead of joining the info notice.
@@ -218,6 +221,7 @@ impl Settings {
             genre_assignments: None,
             mode: Mode::Prose,
             rule_levels: BTreeMap::new(),
+            rule_thresholds: BTreeMap::new(),
             named_rules: BTreeSet::new(),
             genre_levels: BTreeMap::new(),
             genre_settings: true,

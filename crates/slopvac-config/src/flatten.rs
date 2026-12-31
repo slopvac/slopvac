@@ -46,7 +46,8 @@ pub fn flatten_with(
     out
 }
 
-/// Read the old rule ids (`slopvac_model::RENAMED_RULES`) in the `rules` keys of `settings`.
+/// Read the old rule ids (`slopvac_model::RENAMED_RULES`) in the rule keys of `settings`: the
+/// `rules` and `rule_thresholds` keys, each map on its own.
 ///
 /// One table can spell a rule several ways. The winner is the new id (qualified, then bare);
 /// with no new id, the qualified old id beats the bare one. The winner, when it is an old id,
@@ -54,13 +55,14 @@ pub fn flatten_with(
 /// [`Renamed::lost_to`], and sets nothing: the resolver skips it. `bare_old` is false where a
 /// bare key names a rule of the plugin that ships the file, so a bare old id stays that key.
 pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
-    // Each `rules` key with the rule it spells, its rank (lower wins) and the keys after it.
+    // Each rule key with the rule it spells, its rank (lower wins) and the map and the keys
+    // after it.
     let mut spelled: Vec<(usize, &'static str, u8, Vec<String>)> = Vec::new();
     for (index, setting) in settings.iter().enumerate() {
         let [head, key, rest @ ..] = setting.path.as_slice() else {
             continue;
         };
-        if head != "rules" {
+        if !is_rule_map(head) {
             continue;
         }
         let new_id = RENAMED_RULES
@@ -74,7 +76,9 @@ pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
             _ => None,
         };
         if let Some((new, rank)) = found {
-            spelled.push((index, new, rank, rest.to_vec()));
+            let mut tail = vec![head.clone()];
+            tail.extend_from_slice(rest);
+            spelled.push((index, new, rank, tail));
         }
     }
     // The keys as written: a winner that moves must still be named as the user spelled it.
@@ -102,6 +106,12 @@ pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
     }
 }
 
+/// Whether `head` names a map keyed by rule id.
+#[must_use]
+pub fn is_rule_map(head: &str) -> bool {
+    head == "rules" || head == "rule_thresholds"
+}
+
 /// Whether `path` is an option object below `hooks.options."<plugin>:<hook>"`.
 fn is_option_object(path: &[String]) -> bool {
     matches!(path, [hooks, options, _, _, ..] if hooks == "hooks" && options == "options")
@@ -118,7 +128,7 @@ fn walk(
     let Value::Table(entries) = &node.value else {
         return;
     };
-    let data_keys = matches!(path.as_slice(), [only] if only == "rules" || only == "categories");
+    let data_keys = matches!(path.as_slice(), [only] if is_rule_map(only) || only == "categories");
     for e in entries {
         if path.is_empty() && skip.contains(&e.key.as_str()) {
             continue;
@@ -266,5 +276,22 @@ mod tests {
             (NonZeroUsize::new(4), NonZeroUsize::new(1))
         );
         assert_eq!(src.file.as_deref(), Some("slopvac.toml"));
+    }
+
+    /// A renamed id moves to the new id in `rule_thresholds` as in `rules`, and a key in one
+    /// map does not compete with the same key in the other.
+    #[test]
+    fn a_renamed_id_moves_in_each_rule_map() {
+        const OLD: &str = "core:ste-verbs.nominalized-action";
+        let new = renamed_rule(OLD).expect("a renamed id");
+        let s = settings(&format!(
+            "[rules]\n\"{OLD}\" = \"off\"\n[rule_thresholds]\n\"{OLD}\" = 2\n"
+        ));
+        assert_eq!(find(&s, &["rules", new]).value, json!("off"));
+        assert_eq!(find(&s, &["rule_thresholds", new]).value, json!(2));
+        assert!(
+            s.iter()
+                .all(|x| x.renamed.as_ref().is_some_and(|r| r.lost_to.is_none()))
+        );
     }
 }

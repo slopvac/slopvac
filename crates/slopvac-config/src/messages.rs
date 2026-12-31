@@ -188,6 +188,10 @@ pub(crate) enum ConfigText {
     #[code("config-label-range-at-least")]
     #[text("must be at least {min}")]
     RangeAtLeast { min: String },
+    /// Label for a number that must exceed its lower bound.
+    #[code("config-label-range-above")]
+    #[text("must be above {min}")]
+    RangeAbove { min: String },
     /// Label for a number with an upper bound.
     #[code("config-label-range-at-most")]
     #[text("must be at most {max}")]

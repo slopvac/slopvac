@@ -344,6 +344,7 @@ fn metric_fixture(rule: &str) -> Option<String> {
             "The powerful, flexible loader reads each large, nested config file.".to_owned()
         }
         "em-dash-density" => dashes,
+        "blanket-universal-density" => "The host checks every file. ".repeat(4),
         "bold-spray" => bold,
         "inline-header-list" => bullets.to_owned(),
         "sentence-length" | "sentence-too-long-descriptive" => LONG_SENTENCE.to_owned(),

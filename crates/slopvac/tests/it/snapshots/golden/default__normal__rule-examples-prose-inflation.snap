@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 0,
-      "per_100_words": 0.0,
+      "findings": 1,
+      "per_100_words": 0.592,
       "warnings": 0
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.592,
+      "score": 98.5,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -357,6 +357,16 @@ expression: document
   ],
   "errors": 17,
   "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "universal density: 11.83 \"every\" per 1000 words, on lines 19, 47 -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
+      "rule_id": "core:ai-tells-structure.blanket-universal-density",
+      "severity": "suggestion"
+    },
     {
       "ai_signal": "none",
       "category": "prose-inflation",
@@ -769,7 +779,7 @@ expression: document
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-inflation.md",
-  "per_100_words": 14.793,
+  "per_100_words": 15.385,
   "profile": "normal",
   "prose": {
     "errors": 17,
@@ -779,8 +789,8 @@ expression: document
   },
   "score": 0.0,
   "sentences": 28,
-  "suggestions": 0,
-  "total_findings": 25,
+  "suggestions": 1,
+  "total_findings": 26,
   "unchecked": [],
   "warnings": 8,
   "words": 169

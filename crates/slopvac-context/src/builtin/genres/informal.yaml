@@ -9,3 +9,4 @@ detect:
     - { kind: front-matter, key: status, equals: draft, weight: 3 }
 rules:
   ai-tells-structure.negative-guarantee-nothing: suggestion
+  ai-tells-structure.blanket-universal-density: "off"

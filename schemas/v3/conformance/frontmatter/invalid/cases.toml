@@ -7,3 +7,4 @@
 "not-a-mapping.yaml" = "/slopvac"
 "terms-files.yaml" = "/slopvac/terms"
 "bad-genre.yaml" = "/slopvac/genre"
+"rule-threshold-zero.yaml" = "/slopvac/rule_thresholds/core:ai-tells-structure.blanket-universal-density"

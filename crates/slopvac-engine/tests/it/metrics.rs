@@ -362,6 +362,91 @@ fn dashes_are_counted_per_thousand_prose_words() {
     assert_eq!(hits(&doc), [(1, "Got 500.00 over 5.00.".to_owned())]);
 }
 
+/// A `pattern_per_1000_words` rule over `pattern`, with a message that shows `{lines}`.
+fn counted(pattern: &str, threshold: f64, more: &Value) -> Value {
+    let mut matcher = json!({"kind": "metric", "metric": "pattern_per_1000_words",
+        "threshold": threshold, "pattern": pattern});
+    for (k, v) in more.as_object().into_iter().flatten() {
+        matcher[k] = v.clone();
+    }
+    rule(
+        "m",
+        &matcher,
+        &json!({"scope": "document", "message": "Got {match} over {replacement} on {lines}."}),
+    )
+}
+
+#[test]
+fn a_pattern_metric_counts_its_matches_per_thousand_prose_words_and_lists_their_lines() {
+    // Two matches over six prose words, on lines 1 and 7: the fenced and the inline code are
+    // no prose, so neither their matches nor their words count.
+    let text = "Every word here.\n\n```\nevery every\n```\n\nAnd `every` every one.\n";
+    let doc = lint(&counted("(?i)\\bevery\\b", 5.0, &json!({})), text);
+    assert_eq!(
+        hits(&doc),
+        [(1, "Got 333.33 over 5.00 on 1, 7.".to_owned())]
+    );
+    assert!(
+        doc.findings[0].extent().is_none(),
+        "a page finding has no range"
+    );
+}
+
+#[test]
+fn a_pattern_metric_without_its_case_flag_matches_the_case_it_names() {
+    let doc = lint(
+        &counted("\\bevery\\b", 5.0, &json!({})),
+        "Every word here.\n",
+    );
+    assert_eq!(hits(&doc), []);
+}
+
+#[test]
+fn the_dash_pattern_measures_what_the_dash_metric_measures() {
+    let text = "A — b -- c. The x--y and <-- arrow stay.\n\n| — | -- |\n|---|---|\n\n`a -- b` d.\n";
+    let dash = lint(
+        &metric(
+            "dash_per_1000_words",
+            1.0,
+            "gt",
+            &json!({"scope": "document"}),
+        ),
+        text,
+    );
+    let mut generic = counted("—|(?<![-\\w])--(?![-\\w>])", 1.0, &json!({}));
+    generic["message"] = json!("Got {match} over {replacement}.");
+    let generic = lint(&generic, text);
+    assert_eq!(dash.findings.len(), 1);
+    assert_eq!(hits(&generic), hits(&dash));
+}
+
+#[rstest]
+#[case::pattern_metric_without_a_pattern(
+    json!({"kind": "metric", "metric": "pattern_per_1000_words", "threshold": 1}),
+    "needs a `pattern`"
+)]
+#[case::pattern_on_another_metric(
+    json!({"kind": "metric", "metric": "dash_per_1000_words", "threshold": 1, "pattern": "x"}),
+    "reads a `pattern`"
+)]
+#[case::pattern_that_does_not_compile(
+    json!({"kind": "metric", "metric": "pattern_per_1000_words", "threshold": 1, "pattern": "("}),
+    "pattern"
+)]
+fn a_metric_rule_with_a_missing_or_misplaced_pattern_does_not_load(
+    #[case] matcher: Value,
+    #[case] reason: &str,
+) {
+    let file = common::category("cat", &[rule("m", &matcher, &json!({"scope": "document"}))]);
+    let error = slopvac_rules::RuleSet::from_sources(
+        &slopvac_model::PluginId::new("core").unwrap(),
+        vec![file],
+        &slopvac_rules::CompileOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
+}
+
 #[test]
 fn bold_spans_are_counted_per_thousand_prose_words_outside_code() {
     let rule = metric(

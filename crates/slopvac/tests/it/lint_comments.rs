@@ -25,12 +25,13 @@ const CLEAN: &str = "// Parse the input.\nfn main() {}\n";
 /// and no capitalization rule that checks the sentence style. The term-casing rule
 /// `core:terms.casing` reads comments, so it is not listed. The STE rules ship off, so none of
 /// them is listed.
-const NOT_RUN_BY_DEFAULT: [&str; 13] = [
+const NOT_RUN_BY_DEFAULT: [&str; 14] = [
     "core:ai-tells-content-shape.adjective-per-noun-spray",
     "core:ai-tells-formatting.bold-spray",
     "core:ai-tells-formatting.em-dash-density",
     "core:ai-tells-formatting.heading-hierarchy",
     "core:ai-tells-formatting.inline-header-list",
+    "core:ai-tells-structure.blanket-universal-density",
     "core:diagram.label-run-on",
     "core:diagram.label-title-plus-gloss",
     "core:diagram.meta-reference",

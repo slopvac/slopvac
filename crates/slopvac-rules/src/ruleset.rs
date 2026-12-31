@@ -13,7 +13,9 @@ use crate::error::{LoadError, LoadErrorKind, LoadErrors, PluginBudget};
 use crate::matcher::{
     CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
 };
-use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
+use crate::model::{
+    Category, LocalRuleId, Match, MatchKind, Pcre2Pattern, ProfileName, Rule, Scope, Weight,
+};
 use crate::parse_error;
 use crate::scan_cost::scan_refusal;
 
@@ -83,13 +85,15 @@ impl LoadedRule {
         self.rule.match_.kind()
     }
 
-    /// The compiled matcher of a `tokens`, `pattern` or `substitution` rule.
+    /// The compiled matcher of a `tokens`, `pattern` or `substitution` rule, or the pattern a
+    /// `pattern_per_1000_words` metric counts.
     #[must_use]
     pub fn matcher(&self) -> Option<&LexicalMatcher> {
         self.matcher.as_ref()
     }
 
-    /// Byte ranges of every match of a lexical rule in `text`. Other kinds have none.
+    /// Byte ranges of every match of a lexical rule in `text`, or of the pattern a metric
+    /// counts. Other kinds have none.
     ///
     /// # Errors
     /// A match limit was exhausted.
@@ -728,11 +732,12 @@ fn compile_within(
     Ok(matcher)
 }
 
-/// The authored patterns of a match: the `pattern` of a pattern match and the keys of a
-/// substitution map. Tokens are literals, and the loader builds their pattern.
+/// The authored patterns of a match: the `pattern` of a pattern match or of a metric, and the
+/// keys of a substitution map. Tokens are literals, and the loader builds their pattern.
 fn authored_patterns(m: &Match) -> Vec<&str> {
     match m {
         Match::Pattern(p) => vec![p.pattern.as_str()],
+        Match::Metric(metric) => metric.pattern.iter().map(Pcre2Pattern::as_str).collect(),
         Match::Substitution(s) => s
             .substitutions
             .entries()

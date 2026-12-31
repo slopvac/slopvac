@@ -160,6 +160,17 @@ def _convert_match(rule: dict) -> dict:
         raise ConversionError(f"{rule['id']}: {exc}") from exc
 
 
+def _metric_fields(rule: dict[str, object]) -> dict[str, object]:
+    """The match fields of a metric rule: the 2.x ones, and the 3.x-only pattern it counts."""
+    fields = {"metric": rule["metric"], "threshold": rule["threshold"]}
+    if "comparison" in rule:
+        fields["comparison"] = rule["comparison"]
+    # 3.x only: what `pattern_per_1000_words` counts.
+    if "pattern" in rule:
+        fields["pattern"] = to_pcre2(str(rule["pattern"]))
+    return fields
+
+
 def _convert_match_unchecked(rule: dict) -> dict:
     kind = rule["kind"]
     match: dict = {"kind": kind}
@@ -177,10 +188,7 @@ def _convert_match_unchecked(rule: dict) -> dict:
             to_pcre2(k): v for k, v in rule["substitutions"].items()
         }
     elif kind == "metric":
-        match["metric"] = rule["metric"]
-        match["threshold"] = rule["threshold"]
-        if "comparison" in rule:
-            match["comparison"] = rule["comparison"]
+        match.update(_metric_fields(rule))
     elif kind in CHECK_KINDS:
         # 2.x dispatches these by rule id; v3 names the check.
         match["check"] = rule["id"]
@@ -1122,11 +1130,18 @@ OVERRIDE_RULE_FIELDS = frozenset(
 OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
 # The match keys an override may set, each with the matcher kind that owns it. An override
 # never gives a matcher the payload of another kind (docs/contract/rules.md, the match kinds).
-OVERRIDE_MATCH_FIELDS = {"substitutions": "substitution", "tokens": "tokens"}
+OVERRIDE_MATCH_FIELDS = {
+    "substitutions": "substitution",
+    "tokens": "tokens",
+    "metric": "metric",
+    "pattern": "metric",
+}
 
 
 def _match_value_is_wellformed(name: str, value: object) -> bool:
     """Whether ``value`` has the shape the schema gives the match field ``name``."""
+    if name in ("metric", "pattern"):
+        return isinstance(value, str) and bool(value)
     if name == "tokens":
         return (
             isinstance(value, list)

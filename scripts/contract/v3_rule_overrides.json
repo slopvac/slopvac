@@ -6585,7 +6585,7 @@
     }
   },
   "ai-tells-formatting.em-dash-density": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 155) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 155) sets the rule text, which the frozen 2.x YAML does not carry. It counts its dashes with the shared metric `pattern_per_1000_words`, whose pattern is the one `dash_per_1000_words` matches, so the count is unchanged (slopvac-8l4.24.208).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6619,6 +6619,16 @@
             "good": "The config needs one key to start (timeout)."
           }
         ]
+      }
+    },
+    "match_fields": {
+      "metric": {
+        "source_sha256": "66309dd0ece47576235595c3a46d916d228195389e65372699bcba0d621a308a",
+        "value": "pattern_per_1000_words"
+      },
+      "pattern": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "—|(?<![-\\w])--(?![-\\w>])"
       }
     }
   },

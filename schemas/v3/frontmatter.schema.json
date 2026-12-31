@@ -19,6 +19,9 @@
         "profile": {
           "$ref": "config.schema.json#/$defs/Settings/properties/profile"
         },
+        "rule_thresholds": {
+          "$ref": "config.schema.json#/$defs/Settings/properties/rule_thresholds"
+        },
         "rules": {
           "$ref": "config.schema.json#/$defs/Settings/properties/rules"
         },

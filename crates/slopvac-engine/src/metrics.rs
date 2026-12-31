@@ -11,7 +11,7 @@ use std::ops::Range;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use slopvac_model::Span;
 use slopvac_parse::{BlockKind, Document as Parsed, Projection, TokenKind};
-use slopvac_rules::{Comparison, MetricMatch};
+use slopvac_rules::{Comparison, LexicalMatcher, MetricMatch};
 use slopvac_text::{
     TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
     dashes_as_aside, is_bold_colon_bullet, longest_noun_stack_span, plain_words, suffix_counts,
@@ -106,6 +106,9 @@ pub(crate) struct Hit<'t> {
     pub(crate) shown: String,
     /// The threshold, as `{replacement}` shows it.
     pub(crate) limit: String,
+    /// Where each counted match starts, for `{lines}`: the matches of a
+    /// `pattern_per_1000_words` pattern. Empty for every other metric.
+    pub(crate) marks: Vec<usize>,
 }
 
 /// Whether the engine measures `metric`.
@@ -123,6 +126,7 @@ pub(crate) fn supported(metric: &str) -> bool {
             | "consecutive_bold_colon_bullets"
             | "bold_spans_per_1000_words"
             | "dash_per_1000_words"
+            | "pattern_per_1000_words"
     )
 }
 
@@ -306,11 +310,13 @@ impl<'a> Subject<'a> {
     }
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
-    /// of another type.
+    /// of another type. `counted` is the compiled `pattern` of a `pattern_per_1000_words`
+    /// metric; without it that metric measures nothing.
     pub(crate) fn measure(
         &'a self,
         m: &MetricMatch,
         text_type: TextType,
+        counted: Option<&LexicalMatcher>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
         let (cmp, limit) = (m.comparison, m.threshold);
         match m.metric.as_str() {
@@ -400,6 +406,10 @@ impl<'a> Subject<'a> {
                 let count = dashes_as_aside(self.markup()?)?;
                 Ok(self.density(count, cmp, limit))
             }
+            "pattern_per_1000_words" => counted.map_or_else(
+                || Ok(Vec::new()),
+                |counted| self.pattern_density(counted, cmp, limit),
+            ),
             _ => Ok(Vec::new()),
         }
     }
@@ -453,6 +463,7 @@ impl<'a> Subject<'a> {
                         focus,
                         shown: n.saturating_add(offset).to_string(),
                         limit: whole(limit, offset),
+                        marks: Vec::new(),
                     });
                 }
             }
@@ -487,6 +498,7 @@ impl<'a> Subject<'a> {
                     focus: None,
                     shown: n.to_string(),
                     limit: whole(limit, 0),
+                    marks: Vec::new(),
                 });
             }
         }
@@ -502,10 +514,26 @@ impl<'a> Subject<'a> {
                 focus: None,
                 shown: format!("{value:.2}"),
                 limit: format!("{limit:.2}"),
+                marks: Vec::new(),
             }]
         } else {
             Vec::new()
         }
+    }
+
+    /// The matches of `counted` in the markup per 1000 words of prose, with where each starts.
+    fn pattern_density(
+        &self,
+        counted: &LexicalMatcher,
+        cmp: Comparison,
+        limit: f64,
+    ) -> Result<Vec<Hit<'a>>, TextError> {
+        let found = counted.find_all(self.markup()?)?;
+        let mut hits = self.density(found.len(), cmp, limit);
+        for hit in &mut hits {
+            hit.marks = found.iter().map(|r| r.start).collect();
+        }
+        Ok(hits)
     }
 
     /// A markup count per 1000 words of prose.
@@ -556,7 +584,7 @@ mod tests {
             {"metric": "sentence_words", "threshold": 1, "comparison": "gt"}
         ))
         .unwrap();
-        let hits = subject.measure(&m, TextType::Any).unwrap();
+        let hits = subject.measure(&m, TextType::Any, None).unwrap();
         assert_eq!(hits.len(), 6);
         let starts: Vec<*const u8> = prepared
             .blocks()
