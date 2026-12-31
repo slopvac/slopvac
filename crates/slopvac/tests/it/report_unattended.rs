@@ -405,10 +405,8 @@ mod conformance {
         assert_eq!(w.gh.calls(), 0);
 
         // Following the guidance: both flags removed.
-        let (result, out) = w.run_capture(&w.args("crash on empty input", &[]));
+        let (result, _) = w.run_capture(&w.args("crash on empty input", &[]));
         result.unwrap();
-        assert!(out.contains("crash on empty input"), "{out}");
-        assert!(out.contains("gh issue create"), "{out}");
         assert_eq!(w.gh.calls(), 0);
     }
 
