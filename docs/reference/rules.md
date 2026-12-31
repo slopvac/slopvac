@@ -738,7 +738,7 @@ State what a component does, not that it does nothing
 - **Contexts.** skip `expectation`
 - **What.** Flags a side-effect verb with `nothing` as its object, such as `writes nothing` or `installs nothing`, where the sentence could state what the component does.
 - **Why.** A clause such as `writes nothing` tells the reader what did not happen and leaves out what did. The reader cannot check it, and it often repeats a positive that the same sentence already states.
-- **Fix.** State what the component does: `only prints the plan`, `keeps the existing pin`. For a safety or failure property, state its scope as a positive, such as `The plugin gets every byte of the file`, or name what enforces it. When the sentence already says what happens, delete the clause.
+- **Fix.** State what the component does: `prints the plan and leaves the files as they are`, `keeps the existing pin`. For a safety or failure property, state its scope as a positive, such as `The plugin gets every byte of the file`, or name what enforces it. When the sentence already says what happens, delete the clause.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/negative-guarantee-nothing/>
 - **AI register signal.** `weak` (unmeasured)

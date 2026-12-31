@@ -1558,7 +1558,7 @@
           "good": "`plugins pin` keeps the existing pin and exits 0 when the pair already has the same key."
         }
       ],
-      "fix": "State what the component does: `only prints the plan`, `keeps the existing pin`. For a safety or failure property, state its scope as a positive, such as `The plugin gets every byte of the file`, or name what enforces it. When the sentence already says what happens, delete the clause.",
+      "fix": "State what the component does: `prints the plan and leaves the files as they are`, `keeps the existing pin`. For a safety or failure property, state its scope as a positive, such as `The plugin gets every byte of the file`, or name what enforces it. When the sentence already says what happens, delete the clause.",
       "ai_signal": "weak",
       "ai_signal_source": "unmeasured",
       "citation": {
