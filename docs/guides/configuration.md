@@ -124,7 +124,7 @@ Each file gets the plugins, `[hooks]` and `[formats]` of its own nearest config,
 
 Two cases differ:
 
-- A nested config that extends the `slopvac.toml` of a directory above it, and keeps that file's plugin list unchanged, uses the lock of that directory. A nested config that changes the list uses its own lock.
+- A nested config that extends the `slopvac.toml` of a directory above it, and inherits the list without redeclaring it, uses the lock of that directory. A nested config that declares the list itself, even the same list, uses its own lock.
 - A run that selects a plugin reporter with `--format` needs a single config, which supplies the plugins, hooks and formats of every file. With files under more than one config, it stops with `reporter-config-ambiguous` before it lints anything: pass `--config` to choose the config.
 
 The [contract](../contract/config.md) states this under plugin sets.

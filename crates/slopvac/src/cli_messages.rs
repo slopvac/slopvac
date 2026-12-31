@@ -790,7 +790,7 @@ pub(crate) enum CliPhrase {
     /// The pointer for the removed `--profile` option.
     #[code("cli-removed-profile")]
     #[text(
-        "--profile is removed in 3.0. In slopvac.toml, set `profile` for the thresholds and `styles = [\"core:legacy-<profile>\"]` for the 2.x rule levels; `slopvac migrate --preserve-behavior` writes both from a 2.x config."
+        "--profile is removed in 3.0. In slopvac.toml, set `profile` for the thresholds and `styles = [\"core:legacy-<profile>\"]` for the 2.x rule levels; `slopvac migrate --preserve-behavior` previews both from a 2.x config; add `--write` to apply them after review."
     )]
     RemovedProfile,
     /// The pointer for the removed `--rules-dir` option.

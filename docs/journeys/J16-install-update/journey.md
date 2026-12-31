@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, README.md, docs/releas
 
 ## Goal
 
-A user installs the released stable slopvac by each supported route, adds shell completions and man pages, and tries to update it. No install command takes a prerelease flag. Done means each route runs a binary that prints the released version, and the signed archive of the release and its wheel on PyPI verify against the release key. Every completion script and man page the CLI prints is well formed. `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
+A user installs the released stable slopvac with `uvx`, `uv tool install` and `pip install`, adds shell completions and man pages, and tries to update it. No install command takes a prerelease flag. Done means each of these three routes runs a binary that prints the released version, and the signed archive of the release and its wheel on PyPI verify against the release key. Every completion script and man page the CLI prints is well formed. `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
 
 ## Preconditions
 
@@ -463,7 +463,7 @@ echo "more than the top page"
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 PyPI wheel against its signature file on the GitHub release.
-- SC6: S1, S2 and S3 each exit 0 and match the version line to the release under test, and S2 and S3 match the metadata too, or the step prints a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
+- SC6: S1, S2 and S3 each exit 0 and match the version line to the release under test, and S2 and S3 match the metadata too. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
 
 ## Known gaps
 
@@ -472,7 +472,7 @@ echo "more than the top page"
 - G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
 - G4: S4 and S4a need the GitHub release of the version under test. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
 - G5: The mise route (`mise use pipx:slopvac`) and the release archives through `cargo binstall` have no step. A maintainer has not confirmed this gap.
-- G6: S1, S2 and S3 compare the version that runs with `SLOPVAC_VERSION`. When the install is another version, as for a stable run while a newer stable release is on PyPI, they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
+- G6: S1, S2 and S3 compare the version that runs with `SLOPVAC_VERSION`. When the install is another version, as for a stable run while a newer stable release is on PyPI, they print a mismatch, and the run records it as a failure of SC1 and SC6. A maintainer has not confirmed this gap.
 
 ## Delta log
 

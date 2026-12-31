@@ -275,9 +275,9 @@ pub(crate) fn render(catalog: &Catalog) -> String {
             .into(),
         String::new(),
         "**Ships as** is the level that the rule's definition and the core defaults give it. \
-         **Genre levels** names each built-in genre that gives the rule another level, for a \
-         document of that genre in a project that does not set the rule. A genre marked `from` \
-         takes that level from a genre it extends. A document with no named or detected genre \
+         **Genre levels** names each built-in genre that gives the rule another level. Both \
+         come from the core defaults and the built-in genres, without any project \
+         configuration. A genre marked `from` takes that level from a genre it extends. A document with no named or detected genre \
          is `consumer`. The ids `reference` and `reference-page` name two different genres."
             .into(),
         String::new(),

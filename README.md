@@ -119,8 +119,8 @@ Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nea
 file applies its settings to that file, its `plugins`, `[hooks]` and `[formats]` included. A config
 that lists plugins takes them from the lockfile under its own directory, so run
 `slopvac plugins sync` there, or lint exits 2 with `plugin-not-locked`. One exception: a nested
-config that extends the `slopvac.toml` of a directory above it and keeps that file's list uses the
-lock of that directory. `--config` gives every file
+config that extends the `slopvac.toml` of a directory above it and inherits the list without
+redeclaring it uses the lock of that directory. `--config` gives every file
 one config. A run with a plugin reporter needs a single config: with several, it exits 2 with
 `reporter-config-ambiguous`. The file can set:
 
