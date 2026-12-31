@@ -859,3 +859,7 @@ expression: out
 5969	core:prose-craft.versions	22..31	"and older"
 5971	core:prose-craft.redundancy	5293..5307	"group together"
 5995	core:prose-craft.latinisms	132..138	"ad hoc"
+6059	core:prose-craft.redundancy	5830..5844	"group together"
+6061	core:prose-craft.spacing	9729..9733	"t.Is"
+6061	core:prose-craft.versions	9050..9063	"newer version"
+6061	core:prose-craft.versions	9261..9269	"or older"

@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 4,
-      "per_100_words": 0.11,
+      "findings": 5,
+      "per_100_words": 0.138,
       "warnings": 4
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 6,
+      "findings": 7,
       "gating_per_100_words": 0.083,
       "over_budget": false,
-      "per_100_words": 0.166,
-      "score": 99.2,
-      "suggestions": 0,
+      "per_100_words": 0.193,
+      "score": 99.1,
+      "suggestions": 1,
       "warnings": 6
     },
     {
@@ -486,6 +486,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 57,
+      "end_column": 72,
+      "end_line": 148,
+      "line": 148,
+      "matched_text": "changes nothing",
+      "message": "nothing guarantee: changes nothing -- state what the component does, or name the hook, test, gate or permission that stops it.",
+      "rule_id": "core:ai-tells-structure.negative-guarantee-nothing",
+      "severity": "suggestion",
+      "span": {
+        "end": 6934,
+        "start": 6919
+      }
+    },
+    {
       "ai_signal": "strong",
       "category": "ai-tells-structure",
       "column": 47,
@@ -620,7 +636,7 @@ expression: document
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 0.442,
+  "per_100_words": 0.469,
   "profile": "relaxed",
   "prose": {
     "errors": 3,
@@ -628,10 +644,10 @@ expression: document
     "per_100_words": 0.276,
     "warnings": 7
   },
-  "score": 99.0,
+  "score": 98.9,
   "sentences": 312,
-  "suggestions": 0,
-  "total_findings": 16,
+  "suggestions": 1,
+  "total_findings": 17,
   "unchecked": [],
   "warnings": 13,
   "words": 3621
