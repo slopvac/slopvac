@@ -1602,6 +1602,58 @@
         "source": "Blanket-universals study, structure A (owner decision 2026-12-31, slopvac-8l4.24.208)",
         "note": "Measured in Python on the committed eval corpus and the model twins. \"every\" runs at 0.21 per 1,000 words in the 96 human source documents, at 1.68 in the OpenAI twins and 1.62 in the Anthropic twins, and at 0.23 in the Mistral twins. A page metric of more than 3 per 1,000 words flags 1 of 54 paired human pages of 500 words or more and 18 of 109 OpenAI and Anthropic twin pages. \"all\" is left out because human text prefers it (2.16 per 1,000 words against 1.14 in the twins), and \"each\" because most of its uses are distributive (\"each path\", \"each X ... its\"), which a pattern cannot tell from a blanket claim. A single match is normal technical English, so the rule counts a page and reports once. The study measured pages of 500 words or more, but the rule reads every page, so on a short page one \"every\" can pass the threshold. The threshold is measured with the prototype's tokenizer, not slopvac's. By lead decision it ships as a suggestion, the reference genre raises it to a warning, and the informal genre turns it off. The legacy styles turn it off, because they reproduce 2.x, which had no such rule. A project tunes the threshold with `rule_thresholds`."
       }
+    },
+    {
+      "id": "only-verb-restriction",
+      "name": "State the full behaviour, not a restriction",
+      "message": "only restriction: {match} -- the reader has to work out what the component leaves out. State the full behaviour, or name who does the rest",
+      "what": "Flags a restrictive `only` before a verb, such as `only prints the plan` or `only reads the record`, where the sentence could state the full behaviour.",
+      "why": "A restrictive `only` tells the reader what a component leaves out and asks them to work out the rest: who applies the plan, or who writes the record. It often comes with a denial of the same scope, so the sentence states one fact twice.",
+      "severity": "warning",
+      "scope": "prose",
+      "match": {
+        "kind": "pattern",
+        "pattern": "(?<![\\w-])(?<!(?i)\\bnot\\s|\\bif\\s|\\bthe\\s|\\ba\\s|\\ban\\s|\\bour\\s|\\btheir\\s|\\byour\\s|\\bmy\\s|\\bhis\\s|\\bher\\s|\\bwhose\\s|\\bno\\s|\\bany\\s|\\beach\\s|\\bevery\\s|\\bone\\s|\\bfor\\s|\\bin\\s|\\bon\\s|\\bwith\\s|\\bof\\s|\\bto\\s|\\bfrom\\s|\\bby\\s|\\bat\\s|\\babout\\s|\\bunder\\s|\\bover\\s|\\binto\\s|\\bonto\\s|\\bvia\\s|\\bthan\\s|\\bis\\s|\\bare\\s|\\bwas\\s|\\bwere\\s|\\bbe\\s|\\bbeen\\s|\\bbeing\\s|\\bhave\\s|\\bhad\\s)(?<![a-z][a-hj-rtv-z]s\\s)only\\s+(?!(?:always|perhaps|sometimes|besides|towards|afterwards|sideways|nowadays|yes|its|theirs|ours|yours|hers|rules|terms|words|titles|ones|ids|findings|wheels|versions|releases|recipes|plugins|maintainers|jobs|entries|documents|contributors|commands|categories|candidates|switches|paths|lines|pages|errors|warnings|suggestions|users|flags|fields|keys|values|bytes|characters|letters|numbers|items|sections|headings|paragraphs|sentences|tables|cells|urls|options|settings|messages|events|tests|files|frames|steps|days|hours|minutes|seconds|weeks|months|years|times|cases|agents|hosts|platforms|targets|crates|packages|modules|functions|types|names|tokens|results|outputs|inputs|docs|bugs|issues|branches|developers|reviewers|owners|authors|readers|writers|members|projects|repositories|repos|workflows|languages|genres|styles|profiles|thresholds|metrics|exceptions|detectors|hooks|fixers|reporters|models|providers|links|verbs|nouns|adjectives|adverbs|pronouns|phrases|clauses|labels|nodes|edges|diagrams|images|examples|fixtures|snapshots|logs|binaries|archives|artifacts|assets|signatures|digests|hashes|commits|merges|pulls|fixes|updates|changes|edits)\\b)[a-z]{0,29}[b-hj-rtv-z]s\\b",
+        "ignore_case": false
+      },
+      "contexts": {
+        "skip": [
+          "expectation"
+        ]
+      },
+      "exceptions": [
+        {
+          "name": "quotation",
+          "detector": "quotation"
+        },
+        {
+          "name": "normative-keyword"
+        },
+        {
+          "name": "enforced-invariant"
+        }
+      ],
+      "examples": [
+        {
+          "bad": "With no other flag it only prints the plan.",
+          "good": "With no other flag it prints the plan, and `--apply` writes it."
+        },
+        {
+          "bad": "A recipe only returns a plan.",
+          "good": "A recipe returns a plan, and the host applies it."
+        },
+        {
+          "bad": "The load only reads the record: it takes no write guard.",
+          "good": "The load reads the record without a write guard and leaves it as it was."
+        }
+      ],
+      "fix": "State the full behaviour: `prints the plan, and --apply writes it`. When another component does the rest, name it: `returns a plan, and the host applies it`. Drop a denial that repeats the restriction, and keep one `only` in a sentence at most.",
+      "ai_signal": "weak",
+      "ai_signal_source": "unmeasured",
+      "citation": {
+        "source": "Owner rule review, 2026-12-31 (slopvac-8l4.24.209)",
+        "note": "The owner calls a restrictive `only <verb>s` a general AI tell and ships it as a warning. The corpus study that preceded the rule did not find it a tell by rate: it runs at 0.127 per 1,000 words in 483 human documents, 0.068 in 288 model-twin texts and 0.144 in this repository's docs. Of 49 hits in the docs, 41 were precise, 4 were tells and 4 were a noun after `only`. The tells stack a denial on the `only` (`only reads the record: it takes no write guard`), and the word `only` runs at 4.9 per 1,000 words in the docs against 1.5 in human text, so the signal is weak and unmeasured. The pattern matches a lower-case `only` before a word that ends in `s`, `es` or `ies`. It stays silent on `only` before a noun or a determiner (`only the root config`, `only one`, `only its`, `only frames reach`), through a stoplist of plural nouns and the rule that the word after `only` must not end in `ss`, `us`, `is` or `as`. It is silent after `not` or `if` (`not only ... but`, `if only`), after a determiner, a preposition or a form of `be` or `have` (`the only switches`, `for only files`, `has only ids`), and after a verb in `-s` (`writes only reports`), where `only` scopes a noun. A capitalised `Only` opens a sentence and almost always scopes a noun (`Only runs created`), so it is not matched: a fragment such as `Only prints the plan.` is a known miss. Base and past forms (`they only print`, `it only printed`) are left to review. It reads table cells as well as paragraphs, list items and quotes (prose scope), masks inline code, and is silent under an `Expect` label. It ships as a warning under every built-in profile, and the informal genre, whose profile is relaxed, lowers it to a suggestion. The legacy styles turn it off, because they reproduce 2.x, which had no such rule. It has no fix: the rewrite needs the rest of the behaviour, which the sentence often lacks."
+      }
     }
   ]
 }

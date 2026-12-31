@@ -259,3 +259,4 @@ expression: out
 5972	core:docs-discipline.prerelease-reference	3263..3274	"3.0.0-rc.11"
 5972	core:docs-discipline.prerelease-reference	7123..7134	"3.0.0-rc.12"
 6004	core:docs-discipline.no-longer-change	57..72	"no longer opens"
+6079	core:docs-discipline.prerelease-reference	647..665	"Release candidates"

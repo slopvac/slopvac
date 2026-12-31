@@ -37,7 +37,7 @@ A `covers:` line starts a line and holds entries separated by `;`. Space inside 
 | `catalogue:rules` | The card compares the qualified rule IDs of `slopvac rules --format json` with the rules the walk-through names, and the two lists match. |
 | `hook:<kind>` | The card runs a plugin hook of that kind. |
 | `sdk:<lang>` | The card builds or runs a plugin with the SDK of that language. |
-| `inventory:<full path>` | The card only lists or shows help for that command. It earns no `cmd:` credit. |
+| `inventory:<full path>` | The card lists the command or shows its help, and earns no `cmd:` credit. |
 
 One example of each type:
 

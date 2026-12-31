@@ -21,7 +21,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 126,
+      "rule_entries": 127,
       "severity_shift": 0,
       "style": "core:legacy-normal",
       "thresholds": {
@@ -42,7 +42,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 163,
+      "rule_entries": 164,
       "severity_shift": 0,
       "style": "core:legacy-relaxed",
       "thresholds": {
@@ -64,7 +64,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 97,
+      "rule_entries": 98,
       "severity_shift": 0,
       "style": "core:legacy-strict",
       "thresholds": {
