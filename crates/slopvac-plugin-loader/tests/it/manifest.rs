@@ -101,8 +101,9 @@ fn a_plugin_manifest_holds_the_declaration() {
 #[case::api_too_large(
     "kind = \"data\"\nslopvac_api = 4294967296",
     "/slopvac_api",
-    "at least 1"
+    "4294967295"
 )]
+#[case::api_zero("kind = \"data\"\nslopvac_api = 0", "/slopvac_api", "from 1 ")]
 #[case::kind_unknown("kind = \"theme\"", "/kind", "not a plugin kind")]
 #[case::duplicate_path(
     "kind = \"data\"\n[provides]\nterms = [\"a.toml\", \"a.toml\"]",

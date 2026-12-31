@@ -82,6 +82,14 @@ fn pointer_text(pointer: &str) -> String {
     }
 }
 
+/// The refusal of a `slopvac_api` that is not an integer in the range a manifest allows.
+fn api_out_of_range() -> ManifestError {
+    err(
+        "/slopvac_api",
+        format!("must be an integer from 1 to {}", u32::MAX),
+    )
+}
+
 fn err(pointer: &str, message: impl Into<String>) -> ManifestError {
     ManifestError::Invalid {
         pointer: pointer.to_owned(),
@@ -853,7 +861,7 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         .as_integer()
         .and_then(|n| u32::try_from(n).ok())
         .and_then(|n| ApiVersion::new(n).ok())
-        .ok_or_else(|| err("/slopvac_api", "must be an integer of at least 1"))?;
+        .ok_or_else(api_out_of_range)?;
     let kind = match root.string("kind")? {
         "data" => PluginKind::Data,
         "code" => PluginKind::Code,

@@ -53,7 +53,7 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
     }
 }
 
-const SYNC_VARIANTS: usize = 28;
+const SYNC_VARIANTS: usize = 29;
 const UPDATE_VARIANTS: usize = 9;
 const LOCK_READ_VARIANTS: usize = 2;
 
@@ -88,6 +88,7 @@ fn sync_index(e: &SyncError) -> usize {
         SyncError::LockMismatch(_) => 25,
         SyncError::PathLink { .. } => 26,
         SyncError::ApiUnsupportedPublish { .. } => 27,
+        SyncError::StoreUnprepared { .. } => 28,
     }
 }
 
@@ -293,6 +294,13 @@ fn manifest_cases() -> Vec<(&'static str, SyncError)> {
         ),
         ("LockMismatch", SyncError::LockMismatch(Box::default())),
         ("Store", SyncError::Store("s".into())),
+        (
+            "StoreUnprepared",
+            SyncError::StoreUnprepared {
+                detail: "s".into(),
+                kind: None,
+            },
+        ),
         ("StoreMoved", SyncError::StoreMoved { path: "p".into() }),
         ("DownloadReplaced", SyncError::DownloadReplaced),
         (

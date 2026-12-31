@@ -1116,7 +1116,12 @@ pub fn command_with(json_args: impl Fn(Command) -> Command) -> Command {
                     Arg::new("kind")
                         .long("kind")
                         .value_name("KIND")
-                        .value_parser(["data", "code"])
+                        // `code` parses so that `new` refuses it with its own code
+                        // (plugins.md, section 8), but help offers only what `new` creates.
+                        .value_parser([
+                            clap::builder::PossibleValue::new("data"),
+                            clap::builder::PossibleValue::new("code").hide(true),
+                        ])
                         .default_value("data")
                         .help(render(&CliText::ArgKind)),
                 )
@@ -3516,6 +3521,37 @@ fn load_refusal(id: &str, e: LoadError) -> RunError {
     }
 }
 
+/// The refusal of a project directory read in place: the withheld detail of
+/// [`load_refusal`] becomes the `plugins validate` command for the path of the lock entry, run
+/// from the project root, which names no path outside the project and reports what the load
+/// refused. The path is escaped for a terminal first and then quoted as one shell word after
+/// `--`, so the quoting survives display and a pasted command reads back any path without a
+/// control character: one with a space, an apostrophe or a leading `-` included.
+fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunError {
+    match (refusal, plugin.source.kind()) {
+        // A path that display rewrites (`##[`) would paste as another path: name no command.
+        (RunError::TrustInputs { .. }, SourceKind::Path(rel)) if line(rel) == *rel => {
+            RunError::TrustInputs {
+                id: line(id),
+                detail: render(&CliText::WhyInPlaceRefused {
+                    path: pasted_word(rel),
+                }),
+            }
+        }
+        (refusal, _) => refusal,
+    }
+}
+
+/// `word` quoted as one shell word with no backslash for an apostrophe: the escaping of
+/// stderr in a GitHub workflow doubles each backslash, which would break `'\''`.
+fn pasted_word(word: &str) -> String {
+    if word.contains('\'') {
+        format!("'{}'", word.replace('\'', "'\"'\"'"))
+    } else {
+        slopvac_sanitize::shell_word(word)
+    }
+}
+
 /// `plugins trust` for the code plugin `id` of `lock`.
 fn run_trust_code(
     runner: &Runner<'_>,
@@ -3584,7 +3620,12 @@ fn run_trust_code(
         }
         load => load,
     };
-    let (vp, spec) = load.map_err(|e| load_refusal(id, e))?;
+    // A project directory, whose entry pins its path alone, is diagnosed by `plugins validate`
+    // as a data plugin's is; any other tree keeps the withheld detail.
+    let (vp, spec) = load.map_err(|e| match load_refusal(id, e) {
+        refusal if plugin.pins_path_only() => in_place_refusal(id, plugin, refusal),
+        refusal => refusal,
+    })?;
     // Only the directory that this load read in place is exempt; an archive it read is not.
     if revoked(plugin, &current.list, vp.in_place.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
@@ -3680,7 +3721,7 @@ fn run_trust_data(
         })?;
         loader
             .check_data(&plugin, &tree)
-            .map_err(|e| load_refusal(id, e))?;
+            .map_err(|e| in_place_refusal(id, &plugin, load_refusal(id, e)))?;
     }
     // The signature is checked as a load checks it, from the cached files and the pins as they
     // are now, so an entry that no pinned key verifies gets no approval (threat model E8). The

@@ -1696,7 +1696,7 @@ fn a_planted_trees_link_cannot_redirect_extraction_outside_the_store() {
     std::os::unix::fs::symlink(outside.path(), env.data.path().join("slopvac/trees")).unwrap();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
     let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
-    assert!(matches!(err, SyncError::Store(_)), "{err:?}");
+    assert!(matches!(err, SyncError::StoreUnprepared { .. }), "{err:?}");
     let entries: Vec<_> = fs::read_dir(outside.path()).unwrap().flatten().collect();
     assert!(entries.is_empty(), "wrote outside the store: {entries:?}");
 }
@@ -2241,26 +2241,34 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
 
     let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
     let expected = match cached {
-        Cached::Digest => Some(("plugin-revoked", revoked(format!("artifact {}", p.digest)))),
+        Cached::Digest => Some((
+            "plugin-revoked",
+            Some(revoked(format!("artifact {}", p.digest))),
+            &[][..],
+        )),
         Cached::Key => Some((
             "plugin-revoked",
-            revoked(format!("publisher key {}", p.key_id)),
+            Some(revoked(format!("publisher key {}", p.key_id))),
+            &[][..],
         )),
+        // The damaged cache is named by its file name, with its recovery, in no exact text.
         Cached::Unverified | Cached::Unreadable => Some((
             "revocation-cache-invalid",
-            "revocation-cache-invalid".to_owned(),
+            None,
+            &["revocations.json", "`slopvac plugins sync`"][..],
         )),
         Cached::Neither | Cached::Nothing => None,
     };
     match expected {
-        Some((code, text)) => {
+        Some((code, text, names)) => {
             let err = result.unwrap_err();
             let shown = err.to_string();
             assert_eq!(err.code(), code, "{shown}");
             // A damaged cache names no path: not the state directory, and no absolute one.
             assert!(!shown.contains(state.to_string_lossy().as_ref()), "{shown}");
             assert!(!shown.starts_with('/') && !shown.contains(" /"), "{shown}");
-            assert_eq!(shown, text);
+            assert!(text.is_none_or(|text| shown == text), "{shown}");
+            assert!(names.iter().all(|name| shown.contains(name)), "{shown}");
         }
         None => result.unwrap(),
     }
@@ -4712,9 +4720,9 @@ fn an_in_place_tree_is_hashed_from_its_handle_after_an_ancestor_is_swapped() {
     assert!(tree.opened.is_some());
     fs::rename(&plugins, env.project.path().join("packs.real")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("packs"), &plugins).unwrap();
-    let (seen, files) = tree.hash_capturing_files(1 << 20).unwrap();
+    let (seen, kept) = tree.hash_capturing_files(1 << 20).unwrap();
     assert_eq!(seen, hash);
-    assert_eq!(files["rule.yml"], b"inside");
+    assert_eq!(kept.files["rule.yml"], b"inside");
     let (seen, _) = tree.hash_capturing("rule.yml").unwrap();
     assert_eq!(seen, hash);
 }

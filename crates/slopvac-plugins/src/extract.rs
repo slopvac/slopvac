@@ -390,6 +390,23 @@ impl<R: Read> Read for Guarded<R> {
     }
 }
 
+/// Claim the tar entry named `raw` in `names`, and give its plugin-relative path when it is a
+/// file to write. A directory is claimed and gives `None`. The entry `./` or `.` that
+/// `tar -czf out.tar.gz ./` writes for the root directory names the root of the tree, which
+/// extraction creates, so it claims nothing.
+fn claim_entry(
+    names: &mut HashMap<String, (String, bool)>,
+    raw: &[u8],
+    is_dir: bool,
+) -> Result<Option<String>, ExtractError> {
+    if is_dir && matches!(raw, b"./" | b".") {
+        return Ok(None);
+    }
+    let rel = normalise_entry_path(raw)?;
+    claim_with_parents(names, &rel, is_dir)?;
+    Ok((!is_dir).then_some(rel))
+}
+
 fn normalise_entry_path(raw: &[u8]) -> Result<String, ExtractError> {
     let s = std::str::from_utf8(raw)
         .map_err(|_| refused(TransportPhrase::ExtractPathUtf8.as_static()))?;
@@ -1209,11 +1226,9 @@ fn scan_archive(
         let raw_name = pending_name
             .take()
             .unwrap_or_else(|| entry.path_bytes().into_owned());
-        let rel = normalise_entry_path(&raw_name)?;
-        claim_with_parents(&mut names, &rel, is_dir)?;
-        if is_dir {
+        let Some(rel) = claim_entry(&mut names, &raw_name, is_dir)? else {
             continue;
-        }
+        };
         let parents = new_parents(&dirs, &rel);
         budget.charge(parents.len() + 1)?;
         dirs.extend(parents);
@@ -2246,8 +2261,8 @@ pub fn tree_hash_capturing_files_observed(
     cap: u64,
     exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
-) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_in(dir, opened, &Keep::All(cap), exec, after_hash)
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
+    kept_walk(dir, opened, &Keep::All(cap), exec, after_hash)
 }
 
 /// Test seam: [`tree_hash_capturing_as`] with the tree byte budget given, `before_read` called with
@@ -2408,9 +2423,10 @@ pub fn tree_hash(dir: &Path) -> Result<TreeHash, ExtractError> {
     tree_hash_as(dir, ExecSource::Listed)
 }
 
-/// [`tree_hash_as`], and every file of the tree as the same pass hashed it, by relative path.
-/// A caller that loads the tree from these bytes never opens a file again, so what it loads is
-/// what the hash covers. The files are kept in memory, so `cap` bounds their total size.
+/// [`tree_hash_as`], and every file of the tree as the same pass hashed it, by relative path, in
+/// [`KeptFiles::files`]. A caller that loads the tree from these bytes never opens a file again,
+/// so what it loads is what the hash covers. The files are kept in memory, so `cap` bounds their
+/// total size.
 ///
 /// # Errors
 /// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] when the files together are over `cap`.
@@ -2418,8 +2434,8 @@ pub fn tree_hash_capturing_files_as(
     dir: &Path,
     cap: u64,
     exec: ExecSource,
-) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_as(dir, &Keep::All(cap), exec, &mut |_, _| {})
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
+    kept_walk(dir, None, &Keep::All(cap), exec, &mut |_, _| {})
 }
 
 /// [`tree_hash_capturing_files_as`] from the open directory `opened`, whose path is `dir`. The
@@ -2434,19 +2450,25 @@ pub fn tree_hash_capturing_files_in(
     dir: &Path,
     cap: u64,
     exec: ExecSource,
-) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_in(dir, Some(opened), &Keep::All(cap), exec, &mut |_, _| {})
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
+    kept_walk(dir, Some(opened), &Keep::All(cap), exec, &mut |_, _| {})
 }
 
-/// What [`tree_hash_keeping_small_as`] read: every file of at most the cap, by relative path, as
-/// the pass hashed it, and the names of the larger files, which the pass hashed as a stream and
-/// did not keep.
+/// What a pass that keeps files read besides the hash: the files it kept, by relative path, as
+/// it hashed them, the names of the files it hashed as a stream and did not keep, and every
+/// entry it walked.
 #[derive(Debug, Default)]
-pub struct SmallFiles {
-    /// The bytes of each file at or under the cap.
+pub struct KeptFiles {
+    /// The bytes of each file that the pass kept.
     pub files: std::collections::BTreeMap<String, Vec<u8>>,
-    /// The files over the cap.
+    /// The files that [`tree_hash_keeping_small_as`] found over its cap. A pass that keeps every
+    /// file lists none.
     pub over: std::collections::BTreeSet<String>,
+    /// Every file and directory that the pass walked, by relative path, in the order it met
+    /// them: the entries of the very tree whose bytes the pass kept. Only a pass from a
+    /// directory opened in place lists them, for the load that checks them against the listing
+    /// limits; any other pass leaves this empty.
+    pub entries: Vec<String>,
 }
 
 /// [`tree_hash_as`], and every file of at most `per_file` bytes as the same pass hashed it. A
@@ -2455,7 +2477,7 @@ pub struct SmallFiles {
 ///
 /// The manifest at the root is always kept, up to 1 MiB, as [`tree_hash_capturing_as`] keeps it.
 /// A file that grows past `per_file` while the pass reads it is hashed to its end and listed in
-/// [`SmallFiles::over`].
+/// [`KeptFiles::over`].
 ///
 /// # Errors
 /// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] for a manifest over 1 MiB, naming it.
@@ -2463,7 +2485,7 @@ pub fn tree_hash_keeping_small_as(
     dir: &Path,
     per_file: u64,
     exec: ExecSource,
-) -> Result<(TreeHash, SmallFiles), ExtractError> {
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
     tree_hash_keeping_small(dir, None, per_file, exec, &mut |_, _| {})
 }
 
@@ -2477,7 +2499,7 @@ pub fn tree_hash_keeping_small_in(
     dir: &Path,
     per_file: u64,
     exec: ExecSource,
-) -> Result<(TreeHash, SmallFiles), ExtractError> {
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
     tree_hash_keeping_small(dir, Some(opened), per_file, exec, &mut |_, _| {})
 }
 
@@ -2494,7 +2516,7 @@ pub fn tree_hash_keeping_small_observed(
     per_file: u64,
     exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
-) -> Result<(TreeHash, SmallFiles), ExtractError> {
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
     tree_hash_keeping_small(dir, opened, per_file, exec, after_hash)
 }
 
@@ -2504,25 +2526,8 @@ fn tree_hash_keeping_small(
     per_file: u64,
     exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
-) -> Result<(TreeHash, SmallFiles), ExtractError> {
-    let walked = hash_walk_with(
-        dir,
-        &Keep::Each(per_file),
-        after_hash,
-        &mut Hooks::default(),
-        &Walk {
-            opened,
-            ..Walk::new(exec)
-        },
-        None,
-    )?;
-    Ok((
-        walked.hash,
-        SmallFiles {
-            files: walked.kept,
-            over: walked.unkept,
-        },
-    ))
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
+    kept_walk(dir, opened, &Keep::Each(per_file), exec, after_hash)
 }
 
 /// What one pass over a tree gives a spawn: the hash, every file by relative path, and the files
@@ -2639,6 +2644,37 @@ fn hash_walk_in(
     Ok((walked.hash, walked.kept))
 }
 
+/// [`hash_walk_in`], with every file it kept, the files it hashed without keeping them and, for a
+/// walk from the open directory `opened`, every entry it walked.
+fn kept_walk(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    keep: &Keep<'_>,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, KeptFiles), ExtractError> {
+    let walked = hash_walk_with(
+        dir,
+        keep,
+        after_hash,
+        &mut Hooks::default(),
+        &Walk {
+            opened,
+            list_entries: opened.is_some(),
+            ..Walk::new(exec)
+        },
+        None,
+    )?;
+    Ok((
+        walked.hash,
+        KeptFiles {
+            files: walked.kept,
+            over: walked.unkept,
+            entries: walked.entries,
+        },
+    ))
+}
+
 /// What a walk takes besides the tree: where the execute bits come from, the byte budget of the
 /// tree, the directory that receives a copy of it, and the tree's directory when the caller has
 /// already opened it.
@@ -2647,6 +2683,9 @@ struct Walk<'a> {
     tree_budget: u64,
     copy_to: Option<&'a cap_std::fs::Dir>,
     opened: Option<&'a cap_std::fs::Dir>,
+    /// Whether the walk records every entry it visits in [`Walked::entries`], for the load of a
+    /// directory read in place that checks them against the listing limits.
+    list_entries: bool,
 }
 
 impl Walk<'_> {
@@ -2656,6 +2695,7 @@ impl Walk<'_> {
             tree_budget: MAX_TREE_BYTES,
             copy_to: None,
             opened: None,
+            list_entries: false,
         }
     }
 }
@@ -2763,6 +2803,9 @@ struct Walked {
     /// The files that [`Keep::Each`] hashed without keeping them.
     unkept: std::collections::BTreeSet<String>,
     executable: Vec<String>,
+    /// Every file and directory the walk visited, by relative path, in visiting order, when
+    /// [`Walk::list_entries`] is set; empty otherwise.
+    entries: Vec<String>,
 }
 
 /// Copy the tree open at `opened`, whose path is `dir`, into the new, empty directory `to`
@@ -2811,6 +2854,7 @@ fn hash_walk_with(
         tree_budget,
         copy_to,
         opened,
+        list_entries,
     } = *walk;
     let dir = normalised(dir);
     let dir = dir.as_path();
@@ -2857,6 +2901,7 @@ fn hash_walk_with(
         _ => 0,
     };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
+    let mut entries = list_entries.then(Vec::new);
     while let Some(level) = stack.last_mut() {
         let Some(name) = level.entries.next() else {
             stack.pop();
@@ -2889,6 +2934,7 @@ fn hash_walk_with(
             .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
         if meta.is_dir() {
             claim(&mut names, &rel, true)?;
+            list_entry(&mut entries, &rel);
             let sub_copy = copy
                 .map(|to| create_private_dir_at(to, &name))
                 .transpose()
@@ -2905,6 +2951,7 @@ fn hash_walk_with(
             descend = Some(Level::open(sub, child, rel, sub_copy, &mut nodes)?);
         } else if meta.is_file() {
             claim(&mut names, &rel, false)?;
+            list_entry(&mut entries, &rel);
             let wanted = match keep {
                 Keep::Nothing => false,
                 Keep::File(name) | Keep::Sized(name, _) => *name == rel,
@@ -3079,7 +3126,15 @@ fn hash_walk_with(
         kept: captured,
         unkept,
         executable,
+        entries: entries.unwrap_or_default(),
     })
+}
+
+/// Record `rel` in `entries` when the walk lists its entries ([`Walk::list_entries`]).
+fn list_entry(entries: &mut Option<Vec<String>>, rel: &str) {
+    if let Some(entries) = entries {
+        entries.push(rel.to_owned());
+    }
 }
 
 /// Parse the sidecar bytes (read once while the tree was hashed) and flag the files it lists.
@@ -3966,7 +4021,7 @@ mod single_read_tests {
         fs::write(scratch.path().join("rules/a.yml"), b"two\n").unwrap();
         let expected = tree_hash_as(scratch.path(), ExecSource::Listed).unwrap();
 
-        let (hash, files) =
+        let (hash, KeptFiles { files, .. }) =
             tree_hash_capturing_files_as(scratch.path(), 1 << 20, ExecSource::Listed).unwrap();
 
         assert_eq!(hash, expected);
@@ -3975,6 +4030,30 @@ mod single_read_tests {
             files.get("rules/a.yml").map(Vec::as_slice),
             Some(&b"two\n"[..])
         );
+    }
+
+    /// Only a pass from a directory opened in place lists the entries it walked, for the load
+    /// that checks them against the listing limits; a pass from a path keeps no listing.
+    #[test]
+    fn only_a_pass_from_an_opened_directory_lists_its_entries() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::create_dir_all(scratch.path().join("rules")).unwrap();
+        fs::write(scratch.path().join("m.toml"), b"one\n").unwrap();
+        fs::write(scratch.path().join("rules/a.yml"), b"two\n").unwrap();
+        let opened =
+            cap_std::fs::Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority())
+                .unwrap();
+
+        let (_, from_path) =
+            tree_hash_capturing_files_as(scratch.path(), 1 << 20, ExecSource::Listed).unwrap();
+        let (_, in_place) =
+            tree_hash_capturing_files_in(&opened, scratch.path(), 1 << 20, ExecSource::Listed)
+                .unwrap();
+
+        assert!(from_path.entries.is_empty(), "{:?}", from_path.entries);
+        let mut listed = in_place.entries;
+        listed.sort();
+        assert_eq!(listed, ["m.toml", "rules", "rules/a.yml"]);
     }
 
     #[test]

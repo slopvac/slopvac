@@ -238,6 +238,12 @@ binary_id(slopvac::it) & (
 # (a `lint` run and a `rules` run over the shipped rules). They guard that `rules` shows the level
 # `lint` applies with no config, with an empty one and with one that turns the core-off rules on; a
 # PR that changes severity resolution must catch a break before merge.
+# PR-justified: the two cases of
+# plugins::conformance::validate_trust_and_lint_refuse_the_same_plugin_directory_past_the_listing_limits
+# each take about 1.1 s (`plugins add`, `validate`, `trust` and a `lint` run). They guard that the
+# three commands refuse a data and a code plugin directory past the listing limits alike, with
+# `trust` naming the command that diagnoses it; the exact count, depth and exclusion boundaries
+# are unit tests of `check_listed_entries` that run in milliseconds.
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''

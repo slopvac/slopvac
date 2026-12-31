@@ -53,6 +53,21 @@ pub(crate) enum LoadRefusal {
     },
 }
 
+/// Refuse the project directory `opened`, which a load reads in place, when `plugins validate`
+/// refuses it for its entries, as the synced load of a lint run does: a code plugin that
+/// `plugins trust` records is one that lint loads. The listing reads names only, through the
+/// handle that the hash pass read. It is a second walk, so a directory that grows between the two
+/// is still refused by the lint load, which checks the entries of the tree it reads.
+fn check_in_place_entries(opened: &slopvac_plugins::sync::OpenedDir) -> Result<(), LoadRefusal> {
+    match slopvac_plugin_loader::list_files_in(opened.dir()) {
+        Err(e @ slopvac_plugin_loader::SourceError::TooManyEntries) => {
+            Err(SyncedError::Plugin(e.into()).into())
+        }
+        // The hash pass has refused a link or a name that the listing refuses.
+        _ => Ok(()),
+    }
+}
+
 /// The refusal of a plugin that sync did not install.
 fn not_installed(id: &str) -> SyncedError {
     SyncedError::NotInstalled { id: id.to_owned() }
@@ -369,6 +384,9 @@ impl<'a> InstalledPlugins<'a> {
             opened,
             ..
         } = tree;
+        if let Some(opened) = &opened {
+            check_in_place_entries(opened)?;
+        }
         // A directory read in place pins no content: this pass gives its hash.
         self.built(
             locked,
@@ -390,6 +408,7 @@ impl<'a> InstalledPlugins<'a> {
         inspected: &InspectedDir,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
         let fingerprint = self.fingerprint(locked)?;
+        check_in_place_entries(&inspected.opened)?;
         self.built(
             locked,
             &inspected.dir,

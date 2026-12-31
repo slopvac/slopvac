@@ -44,7 +44,7 @@ For the reviewer, the requested name comes from the flag, or else from the confi
 
 For OpenCode, `setup opencode --agent` writes the reviewer agent to `.opencode/agents/slopvac-reviewer.md`. OpenCode reads its `model:` line as follows:
 
-- The `model:` value has the form `provider/model`, with an optional `#variant`, for example `anthropic/claude-sonnet-5-5#high`.
+- The `model:` value has the form `provider/model`, with an optional `#variant`, for example `anthropic/claude-sonnet-5-5#high`. Slopvac rejects any other value with the error code `setup-reviewer-model-format` and writes no file.
 - A subagent with no `model:` line inherits the model of the parent session. When that session wrote the text, the reviewer runs on the author's model.
 - OpenCode has no `inherit` value, so `setup` treats `--reviewer-model inherit` as no model.
 

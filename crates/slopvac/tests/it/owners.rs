@@ -2201,3 +2201,27 @@ fn setup_agent_with_a_reviewer_model_prints_no_notice() {
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(!text.contains("notice["), "{text}");
 }
+
+/// An `OpenCode` model with an empty `#variant` is not of the form `provider/model[#variant]`:
+/// `setup` exits 2 with `setup-reviewer-model-format` and writes no file.
+#[test]
+fn setup_opencode_refuses_a_model_with_an_empty_variant() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path())
+        .args([
+            "setup",
+            "opencode",
+            "--agent",
+            "--reviewer-model",
+            "anthropic/model#",
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[setup-reviewer-model-format]: "),
+        "{stderr}"
+    );
+    assert!(!dir.path().join(".opencode").exists());
+}

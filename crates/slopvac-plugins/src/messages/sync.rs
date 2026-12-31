@@ -253,6 +253,18 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-plugin-env")]
     #[text("plugin `{id}`: {cause}")]
     PluginEnv { id: String, cause: String },
+    /// A directory of the plugin store is a link, is not a directory or belongs to another user.
+    #[code("plugins-sync-store-not-private")]
+    #[text(
+        "the plugin store under the slopvac data directory is a link, is not a directory or belongs to another user; move it away, then run the command again"
+    )]
+    StoreNotPrivate,
+    /// A directory of the plugin store could not be created or opened.
+    #[code("plugins-sync-store-not-created")]
+    #[text(
+        "the plugin store under the slopvac data directory cannot be created or opened ({kind})"
+    )]
+    StoreNotCreated { kind: String },
     /// The data directory could not be prepared or written.
     #[code("plugins-sync-data-dir")]
     #[text("data directory: {detail}")]
@@ -1191,6 +1203,17 @@ pub(crate) fn plugin_env(id: &PluginId, cause: &PyEnvError) -> String {
 pub(crate) fn data_dir(detail: &str) -> String {
     sync_failed(&SyncText::DataDir {
         detail: esc(detail),
+    })
+}
+
+/// `sync-failed` for a plugin store that cannot be prepared: `kind` is the failed operation's
+/// kind, or `None` for a directory that is not a private directory.
+pub(crate) fn store_unprepared(kind: Option<std::io::ErrorKind>) -> String {
+    sync_failed(&match kind {
+        None => SyncText::StoreNotPrivate,
+        Some(kind) => SyncText::StoreNotCreated {
+            kind: kind.to_string(),
+        },
     })
 }
 

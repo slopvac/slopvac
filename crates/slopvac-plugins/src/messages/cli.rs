@@ -226,7 +226,7 @@ pub(crate) enum CliText {
     ArgName,
     /// Help for the `--kind` option of `new`.
     #[code("plugins-help-arg-kind")]
-    #[text("The kind of the new plugin: data or code. Default: data.")]
+    #[text("The kind of the new plugin. Default: data, the one kind this command creates.")]
     ArgKind,
     /// Help for the `--dir` option of `new`.
     #[code("plugins-help-arg-dir")]
@@ -586,6 +586,18 @@ pub(crate) enum CliText {
     #[code("plugins-why-no-loader")]
     #[text("the plugin files are not loaded")]
     WhyNoLoader,
+    /// A project directory read in place does not load; `plugins validate` of its path, run
+    /// from the project root, names the file and the rule it breaks.
+    #[code("plugins-why-in-place-refused")]
+    #[text(
+        "the plugin does not load; run `slopvac plugins validate -- {path}` from the project \
+         root to see why"
+    )]
+    WhyInPlaceRefused {
+        /// The path source of the lock entry, relative to the project root, escaped for a
+        /// terminal and then quoted as one word of a POSIX shell.
+        path: String,
+    },
     /// A data plugin's installed tree is missing or does not match the lock.
     #[code("plugins-why-not-installed")]
     #[text(
@@ -723,7 +735,8 @@ pub enum RunError {
         /// The plugin id.
         id: String,
     },
-    /// `trust` or `untrust` named a data plugin.
+    /// A command that would start a plugin process, such as `setup <plugin>:<harness>`,
+    /// `review` or `trust`, named a data plugin, which runs no code.
     #[code("plugin-not-code")]
     #[message("`{id}` is a data plugin; it runs no code, so it has no process to start")]
     NotCode {

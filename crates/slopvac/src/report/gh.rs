@@ -298,19 +298,6 @@ pub fn create_args(title: &str, body_file: &Path) -> Vec<OsString> {
     args
 }
 
-/// Quote one word for a POSIX shell: single quotes, with `'` written as `'\''`.
-#[must_use]
-pub fn sh_quote(word: &str) -> String {
-    if !word.is_empty()
-        && word
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_./=:@%+".contains(&b))
-    {
-        return word.to_owned();
-    }
-    format!("'{}'", word.replace('\'', "'\\''"))
-}
-
 /// The command line a user can paste into a POSIX shell, or `None` when it cannot be printed
 /// safely: the body path is not UTF-8 or holds a control character.
 #[must_use]
@@ -329,7 +316,7 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
     Some(
         words
             .iter()
-            .map(|w| sh_quote(w))
+            .map(|w| slopvac_sanitize::shell_word(w))
             .collect::<Vec<_>>()
             .join(" "),
     )
@@ -536,21 +523,6 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
-
-    #[test]
-    fn quoting_is_safe_for_a_posix_shell() {
-        for (word, want) in [
-            ("plain-word_1.md", "plain-word_1.md"),
-            ("", "''"),
-            ("two words", "'two words'"),
-            ("it's", "'it'\\''s'"),
-            ("a;b|c&d$(x)`y`", "'a;b|c&d$(x)`y`'"),
-            ("[bug]: crash \"x\"", "'[bug]: crash \"x\"'"),
-            ("-rf", "-rf"),
-        ] {
-            assert_eq!(sh_quote(word), want, "{word}");
-        }
-    }
 
     #[test]
     fn the_command_pins_the_host_and_repository_and_takes_the_body_from_a_file() {

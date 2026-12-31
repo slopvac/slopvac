@@ -504,6 +504,273 @@ mod conformance {
         assert_eq!(sources, [("style", "plugins/style")]);
     }
 
+    /// `plugins trust` of a project directory whose files a load refuses names the command that
+    /// diagnoses them and the directory it runs from, and that command reports the refusal: here
+    /// `plugins validate` of the locked path, run from the project root, which finds a category
+    /// file that is not UTF-8. The command is one a POSIX shell reads back as the path, so a path
+    /// with a space or an apostrophe names the directory too, and trust run from a subdirectory
+    /// names the same command. The store records no trust.
+    #[rstest::rstest]
+    #[case::plain("plugins/style", "")]
+    #[case::with_a_space("plugins/my style", "")]
+    #[case::with_an_apostrophe("plugins/author's style", "")]
+    #[case::from_a_subdirectory("plugins/style", "docs")]
+    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it(
+        #[case] rel: &str,
+        #[case] cwd: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join(rel);
+        fs::create_dir_all(plugin.join("categories")).unwrap();
+        fs::create_dir_all(sandbox.project().join("docs")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(plugin.join("categories/words.json"), b"\xff\xfe").unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        // A GitHub workflow escapes stderr, which doubles each backslash: the command must
+        // still paste.
+        let (exit, _, stderr) = ran(sandbox
+            .slopvac()
+            .env("GITHUB_ACTIONS", "true")
+            .current_dir(sandbox.project().join(cwd))
+            .args(["--offline", "plugins", "trust", "style"]));
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
+            "{stderr}"
+        );
+        let args = suggested_validate(&stderr);
+        assert_eq!(args.last().map(String::as_str), Some(rel), "{stderr}");
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        // `plugins validate` reports its findings on standard output.
+        let (exit, stdout, stderr) = offline(&args);
+        assert_eq!(exit, Some(1), "{stdout}{stderr}");
+        assert!(
+            stdout.starts_with("error[plugin-file-not-text]: "),
+            "{stdout}"
+        );
+        assert!(!trust_file(&sandbox).exists());
+    }
+
+    /// `##[` is the one sequence a valid path source can hold that display rewrites, to a text
+    /// with a backslash: no command would paste, so the refusal names none.
+    #[test]
+    fn trust_names_no_command_for_a_path_that_display_rewrites() {
+        let sandbox = Sandbox::new();
+        let rel = "plugins/a##[b";
+        let plugin = sandbox.project().join(rel);
+        fs::create_dir_all(plugin.join("categories")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(plugin.join("categories/words.json"), b"\xff\xfe").unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        let (exit, _, stderr) = offline(&["plugins", "trust", "style"]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("plugins validate"), "{stderr}");
+        assert!(!trust_file(&sandbox).exists(), "{stderr}");
+    }
+
+    /// A project directory deeper than a plugin may be: `plugins validate` refuses it with
+    /// `plugin-too-many-entries`, `plugins trust` refuses it, names that command and records
+    /// nothing, and a lint run that loads it in place, trusted, refuses it with the same code,
+    /// so all three agree on the listing limits (plugins.md, section 8). The data plugin lists
+    /// the directory for its `provides` glob; the code plugin provides no file, so nothing else
+    /// lists it. The exact count, depth and exclusion boundaries are the unit tests of
+    /// `check_listed_entries`.
+    #[rstest::rstest]
+    #[case::data_with_a_glob(
+        "style",
+        format!(
+            "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+            data_manifest("style", "1.0.0")
+        )
+    )]
+    #[case::code_without_a_glob(
+        "fmt",
+        "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\n\
+         hooks = []\nfeatures = { required = [], optional = [] }\n"
+            .to_owned()
+    )]
+    fn validate_trust_and_lint_refuse_the_same_plugin_directory_past_the_listing_limits(
+        #[case] id: &str,
+        #[case] manifest: String,
+    ) {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let rel = format!("plugins/{id}");
+        let plugin = project.join(&rel);
+        let deep = plugin.join("d/".repeat(20));
+        fs::create_dir_all(&deep).unwrap();
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::write(deep.join("f.txt"), "").unwrap();
+        fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(project.join("a.md"), "Some text.\n").unwrap();
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", id, "--source", &rel]);
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        let (exit, stdout, stderr) = offline(&["plugins", "validate", &rel]);
+        assert_eq!(exit, Some(1), "{stdout}{stderr}");
+        assert!(
+            stdout.starts_with("error[plugin-too-many-entries]: "),
+            "{stdout}"
+        );
+
+        // `plugins trust` has no JSON output: assert its code, and run the command it names.
+        let (exit, _, stderr) = offline(&["plugins", "trust", id]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
+            "{stderr}"
+        );
+        let args = suggested_validate(&stderr);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (exit, stdout, errors) = offline(&args);
+        assert_eq!(exit, Some(1), "{stdout}{errors}");
+        assert!(
+            stdout.starts_with("error[plugin-too-many-entries]: "),
+            "{stdout}"
+        );
+        assert!(!trust_file(&sandbox).exists(), "{stderr}");
+
+        let out = sandbox
+            .slopvac_trusting_data()
+            .args(["--offline", "lint", "--format", "json", "a.md"])
+            .output()
+            .unwrap();
+        let report = serde_json::from_slice::<serde_json::Value>(&out.stdout);
+        assert!(report.is_ok(), "{}", String::from_utf8_lossy(&out.stdout));
+        let report = report.unwrap();
+        assert_eq!(out.status.code(), Some(2), "{report}");
+        let codes: Vec<&str> = report["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"plugin-too-many-entries"), "{report}");
+    }
+
+    /// The arguments of the `slopvac plugins validate` command that `stderr` names, split by
+    /// a shell as for a user who pastes it.
+    fn suggested_validate(stderr: &str) -> Vec<String> {
+        let named = stderr
+            .split('`')
+            .find(|part| part.starts_with("slopvac plugins validate "));
+        assert!(named.is_some(), "names no validate command: {stderr}");
+        let words = named.unwrap().trim_start_matches("slopvac ");
+        let split = Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s\\0' {words}"))
+            .output()
+            .unwrap();
+        assert!(split.status.success(), "{named:?}: {split:?}");
+        String::from_utf8(split.stdout)
+            .unwrap()
+            .split_terminator('\0')
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The `.error` object of a `--json` run of the `plugins` group.
+    fn json_error(cmd: &mut Command) -> (Option<i32>, serde_json::Value) {
+        let out = cmd.output().unwrap();
+        let doc = serde_json::from_slice::<serde_json::Value>(&out.stdout);
+        assert!(doc.is_ok(), "{}", String::from_utf8_lossy(&out.stdout));
+        (out.status.code(), doc.unwrap()["error"].clone())
+    }
+
+    /// The failures of `plugins add` and `plugins sync` whose cause names no path outside the
+    /// project show that cause, not the withheld sentence: a path plugin whose manifest the
+    /// loader refuses names its manifest, and a data directory whose `slopvac` entry is a file
+    /// names the plugin store, both without an absolute path.
+    #[test]
+    fn add_and_sync_failures_with_a_path_free_cause_show_it() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let plugin = project.join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}homepage = \"https://example.com/a b\"\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let root = sandbox.dir.path().to_string_lossy().into_owned();
+        let (exit, error) = json_error(sandbox.slopvac().args([
+            "--offline",
+            "plugins",
+            "add",
+            "style",
+            "--source",
+            "plugins/style",
+            "--json",
+        ]));
+        assert_eq!(exit, Some(2), "{error}");
+        assert_eq!(error["code"], "sync-failed", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("slopvac-plugin.toml"), "{message}");
+        assert!(!message.contains(&root), "{message}");
+
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
+        let data = sandbox.dir.path().join("data-file");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("slopvac"), "").unwrap();
+        let (exit, error) = json_error(sandbox.slopvac().env("XDG_DATA_HOME", &data).args([
+            "--offline",
+            "plugins",
+            "sync",
+            "--json",
+        ]));
+        assert_eq!(exit, Some(2), "{error}");
+        assert_eq!(error["code"], "sync-failed", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("plugin store"), "{message}");
+        assert!(!message.contains(&root), "{message}");
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")

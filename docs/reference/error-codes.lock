@@ -2084,6 +2084,7 @@ plugins-revoke-invalid text
 plugins-revoke-layout text
 plugins-revoke-phrase-artifact-type text
 plugins-revoke-phrase-bad-signature text
+plugins-revoke-phrase-cache-damaged text
 plugins-revoke-phrase-cache-schema text
 plugins-revoke-phrase-cache-too-large text
 plugins-revoke-phrase-create-dir text
@@ -2258,6 +2259,8 @@ plugins-sync-source text
 plugins-sync-store-lock-open text
 plugins-sync-store-lock-take text
 plugins-sync-store-moved text
+plugins-sync-store-not-created text
+plugins-sync-store-not-private text
 plugins-sync-unsigned text
 plugins-sync-untrusted text
 plugins-sync-what-archive text
@@ -2388,6 +2391,7 @@ plugins-update-unknown-plugin text
 plugins-update-updated text
 plugins-update-write text
 plugins-why-coded text
+plugins-why-in-place-refused text
 plugins-why-no-envs text
 plugins-why-no-loader text
 plugins-why-not-installed text
@@ -2668,6 +2672,7 @@ setup-picks-opencode text
 setup-recipe-only error
 setup-reviewer-model-claude text
 setup-reviewer-model-format error
+setup-reviewer-model-opencode text
 setup-reviewer-model-unset notice
 setup-state-current text
 setup-state-disabled text

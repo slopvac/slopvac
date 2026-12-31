@@ -597,9 +597,10 @@ fn cache(w: &World, revocations: &Revocations, cached: Cached) {
 
 /// A load refuses a plugin whose locked artifact or signing key the cached revocation list
 /// names, data and trusted code alike, with `plugin-revoked`. A cached list that does not
-/// verify or cannot be read stops the load with `revocation-cache-invalid`, as its code alone,
-/// because the cache's own detail names the state directory (policies section 1.7). Nothing
-/// of the plugin loads, and the trust store is not what refuses it.
+/// verify or cannot be read stops the load with `revocation-cache-invalid`, which names the cache
+/// by its file name and not by the cache's own detail, because that names the state directory
+/// (policies section 1.7). Nothing of the plugin loads, and the trust store is not what refuses
+/// it.
 #[rstest::rstest]
 #[case::data_named_by_digest("data", Cached::Digest)]
 #[case::data_named_by_key("data", Cached::Key)]
@@ -637,15 +638,19 @@ fn a_load_refuses_a_plugin_the_cached_revocation_list_names_or_a_damaged_list(
             "plugin-revoked",
             revoked(format!("publisher key {}", w.published.key_id)),
         ),
-        Cached::Unverified | Cached::Unreadable => (
-            "revocation-cache-invalid",
-            "revocation-cache-invalid".to_owned(),
-        ),
+        // The message names the cache by its file name, never by its path.
+        Cached::Unverified | Cached::Unreadable => ("revocation-cache-invalid", String::new()),
     };
     assert_eq!(result.as_ref().ok(), None, "nothing from the plugin loads");
     let err = result.unwrap_err();
     assert_eq!(err.code(), Some(code), "{err}");
-    assert_eq!(err.to_string(), text);
+    if text.is_empty() {
+        let shown = err.to_string();
+        assert_ne!(shown, code, "the message says more than its code");
+        assert!(shown.contains("revocations.json"), "{shown}");
+    } else {
+        assert_eq!(err.to_string(), text);
+    }
     let state = w.dir.path().to_string_lossy().into_owned();
     let mut next: Option<&dyn std::error::Error> = Some(&err);
     while let Some(e) = next {

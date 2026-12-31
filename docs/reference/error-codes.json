@@ -1375,7 +1375,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "`trust` or `untrust` named a data plugin."
+      "summary": "A command that would start a plugin process, such as `setup <plugin>:<harness>`, `review` or `trust`, named a data plugin, which runs no code."
     },
     {
       "catalog": "slopvac-plugin-loader",

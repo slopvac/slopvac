@@ -573,7 +573,15 @@ impl Store {
     }
 
     pub(super) fn prepare(&self) -> Result<(), SyncError> {
-        let store = |e: ExtractError| SyncError::Store(e.unescaped());
+        // The kind is kept beside the text, which names the directory, so the command line can
+        // report the failure without a path outside the project.
+        let store = |e: ExtractError| SyncError::StoreUnprepared {
+            kind: match &e {
+                ExtractError::Io { source, .. } => Some(source.kind()),
+                _ => None,
+            },
+            detail: e.unescaped(),
+        };
         ensure_private_dir(&self.root).map_err(store)?;
         // Every child is checked as an owned, non-link directory before use: extraction
         // chmods and renames inside `trees`, so a planted link must not redirect it.

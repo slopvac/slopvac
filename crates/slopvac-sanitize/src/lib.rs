@@ -401,9 +401,43 @@ pub fn workflow_property(text: &str) -> String {
     workflow_data(text).replace(':', "%3A").replace(',', "%2C")
 }
 
+/// Quotes one word for a POSIX shell, so the shell reads it back as that one word: a word of
+/// letters, digits and `-_./=:@%+` stays as it is, and any other word goes in single quotes,
+/// with `'` written as `'\''`. It escapes nothing for a terminal.
+///
+/// ```
+/// assert_eq!(slopvac_sanitize::shell_word("plugins/my style"), "'plugins/my style'");
+/// ```
+#[must_use]
+pub fn shell_word(word: &str) -> String {
+    if !word.is_empty()
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./=:@%+".contains(&b))
+    {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoting_is_safe_for_a_posix_shell() {
+        for (word, want) in [
+            ("plain-word_1.md", "plain-word_1.md"),
+            ("", "''"),
+            ("two words", "'two words'"),
+            ("it's", "'it'\\''s'"),
+            ("a;b|c&d$(x)`y`", "'a;b|c&d$(x)`y`'"),
+            ("[bug]: crash \"x\"", "'[bug]: crash \"x\"'"),
+            ("-rf", "-rf"),
+        ] {
+            assert_eq!(shell_word(word), want, "{word}");
+        }
+    }
 
     const HOSTILE: &str =
         "a\u{80}\u{9f}\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069}b";

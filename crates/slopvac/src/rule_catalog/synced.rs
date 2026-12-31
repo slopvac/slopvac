@@ -36,6 +36,9 @@ pub(crate) struct RunPlugins {
     /// The plugins whose entries in the config file itself list variables that this set does
     /// not grant, because the config is not the run's root config.
     env_ignored: Vec<String>,
+    /// The first read of the lock ([`Self::lock`]), which every later read of this set returns,
+    /// so the notices of the set and its load see the same lock.
+    lock: std::sync::OnceLock<Result<Lockfile, CliError>>,
 }
 
 impl RunPlugins {
@@ -87,6 +90,7 @@ impl RunPlugins {
             } else {
                 AllowedNames::listed_by(config)
             },
+            lock: std::sync::OnceLock::new(),
         })
     }
 
@@ -101,6 +105,7 @@ impl RunPlugins {
             calls_hooks: false,
             allowed: AllowedNames::default(),
             env_ignored: Vec::new(),
+            lock: std::sync::OnceLock::new(),
         }
     }
 
@@ -253,13 +258,19 @@ impl RunPlugins {
         )
     }
 
-    /// The lock under the root of these plugins, read once by the bounded lock reader.
+    /// The lock under the root of these plugins, read once by the bounded lock reader. A later
+    /// call returns that read, the refusal included, so a lock replaced during the run changes
+    /// nothing for this set.
     ///
     /// # Errors
     /// `plugins-lock-unreadable` or `plugins-lock-invalid`, as the reader refuses it.
     pub(crate) fn lock(&self) -> Result<Lockfile, CliError> {
-        read_project_lock(&self.root, false)
-            .map_err(|e| CliError::escaping(e.code(), &e.to_string()))
+        self.lock
+            .get_or_init(|| {
+                read_project_lock(&self.root, false)
+                    .map_err(|e| CliError::escaping(e.code(), &e.to_string()))
+            })
+            .clone()
     }
 
     /// The checked load of the listed plugins under `lock`, the lock that [`Self::lock`] read,

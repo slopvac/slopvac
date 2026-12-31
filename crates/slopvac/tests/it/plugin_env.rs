@@ -821,3 +821,63 @@ warning: `su\\b/slopvac.toml` lists environment variables for plugin `acme`, but
     );
     assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
 }
+
+/// A nested config whose `[[plugins]]` entry lists variables for a data plugin gets no
+/// `plugin-env-nested-ignored` notice: a data plugin has no process, so the list has no effect
+/// on it (config.md, section 1.3.1).
+#[test]
+fn a_nested_data_plugin_with_env_gets_no_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    let sub = project.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    std::fs::write(sub.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    std::fs::write(sub.join("a.md"), "Some text.\n").unwrap();
+    let slopvac = |cwd: &std::path::Path| {
+        let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"));
+        cmd.current_dir(cwd)
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("TOKEN", SECRET);
+        for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
+            cmd.env_remove(var);
+        }
+        cmd
+    };
+    for args in [
+        &["plugins", "new", "demo"][..],
+        &["--offline", "plugins", "add", "demo", "--source", "./demo"],
+    ] {
+        let out = slopvac(&sub).args(args).output_fenced().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    }
+    let config = std::fs::read_to_string(sub.join("slopvac.toml")).unwrap();
+    std::fs::write(
+        sub.join("slopvac.toml"),
+        format!("{config}env = [\"TOKEN\"]\n"),
+    )
+    .unwrap();
+    // The trust hash of a directory read in place, named by its id and path text.
+    let lock = slopvac_plugins::lock::read_project_lock(&sub, true).unwrap();
+    let slopvac_plugins::lock::SourceKind::Path(rel) = lock.plugins()[0].source.kind() else {
+        panic!("a path source");
+    };
+    let trust = slopvac_plugins::trust::data_trust_hash(
+        "demo",
+        &slopvac_plugins::lock::Digest::of_path_source(rel).to_string(),
+    );
+    let out = slopvac(&project)
+        .env("SLOPVAC_TRUST", trust.to_string())
+        .args(["--offline", "lint", "--format", "json", "sub/a.md"])
+        .output_fenced()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{report}");
+    assert_eq!(env_ignored(&report), Vec::<serde_json::Value>::new());
+}
