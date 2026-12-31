@@ -371,10 +371,12 @@ fn a_finding_in_a_table_pointer_sentence_lists_the_tag() {
 
 const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
-/// An engine that runs only the shipped rule `ste-procedural.<rule>`.
-fn procedural_rule_engine(rule: &str) -> Engine {
+/// An engine that runs only the shipped rule `<category>.<rule>`.
+fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
+    let file = format!("{category}.json");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../slopvac-plugin-loader/core/categories/ste-procedural.json");
+        .join("../slopvac-plugin-loader/core/categories")
+        .join(&file);
     let mut category: Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let rules = category["rules"].as_array_mut().unwrap();
@@ -382,7 +384,7 @@ fn procedural_rule_engine(rule: &str) -> Engine {
     assert_eq!(rules.len(), 1, "no rule {rule}");
     let set = RuleSet::from_sources(
         &PluginId::new("core").unwrap(),
-        vec![(PathBuf::from("ste-procedural.json"), category.to_string())],
+        vec![(PathBuf::from(file), category.to_string())],
         &CompileOptions {
             trusted_patterns: true,
             ..CompileOptions::default()
@@ -397,7 +399,7 @@ fn procedural_rule_engine(rule: &str) -> Engine {
 /// joined by a comma and "then" are allowed.
 #[test]
 fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
-    let engine = procedural_rule_engine(ONE_INSTRUCTION);
+    let engine = one_core_rule_engine("ste-procedural", ONE_INSTRUCTION);
     let id = format!("core:ste-procedural.{ONE_INSTRUCTION}");
     let count = |markdown: &str| {
         engine
@@ -414,6 +416,43 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
     );
     let (_, fix) = what_and_fix(&id);
     assert_eq!(fix, "Give each instruction its own sentence or step.");
+}
+
+/// The cases of `no-longer-change.md` that a pull request runs: the clause branch's three- and
+/// four-word limit, a noun that names a check before `which`, and the runtime-state and
+/// adjective negatives. The nightly sweep runs every case.
+const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
+    "a relative clause with a verb outside the change-verb list (owner 2026-12-31)",
+    "a subject of three words",
+    "four words between the pronoun and the phrase",
+    "a noun that names a check before `which`",
+    "runtime state, a process",
+    "an adjective from the list of states",
+    "a runtime adjective, `public`",
+    "an adjective that ends in -able",
+];
+
+#[test]
+fn the_no_longer_change_clause_boundary_cases_hold() {
+    let file = "no-longer-change.md";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/contexts")
+        .join(file);
+    let fixture = parse(file, &std::fs::read_to_string(path).unwrap());
+    let cases: Vec<&Case> = NO_LONGER_CHANGE_PR_CASES
+        .iter()
+        .map(|name| {
+            let named: Vec<&Case> = fixture.cases.iter().filter(|c| c.name == *name).collect();
+            assert_eq!(named.len(), 1, "{file}: cases named {name:?}");
+            named[0]
+        })
+        .collect();
+    let engine = one_core_rule_engine("docs-discipline", "no-longer-change");
+    let failures: Vec<String> = cases
+        .iter()
+        .flat_map(|case| case_failures(&fixture, case, &engine))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Rule 98's exit-code rewrite states what the exit codes mean, so it uses the words of the

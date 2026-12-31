@@ -113,13 +113,13 @@
       "id": "no-longer-change",
       "name": "Keep \"no longer\" change claims out of a doc body",
       "message": "history narration: {match} -- the phrase describes the old behavior, and the reader came for the current one. State what the artifact does now.",
-      "what": "Flags `no longer` that narrates a change.",
-      "why": "`No longer` before a change verb describes the old behavior, and the reader came for the current one.",
+      "what": "Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase.",
+      "why": "`No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one. The clause form tells runtime state apart by heuristic, so it can report a state or miss a change.",
       "severity": "error",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying)))\\b",
+        "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?:which|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)(?!(?:valid|needed|available|current|live|active|present|possible|true|safe|open|empty|alive|public)\\b)(?![a-z]*(?:ed|en|able|ible|ful|ive|ent|ant|ing)\\b)[a-z]+)\\b",
         "ignore_case": true
       },
       "exceptions": [
@@ -147,6 +147,10 @@
         {
           "bad": "The CLI no longer requires a token.",
           "good": "The CLI runs without a token."
+        },
+        {
+          "bad": "The folder holds the prototype's layout, which benchhand no longer opens.",
+          "good": "The folder holds the prototype's layout, which benchhand ignores."
         }
       ],
       "fix": "State the current behavior. A changelog or release note carries the delta.",
@@ -155,7 +159,7 @@
       "citation": {
         "source": "Split from docs-discipline.history-narration (issue 255)",
         "url": "https://github.com/srobroek/slopvac/issues/255",
-        "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone no longer fires; only a following change verb does. Excluded at relaxed for the same genre reason as history-narration."
+        "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state keeps these silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a word from a list of states such as `valid` or `public`, or a word that ends in -ed, -en, -able, -ible, -ful, -ive, -ent, -ant or -ing. The heuristic can miss a state outside the list, and it can skip a verb with one of those endings. Excluded at relaxed for the same genre reason as history-narration."
       }
     },
     {
@@ -346,7 +350,7 @@
       "name": "Keep prerelease pins out of user docs",
       "message": "prerelease reference: {match} -- user docs describe the released product, and a prerelease is gone once the release ships. Name the released version or none.",
       "what": "Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.",
-      "why": "User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version that no longer matches the text.",
+      "why": "User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.",
       "severity": "warning",
       "scope": "prose",
       "match": {

@@ -11,7 +11,7 @@ A code plugin is a separate program, and its manifest declares `kind = "code"` (
 ## 1. Constraints from the plan
 
 - The host uses no async runtime. It runs one reader thread per plugin, joined to the work threads by `crossbeam-channel`, and enforces deadlines with `recv_deadline` or `select!`.
-- The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for an installed tree that no longer matches its hash at spawn (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
+- The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for an installed tree that does not match its hash at spawn (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
 - A plugin that may open connections declares it in its trusted manifest (section 4.3). The host spawns it only when offline mode is off, and policies.md sections 1.5 and 1.6 apply.
 - The unknown-field rule of policies.md section 3.3 applies in both directions (section 9).
 
@@ -473,7 +473,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `trust-key-mismatch` | The trust records were made under another key than the store's. |
 | `trust-key-unusable` | The trust key file is not private to the user or does not hold a key. |
 | `plugin-hash-mismatch` | The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check. |
-| `plugin-lock-changed` | The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed. |
+| `plugin-lock-changed` | The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock without the entry, or with it as a data plugin, counts as changed. |
 | `plugin-launch-changed` | The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between. |
 | `plugin-not-code` | A command that would start a plugin process named a data plugin, which runs no code. |
 | `plugin-timeout` | A timer in section 6.3 expired. |
@@ -610,7 +610,7 @@ Pruning removes each created directory, deepest first, when it still has its rec
 
 #### Recovery
 
-`--apply` and `--remove` resolve every `pending` entry first. Recovery compares the identity at `path` with the entry. A link, another file type or a path that no longer walks has no identity that can match.
+`--apply` and `--remove` resolve every `pending` entry first. Recovery compares the identity at `path` with the entry. A link, another file type or a path that does not walk has no identity that can match.
 
 | Entry | Target now | Result |
 |---|---|---|

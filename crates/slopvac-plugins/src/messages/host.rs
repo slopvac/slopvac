@@ -64,7 +64,7 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
-    /// The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.
+    /// The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock without the entry, or with it as a data plugin, counts as changed.
     #[code("plugin-lock-changed")]
     #[message(
         "the lock entry of plugin {plugin} changed after the run checked it; run the command again"

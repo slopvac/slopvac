@@ -8923,15 +8923,19 @@
     }
   },
   "docs-discipline.no-longer-change": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry. The pattern adds a relative clause branch (slopvac-8l4.24.210): `which` or `that`, at most three words, then `no longer` and a verb. A be-verb before `no longer` stays silent, as do `that` after a check such as `verify` and an adjective after the phrase. These exclusions are a heuristic for runtime state: the adjective test is a list of states plus adjective endings such as -ed, -able or -ent. `\\K` starts the match at `no longer`.",
+    "source_pattern_sha256": "49536e5495860c567ee8b74d98458af84a806325f2507d603d3519e9859396a5",
+    "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?:which|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)(?!(?:valid|needed|available|current|live|active|present|possible|true|safe|open|empty|alive|public)\\b)(?![a-z]*(?:ed|en|able|ible|ful|ive|ent|ant|ing)\\b)[a-z]+)\\b",
+    "source_note_sha256": "648ef75128132b53f4ad2b259a750333125312b6b22ee388b4aa1109846d731d",
+    "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state keeps these silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a word from a list of states such as `valid` or `public`, or a word that ends in -ed, -en, -able, -ible, -ful, -ive, -ent, -ant or -ing. The heuristic can miss a state outside the list, and it can skip a verb with one of those endings. Excluded at relaxed for the same genre reason as history-narration.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags `no longer` that narrates a change."
+        "value": "Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "`No longer` before a change verb describes the old behavior, and the reader came for the current one."
+        "value": "`No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one. The clause form tells runtime state apart by heuristic, so it can report a state or miss a change."
       },
       "message": {
         "source_sha256": "2b667d5457355c34c926ad5ec6a3ded314dd67308283ca91d8b119401d8d5c64",
@@ -8955,6 +8959,10 @@
           {
             "bad": "The CLI no longer requires a token.",
             "good": "The CLI runs without a token."
+          },
+          {
+            "bad": "The folder holds the prototype's layout, which benchhand no longer opens.",
+            "good": "The folder holds the prototype's layout, which benchhand ignores."
           }
         ]
       }

@@ -949,7 +949,7 @@
       "kind": "notice",
       "retired": false,
       "source": "MigrateMessage",
-      "summary": "A category that 3.0 no longer has was dropped. The run goes on."
+      "summary": "A category that 3.0 does not have was dropped. The run goes on."
     },
     {
       "catalog": "slopvac-migrate",
@@ -1021,7 +1021,7 @@
       "kind": "notice",
       "retired": false,
       "source": "MigrateMessage",
-      "summary": "A rule that 3.0 no longer has was dropped. The run goes on."
+      "summary": "A rule that 3.0 does not have was dropped. The run goes on."
     },
     {
       "catalog": "slopvac-migrate",
@@ -1351,7 +1351,7 @@
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
-      "summary": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed."
+      "summary": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock without the entry, or with it as a data plugin, counts as changed."
     },
     {
       "catalog": "slopvac-plugin-loader",
