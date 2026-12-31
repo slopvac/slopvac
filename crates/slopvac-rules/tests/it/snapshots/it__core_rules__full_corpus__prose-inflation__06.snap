@@ -1,0 +1,14 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5909	core:prose-inflation.document-preamble	0..17	"This guide covers"
+5910	core:prose-inflation.document-preamble	0..17	"This guide covers"
+5927	core:prose-inflation.document-preamble	0..17	"THIS GUIDE COVERS"
+5928	core:prose-inflation.document-preamble	0..17	"This Guide Covers"
+5929	core:prose-inflation.document-preamble	0..17	"tHIS GUIDE COVERS"
+5936	core:prose-inflation.document-preamble	0..19	"Thiſ guide coverſ"
+5938	core:prose-inflation.document-preamble	5..22	"This guide covers"
+5939	core:prose-inflation.document-preamble	10..27	"This guide covers"
+5980	core:prose-inflation.slop-lexicon	419..427	"seamless"
+5980	core:prose-inflation.business-jargon	177..184	"Synergy"

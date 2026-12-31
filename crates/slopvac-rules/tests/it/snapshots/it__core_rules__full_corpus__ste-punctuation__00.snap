@@ -1,0 +1,19 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+194	core:ste-punctuation.semicolon-used	31..32	";"
+232	core:ste-punctuation.semicolon-used	25..26	";"
+446	core:ste-punctuation.semicolon-used	24..25	";"
+566	core:ste-punctuation.semicolon-used	23..24	";"
+572	core:ste-punctuation.semicolon-used	38..39	";"
+652	core:ste-punctuation.hyphen-group-too-long	8..34	"read-only-replica-failover"
+654	core:ste-punctuation.hyphen-group-too-long	8..38	"per-tenant-rate-limit-override"
+656	core:ste-punctuation.hyphen-group-too-long	8..29	"end-to-end-smoke-test"
+658	core:ste-punctuation.hyphen-missing-in-compound-modifier	19..29	"read only "
+660	core:ste-punctuation.hyphen-missing-in-compound-modifier	8..21	"command line "
+662	core:ste-punctuation.hyphen-missing-in-compound-modifier	15..26	"high level "
+664	core:ste-punctuation.semicolon-used	27..28	";"
+666	core:ste-punctuation.semicolon-used	17..18	";"
+668	core:ste-punctuation.semicolon-used	20..21	";"
+668	core:ste-punctuation.semicolon-used	25..26	";"

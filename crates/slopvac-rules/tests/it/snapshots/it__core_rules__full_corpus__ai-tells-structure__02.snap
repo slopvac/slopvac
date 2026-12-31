@@ -1,0 +1,11 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4338	core:ai-tells-structure.negative-guarantee-core	498..532	"a collision for `zed` never blocks"
+4338	core:ai-tells-structure.negative-guarantee-nothing	236..250	"writes nothing"
+4355	core:ai-tells-structure.staccato-negative-parallel-frames	8963..9003	"not be confirmed. No issue was filed.\n  "
+4451	core:ai-tells-structure.negative-guarantee-nothing	8621..8635	"writes nothing"
+4521	core:ai-tells-structure.negative-guarantee-core	1254..1279	"The message never repeats"
+4526	core:ai-tells-structure.negative-guarantee-nothing	2045..2059	"writes nothing"
+4526	core:ai-tells-structure.negative-guarantee-nothing	2603..2618	"enables nothing"

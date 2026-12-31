@@ -1,0 +1,14 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4612	core:prose-inclusive.exclusive	38..47	"whitelist"
+4612	core:prose-inclusive.exclusive	49..60	"whitelisted"
+4612	core:prose-inclusive.exclusive	67..76	"whitelist"
+4948	core:prose-inclusive.ableist	21..29	"crippled"
+4950	core:prose-inclusive.ableist	13..25	"paralyzed by"
+4952	core:prose-inclusive.device-assumption	0..9	"Click on "
+4954	core:prose-inclusive.device-assumption	0..16	"Right-click the "
+4956	core:prose-inclusive.exclusive	19..30	"blacklisted"
+4958	core:prose-inclusive.exclusive	22..31	"man-hours"
+4960	core:prose-inclusive.exclusive	4..8	"guys"

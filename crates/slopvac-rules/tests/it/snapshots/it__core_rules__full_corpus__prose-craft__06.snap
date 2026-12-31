@@ -1,0 +1,22 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5905	core:prose-craft.spacing	9422..9426	"t.Is"
+5905	core:prose-craft.versions	8743..8756	"newer version"
+5905	core:prose-craft.versions	8954..8962	"or older"
+5956	core:prose-craft.versions	12..21	"and older"
+5957	core:prose-craft.versions	8..17	"and newer"
+5958	core:prose-craft.versions	12..21	"AND OLDER"
+5959	core:prose-craft.versions	12..21	"And Older"
+5964	core:prose-craft.versions	13..22	"and older"
+5966	core:prose-craft.versions	13..22	"and older"
+5967	core:prose-craft.versions	13..22	"and older"
+5968	core:prose-craft.versions	17..26	"and older"
+5969	core:prose-craft.versions	22..31	"and older"
+5971	core:prose-craft.redundancy	5293..5307	"group together"
+5995	core:prose-craft.latinisms	132..138	"ad hoc"
+6099	core:prose-craft.redundancy	5830..5844	"group together"
+6101	core:prose-craft.spacing	9729..9733	"t.Is"
+6101	core:prose-craft.versions	9050..9063	"newer version"
+6101	core:prose-craft.versions	9261..9269	"or older"

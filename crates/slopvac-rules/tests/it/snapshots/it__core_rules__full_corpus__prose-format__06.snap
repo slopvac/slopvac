@@ -1,0 +1,28 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5925	core:prose-format.emoji-heading	0..4	"😀"
+5925	core:prose-format.emoji-heading	54..58	"👍"
+5925	core:prose-format.emoji-heading	58..62	"🏽"
+5938	core:prose-format.emoji-heading	0..4	"😀"
+5938	core:prose-format.emoji-heading	46..50	"👍"
+5938	core:prose-format.emoji-heading	50..54	"🏽"
+5954	core:prose-format.emoji-heading	0..4	"😀"
+5954	core:prose-format.emoji-heading	47..51	"👍"
+5954	core:prose-format.emoji-heading	51..55	"🏽"
+5968	core:prose-format.emoji-heading	0..4	"😀"
+5968	core:prose-format.emoji-heading	27..31	"👍"
+5968	core:prose-format.emoji-heading	31..35	"🏽"
+6029	core:prose-format.emoji-heading	0..4	"😀"
+6029	core:prose-format.emoji-heading	35..39	"👍"
+6029	core:prose-format.emoji-heading	39..43	"🏽"
+6043	core:prose-format.emoji-heading	0..4	"😀"
+6043	core:prose-format.emoji-heading	61..65	"👍"
+6043	core:prose-format.emoji-heading	65..69	"🏽"
+6056	core:prose-format.emoji-heading	0..4	"😀"
+6056	core:prose-format.emoji-heading	49..53	"👍"
+6056	core:prose-format.emoji-heading	53..57	"🏽"
+6069	core:prose-format.emoji-heading	0..4	"😀"
+6069	core:prose-format.emoji-heading	35..39	"👍"
+6069	core:prose-format.emoji-heading	39..43	"🏽"

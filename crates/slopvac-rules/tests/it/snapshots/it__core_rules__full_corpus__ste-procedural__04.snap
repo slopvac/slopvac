@@ -1,0 +1,5 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5745	core:ste-procedural.multiple-instructions-per-sentence	0..64	"The guide opens with the install step, then configure and verify"

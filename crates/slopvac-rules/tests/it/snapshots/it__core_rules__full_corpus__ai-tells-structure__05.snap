@@ -1,0 +1,22 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5766	core:ai-tells-structure.negative-guarantee-nothing	4669..4683	"writes nothing"
+5766	core:ai-tells-structure.negative-guarantee-nothing	6528..6543	"changes nothing"
+5767	core:ai-tells-structure.negative-guarantee-nothing	2765..2779	"grants nothing"
+5767	core:ai-tells-structure.negative-guarantee-nothing	4070..4084	"grants nothing"
+5823	core:ai-tells-structure.negative-guarantee-nothing	4669..4683	"writes nothing"
+5823	core:ai-tells-structure.negative-guarantee-nothing	6591..6606	"changes nothing"
+5885	core:ai-tells-structure.staccato-negative-parallel-frames	10090..10130	"not be confirmed. No issue was filed.\n  "
+5885	core:ai-tells-structure.negative-guarantee-core	16438..16468	"A category level never reaches"
+5889	core:ai-tells-structure.negative-guarantee-nothing	2765..2779	"grants nothing"
+5889	core:ai-tells-structure.negative-guarantee-nothing	4070..4084	"grants nothing"
+5890	core:ai-tells-structure.negative-guarantee-nothing	2206..2220	"writes nothing"
+5890	core:ai-tells-structure.negative-guarantee-nothing	2764..2779	"enables nothing"
+5891	core:ai-tells-structure.negative-guarantee-nothing	2623..2635	"sets nothing"
+5892	core:ai-tells-structure.negative-guarantee-nothing	511..525	"writes nothing"
+5895	core:ai-tells-structure.contrastive-appositive	4127..4188	"The error is a parser failure, not a syntax error in the file"
+5896	core:ai-tells-structure.negative-guarantee-nothing	2877..2889	"sets nothing"
+5902	core:ai-tells-structure.negative-guarantee-nothing	2877..2889	"sets nothing"
+5903	core:ai-tells-structure.negative-guarantee-nothing	1915..1930	"changes nothing"

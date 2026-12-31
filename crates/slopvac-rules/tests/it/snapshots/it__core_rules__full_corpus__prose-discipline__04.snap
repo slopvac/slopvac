@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5756	core:prose-discipline.hedged-hedge	43..56	"in some cases"
+5758	core:prose-discipline.hedged-hedge	18..31	"in some cases"

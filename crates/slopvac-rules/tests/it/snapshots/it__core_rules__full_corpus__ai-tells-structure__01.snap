@@ -1,0 +1,12 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4095	core:ai-tells-structure.negative-guarantee-core	212..230	"Agents never trust"
+4151	core:ai-tells-structure.negative-guarantee-nothing	224..237	"files nothing"
+4285	core:ai-tells-structure.negative-guarantee-core	4232..4251	"The form never sets"
+4285	core:ai-tells-structure.negative-guarantee-nothing	7922..7937	"creates nothing"
+4285	core:ai-tells-structure.negative-guarantee-nothing	9048..9061	"files nothing"
+4286	core:ai-tells-structure.negative-guarantee-nothing	791..805	"writes nothing"
+4286	core:ai-tells-structure.negative-guarantee-nothing	810..823	"files nothing"
+4294	core:ai-tells-structure.negative-guarantee-nothing	1915..1930	"changes nothing"

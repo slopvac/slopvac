@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5869	core:prose-inflation.slop-lexicon	3..19	"industry-leading"
+5869	core:prose-inflation.slop-lexicon	21..37	"enterprise-grade"

@@ -1,0 +1,9 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4345	core:ste-words.verb-used-as-noun	484..494	"an install"
+4346	core:ste-words.verb-used-as-noun	8949..8960	"the install"
+4346	core:ste-words.verb-used-as-noun	8991..9002	"the install"
+4355	core:ste-words.obligation-word-substitution	537..543	"should"
+4360	core:ste-words.verb-used-as-noun	314..324	"an install"

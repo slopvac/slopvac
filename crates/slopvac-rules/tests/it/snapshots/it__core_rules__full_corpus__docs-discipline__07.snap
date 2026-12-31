@@ -1,0 +1,8 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6158	core:docs-discipline.internal-refs	91..94	"adr"
+6158	core:docs-discipline.internal-refs	99..103	"adrs"
+6158	core:docs-discipline.internal-refs	626..629	"ADR"
+6158	core:docs-discipline.history-internal-reference	626..634	"ADR-0003"
