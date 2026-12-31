@@ -915,7 +915,7 @@ def landing_page(
     """
     return landing.build(
         pages, landing.load_facts(), slopvac_binary(),
-        site.versioned_url("guides/agent-setup/"), rules_listing(),
+        site.versioned_url("guides/agent-setup/"), rules_listing(), RELEASE_TAG,
     )
 
 

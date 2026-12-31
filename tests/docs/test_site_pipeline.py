@@ -298,7 +298,7 @@ def test_llms_pair_has_canonical_links_and_v3_pages_only(
     links = re.findall(r"\]\((\S+)\)", out["llms.txt"])
     # The full text export sits beside the index, at the site base; every other link is v3.
     assert f"{root}llms-full.txt" in links
-    assert all(link.startswith(f"{root}v3/") for link in links if not link.endswith(".txt"))
+    assert all(link.startswith(f"{root}v3/") for link in links if link != f"{root}llms-full.txt")
     assert f"{root}v3/guides/quick-start/" in links
     assert f"Source: {root}v3/guides/quick-start/" in out["llms-full.txt"]
     assert "/base/" not in out["llms-full.txt"] or root.endswith("/base/")

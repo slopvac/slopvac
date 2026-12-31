@@ -79,7 +79,7 @@ pub enum ReportError {
     /// `--unattended` ran on a build that is not a release candidate.
     #[code("report-unattended-stable")]
     #[message(
-        "this build does not file with --unattended. Nothing was filed. Run the command without --unattended to preview the post, and file it after the user approves the exact post."
+        "this build does not file with --unattended. Nothing was filed. Run the command without --unattended and --yes to preview the post, and file it after the user approves the exact post."
     )]
     UnattendedStable,
     /// `--unattended` ran while the consent is unset or off.

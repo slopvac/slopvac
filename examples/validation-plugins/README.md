@@ -53,10 +53,12 @@ has `<out>/<id>/bin/probe`, and each Python pack also `<out>/managed/<id>`.
 ## Install a pack and reset
 
 Every case starts from a new project and new per-user directories. A trust record, a journal
-entry or a config line from one case never reaches the next. In fish, with `$V` the staging
-directory, start a second shell that holds its own per-user directories under a scratch root:
+entry or a config line from one case never reaches the next. In fish, export `V` as the absolute
+path of the staging directory, here the `/tmp/vp` of the example above. Then start a second shell that
+holds its own per-user directories under a scratch root:
 
 ```fish
+set -x V /tmp/vp
 set -x SCRATCH (mktemp -d)
 mkdir $SCRATCH/home
 env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST HOME=$SCRATCH/home \

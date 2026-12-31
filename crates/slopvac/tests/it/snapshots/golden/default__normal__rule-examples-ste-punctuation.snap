@@ -365,7 +365,7 @@ expression: document
       "end_line": 17,
       "line": 17,
       "matched_text": "release candidate",
-      "message": "prerelease reference: release candidate -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
+      "message": "prerelease reference: release candidate -- user docs describe the released product, and a prerelease is gone once the release ships. Name the released version or none.",
       "rule_id": "core:docs-discipline.prerelease-reference",
       "severity": "warning",
       "span": {
@@ -381,7 +381,7 @@ expression: document
       "end_line": 19,
       "line": 19,
       "matched_text": "release candidate",
-      "message": "prerelease reference: release candidate -- user docs describe the released product, and a candidate is gone once the release ships. Name the released version or none.",
+      "message": "prerelease reference: release candidate -- user docs describe the released product, and a prerelease is gone once the release ships. Name the released version or none.",
       "rule_id": "core:docs-discipline.prerelease-reference",
       "severity": "warning",
       "span": {

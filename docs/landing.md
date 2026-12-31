@@ -38,7 +38,7 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 
 - Terminal: One native binary for macOS (arm64) and Linux, and Windows through WSL. `--fix` applies the safe fixes, and `--min-score` sets a score floor. Error and density limits still apply, and an incomplete run exits 2.
 - Editor: `slopvac lsp` sends diagnostics and code actions to any LSP client.
-- CI: A GitHub Action that reports through reviewdog, SARIF code scanning and Code Climate. [Git hooks](https://github.com/slopvac/slopvac/blob/main/docs/hooks.md) for pre-commit, prek, lefthook and hk. [Linter definitions](https://github.com/slopvac/slopvac/blob/main/docs/ci/megalinter-trunk.md) for MegaLinter and Trunk Code Quality.
+- CI: A GitHub Action that reports through reviewdog, SARIF code scanning and Code Climate. [Git hooks](https://github.com/slopvac/slopvac/blob/{{release}}/docs/hooks.md) for pre-commit, prek, lefthook and hk. [Linter definitions](https://github.com/slopvac/slopvac/blob/{{release}}/docs/ci/megalinter-trunk.md) for MegaLinter and Trunk Code Quality.
 - Reports: [{{report_formats}} formats](guides/output-formats.md), from `json` and `sarif` to `junit`, `checkstyle` and `html`.
 
 ## Tuned to *your* house style
