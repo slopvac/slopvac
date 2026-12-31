@@ -8,10 +8,13 @@ second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
 `index.toml` lists the packs with their type, language, hook kind, sentinel, refusal and cards.
-`scripts/docs/validation_plugin_pages.py` renders the docs-site table from it. Each pack has a
-fixture, `fixtures/<fixture>/cases.json`, with the exact expected result of each case. A case
+`scripts/docs/validation_plugin_pages.py` renders the docs-site table from it.
+
+Each pack has a fixture, `fixtures/<fixture>/cases.json`, with the exact expected result of each
+case. A case
 names the packs to install, the config and the input files. Each of its steps names the
-`slopvac` arguments, the exit code and the JSON fields of the output.
+`slopvac` arguments and the exit code, and selects its own checks. A step can check JSON fields
+of the output, or the raw standard output of a reporter; the list of checks follows the walkthrough.
 `{plugin}` in a code fixture stands for the pack id, so the Rust, TypeScript and Python packs of
 one hook kind share one fixture and prove the same behaviour.
 

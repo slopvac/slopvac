@@ -509,3 +509,4 @@ expression: out
 6149	core:ai-tells-structure.contrastive-appositive	4126..4187	"The error is a parser failure, not a syntax error in the file"
 6150	core:ai-tells-structure.absolute-assertion-core	1196..1211	"the only way to"
 6154	core:ai-tells-structure.only-verb-restriction	10..20	"only needs"
+6160	core:ai-tells-structure.negative-guarantee-core	624..642	"Agents never trust"

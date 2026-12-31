@@ -868,3 +868,4 @@ expression: out
 6128	core:prose-craft.versions	9046..9059	"newer version"
 6128	core:prose-craft.versions	9257..9265	"or older"
 6144	core:prose-craft.relative-date	997..1005	"recently"
+6161	core:prose-craft.relative-date	1017..1025	"recently"

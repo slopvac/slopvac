@@ -95,8 +95,9 @@ inputs:
       slopvac version to install, without a leading v. `gh release view -R slopvac/slopvac
       --json tagName -q '.tagName[1:]'` prints the latest one.
       An empty value installs the latest stable release, pinned to its exact version
-      and PyPI sha256 hashes (the log shows both). The Action refuses a slopvac
-      older than 3.0.
+      and PyPI sha256 hashes (the log shows both). When the Action installs
+      slopvac, it refuses one older than 3.0. A `binary` value skips the
+      install and that check, so this input then has no effect.
       Setting it is the reproducible choice, and an explicit value is passed through unchanged.
     required: false
     default: ""
@@ -150,7 +151,10 @@ inputs:
     required: false
     default: "<removed in 3.0>"
   binary:
-    description: Use this slopvac binary instead of installing one from PyPI. For testing an unreleased build.
+    description: >-
+      Use this slopvac binary instead of installing one from PyPI. For testing an
+      unreleased build. The Action skips the install, the hash check and the
+      3.0 version check for it, and runs the file as given.
     required: false
     default: ""
 

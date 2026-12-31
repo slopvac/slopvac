@@ -95,10 +95,13 @@ fn rule_levels_follow_the_content_type() {
         reg.rules("tutorial").unwrap()["prose-craft.future-tense"],
         RuleLevel::Off
     );
-    assert_eq!(
-        reg.rules("explanation").unwrap()["prose-scope.contrastive-inversion-frames"],
-        RuleLevel::Off
-    );
+    let explanation = reg.rules("explanation").unwrap();
+    for id in [
+        "ai-tells-structure.contrastive-inversion-frames",
+        "ai-tells-structure.contrastive-inversion-remainder",
+    ] {
+        assert_eq!(explanation[id], RuleLevel::Off, "{id}");
+    }
     // A content type inherits the consumer tolerance and adds none of its own.
     assert_eq!(
         reg.rules("how-to").unwrap().keys().collect::<Vec<_>>(),

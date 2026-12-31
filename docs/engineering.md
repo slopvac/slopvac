@@ -1262,7 +1262,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Alternatives considered: none was workable, because no second trusted reviewer exists inside or outside the project.
   - Residual risk: an account takeover can approve its own signing run, the same exposure as the release key.
   - Revisit when a second maintainer joins: then turn on `prevent_self_review` and the two-approver rule for code plugins, through environment settings only.
-- Source: Maintainer decision of 2026-11-19, recorded in the design on bead `slopvac-8l4.2.72`. The plugins release workflow is not on main yet. It lands with the environment settings above.
+- Source: Maintainer decision of 2026-11-19, recorded in the design on bead `slopvac-8l4.2.72`. The plugins release workflow, `.github/workflows/plugin-release.yml`, signs in the `plugins-signing` and `plugins-signing-code` environments.
 
 ### Escaping in scripts/action_v3.py
 

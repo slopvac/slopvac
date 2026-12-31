@@ -59,7 +59,7 @@ Trimmed to the blocklist and terms findings. "Our" raises nothing, because the c
 
 <!-- landing: plugins -->
 
-When a setting is not enough, a plugin adds rules, formats or reports. Plugins ship as OCI artifacts, release archives, local folders or git commits, and `.slopvac/plugins.lock` pins each one.
+When a setting is not enough, a plugin adds rules, formats or reports. Plugins ship as OCI artifacts, release archives, local folders or git commits. `.slopvac/plugins.lock` pins the content of each artifact, archive and commit, and the path of a local folder, so commit the folder's contents along with the lock.
 
 ### Data plugins
 

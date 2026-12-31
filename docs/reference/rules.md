@@ -48,6 +48,8 @@ Rules derived from ASD-STE100 cite a rule number only. This page copies no rule 
 
 Weight is how much the findings of a category count in the score, before a config changes it. A category that a config or style sets to off, or that `--disable` or `--category` turns off, has weight 0.
 
+**Ships as** is the level that the rule's definition and the core defaults give it. **Genre levels** names each built-in genre that gives the rule another level. Both come from the core defaults and the built-in genres, without any project configuration. A genre marked `from` takes that level from a genre it extends. A document with no named or detected genre is `consumer`. The ids `reference` and `reference-page` name two different genres.
+
 ## Checked rules
 
 By kind: 114 pattern, 18 substitution, 16 tokens, 14 metric, 6 structure, 5 vocabulary.
@@ -619,8 +621,9 @@ Name the set instead of writing every
 
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** suggestion
+- **Genre levels.** warning in `agent-instructions` (from `reference`), `reference`, `security` (from `reference`); off in `informal`.
 - **Scope.** document
-- **What.** Flags a page that writes "every" more than 3 times per 1,000 words. A time phrase such as "every day" or "every 5 minutes" and "not every" do not count. The finding lists the lines.
+- **What.** Flags a page that writes "every" more than 3 times per 1,000 words, the default threshold, which `rule_thresholds` can change. A time phrase such as "every day" or "every 5 minutes" and "not every" do not count. The finding lists the lines.
 - **Why.** Two of three model families write "every" about eight times as often as the human documents they were drafted from. Each use reads as plain English, so the page rate is the signal: a page full of "every" claims more coverage than it shows.
 - **Fix.** Replace "every X" with the count, the named set or "the X". Keep "every" where the universal is the invariant the reader must rely on, such as a check that runs on each reply.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/blanket-universal-density/>
@@ -661,6 +664,7 @@ Cut the strawman half of a contrastive frame
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** off in `explanation`.
 - **Scope.** prose
 - **What.** Flags a sentence that denies a claim nobody made in order to state its real one.
 - **Why.** The negated half answers a claim nobody made, so the reader reads a strawman before the fact.
@@ -747,6 +751,7 @@ State what a component does, not that it does nothing
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** suggestion in `informal`.
 - **Scope.** prose
 - **Contexts.** skip `expectation`
 - **What.** Flags a side-effect verb with `nothing` as its object, such as `writes nothing` or `installs nothing`, where the sentence could state what the component does.
@@ -777,6 +782,7 @@ State the full behaviour, not a restriction
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** suggestion in `informal`.
 - **Scope.** prose
 - **Contexts.** skip `expectation`
 - **What.** Flags a restrictive `only` before a verb, such as `only prints the plan` or `only reads the record`, whether or not the restriction is accurate.
@@ -955,6 +961,7 @@ Keep commit, PR and ticket references out of a doc body
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** off in `change-comms`; suggestion in `decision-record`, `internal`.
 - **Scope.** prose
 - **What.** Flags a commit, PR or ticket pointer in a doc body, and a sentence that names the release or branch a change landed in.
 - **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
@@ -969,6 +976,7 @@ Keep deltas out of a doc body
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** off in `change-comms`, `informal`; suggestion in `decision-record`.
 - **Scope.** prose
 - **Contexts.** skip `change-note`
 - **What.** Flags a sentence that narrates a change from an earlier version.
@@ -984,6 +992,7 @@ Keep internal references out of consumer docs
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** off in `decision-record`.
 - **Scope.** prose
 - **What.** Flags a pointer to an internal document.
 - **Why.** A pointer to an internal spec or process is something the consumer cannot open or act on.
@@ -998,6 +1007,7 @@ Keep "no longer" change claims out of a doc body
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** off in `change-comms`, `informal`; suggestion in `decision-record`.
 - **Scope.** prose
 - **Contexts.** skip `change-note`
 - **What.** Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase.
@@ -1013,10 +1023,11 @@ Keep prerelease pins out of user docs
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** off in `change-comms`.
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
 - **What.** Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
-- **Why.** User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.
+- **Why.** User docs describe the released product. A pin such as `<version>-rc.<n>` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.
 - **Fix.** Describe the released product, and name no prerelease. A changelog or release note carries that history.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/prerelease-reference/>
@@ -1042,6 +1053,7 @@ Keep pointers to superseded documents out of a doc body
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** off in `change-comms`.
 - **Scope.** sentence
 - **Contexts.** skip `structural-change-note`
 - **What.** Flags a versioned document that the text calls superseded, such as `the v2 docs are superseded`.
@@ -1293,6 +1305,7 @@ Describe what it does now
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** off in `tutorial`.
 - **Scope.** prose
 - **What.** Flags a verb in the future tense.
 - **Why.** A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise.
@@ -1374,6 +1387,7 @@ State what is required
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
+- **Genre levels.** off in `agent-instructions`.
 - **Scope.** prose
 - **What.** Flags a requirement written as a prohibition.
 - **Why.** A requirement stated as a prohibition makes the reader invert it to find what to do, and a non-native reader may need more than one pass.
@@ -1993,6 +2007,7 @@ Move a benchmark result out of the doc
 
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
+- **Genre levels.** suggestion in `decision-record`.
 - **Scope.** paragraph
 - **What.** Flags a benchmark figure in prose.
 - **Why.** A benchmark figure without its conditions gives the reader nothing to act on and goes stale with the code.
@@ -3064,6 +3079,7 @@ Judge whether a contrast names a real alternative
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
+- **Genre levels.** off in `explanation`.
 - **Scope.** paragraph
 - **What.** Checks for a contrast against an alternative nobody proposed.
 - **Why.** A contrast with an alternative nobody proposed delays the statement of what the thing is, and it asks the reader to hold a position they never had.
@@ -3336,6 +3352,7 @@ Judge whether a sentence leans on a superseded document
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
+- **Genre levels.** off in `change-comms`.
 - **Scope.** sentence
 - **What.** Asks the reviewer whether a sentence points to or compares with a replaced version of a document in a form the pattern rule does not catch.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
