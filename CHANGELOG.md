@@ -1,5 +1,42 @@
 # Changelog
 
+## [3.0.0-rc.17](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.16...rc/v3.0.0-rc.17) (2026-12-31)
+
+
+### Features
+
+* **rules:** add core:ai-tells-structure.negative-guarantee-nothing ('&lt;verb&gt;s nothing') ([#1905](https://github.com/slopvac/slopvac/issues/1905)) ([0878d1c](https://github.com/slopvac/slopvac/commit/0878d1cfae4bf73e6b631d25d2f01862b84b8b44))
+* **rules:** add core:ai-tells-structure.only-verb-restriction for 'only &lt;verb&gt;s' ([#1909](https://github.com/slopvac/slopvac/issues/1909)) ([8d5cb93](https://github.com/slopvac/slopvac/commit/8d5cb93aa55f320d74662b5e5627c95a778bd5ce))
+* **rules:** pattern_per_1000_words, blanket-universal-density and [rule_thresholds] ([#1908](https://github.com/slopvac/slopvac/issues/1908)) ([b99538c](https://github.com/slopvac/slopvac/commit/b99538cb0e85a0f089f7dd201a47197f68ba6ee8))
+* **rules:** report "no longer" before a verb in a which or that clause ([#1907](https://github.com/slopvac/slopvac/issues/1907)) ([0d17586](https://github.com/slopvac/slopvac/commit/0d17586cdbcdcf0863242e137bf0c12428dbed5c))
+
+
+### Bug Fixes
+
+* **cases:** never pass or skip a rule case silently (rc.17 coverage findings) ([#1916](https://github.com/slopvac/slopvac/issues/1916)) ([19e3b6a](https://github.com/slopvac/slopvac/commit/19e3b6a33590e20fbb3a48c2c35c4e0f2e2b1eb9))
+* **cli:** show the severities lint applies when there is no config, in rules and explain ([#1890](https://github.com/slopvac/slopvac/issues/1890)) ([59419ee](https://github.com/slopvac/slopvac/commit/59419eef6a19a73070bbb36bf2bf303170bc6067))
+* **cli:** the CLI findings of the GA walkthrough (validate, terms, comment-mode casing) ([#1894](https://github.com/slopvac/slopvac/issues/1894)) ([9aa6c1d](https://github.com/slopvac/slopvac/commit/9aa6c1d2f4680ee2e6e788aa89e34740a827e1c6))
+* **context:** no-longer-change follows history-narration by genre ([#1911](https://github.com/slopvac/slopvac/issues/1911)) ([7af76ec](https://github.com/slopvac/slopvac/commit/7af76ec42af7c8f7c3ca53388dcbb44865ecda02))
+* **plugins:** close the publisher-key pinning gaps of the [#839](https://github.com/slopvac/slopvac/issues/839) review ([#1897](https://github.com/slopvac/slopvac/issues/1897)) ([7dc7758](https://github.com/slopvac/slopvac/commit/7dc7758dd2d71497f8cc220beed6728b70c439e3))
+* **plugins:** record code-plugin trust under the held pins, and make unlocked recording test-only ([#1913](https://github.com/slopvac/slopvac/issues/1913)) ([f66ff1f](https://github.com/slopvac/slopvac/commit/f66ff1f30ece5b7f0c87fb540227392512847170))
+* **plugins:** show the key id, pin command and listed fingerprint on a first-use refusal ([#1900](https://github.com/slopvac/slopvac/issues/1900)) ([f3f850f](https://github.com/slopvac/slopvac/commit/f3f850ffa57a431cb3e8c3313013f109f8286ad8))
+* **plugins:** the plugin CLI findings of the GA walkthrough (listing limits, write and revocation errors, plugins new) ([#1902](https://github.com/slopvac/slopvac/issues/1902)) ([afc2004](https://github.com/slopvac/slopvac/commit/afc200436bf981918f3a9c727b81fb815e2a3192))
+* stop naming the removed --profile option, and build the docs site for the files it embeds ([#1895](https://github.com/slopvac/slopvac/issues/1895)) ([820476b](https://github.com/slopvac/slopvac/commit/820476bcf68510716cea9dd2dad3bfcebab6a890))
+* stop naming the shell installer in user-visible text, and accept the nightly corpus spans ([#1901](https://github.com/slopvac/slopvac/issues/1901)) ([1a22311](https://github.com/slopvac/slopvac/commit/1a22311debd9e072a0549eba8f279310d21571e1))
+
+
+### Documentation
+
+* **contract:** fix the docs council findings in the contract and schemas ([#1893](https://github.com/slopvac/slopvac/issues/1893)) ([3666985](https://github.com/slopvac/slopvac/commit/3666985043d3b59b795723ba48f06a4f3ef646c8))
+* **contract:** R27 states how Bun 1.5 reuses its addon copy; require Bun 1.2.13 or later ([#1889](https://github.com/slopvac/slopvac/issues/1889)) ([24b70fe](https://github.com/slopvac/slopvac/commit/24b70fea4a3bef206e6be8443ae28cf300b38693))
+* fix the docs council findings in the guides, CI docs and site routes ([#1896](https://github.com/slopvac/slopvac/issues/1896)) ([d9e3e40](https://github.com/slopvac/slopvac/commit/d9e3e405f76b70b88f9ee1f109a609be6c3468e3))
+* fix the docs council findings in the README, examples, packages, action and site ([#1892](https://github.com/slopvac/slopvac/issues/1892)) ([743a152](https://github.com/slopvac/slopvac/commit/743a1524d24752b3c5d44a9c16d3ce7b7148978d))
+* fix the rc.17 docs pre-pass findings ([#1914](https://github.com/slopvac/slopvac/issues/1914)) ([1762c3d](https://github.com/slopvac/slopvac/commit/1762c3dae283fea87bc3a892f990295b98685580))
+* **journeys:** show the rc.17 claim rules and rule_thresholds, and install the released slopvac ([#1912](https://github.com/slopvac/slopvac/issues/1912)) ([c1fe337](https://github.com/slopvac/slopvac/commit/c1fe337b6609936cecaa9dcfd24ab56cb64b8da5))
+* name no pinned version or digest in the user docs (owner rule) ([#1899](https://github.com/slopvac/slopvac/issues/1899)) ([c6e1ca4](https://github.com/slopvac/slopvac/commit/c6e1ca4e84c87653a2ca5f04a334556fe7237f51))
+* ship 3.0.0 without the shell installer (owner-approved) ([#1898](https://github.com/slopvac/slopvac/issues/1898)) ([2a23caf](https://github.com/slopvac/slopvac/commit/2a23caf7cc944dee08b8485556fdf8218bbf1791))
+* state each '&lt;verb&gt;s nothing' guarantee as the scope its test checks ([#1903](https://github.com/slopvac/slopvac/issues/1903)) ([f070ea5](https://github.com/slopvac/slopvac/commit/f070ea5699ac89fd3d7d04e0680a3f64ccc4854d))
+
 ## [3.0.0-rc.16](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.15...rc/v3.0.0-rc.16) (2026-12-30)
 
 
