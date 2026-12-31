@@ -452,5 +452,7 @@ The mapping:
 3.0 removes `tiers`.
 The converter drops the field from every instance.
 With `--tiers-out` it writes the 2.x per-profile dispositions as one JSON file keyed by `<category>.<rule>`.
-The profile mapping turns each disposition into a rule entry of the legacy style for that profile (`core:legacy-strict`, `core:legacy-normal` or `core:legacy-relaxed`), and every profile's `severity_shift` is 0.
-[profiles.md](profiles.md), section 1, defines that mapping.
+The profile mapping carries each disposition into the legacy style for that profile (`core:legacy-strict`, `core:legacy-normal` or `core:legacy-relaxed`), and every profile's `severity_shift` is 0.
+A disposition does not always become a rule entry.
+An enforced checked rule needs none, and an advisory rule needs one only where its category level is higher.
+[profiles.md](profiles.md), section 1, defines when the mapping writes an entry.

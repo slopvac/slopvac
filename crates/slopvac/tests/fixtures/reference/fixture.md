@@ -22,6 +22,8 @@ Rules derived from ASD-STE100 cite a rule number only. This page copies no rule 
 
 Weight is how much the findings of a category count in the score, before a config changes it. A category that a config or style sets to off, or that `--disable` or `--category` turns off, has weight 0.
 
+**Ships as** is the level that the rule's definition and the core defaults give it. **Genre levels** names each built-in genre that gives the rule another level, for a document of that genre in a project that does not set the rule. A genre marked `from` takes that level from a genre it extends. A document with no named or detected genre is `consumer`. The ids `reference` and `reference-page` name two different genres.
+
 ## Checked rules
 
 By kind: 3 tokens.

@@ -56,7 +56,7 @@ Usage: slopvac lint [OPTIONS] [PATH]...
 | `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
 | `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
 | `--fix` | Apply safe replacements. |
-| `--dry-run` | With `--fix`, print the diff of each fix and write nothing. It takes a text-shaped format and refuses `--out` and `--open`. |
+| `--dry-run` | With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes a text-shaped format and refuses `--out` and `--open`. |
 | `--verbose` | Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats. |
 | `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |

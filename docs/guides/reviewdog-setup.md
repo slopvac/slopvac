@@ -51,7 +51,7 @@ The second workflow, [`examples/github-workflow-fork-comment.yml`](../../example
 
 <!-- embed: file/workflow-fork-comment -->
 
-This second workflow is an adaptation of the `comment-v3` job of the `reviewdog.yml` that this repository used to run. It has not been run as written, so test it on a pull request before you rely on it. The original job also checked that the pull request was ready for review before it downloaded anything.
+This second workflow has not been run end to end as written, so test it on a pull request before you rely on it. You can also make it check that the pull request is ready for review before it downloads anything.
 
 The write token is a GitHub App installation token with only `pull-requests: write`. The workflow mints it in its own step after the artifact is handled (see [engineering.md](../engineering.md)), so the steps that unpack and validate the archive run without it. The posting step holds it and reads the validated report, which is still data that the pull request author wrote. The pinned reviewdog binary consumes that report.
 
@@ -71,6 +71,6 @@ When the comments do not appear as expected, find the symptom in the table:
 | --- | --- |
 | No comments, annotations instead | The token is read-only, as on a fork, or the pull request is from a bot. Use two workflows. |
 | `changed-files-only` fails under `pull_request_target` | The checkout holds only the base branch. See "Pull requests from forks" in github-action.md. |
-| The comment job finds no artifact | The lint job wrote no report: no prose file changed, or the lint step never ran. The artifact can also have expired. |
+| The comment job finds no artifact | The lint job wrote no report, because the lint step never ran. The artifact can also have expired. A lint job that sets `changed-files-only`, which the template does not, also writes none when no prose file changed. |
 | The comment job succeeds without a comment | The report is empty, because the lint found nothing on the files it checked. |
 | The job fails and there is no lint output | `plugins sync` failed, so lint never ran. Run `slopvac plugins sync` outside CI and commit `.slopvac/plugins.lock`. |

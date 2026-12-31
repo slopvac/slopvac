@@ -17,6 +17,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::guarded_write::write_guarded;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
+use slopvac_config::{Presets as _, Resolved, Setting};
 use slopvac_engine::{disable_directive, enable_directive};
 use slopvac_fs::{InputKind, MAX_DOCUMENT_BYTES, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog as _;
@@ -273,6 +274,13 @@ pub(crate) fn render(catalog: &Catalog) -> String {
          `--category` turns off, has weight 0."
             .into(),
         String::new(),
+        "**Ships as** is the level that the rule's definition and the core defaults give it. \
+         **Genre levels** names each built-in genre that gives the rule another level, for a \
+         document of that genre in a project that does not set the rule. A genre marked `from` \
+         takes that level from a genre it extends. A document with no named or detected genre \
+         is `consumer`. The ids `reference` and `reference-page` name two different genres."
+            .into(),
+        String::new(),
         "## Checked rules".into(),
         String::new(),
         format!("By kind: {}.", kind_counts(&checked)),
@@ -412,12 +420,14 @@ fn kind_blurb(kind: MatchKind) -> &'static str {
 fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
     // The core config layer turns some rules off, such as the STE categories. A category entry
     // never sets a judgement rule's level (docs/contract/profiles.md).
-    let core = slopvac_config::Resolved::from_layers([slopvac_config::core_defaults()]);
+    let built_in = built_in_genres();
     let core_off = |rule: &LoadedRule| {
         let id = rule.id().as_str();
         let category = (rule.kind() != MatchKind::Judgement)
             .then(|| id.rsplit_once('.').map_or(id, |(c, _)| c));
-        core.level(id, category)
+        built_in
+            .core
+            .level(id, category)
             .is_some_and(|l| l.level == slopvac_config::ConfigLevel::Off)
     };
     let mut lines = vec![disable_directive().to_owned(), String::new()];
@@ -437,7 +447,7 @@ fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
             let ships_off = off
                 .contains(&CategoryName::of(&rule.id().plugin_id(), rule.category()))
                 || core_off(rule);
-            lines.extend(rule_section(rule, ships_off));
+            lines.extend(rule_section(rule, ships_off, &built_in));
         }
     }
     lines.extend([enable_directive().to_owned(), String::new()]);
@@ -519,6 +529,141 @@ fn ships_as(rule: &LoadedRule, ships_off: bool) -> String {
     }
 }
 
+/// One built-in genre, with the settings that its chain applies over the core defaults.
+struct BuiltInGenre {
+    /// The genre id, such as `reference`.
+    id: &'static str,
+    /// The ids of the genres of its chain, lowest first and the genre itself last, one for
+    /// each of `layers`.
+    chain: Vec<&'static str>,
+    /// The settings of each genre of the chain, as a run applies them.
+    layers: Vec<Vec<Setting>>,
+    /// The core defaults with every layer of the chain applied.
+    resolved: Resolved,
+}
+
+/// The core defaults, and the built-in genres in id order.
+struct Genres {
+    /// The core defaults alone.
+    core: Resolved,
+    /// The built-in genres, loaded at the first rule of the `core` plugin.
+    genres: std::cell::OnceCell<Vec<BuiltInGenre>>,
+}
+
+/// The core defaults, and the built-in genres to load when a rule needs them.
+fn built_in_genres() -> Genres {
+    Genres {
+        core: Resolved::from_layers([slopvac_config::core_defaults()]),
+        genres: std::cell::OnceCell::new(),
+    }
+}
+
+/// The built-in genres, in id order.
+fn load_genres() -> Vec<BuiltInGenre> {
+    let registry = crate::lint_settings::genre_registry();
+    let presets = crate::lint_settings::core_presets();
+    let mut out: Vec<BuiltInGenre> = registry
+        .ids()
+        .into_iter()
+        .filter_map(|key| {
+            let id = registry.spec(key)?.id.as_str();
+            let chain: Vec<&str> = registry
+                .chain(key)
+                .ok()?
+                .iter()
+                .map(|g| g.id.as_str())
+                .collect();
+            let layers = presets.genre_chain(id);
+            let resolved = Resolved::from_layers(
+                std::iter::once(slopvac_config::core_defaults()).chain(layers.iter().cloned()),
+            );
+            Some(BuiltInGenre {
+                id,
+                chain,
+                layers,
+                resolved,
+            })
+        })
+        .collect();
+    out.sort_by_key(|g| g.id);
+    out
+}
+
+/// A built-in genre that gives a rule another level than the one it ships at.
+#[derive(Debug, PartialEq, Eq)]
+struct GenreLevel {
+    /// The genre id.
+    genre: &'static str,
+    /// The level the genre gives the rule, as config spells it.
+    level: &'static str,
+    /// The genre of the chain that sets the level, when it is a genre that `genre` extends.
+    from: Option<&'static str>,
+}
+
+/// The built-in genres that give `rule` another level than it ships at, without project
+/// overrides, in genre order. The level of each genre is the one its chain resolves over the
+/// core defaults, inheritance included, as for a document of that genre.
+fn genre_levels(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<GenreLevel> {
+    // The built-in genres are files of the core plugin, and a run qualifies their bare keys to
+    // `core`, so they set the levels of core rules only.
+    if rule.id().plugin_id().as_str() != slopvac_model::RESERVED_ID {
+        return Vec::new();
+    }
+    let id = rule.id().as_str();
+    let category =
+        (rule.kind() != MatchKind::Judgement).then(|| id.rsplit_once('.').map_or(id, |(c, _)| c));
+    let shipped = if ships_off {
+        "off".to_owned()
+    } else {
+        word(&rule.rule().severity)
+    };
+    let named = |resolved: &Resolved| resolved.level(id, category).map(|l| l.level.as_str());
+    // A rule that the core defaults name ships at their level.
+    let shipped = named(&genres.core).map_or(shipped, str::to_owned);
+    genres
+        .genres
+        .get_or_init(load_genres)
+        .iter()
+        .filter_map(|genre| {
+            let level = named(&genre.resolved).filter(|level| *level != shipped)?;
+            // The highest genre of the chain whose own settings name the rule or its category.
+            let from = genre
+                .layers
+                .iter()
+                .zip(&genre.chain)
+                .rev()
+                .find(|(layer, _)| named(&Resolved::from_layers([(*layer).clone()])).is_some())
+                .map(|(_, from)| *from)
+                .filter(|from| *from != genre.id);
+            Some(GenreLevel {
+                genre: genre.id,
+                level,
+                from,
+            })
+        })
+        .collect()
+}
+
+/// The `Genre levels` item for `levels`: each level with the genres that give it.
+fn genre_line(levels: &[GenreLevel]) -> Option<String> {
+    let mut by_level: Vec<(&str, Vec<String>)> = Vec::new();
+    for l in levels {
+        let name = match l.from {
+            Some(from) => format!("`{}` (from `{from}`)", l.genre),
+            None => format!("`{}`", l.genre),
+        };
+        match by_level.iter_mut().find(|(level, _)| *level == l.level) {
+            Some((_, names)) => names.push(name),
+            None => by_level.push((l.level, vec![name])),
+        }
+    }
+    let parts: Vec<String> = by_level
+        .into_iter()
+        .map(|(level, names)| format!("{level} in {}", names.join(", ")))
+        .collect();
+    (!parts.is_empty()).then(|| format!("- **Genre levels.** {}.", parts.join("; ")))
+}
+
 /// The What, Why and Fix items of `r`, each when the rule states it. What and Why go
 /// through [`slopvac_sanitize::line`], which escapes a control or bidi character and leaves
 /// the Markdown of the bundled text as written.
@@ -534,7 +679,7 @@ fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
 }
 
 /// The section of `rule`.
-fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
+fn rule_section(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<String> {
     let r = rule.rule();
     let mut lines = vec![
         format!("#### `{}`", rule.id()),
@@ -547,8 +692,9 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
             kind_blurb(rule.kind())
         ),
         format!("- **Ships as.** {}", ships_as(rule, ships_off)),
-        format!("- **Scope.** {}", word(&r.scope)),
     ];
+    lines.extend(genre_line(&genre_levels(rule, ships_off, genres)));
+    lines.push(format!("- **Scope.** {}", word(&r.scope)));
     if r.text_type != slopvac_text::TextType::Any {
         lines.push(format!("- **Applies to.** {} text", word(&r.text_type)));
     }
@@ -696,6 +842,75 @@ mod tests {
         assert_eq!(
             render(&fixture()),
             include_str!("../tests/fixtures/reference/fixture.md")
+        );
+    }
+
+    /// A genre whose chain sets another level than the rule ships at is listed with it, and
+    /// with the genre of the chain whose own entry sets it when that is a genre it extends. A
+    /// genre that keeps the shipped level is not listed.
+    #[test]
+    fn a_genre_that_changes_a_level_is_listed_with_the_genre_it_takes_it_from() {
+        let cat = r#"{"schema_version":3,"id":"c","title":"T","description":"d",
+            "rules":[{"id":"r","name":"N","message":"m","severity":"suggestion",
+             "scope":"prose","match":{"kind":"tokens","tokens":["zzz"]},
+             "ai_signal":"none","ai_signal_source":"unmeasured","citation":{"source":"s"}}]}"#;
+        let set = RuleSet::from_sources(
+            &PluginId::new(slopvac_model::RESERVED_ID).expect("a plugin id"),
+            [(PathBuf::from("c.json"), cat.to_owned())],
+            &CompileOptions::default(),
+        )
+        .expect("the fixture loads");
+        let catalog = Catalog::from_sets(vec![set]);
+        let rule = catalog.rules().next().expect("the fixture has a rule");
+        let entry = |key: &str, level: &str| Setting {
+            path: key.split(' ').map(str::to_owned).collect(),
+            value: serde_json::Value::String(level.to_owned()),
+            source: slopvac_config::bare_source(slopvac_model::ConfigLayer::Genre),
+            renamed: None,
+        };
+        let genre = |id, chain: Vec<&'static str>, layers: Vec<Vec<Setting>>| BuiltInGenre {
+            id,
+            chain,
+            resolved: Resolved::from_layers(layers.iter().cloned()),
+            layers,
+        };
+        let genres = Genres {
+            core: Resolved::from_layers([slopvac_config::core_defaults()]),
+            genres: [
+                genre(
+                    "base",
+                    vec!["base"],
+                    vec![vec![entry("rules core:c.r", "warning")]],
+                ),
+                genre(
+                    "child",
+                    vec!["base", "child"],
+                    vec![vec![entry("rules core:c.r", "warning")], vec![]],
+                ),
+                genre("plain", vec!["plain"], vec![vec![]]),
+                genre(
+                    "quiet",
+                    vec!["quiet"],
+                    vec![vec![entry("categories core:c severity", "off")]],
+                ),
+                genre(
+                    "same",
+                    vec!["same"],
+                    vec![vec![entry("rules core:c.r", "suggestion")]],
+                ),
+            ]
+            .into_iter()
+            .collect::<Vec<_>>()
+            .into(),
+        };
+        let level = |genre, level, from| GenreLevel { genre, level, from };
+        assert_eq!(
+            genre_levels(rule, false, &genres),
+            [
+                level("base", "warning", None),
+                level("child", "warning", Some("base")),
+                level("quiet", "off", None),
+            ]
         );
     }
 

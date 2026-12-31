@@ -331,7 +331,7 @@ grep -cxF -- "+$(sed 's/in order to/to/; s/utilize/use/' f.md)" dry.out || true
 
 - **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `utilize` and `in order to`, and one `+` line that holds `use` and `to` in their place. Both counts are `1`: the diff removes the whole old line and adds exactly that line with `use` for `utilize` and `to` for `in order to`, and no other change.
 - **Expect (negative):** `--dry-run` writes nothing: the copy keeps every byte, and no file appears next to it.
-- **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and write nothing), `docs/contract/config.md` section 1.3.4.
+- **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and leave the linted files unchanged), `docs/contract/config.md` section 1.3.4.
 
 ### S19 -- Refuse --dry-run without a text report {#S19}
 
@@ -390,7 +390,7 @@ for rule, severity in sorted((x["rule_id"], x["severity"]) for x in docs[0]["fin
     print(rule, severity)' "$f.md"; done
 ```
 
-- **Expect:** `default: exit=1`, then `checked default.md`, `core:ai-tells-structure.blanket-universal-density suggestion`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `informal: exit=0`, because the `informal` gate sets no error limit, then `checked informal.md`, `core:ai-tells-structure.negative-guarantee-nothing suggestion`, `core:ai-tells-structure.only-verb-restriction suggestion` and `core:docs-discipline.no-longer-change error`, with no `blanket-universal-density` line. `reference: exit=1`, then `checked reference.md`, `core:ai-tells-structure.blanket-universal-density warning`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `quiet: exit=0` prints, then `checked quiet.md` and no rule line. A report that does not parse, or that does not list the linted file, stops the step.
+- **Expect:** `default: exit=1`, then `checked default.md`, `core:ai-tells-structure.blanket-universal-density suggestion`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `informal: exit=0`, then `checked informal.md`, `core:ai-tells-structure.negative-guarantee-nothing suggestion` and `core:ai-tells-structure.only-verb-restriction suggestion`, with no `blanket-universal-density` or `no-longer-change` line, because the `informal` genre turns both off. `reference: exit=1`, then `checked reference.md`, `core:ai-tells-structure.blanket-universal-density warning`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `quiet: exit=0` prints, then `checked quiet.md` and no rule line. A report that does not parse, or that does not list the linted file, stops the step.
 - **Expect (negative):** an exceptive `nothing except`, "the only reader", a `no longer` after `confirms that` and the time phrases "every 5 minutes" and "not every" give no finding from the four rules.
 - **Trace:** `docs/reference/rules.md` (`core:ai-tells-structure.negative-guarantee-nothing`, `core:ai-tells-structure.only-verb-restriction`, `core:ai-tells-structure.blanket-universal-density`, `core:docs-discipline.no-longer-change`), `crates/slopvac-context/src/builtin/genres/informal.yaml` and `reference.yaml`, PR #1905, PR #1907, PR #1908, PR #1909.
 
@@ -402,7 +402,7 @@ for rule, severity in sorted((x["rule_id"], x["severity"]) for x in docs[0]["fin
 - SC4: Steps S11 and S12 scope the report to the changed lines: S11 gives 1 file and 1 line, S12 gives 3 files and 3 lines.
 - SC5: Steps S13 to S19 change only `fix.md`, write files only at the paths that the steps name, and leave `dry.md`, `dry2.md` and the clean file byte for byte unchanged.
 - SC6: Step S20 shows each of the 5 `terms.files` and `terms.blocklists` entries as the label of its class, and 0 of the 4 secret strings of the config reach the JSON, its standard error or the text.
-- SC7: Step S21 reports 4 rules at their `consumer` levels, 3 under `informal` and 4 under `reference`, and 0 of them on the quiet page.
+- SC7: Step S21 reports 4 rules at their `consumer` levels, 2 under `informal` and 4 under `reference`, and 0 of them on the quiet page.
 
 ## Known gaps
 

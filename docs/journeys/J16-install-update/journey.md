@@ -1,13 +1,13 @@
 ---
 id: J16
 title: Install, update and extend the shell
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
 surfaces: [install, completions, man, self-update]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory, docs/release/candidates.md, docs/release/distribution.md, docs/reference/cli.md, docs/contract/policies.md]
+trace: [docs/design/0003-release-validation.md#inventory, README.md, docs/release/candidates.md, docs/release/distribution.md, docs/reference/cli.md, docs/contract/policies.md]
 ---
 
 ## Goal
@@ -28,10 +28,12 @@ export PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR="$JROOT/pip-cache" PIP_DISABLE_PI
 J="$JROOT/work/j16"; rm -rf "$J"; mkdir -p "$J"
 OUT="$J/out.txt"
 WANT="slopvac $SLOPVAC_SEMVER"
+SPEC="slopvac${SLOPVAC_PIN:+==$SLOPVAC_PIN}"
 render() { if command -v mandoc > /dev/null 2>&1; then mandoc -Tascii "$1"; else groff -man -Tascii "$1"; fi; }
 ```
 
 - P3: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+- P4: Version selection belongs to the harness, not to the user procedure. A run that verifies a candidate sets `SLOPVAC_PIN` to its version, such as `export SLOPVAC_PIN="$SLOPVAC_VERSION"`, before the block of P2, so that S2 and S3 install the version under test. A run that verifies a stable release leaves `SLOPVAC_PIN` unset, and S2 and S3 run the README commands as written.
 
 ## Steps
 
@@ -52,49 +54,49 @@ echo "candidate version"
 - **Expect (negative):** the last line is not a 2.x version line (`slopvac, version 2.x`): the pin selects the candidate, not the stable release.
 - **Trace:** `docs/release/candidates.md` (Install a candidate: the first command pins one candidate).
 
-### S2 -- Install the candidate with uv tool install {#S2}
+### S2 -- Install with uv tool install {#S2}
 
-- **Do:** run `uv tool install --prerelease allow slopvac` with the tool directory and the executable directory in scratch, and run the installed executable.
+- **Do:** run `uv tool install slopvac`, as the README says, with the tool directory and the executable directory in scratch, and run the installed executable. The command takes no prerelease flag. `$SPEC` is `slopvac` unless the harness of a release-verification run pins the version under test (P4).
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
-sv_run "uv tool" "$OUT" uv tool install --no-config --prerelease allow --default-index https://pypi.org/simple --python "$VENV/bin/python" slopvac
+sv_run "uv tool" "$OUT" uv tool install --no-config --default-index https://pypi.org/simple --python "$VENV/bin/python" "$SPEC"
 test "$sv_rc" -eq 0
 ls "$UV_TOOL_BIN_DIR"
 V="$("$UV_TOOL_DIR/slopvac/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))')"
 echo "$V"
-if test "$V" = "$SLOPVAC_VERSION"; then echo "metadata matches the candidate"; else echo "mismatch: newest release is $V, the candidate is $SLOPVAC_VERSION"; fi
+if test "$V" = "$SLOPVAC_VERSION"; then echo "metadata matches the release under test"; else echo "mismatch: the install is $V, the release under test is $SLOPVAC_VERSION"; fi
 L="$("$UV_TOOL_BIN_DIR/slopvac" --version)"
 echo "$L"
-if test "$L" = "$WANT"; then echo "version line matches the candidate"; else echo "mismatch: the executable prints $L, the candidate prints $WANT"; fi
+if test "$L" = "$WANT"; then echo "version line matches the release under test"; else echo "mismatch: the executable prints $L, the release under test prints $WANT"; fi
 ```
 
-- **Expect:** `uv tool exit=0` prints, then `slopvac` for the directory listing, the wheel version `$SLOPVAC_VERSION` from the metadata of the tool environment and `metadata matches the candidate`, then the version line and `version line matches the candidate`. When a newer release is on PyPI, the step prints `mismatch: newest release is ...` instead, and the run records that mismatch: it is a result, not a pass of S2.
+- **Expect:** `uv tool exit=0` prints, then `slopvac` for the directory listing, the wheel version `$SLOPVAC_VERSION` from the metadata of the tool environment and `metadata matches the release under test`, then the version line and `version line matches the release under test`. When the install is another version, the step prints `mismatch: the install is ...` instead, and the run records that mismatch: it is a result, not a pass of S2.
 - **Expect (negative):** the executable sits in the scratch directory `$UV_TOOL_BIN_DIR`, and the run installs nothing outside `$JROOT`.
-- **Trace:** `docs/release/candidates.md` (the second command takes the newest release, candidates included).
+- **Trace:** `README.md` (Install: `uv tool install slopvac`).
 
-### S3 -- Install the candidate with pip install --pre {#S3}
+### S3 -- Install with pip install {#S3}
 
-- **Do:** create a venv in scratch, run `pip install --pre slopvac` there with PyPI as the only index, and run the installed executable.
+- **Do:** create a venv in scratch, run `pip install slopvac` there, as the README says, with PyPI as the only index, and run the installed executable. The command takes no `--pre` flag, and `$SPEC` is set as in S2.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
 python3 -m venv "$J/pipvenv"
-sv_run "pip" "$OUT" "$J/pipvenv/bin/pip" install --pre --only-binary :all: --no-cache-dir --index-url https://pypi.org/simple slopvac
+sv_run "pip" "$OUT" "$J/pipvenv/bin/pip" install --only-binary :all: --no-cache-dir --index-url https://pypi.org/simple "$SPEC"
 test "$sv_rc" -eq 0
 V="$("$J/pipvenv/bin/python" -c 'import importlib.metadata as m; print(m.version("slopvac"))')"
 echo "$V"
-if test "$V" = "$SLOPVAC_VERSION"; then echo "metadata matches the candidate"; else echo "mismatch: newest release is $V, the candidate is $SLOPVAC_VERSION"; fi
+if test "$V" = "$SLOPVAC_VERSION"; then echo "metadata matches the release under test"; else echo "mismatch: the install is $V, the release under test is $SLOPVAC_VERSION"; fi
 L="$("$J/pipvenv/bin/slopvac" --version)"
 echo "$L"
-if test "$L" = "$WANT"; then echo "version line matches the candidate"; else echo "mismatch: the executable prints $L, the candidate prints $WANT"; fi
+if test "$L" = "$WANT"; then echo "version line matches the release under test"; else echo "mismatch: the executable prints $L, the release under test prints $WANT"; fi
 ```
 
-- **Expect:** `pip exit=0` prints, then the wheel version `$SLOPVAC_VERSION` from the metadata of the venv and `metadata matches the candidate`, then the version line and `version line matches the candidate`. When a newer release is on PyPI, the step prints `mismatch: newest release is ...` instead, and the run records that mismatch: it is a result, not a pass of S3.
+- **Expect:** `pip exit=0` prints, then the wheel version `$SLOPVAC_VERSION` from the metadata of the venv and `metadata matches the release under test`, then the version line and `version line matches the release under test`. When the install is another version, the step prints `mismatch: the install is ...` instead, and the run records that mismatch: it is a result, not a pass of S3.
 - **Expect (negative):** pip builds nothing from source (`--only-binary :all:` accepts a wheel only).
-- **Trace:** `docs/release/candidates.md` (the third command).
+- **Trace:** `README.md` (Install: `pip install slopvac`).
 
 ### S4 -- Verify the release archives and their signatures {#S4}
 
@@ -457,12 +459,12 @@ echo "more than the top page"
 
 ## Success criteria
 
-- SC1: S1, S2 and S3 each install the candidate and print its version line (3 routes, 3 version lines).
+- SC1: S1, S2 and S3 each install the release under test and print its version line (3 routes, 3 version lines).
 - SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (Bash, Zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
-- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
+- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the release under test, or print a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
 
 ## Known gaps
 
@@ -471,7 +473,7 @@ echo "more than the top page"
 - G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
 - G4: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
 - G5: The mise route (`mise use pipx:slopvac`) and the release archives through `cargo binstall` have no step. A maintainer has not confirmed this gap.
-- G6: S2 and S3 compare the installed metadata with `SLOPVAC_VERSION`. When a newer candidate is on PyPI they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
+- G6: S2 and S3 compare the installed metadata with `SLOPVAC_VERSION`. When the install is another version, as for a stable run while a newer stable release is on PyPI, they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
 
 ## Delta log
 
@@ -486,3 +488,6 @@ echo "more than the top page"
 - **Δ3** 2026-12-31 · S8, S9, S10 · behavior-change
   3.0.0 ships no shell installer. S9 reaches the replacement path of `self update` through a hand-written cargo-dist receipt. S10 reads the asset lists of the exact stable and candidate tags and expects no `slopvac-installer.sh` in them. It also checks that the Homebrew formula names the stable tag.
   Evidence: `docs/contract/policies.md` (section 1.2.1), `docs/contract/threat-model.md` (K16 retired), `docs/release/distribution.md` · by: drop-installer worker
+- **Δ4** 2026-12-31 · S2, S3 · behavior-change
+  S2 and S3 run the README install commands, `uv tool install slopvac` and `pip install slopvac`, with no prerelease flag. A release-verification run selects the version under test in its harness, through `SLOPVAC_PIN` (P4).
+  Evidence: `README.md` (Install), `docs/journeys/README.md` (the `cli-rc-wheel` recipe) · by: rc.17 docs pre-pass

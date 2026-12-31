@@ -118,7 +118,9 @@ Pass any id from the `slopvac rules` list to `explain`.
 Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nearest config to each
 file applies its settings to that file, its `plugins`, `[hooks]` and `[formats]` included. A config
 that lists plugins takes them from the lockfile under its own directory, so run
-`slopvac plugins sync` there, or lint exits 2 with `plugin-not-locked`. `--config` gives every file
+`slopvac plugins sync` there, or lint exits 2 with `plugin-not-locked`. One exception: a nested
+config that extends the `slopvac.toml` of a directory above it and keeps that file's list uses the
+lock of that directory. `--config` gives every file
 one config. A run with a plugin reporter needs a single config: with several, it exits 2 with
 `reporter-config-ambiguous`. The file can set:
 
@@ -304,7 +306,9 @@ reporters, fixers, scorers, model providers and recipes. The
 [publishing plugins](docs/guides/publishing-plugins.md) covers releases.
 
 Plugins are OCI artifacts on GHCR or any registry. Release archives, local folders, and git commits
-also work. `.slopvac/plugins.lock` records the version, source, and digest of each plugin.
+also work. `.slopvac/plugins.lock` records the version and source of each plugin, and the content
+digest of each OCI, release archive and git source. A local folder has no digest in the lock: a run
+reads the folder as it stands, so commit the folder's contents together with the lock.
 
 ### Registry logins
 
@@ -360,10 +364,18 @@ commit, and the trust hash covers the content.
 
 slopvac refuses to load a code plugin until it is trusted. The refusal prints the command. It is `slopvac plugins trust <id>`, where `<id>` is the plugin id. The command needs the id.
 
-Trust is recorded per content hash. Only these record trust: `plugins trust`, and a `SLOPVAC_TRUST`
-variable that a person wrote into the CI configuration. `plugins sync` and `plugins update` never
-record trust. Agents never trust on your behalf. `plugins new`, `validate`, `test`, and `publish` build
-and release your own plugins.
+Only `plugins trust` records trust. What a record covers depends on the plugin:
+
+- A code plugin, and a data plugin from an OCI artifact, archive or git commit, is trusted by its
+  content hash. A changed tree needs trust again.
+- A data plugin in a project folder that a run reads in place is trusted by the folder's location.
+  A later edit to its files needs no new trust, so the record does not vouch for the contents.
+
+In CI, a `SLOPVAC_TRUST` variable that a person wrote into the CI configuration authorizes the run
+that reads it and stores no record. For a project folder it names the plugin id and the path, and it
+authorizes whatever folder stands at that path in the checkout. `plugins sync` and `plugins update`
+record no trust, and an agent records none on your behalf. `plugins new`, `validate`, `test`, and
+`publish` build and release your own plugins.
 
 ## Upgrade from 2.x
 

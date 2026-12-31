@@ -32,8 +32,8 @@ You do not always need to run setup yourself. `slopvac init` runs the same setup
 A plugin recipe supports a harness that slopvac does not ship. The recipe plans the files for that harness, and slopvac writes them only when you ask it to. Follow these steps:
 
 1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) explains trust.
-2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan for you to read, and step 3 applies it with `--apply`. Add `--diff` to see the content of each file.
-3. Run the command again with `--apply` to write the plan. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
+2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan for you to read. The preview runs the plugin with your rights, and slopvac itself writes no file. Add `--diff` to see the content of each file.
+3. Run the command again with `--apply`. It runs the recipe again and writes the plan that this run returns, which is not a saved copy of the preview. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
 4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 
 The [CLI reference](../reference/cli.md) lists the setup flags, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.json) name each refusal.

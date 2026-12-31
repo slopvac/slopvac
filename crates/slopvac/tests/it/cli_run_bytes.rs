@@ -13,7 +13,7 @@ use slopvac_cli::env::MapEnv;
 use slopvac_cli::main_with_io;
 use snapbox::cmd::{Command, cargo_bin};
 
-const PROFILE: &str = "error[removed-option]: --profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.\n";
+const PROFILE: &str = "error[removed-option]: --profile is removed in 3.0. In slopvac.toml, set `profile` for the thresholds and `styles = [\"core:legacy-<profile>\"]` for the 2.x rule levels; `slopvac migrate --preserve-behavior` writes both from a 2.x config.\n";
 const BINARY: &str = "error[removed-option]: --binary is removed in 3.0. Vale is gone.\n";
 const RULES_DIR: &str = "error[removed-option]: --rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts.\n";
 const NO_VALE: &str = "error[removed-option]: --no-vale is removed in 3.0. Vale is gone.\n";

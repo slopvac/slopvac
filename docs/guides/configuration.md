@@ -108,26 +108,30 @@ The `locale` and `min_score` settings come from the extended root, and the `prof
 
 A document can carry its own settings, after the project layers and before the command line:
 
-- Front matter. A `slopvac:` block in the front matter, with `v: 3`, sets `genre`, `profile`, `locale`, `thresholds`, `categories`, `rules` or `terms.allow`.
+- Front matter. A `slopvac:` block in the front matter, with `v: 3`, sets `genre`, `profile`, `locale`, `thresholds`, `rule_thresholds`, `categories`, `rules` or `terms.allow`.
 - Inline directives. A comment such as `<!-- slopvac:locale=en-US -->` sets a field for that document.
 
-The project decides which front matter fields count. `[frontmatter] allow` defaults to `genre`, `locale` and `terms`, and a field outside the list is an error. A stricter project removes `genre` from the list. `enabled = false` makes the block ordinary data.
+The project decides which front matter fields count. `[frontmatter] allow` defaults to `genre`, `locale` and `terms`, and a field outside the list is an error. A stricter project removes `genre` from the list. A document can set `rule_thresholds`, the threshold of a metric rule, only when the project adds `rule_thresholds` to the list. `enabled = false` makes the block ordinary data.
 
 The full order of layers, from the lowest, is: core defaults, styles, the genre chain, `extends`, the project config, matching `[[overrides]]` and `[[genres]]` blocks, front matter, inline directives and command-line flags.
 
 ## Use plugins
 
-`slopvac plugins add <id>` appends a `[[plugins]]` entry to `slopvac.toml`, locks the version in `.slopvac/plugins.lock` and installs the plugin. Slopvac loads a plugin only after you trust its content hash, so the install is two commands: `slopvac plugins add terms`, then `slopvac plugins trust terms`.
-The [Plugins page](../plugins/bundled/index.md) lists the first-party plugins and their install lines. A config takes `[[plugins]]` from itself and the configs it extends. The lock lives in the directory of each `slopvac.toml`.
+`slopvac plugins add <id>` appends a `[[plugins]]` entry to `slopvac.toml`, locks the version in `.slopvac/plugins.lock` and installs the plugin. Slopvac loads a plugin only after you trust it, so the install is two commands: `slopvac plugins add terms`, then `slopvac plugins trust terms`. A code plugin and a data plugin from an archive, OCI or git source are trusted by content hash, so a changed tree needs trust again. A data plugin in a project directory read in place is trusted by its location: the record does not cover what the directory holds later, and a moved directory needs trust again.
+The [Plugins page](../plugins/bundled/index.md) lists the first-party plugins and their install lines. A config takes `[[plugins]]` from itself and the configs it extends.
 
-Two cases decide which plugins a file gets:
+Each file gets the plugins, `[hooks]` and `[formats]` of its own nearest config, with what that config extends, and the lock `.slopvac/plugins.lock` in that config's directory. Files under one config share one load. The kind of plugin does not matter: a listed code plugin follows the same rule. Run `slopvac plugins sync` in the directory of each `slopvac.toml` that lists plugins. A child config that does not extend the root config takes none of the root config's plugins, hooks or formats.
 
-- A run loads the plugins of each file's own nearest config, with the lock in that config's directory, when it has no `[hooks]` route and no `[formats]` mapping to a plugin hook. The run must also select no plugin reporter with `--format`. The kind of plugin does not matter: a listed code plugin follows the same rule. Run `slopvac plugins sync` in the directory of each `slopvac.toml` that lists or extends a list.
-- A run with a `[hooks]` route or a `[formats]` mapping to a plugin hook, or with a plugin reporter selected by `--format`, gives every file the plugins, hooks and formats of the root config. The root config is the `--config` file when you pass one, or else the nearest config of the working directory. With `--config`, the named file supplies the plugins, hooks and formats, and the config of the working directory supplies none. A route in any config that the run reaches, a nested config included, switches the run to the root set. Below a nested config that does not extend the root config, the plugins of the nested config then do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
+Two cases differ:
+
+- A nested config that extends the `slopvac.toml` of a directory above it, and keeps that file's plugin list unchanged, uses the lock of that directory. A nested config that changes the list uses its own lock.
+- A run that selects a plugin reporter with `--format` needs a single config, which supplies the plugins, hooks and formats of every file. With files under more than one config, it stops with `reporter-config-ambiguous` before it lints anything: pass `--config` to choose the config.
+
+The [contract](../contract/config.md) states this under plugin sets.
 
 `plugins trust` always needs the plugin id. `slopvac plugins trust` alone fails with a usage error.
 
-In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
+In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`. The variable authorizes the run that reads it and stores no trust record. For a directory read in place, the hash covers the plugin id and the path text of its `source`, so it authorizes whatever directory stands at that path in the checkout.
 
 A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. Only the root config passes variables, even when a nested config lists them. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
 
@@ -135,7 +139,7 @@ All plugins of one run share an output budget: 2 GiB of standard output, 512 MiB
 
 ## Check the result
 
-- `slopvac validate` checks the config, front matter, inline directives and the files a config names, without linting.
+- `slopvac validate` checks the config and the files it names. `slopvac validate .`, or `validate` with named files, also checks the front matter and inline directives of those documents, without linting.
 - `slopvac lint <file> --explain-config` prints every resolved setting with its source.
 - `slopvac doctor` reports the config chain of the working directory, which is its nearest config and the files that config extends. It also reports the health of the plugins with the cause of each refused load, the reviewer agent files that `slopvac setup` manages and the status of the cached revocation list. It does not list the configs of nested directories.
 

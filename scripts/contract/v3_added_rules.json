@@ -88,7 +88,7 @@
       "severity": "warning",
       "message": "prerelease reference: {match} -- user docs describe the released product, and a prerelease is gone once the release ships. Name the released version or none.",
       "what": "Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.",
-      "why": "User docs describe the released product. A pin such as `3.0.0-rc.2` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.",
+      "why": "User docs describe the released product. A pin such as `<version>-rc.<n>` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.",
       "scope": "prose",
       "contexts": {
         "skip": [
@@ -178,7 +178,7 @@
       "kind": "metric",
       "severity": "suggestion",
       "message": "universal density: {match} \"every\" per 1000 words, on lines {lines} -- name the set, the count or the condition, and keep \"every\" where the universal is the fact the reader needs.",
-      "what": "Flags a page that writes \"every\" more than 3 times per 1,000 words. A time phrase such as \"every day\" or \"every 5 minutes\" and \"not every\" do not count. The finding lists the lines.",
+      "what": "Flags a page that writes \"every\" more than 3 times per 1,000 words, the default threshold, which `rule_thresholds` can change. A time phrase such as \"every day\" or \"every 5 minutes\" and \"not every\" do not count. The finding lists the lines.",
       "why": "Two of three model families write \"every\" about eight times as often as the human documents they were drafted from. Each use reads as plain English, so the page rate is the signal: a page full of \"every\" claims more coverage than it shows.",
       "scope": "document",
       "metric": "pattern_per_1000_words",

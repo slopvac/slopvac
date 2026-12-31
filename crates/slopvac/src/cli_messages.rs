@@ -641,7 +641,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --dry-run`.
     #[code("cli-help-lint-dry-run")]
     #[text(
-        "With `--fix`, print the diff of each fix and write nothing. It takes a text-shaped format and refuses `--out` and `--open`."
+        "With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes a text-shaped format and refuses `--out` and `--open`."
     )]
     HelpLintDryRun,
     /// Help for `lint --format`.
@@ -790,7 +790,7 @@ pub(crate) enum CliPhrase {
     /// The pointer for the removed `--profile` option.
     #[code("cli-removed-profile")]
     #[text(
-        "--profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile."
+        "--profile is removed in 3.0. In slopvac.toml, set `profile` for the thresholds and `styles = [\"core:legacy-<profile>\"]` for the 2.x rule levels; `slopvac migrate --preserve-behavior` writes both from a 2.x config."
     )]
     RemovedProfile,
     /// The pointer for the removed `--rules-dir` option.
