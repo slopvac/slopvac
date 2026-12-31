@@ -3015,6 +3015,113 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// Why `plugins trust` cannot use the cached copy of `fmt`.
+    #[derive(Clone, Copy)]
+    enum Unusable {
+        NeverSynced,
+        TreeChanged,
+        ManifestOverCap,
+        ManifestOffContract,
+        StatementSwapped,
+        SignatureSwapped,
+    }
+
+    /// Lock `fmt`, and leave its cached copy unusable for `cause`.
+    fn unusable(sandbox: &Sandbox, cause: Unusable) {
+        use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
+        use std::os::unix::fs::PermissionsExt;
+        let writable = |path: &std::path::Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let sync = || {
+            sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync"])
+                .assert()
+                .success();
+        };
+        let swap = |media: &str| {
+            let published = install_signed_fmt(sandbox, &signed_fixture::Key::primary());
+            let manifest: slopvac_plugins::oci::Manifest =
+                serde_json::from_slice(&published.manifest).unwrap();
+            let layer = manifest
+                .layers
+                .iter()
+                .find(|l| l.media_type == media)
+                .unwrap();
+            let blob = plugin_store(sandbox).join("blobs").join(layer.digest.hex());
+            fs::write(blob, b"swapped").unwrap();
+        };
+        let edit_manifest = |extra: &str| {
+            lock_code_plugin(sandbox);
+            sync();
+            let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
+            let text = fs::read_to_string(&manifest).unwrap();
+            fs::write(&manifest, format!("{text}{extra}")).unwrap();
+        };
+        match cause {
+            Unusable::NeverSynced => {
+                cache_signed_fmt(sandbox, &signed_fixture::Key::primary());
+            }
+            Unusable::TreeChanged => {
+                install_signed_fmt(sandbox, &signed_fixture::Key::primary());
+                let trees = plugin_store(sandbox).join("trees");
+                let tree = fs::read_dir(&trees)
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .find(|p| {
+                        p.file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
+                    })
+                    .unwrap();
+                let file = tree.join("bin/fmt");
+                let sealed = fs::metadata(&file).unwrap().permissions();
+                writable(&file, 0o644);
+                fs::write(&file, "x").unwrap();
+                fs::set_permissions(&file, sealed).unwrap();
+            }
+            Unusable::ManifestOverCap => edit_manifest(&"#".repeat(1 << 20)),
+            Unusable::ManifestOffContract => edit_manifest("unknown_key = 1\n"),
+            Unusable::StatementSwapped => swap(MEDIA_STATEMENT),
+            Unusable::SignatureSwapped => swap(MEDIA_MINISIG),
+        }
+    }
+
+    /// Each cause of `plugins-trust-inputs-failed` leaves the trust store, the installed tree and
+    /// the cached files as they were (policies.md, section 3.5). The state directory's other files,
+    /// such as a lock file, are not part of the trust store.
+    #[rstest::rstest]
+    #[case::never_synced(Unusable::NeverSynced)]
+    #[case::tree_changed(Unusable::TreeChanged)]
+    #[case::manifest_over_cap(Unusable::ManifestOverCap)]
+    #[case::manifest_off_contract(Unusable::ManifestOffContract)]
+    #[case::statement_swapped(Unusable::StatementSwapped)]
+    #[case::signature_swapped(Unusable::SignatureSwapped)]
+    fn trust_inputs_failed_changes_no_file(#[case] cause: Unusable) {
+        let sandbox = Sandbox::new();
+        unusable(&sandbox, cause);
+        // Every file of the project, the store and the trust store.
+        let kept = || {
+            let mut files = snapshot(sandbox.dir.path());
+            files.retain(|path, _| {
+                !path.starts_with("home/state") || path.starts_with("home/state/slopvac/trust")
+            });
+            files
+        };
+        let before = kept();
+
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+
+        assert_eq!(kept(), before);
+    }
+
     /// `fmt` signed by `key` on `registry.example/acme`, with its manifest, layer, statement and
     /// signature in the cache and its lock entry. The tree is not installed.
     fn cache_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {

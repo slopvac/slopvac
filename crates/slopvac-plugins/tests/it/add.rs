@@ -1516,23 +1516,28 @@ fn a_value_that_the_config_refuses_is_refused(#[case] args: &[&str], #[case] exp
     assert_eq!(f.config(), CONFIG);
 }
 
+/// `plugins-add-no-config` stops before it writes (policies.md, section 3.5): nothing under the
+/// project, the store or the state directory changes.
 #[test]
-fn a_project_with_no_config_is_refused() {
+fn a_project_with_no_config_is_refused_before_any_write() {
     let f = Fixture::new();
+    let before = support::entries(f.base.path());
     let ran = f.add(
         &["acme", "--source", "oci://ghcr.io/acme/acme"],
         &[],
         &Config::Missing,
     );
     assert_eq!(refusal(&ran).0, "plugins-add-no-config");
-    assert!(!f.config_path().exists());
+    assert_eq!(support::entries(f.base.path()), before);
 }
 
+/// `plugins-add-inherited` stops before it writes (policies.md, section 3.5): nothing under the
+/// project, the store or the state directory changes.
 #[test]
-fn a_list_from_an_extended_file_is_refused() {
+fn a_list_from_an_extended_file_is_refused_before_any_write() {
     let f = Fixture::new();
-    let text = "schema_version = 3\nextends = [\"base.toml\"]\n";
-    f.write_config(text);
+    f.write_config("schema_version = 3\nextends = [\"base.toml\"]\n");
+    let before = support::entries(f.base.path());
     let ran = f.add(
         &["acme", "--source", "oci://ghcr.io/acme/acme"],
         &["first"],
@@ -1541,7 +1546,7 @@ fn a_list_from_an_extended_file_is_refused() {
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-add-inherited");
     assert!(message.contains("`base.toml`"), "{message}");
-    assert_eq!(f.config(), text);
+    assert_eq!(support::entries(f.base.path()), before);
 }
 
 #[test]
