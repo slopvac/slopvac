@@ -529,6 +529,9 @@ docs-site:
   - 'docs/contract/compat/profiles/**'
   # A rule page cites evals/corpus and evals/diagrams-llm, and a test checks that they exist.
   - 'evals/corpus/**'
+  # The site embeds the two example workflows.
+  - 'examples/github-workflow-lint.yml'
+  - 'examples/github-workflow-reviewdog.yml'
   # The validation-plugins page is rendered from the index.
   - 'examples/validation-plugins/index.toml'
   - 'evals/diagrams-llm/**'
