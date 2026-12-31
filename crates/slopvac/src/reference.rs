@@ -584,9 +584,7 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     if let Some(reference) = reference_line(rule) {
         lines.push(format!("- **Reference.** {reference}"));
     }
-    if let Some(page) = page_line(rule) {
-        lines.push(page);
-    }
+    lines.extend(page_line(rule));
     lines.push(format!(
         "- **AI register signal.** `{}` ({})",
         word(&r.ai_signal),
