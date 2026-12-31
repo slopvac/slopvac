@@ -94,10 +94,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "docs-discipline",
-        "errors": 3,
-        "findings": 3,
-        "per_100_words": 0.042,
-        "score": 99.6,
+        "errors": 2,
+        "findings": 2,
+        "per_100_words": 0.028,
+        "score": 99.7,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 2,
-    "errors": 6,
-    "findings": 29,
+    "errors": 5,
+    "findings": 28,
     "passed": true,
-    "per_100_words": 0.406,
+    "per_100_words": 0.392,
     "prose": {
-      "errors": 6,
-      "findings": 15,
-      "per_100_words": 0.21,
+      "errors": 5,
+      "findings": 14,
+      "per_100_words": 0.196,
       "warnings": 9
     },
-    "score": 99.0,
+    "score": 99.1,
     "suggestions": 2,
     "warnings": 21,
     "words": 7135

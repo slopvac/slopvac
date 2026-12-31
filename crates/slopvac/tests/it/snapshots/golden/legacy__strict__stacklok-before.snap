@@ -117,12 +117,12 @@ expression: document
     {
       "budget": 0.2,
       "category": "docs-discipline",
-      "errors": 2,
-      "findings": 2,
-      "gating_per_100_words": 0.055,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.028,
       "over_budget": false,
-      "per_100_words": 0.055,
-      "score": 91.7,
+      "per_100_words": 0.028,
+      "score": 95.9,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 70,
+  "errors": 69,
   "findings": [
     {
       "ai_signal": "none",
@@ -1362,22 +1362,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "docs-discipline",
-      "column": 62,
-      "end_column": 77,
-      "end_line": 282,
-      "line": 282,
-      "matched_text": "no longer loads",
-      "message": "history narration: no longer loads -- the phrase describes the old behavior, and the reader came for the current one. State what the artifact does now.",
-      "rule_id": "core:docs-discipline.no-longer-change",
-      "severity": "error",
-      "span": {
-        "end": 14256,
-        "start": 14241
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 21,
       "end_column": 68,
@@ -2314,26 +2298,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "70 error(s), limit 0",
-      "2.58 severity-weighted findings per 100 words, budget 1.5",
-      "score 53.0, minimum 85.0",
+      "69 error(s), limit 0",
+      "2.55 severity-weighted findings per 100 words, budget 1.5",
+      "score 53.4, minimum 85.0",
       "ste-verbs at 0.66 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 3.314,
+  "per_100_words": 3.286,
   "profile": "strict",
   "prose": {
-    "errors": 68,
-    "findings": 114,
-    "per_100_words": 3.148,
+    "errors": 67,
+    "findings": 113,
+    "per_100_words": 3.121,
     "warnings": 43
   },
-  "score": 53.0,
+  "score": 53.4,
   "sentences": 312,
   "suggestions": 3,
-  "total_findings": 120,
+  "total_findings": 119,
   "unchecked": [],
   "warnings": 47,
   "words": 3621
