@@ -17,6 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -51,7 +52,10 @@ def leg_names(raw: dict[str, str]) -> dict[str, list[str]]:
 def plan_outputs(event: str, files: list[str] | str) -> dict[str, list[str]]:
     """The leg names under each output the `plan` step writes, keys kept apart."""
     text = files if isinstance(files, str) else json.dumps(files)
-    return leg_names(run_plan({"EVENT_NAME": event, "CHANGED_FILES": text}))
+    # Routing by the listed files only: a diff base that deletes nothing.
+    env = {"EVENT_NAME": event, "CHANGED_FILES": text, "BASE_SHA": "base", "ENTRY_BASE_SHA": "base"}
+    with mock.patch.object(SURFACE, "deleted_files", return_value=[]):
+        return leg_names(run_plan(env))
 
 
 def planned(event: str, files: list[str] | str) -> list[str]:
@@ -342,9 +346,13 @@ def git(repo: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def plan_in(repo: Path, monkeypatch, event: str, base: str) -> list[str]:
+def plan_in(
+    repo: Path, monkeypatch, event: str, base: str, entry_base: str | None = None
+) -> list[str]:
     monkeypatch.setattr(SURFACE, "ROOT", repo)
-    raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base})
+    entry = base if entry_base is None else entry_base
+    env = {"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base, "ENTRY_BASE_SHA": entry}
+    raw = run_plan(env)
     return leg_names(raw)["os_legs"]
 
 
@@ -363,5 +371,10 @@ def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
     git(tmp_path, "commit", "-qm", "delete")
     # slopvac-fs/src/acl.rs is macOS surface only, which runs in heavy.yml, not the queue.
     assert plan_in(tmp_path, monkeypatch, "merge_group", base) == []
-    # A base git cannot read runs every leg the event allows.
+    # A base git cannot read, or none, runs every leg the event allows.
     assert plan_in(tmp_path, monkeypatch, "merge_group", "0" * 40) == QUEUE
+    assert plan_in(tmp_path, monkeypatch, "pull_request", "") == LINUX
+    # So does an entry base, the queue entry's own, that is unknown or git cannot read.
+    assert plan_in(tmp_path, monkeypatch, "merge_group", base, "") == QUEUE
+    assert plan_in(tmp_path, monkeypatch, "merge_group", base, "0" * 40) == QUEUE
+

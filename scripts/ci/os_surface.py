@@ -9,16 +9,19 @@ file is the one copy of the list that CI reads.
 Subcommands:
 
   plan        For test.yml's `changes` job. Reads EVENT_NAME, CHANGED_FILES (the JSON
-              array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
-              adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
+              array of ci-workflows' actions/changed-files), BASE_SHA and ENTRY_BASE_SHA,
+              the two bases that diff_base.py resolved. The diff from BASE_SHA, the list's
+              base, adds the deleted paths the list leaves out; the diff from
+              ENTRY_BASE_SHA adds every path the queue entry's own diff changes. It writes
+              `os_legs`, the matrix
               rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
               whose surface it touches, except linux-arm64-musl. A merge group runs every
               Linux leg whose surface it touches. macOS never runs in either: its clippy runs
               in `rust-build-checks` (a cross-check with zig) and its tests in heavy.yml. Any
               other event runs none here: nightly.yml and release-build.yml run every leg
               through heavy.yml. A root config file, a lockfile, a workflow, a shared CI
-              input, an unclassified path or an unreadable file list runs every leg the event
-              allows.
+              input, an unclassified path, an unreadable file list or an unknown diff base
+              runs every leg the event allows.
   args LEG    Print the cargo nextest arguments of the leg's test set, one per line.
   run LEG -- ARGS
               Run `cargo nextest run` on the leg's test set, with ARGS after the selection.
@@ -401,17 +404,32 @@ def deleted_files(base: str) -> list[str] | None:
     actions/changed-files leaves deleted files out, and deleting a unit's file changes what
     the leg builds.
     """
+    return _diff_names(base, "--diff-filter=D")
+
+
+def entry_files(entry_base: str) -> list[str] | None:
+    """Every path changed since `entry_base`, deleted or not; None when git fails."""
+    return _diff_names(entry_base)
+
+
+def added_files(base: str, entry_base: str) -> list[str] | None:
+    """The paths git adds to the list: the files deleted since `base` and every path the
+    entry's own diff from `entry_base` changes. None when either base is unknown or git fails.
+
+    The group diff from `base` misses a file the entry ahead adds and this entry deletes.
+    """
+    if not base or not entry_base:
+        return None
+    deleted = deleted_files(base)
+    own = [] if entry_base == base else entry_files(entry_base)
+    if deleted is None or own is None:
+        return None
+    return [*deleted, *own]
+
+
+def _diff_names(base: str, *filters: str) -> list[str] | None:
     proc = subprocess.run(
-        [
-            "git",
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "--diff-filter=D",
-            "-z",
-            base,
-            "HEAD",
-        ],
+        ["git", "diff", "--name-only", "--no-renames", *filters, "-z", base, "HEAD"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -424,14 +442,12 @@ def deleted_files(base: str) -> list[str] | None:
 
 def plan(environ: Mapping[str, str]) -> int:
     files = changed_files(environ)
-    base = environ.get("BASE_SHA", "")
-    if files is not None and base:
-        deleted = deleted_files(base)
-        files = None if deleted is None else [*files, *deleted]
+    added = added_files(environ.get("BASE_SHA", ""), environ.get("ENTRY_BASE_SHA", ""))
+    files = None if files is None or added is None else [*files, *added]
     legs = legs_for(environ.get("EVENT_NAME", ""), files)
     rows = json.dumps([matrix_row(leg) for leg in legs], separators=(",", ":"))
     if files is None:
-        print("The changed-file list is unreadable: every leg the event allows runs.")
+        print("The changed-file list or a diff base is unknown: every leg the event allows runs.")
     print(f"os_legs={rows}")
     output = environ.get("GITHUB_OUTPUT")
     if output:
