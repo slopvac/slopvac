@@ -4,32 +4,57 @@ members = ["cargo:."]
 [dist]
 cargo-dist-version = "0.34.0"
 ci = "github"
-installers = ["shell", "homebrew"]
+# 3.0.0 ships no shell installer (owner decision, 2026-12-31): the formula is the one installer.
+installers = ["homebrew"]
 tap = "slopvac/homebrew-tap"
-publish-jobs = ["homebrew"]
 targets = [
   "aarch64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
   "x86_64-unknown-linux-musl",
 ]
-install-path = "CARGO_HOME"
-install-success-msg = "slopvac is installed. Run `slopvac --help` to start."
 unix-archive = ".tar.gz"
-create-release = false
 github-attestations = true
 cargo-auditable = true
 cargo-cyclonedx = true
-pr-run-mode = "plan"
+# release.yml runs only from a dispatch. On a pull request it would run the release build of
+# plan-jobs too; CI checks the file against `dist generate --check` instead.
+pr-run-mode = "skip"
 # Build each released package with `cargo build --package`, not the `--workspace` build dist
 # picks by default. The musl archive adds `-Ctarget-feature=+crt-static`, which cannot
 # produce a cdylib, so a workspace build fails on the slopvac-plugin-py extension module.
 precise-builds = true
-# A stable tag publishes only after a passed release candidate (release-provenance.yml).
-plan-jobs = ["./release-provenance"]
-# scripts/patch_release_workflow.py hardens the generated workflow, so the file differs
-# from the template on purpose. Regenerate it with scripts/dist_generate.sh.
-allow-dirty = ["ci"]
+# A stable release starts from release-stable.yml's `stable-release` job, which dispatches this
+# workflow with the tag vX.Y.Z once the release PR has merged. The dispatch form's default tag,
+# `dry-run`, runs the plan, the fetch of the verified build and the global build, and publishes
+# nothing. It needs a commit whose merge-queue entry ran the release build.
+dispatch-releases = true
+# The GitHub Release comes last: after the tests, the builds, the signatures, the tap pull request
+# and the tag. release-sign.yml's last job creates the tag vX.Y.Z with the release App's token, and
+# announce's `gh release create` attaches the release to that existing tag. dist has no setting
+# that gives announce another token, and the v* creation ruleset admits only the App.
+github-release = "announce"
+# Build and test once, before the tag. The release PR's merge-queue entry built and tested the
+# archives of this commit (release-build.yml), so dist builds none: release-verified.yml fetches
+# that build and hands its archives to dist's global build and `host`, as dist's own local build
+# job would. The global build waits for its success, so a failed fetch publishes nothing. A plan
+# job would run first, but dist's `host` and `announce` ignore a plan job's result.
+build-local-artifacts = false
+local-artifacts-jobs = ["./release-verified"]
+# Signs every release asset, opens the formula pull request on the tap, and creates the tag. The
+# GitHub Release waits for it.
+publish-jobs = ["./release-sign"]
+# dist skips publish jobs for a prerelease by default, and the GitHub Release would then go out
+# unsigned. With this set, release-sign runs for every version and refuses any tag that is not a
+# stable vX.Y.Z, so a prerelease tag gets no release at all.
+publish-prereleases = true
+# Marks the release PR tagged and starts the PyPI upload of this tag.
+post-announce-jobs = ["./release-after"]
+
+[dist.github-custom-job-permissions]
+"release-verified" = { contents = "read", actions = "read", id-token = "write", attestations = "write" }
+"release-sign" = { contents = "read", actions = "read" }
+"release-after" = { actions = "write", pull-requests = "read" }
 
 # The pin check in CI (the shared security workflow) requires actions pinned by commit.
 [dist.github-action-commits]

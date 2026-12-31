@@ -12,8 +12,12 @@ name: Release Please
 # so a merged release PR bumps X.Y.Z-rc.N to X.Y.Z-rc.N+1. Its tag keeps the
 # `rc/` prefix (component `rc`, `tag-separator: /`) that publish-pypi.yml, the
 # candidate-signing environment, the rc/v* ruleset and the provenance gate match.
-# Stable mode sets `prerelease: false` and drops the component keys, so the next
-# release PR cuts plain `vX.Y.Z`.
+# Stable mode sets `prerelease: false`, drops the component keys and sets
+# `skip-github-release: true`, so the next release PR cuts plain `vX.Y.Z` and its merge creates
+# no tag and no release. The `stable-release` job of release-stable.yml then dispatches
+# cargo-dist's release.yml with the tag on the branch release-verify/vX.Y.Z at that merge commit,
+# and the run creates the tag and the GitHub Release last. That job sits outside this workflow's
+# concurrency group, where a later push would replace the merge's pending run.
 #
 # Version fan-out: release-please owns the lint package metadata and pre-commit
 # hook revision declared as extra-files in release-please-config.json.

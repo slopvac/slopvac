@@ -441,28 +441,14 @@ release-build:
   - '.github/workflows/release-build.yml'
   - '.github/workflows/publish-pypi.yml'
   - '.github/workflows/release.yml'
+  - '.github/workflows/release-sign.yml'
+  - '.github/workflows/release-after.yml'
+  - '.github/workflows/release-verified.yml'
   - '.github/workflows/release-gate.yml'
   - '.github/workflows/wheels.yml'
   - '.github/workflows/heavy.yml'
-
-# The committed release.yml must equal what scripts/dist_generate.sh produces: dist's output
-# run through the patcher with the pins. Every input of that generation is listed.
-release-workflow:
-  - '.github/workflows/release.yml'
-  - '.github/workflows/release-provenance.yml'
-  - '.github/workflows/release-gate.yml'
+  # The queue's archives are `dist build` output, and a stable release ships them as they are.
   - 'dist-workspace.toml'
-  - 'Cargo.toml'
-  - 'Cargo.lock'
-  - 'crates/*/Cargo.toml'
-  - 'scripts/dist_generate.sh'
-  - 'scripts/check_release_workflow.sh'
-  - 'scripts/patch_release_workflow.py'
-  - 'scripts/release_workflow_pins.json'
-  - 'scripts/install_cargo_dist.sh'
-  - 'scripts/install_release_archive.sh'
-  - 'pyproject.toml'
-  - 'uv.lock'
 
 diagram-adapter:
   - '.github/workflows/**'

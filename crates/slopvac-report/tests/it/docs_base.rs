@@ -1,7 +1,7 @@
 //! A build from the checkout embeds the published docs address from `docs/site.toml`. This is a
-//! smoke test of the checkout build, not evidence for a release: the release workflow runs the
-//! binary cargo-dist packaged through `scripts/ci/check_release_docs_base.py` before it is
-//! attested, signed or uploaded.
+//! smoke test of the checkout build, not evidence for a release: the merge queue's release build
+//! (`.github/workflows/release-build.yml`) runs the binary of each cargo-dist archive through
+//! `scripts/ci/check_release_docs_base.py` before it is uploaded, attested or signed.
 
 use slopvac_report::RenderOptions;
 

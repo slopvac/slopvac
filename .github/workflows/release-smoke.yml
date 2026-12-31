@@ -1,28 +1,21 @@
 name: Release smoke test
 
 # Installs a published release the way users do and checks `slopvac --version`
-# against the tag: from the archive (with its published sha256) and from the shell
-# installer. The shell installer job also checks the signed installer: it installs
-# the published archives and refuses modified ones. The Homebrew tap is checked by
+# against the tag: from the archive, with its published sha256. 3.0.0 ships no shell
+# installer. The Homebrew tap is checked by
 # release-smoke-homebrew.yml once the tap pull request merges, because the release
 # ends with that pull request open.
 #
-# It can only run once a GitHub release exists. Triggers:
-#   * workflow_run after "Release" succeeds on a tag push. The release.yml host
-#     job undrafts the release with GITHUB_TOKEN, which emits no `release` event,
-#     and a `release: published` trigger could start before the assets exist, so
-#     there is deliberately no `release` trigger;
-#   * workflow_dispatch with a tag, to re-test any release.
+# It can only run once a GitHub release exists. It runs from workflow_dispatch with a tag:
+# release.yml's last job (release-after.yml) starts it once the tag and the release exist,
+# and a maintainer can start it to re-test any release. release.yml creates the release
+# with GITHUB_TOKEN, which emits no `release` event, and its own runs are dispatches whose
+# tag a workflow_run event does not carry.
 # Tags before major 3 are not built by dist, so they are skipped.
 # The tag is untrusted input. It reaches shell steps only through the
 # environment, and scripts/release_smoke.py validates it first.
 
 on:
-  # workflow_run starts this only after Release succeeds on a push. The jobs check out the
-  # default branch, download no run artifacts, and use a read-only token.
-  workflow_run: # zizmor: ignore[dangerous-triggers] see the comment above
-    workflows: [Release]
-    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -34,17 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-smoke-${{ inputs.tag || github.event.workflow_run.head_branch }}
+  group: release-smoke-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   resolve:
     name: Validate the tag
-    # Pull request runs of "Release" have a branch as head_branch; only tag pushes count.
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -59,7 +47,7 @@ jobs:
       - name: Validate the tag
         id: tag
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+          RELEASE_TAG: ${{ inputs.tag }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -128,86 +116,3 @@ jobs:
           test -n "$bin"
           chmod +x "$bin"
           python3 scripts/release_smoke.py expect-version "$TAG" "$("$bin" --version)"
-
-  installer-signature:
-    name: Verify the shell installer signature
-    needs: resolve
-    if: needs.resolve.outputs.dist == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      sha256: ${{ steps.verify.outputs.sha256 }}
-    env:
-      TAG: ${{ needs.resolve.outputs.tag }}
-      REPO: ${{ github.repository }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download the installer and its signature
-        run: |
-          set -euo pipefail
-          gh release download "$TAG" --repo "$REPO" --dir assets \
-            --pattern slopvac-installer.sh --pattern slopvac-installer.sh.minisig
-
-      # minisign installs on Linux runners only, so this job verifies the signature once
-      # and hands the sha256 of the verified bytes to every shell installer job.
-      - name: Install minisign
-        run: bash scripts/install_minisign.sh
-
-      - name: Verify the installer signature against the committed key
-        id: verify
-        run: |
-          set -euo pipefail
-          python3 scripts/release_signing.py verify assets/slopvac-installer.sh
-          echo "sha256=$(sha256sum assets/slopvac-installer.sh | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-  shell-installer:
-    name: Shell installer on ${{ matrix.os }}
-    needs: [resolve, installer-signature]
-    if: needs.resolve.outputs.dist == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-    env:
-      TAG: ${{ needs.resolve.outputs.tag }}
-      REPO: ${{ github.repository }}
-      GH_TOKEN: ${{ github.token }}
-      INSTALLER_SHA256: ${{ needs.installer-signature.outputs.sha256 }}
-      SLOPVAC_NO_MODIFY_PATH: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download the installer and the archives
-        run: |
-          set -euo pipefail
-          gh release download "$TAG" --repo "$REPO" --dir assets \
-            --pattern slopvac-installer.sh --pattern 'slopvac-*.tar.gz'
-
-      - name: Require the installer whose signature was verified
-        run: |
-          set -euo pipefail
-          echo "$INSTALLER_SHA256  slopvac-installer.sh" > "$RUNNER_TEMP/installer.sha256"
-          python3 scripts/release_smoke.py verify-sha256 \
-            assets/slopvac-installer.sh "$RUNNER_TEMP/installer.sha256"
-
-      - name: Install with slopvac-installer.sh
-        run: |
-          set -euo pipefail
-          export CARGO_HOME="$RUNNER_TEMP/cargo-home"
-          sh assets/slopvac-installer.sh
-          python3 scripts/release_smoke.py expect-version "$TAG" "$("$CARGO_HOME/bin/slopvac" --version)"
-
-      # The released installer must install the published archives and refuse valid
-      # archives with a changed binary, so a release without embedded sha256 values fails.
-      - name: Install genuine archives and refuse modified ones
-        run: |
-          python3 scripts/release_smoke.py check-installer \
-            assets/slopvac-installer.sh assets "$TAG" --work "$RUNNER_TEMP/installer-check"

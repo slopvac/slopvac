@@ -14,6 +14,12 @@ paths:
   .github/workflows/release.yml:
     ignore:
       - 'shellcheck reported issue in this script: SC(2086|2129|2001)'
+      # dist 0.34 calls custom jobs with GitHub's self-repository syntax `$/...`
+      # (2026-07-30), which actionlint 1.7.12 and earlier do not know.
+      - 'reusable workflow call "\$/\.github/workflows/[a-z-]+\.yml" at "uses" is not following the format'
+      # dist 0.34 reads `steps.cargo-cyclonedx.output.paths`, which is empty. The SBOM still
+      # ships: dist moves it into target/distrib and lists it in its own upload paths.
+      - 'property "output" is not defined in object type'
   # Hosted runner labels newer than actionlint 1.7.7.
   .github/workflows/release-smoke.yml:
     ignore:

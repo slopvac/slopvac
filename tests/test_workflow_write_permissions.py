@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -42,11 +44,26 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
     },
     "attestations": {
         ("publish-pypi.yml", "prerelease"),
-        ("release.yml", "build-local-artifacts"),
+        ("release.yml", "custom-release-verified"),
+        ("release-verified.yml", "archives"),
     },
     "pages": {("docs-deploy.yml", "deploy")},
     "issues": {("nightly.yml", "nightly-issue")},
-    "actions": {("nightly-rerun.yml", "rerun")},
+    "actions": {
+        ("nightly-rerun.yml", "rerun"),
+        ("release-stable.yml", "stable-release"),
+        ("release-after.yml", "pypi"),
+        ("release-after.yml", "smoke"),
+        ("release.yml", "custom-release-after"),
+    },
+    # release.yml is `dist generate` output; dist grants the workflow `contents: write`, which
+    # its announce job uses to create the tag and the GitHub Release.
+    "contents": {
+        ("release.yml", "plan"),
+        ("release.yml", "build-global-artifacts"),
+        ("release.yml", "host"),
+        ("release.yml", "announce"),
+    },
 }
 
 REPOSITORY = "${{ github.event.repository.name }}"
@@ -67,21 +84,25 @@ class Writer:
 # Jobs that write to the repository, and so must do it through a minted App token.
 MINTED_WRITERS = [
     Writer(
-        "release.yml",
-        "host",
+        "release-after.yml",
+        "tagged",
         "release-token",
-        ("contents",),
-        (
-            ("Upload the artifacts to the draft release", "env", "GH_TOKEN"),
-            ("Publish the release", "env", "GH_TOKEN"),
-        ),
+        ("pull-requests",),
+        (("Relabel the merged release PR", "env", "GH_TOKEN"),),
     ),
     Writer(
-        "release.yml",
-        "publish-legacy-release",
+        "release-after.yml",
+        "branch",
         "release-token",
         ("contents",),
-        (("Publish the release", "env", "GH_TOKEN"),),
+        (("Delete the release branch", "env", "GH_TOKEN"),),
+    ),
+    Writer(
+        "release-stable.yml",
+        "stable-release",
+        "app-token",
+        ("contents",),
+        (("Create the release branch at the release commit", "env", "GH_TOKEN"),),
     ),
     Writer(
         "publish-pypi.yml",
@@ -290,10 +311,16 @@ MUTATIONS = {
 }
 
 
+@cache
+def committed_workflows() -> dict[str, dict[str, Any]]:
+    """The committed workflows, parsed once for the mutation cases; each copies its job."""
+    return load_workflows()
+
+
 @pytest.mark.parametrize("mutation", MUTATIONS)
 @pytest.mark.parametrize("writer", MINTED_WRITERS, ids=WRITER_IDS)
 def test_a_broken_token_setup_is_reported(writer, mutation):
-    job = deepcopy(load_workflows()[writer.workflow]["jobs"][writer.job])
+    job = deepcopy(committed_workflows()[writer.workflow]["jobs"][writer.job])
     MUTATIONS[mutation](job, writer)
     assert token_problems(job, writer) != []
 

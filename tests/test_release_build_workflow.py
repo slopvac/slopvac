@@ -1,4 +1,5 @@
-"""The merge queue's release build (release-build.yml): it reads what heavy.yml writes, and its
+"""The merge queue's release build (release-build.yml): it reads what heavy.yml writes, its
+packaged-binary step, run here on fake archives, applies the release product checks, and the
 terminal `verdict` passes only when every other job succeeded and the release files were kept."""
 
 from __future__ import annotations
@@ -8,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -103,3 +105,114 @@ def test_the_verdict_fails_without_the_evidence_a_successful_call_does_not_give(
     needs = passing_needs()
     del needs[job]["outputs"][output]
     assert verdict(needs) == 1
+
+
+def test_the_linux_archives_build_on_dist_s_own_runner_image():
+    """A stable release ships these archives instead of a build of dist's own local job, so they
+    keep that job's glibc floor: dist 0.34 builds every Linux target on Ubuntu 22.04 (glibc 2.35).
+    A build on a newer image links newer glibc symbols and stops running on older systems."""
+    legs = load("release-build.yml")["jobs"]["archives"]["strategy"]["matrix"]["include"]
+    linux = {leg["target"]: leg["os"] for leg in legs if "linux" in leg["target"]}
+    assert linux == {
+        "x86_64-unknown-linux-gnu": "ubuntu-22.04",
+        "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm",
+        "x86_64-unknown-linux-musl": "ubuntu-22.04",
+    }
+
+
+TARGET = "x86_64-unknown-linux-gnu"
+OTHER_TARGET = "aarch64-apple-darwin"
+PUBLISHED_RULE_URL = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
+
+
+def _packaged_binary_check() -> dict[str, Any]:
+    """The one `archives` step that runs both product checks on the packaged binary."""
+    steps = JOBS["archives"]["steps"]
+    (step,) = [
+        s
+        for s in steps
+        if "check_release_test_seams.py" in s.get("run", "")
+        or "check_release_docs_base.py" in s.get("run", "")
+    ]
+    return step
+
+
+def _fake_slopvac(url: str = PUBLISHED_RULE_URL, *, seam: bool = False, exit_code: int = 0) -> str:
+    """A stand-in binary: it answers `explain <rule> --format json` with `url`."""
+    return (
+        "#!/usr/bin/env python3\n"
+        + ("# SLOPVAC_TEST_SETUP_HOOK\n" if seam else "")
+        + "import json, sys\n"
+        + "assert sys.argv[1:] == ['explain', 'core:ai-residue.chat-leakage', '--format', 'json']\n"
+        + f"print(json.dumps({{'url': {url!r}}}))\n"
+        + f"sys.exit({exit_code})\n"
+    )
+
+
+def _pack(distrib: Path, target: str, members: dict[str, str]) -> Path:
+    """Write `slopvac-<target>.tar.gz` as dist lays it out: every member under one top directory."""
+    stage = distrib.parent / f"stage-{target}" / f"slopvac-{target}"
+    stage.mkdir(parents=True)
+    for name, text in members.items():
+        path = stage / name
+        path.write_text(text)
+        path.chmod(0o755)
+    archive = distrib / f"slopvac-{target}.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(stage, arcname=stage.name)
+    return archive
+
+
+def _run_packaged_binary_check(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run the step as GitHub runs a `shell: bash` step, in a tree with the real check scripts."""
+    (tmp_path / "scripts").symlink_to(ROOT / "scripts")
+    (tmp_path / "runner").mkdir()
+    env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path / "runner")}
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _packaged_binary_check()["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def distrib(tmp_path: Path) -> Path:
+    path = tmp_path / "target" / "distrib"
+    path.mkdir(parents=True)
+    return path
+
+
+def test_the_packaged_binary_check_passes_the_binary_in_a_good_archive(tmp_path, distrib):
+    """No test seam (check_release_test_seams.py) and rule links to the published docs
+    (check_release_docs_base.py), both on the binary inside the archive."""
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac(), "README.md": "slopvac\n"})
+    done = _run_packaged_binary_check(tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    seams, docs = [line for line in done.stdout.splitlines() if f"slopvac-{TARGET}/slopvac" in line]
+    assert seams.endswith(": no test seam")
+    assert docs.endswith(f": core:ai-residue.chat-leakage links to {PUBLISHED_RULE_URL}")
+
+
+@pytest.mark.parametrize(
+    "archives",
+    [
+        pytest.param({}, id="no-archive"),
+        pytest.param({"README.md": "slopvac\n"}, id="no-binary"),
+        pytest.param({"slopvac": _fake_slopvac(seam=True)}, id="test-seam"),
+        pytest.param({"slopvac": _fake_slopvac("https://example.com/")}, id="other-docs"),
+        pytest.param({"slopvac": _fake_slopvac(exit_code=3)}, id="binary-fails"),
+    ],
+)
+def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):
+    if archives:
+        _pack(distrib, TARGET, archives)
+    assert _run_packaged_binary_check(tmp_path).returncode != 0
+
+
+def test_one_bad_archive_among_good_ones_fails_the_check(tmp_path, distrib):
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac()})
+    _pack(distrib, OTHER_TARGET, {"slopvac": _fake_slopvac(seam=True)})
+    assert _run_packaged_binary_check(tmp_path).returncode != 0
