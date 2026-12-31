@@ -70,6 +70,16 @@ def test_a_failed_fetch_of_the_verified_build_creates_no_tag_and_no_release():
     assert PUBLISHES.isdisjoint(jobs)
 
 
+def test_host_never_runs_after_a_skipped_fetch():
+    """dist's `host` and `announce` accept a skipped local-artifacts job, and a skipped fetch
+    would skip the sign job too, which `announce` also accepts. So the fetch must run whenever
+    `host` can: both conditions read the plan's `publishing`, for a stable tag, a prerelease and
+    a dry run alike."""
+    for tag, prerelease in (("v3.0.0", False), ("v3.0.0-rc.1", True), ("dry-run", False)):
+        jobs = ran(tag, prerelease=prerelease)
+        assert "host" not in jobs or VERIFIED in jobs, tag
+
+
 def test_a_failed_build_creates_no_tag_and_no_release():
     for build in BUILDS:
         assert PUBLISHES.isdisjoint(ran("v3.0.0", fail=frozenset({build}))), build

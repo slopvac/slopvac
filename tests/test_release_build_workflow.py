@@ -103,3 +103,16 @@ def test_the_verdict_fails_without_the_evidence_a_successful_call_does_not_give(
     needs = passing_needs()
     del needs[job]["outputs"][output]
     assert verdict(needs) == 1
+
+
+def test_the_linux_archives_build_on_dist_s_own_runner_image():
+    """A stable release ships these archives instead of a build of dist's own local job, so they
+    keep that job's glibc floor: dist 0.34 builds every Linux target on Ubuntu 22.04 (glibc 2.35).
+    A build on a newer image links newer glibc symbols and stops running on older systems."""
+    legs = load("release-build.yml")["jobs"]["archives"]["strategy"]["matrix"]["include"]
+    linux = {leg["target"]: leg["os"] for leg in legs if "linux" in leg["target"]}
+    assert linux == {
+        "x86_64-unknown-linux-gnu": "ubuntu-22.04",
+        "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm",
+        "x86_64-unknown-linux-musl": "ubuntu-22.04",
+    }
