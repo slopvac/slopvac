@@ -2,13 +2,20 @@
 """Sign and verify slopvac release artifacts with minisign.
 
     release_signing.py require-key
+    release_signing.py require-absent PATH
     release_signing.py sign DIR --version VERSION
     release_signing.py verify FILE [FILE ...]
     release_signing.py verify-dir DIR --list FILE
 
+``require-absent`` fails when PATH exists, as a directory, a file or a symlink. A job runs
+it before it downloads artifacts into PATH, so no file that the checkout or an earlier step
+left there is signed as a release artifact.
+
 ``sign`` writes ``<file>.minisig`` next to every regular file in DIR, then checks
 each signature against the committed public key before it returns. The workflows
-run it before they upload to the release, so a release never ships unsigned.
+run it before they upload to the release, so a release never ships unsigned. A DIR
+that already holds a ``.minisig`` file fails before anything is signed, so no
+signature reaches the release except the ones this run made.
 
 Every signature carries the trusted comment ``slopvac-release file:<name>
 version:<VERSION>``. Minisign's global signature covers the trusted comment, so a
@@ -190,6 +197,9 @@ def sign(
         raise SigningError("MINISIGN_SECRET_KEY is not set")
     require_key(pubkey)
     files = artifacts(directory)
+    incoming = sorted(e.name for e in directory.iterdir() if e.name.endswith(SIGNATURE_SUFFIX))
+    if incoming:
+        raise SigningError(f"{directory} already holds signatures: {incoming}")
     comments = {f: trusted_comment(f.name, version) for f in files}
     binary = minisign_binary()
 
@@ -205,11 +215,18 @@ def sign(
     return [f.with_name(f.name + SIGNATURE_SUFFIX) for f in files]
 
 
+def require_absent(path: Path) -> None:
+    # lexists, not exists: a dangling symlink is still an entry a download would write through.
+    if os.path.lexists(path):
+        raise SigningError(f"{path} already exists; artifacts must arrive in a new directory")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--pubkey", type=Path, default=PUBKEY)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("require-key")
+    commands.add_parser("require-absent").add_argument("path", type=Path)
     sign_parser = commands.add_parser("sign")
     sign_parser.add_argument("directory", type=Path)
     sign_parser.add_argument("--version", required=True)
@@ -221,6 +238,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "require-key":
             require_key(args.pubkey)
+        elif args.command == "require-absent":
+            require_absent(args.path)
         elif args.command == "sign":
             for signature in sign(
                 args.directory, args.pubkey, dict(os.environ), args.version

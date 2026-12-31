@@ -51,6 +51,11 @@ jobs:
             exit 1
           }
 
+      # The download merges into an existing directory, so a file the checkout or an earlier step
+      # put in artifacts/ would be signed and published as a release artifact.
+      - name: Require a new artifacts directory
+        run: python3 scripts/release_signing.py require-absent artifacts
+
       - name: Fetch every artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -93,6 +98,8 @@ jobs:
           mkdir release-wheels
           cp verified/release-dist/wheels/* release-wheels/
 
+      # `sign` refuses a directory that already holds a .minisig file, so every signature
+      # uploaded below is one this step made.
       - name: Sign the release artifacts
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
@@ -210,7 +217,7 @@ jobs:
       # mint, any API error or no visible ruleset fails the job before the tag token exists.
       - name: Mint the ruleset read token
         id: ruleset-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -236,7 +243,7 @@ jobs:
 
       - name: Mint the release token
         id: release-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

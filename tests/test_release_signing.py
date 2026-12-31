@@ -160,6 +160,53 @@ def test_a_subdirectory_in_the_artifact_directory_is_an_error(fake, release):
         signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": SECRET}, VERSION)
 
 
+@POSIX_ONLY
+@pytest.mark.parametrize(
+    "incoming", ["slopvac-x86_64.tar.gz.minisig", "slopvac-unplanned.tar.gz.minisig"]
+)
+def test_an_incoming_signature_stops_signing_before_any_signature(fake, release, incoming):
+    directory, pub = release
+    (directory / incoming).write_text("forged")
+    with pytest.raises(signing.SigningError, match=f"already holds signatures: \\['{incoming}'\\]"):
+        run_sign(directory, pub, MINISIGN_SECRET_KEY=SECRET)
+    assert not fake.exists()
+    assert (directory / incoming).read_text() == "forged"
+    assert [p.name for p in directory.glob("*.minisig")] == [incoming]
+
+
+def run_require_absent(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "require-absent", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_require_absent_passes_for_a_path_that_does_not_exist(tmp_path):
+    result = run_require_absent(tmp_path / "artifacts")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("kind", ["empty", "tracked", "file", "dangling-symlink"])
+def test_require_absent_refuses_a_path_that_exists(tmp_path, kind):
+    target = tmp_path / "artifacts"
+    if kind == "empty":
+        target.mkdir()
+    elif kind == "tracked":
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        target.mkdir()
+        (target / "slopvac-x86_64.tar.gz").write_bytes(b"committed")
+        subprocess.run(["git", "-C", str(tmp_path), "add", "artifacts"], check=True)
+    elif kind == "file":
+        target.write_text("")
+    else:
+        target.symlink_to(tmp_path / "missing")
+    result = run_require_absent(target)
+    assert result.returncode == 1
+    assert f"{target} already exists" in result.stderr
+
+
 def test_require_key_exits_nonzero_without_the_public_key(tmp_path):
     result = subprocess.run(
         [

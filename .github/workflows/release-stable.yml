@@ -16,13 +16,15 @@ permissions:
   contents: read
 
 jobs:
-  # A merge that moves the root package of .release-please-manifest.json to a stable X.Y.Z
-  # releases that merge commit and no other. The job creates the branch release-verify/vX.Y.Z at
-  # the pushed commit and dispatches release.yml on it with tag=vX.Y.Z, so the run, a rerun of it
-  # and a dispatch by hand on that branch release that commit, whatever merged to main since. It
-  # creates no tag: release-sign.yml creates the tag last. release-after.yml deletes the branch
-  # once the release and its follow-up dispatches succeeded. A candidate version dispatches nothing.
-  # The `release` and `release-app` environments admit release-verify/v* branches for the run.
+  # A merge that moves the root package of .release-please-manifest.json to a stable X.Y.Z releases
+  # that merge commit and no other, and only when the commit is the merge of exactly one merged
+  # release-please PR (scripts/release/require_release_pr.py); any other push that moves the version
+  # fails before the branch and the dispatch. The job creates the branch release-verify/vX.Y.Z at the
+  # pushed commit and dispatches release.yml on it with tag=vX.Y.Z, so the run, a rerun of it and a
+  # dispatch by hand on that branch release that commit, whatever merged to main since. It creates no
+  # tag: release-sign.yml creates the tag last. release-after.yml deletes the branch once the release
+  # and its follow-up dispatches succeeded. A candidate version dispatches nothing. The `release` and
+  # `release-app` environments admit release-verify/v* branches for the run.
   stable-release:
     # Only a push to main releases.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -31,6 +33,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read # the pull requests of the pushed commit
       actions: write # workflow_dispatch of release.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,10 +63,17 @@ jobs:
             echo "tag=v${new}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Require the merged release PR of the push
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: python3 scripts/release/require_release_pr.py "$RELEASE_SHA" --repo "$GITHUB_REPOSITORY"
+
       - name: Mint the release token
         id: app-token
         if: steps.version.outputs.tag != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

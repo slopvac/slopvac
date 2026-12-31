@@ -332,6 +332,9 @@ def history(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "repo"
     repo.mkdir()
     _ = git(repo, "init", "-q", "-b", "main")
+    script = repo / "scripts" / "release" / "require_release_pr.py"
+    script.parent.mkdir(parents=True)
+    _ = script.write_bytes((ROOT / "scripts" / "release" / "require_release_pr.py").read_bytes())
     commits: dict[str, str] = {}
     for name, version in (("rc", "3.0.0-rc.16"), ("bump", "3.0.0"), ("later", "3.0.0")):
         manifest = {".": version, "packages/slopvac-plugin": "0.2.1"}
@@ -425,8 +428,10 @@ STABLE_RELEASE: dict[str, Any] = STABLE_WORKFLOW["jobs"]["stable-release"]
 # A `gh` stand-in over a branch store: one `<branch> <sha>` line per branch in $BRANCHES. It reads,
 # creates and deletes a branch ref through `gh api`, as GitHub's git refs API does (a missing
 # ref is a 404, a non-zero exit; a prefix lists its matching refs), records each DELETE in
-# $DELETES and each `gh workflow run` in $DISPATCHES. A line of $FAULTS injects a fault: `read`
-# fails every read, `delete-response` deletes the branch and then fails as a lost response would.
+# $DELETES and each `gh workflow run` in $DISPATCHES. A read of the pull requests of a commit
+# prints $PULLS/<sha>, or `[]` when no pull request merged as that commit. A line of $FAULTS
+# injects a fault: `read` fails every read, `delete-response` deletes the branch and then fails
+# as a lost response would.
 REFS_GH = """#!/usr/bin/env bash
 set -euo pipefail
 touch "$BRANCHES" "$FAULTS"
@@ -453,6 +458,15 @@ if [ "$1" = api ] && [ "$2" = --method ]; then
   else
     exit 2
   fi
+elif [ "$1" = api ] && [ $# -eq 2 ]; then
+  if fault read; then exit 1; fi
+  case "$2" in
+    */commits/*/pulls[?]*)
+      sha="${2#*/commits/}" sha="${sha%%/pulls*}"
+      if [ -f "$PULLS/$sha" ]; then cat "$PULLS/$sha"; else echo '[]'; fi
+      ;;
+    *) exit 2 ;;
+  esac
 elif [ "$1" = api ] && [ "$3" = --jq ]; then
   if fault read; then exit 1; fi
   case "$2" in
@@ -481,13 +495,17 @@ fi
 
 @pytest.fixture
 def github(tmp_path: Path) -> dict[str, Path]:
-    """The branch store, the fault list and the call logs behind the `gh` stand-in."""
+    """The branch store, the merged pull requests, the fault list and the call logs behind the
+    `gh` stand-in."""
     bin_dir = tmp_path / "gh-bin"
     bin_dir.mkdir()
     _ = (bin_dir / "gh").write_text(REFS_GH)
     (bin_dir / "gh").chmod(0o755)
+    pulls = tmp_path / "pulls"
+    pulls.mkdir()
     return {
         "bin": bin_dir,
+        "pulls": pulls,
         "branches": tmp_path / "branches",
         "faults": tmp_path / "faults",
         "deletes": tmp_path / "deletes",
@@ -525,6 +543,7 @@ def run_steps(
                 "FAULTS": str(github["faults"]),
                 "DELETES": str(github["deletes"]),
                 "DISPATCHES": str(github["dispatches"]),
+                "PULLS": str(github["pulls"]),
                 **env,
             },
             capture_output=True,
@@ -555,10 +574,25 @@ def lines(path: Path) -> list[str]:
     return path.read_text().splitlines() if path.exists() else []
 
 
+def merged_pr(github: dict[str, Path], sha: str, head: str = "release-please--branches--main"):
+    """Record a pull request with head branch ``head`` in this repository, merged into main as
+    ``sha`` and labelled `autorelease: pending`, as release-please leaves its release PR."""
+    pr = {
+        "number": 1900,
+        "merged_at": "2027-01-02T03:04:05Z",
+        "merge_commit_sha": sha,
+        "head": {"ref": head, "repo": {"full_name": "slopvac/slopvac"}},
+        "base": {"ref": "main"},
+        "labels": [{"name": "autorelease: pending"}],
+    }
+    _ = (github["pulls"] / sha).write_text(json.dumps([pr]))
+
+
 def test_a_stable_bump_dispatches_release_on_a_branch_at_its_merge_commit(
     history, github
 ):
     repo, commits = history
+    merged_pr(github, commits["bump"])
     assert stable_release(repo, commits["bump"], github) is None
     assert lines(github["branches"]) == [f"release-verify/v3.0.0 {commits['bump']}"]
     (dispatch,) = lines(github["dispatches"])
@@ -581,6 +615,7 @@ def test_main_moving_on_releases_and_retries_the_bump_and_never_tags_the_later_m
     build; B dispatches nothing and its own run is refused."""
     repo, commits = history
     a, b = commits["bump"], commits["later"]
+    merged_pr(github, a)
     assert stable_release(repo, a, github) is None
     # B lands before the dispatched run starts: main is at B, the branch still at A.
     assert stable_release(repo, b, github) is None
@@ -609,10 +644,27 @@ def test_main_moving_on_releases_and_retries_the_bump_and_never_tags_the_later_m
 
 def test_a_release_branch_at_another_commit_stops_the_dispatch(history, github):
     repo, commits = history
+    merged_pr(github, commits["bump"])
     _ = github["branches"].write_text(f"release-verify/v3.0.0 {commits['later']}\n")
     done = stable_release(repo, commits["bump"], github)
     assert done is not None
     assert "not at the release commit" in done.stdout
+    assert lines(github["dispatches"]) == []
+
+
+@pytest.mark.parametrize("pr_head", [None, "feat/bump-the-manifest"])
+def test_a_bump_that_no_release_pr_merged_creates_no_branch_and_dispatches_nothing(
+    history, github, pr_head
+):
+    """A push that moves the root package to X.Y.Z without being the merge of release-please's
+    release PR fails before the release token, the branch and the dispatch."""
+    repo, commits = history
+    if pr_head is not None:
+        merged_pr(github, commits["bump"], head=pr_head)
+    done = stable_release(repo, commits["bump"], github)
+    assert done is not None
+    assert "require_release_pr:" in done.stderr
+    assert lines(github["branches"]) == []
     assert lines(github["dispatches"]) == []
 
 
@@ -631,6 +683,7 @@ def test_a_later_push_queued_behind_the_bump_leaves_the_bump_dispatch(history, g
     release-please keeps its own."""
     repo, commits = history
     a, b = commits["bump"], commits["later"]
+    merged_pr(github, a)
     for sha in pushes_that_run(STABLE_WORKFLOW, STABLE_RELEASE, [a, b]):
         assert stable_release(repo, sha, github) is None
     assert lines(github["branches"]) == [f"release-verify/v3.0.0 {a}"]
