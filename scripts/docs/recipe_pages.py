@@ -17,10 +17,10 @@ SECTIONS = ("recipe-preview-check", "recipe-apply")
 
 INTRO = (
     "A plugin recipe plans the files that set up a harness. Without `--apply` the host writes "
-    "none of the planned files, and it checks each path before it writes under `--apply`. A "
+    "none of the files in the plan, and it checks each path before it writes under `--apply`. A "
     "preview still runs the plugin program, with your rights and no sandbox. Select a recipe "
-    "as `slopvac setup <plugin>:<harness>`. Each section below is a recorded run that the "
-    "test suite repeats against the built binary."
+    "as `slopvac setup <plugin>:<harness>`. Each of the following sections is a recorded run that "
+    "the test suite repeats against the built binary."
 )
 
 

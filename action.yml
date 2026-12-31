@@ -33,8 +33,8 @@ inputs:
     description: >-
       Fail a document whose 0-100 score is below this value and which has at
       least one error or warning. A document with only suggestions never fails on
-      score. This value is compared with each document, not with the score output.
-      Empty keeps the configured threshold.
+      score. This value is compared with each document; the score output does not enter
+      the comparison. Empty keeps the configured threshold.
     required: false
     default: ""
   max-per-100-words:

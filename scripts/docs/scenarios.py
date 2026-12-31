@@ -447,7 +447,7 @@ def _input_lines(scenario: Scenario) -> list[str]:
         size = (FIXTURES_DIR / fixture).stat().st_size
         lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{(FIXTURES_DIR / fixture).relative_to(SCENARIOS_DIR.parents[2]).as_posix()}`).", ""]
     for name, text in scenario.files.items():
-        mark = " (executable)" if name in scenario.executable else ""
+        mark = " (mode `0755`)" if name in scenario.executable else ""
         lang = _lang(name, text)
         # A prose input is one long line; `wrap` makes Expressive Code wrap it, so the
         # whole sentence shows without a sideways scroll.

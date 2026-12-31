@@ -538,8 +538,9 @@ class Landing:
                 code(runs.house.command), *scenarios._fence(runs.house.text, "text"),
                 "\n".join(f"- {f.severity} {code(f.message)}" for f in runs.house.findings),
             ]),
-            "plugins": "\n".join(scenarios._fence(
-                "\n".join(f"$ {cmd}\n{out}" for cmd, out in runs.plugin.steps), "text")),
+            "plugins": "\n\n".join(
+                "\n".join([code(cmd), "", *scenarios._fence(out, "text")])
+                for cmd, out in runs.plugin.steps),
         }
 
         def fill(m: re.Match[str]) -> str:
