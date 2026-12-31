@@ -13,8 +13,9 @@ jobs:
           fetch-depth: 0
       - name: Mint the review comment token
         id: comment-token
-        # Fork and Dependabot runs cannot read the App key, so skip them.
-        if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        # Only the runs that post a review get the token. Fork and Dependabot runs
+        # cannot read the App key, and the action only annotates for Renovate.
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && github.actor != 'renovate[bot]' }}
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}

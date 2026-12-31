@@ -13,7 +13,7 @@ Each eval answers one question, and each has its own command. The table lists th
 
 | Eval | Question | Command |
 | --- | --- | --- |
-| Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `task eval-run ENGINE=python OUT=results.json`, or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
+| Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `task eval-run OUT=results.json` (the engine is `slopvac` on `PATH`, or set `ENGINE`), or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
 | A/B | Does a change to the engine or a rule make any rule worse? | `task eval-ab A=a.json B=b.json` (two stored results of `eval-run`) |
 | Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
 | Diagram rules | Recall and precision of the `diagram.*` rules on diagrams that an LLM wrote. | `task eval-diagrams` |
@@ -71,6 +71,6 @@ Until more results exist, these points help you choose:
 
 ## Publish a result
 
-When a run is ready to publish, `python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes its rows. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that every reviewer of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
+When a run is ready to publish, pass every results file that the recommendations rest on to `python -m evals models recommend`, not only the new run. The command writes the rows of the files you name and merges nothing from the committed file. Preview with `python -m evals models recommend <results>... --out preview.json --publish`, compare it with `crates/slopvac-agents/data/model-evals.json`, and then run it again with `--out crates/slopvac-agents/data/model-evals.json`. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that every reviewer of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
 
 Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test it models::`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.

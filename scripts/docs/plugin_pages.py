@@ -873,6 +873,11 @@ def _pack_page(
             f"Command: {code(command)}",
             "",
             f"Declared network requirement: {'yes' if plugin.get('network') else 'no'}",
+            "",
+            (
+                "An offline run does not start a plugin that declares one. The declaration "
+                "does not limit what a started plugin can reach."
+            ),
         ]
         if plugin.get("env"):
             lines += ["", "Environment variables the plugin may receive:", ""]
@@ -954,6 +959,10 @@ def generate_packs(
             "installs it. Slopvac loads an installed plugin only after its content hash is "
             "trusted: run `slopvac plugins trust <id>`, or in CI name the hash in "
             "`SLOPVAC_TRUST`.",
+            "",
+            "To use a source-only plugin, copy its directory into the project and add it with "
+            "`slopvac plugins add <id> --source ./<dir>`. A data plugin added that way is read in "
+            "place and trusted by its location, so an edit needs no new trust.",
         ]
     else:
         index.append("No plugins are bundled with this build.")

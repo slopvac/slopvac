@@ -94,7 +94,7 @@ NAV = (
 DOCUMENTS = (
     ("Markdown and MDX", "", (".md", ".markdown", ".mdx")),
     ("HTML", "", (".html",)),
-    ("reStructuredText", "", (".rst",)),
+    ("reStructuredText", "needs Python with docutils", (".rst",)),
     ("Plain text and standard input", "", (".txt",)),
 )
 # Formats a plugin adds: shown when the registry has the hook kind.

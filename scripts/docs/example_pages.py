@@ -13,7 +13,11 @@ import scenarios
 Pages = dict[str, str]
 
 
-def generate_examples(all_scenarios: Mapping[str, scenarios.Scenario]) -> Pages:
+def generate_examples(
+    all_scenarios: Mapping[str, scenarios.Scenario], source_url: str = ""
+) -> Pages:
+    fixtures = scenarios.FIXTURES_DIR.relative_to(scenarios.SCENARIOS_DIR.parents[2]).as_posix()
+    fixtures_url = f"{source_url}/{fixtures}" if source_url else ""
     chosen = [s for s in all_scenarios.values() if s.example]
     if not chosen:
         return {}
@@ -26,5 +30,5 @@ def generate_examples(all_scenarios: Mapping[str, scenarios.Scenario]) -> Pages:
         "",
     ]
     for scenario in chosen:
-        lines += [scenarios.render_scenario(scenario, 2).rstrip("\n"), ""]
+        lines += [scenarios.render_scenario(scenario, 2, fixtures_url).rstrip("\n"), ""]
     return {"guides/examples.md": "\n".join(lines).rstrip("\n") + "\n"}

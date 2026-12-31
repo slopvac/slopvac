@@ -17,8 +17,10 @@ inputs:
     default: "."
   changed-files-only:
     description: >-
-      Lint only the prose files this pull request touches. Needs full history
-      (fetch-depth: 0). A checkout of the pull request head also needs access
+      Lint only the .md, .mdx, .markdown, .txt, .rst and .html files this pull
+      request touches. Needs a pull request event, and the base commit, head and
+      merge base in the clone (fetch-depth: 0 is the simple way). With no such
+      file the step passes with zero documents. A checkout of the pull request head also needs access
       to the event's merge commit, which the Action fetches by SHA from origin,
       so the checkout must be of the base repository with credentials. Under
       pull_request_target a base-only checkout fails; see "Pull requests from
@@ -26,7 +28,7 @@ inputs:
     required: false
     default: "false"
   config:
-    description: Config file path. Empty uses the nearest slopvac.toml.
+    description: Lint config file. Empty uses the nearest slopvac.toml. It applies to lint only, not to plugins sync, which works on the project of the working directory.
     required: false
     default: ""
   min-score:
@@ -55,8 +57,9 @@ inputs:
       review with suggestions for a same-repository pull request when the
       workflow actor is not Dependabot or Renovate, and falls back to annotations when the review
       fails (for example a read-only token). Other pull requests use
-      annotations. Pushes report through a check run. Reporting never fails
-      the job.
+      annotations. Pushes report through a check run. A failed post only warns.
+      Any other reporter value fails the report step. A run with no file to lint
+      skips that step, so it passes without checking the value.
     required: false
     default: auto
   github-token:

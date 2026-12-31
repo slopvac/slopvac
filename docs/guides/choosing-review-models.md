@@ -5,7 +5,7 @@ order: 10
 
 # Choosing models for review
 
-A slopvac review involves two models: the author, which wrote the text, and the reviewer, which checks it. Pick a reviewer that is a different model from the author. A reviewer on the author's model tends to share the author's gaps, so it misses the same problems the author missed. When the two match, slopvac still runs the review and adds a notice, so you can see the risk in the plan.
+A slopvac review involves two models: the author, which wrote the text, and the reviewer, which checks it. Pick a reviewer that is a different model from the author. A reviewer on the author's model tends to share the author's gaps, so it misses the same problems the author missed. When the two match in a review that uses a reviewer, slopvac still runs the review and adds a notice, so you can see the risk in the plan.
 
 The sections that follow cover which steps of a review slopvac controls, where you set each model, and what slopvac checks. The commands they mention are all part of the `slopvac` binary: `slopvac setup`, `slopvac prime`, `slopvac review` and `slopvac claims`.
 
@@ -34,7 +34,7 @@ Each model is set in a different place, depending on how the review runs. The ta
 | Reviewer subagent | `slopvac setup <harness> --agent --reviewer-model <model>`. It writes the `model:` line of the reviewer agent file. |
 | Reviewer through a provider plugin | `provider` and `model` under `[review]` in the config, or `--reviewer-model` on `slopvac review`. |
 
-When more than one source names a model, slopvac compares the name from the first source in this order: the flag, then the config, then the name that a provider reports. For the author, the `--author-model` flag wins over `author_model` in the config. When no source names the author, slopvac treats the author as unknown.
+For the reviewer, the requested name comes from the flag, or else from the config, and a provider call sends it. When neither names a model, the plan shows the name that a provider declares, which is not a requested name. A `--dry-run` prints it, but a live review with something to send stops with `review-model-missing` and does not call the provider. For the author, the `--author-model` flag wins over `author_model` in the config. When no source names the author, slopvac treats the author as unknown.
 
 ## Harnesses
 
@@ -80,7 +80,9 @@ In either case, the reviewer can end up on the author's model. Setup then warns 
 
 ## What slopvac checks
 
-During a review, slopvac compares the author name with the reviewer name. When the names match, the review still runs, and the plan carries the warning `review-model-same`, and `reviewer_model_checked` is `true`. The comparison ignores the provider prefix and the `#variant` suffix, so `anthropic/claude-sonnet-5-5#high` matches `claude-sonnet-5-5`.
+A review that uses a reviewer compares model names. A mechanical review calls no reviewer, so it compares nothing and adds no model notice. Slopvac compares the author name with the requested reviewer name, with the name that the provider declares and with the model that the provider reports for its answers. When the author and a reviewer name match, the review still runs, and the plan carries the warning `review-model-same`, and `reviewer_model_checked` is `true`. The comparison ignores the provider prefix and the `#variant` suffix, so `anthropic/claude-sonnet-5-5#high` matches `claude-sonnet-5-5`.
+
+When the reported model differs from the requested one, the report adds `review-model-reported-mismatch`. A `--dry-run` calls nothing, so it can show only what the requested and declared names say.
 
 When either name is unknown, slopvac cannot run the check. The plan then carries the notice `review-model-unchecked`, which names the missing side, and `reviewer_model_checked` stays `false`. To close the gap, pass `--author-model` and `--reviewer-model`, or set `author_model` and `model` under `[review]` in the config.
 

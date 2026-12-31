@@ -53,7 +53,7 @@ When no built-in format fits, a code plugin can render the report. The plugin de
 
 1. Trust the plugin with `slopvac plugins trust <id>`, naming the plugin.
 2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for the hook go in a `[hooks.options."<plugin>:<hook>"]` table.
-3. Pick the hook as the format of a run. The [command-line reference](../reference/cli.md) lists the `--format` selector for a plugin and the `--out` option.
+3. Pick the hook as the format of a run with `--format plugin:<plugin>:<hook>`. The formats in the tables above are the built-in ones, and the [command-line reference](../reference/cli.md) lists the `--out` option.
 4. Read the result on standard output, or in the file that `--out` names.
 
 A reporter is never a default format, so it runs only when you select it. Slopvac refuses a hook that `reporters` does not list. When a reporter fails, the run ends as incomplete, and any existing `--out` file stays as it was. On standard output slopvac shows the plugin text escaped, while the `--out` file holds the text exactly as the plugin wrote it. The [plugin protocol](../contract/plugin-protocol.md) defines the request, the reply and the failure codes, and the [configuration contract](../contract/config.md) defines the hook settings.
@@ -71,14 +71,14 @@ Every finding has one of three severities: `error`, `warning` or `suggestion`. M
 | checkstyle | `error` | `warning` | `info` |
 | `github` | `error` | `warning` | `notice` |
 
-JUnit treats findings differently from the other formats. Every finding becomes a test case that passes, and only the document's `gate` case can fail. A dashboard therefore shows a failure when the gate of a document fails, not once for each finding.
+JUnit treats findings differently from the other formats. Every finding becomes a test case that passes, and only the document's `gate` case can fail. A dashboard therefore shows a failure when the gate of a document fails, not once for each finding. A run that could not read an input can show no failed test case, so keep the exit status of `slopvac lint` in the job and fail on 2.
 
 ## What each format omits
 
 Some formats cannot hold every part of the report, so they leave a part out. Check this list before you rely on one of them:
 
 - `rdjsonl`, `codeclimate` and `checkstyle` attach every entry to a file, so they leave out any notice that names no file. Use `json` or `sarif` when you need every notice.
-- `github` prints a notice only when the notice is about an unsupported file and names it.
+- `github` prints a notice only when its code is `extract-unsupported` and it names a file.
 - `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin. A finding in a binary host file carries column 1 in RDJSONL as an anchor for the file, not as a source column, so do not read it as a position.
 - When the report holds a warning notice, SARIF sets `executionSuccessful` to `false`. The exit code does not change.
 

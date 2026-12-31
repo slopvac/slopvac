@@ -2135,7 +2135,7 @@
       "kind": "error",
       "retired": false,
       "source": "ReportError",
-      "summary": "`--unattended` ran on a build that is not a release candidate."
+      "summary": "`--unattended` ran on a build that does not file without approval, such as a release."
     },
     {
       "catalog": "engine",

@@ -312,11 +312,16 @@ pub fn markdown(evals: &Evals) -> String {
         };
         let _ = write!(out, "{label}\n\n");
         out.push_str("| Rank | Model | Family | Tier | Success rate | Tasks | Runs |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        // Equal rates share the rank of the first of them; the order within is by name.
+        let mut rank = 0;
         for (i, r) in ranked.iter().enumerate() {
+            if i == 0 || r.rate() < ranked[i - 1].rate() {
+                rank = i + 1;
+            }
             let _ = writeln!(
                 out,
-                "| {} | `{}` | {} | {} | {:.2} | {} | {} |",
-                i + 1,
+                "| {} | `{}` | `{}` | {} | {:.2} | {} | {} |",
+                rank,
                 r.model,
                 r.family,
                 r.tier,

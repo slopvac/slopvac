@@ -45,6 +45,10 @@ Here is the manifest of the `fence-tagger` example. Its `command` names the plug
 
 <!-- embed: file/fence-tagger-manifest -->
 
+The executable it names is this script. Set its execute bit with `chmod +x plugin.py`:
+
+<!-- embed: file/fence-tagger-plugin -->
+
 Declaring a hook in the manifest does not run it. A listed code hook runs only when the project config routes to it and its trust hash is trusted. The config routes each kind of hook from its own key: a tagger from `[hooks] taggers`, an extractor from `[hooks.extractors]`, a scorer from `[[hooks.scorers]]` and a fixer from `[[hooks.fixers]]` ([config.md](../contract/config.md), section 1.3.4). Spans in the protocol are UTF-8 byte offsets. The full protocol is in [plugin-protocol.md](../contract/plugin-protocol.md).
 
 ### Fix findings with a plugin
@@ -83,12 +87,9 @@ Whatever the kind, the files of a plugin must follow these rules:
 
 ## Try it in a project
 
-To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Run these two commands from the project directory, and run `slopvac plugins trust acme-style` after the first and before the second:
+To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Read the plugin's files before you trust it, then run these commands from the project directory:
 
-```sh
-slopvac plugins add acme-style --source ./acme-style
-slopvac lint README.md
-```
+<!-- embed: file/try-plugin -->
 
 `plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it. It records no trust, and until `plugins trust` does, `lint` refuses the plugin with `plugin-untrusted`.
 

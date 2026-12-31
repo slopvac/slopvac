@@ -6,7 +6,7 @@ label: Input and output formats
 
 # Input and output formats
 
-slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 formats. A run that rejects its input, such as a usage error, exits without a report. This page lists every input and every report format. Each section links to the page that holds the detail.
+slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 built-in formats or through a plugin reporter. A usage error exits without a report. A lint run that refuses an input, such as a missing file, exits 2 and still writes a report that gives the reason. This page lists every input and every report format. Each section links to the page that holds the detail.
 
 ## Input formats
 
@@ -47,7 +47,7 @@ You do not convert a file first. slopvac reports findings in these files and nev
 
 ### Diagrams
 
-- Labels in Mermaid and PlantUML fenced blocks inside a document. Diagram rules ship on, so by default the labels of each fence are checked. A `categories` or `rules` entry of `off` turns them off, and each fence then adds a `diagram-unchecked` entry and the run exits 2.
+- Labels in Mermaid and PlantUML fenced blocks inside a document. Diagram rules ship on, so by default the labels of each fence are checked. A `rules` entry of `off` disables one check. When no diagram rule is left, as after `"core:diagram" = "off"` under `[categories]`, each fence adds a `diagram-unchecked` entry and the run exits 2.
 - PNG exports from draw.io (`.drawio.png`), Excalidraw (`.excalidraw.png`) and PlantUML that embed their source. slopvac lints the extracted labels as prose. A directory walk selects only the `.drawio.png` and `.excalidraw.png` names. A plain `.png` is read when you name it on the command line, and a walk skips it.
 
 slopvac does not lint a standalone diagram file such as `.drawio`.

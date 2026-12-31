@@ -94,7 +94,11 @@ ACTION_YML = ROOT / "action.yml"
 ROUTES = {
     "docs/reference/cli.md": "cli/index.md",
     "docs/reference/error-codes.md": "reference/error-codes.md",
-    "docs/contract/plugin-protocol.md": "plugins/protocol.md",
+    "README.md": "guides/install.md",
+    "docs/reference/error-codes.json": "reference/error-codes.md",
+    "docs/genres/index.md": "genres/index.md",
+    "docs/plugins/bundled/index.md": "plugins/bundled/index.md",
+    "docs/config/index.md": "config/index.md",
 }
 # Files of the repository that a guide may embed whole, by embed id.
 FILE_EMBEDS = {
@@ -102,8 +106,10 @@ FILE_EMBEDS = {
     "file/fence-tagger-plugin": ("packages/slopvac-plugin/examples/fence-tagger/plugin.py", "python"),
     "file/workflow-lint": ("examples/github-workflow-lint.yml", "yaml"),
     "file/workflow-reviewdog": ("examples/github-workflow-reviewdog.yml", "yaml"),
+    "file/workflow-fork-comment": ("examples/github-workflow-fork-comment.yml", "yaml"),
     "file/binary-inputs-config": ("examples/binary-inputs.slopvac.toml", "toml"),
     "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
+    "file/try-plugin": ("examples/try-plugin.sh", "sh"),
 }
 def release_ref(version: str) -> str:
     """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""
@@ -606,6 +612,14 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
         )
     pages: Pages = {}
     index = ["# Schemas", "", f"JSON Schema files for API {site.api_version}.", ""]
+    index += [
+        (
+            "A `$ref` in a schema is relative to the `$id` of that file, such as "
+            "`common.schema.json#/$defs/...`. A validator that works offline needs every file of "
+            "this list, registered under its `$id`."
+        ),
+        "",
+    ]
     for name, text in sources.items():
         pages[site.schema_path(name)] = text
         title = _text(json.loads(text).get("title", ""))
@@ -845,11 +859,10 @@ def build(
                 raise SystemExit(f"two generators wrote {path}")
             pages[path] = text
     # Guides come last: they need the inventory, the examples and every fragment.
+    tree = f"{REPO_URL}/tree/{RELEASE_TAG}"
     examples = {
-        **example_pages.generate_examples(scenarios.load_all()),
-        **validation_plugin_pages.generate_validation_plugins(
-            site.sdk_published, source_url=f"{REPO_URL}/tree/{RELEASE_TAG}"
-        ),
+        **example_pages.generate_examples(scenarios.load_all(), tree),
+        **validation_plugin_pages.generate_validation_plugins(site.sdk_published, source_url=tree),
     }
     # A section that teaches a host behavior waits for the host tests that prove it.
     gates = host_gates.open_gates(

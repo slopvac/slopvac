@@ -135,20 +135,23 @@ Some files look like documents that slopvac reads but are not. The list explains
 - **Corrupt files.** A package that is not well-formed is reported as `extract-malformed` or `binary-format-mismatch`, and the run exits 2.
 - **Other diagram formats.** Mermaid, tldraw and Inkscape images are not read from PNG files.
 - **Variants of a format that the reader does not handle.** Strict Open XML is one of them.
+- **Files over a budget.** A file is capped in input size (256 MiB), zip entries (10,000), bytes per entry (64 MiB) and in total (256 MiB). The compression ratio is capped at 100 after the first 100 KiB of an entry. XML parts have size and nesting limits, extracted text is capped at 32 MiB for each document, and reading stops after 30 seconds. Slopvac reports `extract-budget` with the budget name and limit, and the run exits 2. [Notice data](../contract/lint-report.md#notice-data) lists every budget.
 
 ## Where a finding points
 
-A finding in a binary file cannot point at a line of the file, so it points at a part of the file and a place in that part. In the JSON report, such a finding has an `origin` object with three fields:
+A finding in a binary file cannot point at a line of the file, so it points at a part of the file and a place in that part. In the JSON report, such a finding has an `origin` object with four required fields and the optional `kind`:
 
-- `locator` is the part of the file and the place in it, for example `word/comments.xml#w:p[1]`, `xl/worksheets/sheet1.xml#B4` or `content.xml#text:p[2]`.
+- `locator` names the part of the file and the place in it, for example `word/comments.xml#w:p[1]`, `xl/worksheets/sheet1.xml#B4` or `content.xml#text:p[2]`. Compare it byte for byte and do not parse it.
+- `label` is the display name of the unit.
 - `range` is the match, as byte offsets into the extracted text.
 - `segment` names the unit of text.
+- `kind`, when present, says what the locator names.
 
 The `line` and `column` of a finding count in the extracted text of that unit, not in the file. SARIF output gives the file as the physical location and the locator as a logical location, with no region. The local line and column go in the `slopvac/local` property of the location. A finding that has an origin carries no automatic fix, because slopvac does not rewrite binary files.
 
 ## Plugins
 
-When slopvac has no reader for a format you need, or you want another reader, a plugin can extract the text. The plugin protocol specifies binary extractors (`docs/contract/plugin-protocol.md`, section 5.5). A plugin can supply a `binary-extractor` hook for a format in the closed set of format ids (`docs/contract/plugin-protocol.md` section 5.5.1), and the host refuses a plugin that declares any other format id.
+When slopvac has no reader for a format you need, or you want another reader, a plugin can extract the text. The built-in readers are claimants too, named `core:office` and `core:diagrams`, so a `[formats]` entry such as `docx = "core:office"` picks the built-in reader when a plugin also claims the format. The plugin protocol specifies binary extractors (`docs/contract/plugin-protocol.md`, section 5.5). A plugin can supply a `binary-extractor` hook for a format in the closed set of format ids (`docs/contract/plugin-protocol.md` section 5.5.1), and the host refuses a plugin that declares any other format id.
 
 The CLI routes a binary file to a plugin only when the config says so. Map the format to the hook in `[formats]`, with a value of the form `<plugin>:<hook>` (`docs/contract/config.md`, section 1.3.3):
 

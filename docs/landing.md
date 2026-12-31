@@ -77,7 +77,7 @@ When a setting is not enough, a plugin adds rules, formats or reports. Plugins s
 
 ### Plugin trust
 
-slopvac loads an installed data or code plugin only after you trust its content hash. Run `slopvac plugins trust <id>` locally, or name the hash in `SLOPVAC_TRUST` in CI. A changed plugin needs trust again, and `plugins sync` and `plugins update` never record it.
+slopvac loads a data or code plugin only after you trust it. Run `slopvac plugins trust <id>` locally, or name the hash in `SLOPVAC_TRUST` in CI. A code plugin and an installed data plugin are trusted by content hash, so a change needs trust again. A data plugin read in place from a project directory is trusted by its location, so an edit needs no new trust. `plugins sync` and `plugins update` never record trust.
 
 ```toml
 # slopvac.toml
@@ -102,6 +102,7 @@ slopvac lint README.md
 - [Configure a project](guides/configuration.md)
 - [Configuration reference](config/index.md)
 - [Every rule](rules/index.md)
+- [Text export for agents](llms.txt)
 
 <!-- landing: footer -->
 

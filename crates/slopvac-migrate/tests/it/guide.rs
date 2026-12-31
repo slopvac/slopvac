@@ -172,7 +172,7 @@ fn action_notice_states_the_empty_source_trigger() {
     );
     let point = action_point("- A 2.x root Action with an empty `version` and an empty `source`");
     assert!(
-        point.contains("can resolve to 3.0.0 once it is published to PyPI"),
+        point.contains("resolves the latest stable release on PyPI, which is 3.0.0 or later"),
         "trigger point: {point}"
     );
 }

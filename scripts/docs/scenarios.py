@@ -441,11 +441,13 @@ def render_step(step: Step, heading: bool = True) -> list[str]:
     return lines + [""]
 
 
-def _input_lines(scenario: Scenario) -> list[str]:
+def _input_lines(scenario: Scenario, fixtures_url: str = "") -> list[str]:
     lines = []
     for name, fixture in scenario.binary_files.items():
         size = (FIXTURES_DIR / fixture).stat().st_size
-        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{(FIXTURES_DIR / fixture).relative_to(SCENARIOS_DIR.parents[2]).as_posix()}`).", ""]
+        path = (FIXTURES_DIR / fixture).relative_to(SCENARIOS_DIR.parents[2]).as_posix()
+        checked = f"[`{path}`]({fixtures_url}/{fixture})" if fixtures_url else f"`{path}`"
+        lines += [f"Input file `{name}` (binary, {size} bytes, checked in as {checked}).", ""]
     for name, text in scenario.files.items():
         mark = " (mode `0755`)" if name in scenario.executable else ""
         lang = _lang(name, text)
@@ -482,7 +484,7 @@ def render_one_step(step: Step) -> str:
     return _joined(render_step(step, heading=False))
 
 
-def render_scenario(scenario: Scenario, level: int = 2) -> str:
+def render_scenario(scenario: Scenario, level: int = 2, fixtures_url: str = "") -> str:
     """The scenario as Markdown: the input files, then each step with its checked facts."""
     head = "#" * level
     lines = [f"{head} {scenario.title}", ""]
@@ -490,7 +492,7 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
         lines += [scenario.summary, ""]
     if scenario.hooks:
         lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
-    lines += _input_lines(scenario)
+    lines += _input_lines(scenario, fixtures_url)
     for step in scenario.steps:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
                   for line in render_step(step)]

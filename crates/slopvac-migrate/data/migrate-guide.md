@@ -44,7 +44,7 @@ These also exit 2 and write nothing, except as `migrate-io-failed` notes:
 
 - `document-too-large`: a document is over 64 MiB. Split it.
 - `config-too-large`: a config is over 1 MiB. Shorten it.
-- `migrate-run-limit`: too many files or bytes. Use a smaller directory.
+- `migrate-run-limit`: over 100,000 entries or 1 GiB. Use less.
 - `migrate-not-utf8`: a file is not UTF-8. Convert it.
 - `config-parse`: a config is not valid TOML. The message gives the line.
 - `config-invalid-type`: `schema_version` is not an integer. Fix it.
@@ -77,7 +77,7 @@ It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml`
 
 It stops, naming the file and line, for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected.
 
-`--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style. Each override then needs one pattern, such as `docs/api` or `docs/**`. Others fail with `migrate-override-overlap`. An override that sets a profile takes that profile's levels in its own block.
+`--preserve-behavior` keeps the 2.x gates: it writes `profile` for the thresholds and the `core:legacy-<profile>` style for the category and rule levels. Each override then needs one pattern, such as `docs/api` or `docs/**`. Others fail with `migrate-override-overlap`. An override that sets a profile takes that profile's levels in its own block.
 
 Before it writes, the command loads each new config as 3.0 does. A config that 3.0 refuses stops it with exit 2 and `migrate-output-invalid`, and nothing is written. It also stops that way when an override sets a profile and a category applies above it. Such a category is set in that override, or in another override whose files meet its files. A category that 3.0 removed does not count there. Any category named at the top level counts as well, even an empty entry or a category that 3.0 removed. The migrated config could not keep the 2.x levels there.
 
@@ -85,7 +85,7 @@ It also stops that way for some rule entries that 2.x ignored for some files. Fo
 
 When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override.
 
-A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. In CI, name each content hash that `plugins trust` prints in `SLOPVAC_TRUST`. A changed data plugin has a new content hash and needs trust again.
+A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. An installed data plugin is trusted by its content hash, so a changed one needs trust again. A data plugin read in place from a project directory is trusted by its location: an edit needs no new trust, and a move does. In CI, name each hash in `SLOPVAC_TRUST`. For a plugin in a project directory, use the `SLOPVAC_TRUST hash` that `plugins trust` prints, which covers the id and the path text and never the files. For any other plugin, use the content hash.
 
 ## 5. Verify and undo
 <!-- prime: include -->
@@ -101,20 +101,20 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 
 | Surface | What to do |
 |---|---|
-| `--profile` on `lint`, `rules`, `explain` and `init` | Set the style preset in `slopvac.toml`. |
+| `--profile` on `lint`, `rules`, `explain` and `init` | Set `profile` for the thresholds and `styles = ["core:legacy-<profile>"]` for the 2.x levels in `slopvac.toml`. |
 | `--rules-dir` on `lint`, `rules`, `explain`, `prime` and `reference` | Declare a local plugin in `slopvac.toml`. |
 | `--no-vale`, `doctor --binary` | Delete the flag. Vale is removed. |
 | `--comments` | Use `--mode code-comments`. |
 | `compile` and its options (`--outdir`, `--profile`, `--config`, `--rules-dir`, `--no-validate`, `--format`) | Delete the call. Vale styles are removed. |
 | `cache` and its options (`--prune`, `--all`) | Delete the call. The Vale cache is removed. |
-| Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Any value fails the step, including an empty one or `false`; only the reserved value `<removed in 3.0>`, the inputs' default, passes as if omitted. Set the style preset and plugins in `slopvac.toml`. |
+| Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Any value fails the step, including an empty one or `false`; only the reserved value `<removed in 3.0>`, the inputs' default, passes as if omitted. Set `profile`, `styles` and plugins in `slopvac.toml`. |
 | Action inputs `annotate`, `upload-sarif` and `source` | Delete the input and the step fails with exit 2 until you do; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
 
 Old Action tags are immutable, so they cannot warn you. For the root Action:
 
-- A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI.
+- A 2.x root Action with an empty `version` and an empty `source` resolves the latest stable release on PyPI, which is 3.0.0 or later.
 - 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
 - To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.
 
