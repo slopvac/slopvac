@@ -273,7 +273,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+        uses: sjors-agentic/ci-workflows/actions/changed-files@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -2225,7 +2225,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2266,7 +2266,7 @@ jobs:
     name: Hygiene
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     permissions:
       contents: read
     with:
@@ -2299,7 +2299,7 @@ jobs:
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     permissions:
       contents: read
       security-events: write
@@ -2372,7 +2372,7 @@ jobs:
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
       (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth'))) }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
@@ -2406,7 +2406,7 @@ jobs:
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
       (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')) }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
     permissions:
       actions: read
       pull-requests: read
