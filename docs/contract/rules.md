@@ -385,6 +385,7 @@ The core registers two more structural taggers, each emitting a tag of its own n
 The runner lints `input` with only this rule enabled.
 It lints under the `normal` profile and the `reference` genre.
 A rule whose `applies_to.genres` leaves out `reference` runs its cases and examples under the first genre it lists.
+It lints in `prose` mode, so a rule whose `applies_to.modes` leaves out `prose` reports nothing: its cases and examples do not run and do not count as unchecked.
 
 - `want` is the finding count, or an inclusive `{min, max}` range.
 - `contains` lists strings that each appear in the matched text or message of some finding.

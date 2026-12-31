@@ -249,11 +249,13 @@ impl Engine {
         self.isolate_in(rule, None)
     }
 
-    /// [`Engine::isolate`], under `genre` in place of the engine's genre when it is `Some`.
+    /// [`Engine::isolate`], pinned to `genre` when it is `Some`: every document lints under
+    /// that genre, even when the engine chooses a genre per document.
     fn isolate_in(&self, rule: &RuleId, genre: Option<&GenreRef>) -> Result<Self, EngineError> {
         let mut settings = self.settings.clone();
         if let Some(genre) = genre {
             settings.genre.id = genre.clone();
+            settings.genre_assignments = None;
         }
         for other in self.sets.iter().flat_map(|set| set.rules()) {
             if other.id() != rule {
@@ -477,10 +479,10 @@ fn run_rule(
     Ok(())
 }
 
-/// The engine that runs `rule`'s checks: `rule` isolated, under the genre of [`case_genre`]
-/// when it has one. `None` when nothing is expected of the rule, so it neither runs nor counts
-/// as unchecked: it is switched off or limited to another mode, or it is a judgement rule with
-/// nothing to check, which is documentation only.
+/// The engine that runs `rule`'s checks: `rule` isolated, pinned to the genre of
+/// [`case_genre`] when it has one. `None` when nothing is expected of the rule, so it neither
+/// runs nor counts as unchecked: it is switched off or limited to another mode, or it is a
+/// judgement rule with nothing to check, which is documentation only.
 fn case_engine(
     engine: &Engine,
     rule: &LoadedRule,
@@ -498,19 +500,19 @@ fn case_engine(
         .then_some(isolated))
 }
 
-/// The genre to run `rule`'s checks under in place of the engine's: the first genre that
-/// `applies_to` lists, when the rule does not run in `engine` and the list leaves out the
-/// engine's genre. `None` when the engine's genre fits or the rule names no genres.
+/// The genre to run `rule`'s checks under when `applies_to` lists genres: the engine's genre
+/// when the list holds it, else the first genre listed. It does not read `engine.running`,
+/// because an engine that chooses a genre per document runs every genre-limited rule and
+/// drops its findings later, by the genre it detects for the case text. `None` when the rule
+/// names no genres.
 fn case_genre(engine: &Engine, rule: &LoadedRule) -> Option<GenreRef> {
-    if engine.running.contains(rule.id().as_str()) {
-        return None;
-    }
     let genres = rule.rule().applies_to.as_ref()?.genres.as_ref()?;
     let current = engine.settings.genre.id.as_str();
-    if genres.iter().any(|g| g.as_str() == current) {
-        return None;
-    }
-    GenreRef::new(genres.first()?.as_str()).ok()
+    let chosen = genres
+        .iter()
+        .find(|g| g.as_str() == current)
+        .or_else(|| genres.first())?;
+    GenreRef::new(chosen.as_str()).ok()
 }
 
 /// Whether `rule` is a diagram rule that reads only the prose beside a fence, never the

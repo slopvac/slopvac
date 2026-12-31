@@ -205,11 +205,14 @@ fn a_rule_that_is_switched_off_is_not_run_and_not_passed() {
 }
 
 /// A rule that `applies_to` other genres than the runner's default runs its cases under the
-/// first genre it lists, so a failing case fails the run and a passing one passes.
+/// first genre it lists, so a failing case fails the run and a passing one passes. Only
+/// `security`, the first genre, declares the `security` context the rule needs, so a run
+/// under `internal`, the last one, finds nothing.
 #[test]
 fn a_genre_limited_rule_runs_its_cases_under_a_genre_it_applies_to() {
     let rule = foo_rule(&json!({
-        "applies_to": {"genres": ["internal", "tutorial"]},
+        "applies_to": {"genres": ["security", "internal"]},
+        "contexts": {"only": ["security"]},
         "cases": [{"input": "foo", "want": 1}, {"input": "foo", "want": 2}],
     }));
     let report = run_cases(&engine(&[rule]), None).unwrap();
@@ -217,6 +220,25 @@ fn a_genre_limited_rule_runs_its_cases_under_a_genre_it_applies_to() {
         outcomes(&report),
         [(Origin::Case(0), true), (Origin::Case(1), false)]
     );
+    assert_eq!(report.exit_code(), 1);
+}
+
+/// An engine that chooses a genre per document runs a genre-limited rule's cases under the
+/// genre the rule lists, not the genre it detects for the case text, so a case that wants no
+/// finding fails.
+#[test]
+fn a_genre_limited_rule_runs_its_cases_under_its_genre_when_genres_are_chosen_per_document() {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"genres": ["internal"]},
+            "cases": [{"input": "foo", "want": 0}],
+        }))],
+    )]);
+    let mut s = settings();
+    s.genre_assignments = Some(vec![]);
+    let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
+    assert_eq!(outcomes(&report), [(Origin::Case(0), false)]);
     assert_eq!(report.exit_code(), 1);
 }
 
@@ -236,6 +258,19 @@ fn a_switched_off_genre_limited_rule_is_not_run() {
     assert!(report.results.is_empty(), "{report}");
     assert_eq!(report.exit_code(), 0);
 }
+
+/// A rule limited to code-comment mode reports nothing under the runner's prose mode: its
+/// cases neither run nor count as unchecked (rules.md, "Test cases").
+#[test]
+fn a_code_comment_only_rule_is_not_run_in_prose_mode() {
+    let report = run(&json!({
+        "applies_to": {"modes": ["code-comments"]},
+        "cases": [{"input": "foo", "want": 2}],
+    }));
+    assert!(report.results.is_empty(), "{report}");
+    assert_eq!(report.exit_code(), 0);
+}
+
 fn passed_flags(report: &CaseReport) -> Vec<bool> {
     report
         .results
