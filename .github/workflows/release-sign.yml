@@ -1,14 +1,15 @@
-name: Release signatures and tap
+name: Release signatures, tap and tag
 
 # A cargo-dist publish job (`publish-jobs` in dist-workspace.toml). dist's release.yml calls it
-# after `host` and waits for it before `announce`, which creates the tag and the GitHub Release
-# with every `artifacts-*` artifact of the run (`github-release = "announce"`). So the release
-# carries the signatures this workflow adds, or does not exist.
+# after `host` and waits for it before `announce`, which creates the GitHub Release on the tag
+# this workflow made, with every `artifacts-*` artifact of the run (`github-release =
+# "announce"`). So the release carries the signatures this workflow adds, or does not exist.
 #
-# `sign` hardens the shell installer (policies.md section 1.2.1, threat-model K16), checks its
-# embedded sha256 of every archive, signs every release asset with the release key, and uploads
-# the signatures as `artifacts-minisign`. `homebrew` then verifies every signature and opens the
-# formula pull request on the tap with the signed bytes (K17).
+# `sign` signs every release asset with the release key and uploads the signatures as
+# `artifacts-minisign`. `homebrew` then verifies every signature and opens the formula pull
+# request on the tap with the signed bytes (K17). `tag` comes last: it creates the tag vX.Y.Z at
+# the release commit with the release App's token, the one actor the v* creation ruleset admits.
+# 3.0.0 ships no shell installer, so nothing here edits a built artifact.
 #
 # `sign` fails when an artifact that the plan lists is missing, so the release never ships a
 # partial set. dist-workspace.toml sets `publish-prereleases = true`, so dist never skips this
@@ -48,12 +49,6 @@ jobs:
             exit 1
           }
 
-      - name: Fetch the global artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: artifacts-build-global
-          path: global
-
       - name: Fetch every artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -77,17 +72,6 @@ jobs:
           done < <(jq -r '.releases[].artifacts[]' <<<"$PLAN")
           [ "$missing" -eq 0 ]
 
-      # dist 0.34's installer has no setting for the checks of policies.md section 1.2.1. The
-      # hardened installer replaces dist's in `artifacts-build-global`, the artifact announce
-      # uploads it from. It reads the installer as text and hashes the archives; it runs nothing
-      # dist built.
-      - name: Harden the shell installer and check its checksums
-        run: |
-          set -euo pipefail
-          python3 scripts/release/patch_installer.py global/slopvac-installer.sh
-          python3 scripts/release/patch_installer.py --check-digests global/slopvac-installer.sh artifacts
-          cp global/slopvac-installer.sh artifacts/slopvac-installer.sh
-
       - name: Install minisign
         run: bash scripts/install_minisign.sh
 
@@ -99,14 +83,6 @@ jobs:
           set -euo pipefail
           tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
           python3 scripts/release_signing.py sign artifacts --version "${tag#v}"
-
-      - name: Replace the global artifacts with the hardened installer
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: artifacts-build-global
-          path: global/
-          overwrite: true
-          if-no-files-found: error
 
       - name: Upload the signatures
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -175,3 +151,49 @@ jobs:
           tag: ${{ fromJson(inputs.plan).announcement_tag }}
           app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  # The tag comes after every test, build and signature: sign and homebrew must succeed, and
+  # create-tag refuses unless plan, every dist build, host, the release build verdict, sign and
+  # homebrew each succeeded in this run attempt (host alone accepts a skipped test or build job),
+  # or when any other finished job failed or was cancelled. dist's announce then runs `gh release create vX.Y.Z`, which
+  # attaches the release to this tag. announce holds only GITHUB_TOKEN, which the v* creation
+  # ruleset refuses, so without this job no tag and no release exist.
+  tag:
+    name: Create the release tag
+    needs: [sign, homebrew]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-app
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      # create-tag reads this run's jobs with the read-only workflow token, and writes the tag
+      # with the App token. It creates refs/tags/vX.Y.Z at the release commit, accepts a tag that
+      # already points there (a rerun), and fails when the tag points at any other commit.
+      - name: Create the tag at the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_TOKEN: ${{ steps.release-token.outputs.token }}
+          PLAN: ${{ inputs.plan }}
+          RELEASE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
+          python3 scripts/release/create_tag.py "$tag" "$RELEASE_SHA" \
+            --repo "$GITHUB_REPOSITORY" --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT"

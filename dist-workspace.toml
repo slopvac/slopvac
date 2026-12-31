@@ -4,7 +4,8 @@ members = ["cargo:."]
 [dist]
 cargo-dist-version = "0.34.0"
 ci = "github"
-installers = ["shell", "homebrew"]
+# 3.0.0 ships no shell installer (owner decision, 2026-12-31): the formula is the one installer.
+installers = ["homebrew"]
 tap = "slopvac/homebrew-tap"
 targets = [
   "aarch64-apple-darwin",
@@ -12,8 +13,6 @@ targets = [
   "x86_64-unknown-linux-gnu",
   "x86_64-unknown-linux-musl",
 ]
-install-path = "CARGO_HOME"
-install-success-msg = "slopvac is installed. Run `slopvac --help` to start."
 unix-archive = ".tar.gz"
 github-attestations = true
 cargo-auditable = true
@@ -29,15 +28,17 @@ precise-builds = true
 # workflow with the tag vX.Y.Z once the release PR has merged. The dispatch form's default tag,
 # `dry-run`, runs the plan, the tests and the builds and publishes nothing.
 dispatch-releases = true
-# The GitHub Release, and with it the tag, comes last: after the tests, the builds, the
-# signatures and the tap pull request.
+# The GitHub Release comes last: after the tests, the builds, the signatures, the tap pull request
+# and the tag. release-sign.yml's last job creates the tag vX.Y.Z with the release App's token, and
+# announce's `gh release create` attaches the release to that existing tag. dist has no setting
+# that gives announce another token, and the v* creation ruleset admits only the App.
 github-release = "announce"
 # The candidate's release build (release gate, heavy tier, wheels, archives) on this commit,
 # beside dist's builds. `host` waits for its success, so a failed test publishes nothing. A plan
 # job would run first, but dist's `host` and `announce` ignore a plan job's result.
 local-artifacts-jobs = ["./release-tests"]
-# Signs every release asset and opens the formula pull request on the tap. The GitHub Release
-# waits for it.
+# Signs every release asset, opens the formula pull request on the tap, and creates the tag. The
+# GitHub Release waits for it.
 publish-jobs = ["./release-sign"]
 # dist skips publish jobs for a prerelease by default, and the GitHub Release would then go out
 # unsigned. With this set, release-sign runs for every version and refuses any tag that is not a
@@ -48,7 +49,7 @@ post-announce-jobs = ["./release-after"]
 
 [dist.github-custom-job-permissions]
 "release-tests" = { contents = "read", actions = "read" }
-"release-sign" = { contents = "read" }
+"release-sign" = { contents = "read", actions = "read" }
 "release-after" = { actions = "write", pull-requests = "read" }
 
 # The pin check in CI (the shared security workflow) requires actions pinned by commit.

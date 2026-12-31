@@ -1218,10 +1218,10 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with workflow-level `contents: write` in `release.yml`
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-  - `release.yml` is `dist generate` output, committed unedited. dist grants the workflow `contents: write`, and its `announce` job creates the tag and the GitHub Release with `GITHUB_TOKEN`. dist has no setting that gives `announce` another token.
+  - `release.yml` is `dist generate` output, committed unedited. dist grants the workflow `contents: write`, and its `announce` job creates the GitHub Release with `GITHUB_TOKEN`. dist has no setting that gives `announce` another token. The tag does not come from this token: the `tag` job of `release-sign.yml` creates it with the release App's token, the one actor the `v*` creation ruleset admits.
   - Alternatives: patching the generated file, which the owner rejected on 2026-12-30 (slopvac-8l4.23.177.117).
   - Scope: the jobs of `release.yml` without their own `permissions:` block: `plan`, `build-global-artifacts`, `host` and `announce`. Only a user with write access can start the workflow, through `workflow_dispatch`.
-  - Residual risk: a compromised step in those jobs can write repository contents. The branch rulesets keep it from changing `main`, and the tag rulesets keep it from moving or deleting a release tag.
+  - Residual risk: a compromised step in those jobs can write repository contents. The branch rulesets keep it from changing `main`, and the tag rulesets keep it from creating, moving or deleting a release tag.
   - Revisit when dist lets a job take a minted token.
 - Source: [`release.yml`](../.github/workflows/release.yml), [`dist-workspace.toml`](../dist-workspace.toml)
 
