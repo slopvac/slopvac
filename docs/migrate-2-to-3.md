@@ -110,9 +110,9 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 
 Old Action tags are immutable, so they cannot warn you. For the root Action:
 
-- A 2.x root Action with an empty `version` and an empty `source` resolves the latest stable release on PyPI, which is 3.0.0 or later.
-- 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
-- To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.
+- A 2.x root Action with an empty `version` and an empty `source` resolves the latest stable release on PyPI, which is 3.0 or later.
+- 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (2.1 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
+- To stay on 2.x, set `version` to the latest 2.x release, without a leading v, and leave `source` empty. `gh release list -R slopvac/slopvac --exclude-pre-releases --exclude-drafts --limit 200 --json tagName -q '[.[].tagName | select(startswith("v2."))][0][1:]'` prints it. To move to 3.0, follow the rest of this guide.
 
 ## 7. Schema IDs moved to slopvac.dev
 
