@@ -122,7 +122,9 @@ impl SetInfo {
 /// its set, does not grant, because `config` is not the run's root config. `shown` names the
 /// config file as the report shows it. A plugin that the config's lock records as a data plugin
 /// has no process, so its list has no effect and the notice leaves it out (config.md,
-/// section 1.3.1). A lock that cannot be read records no kind, and the notice keeps every id.
+/// section 1.3.1). The kinds come from the lock of `plugins`, which the load of the set reads
+/// too ([`RunPlugins::lock`] returns one read), so the notice and the load see the same lock. A
+/// lock that cannot be read records no kind, and the notice keeps every id.
 pub(crate) fn env_ignored(
     config: &LoadedConfig,
     plugins: &RunPlugins,

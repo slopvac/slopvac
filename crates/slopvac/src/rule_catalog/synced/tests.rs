@@ -220,3 +220,22 @@ fn the_language_server_refuses_the_old_keys_plugin_after_a_rotation_past_its_sna
 
     assert_eq!(code.as_deref(), Some("signature-invalid"));
 }
+
+/// A set reads its lock once: a lock that is replaced after the first read changes nothing for
+/// that set, so the notices of the set and its load see the same lock.
+#[test]
+fn a_set_reads_its_lock_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join(".slopvac/plugins.lock");
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::write(&lock, slopvac_plugins::lock::Lockfile::default().to_toml()).unwrap();
+    let plugins = super::RunPlugins {
+        root: dir.path().to_owned(),
+        ..super::RunPlugins::default()
+    };
+    let first = plugins.lock().unwrap();
+
+    fs::write(&lock, "not a lock").unwrap();
+
+    assert_eq!(plugins.lock(), Ok(first));
+}

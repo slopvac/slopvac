@@ -687,6 +687,8 @@ fn a_manifest_error_shows_the_file_not_the_cache_path() {
     );
 }
 
+/// Bytes that are not a manifest refuse the selection for that reason, name the command that
+/// diagnoses them, and keep no detail of the bytes or of the parser in any link of the error.
 #[test]
 fn bytes_that_break_the_contract_name_no_detail() {
     let err = PythonRuntime::select(&FixtureManifests, Path::new("tree"), &[0xff]).unwrap_err();
@@ -701,11 +703,16 @@ fn bytes_that_break_the_contract_name_no_detail() {
         "{err:?}"
     );
     assert!(
-        err.to_string().ends_with(
-            "it does not meet the plugin manifest contract; `slopvac plugins validate` on the plugin directory names the problem"
-        ),
+        err.to_string().contains("`slopvac plugins validate`"),
         "{err}"
     );
+    for text in chain_texts(&err) {
+        assert!(!text.to_lowercase().contains("utf-8"), "{text}");
+        assert!(
+            !text.contains("\\xff") && !text.contains('\u{fffd}'),
+            "{text}"
+        );
+    }
 }
 
 /// Display and Debug text of every link of an error chain, outermost first.

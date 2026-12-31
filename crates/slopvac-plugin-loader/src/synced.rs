@@ -868,7 +868,8 @@ pub fn checked_signer(
 /// [`SyncedError::NotInstalled`] for a tree that sync did not install, [`SyncedError::Tampered`]
 /// for one that hashes to something else than the lock pins, [`SyncedError::TooLarge`] and
 /// [`SyncedError::StoreUnreadable`] for a tree that cannot be read in full, and
-/// [`SyncedError::Plugin`] for a manifest or a glob that the loader refuses.
+/// [`SyncedError::Plugin`] for a manifest or a glob that the loader refuses, or for a project
+/// directory read in place with more entries or levels than its listing allows.
 pub fn installed_provides(
     locked: &LockedPlugin,
     project_root: &Path,
@@ -913,7 +914,8 @@ pub fn installed_provides(
 /// # Errors
 /// The refusals of a load of the tree: [`SyncedError::Tampered`], [`SyncedError::TooLarge`],
 /// [`SyncedError::StoreUnreadable`], [`SyncedError::ManifestMismatch`] and
-/// [`SyncedError::Plugin`].
+/// [`SyncedError::Plugin`], which includes the entry limits of a project directory read in
+/// place.
 pub fn check_installed_data(locked: &LockedPlugin, tree: &VerifiedTree) -> Result<(), SyncedError> {
     let (_, source) = hash_and_keep(
         locked,
@@ -967,7 +969,10 @@ fn installed(
 /// [`CODE_FILE_CAP`] and hashes a larger one as a stream without keeping it, so its program
 /// may be as large as the tree budget allows: policies.md, section 1.9, caps only its manifest,
 /// at 1 MiB. A file that grows past its cap while it is read is listed as over, so its own read
-/// reports it.
+/// reports it. A project directory read in place is refused with
+/// [`SourceError::TooManyEntries`](crate::SourceError::TooManyEntries) when the entries this pass
+/// walked are past the limits of the listing of `plugins validate`, so the load, `plugins trust`
+/// and the inventory agree with validate on the tree whose bytes they read.
 fn hash_and_keep(
     locked: &LockedPlugin,
     tree: &VerifiedTree,
@@ -991,7 +996,7 @@ fn hash_and_keep(
             };
             #[cfg(not(feature = "test-support"))]
             let hashed = tree.hash_capturing_files(PLUGIN_TREE_CAP);
-            hashed.map(|(hash, files)| (hash, MemorySource::new(files)))
+            hashed
         }
         LockKind::Code => {
             #[cfg(feature = "test-support")]
@@ -1007,12 +1012,20 @@ fn hash_and_keep(
             };
             #[cfg(not(feature = "test-support"))]
             let hashed = tree.hash_keeping_small(CODE_FILE_CAP);
-            hashed.map(|(hash, kept)| (hash, MemorySource::with_over(kept.files, kept.over)))
+            hashed
         }
     };
     match hashed {
         // A tree read in place has no locked hash: the hash this pass computed is the tree's.
-        Ok((hash, source)) if tree.holds(&hash) => Ok((hash, source)),
+        // It is a project directory, which `plugins validate` lists, so the entries this pass
+        // walked are held to the limits of that listing, whether or not a glob lists them.
+        Ok((hash, kept)) if tree.holds(&hash) => {
+            if tree.opened.is_some() {
+                crate::source::check_listed_entries(kept.entries.iter().map(String::as_str))
+                    .map_err(|e| SyncedError::Plugin(e.into()))?;
+            }
+            Ok((hash, MemorySource::with_over(kept.files, kept.over)))
+        }
         // Only a hash that was computed and differs is tampering.
         Ok(_) => Err(SyncedError::Tampered { id }),
         // A code plugin keeps its manifest under its own cap and lists any other file over its
@@ -1106,13 +1119,6 @@ fn load_inner(
             #[cfg(feature = "test-support")]
             after_hash.as_deref_mut(),
         )?;
-        // A project directory read in place is listed as `plugins validate` lists it, so a
-        // load that expands a `provides` glob refuses the directory that validate refuses for
-        // its entries. The listing reads names only.
-        let source = match tree.opened.as_ref().map(|o| crate::list_files_in(o.dir())) {
-            Some(Err(crate::SourceError::TooManyEntries)) => source.listing_too_many_entries(),
-            _ => source,
-        };
         let origin = match locked.kind {
             LockKind::Data => Source::Data,
             LockKind::Code => Source::Plugin,

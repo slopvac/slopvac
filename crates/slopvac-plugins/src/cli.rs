@@ -3523,12 +3523,16 @@ fn load_refusal(id: &str, e: LoadError) -> RunError {
 
 /// The refusal of a project directory read in place: the withheld detail of
 /// [`load_refusal`] becomes the `plugins validate` command for the path of the lock entry,
-/// which names no path outside the project and reports what the load refused.
+/// which names no path outside the project and reports what the load refused. The path is one
+/// shell word after `--`, so a pasted command reads back any path, one with a space or a
+/// leading `-` included.
 fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunError {
     match (refusal, plugin.source.kind()) {
         (RunError::TrustInputs { .. }, SourceKind::Path(rel)) => RunError::TrustInputs {
             id: line(id),
-            detail: render(&CliText::WhyInPlaceRefused { path: line(rel) }),
+            detail: render(&CliText::WhyInPlaceRefused {
+                path: line(&slopvac_sanitize::shell_word(rel)),
+            }),
         },
         (refusal, _) => refusal,
     }

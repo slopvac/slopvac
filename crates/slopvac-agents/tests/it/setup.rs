@@ -622,7 +622,14 @@ fn claude_refuses_any_other_model_with_the_format_code() {
 /// before a file is written (choosing-review-models.md).
 #[test]
 fn opencode_refuses_a_model_without_the_provider_form() {
-    for model in ["bogus", "/gpt-5", "openai/", "openai/#high", "#high"] {
+    for model in [
+        "bogus",
+        "/gpt-5",
+        "openai/",
+        "openai/#high",
+        "#high",
+        "anthropic/model#",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let err = execute(&agent_opts(dir.path(), "opencode", Some(model))).unwrap_err();
         assert_eq!(err.code(), "setup-reviewer-model-format", "{model}");

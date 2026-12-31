@@ -295,9 +295,6 @@ pub struct MemorySource {
     /// Files of the tree whose bytes the pass did not keep because each is over the largest
     /// cap of any file a load reads. They are listed, and a read refuses them as too large.
     over: std::collections::BTreeSet<String>,
-    /// Whether the directory the pass read lists more entries or levels than a plugin may, as
-    /// [`list_files_in`] counts them. The listing of [`PluginSource::files`] then refuses it.
-    too_many_entries: bool,
 }
 
 impl MemorySource {
@@ -317,11 +314,7 @@ impl MemorySource {
         files: std::collections::BTreeMap<String, Vec<u8>>,
         over: std::collections::BTreeSet<String>,
     ) -> Self {
-        Self {
-            files,
-            over,
-            too_many_entries: false,
-        }
+        Self { files, over }
     }
 
     /// The captured bytes of the file at `path`, when the source holds one.
@@ -355,16 +348,6 @@ impl MemorySource {
     }
 }
 
-impl MemorySource {
-    /// This source, read from a directory that [`list_files_in`] refuses with
-    /// [`SourceError::TooManyEntries`], so its own listing refuses as that of the directory would.
-    #[must_use]
-    pub fn listing_too_many_entries(mut self) -> Self {
-        self.too_many_entries = true;
-        self
-    }
-}
-
 impl PluginSource for MemorySource {
     fn manifest_text(&self) -> Result<String, SourceError> {
         self.text(MANIFEST_FILE, MAX_FILE_BYTES)
@@ -383,9 +366,6 @@ impl PluginSource for MemorySource {
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {
-        if self.too_many_entries {
-            return Err(SourceError::TooManyEntries);
-        }
         let mut files: Vec<String> = self
             .files
             .keys()
@@ -447,6 +427,33 @@ pub fn list_files_in(root: &Dir) -> Result<Vec<String>, SourceError> {
     Ok(out)
 }
 
+/// Check the entries of a plugin directory against the limits of its listing, as
+/// [`list_files_in`] counts them: `entries` holds the plugin-relative path of every file and
+/// directory below the root, with `/` separators, and an entry that [`is_excluded`] names does
+/// not count. A hash pass that walked the directory gives these paths, so a load checks the
+/// tree whose bytes it reads.
+///
+/// # Errors
+/// [`SourceError::TooManyEntries`] past 1024 entries or 16 levels.
+pub(crate) fn check_listed_entries<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+) -> Result<(), SourceError> {
+    let mut seen = 0;
+    for rel in entries.into_iter().filter(|rel| !is_excluded(rel)) {
+        count_entry(&mut seen, rel.matches('/').count())?;
+    }
+    Ok(())
+}
+
+/// Count one listed entry `depth` levels below the root toward the listing limits.
+fn count_entry(seen: &mut usize, depth: usize) -> Result<(), SourceError> {
+    *seen += 1;
+    if *seen > MAX_ENTRIES || depth > MAX_DEPTH {
+        return Err(SourceError::TooManyEntries);
+    }
+    Ok(())
+}
+
 /// Collect the files below `dir` without following links, passing over what [`is_excluded`]
 /// names. A link, or more than [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
 fn walk(
@@ -470,10 +477,7 @@ fn walk(
         if is_excluded(&rel) {
             continue;
         }
-        *seen += 1;
-        if *seen > MAX_ENTRIES || depth > MAX_DEPTH {
-            return Err(SourceError::TooManyEntries);
-        }
+        count_entry(seen, depth)?;
         let name = match entry.file_name().into_string() {
             Ok(name) => name,
             Err(raw) => {

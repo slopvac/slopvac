@@ -749,29 +749,22 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
 mod tests {
     use super::*;
 
-    /// A write into a directory the user cannot write names the kind of the refusal, not the
-    /// step phrase that precedes a path.
-    #[cfg(unix)]
+    /// A write that the file system refuses names the kind of the refusal, not the step phrase
+    /// that precedes a path. The parent of the file is a regular file, which refuses the write
+    /// for every user, root included.
     #[test]
     fn a_refused_write_names_the_kind_of_the_refusal() {
-        use std::os::unix::fs::PermissionsExt as _;
         let root = tempfile::tempdir().expect("root");
-        let ro = root.path().join("ro");
-        std::fs::create_dir(&ro).expect("mkdir");
-        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).expect("chmod");
-        let handle =
-            cap_std::fs::Dir::open_ambient_dir(&ro, cap_std::ambient_authority()).expect("open");
+        std::fs::write(root.path().join("w"), b"").expect("file");
+        let handle = cap_std::fs::Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())
+            .expect("open");
         let opts = slopvac_fs::WriteOptions::new().create_parents(true);
         let written =
             slopvac_fs::write_atomic_if(&handle, Path::new("w/a.toml"), b"x", opts, absent);
-        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        let Err(e) = written else {
-            // A user who may write anywhere (root) cannot see this refusal.
-            return;
-        };
+        let e = written.expect_err("a file as the parent refuses the write");
         assert_eq!(
             write_failure_kind(&e),
-            std::io::ErrorKind::PermissionDenied.to_string()
+            std::io::ErrorKind::NotADirectory.to_string()
         );
     }
 

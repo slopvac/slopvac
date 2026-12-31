@@ -589,9 +589,10 @@ pub(crate) enum CliText {
     /// A project directory read in place does not load; `plugins validate` of its path, which
     /// lies under the project root, names the file and the rule it breaks.
     #[code("plugins-why-in-place-refused")]
-    #[text("the plugin does not load; run `slopvac plugins validate {path}` to see why")]
+    #[text("the plugin does not load; run `slopvac plugins validate -- {path}` to see why")]
     WhyInPlaceRefused {
-        /// The path source of the lock entry, relative to the project root.
+        /// The path source of the lock entry, relative to the project root, as one word of a
+        /// POSIX shell.
         path: String,
     },
     /// A data plugin's installed tree is missing or does not match the lock.

@@ -506,11 +506,15 @@ mod conformance {
 
     /// `plugins trust` of a project directory whose files a load refuses names the command that
     /// diagnoses them, and that command reports the refusal: here `plugins validate` of the
-    /// locked path, which finds a category file that is not UTF-8. The store records no trust.
-    #[test]
-    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it() {
+    /// locked path, which finds a category file that is not UTF-8. The command is one a POSIX
+    /// shell reads back as the path, so a path with a space names the directory too. The store
+    /// records no trust.
+    #[rstest::rstest]
+    #[case::plain("plugins/style")]
+    #[case::with_a_space("plugins/my style")]
+    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it(#[case] rel: &str) {
         let sandbox = Sandbox::new();
-        let plugin = sandbox.project().join("plugins/style");
+        let plugin = sandbox.project().join(rel);
         fs::create_dir_all(plugin.join("categories")).unwrap();
         fs::write(
             plugin.join("slopvac-plugin.toml"),
@@ -527,7 +531,7 @@ mod conformance {
         )
         .unwrap();
         let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
-        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
+        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
         assert_eq!(exit, Some(0), "{stderr}");
 
         let (exit, _, stderr) = offline(&["plugins", "trust", "style"]);
@@ -540,8 +544,16 @@ mod conformance {
             .split('`')
             .find(|part| part.starts_with("slopvac plugins validate "));
         assert!(named.is_some(), "names no validate command: {stderr}");
-        let named = named.unwrap();
-        let args: Vec<&str> = named.split(' ').skip(1).collect();
+        let words = named.unwrap().trim_start_matches("slopvac ");
+        // The shell splits the command as a user who pastes it would.
+        let split = Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s\\0' {words}"))
+            .output()
+            .unwrap();
+        let split = String::from_utf8(split.stdout).unwrap();
+        let args: Vec<&str> = split.split_terminator('\0').collect();
+        assert_eq!(args.last(), Some(&rel), "{named:?}");
         // `plugins validate` reports its findings on standard output.
         let (exit, stdout, stderr) = offline(&args);
         assert_eq!(exit, Some(1), "{stdout}{stderr}");
@@ -552,39 +564,57 @@ mod conformance {
         assert!(!trust_file(&sandbox).exists());
     }
 
-    /// A project directory with more entries than a plugin may hold, which `plugins validate`
-    /// refuses with `plugin-too-many-entries` (`plugins_author`): a lint run that loads it in
-    /// place, trusted, refuses it with the same code, so the two agree on the limit (plugins.md,
-    /// section 8).
-    #[test]
-    fn lint_and_validate_refuse_the_same_over_full_plugin_directory() {
+    /// A project directory with more entries than a plugin may hold: `plugins validate` refuses
+    /// it with `plugin-too-many-entries`, `plugins trust` refuses it and records nothing, and a
+    /// lint run that loads it in place, trusted, refuses it with the same code, so all three
+    /// agree on the limit (plugins.md, section 8). The data plugin lists the directory for its
+    /// `provides` glob; the code plugin provides no file, so nothing else lists it.
+    #[rstest::rstest]
+    #[case::data_with_a_glob(
+        "style",
+        format!(
+            "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+            data_manifest("style", "1.0.0")
+        )
+    )]
+    #[case::code_without_a_glob(
+        "fmt",
+        "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\n\
+         hooks = []\nfeatures = { required = [], optional = [] }\n"
+            .to_owned()
+    )]
+    fn validate_trust_and_lint_refuse_the_same_over_full_plugin_directory(
+        #[case] id: &str,
+        #[case] manifest: String,
+    ) {
         let sandbox = Sandbox::new();
         let project = sandbox.project();
-        let plugin = project.join("plugins/style");
+        let rel = format!("plugins/{id}");
+        let plugin = project.join(&rel);
         fs::create_dir_all(plugin.join("extra")).unwrap();
-        // The `provides` glob makes both list the directory.
-        fs::write(
-            plugin.join("slopvac-plugin.toml"),
-            format!(
-                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
-                data_manifest("style", "1.0.0")
-            ),
-        )
-        .unwrap();
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
         for n in 0..1100 {
             fs::write(plugin.join(format!("extra/{n}.txt")), "").unwrap();
         }
         fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
         fs::write(project.join("a.md"), "Some text.\n").unwrap();
-        let (exit, _, stderr) = ran(sandbox.slopvac().args([
-            "--offline",
-            "plugins",
-            "add",
-            "style",
-            "--source",
-            "plugins/style",
-        ]));
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", id, "--source", &rel]);
         assert_eq!(exit, Some(0), "{stderr}");
+
+        let (exit, stdout, stderr) = offline(&["plugins", "validate", &rel]);
+        assert_eq!(exit, Some(1), "{stdout}{stderr}");
+        assert!(
+            stdout.starts_with("error[plugin-too-many-entries]: "),
+            "{stdout}"
+        );
+
+        let (exit, _, stderr) = offline(&["plugins", "trust", id]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(!trust_file(&sandbox).exists(), "{stderr}");
 
         let out = sandbox
             .slopvac_trusting_data()

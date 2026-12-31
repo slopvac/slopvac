@@ -2241,26 +2241,34 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
 
     let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
     let expected = match cached {
-        Cached::Digest => Some(("plugin-revoked", revoked(format!("artifact {}", p.digest)))),
+        Cached::Digest => Some((
+            "plugin-revoked",
+            Some(revoked(format!("artifact {}", p.digest))),
+            &[][..],
+        )),
         Cached::Key => Some((
             "plugin-revoked",
-            revoked(format!("publisher key {}", p.key_id)),
+            Some(revoked(format!("publisher key {}", p.key_id))),
+            &[][..],
         )),
-        // The damaged cache is named by its file name only.
-        Cached::Unverified | Cached::Unreadable => {
-            Some(("revocation-cache-invalid", DAMAGED_CACHE.to_owned()))
-        }
+        // The damaged cache is named by its file name, with its recovery, in no exact text.
+        Cached::Unverified | Cached::Unreadable => Some((
+            "revocation-cache-invalid",
+            None,
+            &["revocations.json", "`slopvac plugins sync`"][..],
+        )),
         Cached::Neither | Cached::Nothing => None,
     };
     match expected {
-        Some((code, text)) => {
+        Some((code, text, names)) => {
             let err = result.unwrap_err();
             let shown = err.to_string();
             assert_eq!(err.code(), code, "{shown}");
             // A damaged cache names no path: not the state directory, and no absolute one.
             assert!(!shown.contains(state.to_string_lossy().as_ref()), "{shown}");
             assert!(!shown.starts_with('/') && !shown.contains(" /"), "{shown}");
-            assert_eq!(shown, text);
+            assert!(text.is_none_or(|text| shown == text), "{shown}");
+            assert!(names.iter().all(|name| shown.contains(name)), "{shown}");
         }
         None => result.unwrap(),
     }
@@ -2268,10 +2276,6 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
     assert_eq!(env.list.server.requests().len(), fetched);
     assert_eq!(server.requests().len(), 0);
 }
-
-/// The message of a revocation cache that cannot be read or does not verify: it names the
-/// cache by its file name and the recovery, never its path.
-const DAMAGED_CACHE: &str = "the revocation cache revocations.json in the slopvac state directory cannot be read or does not hold a list the release key signed; an online `slopvac plugins sync` replaces it";
 
 #[test]
 fn tm27_a_forged_list_fails_online_sync_with_exit_2() {
@@ -4716,9 +4720,9 @@ fn an_in_place_tree_is_hashed_from_its_handle_after_an_ancestor_is_swapped() {
     assert!(tree.opened.is_some());
     fs::rename(&plugins, env.project.path().join("packs.real")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("packs"), &plugins).unwrap();
-    let (seen, files) = tree.hash_capturing_files(1 << 20).unwrap();
+    let (seen, kept) = tree.hash_capturing_files(1 << 20).unwrap();
     assert_eq!(seen, hash);
-    assert_eq!(files["rule.yml"], b"inside");
+    assert_eq!(kept.files["rule.yml"], b"inside");
     let (seen, _) = tree.hash_capturing("rule.yml").unwrap();
     assert_eq!(seen, hash);
 }

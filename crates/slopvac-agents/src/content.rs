@@ -92,11 +92,15 @@ pub const INHERIT: &str = "inherit";
 pub const MODEL_PLACEHOLDER: &str = "# model: <a model from a different family than the author's>";
 
 /// Whether `model` has the `OpenCode` form `provider/model`, with an optional `#variant`: a
-/// provider and a model id, neither empty.
+/// provider and a model id, neither empty, and a variant that is not empty when `#` is there.
 fn is_provider_model(model: &str) -> bool {
-    let name = model.split_once('#').map_or(model, |(name, _)| name);
-    name.split_once('/')
-        .is_some_and(|(provider, id)| !provider.is_empty() && !id.is_empty())
+    let (name, variant) = model
+        .split_once('#')
+        .map_or((model, None), |(name, variant)| (name, Some(variant)));
+    variant.is_none_or(|variant| !variant.is_empty())
+        && name
+            .split_once('/')
+            .is_some_and(|(provider, id)| !provider.is_empty() && !id.is_empty())
 }
 
 /// Check a reviewer model against the dialect of the agent file.
