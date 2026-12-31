@@ -89,7 +89,7 @@ fn a_declared_genre_has_no_detection_and_shows_its_context_tag() {
 
 #[test]
 fn empty_sections_say_so() {
-    let page = page("informal");
+    let page = page("ui-copy");
     assert!(page.contains("- Extends: none\n"));
     assert!(page.contains("This genre sets no styles."));
     assert!(page.contains("This genre sets no category settings."));

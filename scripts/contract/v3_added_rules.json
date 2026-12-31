@@ -123,5 +123,51 @@
         "note": "The pattern flags a version with an alpha, beta, rc, preview or dev suffix, and the words for a release that is not final. Changelog and release-note genres turn it off, because those pages exist to name prereleases. The pip flag that allows prereleases is included. A prose rule does not read Markdown inline code, so a pin in backticks is a known miss: reading inline code needs the raw scope, which is for formatting rules."
       }
     }
+  },
+  "ai-tells-structure.negative-guarantee-nothing": {
+    "why": "3.x only: the 2.x YAML is frozen. The owner approved this sibling of negative-guarantee-core for rc.17 (slopvac-8l4.24.203). The core rule keeps its verb list as shipped.",
+    "rule": {
+      "id": "negative-guarantee-nothing",
+      "name": "State what a component does, not that it does nothing",
+      "kind": "pattern",
+      "severity": "warning",
+      "message": "nothing guarantee: {match} -- state what the component does, or name the hook, test, gate or permission that stops it.",
+      "what": "Flags a side-effect verb with `nothing` as its object, such as `writes nothing` or `installs nothing`, where the sentence could state what the component does.",
+      "why": "A clause such as `writes nothing` tells the reader what did not happen and leaves out what did. The reader cannot check it, and it often repeats a positive that the same sentence already states.",
+      "scope": "prose",
+      "contexts": {
+        "skip": [
+          "expectation"
+        ]
+      },
+      "pattern": "(?<![\\w-])(?:(?:runs|writes|makes|sends|creates|opens|performs|calls|touches|stores|modifies|deletes|issues|spawns|starts|executes|pushes|fetches|contacts|commits|merges|closes|resolves|blocks|edits|uploads|downloads|installs|collects|logs|tracks|caches|retries|mutates|leaks|exposes|grants|deploys|publishes|overwrites|removes|alters|applies|changes|copies|disables|enables|extracts|files|loads|moves|persists|posts|records|registers|renames|rewrites|saves|sets|shares|signs|stages|strips|transmits|uninstalls|unpacks|updates|Runs|Writes|Makes|Sends|Creates|Opens|Performs|Calls|Touches|Stores|Modifies|Deletes|Issues|Spawns|Starts|Executes|Pushes|Fetches|Contacts|Commits|Merges|Closes|Resolves|Blocks|Edits|Uploads|Downloads|Installs|Collects|Logs|Tracks|Caches|Retries|Mutates|Leaks|Exposes|Grants|Deploys|Publishes|Overwrites|Removes|Alters|Applies|Changes|Copies|Disables|Enables|Extracts|Files|Loads|Moves|Persists|Posts|Records|Registers|Renames|Rewrites|Saves|Sets|Shares|Signs|Stages|Strips|Transmits|Uninstalls|Unpacks|Updates)\\s+nothing\\b(?!\\s+(?:but|except|other\\s+than|else|beyond|until|unless|without|if|when|while|once)\\b)(?!,\\s+(?:except|unless|until)\\b)(?!\\s+behind\\b)|[Dd]oes\\s+nothing\\b(?!\\s+(?:but|except|other\\s+than|else|beyond|until|unless|without|if|when|while|once)\\b)(?!,\\s+(?:except|unless|until)\\b)(?!\\s+(?:more|for|about|wrong|useful|special)\\b)|[Ll]eaves\\s+nothing(?!\\s+(?:but|except|other\\s+than|else|beyond|until|unless|without|if|when|while|once)\\b)(?!,\\s+(?:except|unless|until)\\b)(?=\\s*(?:[.,;:)|]|$)|\\s+(?:in|on|at|under|outside|inside)\\b))",
+      "ignore_case": false,
+      "exceptions": [
+        "quotation",
+        "normative-keyword",
+        "enforced-invariant"
+      ],
+      "examples": [
+        {
+          "bad": "Preview. This writes nothing.",
+          "good": "Preview: the command prints the plan and leaves the files as they are."
+        },
+        {
+          "bad": "It posts nothing. It prints a prefilled issue-form URL.",
+          "good": "It prints a prefilled issue-form URL; only --gh --yes posts the issue."
+        },
+        {
+          "bad": "`plugins pin` for a pair that already has the same key changes nothing and exits 0.",
+          "good": "`plugins pin` keeps the existing pin and exits 0 when the pair already has the same key."
+        }
+      ],
+      "fix": "State what the component does: `prints the plan and leaves the files as they are`, `keeps the existing pin`. For a safety or failure property, state its scope as a positive, such as `The plugin gets every byte of the file`, or name what enforces it. When the sentence already says what happens, delete the clause.",
+      "ai_signal": "weak",
+      "ai_signal_source": "unmeasured",
+      "provenance": {
+        "source": "Owner rule review, 2026-12-31 (slopvac-8l4.24.203)",
+        "note": "Sibling of ai-tells-structure.negative-guarantee-core, which matches `<verb>s no <noun>` and keeps its verb list as shipped. This rule matches 67 side-effect verbs with `nothing` as the object, in lower case or capitalised for a fragment such as a table cell, plus `does nothing` and `leaves nothing`. It skips result verbs (`returns`, `prints`, `outputs`, `emits`, `finds`), epistemic verbs and idioms (`says nothing about`, `adds nothing to`, `has nothing to do with`), an exceptive tail (`nothing but`, `except`, `other than`, `else`, `beyond`) and a conditional tail (`until`, `unless`, `without`, `if`, `when`, `while`, `once`). `does nothing` also skips `more`, `for`, `about`, `wrong`, `useful` and `special`. `leaves nothing` fires only at a clause end or before `in`, `on`, `at`, `under`, `outside` or `inside`: `leaves nothing unclear` is an idiom, and `leaves nothing behind` belongs to prose-scope.unrequested-reassurance. Passives (`nothing is written`) belong to prose-discipline.negative-guarantee-remainder. Plural, base and past forms (`they write nothing`, `wrote nothing`) and `does not write anything` are left to review. It reads table cells as well as paragraphs, list items and quotes (prose scope), and masks inline code. The rule is silent in a sentence that the expectation tagger tags, a line under an `Expect` label. Unlike negative-guarantee-core it does not skip the requirement and enforced-invariant tags: an `only` or a `, so` consequence clause does not back a `nothing` claim, and on this repository's docs those two tags silenced 43 of 114 matches, five of them review cases the owner marked to fire. On the eval corpus the pattern fired 0 times on 483 human documents (395,045 words) and 0 times on 72 stated-LLM documents (24,680 words), so the signal is unmeasured. Any `<verb>s nothing` is 35 times as frequent in this repository's agent-written docs (0.53 per 1,000 words) as in the human corpus (0.015 per 1,000 words). By owner decision it ships as a warning, so reference and consumer docs (profiles strict and normal) report it at that level. The informal genre, whose profile is relaxed, lowers it to a suggestion. The legacy styles turn it off, because they reproduce 2.x, which had no such rule. It has no fix: the rewrite needs the positive behaviour, which the sentence often lacks."
+      }
+    }
   }
 }
