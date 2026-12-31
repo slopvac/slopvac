@@ -3532,10 +3532,20 @@ fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunEr
         (RunError::TrustInputs { .. }, SourceKind::Path(rel)) => RunError::TrustInputs {
             id: line(id),
             detail: render(&CliText::WhyInPlaceRefused {
-                path: slopvac_sanitize::shell_word(&line(rel)),
+                path: pasted_word(&line(rel)),
             }),
         },
         (refusal, _) => refusal,
+    }
+}
+
+/// `word` quoted as one shell word with no backslash for an apostrophe: the escaping of
+/// stderr in a GitHub workflow doubles each backslash, which would break `'\''`.
+fn pasted_word(word: &str) -> String {
+    if word.contains('\'') {
+        format!("'{}'", word.replace('\'', "'\"'\"'"))
+    } else {
+        slopvac_sanitize::shell_word(word)
     }
 }
 

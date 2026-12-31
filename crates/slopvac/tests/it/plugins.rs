@@ -541,8 +541,11 @@ mod conformance {
         let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
         assert_eq!(exit, Some(0), "{stderr}");
 
+        // A GitHub workflow escapes stderr, which doubles each backslash: the command must
+        // still paste.
         let (exit, _, stderr) = ran(sandbox
             .slopvac()
+            .env("GITHUB_ACTIONS", "true")
             .current_dir(sandbox.project().join(cwd))
             .args(["--offline", "plugins", "trust", "style"]));
         assert_eq!(exit, Some(2), "{stderr}");
