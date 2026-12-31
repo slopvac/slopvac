@@ -335,6 +335,13 @@ def test_the_plan_names_every_gated_job():
     assert set(plan) == PLAN_KEYS
 
 
+@pytest.mark.parametrize(
+    "path", ["examples/github-workflow-lint.yml", "examples/github-workflow-reviewdog.yml"]
+)
+def test_an_example_workflow_alone_selects_the_docs_site_build(path):
+    assert "docs-site" in selected(classes_of([path]))
+
+
 LANES = {"test-sdk", "test-tools", "test-contracts"}
 RUST_JOBS = {
     "rust-static",
