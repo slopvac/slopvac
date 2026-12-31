@@ -677,7 +677,10 @@ fn test_exits_1_when_a_case_fails() {
 }
 
 /// The case of a rule that `applies_to` another genre than `reference` still runs, under the
-/// first genre the rule lists, so its failure fails the run (rules.md, "Test cases").
+/// first genre the rule lists, so its failure fails the run (rules.md, "Test cases"). It
+/// starts the real binary, which is slower than an engine test, because the engine test
+/// `cases::a_genre_limited_rule_runs_its_cases_under_a_genre_it_applies_to` checks only the
+/// report: only a process proves that `plugins test` turns the failed case into exit 1.
 #[test]
 fn test_exits_1_when_a_case_of_a_genre_limited_rule_fails() {
     let sandbox = Sandbox::new();
