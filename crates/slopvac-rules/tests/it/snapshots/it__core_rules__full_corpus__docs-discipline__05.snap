@@ -1,0 +1,25 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5766	core:docs-discipline.prerelease-reference	3263..3274	"3.0.0-rc.11"
+5766	core:docs-discipline.prerelease-reference	7060..7071	"3.0.0-rc.12"
+5767	core:docs-discipline.no-longer-change	9522..9539	"no longer matches"
+5779	core:docs-discipline.history-internal-reference	0..23	"Bead slopvac-8l4.13.153"
+5781	core:docs-discipline.history-internal-reference	4..18	"issue abc-12.3"
+5823	core:docs-discipline.prerelease-reference	3263..3274	"3.0.0-rc.11"
+5823	core:docs-discipline.prerelease-reference	7123..7134	"3.0.0-rc.12"
+5840	core:docs-discipline.superseded-document-reference	0..11	"The v2 docs"
+5841	core:docs-discipline.superseded-document-reference	0..14	"The 1.x README"
+5842	core:docs-discipline.superseded-document-reference	0..12	"The v3 guide"
+5844	core:docs-discipline.superseded-document-reference	0..11	"THE V2 DOCS"
+5845	core:docs-discipline.superseded-document-reference	0..11	"The V2 Docs"
+5846	core:docs-discipline.superseded-document-reference	0..11	"tHE V2 DOCS"
+5852	core:docs-discipline.superseded-document-reference	0..12	"The v2 docſ"
+5856	core:docs-discipline.superseded-document-reference	0..14	"THE 1.X README"
+5857	core:docs-discipline.superseded-document-reference	0..14	"The 1.X Readme"
+5858	core:docs-discipline.superseded-document-reference	0..14	"tHE 1.X readme"
+5864	core:docs-discipline.superseded-document-reference	0..14	"The 1.x README"
+5885	core:docs-discipline.prerelease-reference	10296..10313	"release candidate"
+5889	core:docs-discipline.no-longer-change	9522..9539	"no longer matches"
+5901	core:docs-discipline.status-language	3761..3766	"draft"

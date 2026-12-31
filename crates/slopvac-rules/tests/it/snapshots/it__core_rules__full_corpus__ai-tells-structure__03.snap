@@ -1,0 +1,28 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4544	core:ai-tells-structure.contrastive-appositive	2047..2108	"The error is a parser failure, not a syntax error in the file"
+4546	core:ai-tells-structure.absolute-assertion-core	1198..1213	"the only way to"
+4558	core:ai-tells-structure.negative-guarantee-nothing	2453..2465	"sets nothing"
+4560	core:ai-tells-structure.negative-guarantee-nothing	2118..2132	"writes nothing"
+4571	core:ai-tells-structure.negative-guarantee-nothing	511..525	"writes nothing"
+4572	core:ai-tells-structure.negative-guarantee-nothing	147..161	"writes nothing"
+4678	core:ai-tells-structure.negative-guarantee-core	0..26	"The release makes no claim"
+5646	core:ai-tells-structure.negative-guarantee-nothing	2045..2059	"writes nothing"
+5646	core:ai-tells-structure.negative-guarantee-nothing	2603..2618	"enables nothing"
+5648	core:ai-tells-structure.negative-inventory-core	794..816	"outside the repository"
+5649	core:ai-tells-structure.contrastive-appositive	2534..2595	"The error is a parser failure, not a syntax error in the file"
+5651	core:ai-tells-structure.absolute-assertion-core	1196..1211	"the only way to"
+5653	core:ai-tells-structure.negative-guarantee-nothing	2373..2387	"writes nothing"
+5655	core:ai-tells-structure.contrastive-appositive	0..35	"The importer accepts JSON, not YAML"
+5657	core:ai-tells-structure.contrastive-inversion-frames	0..17	"Not a linter, but"
+5659	core:ai-tells-structure.contrastive-inversion-frames	0..22	"Not speed, determinism"
+5661	core:ai-tells-structure.contrastive-inversion-frames	0..28	"It's not a YAML parser, it's"
+5662	core:ai-tells-structure.definitional-negation-pair	0..58	"The cache is a speedup. It is not a guarantee of freshness"
+5675	core:ai-tells-structure.negative-guarantee-core	4232..4251	"The form never sets"
+5675	core:ai-tells-structure.negative-guarantee-nothing	7922..7937	"creates nothing"
+5675	core:ai-tells-structure.negative-guarantee-nothing	9390..9403	"files nothing"
+5678	core:ai-tells-structure.staccato-negative-parallel-frames	9106..9146	"not be confirmed. No issue was filed.\n  "
+5684	core:ai-tells-structure.negative-guarantee-nothing	3170..3184	"writes nothing"
+5692	core:ai-tells-structure.negative-guarantee-nothing	5658..5673	"changes nothing"

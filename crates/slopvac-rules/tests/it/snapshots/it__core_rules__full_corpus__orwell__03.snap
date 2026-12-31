@@ -1,0 +1,16 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4605	core:orwell.compound-preposition	0..11	"In order to"
+4605	core:orwell.compound-preposition	47..58	"in order to"
+4901	core:orwell.compound-preposition	14..25	"in order to"
+4905	core:orwell.compound-preposition	18..39	"at this point in time"
+4907	core:orwell.compound-preposition	17..37	"due to the fact that"
+5515	core:orwell.compound-preposition	14..25	"IN ORDER TO"
+5516	core:orwell.compound-preposition	14..25	"In Order To"
+5517	core:orwell.compound-preposition	14..25	"IN ORDER TO"
+5524	core:orwell.compound-preposition	16..27	"in order to"
+5525	core:orwell.compound-preposition	15..26	"in order to"
+5526	core:orwell.compound-preposition	19..30	"in order to"
+5527	core:orwell.compound-preposition	24..35	"in order to"

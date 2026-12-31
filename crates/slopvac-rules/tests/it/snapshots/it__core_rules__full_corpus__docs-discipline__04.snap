@@ -1,0 +1,14 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5714	core:docs-discipline.status-language	3629..3634	"draft"
+5723	core:docs-discipline.internal-refs	91..94	"adr"
+5723	core:docs-discipline.internal-refs	99..103	"adrs"
+5723	core:docs-discipline.internal-refs	590..593	"ADR"
+5723	core:docs-discipline.history-internal-reference	590..598	"ADR-0003"
+5728	core:docs-discipline.prerelease-reference	9066..9083	"release candidate"
+5731	core:docs-discipline.prerelease-reference	3263..3274	"3.0.0-rc.11"
+5731	core:docs-discipline.prerelease-reference	6158..6169	"3.0.0-rc.12"
+5732	core:docs-discipline.no-longer-change	9119..9136	"no longer matches"
+5764	core:docs-discipline.prerelease-reference	10309..10326	"release candidate"

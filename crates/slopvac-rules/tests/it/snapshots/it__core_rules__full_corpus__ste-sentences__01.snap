@@ -1,0 +1,26 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+3753	core:ste-sentences.missing-article-or-determiner	0..15	"Restart\u{a0}worker"
+3754	core:ste-sentences.missing-article-or-determiner	0..16	"Restart\u{3000}worker"
+3757	core:ste-sentences.missing-article-or-determiner	0..14	"Restart worker"
+3761	core:ste-sentences.missing-article-or-determiner	0..15	"Restart\r\nworker"
+3767	core:ste-sentences.missing-article-or-determiner	0..14	"Delete\u{a0}branch"
+3768	core:ste-sentences.missing-article-or-determiner	0..15	"Delete\u{3000}branch"
+3772	core:ste-sentences.missing-article-or-determiner	0..13	"Delete branch"
+3773	core:ste-sentences.missing-article-or-determiner	0..14	"Delete\r\nbranch"
+3776	core:ste-sentences.omitted-subject	0..14	"IF CONFIGURED,"
+3777	core:ste-sentences.omitted-subject	0..14	"If Configured,"
+3778	core:ste-sentences.omitted-subject	0..14	"iF CONFIGURED,"
+3779	core:ste-sentences.omitted-subject	0..15	"If\u{a0}configured,"
+3780	core:ste-sentences.omitted-subject	0..16	"If\u{3000}configured,"
+3786	core:ste-sentences.omitted-subject	0..14	"If configured,"
+3787	core:ste-sentences.omitted-subject	0..15	"If\r\nconfigured,"
+3790	core:ste-sentences.omitted-subject	0..13	"ONCE ENABLED,"
+3791	core:ste-sentences.omitted-subject	0..13	"Once Enabled,"
+3792	core:ste-sentences.omitted-subject	0..13	"oNCE ENABLED,"
+3793	core:ste-sentences.omitted-subject	0..14	"Once\u{a0}enabled,"
+3794	core:ste-sentences.omitted-subject	0..15	"Once\u{3000}enabled,"
+3798	core:ste-sentences.omitted-subject	0..13	"Once enabled,"
+3799	core:ste-sentences.omitted-subject	0..14	"Once\r\nenabled,"

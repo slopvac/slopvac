@@ -1,0 +1,11 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4608	core:ste-procedural.multiple-instructions-per-sentence	0..22	"Click here… and then"
+4835	core:ste-procedural.condition-after-command	0..50	"Do not run the job unless the backup has finished."
+5351	core:ste-procedural.condition-after-command	0..59	"Do\u{a0}not\u{a0}run\u{a0}the\u{a0}job\u{a0}unless\u{a0}the\u{a0}backup\u{a0}has\u{a0}finished."
+5352	core:ste-procedural.condition-after-command	0..68	"Do\u{3000}not\u{3000}run\u{3000}the\u{3000}job\u{3000}unless\u{3000}the\u{3000}backup\u{3000}has\u{3000}finished."
+5355	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the backup has fİnİshed."
+5358	core:ste-procedural.condition-after-command	0..52	"Do not run the job unless the bacKup has finished."
+5359	core:ste-procedural.condition-after-command	0..53	"Do\r\nnot run the job unless the backup has finished.\r\n"

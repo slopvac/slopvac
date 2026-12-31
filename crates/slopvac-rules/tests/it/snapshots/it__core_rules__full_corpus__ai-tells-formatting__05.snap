@@ -1,0 +1,7 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5798	core:ai-tells-formatting.title-case-heading	0..42	"The Old Readme Described A Different Flag."
+5845	core:ai-tells-formatting.title-case-heading	0..27	"The V2 Docs Are Superseded."
+5872	core:ai-tells-formatting.title-case-heading	0..34	"This Abstraction Pulls Its Weight."

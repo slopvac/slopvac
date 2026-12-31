@@ -1,0 +1,12 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+3908	core:orwell.compound-preposition	40..48	"PRIOR TO"
+3909	core:orwell.compound-preposition	40..48	"Prior To"
+3910	core:orwell.compound-preposition	40..48	"PRIOR TO"
+3917	core:orwell.compound-preposition	41..49	"prior to"
+3918	core:orwell.compound-preposition	42..50	"prior to"
+3919	core:orwell.compound-preposition	41..49	"prior to"
+3920	core:orwell.compound-preposition	45..53	"prior to"
+3921	core:orwell.compound-preposition	50..58	"prior to"

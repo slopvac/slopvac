@@ -1,0 +1,10 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4324	core:prose-inclusive.ableist	240..244	"dumb"
+4327	core:prose-inclusive.ableist	123..127	"dumb"
+4429	core:prose-inclusive.exclusive	192..198	"master"
+4430	core:prose-inclusive.exclusive	69..75	"master"
+4432	core:prose-inclusive.exclusive	103..109	"master"
+4433	core:prose-inclusive.exclusive	128..134	"master"

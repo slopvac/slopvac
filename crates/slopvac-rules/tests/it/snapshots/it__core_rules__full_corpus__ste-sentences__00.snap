@@ -1,0 +1,10 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+676	core:ste-sentences.missing-article-or-determiner	0..14	"Restart worker"
+678	core:ste-sentences.missing-article-or-determiner	0..13	"Delete branch"
+680	core:ste-sentences.missing-article-or-determiner	0..13	"Restart cache"
+682	core:ste-sentences.omitted-subject	0..14	"If configured,"
+684	core:ste-sentences.omitted-subject	0..13	"Once enabled,"
+686	core:ste-sentences.omitted-subject	0..11	"When ready,"

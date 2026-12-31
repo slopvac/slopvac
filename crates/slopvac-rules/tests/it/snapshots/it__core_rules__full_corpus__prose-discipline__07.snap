@@ -1,0 +1,5 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6128	core:prose-discipline.bidirectional-hedge	1219..1273	"may skip the field, but a failed gate or an exit 2 can"

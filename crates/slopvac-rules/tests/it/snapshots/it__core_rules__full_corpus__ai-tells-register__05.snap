@@ -1,0 +1,12 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5868	core:ai-tells-register.anthropomorphised-justification-core	10..26	"justifies itself"
+5871	core:ai-tells-register.anthropomorphised-justification-core	17..33	"PULLS ITS WEIGHT"
+5872	core:ai-tells-register.anthropomorphised-justification-core	17..33	"Pulls Its Weight"
+5873	core:ai-tells-register.anthropomorphised-justification-core	17..33	"PULLS ITS WEIGHT"
+5880	core:ai-tells-register.anthropomorphised-justification-core	19..37	"pullſ itſ weight"
+5881	core:ai-tells-register.anthropomorphised-justification-core	18..34	"pulls its weight"
+5882	core:ai-tells-register.anthropomorphised-justification-core	22..38	"pulls its weight"
+5883	core:ai-tells-register.anthropomorphised-justification-core	27..43	"pulls its weight"

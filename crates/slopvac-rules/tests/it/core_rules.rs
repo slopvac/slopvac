@@ -17,6 +17,7 @@
 use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::PathBuf;
 
 use common::{generated, manifest, published, spans, texts};
@@ -118,7 +119,7 @@ fn yaml_counts() -> (usize, usize) {
     (rules, judgement)
 }
 
-fn no_spans() -> Vec<std::ops::Range<usize>> {
+fn no_spans() -> Vec<Range<usize>> {
     Vec::new()
 }
 
@@ -214,21 +215,102 @@ fn nightly_a_rule_without_a_pattern_has_no_spans() {
     assert_eq!(judgement.find_all("anything").unwrap(), no_spans());
 }
 
-/// The spans of every lexical core rule in every text of the parity corpus, pinned as one
-/// snapshot per rule category, so two rule PRs in different categories touch different files.
-/// A category without a finding still pins an empty snapshot, and the committed snapshots must
-/// name exactly the loaded categories, so a category that disappears fails too. It takes about
-/// 16 s, so it lives in this binary, which nightly runs and pull requests skip.
-#[test]
-fn nightly_full_corpus() {
-    let texts = texts("pattern-parity.json");
-    let set = core();
-    let mut by_category: BTreeMap<String, String> = set
-        .categories()
+/// The bytes of corpus text each case of `nightly_full_corpus` takes. Without the JIT, as on
+/// musl, one case takes about a minute or less.
+const SHARD_BYTES: usize = 150_000;
+
+/// Declares the shards of `nightly_full_corpus` once: each line registers an rstest case and
+/// adds its id to `SHARDS`, so the corpus cannot be split into a shard that nextest never runs.
+/// A new shard takes the next id.
+macro_rules! full_corpus_shards {
+    ($($case:ident = $shard:literal,)+) => {
+        const SHARDS: &[usize] = &[$($shard),+];
+
+        /// The spans of every lexical core rule in every text of the parity corpus, pinned as
+        /// one snapshot per rule category and shard, so two rule PRs in different categories
+        /// touch different files. Shard 0 pins every category, with or without a finding, so a
+        /// category that disappears fails; a later shard pins the categories with a finding in
+        /// its texts. The corpus is split because one test over all of it ran past the nextest
+        /// timeout without the JIT. It lives in this binary, which nightly runs and pull
+        /// requests skip.
+        #[rstest::rstest]
+        $(#[case::$case($shard)])+
+        fn nightly_full_corpus(#[case] shard: usize) {
+            pin_full_corpus_shard(shard);
+        }
+    };
+}
+
+// 1.8 MB, one and a half times the corpus at the time of the split.
+full_corpus_shards! {
+    shard_00 = 0,
+    shard_01 = 1,
+    shard_02 = 2,
+    shard_03 = 3,
+    shard_04 = 4,
+    shard_05 = 5,
+    shard_06 = 6,
+    shard_07 = 7,
+    shard_08 = 8,
+    shard_09 = 9,
+    shard_10 = 10,
+    shard_11 = 11,
+}
+
+/// The text indexes of each of `shards` shards: shard `n` starts at the first text with at
+/// least `n * shard_bytes` bytes before it. A boundary depends only on the texts before it, so
+/// appending a text moves no other text to another shard's snapshots. A corpus of more than
+/// `shards * shard_bytes` bytes is an error, because the last shard would grow without a bound.
+fn shard_ranges(
+    texts: &[String],
+    shards: usize,
+    shard_bytes: usize,
+) -> Result<Vec<Range<usize>>, String> {
+    let mut bytes = 0;
+    let bytes_before: Vec<usize> = texts
         .iter()
-        .map(|c| (c.id().as_str().to_owned(), String::new()))
+        .map(|t| {
+            let before = bytes;
+            bytes += t.len();
+            before
+        })
         .collect();
-    for line in spans(&set, &texts, 0..texts.len()).lines() {
+    let capacity = shards * shard_bytes;
+    if bytes > capacity {
+        return Err(format!(
+            "the corpus holds {bytes} bytes and the {shards} cases of nightly_full_corpus take \
+             {capacity}: add a case to `full_corpus_shards!` in tests/it/core_rules.rs"
+        ));
+    }
+    let start_of = |n: usize| {
+        if n == shards {
+            texts.len()
+        } else {
+            bytes_before.partition_point(|&before| before < n * shard_bytes)
+        }
+    };
+    Ok((0..shards).map(|n| start_of(n)..start_of(n + 1)).collect())
+}
+
+/// The ranges of the `nightly_full_corpus` cases over `texts`.
+fn full_corpus_ranges(texts: &[String]) -> Vec<Range<usize>> {
+    shard_ranges(texts, SHARDS.len(), SHARD_BYTES).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn pin_full_corpus_shard(shard: usize) {
+    let texts = texts("pattern-parity.json");
+    let range = full_corpus_ranges(&texts)[shard].clone();
+    let pinned = pinned_categories(shard);
+    // Nothing to compare, so the rules are not loaded.
+    if shard > 0 && range.is_empty() && pinned.is_empty() {
+        return;
+    }
+    let set = core();
+    let mut by_category: BTreeMap<String, String> = category_ids(&set)
+        .into_iter()
+        .map(|id| (id, String::new()))
+        .collect();
+    for line in spans(&set, &texts, range).lines() {
         let rule = line.split('\t').nth(1).expect("a span line has a rule id");
         let category = rule
             .strip_prefix("core:")
@@ -242,20 +324,125 @@ fn nightly_full_corpus() {
         out.push('\n');
     }
     for (category, out) in &by_category {
-        insta::assert_snapshot!(format!("full_corpus__{category}"), out);
+        // A pinned snapshot whose findings are gone is compared too, so it shows a diff.
+        if shard == 0 || !out.is_empty() || pinned.contains(category) {
+            insta::assert_snapshot!(format!("full_corpus__{category}__{shard:02}"), out);
+        }
     }
-    // After the comparisons, so that insta can still write the snapshot of a new category.
-    let pinned: BTreeSet<String> = std::fs::read_dir(manifest().join("tests/it/snapshots"))
+}
+
+fn category_ids(set: &RuleSet) -> BTreeSet<String> {
+    set.categories()
+        .iter()
+        .map(|c| c.id().as_str().to_owned())
+        .collect()
+}
+
+fn snapshot_files() -> Vec<String> {
+    std::fs::read_dir(manifest().join("tests/it/snapshots"))
         .unwrap()
-        .filter_map(|entry| {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            let category = name.strip_prefix("it__core_rules__full_corpus__")?;
-            category.strip_suffix(".snap").map(str::to_owned)
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+/// The categories that have a committed `full_corpus` snapshot for `shard`.
+fn pinned_categories(shard: usize) -> BTreeSet<String> {
+    let suffix = format!("__{shard:02}.snap");
+    snapshot_files()
+        .iter()
+        .filter_map(|name| {
+            let name = name.strip_prefix("it__core_rules__full_corpus__")?;
+            name.strip_suffix(&suffix).map(str::to_owned)
+        })
+        .collect()
+}
+
+/// The `full_corpus` snapshot files among `files` that no case compares: a file of the unsplit
+/// test, of a shard that is not in `shards`, or of a category that is not loaded.
+fn orphaned_snapshots(
+    files: impl IntoIterator<Item = String>,
+    categories: &BTreeSet<String>,
+    shards: &[usize],
+) -> Vec<String> {
+    let compared: BTreeSet<String> = categories
+        .iter()
+        .flat_map(|category| {
+            shards.iter().map(move |shard| {
+                format!("it__core_rules__full_corpus__{category}__{shard:02}.snap")
+            })
         })
         .collect();
-    assert_eq!(
-        pinned,
-        by_category.into_keys().collect::<BTreeSet<_>>(),
-        "the full_corpus snapshots (left) must name exactly the loaded categories (right)"
+    files
+        .into_iter()
+        .filter(|file| {
+            // A `.snap.new` file is the pending result of a failing case.
+            file.starts_with("it__core_rules__full_corpus")
+                && std::path::Path::new(file)
+                    .extension()
+                    .is_some_and(|e| e == "snap")
+                && !compared.contains(file)
+        })
+        .collect()
+}
+
+/// The checks of `nightly_full_corpus` that hold for all its cases together.
+#[test]
+fn nightly_full_corpus_shards_cover_the_corpus_and_every_snapshot() {
+    assert!(
+        SHARDS.iter().copied().eq(0..SHARDS.len()),
+        "the shard ids must count up from 0: {SHARDS:?}"
     );
+    let texts = texts("pattern-parity.json");
+    assert_eq!(
+        full_corpus_ranges(&texts)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        (0..texts.len()).collect::<Vec<_>>(),
+        "the shards must cover every text exactly once"
+    );
+    let orphaned = orphaned_snapshots(snapshot_files(), &category_ids(&core()), SHARDS);
+    assert!(
+        orphaned.is_empty(),
+        "no case of nightly_full_corpus compares these snapshots; delete them: {orphaned:?}"
+    );
+}
+
+#[test]
+fn nightly_a_corpus_past_the_shard_capacity_asks_for_another_case() {
+    let mut texts = vec!["full".to_owned(); 3];
+    let at_capacity = shard_ranges(&texts, 3, 4).unwrap();
+    assert_eq!(at_capacity, [0..1, 1..2, 2..3]);
+    texts.push("tail".to_owned());
+    let error = shard_ranges(&texts, 3, 4).unwrap_err();
+    assert!(
+        error.contains("add a case to `full_corpus_shards!`"),
+        "{error}"
+    );
+    // With one more case, the earlier ranges stay and the new one takes the appended text.
+    assert_eq!(
+        shard_ranges(&texts, 4, 4).unwrap(),
+        [0..1, 1..2, 2..3, 3..4]
+    );
+}
+
+#[test]
+fn nightly_a_stale_or_retired_full_corpus_snapshot_is_orphaned() {
+    let categories = BTreeSet::from(["kept".to_owned()]);
+    let file = |name: &str| format!("it__core_rules__{name}");
+    let orphans = [
+        file("full_corpus.snap"),
+        file("full_corpus__kept.snap"),
+        file("full_corpus__kept__02.snap"),
+        file("full_corpus__gone__01.snap"),
+    ];
+    let compared = [
+        file("full_corpus__kept__00.snap"),
+        file("full_corpus__kept__01.snap"),
+        // A pending snapshot of a failing case, and the snapshot of another test.
+        file("full_corpus__kept__01.snap.new"),
+        "it__token_spans__token_cover_shard_0.snap".to_owned(),
+    ];
+    let files = orphans.iter().chain(&compared).cloned();
+    assert_eq!(orphaned_snapshots(files, &categories, &[0, 1]), orphans);
 }

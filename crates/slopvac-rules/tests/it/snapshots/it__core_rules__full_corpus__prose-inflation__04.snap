@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5722	core:prose-inflation.slop-lexicon	309..317	"seamless"
+5722	core:prose-inflation.business-jargon	177..184	"Synergy"

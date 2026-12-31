@@ -1,0 +1,8 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4609	core:ai-residue.chat-leakage	0..8	"As an AI"
+4609	core:ai-residue.chat-leakage	40..56	"feel free to ask"
+4620	core:ai-residue.chat-leakage	26..43	"I hope this helps"
+4621	core:ai-residue.chat-leakage	32..41	"[cite: 3]"

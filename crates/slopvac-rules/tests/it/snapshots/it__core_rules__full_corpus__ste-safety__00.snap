@@ -1,0 +1,7 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+670	core:ste-safety.safety-block-does-not-start-with-command	0..14	"WARNING: There"
+672	core:ste-safety.safety-block-does-not-start-with-command	0..12	"CAUTION: The"
+674	core:ste-safety.safety-block-does-not-start-with-command	0..12	"WARNING: The"

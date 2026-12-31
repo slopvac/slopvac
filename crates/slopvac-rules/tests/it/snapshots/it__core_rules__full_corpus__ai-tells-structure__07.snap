@@ -1,0 +1,13 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6122	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
+6122	core:ai-tells-structure.negative-guarantee-core	17653..17683	"A category level never reaches"
+6137	core:ai-tells-structure.contrastive-appositive	9739..9846	"That grant authorizes whatever directory stands at that path in any checkout, not a given content (policies"
+6138	core:ai-tells-structure.negative-guarantee-core	1253..1278	"The message never repeats"
+6147	core:ai-tells-structure.negative-inventory-core	794..816	"outside the repository"
+6149	core:ai-tells-structure.contrastive-appositive	4126..4187	"The error is a parser failure, not a syntax error in the file"
+6150	core:ai-tells-structure.absolute-assertion-core	1196..1211	"the only way to"
+6154	core:ai-tells-structure.only-verb-restriction	10..20	"only needs"
+6160	core:ai-tells-structure.negative-guarantee-core	624..642	"Agents never trust"

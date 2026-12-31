@@ -1,0 +1,12 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+4354	core:ste-practices.omitted-conjunction-that	125..134	"means the"
+4355	core:ste-practices.phrasal-verb	15151..15158	"turn on"
+4355	core:ste-practices.omitted-conjunction-that	696..705	"check the"
+4355	core:ste-practices.omitted-conjunction-that	2815..2824	"means the"
+4355	core:ste-practices.omitted-conjunction-that	3285..3292	"means a"
+4355	core:ste-practices.unclear-pronoun	870..878	", it can"
+4451	core:ste-practices.phrasal-verb	3073..3080	"turn on"
+4496	core:ste-practices.unclear-pronoun	461..468	", it is"
