@@ -643,12 +643,18 @@ fn validate_reported(
         })
     })?;
     if let Some(name) = unknown_style(config, rules.presets()) {
+        // With no `styles` setting in a file, the list is the core default.
+        let location = styles.as_ref().map_or_else(
+            || slopvac_config::layer_name(ConfigLayer::Core).to_owned(),
+            |source| describe(&redacted(source, &config.root)),
+        );
+        let unknown = LintOptionError::UnknownStyle {
+            location,
+            name: format!("{name:?}"),
+            shipped: shipped_styles(),
+        };
         return Err(Box::new(Located {
-            error: LintOptionError::UnknownStyle {
-                name: format!("{name:?}"),
-                shipped: shipped_styles(),
-            }
-            .into(),
+            error: CliError::escaping(unknown.code(), &slopvac_messages::render(&unknown)),
             source: styles,
         }));
     }

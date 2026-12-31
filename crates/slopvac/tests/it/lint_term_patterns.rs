@@ -510,8 +510,10 @@ fn terms_add_refuses_a_default_file_outside_the_project_without_a_warning_from_i
 #[rstest]
 #[case::add(&["terms", "add", "Zephyr"])]
 #[case::remove(&["terms", "remove", "Zephyr"])]
+#[case::import(&["terms", "import", "--from", "vale", "accept.txt"])]
 fn a_change_refuses_a_file_with_a_refused_pattern(#[case] args: &[&str]) {
     let dir = project(&owned(&["ACME-("]));
+    fs::write(dir.path().join("accept.txt"), "Zephyr\n").expect("accept");
     let before = fs::read(dir.path().join(".slopvac/terms.toml")).expect("terms");
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")

@@ -49,8 +49,11 @@ pub enum LintOptionError {
     },
     /// `styles` in the project config lists a style that does not ship.
     #[code("unknown-style")]
-    #[message("slopvac.toml: unknown style {name}; the styles that ship are: {shipped}.")]
+    #[message("{location}: unknown style {name}; the styles that ship are: {shipped}.")]
     UnknownStyle {
+        /// The `styles` setting that won, as the report shows the config file:
+        /// `<layer> <file>:<line>:<column>`.
+        location: String,
         /// The listed name, quoted.
         name: String,
         /// The names of the shipped styles, comma separated.
