@@ -3529,12 +3529,15 @@ fn load_refusal(id: &str, e: LoadError) -> RunError {
 /// control character: one with a space, an apostrophe or a leading `-` included.
 fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunError {
     match (refusal, plugin.source.kind()) {
-        (RunError::TrustInputs { .. }, SourceKind::Path(rel)) => RunError::TrustInputs {
-            id: line(id),
-            detail: render(&CliText::WhyInPlaceRefused {
-                path: pasted_word(&line(rel)),
-            }),
-        },
+        // A path that display rewrites (`##[`) would paste as another path: name no command.
+        (RunError::TrustInputs { .. }, SourceKind::Path(rel)) if line(rel) == *rel => {
+            RunError::TrustInputs {
+                id: line(id),
+                detail: render(&CliText::WhyInPlaceRefused {
+                    path: pasted_word(rel),
+                }),
+            }
+        }
         (refusal, _) => refusal,
     }
 }

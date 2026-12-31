@@ -566,6 +566,42 @@ mod conformance {
         assert!(!trust_file(&sandbox).exists());
     }
 
+    /// `##[` is the one sequence a valid path source can hold that display rewrites, to a text
+    /// with a backslash: no command would paste, so the refusal names none.
+    #[test]
+    fn trust_names_no_command_for_a_path_that_display_rewrites() {
+        let sandbox = Sandbox::new();
+        let rel = "plugins/a##[b";
+        let plugin = sandbox.project().join(rel);
+        fs::create_dir_all(plugin.join("categories")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            format!(
+                "{}[provides]\ncategories = [\"categories/*.json\"]\n",
+                data_manifest("style", "1.0.0")
+            ),
+        )
+        .unwrap();
+        fs::write(plugin.join("categories/words.json"), b"\xff\xfe").unwrap();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
+        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
+        assert_eq!(exit, Some(0), "{stderr}");
+
+        let (exit, _, stderr) = offline(&["plugins", "trust", "style"]);
+        assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("plugins validate"), "{stderr}");
+        assert!(!trust_file(&sandbox).exists(), "{stderr}");
+    }
+
     /// A project directory deeper than a plugin may be: `plugins validate` refuses it with
     /// `plugin-too-many-entries`, `plugins trust` refuses it, names that command and records
     /// nothing, and a lint run that loads it in place, trusted, refuses it with the same code,
