@@ -28,7 +28,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the `changes` job
-  # diffs it from the merge base of the entry and main (scripts/ci/deleted_base.py).
+  # diffs it from the merge base of the entry and main (scripts/ci/diff_base.py).
   merge_group:
     types: [checks_requested]
   push:
@@ -72,10 +72,23 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The list and the deleted files that the classifier adds share the one base of
+      # diff_base.py: an empty `sha` runs the SDK jobs.
+      - name: Resolve the diff base
+        id: base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: python3 scripts/ci/diff_base.py
+
       - name: List the changed files
         id: changed
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: steps.base.outputs.sha != ''
         uses: sjors-agentic/ci-workflows/actions/changed-files@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+        with:
+          base-sha: ${{ steps.base.outputs.sha }}
 
       # An SDK path is a root file, a workflow, an action, a script or a crate, package or
       # schema of the SDK (scripts/ci/ts_sdk_paths.py). An unreadable list runs the SDK jobs.
@@ -83,12 +96,9 @@ jobs:
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
-          EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed.outputs.files }}
-          # The deleted files come from git: changed-files lists none
-          # (scripts/ci/deleted_base.py).
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          # The deleted files come from git: changed-files lists none.
+          BASE_SHA: ${{ steps.base.outputs.sha }}
         run: python3 scripts/ci/ts_sdk_paths.py
 
   # The one check to require: it reports on every pull request and queue entry, whether or not

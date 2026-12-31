@@ -269,11 +269,23 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The changed files, for the OS-surface legs. A pull request and a merge group list
-      # them against their base; the other events run no OS leg in this workflow.
+      # them against their base; the other events run no OS leg in this workflow. The list
+      # and the deleted files that `plan` adds share the one base of diff_base.py: an empty
+      # `sha` runs every leg the event allows.
+      - name: Resolve the diff base
+        id: base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: python3 scripts/ci/diff_base.py
       - name: List the changed files
         id: changed
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: steps.base.outputs.sha != ''
         uses: sjors-agentic/ci-workflows/actions/changed-files@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+        with:
+          base-sha: ${{ steps.base.outputs.sha }}
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -283,10 +295,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed.outputs.files }}
-          # The deleted files come from git: changed-files lists none
-          # (scripts/ci/deleted_base.py).
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          # The deleted files come from git: changed-files lists none.
+          BASE_SHA: ${{ steps.base.outputs.sha }}
         run: python3 scripts/ci/os_surface.py plan
 
       # The root package's release tag in the manifest of the entry and of the commit the entry

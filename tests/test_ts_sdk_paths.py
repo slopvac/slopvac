@@ -27,10 +27,10 @@ def _git(repo: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
-def _run(repo: Path, files: str, base: str, **queue: str) -> str:
+def _run(repo: Path, files: str, base: str, **event: str) -> str:
     output = repo / "out"
-    env = {**os.environ, "EVENT_NAME": "pull_request", "CHANGED_FILES": files, "BASE_SHA": base}
-    env |= {"GITHUB_OUTPUT": str(output), **queue}
+    env = {**os.environ, "CHANGED_FILES": files, "BASE_SHA": base, "GITHUB_OUTPUT": str(output)}
+    env |= event
     subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, check=True, capture_output=True)
     return output.read_text().strip()
 
@@ -92,24 +92,17 @@ def test_a_deleted_docs_file_does_not_count(repo):
     assert _run(root, "[]", base) == "sdk=false"
 
 
-def _queue_run(root: Path, base: str, ref: str = "refs/heads/main") -> str:
-    """This entry's run, with BASE_SHA the entry ahead, as merge_group.base_sha gives it."""
-    return _run(root, "[]", base, EVENT_NAME="merge_group", QUEUE_BASE_REF=ref)
-
-
-def test_a_deletion_by_an_entry_ahead_in_the_queue_counts(repo):
+def test_a_merge_group_diffs_from_the_base_the_list_used(repo):
+    # A -> B -> C: B (the entry ahead) adds a root file and C deletes it. The checkout saw
+    # origin/main at A; the changed-files list compared B..C and so lists nothing.
     root, base = repo
     _git(root, "update-ref", "refs/remotes/origin/main", base)
-    _git(root, "rm", "-q", "packages/slopvac-plugin-ts/gone.ts")
-    _git(root, "commit", "-qm", "entry ahead")
-    ahead = _git(root, "rev-parse", "HEAD")
-    _git(root, "commit", "-q", "--allow-empty", "-m", "this entry")
-    assert _queue_run(root, ahead) == "sdk=true"
-
-
-@pytest.mark.parametrize("ref", ["", "refs/heads/gone", "refs/heads/main"])
-def test_a_queue_base_git_cannot_tell_runs_the_sdk_jobs(repo, ref):
-    root, base = repo
-    # main already holds HEAD, so a diff from their merge base would be empty.
-    _git(root, "update-ref", "refs/remotes/origin/main", base)
-    assert _queue_run(root, base, ref) == "sdk=true"
+    (root / "ci-tool.toml").write_text("x")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "B")
+    list_base = _git(root, "rev-parse", "HEAD")
+    _git(root, "rm", "-q", "ci-tool.toml")
+    _git(root, "commit", "-qm", "C")
+    # The checkout's origin/main (A) must not replace the base the list used.
+    queue = {"EVENT_NAME": "merge_group", "QUEUE_BASE_REF": "refs/heads/main"}
+    assert _run(root, "[]", list_base, **queue) == "sdk=true"
