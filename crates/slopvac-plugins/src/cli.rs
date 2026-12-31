@@ -3522,16 +3522,17 @@ fn load_refusal(id: &str, e: LoadError) -> RunError {
 }
 
 /// The refusal of a project directory read in place: the withheld detail of
-/// [`load_refusal`] becomes the `plugins validate` command for the path of the lock entry,
-/// which names no path outside the project and reports what the load refused. The path is one
-/// shell word after `--`, so a pasted command reads back any path, one with a space or a
-/// leading `-` included.
+/// [`load_refusal`] becomes the `plugins validate` command for the path of the lock entry, run
+/// from the project root, which names no path outside the project and reports what the load
+/// refused. The path is escaped for a terminal first and then quoted as one shell word after
+/// `--`, so the quoting survives display and a pasted command reads back any path without a
+/// control character: one with a space, an apostrophe or a leading `-` included.
 fn in_place_refusal(id: &str, plugin: &LockedPlugin, refusal: RunError) -> RunError {
     match (refusal, plugin.source.kind()) {
         (RunError::TrustInputs { .. }, SourceKind::Path(rel)) => RunError::TrustInputs {
             id: line(id),
             detail: render(&CliText::WhyInPlaceRefused {
-                path: line(&slopvac_sanitize::shell_word(rel)),
+                path: slopvac_sanitize::shell_word(&line(rel)),
             }),
         },
         (refusal, _) => refusal,
@@ -3606,7 +3607,12 @@ fn run_trust_code(
         }
         load => load,
     };
-    let (vp, spec) = load.map_err(|e| load_refusal(id, e))?;
+    // A project directory, whose entry pins its path alone, is diagnosed by `plugins validate`
+    // as a data plugin's is; any other tree keeps the withheld detail.
+    let (vp, spec) = load.map_err(|e| match load_refusal(id, e) {
+        refusal if plugin.pins_path_only() => in_place_refusal(id, plugin, refusal),
+        refusal => refusal,
+    })?;
     // Only the directory that this load read in place is exempt; an archive it read is not.
     if revoked(plugin, &current.list, vp.in_place.is_some()) {
         return Err(RunError::Revoked { id: line(id) });

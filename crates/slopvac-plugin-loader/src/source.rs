@@ -728,4 +728,25 @@ mod tests {
     ) {
         assert_eq!(is_excluded(rel), excluded);
     }
+
+    /// The entries a hash pass walked are held to the limits of the listing: 1024 counted
+    /// entries pass and one more is refused, an entry 16 levels below the root passes and one
+    /// at 17 is refused, and an excluded entry does not count.
+    #[test]
+    fn listed_entries_meet_the_count_depth_and_exclusion_limits_of_the_listing() {
+        let check = |entries: &[String]| check_listed_entries(entries.iter().map(String::as_str));
+        let full: Vec<String> = (0..MAX_ENTRIES).map(|n| format!("e{n}")).collect();
+        assert!(check(&full).is_ok());
+        let excluded = [".git", ".git/a", "target", "target/b", "c/.cache"].map(String::from);
+        assert!(check(&[full.clone(), excluded.to_vec()].concat()).is_ok());
+        let over = [full, vec!["one-more".to_owned()]].concat();
+        assert!(matches!(check(&over), Err(SourceError::TooManyEntries)));
+
+        let at_depth = |depth: usize| vec![format!("{}f", "d/".repeat(depth))];
+        assert!(check(&at_depth(MAX_DEPTH)).is_ok());
+        assert!(matches!(
+            check(&at_depth(MAX_DEPTH + 1)),
+            Err(SourceError::TooManyEntries)
+        ));
+    }
 }

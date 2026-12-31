@@ -505,17 +505,24 @@ mod conformance {
     }
 
     /// `plugins trust` of a project directory whose files a load refuses names the command that
-    /// diagnoses them, and that command reports the refusal: here `plugins validate` of the
-    /// locked path, which finds a category file that is not UTF-8. The command is one a POSIX
-    /// shell reads back as the path, so a path with a space names the directory too. The store
-    /// records no trust.
+    /// diagnoses them and the directory it runs from, and that command reports the refusal: here
+    /// `plugins validate` of the locked path, run from the project root, which finds a category
+    /// file that is not UTF-8. The command is one a POSIX shell reads back as the path, so a path
+    /// with a space or an apostrophe names the directory too, and trust run from a subdirectory
+    /// names the same command. The store records no trust.
     #[rstest::rstest]
-    #[case::plain("plugins/style")]
-    #[case::with_a_space("plugins/my style")]
-    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it(#[case] rel: &str) {
+    #[case::plain("plugins/style", "")]
+    #[case::with_a_space("plugins/my style", "")]
+    #[case::with_an_apostrophe("plugins/author's style", "")]
+    #[case::from_a_subdirectory("plugins/style", "docs")]
+    fn trust_of_a_malformed_path_plugin_names_the_command_that_diagnoses_it(
+        #[case] rel: &str,
+        #[case] cwd: &str,
+    ) {
         let sandbox = Sandbox::new();
         let plugin = sandbox.project().join(rel);
         fs::create_dir_all(plugin.join("categories")).unwrap();
+        fs::create_dir_all(sandbox.project().join("docs")).unwrap();
         fs::write(
             plugin.join("slopvac-plugin.toml"),
             format!(
@@ -534,12 +541,16 @@ mod conformance {
         let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", rel]);
         assert_eq!(exit, Some(0), "{stderr}");
 
-        let (exit, _, stderr) = offline(&["plugins", "trust", "style"]);
+        let (exit, _, stderr) = ran(sandbox
+            .slopvac()
+            .current_dir(sandbox.project().join(cwd))
+            .args(["--offline", "plugins", "trust", "style"]));
         assert_eq!(exit, Some(2), "{stderr}");
         assert!(
             stderr.starts_with("error[plugins-trust-inputs-failed]: "),
             "{stderr}"
         );
+        assert!(stderr.contains("` from the project root"), "{stderr}");
         let named = stderr
             .split('`')
             .find(|part| part.starts_with("slopvac plugins validate "));
@@ -551,6 +562,7 @@ mod conformance {
             .arg(format!("printf '%s\\0' {words}"))
             .output()
             .unwrap();
+        assert!(split.status.success(), "{named:?}: {split:?}");
         let split = String::from_utf8(split.stdout).unwrap();
         let args: Vec<&str> = split.split_terminator('\0').collect();
         assert_eq!(args.last(), Some(&rel), "{named:?}");
@@ -564,11 +576,13 @@ mod conformance {
         assert!(!trust_file(&sandbox).exists());
     }
 
-    /// A project directory with more entries than a plugin may hold: `plugins validate` refuses
-    /// it with `plugin-too-many-entries`, `plugins trust` refuses it and records nothing, and a
-    /// lint run that loads it in place, trusted, refuses it with the same code, so all three
-    /// agree on the limit (plugins.md, section 8). The data plugin lists the directory for its
-    /// `provides` glob; the code plugin provides no file, so nothing else lists it.
+    /// A project directory deeper than a plugin may be: `plugins validate` refuses it with
+    /// `plugin-too-many-entries`, `plugins trust` refuses it, names that command and records
+    /// nothing, and a lint run that loads it in place, trusted, refuses it with the same code,
+    /// so all three agree on the listing limits (plugins.md, section 8). The data plugin lists
+    /// the directory for its `provides` glob; the code plugin provides no file, so nothing else
+    /// lists it. The exact count, depth and exclusion boundaries are the unit tests of
+    /// `check_listed_entries`.
     #[rstest::rstest]
     #[case::data_with_a_glob(
         "style",
@@ -584,7 +598,7 @@ mod conformance {
          hooks = []\nfeatures = { required = [], optional = [] }\n"
             .to_owned()
     )]
-    fn validate_trust_and_lint_refuse_the_same_over_full_plugin_directory(
+    fn validate_trust_and_lint_refuse_the_same_plugin_directory_past_the_listing_limits(
         #[case] id: &str,
         #[case] manifest: String,
     ) {
@@ -592,13 +606,12 @@ mod conformance {
         let project = sandbox.project();
         let rel = format!("plugins/{id}");
         let plugin = project.join(&rel);
-        fs::create_dir_all(plugin.join("extra")).unwrap();
+        let deep = plugin.join("d/".repeat(20));
+        fs::create_dir_all(&deep).unwrap();
         fs::create_dir_all(plugin.join("bin")).unwrap();
         fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        for n in 0..1100 {
-            fs::write(plugin.join(format!("extra/{n}.txt")), "").unwrap();
-        }
+        fs::write(deep.join("f.txt"), "").unwrap();
         fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
         fs::write(project.join("a.md"), "Some text.\n").unwrap();
         let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
@@ -614,6 +627,12 @@ mod conformance {
 
         let (exit, _, stderr) = offline(&["plugins", "trust", id]);
         assert_eq!(exit, Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "run `slopvac plugins validate -- {rel}` from the project root"
+            )),
+            "{stderr}"
+        );
         assert!(!trust_file(&sandbox).exists(), "{stderr}");
 
         let out = sandbox

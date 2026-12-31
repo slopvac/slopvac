@@ -94,9 +94,9 @@ impl VerifiedTree {
         }
     }
 
-    /// The tree hash, every file of the tree and every entry it walked, from one pass, as
+    /// The tree hash and every file of the tree, from one pass, as
     /// [`tree_hash_capturing_files_as`] reads them. The pass starts from
-    /// [`VerifiedTree::opened`] when it is set.
+    /// [`VerifiedTree::opened`] when it is set, and only then lists every entry it walked.
     ///
     /// # Errors
     /// As [`tree_hash_capturing_files_as`].
@@ -107,9 +107,9 @@ impl VerifiedTree {
         }
     }
 
-    /// The tree hash, every file of at most `per_file` bytes, the names of the larger ones and
-    /// every entry it walked, from one pass, as [`tree_hash_keeping_small_as`] reads them. The pass starts from
-    /// [`VerifiedTree::opened`] when it is set.
+    /// The tree hash, every file of at most `per_file` bytes and the names of the larger ones,
+    /// from one pass, as [`tree_hash_keeping_small_as`] reads them. The pass starts from
+    /// [`VerifiedTree::opened`] when it is set, and only then lists every entry it walked.
     ///
     /// # Errors
     /// As [`tree_hash_keeping_small_as`].

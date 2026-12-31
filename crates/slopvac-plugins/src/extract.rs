@@ -2465,7 +2465,9 @@ pub struct KeptFiles {
     /// file lists none.
     pub over: std::collections::BTreeSet<String>,
     /// Every file and directory that the pass walked, by relative path, in the order it met
-    /// them: the entries of the very tree whose bytes the pass kept.
+    /// them: the entries of the very tree whose bytes the pass kept. Only a pass from a
+    /// directory opened in place lists them, for the load that checks them against the listing
+    /// limits; any other pass leaves this empty.
     pub entries: Vec<String>,
 }
 
@@ -2642,8 +2644,8 @@ fn hash_walk_in(
     Ok((walked.hash, walked.kept))
 }
 
-/// [`hash_walk_in`], with every file it kept, the files it hashed without keeping them and every
-/// entry it walked.
+/// [`hash_walk_in`], with every file it kept, the files it hashed without keeping them and, for a
+/// walk from the open directory `opened`, every entry it walked.
 fn kept_walk(
     dir: &Path,
     opened: Option<&cap_std::fs::Dir>,
@@ -2658,6 +2660,7 @@ fn kept_walk(
         &mut Hooks::default(),
         &Walk {
             opened,
+            list_entries: opened.is_some(),
             ..Walk::new(exec)
         },
         None,
@@ -2680,6 +2683,9 @@ struct Walk<'a> {
     tree_budget: u64,
     copy_to: Option<&'a cap_std::fs::Dir>,
     opened: Option<&'a cap_std::fs::Dir>,
+    /// Whether the walk records every entry it visits in [`Walked::entries`], for the load of a
+    /// directory read in place that checks them against the listing limits.
+    list_entries: bool,
 }
 
 impl Walk<'_> {
@@ -2689,6 +2695,7 @@ impl Walk<'_> {
             tree_budget: MAX_TREE_BYTES,
             copy_to: None,
             opened: None,
+            list_entries: false,
         }
     }
 }
@@ -2796,7 +2803,8 @@ struct Walked {
     /// The files that [`Keep::Each`] hashed without keeping them.
     unkept: std::collections::BTreeSet<String>,
     executable: Vec<String>,
-    /// Every file and directory the walk visited, by relative path, in visiting order.
+    /// Every file and directory the walk visited, by relative path, in visiting order, when
+    /// [`Walk::list_entries`] is set; empty otherwise.
     entries: Vec<String>,
 }
 
@@ -2846,6 +2854,7 @@ fn hash_walk_with(
         tree_budget,
         copy_to,
         opened,
+        list_entries,
     } = *walk;
     let dir = normalised(dir);
     let dir = dir.as_path();
@@ -2892,7 +2901,7 @@ fn hash_walk_with(
         _ => 0,
     };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
-    let mut entries = Vec::new();
+    let mut entries = list_entries.then(Vec::new);
     while let Some(level) = stack.last_mut() {
         let Some(name) = level.entries.next() else {
             stack.pop();
@@ -2925,7 +2934,7 @@ fn hash_walk_with(
             .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
         if meta.is_dir() {
             claim(&mut names, &rel, true)?;
-            entries.push(rel.clone());
+            list_entry(&mut entries, &rel);
             let sub_copy = copy
                 .map(|to| create_private_dir_at(to, &name))
                 .transpose()
@@ -2942,7 +2951,7 @@ fn hash_walk_with(
             descend = Some(Level::open(sub, child, rel, sub_copy, &mut nodes)?);
         } else if meta.is_file() {
             claim(&mut names, &rel, false)?;
-            entries.push(rel.clone());
+            list_entry(&mut entries, &rel);
             let wanted = match keep {
                 Keep::Nothing => false,
                 Keep::File(name) | Keep::Sized(name, _) => *name == rel,
@@ -3117,8 +3126,15 @@ fn hash_walk_with(
         kept: captured,
         unkept,
         executable,
-        entries,
+        entries: entries.unwrap_or_default(),
     })
+}
+
+/// Record `rel` in `entries` when the walk lists its entries ([`Walk::list_entries`]).
+fn list_entry(entries: &mut Option<Vec<String>>, rel: &str) {
+    if let Some(entries) = entries {
+        entries.push(rel.to_owned());
+    }
 }
 
 /// Parse the sidecar bytes (read once while the tree was hashed) and flag the files it lists.
@@ -4014,6 +4030,30 @@ mod single_read_tests {
             files.get("rules/a.yml").map(Vec::as_slice),
             Some(&b"two\n"[..])
         );
+    }
+
+    /// Only a pass from a directory opened in place lists the entries it walked, for the load
+    /// that checks them against the listing limits; a pass from a path keeps no listing.
+    #[test]
+    fn only_a_pass_from_an_opened_directory_lists_its_entries() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::create_dir_all(scratch.path().join("rules")).unwrap();
+        fs::write(scratch.path().join("m.toml"), b"one\n").unwrap();
+        fs::write(scratch.path().join("rules/a.yml"), b"two\n").unwrap();
+        let opened =
+            cap_std::fs::Dir::open_ambient_dir(scratch.path(), cap_std::ambient_authority())
+                .unwrap();
+
+        let (_, from_path) =
+            tree_hash_capturing_files_as(scratch.path(), 1 << 20, ExecSource::Listed).unwrap();
+        let (_, in_place) =
+            tree_hash_capturing_files_in(&opened, scratch.path(), 1 << 20, ExecSource::Listed)
+                .unwrap();
+
+        assert!(from_path.entries.is_empty(), "{:?}", from_path.entries);
+        let mut listed = in_place.entries;
+        listed.sort();
+        assert_eq!(listed, ["m.toml", "rules", "rules/a.yml"]);
     }
 
     #[test]
