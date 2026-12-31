@@ -76,7 +76,6 @@
 "The client never retries a request that returned 409.",
 "The agent never edits the lockfile.",
 "Outside a run the plugin spawns no process.",
-"Outside a run the plugin only registers its slash commands.",
 "Config is recorded elsewhere.",
 "Retries are outside the scope of this client.",
 "Upgrade the client before 1 June.",

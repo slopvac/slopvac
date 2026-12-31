@@ -73,25 +73,21 @@ fn matches(engine: &Engine, markdown: &str) -> Vec<String> {
 /// runs them all on one engine, and the rows that fire show that the rule is loaded, so a
 /// silent row fails only on its own exclusion.
 const EDGE_CASES: &[(&str, &[&str])] = &[
-    // A restrictive `only` before a verb in -s, -es or -ies fires: after a pronoun subject, a
-    // subject that a determiner or `of` opens, or before an object or a particle.
+    // A restrictive `only` before a verb in -s, -es or -ies fires after a subject pronoun. After
+    // a subject that opens the clause (a determiner and one or two words, a determiner phrase
+    // with `of`, or inline code) it also needs an object after the verb, or one of the verbs
+    // `contains`, `needs`, `requires` and `says`.
     (
         "With no other flag it only prints the plan.",
         &["only prints"],
     ),
     ("The load only reads the record.", &["only reads"]),
     ("The gate only passes a clean run.", &["only passes"]),
-    ("The style only applies to Markdown.", &["only applies"]),
     ("The notice only says that the file moved.", &["only says"]),
     ("This workflow only reads.", &["only reads"]),
     (
         "It only reads the file and only reports the count.",
-        &["only reads", "only reports"],
-    ),
-    ("By default, only prints the plan.", &["only prints"]),
-    (
-        "It counts the items and only prints the total.",
-        &["only prints"],
+        &["only reads"],
     ),
     ("This only reads the record.", &["only reads"]),
     ("The status only shows the count.", &["only shows"]),
@@ -101,6 +97,7 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
         &["only reports"],
     ),
     ("It only edits the record.", &["only edits"]),
+    ("It only runs on Linux.", &["only runs"]),
     (
         "The list of hooks only contains enabled entries.",
         &["only contains"],
@@ -111,13 +108,18 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
         &["only reports"],
     ),
     (
-        "Run `check` first: `check` only reports drift.",
+        "Run `check` first: `check` only reports the drift.",
         &["only reports"],
     ),
     (
         "A match that only overlaps a recorded span stays.",
         &["only overlaps"],
     ),
+    (
+        "The release gate only reports its status.",
+        &["only reports"],
+    ),
+    ("So this block only creates the parent.", &["only creates"]),
     // `only` before a noun, a determiner or a number.
     ("Only the root config grants trust.", &[]),
     ("It reads only the root config.", &[]),
@@ -139,6 +141,18 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ("To save space, keep only files on disk.", &[]),
     ("Lint the docs and keep only files on disk.", &[]),
     ("You can keep only files on disk.", &[]),
+    ("You can  keep only files on disk.", &[]),
+    // A noun phrase after `only`: after an object, a determiner phrase or inline code that does
+    // not open the clause, after a comma, and before a preposition or a verb.
+    ("Show me only files on disk.", &[]),
+    ("## Show me only files on disk", &[]),
+    ("- Show me only files on disk.", &[]),
+    ("With this option only files are included.", &[]),
+    ("In `src` only modules are included.", &[]),
+    (
+        "For each section, only titles on the first page are indexed.",
+        &[],
+    ),
     // A word that continues into an identifier.
     ("Use only spaces-delimited values.", &[]),
     ("Enable only reads.enabled in the config.", &[]),
@@ -157,7 +171,24 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ("Not only prints the plan.", &[]),
     ("If only reads were free.", &[]),
     ("Only runs created within ten minutes count.", &[]),
-    // Forms left to review, hyphenated forms, inline code, quotations and `Expect` lines.
+    // Verb forms left to review: after a comma, `and` or `that` alone, before a preposition, a
+    // particle or `or`, and a bare object after a subject that opens the clause.
+    ("By default, only prints the plan.", &[]),
+    ("It counts the items and only prints the total.", &[]),
+    ("Make sure that only files the user owns are listed.", &[]),
+    ("The style only applies to Markdown.", &[]),
+    ("The card only lists or shows help.", &[]),
+    ("Run `check` first: `check` only reports drift.", &[]),
+    // A clause-initial adverbial or a head noun before `only` and a noun phrase.
+    ("This way only admins see the page.", &[]),
+    ("These days only teams use it.", &[]),
+    ("The reason only admins see it is policy.", &[]),
+    ("This time only files the user owns are linted.", &[]),
+    ("This way only files changed recently are read.", &[]),
+    // A pronoun after a preposition or an auxiliary, where it is an object or opens a question.
+    ("A mode in which only files on disk are scanned.", &[]),
+    ("Is it only files on disk that count?", &[]),
+    // Base and past forms, hyphenated forms, inline code, quotations and `Expect` lines.
     ("They only print the plan.", &[]),
     ("It only printed the plan.", &[]),
     ("It prints only when asked.", &[]),

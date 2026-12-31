@@ -738,7 +738,7 @@ pub(crate) enum AgentsPhrase {
     /// Help for the setup --apply flag.
     #[code("agents-help-setup-apply")]
     #[text(
-        "Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and changes no file"
+        "Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and does not apply its file changes"
     )]
     SetupApply,
     /// Help for the setup --allow-path option.
