@@ -204,6 +204,38 @@ fn a_rule_that_is_switched_off_is_not_run_and_not_passed() {
     assert_eq!(report.exit_code(), 0);
 }
 
+/// A rule that `applies_to` other genres than the runner's default runs its cases under the
+/// first genre it lists, so a failing case fails the run and a passing one passes.
+#[test]
+fn a_genre_limited_rule_runs_its_cases_under_a_genre_it_applies_to() {
+    let rule = foo_rule(&json!({
+        "applies_to": {"genres": ["internal", "tutorial"]},
+        "cases": [{"input": "foo", "want": 1}, {"input": "foo", "want": 2}],
+    }));
+    let report = run_cases(&engine(&[rule]), None).unwrap();
+    assert_eq!(
+        outcomes(&report),
+        [(Origin::Case(0), true), (Origin::Case(1), false)]
+    );
+    assert_eq!(report.exit_code(), 1);
+}
+
+/// A genre-limited rule that is switched off stays off under the genre it applies to.
+#[test]
+fn a_switched_off_genre_limited_rule_is_not_run() {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"genres": ["internal"]},
+            "cases": [{"input": "foo", "want": 2}],
+        }))],
+    )]);
+    let mut s = settings();
+    s.rule_levels.insert(id("core:cat.r"), Level::Off);
+    let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
+    assert!(report.results.is_empty(), "{report}");
+    assert_eq!(report.exit_code(), 0);
+}
 fn passed_flags(report: &CaseReport) -> Vec<bool> {
     report
         .results

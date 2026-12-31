@@ -383,6 +383,8 @@ The core registers two more structural taggers, each emitting a tag of its own n
 
 `cases` follow the style of `vale test`.
 The runner lints `input` with only this rule enabled.
+It lints under the `normal` profile and the `reference` genre.
+A rule whose `applies_to.genres` leaves out `reference` runs its cases and examples under the first genre it lists.
 
 - `want` is the finding count, or an inclusive `{min, max}` range.
 - `contains` lists strings that each appear in the matched text or message of some finding.
