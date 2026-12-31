@@ -268,6 +268,38 @@ repos:
             |tests/contract/fixtures/semicolon-messages\.txt
             |scripts/ci/check_rule_text\.py
           )$
+      # User docs pin no version and no digest: a literal goes stale at the next release. Write a
+      # placeholder, and beside it the command that prints the current value. The plugin examples
+      # keep their own plugin versions (`version = "..."` in TOML, inline in code), which these
+      # patterns do not match.
+      - id: doc-pins
+        name: no pinned versions in user docs
+        language: pygrep
+        entry: >-
+          (?x)
+          \b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b
+          |(?<![\w.])v[0-9]+\.[0-9]+\.[0-9]+
+          |@v[0-9]+
+          |slopvac[\w/-]*(\[[\w,]+\])?\s*(==|>=|~=|<=|@|\s)\s*["']?v?[0-9]+\.[0-9]+\.[0-9]+
+          |^\s*(-\s+)?(rev|version|\w*_(version|VERSION))\s*:\s*["']?v?[0-9]+\.[0-9]+
+          |\b([Vv]ersion|[Ff]rom|[Ss]ince|[Uu]ntil|[Ww]ith|for)\s+v?[0-9]+\.[0-9]+\.[0-9]+
+          |[0-9]+\.[0-9]+\.[0-9]+\s+or\s+later
+        files: |-
+          (?x)^(
+            README\.md
+            |docs/(guides|ci)/.*\.md
+            |docs/(hooks|landing)\.md
+            |packages/[^/]+/README\.md
+            |examples/.*\.(md|ya?ml|toml|json|py|ts|rs)
+          )$
+        exclude: (^|/)(package-lock\.json|Cargo\.lock)$
+      # The Action's input and output descriptions name no slopvac version. Its `uses:` commit
+      # pins and tool versions are CI configuration, not docs, so only lines that name slopvac count.
+      - id: doc-pins-action
+        name: no pinned slopvac version in action.yml
+        language: pygrep
+        entry: slopvac\b.*[^\w.]v?[0-9]+\.[0-9]+\.[0-9]+
+        files: ^action\.yml$
       - id: generated
         name: generated files
         entry: python3 scripts/generated.py --changed
