@@ -29,6 +29,7 @@ use thiserror::Error;
 use crate::lock::{LockedPlugin, PluginId, SourceKind};
 use crate::messages::provenance::{self as messages, ProvenancePhrase};
 use crate::oci::Reference;
+use crate::sign::PinScope;
 
 /// The file name of the record in the state directory.
 pub const FILE_NAME: &str = "provenance.json";
@@ -210,7 +211,12 @@ fn change(floor: &Floor, plugin: &LockedPlugin) -> Option<(String, DowngradeCaus
         ));
     }
     match oci_origin(text) {
-        Ok((registry, namespace)) if registry == floor.registry && namespace == floor.namespace => {
+        // The host is compared as a pin scope compares it: case and the HTTPS port 443 name the
+        // same origin, any other port another one.
+        Ok((registry, namespace))
+            if PinScope::new(&registry, &namespace)
+                == PinScope::new(&floor.registry, &floor.namespace) =>
+        {
             None
         }
         Ok((registry, namespace)) => Some((
@@ -278,6 +284,8 @@ pub struct ProvenanceHooks {
     pub waiting: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Runs before a pending successor mark is cleared, while the guard is held.
     pub clearing: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs after each write of the record, while the guard is held.
+    pub written: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ProvenanceHooks {
@@ -670,6 +678,26 @@ impl HeldRecord {
         self.write()
     }
 
+    /// Record the floor that `plugin` sets in the project at `project_root` when its id has no
+    /// floor there, and write the record, so a sync can install the entry with its floor in
+    /// place. A caller passes only an entry whose signature it verified. An id that has a floor
+    /// keeps it: [`Self::record`] replaces or removes it once the entry is installed, so a sync
+    /// that fails or stops before then leaves the floor as it was.
+    ///
+    /// # Errors
+    /// As for [`Self::record`].
+    pub(crate) fn establish(
+        &mut self,
+        project_root: &Path,
+        plugin: &LockedPlugin,
+    ) -> Result<(), ProvenanceError> {
+        let project = project_key(project_root)?;
+        if floor_for(&self.file, &project, plugin).is_some() {
+            return Ok(());
+        }
+        self.record(project_root, [plugin], false, false)
+    }
+
     /// Clear the pending successor of each floor of `plugins` in the project at `project_root`,
     /// once the lock holds those entries.
     ///
@@ -754,6 +782,9 @@ impl HeldRecord {
         )
         .map_err(|e| write(io::Error::other(e.to_string())))?;
         self.exists = true;
+        if let Some(hook) = &self.store.hooks.written {
+            hook();
+        }
         Ok(())
     }
 }

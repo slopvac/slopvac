@@ -300,8 +300,21 @@ impl TrustStore {
         &self,
         make: impl FnOnce(&TrustKey) -> Result<TrustRecord, TrustError>,
     ) -> Result<TrustRecord, TrustError> {
+        let lock = self.lock()?;
+        self.record_with_key_held(&lock, make)
+    }
+
+    /// [`Self::record_with_key`] for a caller that already holds the store lock (`lock`).
+    ///
+    /// # Errors
+    /// As for [`Self::record_with_key`].
+    pub(super) fn record_with_key_held(
+        &self,
+        lock: &std::fs::File,
+        make: impl FnOnce(&TrustKey) -> Result<TrustRecord, TrustError>,
+    ) -> Result<TrustRecord, TrustError> {
         let path = self.dir.join(KEY_FILE);
-        self.update(|file| {
+        self.update_held(lock, |file| {
             let existing = read_key_file(&path, &self.dir)?;
             let key = match &existing {
                 Some(key) => key.clone(),

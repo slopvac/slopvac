@@ -218,10 +218,12 @@ pub enum TrustError {
 
 impl TrustError {
     /// Whether this is a damaged store whose damage is a pin holding a key that is not a
-    /// minisign public key.
+    /// minisign public key, or a key that its fingerprint does not name.
     #[must_use]
     pub fn is_invalid_pin_key(&self) -> bool {
-        matches!(self, Self::Corrupt { why, .. } if why == TrustPhrase::StorePinKey.as_static())
+        matches!(self, Self::Corrupt { why, .. }
+            if why == TrustPhrase::StorePinKey.as_static()
+                || why == TrustPhrase::StorePinFingerprint.as_static())
     }
 
     /// The stable error code (policies.md section 3.5) where one exists.
@@ -655,13 +657,15 @@ pub fn data_state(
     ))
 }
 
-impl TrustStore {
+impl HeldPins {
     /// Record trust in the data plugin `name`, version `version`, from `source`, under the store
-    /// hash of `key` ([`DataKey::store_hash`]). Only `slopvac plugins trust` calls this. A data
-    /// plugin declares no hook, no network use and no feature.
+    /// hash of `key` ([`DataKey::store_hash`]), under the lock that this guard holds. So the
+    /// pins that the caller checked the plugin's signature against are the store's pins when
+    /// the record is written. Only `slopvac plugins trust` calls this. A data plugin declares no
+    /// hook, no network use and no feature.
     ///
     /// # Errors
-    /// Lock, read or write failures, and the errors of [`DataKey::store_hash`].
+    /// Read or write failures, and the errors of [`DataKey::store_hash`].
     pub fn record_data(
         &self,
         name: &str,
@@ -671,7 +675,7 @@ impl TrustStore {
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
         let hash = key.store_hash(name)?;
-        self.record_with_key(|key| {
+        self.store.record_with_key_held(&self.lock, |key| {
             Ok(TrustRecord {
                 hash: hash.to_string(),
                 name: name.to_owned(),
@@ -957,12 +961,19 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     }
     // Every pin and every record is checked on each read, so no snapshot and no change goes
     // ahead on a store that is damaged outside the entry it touches.
-    if file
-        .pins
+    let mut keys = Vec::with_capacity(file.pins.len());
+    for pin in &file.pins {
+        let key = PublicKey::from_base64(&pin.key)
+            .map_err(|_| corrupt(TrustPhrase::StorePinKey.as_static().into()))?;
+        keys.push((pin, key));
+    }
+    // The fingerprint is what the user confirmed, and the key is what verifies: a pin whose
+    // key is not the key of its fingerprint would authorize a key that nobody confirmed.
+    if keys
         .iter()
-        .any(|p| PublicKey::from_base64(&p.key).is_err())
+        .any(|(pin, key)| key.fingerprint() != pin.fingerprint)
     {
-        return Err(corrupt(TrustPhrase::StorePinKey.as_static().into()));
+        return Err(corrupt(TrustPhrase::StorePinFingerprint.as_static().into()));
     }
     if file.records.iter().any(|r| Digest::parse(&r.hash).is_err()) {
         return Err(corrupt(TrustPhrase::StoreRecordHash.as_static().into()));
@@ -980,6 +991,7 @@ pub(crate) fn is_fixed_store_reason(why: &str) -> bool {
         TrustPhrase::StorePinDuplicate,
         TrustPhrase::StoreInvalid,
         TrustPhrase::StorePinKey,
+        TrustPhrase::StorePinFingerprint,
         TrustPhrase::StoreRecordHash,
     ]
     .iter()
@@ -1088,6 +1100,24 @@ pub fn parse_store(raw: &[u8], path: &Path) -> Result<TrustSnapshot, TrustError>
     })
 }
 
+/// The pins of the trust store, read under its lock, which is held until this drops
+/// ([`TrustStore::hold_pins`]).
+#[derive(Debug)]
+pub struct HeldPins {
+    store: TrustStore,
+    lock: File,
+    pinned: BTreeMap<PinScope, Vec<PublicKey>>,
+}
+
+impl HeldPins {
+    /// Every pinned key by pair of registry host and namespace, as
+    /// [`TrustStore::pinned_map`] gives them.
+    #[must_use]
+    pub fn pinned(&self) -> &BTreeMap<PinScope, Vec<PublicKey>> {
+        &self.pinned
+    }
+}
+
 /// The per-user trust store.
 #[derive(Debug, Clone)]
 pub struct TrustStore {
@@ -1110,9 +1140,10 @@ impl TrustStore {
 
     fn read(&self) -> Result<StoreFile, TrustError> {
         let path = self.path();
-        let file = match File::open(&path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        // A dangling link is not a missing store.
+        let file = match crate::extract::open_state_file(&path) {
+            Ok(Some(f)) => f,
+            Ok(None) => {
                 return Ok(StoreFile {
                     schema_version: SCHEMA_VERSION,
                     ..StoreFile::default()
@@ -1489,6 +1520,23 @@ impl TrustStore {
             };
             let old = std::mem::replace(slot, new.clone());
             Ok((old, new))
+        })
+    }
+
+    /// Take the store's lock and read every pin under it, for a command that publishes what an
+    /// earlier snapshot of the pins verified, or that checks a signature against the pins and
+    /// records trust under the same lock ([`HeldPins::record_data`]). A `pin` or `rotate` waits
+    /// until the guard drops, so the pins it holds stay the store's pins until then.
+    ///
+    /// # Errors
+    /// As [`Self::pinned_map`], and [`TrustError::Io`] when the lock cannot be taken.
+    pub fn hold_pins(&self) -> Result<HeldPins, TrustError> {
+        let lock = self.lock()?;
+        let pinned = self.pinned_map()?;
+        Ok(HeldPins {
+            store: self.clone(),
+            lock,
+            pinned,
         })
     }
 

@@ -897,9 +897,10 @@ impl Revocations {
     }
 
     fn read_cache(&self) -> Result<Option<(RevocationList, String)>, RevocationError> {
-        let file = match File::open(self.cache_file()) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // A dangling link is not a machine that never fetched a list.
+        let file = match crate::extract::open_state_file(&self.cache_file()) {
+            Ok(Some(f)) => f,
+            Ok(None) => return Ok(None),
             Err(e) => return Err(self.cache_invalid(e.to_string())),
         };
         self.read_cache_from(file).map(Some)

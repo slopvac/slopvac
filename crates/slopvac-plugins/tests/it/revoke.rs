@@ -2559,3 +2559,48 @@ fn k18_rotate_refuses_a_fifo_without_waiting_for_a_writer(#[case] name: &str) {
     let source = std::error::Error::source(&err).expect("a typed source");
     assert_eq!(source.to_string(), "not a regular file");
 }
+
+/// What sits at the path of the revocation cache, for the tests of how a read treats it.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy)]
+enum AtCachePath {
+    Absent,
+    DanglingLink,
+    Unreadable,
+    Malformed,
+}
+
+/// Only an absent cache reads as a machine that never fetched a list: a dangling link, a file
+/// that cannot be read and a file that is not a cache all fail the read with
+/// `revocation-cache-invalid`.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::absent(AtCachePath::Absent)]
+#[case::dangling_link(AtCachePath::DanglingLink)]
+#[case::unreadable(AtCachePath::Unreadable)]
+#[case::malformed(AtCachePath::Malformed)]
+fn only_an_absent_revocation_cache_reads_as_never_fetched(#[case] what: AtCachePath) {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new();
+    let cache = env.state.path().join("revocations.json");
+    fs::create_dir_all(env.state.path()).unwrap();
+    match what {
+        AtCachePath::Absent => {}
+        AtCachePath::DanglingLink => {
+            std::os::unix::fs::symlink(env.state.path().join("gone.json"), &cache).unwrap();
+        }
+        AtCachePath::Unreadable => {
+            // A valid cache, so only the failed read can refuse it.
+            env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+            fs::set_permissions(&cache, fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        AtCachePath::Malformed => fs::write(&cache, "{not json").unwrap(),
+    }
+
+    let read = env.offline(FETCHED).cached();
+
+    match what {
+        AtCachePath::Absent => assert_eq!(read.unwrap().fetched_at, None),
+        _ => assert_eq!(read.unwrap_err().code(), "revocation-cache-invalid"),
+    }
+}

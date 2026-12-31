@@ -177,21 +177,23 @@ pub fn pinned_signer<'p>(
         })
 }
 
-/// The key that signed `plugin`, for a load. For an OCI entry whose registry host and namespace
-/// have a key in `policy`, the cached statement and signature that sync stored must verify
-/// against that key, with the checks of [`Syncer::verify_cached_signature`], and the key comes
-/// from the verified bytes. An entry with no key for its pair is checked as [`pinned_signer`]
-/// checks it. `None` for a source that is not OCI, and for an unsigned entry with no key for its
-/// pair.
+/// The key that signed `plugin`, for a load. An OCI entry whose lock records no signature is
+/// refused first, whatever the policy holds: `sync` installs no unsigned OCI entry, so a load
+/// reads none either. For an OCI entry whose registry host and namespace have a key in `policy`,
+/// the cached statement and signature that sync stored must verify against that key, with the
+/// checks of [`Syncer::verify_cached_signature`], and the key comes from the verified bytes. A
+/// signed entry with no key for its pair is checked as [`pinned_signer`] checks it. `None` for a
+/// source that is not OCI.
 ///
 /// Every load of a synced plugin calls this before it reads the plugin's tree. It reads the
 /// cache only, and never the network.
 ///
 /// # Errors
-/// As [`pinned_signer`], and for a pair with a key: [`SyncError::Unsigned`] when the lock
-/// records no signature, [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the
-/// cached signature is missing or does not verify, or names another key than the lock, and the
-/// cache failures of [`Syncer::verify_cached_signature`].
+/// [`SyncError::Unsigned`] when the lock of an OCI entry records no signature. As
+/// [`pinned_signer`], and for a pair with a key: [`SyncError::Sign`] or
+/// [`SyncError::SignatureDiffersFromLock`] when the cached signature is missing or does not
+/// verify, or names another key than the lock, and the cache failures of
+/// [`Syncer::verify_cached_signature`].
 pub fn verified_signer<'p>(
     plugin: &LockedPlugin,
     store: &Store,
@@ -200,6 +202,12 @@ pub fn verified_signer<'p>(
     let SourceKind::Oci(text) = plugin.source.kind() else {
         return Ok(None);
     };
+    // Checked before the policy: an entry with no key for its pair is no less unsigned.
+    if plugin.signature.is_none() {
+        return Err(SyncError::Unsigned {
+            id: plugin.id.clone(),
+        });
+    }
     let reference =
         Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
             SyncError::Fetch {
@@ -210,11 +218,6 @@ pub fn verified_signer<'p>(
     let namespace = reference.repository.split('/').next().unwrap_or_default();
     if !policy.holds_keys_for(&reference.registry, namespace) {
         return pinned_signer(plugin, policy);
-    }
-    if plugin.signature.is_none() {
-        return Err(SyncError::Unsigned {
-            id: plugin.id.clone(),
-        });
     }
     // The key id the lock names must be pinned for the pair, before any cached file is read.
     pinned_signer(plugin, policy)?;
@@ -834,6 +837,81 @@ struct GitSettings {
     rewrite: Option<(String, String)>,
 }
 
+/// A sync that [`Syncer::prepare`] verified and that publishes nothing until [`Self::publish`].
+/// It holds the store lock, so no other sync changes the store in between.
+pub(crate) struct Prepared<'s, 'a, 'l> {
+    syncer: &'s Syncer<'a>,
+    store_lock: StoreLock,
+    acquired: Vec<(&'l LockedPlugin, Acquired)>,
+    states: Vec<(TreeState, Option<PathBuf>)>,
+    notices: Vec<RevocationNotice>,
+}
+
+/// Where [`Prepared::publish`] is in the publication of one entry, for its caller's step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublishStep {
+    /// The entry is about to be installed: nothing of it is published yet.
+    Installing,
+    /// The entry is installed and its Python environment built: its publication is complete.
+    Installed,
+}
+
+impl Prepared<'_, '_, '_> {
+    /// The second part of [`Syncer::sync_noting`]: install each acquired entry, build its
+    /// Python environment, and report what changed. `step` runs for each entry once every check
+    /// of its install has passed and right before the install publishes anything, and again
+    /// right after its publication completes, so a caller can keep a record in step with what
+    /// is published, entry by entry. An entry that its install refuses (a manifest that does
+    /// not match the lock, an archive that does not extract) gets no [`PublishStep::Installing`].
+    ///
+    /// # Errors
+    /// The first [`SyncError`] of an install or an environment build, or the first error of
+    /// `step`, which stops the publication there.
+    pub(crate) fn publish<E: From<SyncError>>(
+        self,
+        mut step: impl FnMut(&LockedPlugin, PublishStep) -> Result<(), E>,
+    ) -> Result<SyncReport, E> {
+        let Self {
+            syncer,
+            store_lock,
+            acquired,
+            states,
+            notices,
+        } = self;
+        let mut report = SyncReport {
+            notices,
+            ..SyncReport::default()
+        };
+        for ((plugin, how), (before, aside)) in acquired.into_iter().zip(states) {
+            // The execute-bit source follows the acquisition that sync accepted: a path source is
+            // read in place only when sync accepted it in place, so a swap after that cannot
+            // change what the environment build verifies.
+            let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
+            let (mut outcome, accepted) =
+                syncer.install(&store_lock, plugin, how, &before, || {
+                    step(plugin, PublishStep::Installing)
+                })?;
+            // The install went through the handles of the locked root: a store path that no
+            // longer names it does not hold the tree, so the sync fails instead of reporting it.
+            syncer.store.check_unmoved(&store_lock)?;
+            outcome.python_env = match syncer.python_env(plugin, &outcome.tree, &accepted, exec) {
+                Ok(key) => key,
+                Err(e) => {
+                    syncer.withdraw(&store_lock, &outcome)?;
+                    return Err(e.into());
+                }
+            };
+            outcome.repaired = syncer.store.take_repaired(&plugin.id);
+            // A modified tree too large to delete was moved aside; keep reporting it.
+            outcome.quarantined = outcome.quarantined.or(aside);
+            step(plugin, PublishStep::Installed)?;
+            report.plugins.push(outcome);
+        }
+        syncer.store.check_unmoved(&store_lock)?;
+        Ok(report)
+    }
+}
+
 impl<'a> Syncer<'a> {
     /// `project_root` anchors `path` sources. `policy` carries the keys: the
     /// compiled first-party keys and the keys the user pinned. `revocations`
@@ -938,8 +1016,22 @@ impl<'a> Syncer<'a> {
         &self,
         lock: &Lockfile,
         raised: &mut Vec<RevocationNotice>,
-        mut fetched: Option<Fetched>,
+        fetched: Option<Fetched>,
     ) -> Result<SyncReport, SyncError> {
+        self.prepare(lock, raised, fetched)?
+            .publish(|_, _| Ok::<(), SyncError>(()))
+    }
+
+    /// The first part of [`Syncer::sync_noting`]: under the store lock, acquire every entry of
+    /// `lock`, which verifies each signature, and inspect each tree. It publishes no tree, so
+    /// a caller can record what the verification established, such as the provenance floors,
+    /// before [`Prepared::publish`] exposes any install.
+    pub(crate) fn prepare<'s, 'l>(
+        &'s self,
+        lock: &'l Lockfile,
+        raised: &mut Vec<RevocationNotice>,
+        mut fetched: Option<Fetched>,
+    ) -> Result<Prepared<'s, 'a, 'l>, SyncError> {
         self.check_git_launcher(lock)?;
         let current = match self.network {
             Network::Online(client) => self.revocations.refresh(client)?,
@@ -991,34 +1083,13 @@ impl<'a> Syncer<'a> {
                 states.push((TreeState::Absent, None));
             }
         }
-
-        let mut report = SyncReport {
+        Ok(Prepared {
+            syncer: self,
+            store_lock,
+            acquired,
+            states,
             notices: current.notices,
-            ..SyncReport::default()
-        };
-        for ((plugin, how), (before, aside)) in acquired.into_iter().zip(states) {
-            // The execute-bit source follows the acquisition that sync accepted: a path source is
-            // read in place only when sync accepted it in place, so a swap after that cannot
-            // change what the environment build verifies.
-            let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
-            let (mut outcome, accepted) = self.install(&store_lock, plugin, how, &before)?;
-            // The install went through the handles of the locked root: a store path that no
-            // longer names it does not hold the tree, so the sync fails instead of reporting it.
-            self.store.check_unmoved(&store_lock)?;
-            outcome.python_env = match self.python_env(plugin, &outcome.tree, &accepted, exec) {
-                Ok(key) => key,
-                Err(e) => {
-                    self.withdraw(&store_lock, &outcome)?;
-                    return Err(e);
-                }
-            };
-            outcome.repaired = self.store.take_repaired(&plugin.id);
-            // A modified tree too large to delete was moved aside; keep reporting it.
-            outcome.quarantined = outcome.quarantined.or(aside);
-            report.plugins.push(outcome);
-        }
-        self.store.check_unmoved(&store_lock)?;
-        Ok(report)
+        })
     }
 
     /// The kind, `slopvac_api` and the `requires` ids that the accepted manifest declares must be
@@ -1114,13 +1185,21 @@ impl<'a> Syncer<'a> {
         Ok(Some(key))
     }
 
-    fn install(
+    /// Install the entry `plugin` that sync acquired as `how`. `ready` runs once every check that
+    /// can refuse the entry before anything of it is published has passed: the manifest against
+    /// the lock, the locked digest, and for an archive its reopened copy and its extraction into
+    /// the private staging area. It runs right before the install moves a tree into the store or
+    /// records a digest, and an `Err` from it stops the install there. The checks of [`StagedExtraction::install`] and [`StagedTree::install`]
+    /// (the snapshot, its second hash and its seal) run after `ready`, so a failure there keeps
+    /// what `ready` did.
+    fn install<E: From<SyncError>>(
         &self,
         lock: &StoreLock,
         plugin: &LockedPlugin,
         how: Acquired,
         before: &TreeState,
-    ) -> Result<(PluginOutcome, Accepted), SyncError> {
+        ready: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(PluginOutcome, Accepted), E> {
         let outcome = |change, tree, quarantined| PluginOutcome {
             id: plugin.id.clone(),
             version: plugin.version.clone(),
@@ -1137,6 +1216,7 @@ impl<'a> Syncer<'a> {
         let done = match how {
             Acquired::InPlace(dir, manifest, hash) => {
                 Self::check_manifest(plugin, manifest.as_deref())?;
+                ready()?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
                     Accepted { hash, manifest },
@@ -1147,6 +1227,7 @@ impl<'a> Syncer<'a> {
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(plugin)?;
+                ready()?;
                 Store::record(lock, &plugin.digest, &hash)?;
                 return Ok((
                     outcome(Change::Unchanged, dir, None),
@@ -1155,6 +1236,7 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Staged(staged, accepted) => {
                 Self::check_manifest(plugin, accepted.manifest.as_deref())?;
+                ready()?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -1169,6 +1251,7 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Prepared(staged) => {
                 Self::check_manifest(plugin, staged.manifest())?;
+                ready()?;
                 staged
                     .install(lock.trees_dir(), &self.store.trees())
                     .map_err(extract)?
@@ -1181,8 +1264,9 @@ impl<'a> Syncer<'a> {
                 let staged = self.stage_archive(&file, lock).map_err(extract)?;
                 if let Err(refused) = Self::check_manifest(plugin, staged.manifest()) {
                     staged.discard(lock.trees_dir()).map_err(extract)?;
-                    return Err(refused);
+                    return Err(refused.into());
                 }
+                ready()?;
                 let done = staged
                     .install(lock.trees_dir(), &self.store.trees())
                     .map_err(extract)?;

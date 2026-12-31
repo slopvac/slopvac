@@ -594,6 +594,7 @@ mod conformance {
         PinDuplicate,
         UnknownField,
         PinKey,
+        PinFingerprint,
         RecordHash,
     }
 
@@ -622,6 +623,8 @@ mod conformance {
                     .to_owned()
             }
             Damage::PinKey => store("", &pin_json("ghcr.io", "LEAKME-SECRET-123")),
+            // A valid key under a fingerprint that is not its own.
+            Damage::PinFingerprint => store("", &pin_json("ghcr.io", &fresh_key())),
             Damage::RecordHash => store(
                 "{\"hash\":\"sha256:LEAKME-SECRET-123\",\"name\":\"fmt\",\"version\":null,\"source\":\"test\",\
                  \"key_fingerprint\":null,\"declaration\":{\"network\":false,\"hooks\":[],\
@@ -647,6 +650,11 @@ mod conformance {
         Damage::PinKey,
         &["status"],
         "a key pin holds a key that is not a minisign public key"
+    )]
+    #[case::pin_fingerprint(
+        Damage::PinFingerprint,
+        &["status"],
+        "a key pin holds a key that its fingerprint does not name"
     )]
     #[case::record_hash(
         Damage::RecordHash,
@@ -3366,6 +3374,45 @@ mod conformance {
         assert_eq!(stderr_code(&after), "signature-invalid");
     }
 
+    /// A pin holds the key and the fingerprint that the user confirmed. A pin whose key is not
+    /// the key of its fingerprint is a damaged store: `sync` stops before it installs the cached
+    /// entry, and the store keeps every byte.
+    #[test]
+    fn sync_refuses_a_pin_whose_key_does_not_match_its_fingerprint_and_installs_nothing() {
+        let sandbox = Sandbox::new();
+        let (signer, other) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &signer);
+        let before = format!(
+            "{{\"schema_version\":2,\"records\":[],\"pins\":[{{\"registry\":\"{SIGNED_REGISTRY}\",\"namespace\":\"acme\",\"fingerprint\":\"{}\",\"key\":\"{}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}]}}",
+            other.public().fingerprint(),
+            signer.public().to_base64()
+        );
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &before).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(stderr_code(&out), "plugins-store-failed");
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        let trees = plugin_store(&sandbox).join("trees");
+        // Only an absent directory or an empty one holds no tree; any other failure to read it
+        // fails the test.
+        let installed = match fs::read_dir(&trees) {
+            Ok(dir) => dir.count(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => panic!("the tree directory cannot be read: {e}"),
+        };
+        assert_eq!(installed, 0, "sync installed a tree under the damaged pin");
+    }
+
     /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that
     /// `plugins rotate` accepts, recorded in the sandbox's trust store. The binary takes its
     /// revocation list from the compiled root only, so this hands the store an empty list itself.
@@ -4352,6 +4399,97 @@ mod conformance {
         assert!(!state.exists(), "lint created the state directory");
     }
 
+    /// A first floor is recorded only once the entry's install can publish: a signed
+    /// replacement of a working path plugin whose manifest does not match its lock entry fails
+    /// the sync with exit 2, and leaves no tree, no floor and the lock as it was. Restoring the
+    /// earlier lock restores service: a plain sync and `lint` load the path plugin again.
+    #[test]
+    fn heavy_a_signed_replacement_whose_manifest_differs_records_no_floor_and_the_earlier_lock_still_loads()
+     {
+        let sandbox = Sandbox::new();
+        let in_place = rulepack_in_place(&sandbox);
+        sandbox.write_lock(&in_place);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"rulepack\"\nsource = \"plugins/rulepack\"\n",
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+        let synced = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+        assert!(synced.status.success(), "{synced:?}");
+        // The manifest declares another `slopvac_api` than the lock entry, so the install
+        // refuses the tree that the signature covers.
+        let key = signed_fixture::Key::primary();
+        let published = signed_fixture::publish(
+            &key,
+            "acme",
+            "rulepack",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                (
+                    "slopvac-plugin.toml",
+                    RULEPACK_MANIFEST
+                        .replace("slopvac_api = 1", "slopvac_api = 2")
+                        .as_bytes(),
+                ),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+                ("prime/notes.md", RULEPACK_NOTE.as_bytes()),
+            ],
+        );
+        published.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        pin_through_the_binary(&sandbox, &key);
+        sandbox.write_lock(&rulepack_lock(&published, Some(&published.key_id)));
+        let before = lock_store_and_floor(&sandbox);
+        assert_eq!(
+            before.1, None,
+            "the sync of the path plugin recorded a floor"
+        );
+
+        let refused = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugin-manifest-mismatch]: "),
+            "{stderr}"
+        );
+        // The staging area that the refused extraction used is not a published tree.
+        let published = |((lock, mut store), record): LockStoreAndFloor| {
+            store.retain(|path, _| !path.starts_with("trees/.staging"));
+            ((lock, store), record)
+        };
+        assert_eq!(
+            published(lock_store_and_floor(&sandbox)),
+            published(before),
+            "the refused sync changed the lock, published a tree or recorded a floor"
+        );
+        sandbox.write_lock(&in_place);
+        let restored = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+        assert!(restored.status.success(), "{restored:?}");
+        let (code, rules, stderr) = lint_doc(&sandbox);
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+    }
+
     const RULECODE_MANIFEST: &str = "schema_version = 3\nid = \"rulecode\"\nversion = \"1.0.0\"\n\
         slopvac_api = 1\nkind = \"code\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\n\
         [plugin]\ncommand = \"bin/rulecode\"\nnetwork = false\nhooks = []\n\
@@ -4528,6 +4666,36 @@ mod conformance {
             )
         );
         assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A data plugin's approval follows the same signature gate as a load: after a rotation the
+    /// pair pins only the new key, so the installed tree that the old key signed gets no trust
+    /// record, and the trust store keeps every byte.
+    #[test]
+    fn trust_of_a_data_plugin_after_a_rotation_refuses_the_entry_the_old_key_signed() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &old);
+        pin_through_the_binary(&sandbox, &old);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        rotate_acme(&sandbox, &old, &new);
+        let before = fs::read(trust_file(&sandbox)).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "style"])
+            .assert()
+            .code(2);
+
+        assert_eq!(stderr_code(&out), "signature-invalid");
+        assert_eq!(fs::read(trust_file(&sandbox)).unwrap(), before);
     }
 
     /// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id

@@ -2452,11 +2452,12 @@ fn style_130() -> (signed_fixture::Key, signed_fixture::Published) {
     (key, p)
 }
 
-fn pinned(registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
-    KeyPolicy {
-        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
-        ..KeyPolicy::default()
-    }
+/// The policy that pins `key` for `acme` on `registry`, from the fixture's trust store.
+fn pinned(f: &Fixture, registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
+    common::pinned_in_store(
+        &f.state(),
+        &[(PinScope::new(registry, "acme"), key.public())],
+    )
 }
 
 #[test]
@@ -2471,7 +2472,7 @@ fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
         &server.registry(),
         OTHER_HASH,
     )]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
         s.range("style", "^1.2").policy(policy).host_api(2)
@@ -2524,7 +2525,7 @@ fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
         &format!("slopvac_api = 1\nrequires = [{}]\n", ids.join(", ")),
     );
     f.write_lock(&[entry]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
         s.range("style", "^1.2").policy(policy)
@@ -2592,7 +2593,7 @@ fn outdated_leaves_the_plugin_store_unchanged() {
         &server.registry(),
         OTHER_HASH,
     )]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
     assert!(!f.cache().exists());
 
     let ran = f.run(&["outdated"], true, |s| {
@@ -4072,8 +4073,9 @@ mod native_archive {
         }
     }
 
-    /// The lock text and the key policy for `artifact`, served by `server`.
-    fn signed_style(a: &Artifact, server: &Server) -> (String, KeyPolicy) {
+    /// The lock text for `artifact`, served by `server`, and the key policy that pins its key in
+    /// the fixture's trust store.
+    fn signed_style(f: &Fixture, a: &Artifact, server: &Server) -> (String, KeyPolicy) {
         let entry = format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"oci://{}/acme/style:1.0.0\"\ndigest = \"{}\"\n\n\
@@ -4082,13 +4084,10 @@ mod native_archive {
             a.digest,
             a.key_id
         );
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![a.public.clone()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), a.public.clone())],
+        );
         (entry, policy)
     }
 
@@ -4100,7 +4099,7 @@ mod native_archive {
         let big = vec![b'#'; (1 << 20) + 1];
         let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
         let server = serve(&a);
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
         let err = f
@@ -4134,7 +4133,7 @@ mod native_archive {
             ("plugin", b"#!/bin/sh\n"),
         ]);
         let server = serve(&a);
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
         let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
         assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
@@ -4169,13 +4168,10 @@ mod native_archive {
             a.digest,
             a.key_id
         )]);
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![a.public.clone()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), a.public.clone())],
+        );
         // The archive's own manifest names `plugin` as its native command.
         let ran = f.run(&["sync"], true, |s| s.policy(policy));
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
@@ -4204,7 +4200,7 @@ mod native_archive {
         let f = Fixture::new();
         let a = artifact();
         let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
         let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
@@ -4244,7 +4240,7 @@ mod native_archive {
         let big = vec![b'#'; (1 << 20) + 1];
         let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
         let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
         let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
@@ -4576,13 +4572,10 @@ mod conformance {
             old.digest,
             old.key_id
         )]);
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![key.public()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), key.public())],
+        );
 
         let ran = f.run(&["update"], true, |s| {
             s.range("style", "^1.0").policy(policy)
