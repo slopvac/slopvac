@@ -863,3 +863,8 @@ expression: out
 6101	core:prose-craft.spacing	9729..9733	"t.Is"
 6101	core:prose-craft.versions	9050..9063	"newer version"
 6101	core:prose-craft.versions	9261..9269	"or older"
+6122	core:prose-craft.redundancy	5830..5844	"group together"
+6128	core:prose-craft.spacing	9725..9729	"t.Is"
+6128	core:prose-craft.versions	9046..9059	"newer version"
+6128	core:prose-craft.versions	9257..9265	"or older"
+6144	core:prose-craft.relative-date	997..1005	"recently"

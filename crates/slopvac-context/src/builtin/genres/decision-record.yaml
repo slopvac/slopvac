@@ -25,5 +25,6 @@ detect:
 rules:
   docs-discipline.history-internal-reference: suggestion
   docs-discipline.history-narration: suggestion
+  docs-discipline.no-longer-change: suggestion
   docs-discipline.internal-refs: 'off'
   prose-scope.implementation-leak: suggestion

@@ -11,3 +11,5 @@ rules:
   ai-tells-structure.negative-guarantee-nothing: suggestion
   ai-tells-structure.blanket-universal-density: "off"
   ai-tells-structure.only-verb-restriction: suggestion
+  docs-discipline.history-narration: 'off'
+  docs-discipline.no-longer-change: 'off'

@@ -117,12 +117,12 @@ expression: document
     {
       "budget": null,
       "category": "docs-discipline",
-      "errors": 2,
-      "findings": 2,
-      "gating_per_100_words": 0.055,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.028,
       "over_budget": false,
-      "per_100_words": 0.055,
-      "score": 99.4,
+      "per_100_words": 0.028,
+      "score": 99.7,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 3,
+  "errors": 2,
   "findings": [
     {
       "ai_signal": "weak",
@@ -593,22 +593,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "docs-discipline",
-      "column": 62,
-      "end_column": 77,
-      "end_line": 282,
-      "line": 282,
-      "matched_text": "no longer loads",
-      "message": "history narration: no longer loads -- the phrase describes the old behavior, and the reader came for the current one. State what the artifact does now.",
-      "rule_id": "core:docs-discipline.no-longer-change",
-      "severity": "error",
-      "span": {
-        "end": 14256,
-        "start": 14241
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 21,
       "end_column": 68,
@@ -643,23 +627,23 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "3 error(s), limit 0"
+      "2 error(s), limit 0"
     ]
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 0.497,
+  "per_100_words": 0.469,
   "profile": "normal",
   "prose": {
-    "errors": 3,
-    "findings": 10,
-    "per_100_words": 0.276,
+    "errors": 2,
+    "findings": 9,
+    "per_100_words": 0.249,
     "warnings": 7
   },
-  "score": 97.2,
+  "score": 97.4,
   "sentences": 312,
   "suggestions": 1,
-  "total_findings": 18,
+  "total_findings": 17,
   "unchecked": [],
   "warnings": 14,
   "words": 3621

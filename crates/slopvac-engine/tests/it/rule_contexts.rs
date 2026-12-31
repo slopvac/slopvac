@@ -373,6 +373,21 @@ const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
 /// An engine that runs only the shipped rule `<category>.<rule>`.
 fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
+    Engine::new(vec![one_core_rule_set(category, rule)], settings()).unwrap()
+}
+
+/// The compiled set of one shipped core rule.
+pub(crate) fn one_core_rule_set(category: &str, rule: &str) -> RuleSet {
+    core_rule_set(category, &[rule])
+}
+
+/// The named rules of one core category, as one set.
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+pub(crate) fn core_rule_set(category: &str, ids: &[&str]) -> RuleSet {
     let file = format!("{category}.json");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories")
@@ -380,9 +395,9 @@ fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
     let mut category: Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let rules = category["rules"].as_array_mut().unwrap();
-    rules.retain(|r| r["id"] == rule);
-    assert_eq!(rules.len(), 1, "no rule {rule}");
-    let set = RuleSet::from_sources(
+    rules.retain(|r| ids.iter().any(|id| r["id"] == *id));
+    assert_eq!(rules.len(), ids.len(), "no rule among {ids:?}");
+    RuleSet::from_sources(
         &PluginId::new("core").unwrap(),
         vec![(PathBuf::from(file), category.to_string())],
         &CompileOptions {
@@ -390,8 +405,7 @@ fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The rule flags a third command after a comma and "then", so its fix must not recommend that
@@ -419,9 +433,9 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
 }
 
 /// The cases of `no-longer-change.md` that a pull request runs: the clause branch's three- and
-/// four-word limit, a noun that names a check before `which`, and the runtime-state and
-/// adjective negatives. The nightly sweep runs every case.
-const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
+/// four-word limit, a noun that names a check before `which`, the runtime-state and adjective
+/// negatives, and the change-note context. The nightly sweep runs every case.
+const NO_LONGER_CHANGE_PR_CASES: [&str; 10] = [
     "a relative clause with a verb outside the change-verb list (owner 2026-12-31)",
     "a subject of three words",
     "four words between the pronoun and the phrase",
@@ -430,6 +444,8 @@ const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
     "an adjective from the list of states",
     "a runtime adjective, `public`",
     "an adjective that ends in -able",
+    "a labelled change note in a reference doc",
+    "the same sentence outside the change note",
 ];
 
 #[test]

@@ -9,8 +9,10 @@
 )]
 
 use crate::common;
+use crate::rule_contexts::core_rule_set;
 
 use std::error::Error;
+use std::sync::OnceLock;
 
 use common::{category, id, ruleset, tokens};
 use serde_json::json;
@@ -148,6 +150,84 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
             ("legacy-strict", PROSE_PIN, vec![]),
         ]
     );
+}
+
+const NO_LONGER: &str = "The tool no longer supports XML.\n";
+const PREVIOUSLY_NAMED: &str = "The loader was previously named the resolver.\n";
+
+/// One engine over the two delta rules of the shipped core data, shared by the cases of one
+/// process.
+fn delta_engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let set = core_rule_set(
+            "docs-discipline",
+            &["no-longer-change", "history-narration"],
+        );
+        Engine::new(vec![set], settings()).unwrap()
+    })
+}
+
+/// The delta rules are off in change-comms and informal writing, where the delta is the point,
+/// and a suggestion in a decision record. Reference docs keep the error. The file name `a.md`
+/// sets no `change-note` tag, so only the genre settings decide the level.
+#[rstest::rstest]
+#[case::no_longer_change_off_in_change_comms("no-longer-change", NO_LONGER, "change-comms", &[])]
+#[case::no_longer_change_off_in_informal("no-longer-change", NO_LONGER, "informal", &[])]
+#[case::no_longer_change_suggests_in_decision_record(
+    "no-longer-change",
+    NO_LONGER,
+    "decision-record",
+    &[Severity::Suggestion]
+)]
+#[case::no_longer_change_errors_in_reference(
+    "no-longer-change",
+    NO_LONGER,
+    "reference",
+    &[Severity::Error]
+)]
+#[case::history_narration_off_in_change_comms(
+    "history-narration",
+    PREVIOUSLY_NAMED,
+    "change-comms",
+    &[]
+)]
+#[case::history_narration_off_in_informal(
+    "history-narration",
+    PREVIOUSLY_NAMED,
+    "informal",
+    &[]
+)]
+#[case::history_narration_suggests_in_decision_record(
+    "history-narration",
+    PREVIOUSLY_NAMED,
+    "decision-record",
+    &[Severity::Suggestion]
+)]
+#[case::history_narration_errors_in_reference(
+    "history-narration",
+    PREVIOUSLY_NAMED,
+    "reference",
+    &[Severity::Error]
+)]
+fn the_shipped_delta_rules_follow_the_genre(
+    #[case] rule: &str,
+    #[case] body: &str,
+    #[case] genre: &str,
+    #[case] want: &[Severity],
+) {
+    let id = format!("core:docs-discipline.{rule}");
+    let doc = delta_engine()
+        .lint(&Input::markdown("a.md", body).with_declared_genre(genre))
+        .unwrap();
+    let got: Vec<Severity> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == id)
+        .map(slopvac_model::Finding::severity)
+        .collect();
+    assert_eq!(doc.genre.id.as_str(), genre);
+    assert_eq!(got, want);
 }
 
 #[test]
