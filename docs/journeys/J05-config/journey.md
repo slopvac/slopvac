@@ -454,7 +454,7 @@ K='"ai-tells-structure.blanket-universal-density"'
 printf 'The server checks every request.\n' > a.md; cp a.md api/b.md
 printf 'schema_version = 3\n' > default.toml
 printf 'schema_version = 3\n\n[rule_thresholds]\n%s = 500\n\n[[overrides]]\nfiles = ["api/**"]\nrule_thresholds = { %s = 100 }\n' "$K" "$K" > slopvac.toml
-for c in "--config default.toml" ""; do rc=0; "$SLOPVAC" lint a.md api/b.md $c --json > l.json || rc=$?; echo "${c:-nearest}: exit=$rc"; "$VENV/bin/python" "$JREP" lint l.json > l.txt; grep '^F ' l.txt | cut -d' ' -f2,4 | LC_ALL=C sort; done
+for c in "--config default.toml" ""; do rc=0; "$SLOPVAC" lint a.md api/b.md $c --json > l.json || rc=$?; echo "${c:-nearest}: exit=$rc"; "$VENV/bin/python" "$JREP" lint l.json > l.txt; awk '$1 == "D" {print $1, $2} $1 == "F" {print $1, $2, $4}' l.txt | LC_ALL=C sort; done
 "$SLOPVAC" lint a.md api/b.md --explain-config --format json > e.json; "$VENV/bin/python" "$JREP" explain e.json | grep rule_thresholds
 printf 'schema_version = 3\n[rule_thresholds]\n"prose-inflation.slop-lexicon" = 5\n' > kind.toml
 printf 'schema_version = 3\n[rule_thresholds]\n%s = 0\n' "$K" > zero.toml
@@ -462,8 +462,8 @@ printf 'schema_version = 3\n[rule_thresholds]\n"no-such.rule" = 5\n' > unknown.t
 for n in kind zero unknown; do sv_run "$n" rc.out "$SLOPVAC" lint a.md --config $n.toml; "$VENV/bin/python" "$JREP" codes rc.out | sort -u; done
 ```
 
-- **Expect:** `--config default.toml: exit=0` prints, then `a.md core:ai-tells-structure.blanket-universal-density` and `api/b.md core:ai-tells-structure.blanket-universal-density`: the line has 200 "every" per 1,000 words, above the default of 3. `nearest: exit=0` prints, then the `api/b.md` line and no `a.md` line, because 200 is below 500 and above 100. The explanation gives `rule_thresholds."core:ai-tells-structure.blanket-universal-density"` as `500` from `project slopvac.toml:4:1` for `a.md`, and as `100` from `override` with an `X` line for the replaced `500` for `api/b.md`. `kind exit=2` prints with `config-rule-threshold-not-metric`, `zero exit=2` with `config-invalid-value`, and `unknown exit=0` with `config-unknown-rule`.
-- **Expect (negative):** the `nearest` run holds no `a.md` line: the value for `api/**` does not reach a file outside that directory.
+- **Expect:** `--config default.toml: exit=0` prints, then `D a.md`, `D api/b.md`, `F a.md core:ai-tells-structure.blanket-universal-density` and `F api/b.md core:ai-tells-structure.blanket-universal-density`: the line has 200 "every" per 1,000 words, above the default of 3. `nearest: exit=0` prints, then `D a.md`, `D api/b.md` and `F api/b.md core:ai-tells-structure.blanket-universal-density`, with no `F a.md` line, because 200 is below 500 and above 100. The explanation gives `rule_thresholds."core:ai-tells-structure.blanket-universal-density"` as `500` from `project slopvac.toml:4:1` for `a.md`, and as `100` from `override` with an `X` line for the replaced `500` for `api/b.md`. `kind exit=2` prints with `config-rule-threshold-not-metric`, `zero exit=2` with `config-invalid-value`, and `unknown exit=0` with `config-unknown-rule`.
+- **Expect (negative):** the `nearest` run checks `a.md` (`D a.md`) and reports no finding for it: the value for `api/**` does not reach a file outside that directory.
 - **Trace:** `docs/contract/config.md` (`rule_thresholds`: the keys are read as `rules` keys, the value is a finite number above 0, and a rule of another kind is `config-rule-threshold-not-metric`), `docs/reference/rules.md` (`core:ai-tells-structure.blanket-universal-density`), PR #1908.
 
 ## Success criteria

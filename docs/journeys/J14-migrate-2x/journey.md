@@ -228,8 +228,11 @@ printf 'schema_version = 3\n' > "$JROOT/work/snap14/plain.toml"
 for cfg in "$PWD/slopvac.toml" "$JROOT/work/snap14/plain.toml"; do
   sv_run "claims ${cfg##*/}" "$OUT" "$SLOPVAC" lint "$C" --config "$cfg" --json --out "$REPORT"
   "$VENV/bin/python" -c 'import json,sys
-ids = ("negative-guarantee-nothing", "only-verb-restriction", "blanket-universal-density")
-print("new rules", sum(x["rule_id"].endswith(ids) for d in json.load(open(sys.argv[1]))["documents"] for x in d["findings"]))' "$REPORT"
+docs = json.load(open(sys.argv[1]))["documents"]
+assert len(docs) == 1 and docs[0]["path"].endswith("claims.md"), "wrong documents: %r" % [d["path"] for d in docs]
+print("checked claims.md")
+for rule in ("core:ai-tells-structure.negative-guarantee-nothing", "core:ai-tells-structure.only-verb-restriction", "core:ai-tells-structure.blanket-universal-density"):
+    print(rule, sum(x["rule_id"] == rule for x in docs[0]["findings"]))' "$REPORT"
 done
 cd ../p6b
 sv_run "overlap" "$OUT" "$SLOPVAC" migrate --preserve-behavior
@@ -238,7 +241,7 @@ test ! -e slopvac.toml
 echo "overlap wrote no slopvac.toml"
 ```
 
-- **Expect:** `preserve preview exit=0` prints, then `preview wrote no slopvac.toml`. `preserve write exit=0` prints, then `profile="strict"`, `styles=["core:legacy-strict"]`, `schema_version=3`, `overrides/0/files=["docs/api/**"]` and `overrides/0/profile="relaxed"`. The step leaves out the `categories` and `rules` entries of the override, which carry the 2.x levels. `preserve lint exit=1` prints, then `D docs/a.md fail`, `D docs/api/b.md pass` and `documents 2`: the relaxed gate passes the file under `docs/api`, and the strict gate fails the other one. `claims slopvac.toml exit=0` prints with `new rules 0`, because the legacy style turns off `negative-guarantee-nothing`, `only-verb-restriction` and `blanket-universal-density`, which 2.x did not have. `claims plain.toml exit=0` prints with `new rules 3`, one finding of each. `overlap exit=2` prints, then `error[migrate-override-overlap]` and `overlap wrote no slopvac.toml`.
+- **Expect:** `preserve preview exit=0` prints, then `preview wrote no slopvac.toml`. `preserve write exit=0` prints, then `profile="strict"`, `styles=["core:legacy-strict"]`, `schema_version=3`, `overrides/0/files=["docs/api/**"]` and `overrides/0/profile="relaxed"`. The step leaves out the `categories` and `rules` entries of the override, which carry the 2.x levels. `preserve lint exit=1` prints, then `D docs/a.md fail`, `D docs/api/b.md pass` and `documents 2`: the relaxed gate passes the file under `docs/api`, and the strict gate fails the other one. `claims slopvac.toml exit=0` prints, then `checked claims.md` and the count `0` for each of `core:ai-tells-structure.negative-guarantee-nothing`, `core:ai-tells-structure.only-verb-restriction` and `core:ai-tells-structure.blanket-universal-density`, because the legacy style turns off these rules, which 2.x did not have. `claims plain.toml exit=0` prints, then `checked claims.md` and the count `1` for each of the three rule ids. A report that does not parse, or that does not list `claims.md`, stops the step. `overlap exit=2` prints, then `error[migrate-override-overlap]` and `overlap wrote no slopvac.toml`.
 - **Expect (negative):** neither the preview nor the refused `p6b` run writes a `slopvac.toml`, and the migrated config reports none of the 3 new rules.
 - **Trace:** `docs/migrate-2-to-3.md` (4. Apply: `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style; each override needs one pattern, and others fail with `migrate-override-overlap`), `docs/hooks.md` (the strict gate is `profile = "strict"` with `styles = ["core:legacy-strict"]`), `crates/slopvac-migrate/data/legacy/legacy-strict.toml`, PR #1905, PR #1908, PR #1909.
 

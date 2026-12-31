@@ -95,7 +95,7 @@ if not m:
     raise SystemExit("no install command")
 print(repr(m.group(0)), "pin", m.group(1))
 PY
-echo "under test: $SLOPVAC_RC"
+echo "under test: $SLOPVAC_VERSION"
 ```
 
 - **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200, and the command of that row is `'uv tool install slopvac'`, with `pin None`. The page describes the released 3.0.0, as the README does, and copies the README install section without a PyPI lookup (`scripts/docs/install_page.py`). The last line records the version that the run installed. Before 3.0.0 is on PyPI, the unpinned command installs the newest stable release, so S2 does not compare that version with the page (G3).
@@ -273,7 +273,7 @@ echo "browser exit=$?"
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 "$DENY" "$SLOPVAC" rules --format json > rules.json; echo "rules exit=$?"
-"$VENV/bin/python" - "$SLOPVAC_RC" <<'EOF' > landing.txt
+"$VENV/bin/python" - "$SLOPVAC_VERSION" <<'EOF' > landing.txt
 import html, json, re, sys
 rc = sys.argv[1]
 cell = re.search(r"<td>uv \(default\)</td>\s*<td><code[^>]*>([^<]*)</code>", open("install.html").read())
@@ -295,7 +295,7 @@ EOF
 cat landing.txt
 ```
 
-- **Expect:** `rules exit=0`. The `pins` line is `pins []`: the command is `uv tool install slopvac`, also while 3.0 is a candidate. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`. For the final release (`$SLOPVAC_RC` is `3.0.N`), `mode` is `same release` and `counts agree True` follows. With a candidate under test, `mode` is `final row, candidate under test`: the site already describes the final release, so the run records the date of P4 and compares no counts (G3).
+- **Expect:** `rules exit=0`. The `pins` line is `pins []`: the command is `uv tool install slopvac`, also while 3.0 is a candidate. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`. For the final release (`$SLOPVAC_VERSION` is `3.0.N`), `mode` is `same release` and `counts agree True` follows. With a candidate under test, `mode` is `final row, candidate under test`: the site already describes the final release, so the run records the date of P4 and compares no counts (G3).
 - **Expect (negative):** a version in the `pins` line or `counts agree False` fails the step. The install row names no archive, installer, Homebrew formula or `cargo install` as a way to install the release under test.
 - **Trace:** `docs/site.md` (Landing page: the install command is the fixed line `uv tool install slopvac`), `scripts/docs/landing.py` (the `{{rules}}` and `{{categories}}` placeholders), `docs/guides/install.md`.
 

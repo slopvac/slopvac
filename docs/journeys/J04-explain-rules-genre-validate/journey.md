@@ -125,55 +125,71 @@ sv_run "format" rc.out "$SLOPVAC" explain core:prose-inflation.slop-lexicon --fo
 
 ### S5 -- List all rules {#S5}
 
-- **Do:** list every rule as text and as JSON, then count the rows, the rules and the categories.
+- **Do:** list every rule as text and as JSON, then compare the rule ids of the two lists and the categories of the rules with the category list.
 
 ```sh
 cd "$JROOT/work/j04"
 rc=0; "$SLOPVAC" rules > r.txt || rc=$?; echo "exit=$rc"
 "$SLOPVAC" rules --json > r.json
-"$VENV/bin/python" -c 'import json; d=json.load(open("r.json")); r=d["rules"]; print(len(r), len({x["category"] for x in r}), len(d["categories"]), sum(x["kind"] == "judgement" for x in r))'
-echo "rows=$(grep -c '^core:' r.txt || true)"
+"$VENV/bin/python" -c 'import json
+d = json.load(open("r.json"))
+ids = sorted(x["id"] for x in d["rules"])
+text = sorted(line.split()[0] for line in open("r.txt") if line.startswith("core:"))
+print("ids unique", bool(ids) and len(ids) == len(set(ids)))
+print("text ids match", text == ids)
+print("categories match", sorted({x["category"] for x in d["rules"]}) == sorted(c["id"] for c in d["categories"]))
+print("judgement rules listed", any(x["kind"] == "judgement" for x in d["rules"]))'
 awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 ```
 
-- **Expect:** the exit code is 0. The JSON line is `N 28 28 72`: `N` rules in 28 categories, 72 of them judgement rules, where `N` is the rule count that `rules --json` lists The `rows=` line gives the same `N`, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
+- **Expect:** the exit code is 0. `ids unique True`, `text ids match True`, `categories match True` and `judgement rules listed True` print: the text list and `rules --json` hold the same rule ids, and each category of the list holds a rule. The last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
 - **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
-- **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. #1773 removed the `spelling` category, which leaves 28.
+- **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. #1773 removed the `spelling` category.
 
 ### S6 -- Filter rules by category {#S6}
 
-- **Do:** list one category, then two categories, then a category and a kind, as JSON. Then name an unknown category.
+- **Do:** list one category, then two categories, then a category and a kind, as JSON, and compare the ids of each list with the matching ids of the unfiltered list. Then name an unknown category.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-c() { "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sorted({x["category"] for x in r}), sorted({x["kind"] for x in r}))'; }
-"$SLOPVAC" rules --category prose-inflation --json | c
-"$SLOPVAC" rules --category prose-inflation --category orwell --json | c
-"$SLOPVAC" rules --category prose-inflation --kind pattern --json | c
+"$SLOPVAC" rules --json > all.json
+c() { "$VENV/bin/python" -c 'import json,sys
+cats, kinds = sys.argv[1].split(","), sys.argv[2:]
+want = [r for r in json.load(open("all.json"))["rules"] if r["category"] in cats and (not kinds or r["kind"] in kinds)]
+got = sorted(r["id"] for r in json.load(sys.stdin)["rules"])
+ok = {r["category"] for r in want} == set(cats) and got == sorted(r["id"] for r in want)
+print(",".join(cats), *kinds, "ids match" if ok else "MISMATCH")' "$@"; }
+"$SLOPVAC" rules --category prose-inflation --json | c prose-inflation
+"$SLOPVAC" rules --category prose-inflation --category orwell --json | c prose-inflation,orwell
+"$SLOPVAC" rules --category prose-inflation --kind pattern --json | c prose-inflation pattern
 sv_run "nosuch category" rc.out "$SLOPVAC" rules --category nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the first line starts with `12 ['prose-inflation']`. The second line has a count above 12 and the categories `['orwell', 'prose-inflation']`. The third line has the categories `['prose-inflation']` and the kinds `['pattern']`. `--category nosuch` prints `nosuch category exit=2` and the code `usage`.
-- **Expect (negative):** the first list holds no rule of another category.
+- **Expect:** `prose-inflation ids match`, `prose-inflation,orwell ids match` and `prose-inflation pattern ids match` print: each filtered list holds exactly the ids of the unfiltered list with those categories and that kind, and each named category gives at least one id. `--category nosuch` prints `nosuch category exit=2` and the code `usage`.
+- **Expect (negative):** no line reads `MISMATCH`: no list holds a rule of another category or kind, and none drops a rule.
 - **Trace:** `docs/reference/cli.md` (`--category`: only this category, repeatable; `--kind`), `docs/reference/rules.md`.
 
 ### S7 -- Filter rules by match kind {#S7}
 
-- **Do:** list each match kind as JSON, add the counts and compare them with the total. Then name an unknown kind.
+- **Do:** list each match kind as JSON, compare its ids with the ids of that kind in the unfiltered list, add the counts and compare them with the total. Then name an unknown kind.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
 t=0
-total=$("$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; print(len(json.load(sys.stdin)["rules"]))')
-for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r) if all(x["kind"] == sys.argv[1] for x in r) else -1000)' "$k"); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t total=$total"
+"$SLOPVAC" rules --json > all.json
+total=$("$VENV/bin/python" -c 'import json; print(len(json.load(open("all.json"))["rules"]))')
+for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" --json | "$VENV/bin/python" -c 'import json,sys
+want = sorted(r["id"] for r in json.load(open("all.json"))["rules"] if r["kind"] == sys.argv[1])
+got = sorted(r["id"] for r in json.load(sys.stdin)["rules"])
+print(len(got) if got == want else -1000)' "$k"); t=$((t + n)); echo "$k=$n"; done; echo "sum=$t total=$total"
 sv_run "nosuch" rc.out "$SLOPVAC" rules --kind nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and `sum` equals `total`, the rule count that `rules --json` lists. The judgement count is `72`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
+- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so each list holds exactly the ids of that kind in the unfiltered list (any other list prints `-1000`). `sum` equals `total`, the rule count that `rules --json` lists. `n` for `judgement` is above 0. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
 - **Expect (negative):** no rule is counted under two kinds, which the sum shows.
-- **Trace:** `docs/reference/rules.md` (72 judgement rules), `docs/reference/cli.md` (`--kind`).
+- **Trace:** `docs/reference/rules.md` (judgement rules), `docs/reference/cli.md` (`--kind`).
 
 ### S8 -- Filter rules by genre {#S8}
 
@@ -219,11 +235,11 @@ cmp l1.json l2.json && echo "json same bytes"
 sv_run "format md" l1.md "$SLOPVAC" rules --format md
 sv_run "md" l2.md "$SLOPVAC" rules --md
 cmp l1.md l2.md && echo "md same bytes"
-"$VENV/bin/python" -c 'import json; d=json.load(open("l1.json")); print(d["schema_version"], len(d["rules"]), len(d["categories"]), d["plugins"])'
+"$VENV/bin/python" -c 'import json; d=json.load(open("l1.json")); r=json.load(open("r.json")); print(d["schema_version"], *(sorted(x["id"] for x in d[k]) == sorted(x["id"] for x in r[k]) for k in ("rules", "categories")), d["plugins"])'
 for c in "" "--config warn/slopvac.toml"; do "$SLOPVAC" rules --category prose-inflation --json $c | "$VENV/bin/python" -c 'import json,sys; print([r["effective_severity"] for r in json.load(sys.stdin)["rules"] if r["id"] == "core:prose-inflation.slop-lexicon"])'; done
 ```
 
-- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 N 28 ['core']`, where `N` is the rule count of S5. The two last lines are `['error']` and `['warning']`.
+- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 True True ['core']`: the rule ids and the category ids equal those of S5. The two last lines are `['error']` and `['warning']`.
 - **Expect (negative):** the list runs write no file of their own.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 
@@ -367,7 +383,7 @@ cd "$JROOT/work/j04"
 ## Success criteria
 
 - SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
-- SC2: Steps S5 to S8 count the rules that `rules --json` lists, in 28 categories, with a kind sum that equals that count, and category sets that match `recommended_for` for 3 genres.
+- SC2: Steps S5 to S8 give text, category and kind lists with the matching ids of `rules --json`, a kind sum that equals its rule count, and category sets that match `recommended_for` for 3 genres.
 - SC3: Step S9 gives exit 0 for all 13 shipped genres that `plugins list` names, and a rule count of 0 for `ui-copy` only.
 - SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.

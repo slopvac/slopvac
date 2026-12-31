@@ -371,9 +371,9 @@ for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|privat
 - **Expect (negative):** no output holds the password, the port, the file name outside the root or the path of the URL.
 - **Trace:** `docs/contract/config.md` section 1.4.1 (the four classes of a `terms.files` or `terms.blocklists` entry), PR #1669.
 
-### S21 -- Report unbacked claims by genre {#S21}
+### S21 -- Check claim wording by genre {#S21}
 
-- **Do:** lint one page under three genres: the default `consumer` genre, `informal` and `reference`. The page holds a `nothing` guarantee, a restrictive `only` before a verb, a `no longer` claim in a `that` clause and two uses of "every". Then lint a page whose phrasings the four rules let pass.
+- **Do:** lint one page under three genres: the default `consumer` genre, `informal` and `reference`. The page holds a `nothing` guarantee, a restrictive `only` before a verb, `no longer` before a verb in a `that` clause and two uses of "every". Then lint a page whose phrasings the four rules let pass.
 
 ```sh
 cd "$JROOT/work/j02"; rm -rf claims; mkdir claims; cd claims
@@ -382,12 +382,15 @@ printf "$B" > default.md
 for g in informal reference; do printf -- "---\nslopvac:\n  v: 3\n  genre: $g\n---\n$B" > $g.md; done
 printf '# Notes\n\nThe installer writes nothing except the lock file.\n\nThe plan command is the only reader of the plan.\n\nThe test confirms that the loop no longer spins.\n\nThe server checks the queue every 5 minutes, not every second.\n' > quiet.md
 for f in default informal reference quiet; do rc=0; "$SLOPVAC" lint $f.md --json > r.json || rc=$?; echo "$f: exit=$rc"; "$VENV/bin/python" -c 'import json,sys
-ids = ("negative-guarantee-nothing", "only-verb-restriction", "no-longer-change", "blanket-universal-density")
-for x in json.load(open("r.json"))["documents"][0]["findings"]:
-    if x["rule_id"].endswith(ids): print(x["rule_id"].rsplit(".", 1)[1], x["severity"])' | LC_ALL=C sort; done
+ids = {"core:ai-tells-structure.negative-guarantee-nothing", "core:ai-tells-structure.only-verb-restriction", "core:docs-discipline.no-longer-change", "core:ai-tells-structure.blanket-universal-density"}
+docs = json.load(open("r.json"))["documents"]
+assert [d["path"] for d in docs] == sys.argv[1:], "wrong documents: %r" % [d["path"] for d in docs]
+print("checked", docs[0]["path"])
+for rule, severity in sorted((x["rule_id"], x["severity"]) for x in docs[0]["findings"] if x["rule_id"] in ids):
+    print(rule, severity)' "$f.md"; done
 ```
 
-- **Expect:** `default: exit=1`, then `blanket-universal-density suggestion`, `negative-guarantee-nothing warning`, `no-longer-change error` and `only-verb-restriction warning`. `informal: exit=0`, because the `informal` gate sets no error limit, then `negative-guarantee-nothing suggestion`, `no-longer-change error` and `only-verb-restriction suggestion`, with no `blanket-universal-density` line. `reference: exit=1`, then `blanket-universal-density warning`, `negative-guarantee-nothing warning`, `no-longer-change error` and `only-verb-restriction warning`. `quiet: exit=0` prints with no rule line.
+- **Expect:** `default: exit=1`, then `checked default.md`, `core:ai-tells-structure.blanket-universal-density suggestion`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `informal: exit=0`, because the `informal` gate sets no error limit, then `checked informal.md`, `core:ai-tells-structure.negative-guarantee-nothing suggestion`, `core:ai-tells-structure.only-verb-restriction suggestion` and `core:docs-discipline.no-longer-change error`, with no `blanket-universal-density` line. `reference: exit=1`, then `checked reference.md`, `core:ai-tells-structure.blanket-universal-density warning`, `core:ai-tells-structure.negative-guarantee-nothing warning`, `core:ai-tells-structure.only-verb-restriction warning` and `core:docs-discipline.no-longer-change error`. `quiet: exit=0` prints, then `checked quiet.md` and no rule line. A report that does not parse, or that does not list the linted file, stops the step.
 - **Expect (negative):** an exceptive `nothing except`, "the only reader", a `no longer` after `confirms that` and the time phrases "every 5 minutes" and "not every" give no finding from the four rules.
 - **Trace:** `docs/reference/rules.md` (`core:ai-tells-structure.negative-guarantee-nothing`, `core:ai-tells-structure.only-verb-restriction`, `core:ai-tells-structure.blanket-universal-density`, `core:docs-discipline.no-longer-change`), `crates/slopvac-context/src/builtin/genres/informal.yaml` and `reference.yaml`, PR #1905, PR #1907, PR #1908, PR #1909.
 
@@ -412,7 +415,7 @@ for x in json.load(open("r.json"))["documents"][0]["findings"]:
 ## Delta log
 
 - **Δ7** 2026-12-31 · +S21 · behavior-change
-  The core reports a `nothing` guarantee and a restrictive `only` before a verb as warnings. It reports `no longer` in a `which` or `that` clause as `no-longer-change`, and a page dense with "every" as a suggestion. The `informal` and `reference` genres change these levels.
+  The core reports a `nothing` guarantee and a restrictive `only` before a verb as warnings. It reports `no longer` before a verb in a short `which` or `that` clause as `no-longer-change`, with exceptions for runtime state, and a page dense with "every" as a suggestion. These rules match wording and do not check the evidence for a claim. The `informal` and `reference` genres change these levels.
   Evidence: PR #1905, PR #1907, PR #1908, PR #1909 · by: rc.17 sweep (intent-gated)
 - **Δ6** 2026-12-29 · S13, S18 · behavior-change
   `--fix` replaces `utilize` with `use` again (PR #1862), together with `in order to`. S13 reads the fixed file and S18 reads both replacements in the diff.
