@@ -1115,7 +1115,8 @@ pub struct HeldPins {
 #[doc(hidden)]
 #[derive(Clone, Default)]
 pub struct TrustStoreHooks {
-    /// Runs when `plugins trust` on a data plugin has checked its signature, before it records.
+    /// Runs when `plugins trust` has checked a signature against the pins it holds, before it
+    /// records.
     pub checked: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// Runs right after a [`HeldPins`] guard releases the store's lock.
     pub released: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
@@ -2282,25 +2283,63 @@ impl TrustGate {
         spec: &PluginSpec,
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
+        let python = self.checked_for_trust(vp)?;
+        self.store
+            .record_with_key(|key| self.trust_record(vp, spec, python, key, now))
+    }
+
+    /// [`Self::record_trust`] under the lock that `pins` holds, into the store that `pins`
+    /// read: so the pins that the caller checked the plugin's signature against are the store's
+    /// pins when the record is written, and a `pin` or `rotate` that starts after that check
+    /// waits until `pins` drops. `slopvac plugins trust` records a code plugin through this.
+    ///
+    /// # Errors
+    /// As [`Self::record_trust`].
+    pub fn record_trust_held(
+        &self,
+        pins: &HeldPins,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        now: &str,
+    ) -> Result<TrustRecord, TrustError> {
+        let python = self.checked_for_trust(vp)?;
+        pins.store.record_with_key_held(&pins.lock, |key| {
+            self.trust_record(vp, spec, python, key, now)
+        })
+    }
+
+    /// The checks of `vp` before its trust is recorded: its tree, and for a managed Python
+    /// environment the full check, which is returned.
+    fn checked_for_trust(&self, vp: &VerifiedPlugin) -> Result<Option<&ManagedEnv>, TrustError> {
         verify_tree_as(&vp.root, &vp.tree, vp.exec)?;
         let python = self.python.get(&vp.name);
         if let Some(env) = python {
             env.verify_full()?;
         }
-        self.store.record_with_key(|key| {
-            let hash = hash_for(vp, spec, &self.external, python, key)?;
-            Ok(TrustRecord {
-                hash: hash.to_string(),
-                name: vp.name.clone(),
-                version: vp.version.clone(),
-                source: vp.source.clone(),
-                key_fingerprint: vp.key_fingerprint.clone(),
-                manifest_digest: vp.manifest_digest.clone(),
-                key_id: vp.key_id.clone(),
-                trust_key_id: Some(key.id().to_owned()),
-                declaration: DeclSummary::of(&spec.declaration),
-                recorded_at: now.to_owned(),
-            })
+        Ok(python)
+    }
+
+    /// The trust record of `vp` under the store key `key`.
+    fn trust_record(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        python: Option<&ManagedEnv>,
+        key: &TrustKey,
+        now: &str,
+    ) -> Result<TrustRecord, TrustError> {
+        let hash = hash_for(vp, spec, &self.external, python, key)?;
+        Ok(TrustRecord {
+            hash: hash.to_string(),
+            name: vp.name.clone(),
+            version: vp.version.clone(),
+            source: vp.source.clone(),
+            key_fingerprint: vp.key_fingerprint.clone(),
+            manifest_digest: vp.manifest_digest.clone(),
+            key_id: vp.key_id.clone(),
+            trust_key_id: Some(key.id().to_owned()),
+            declaration: DeclSummary::of(&spec.declaration),
+            recorded_at: now.to_owned(),
         })
     }
 }

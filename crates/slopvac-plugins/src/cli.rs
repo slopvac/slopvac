@@ -3607,11 +3607,11 @@ fn run_trust_code(
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
     // cached files only, before a person's trust is recorded for what they hold.
     let store = Store::new(&runner.dirs.data_dir);
-    let verify_cached = || {
+    let verify_cached = |policy: &KeyPolicy| {
         Syncer::new(
             &store,
             Network::Offline,
-            runner.policy,
+            policy,
             &runner.dirs.project_root,
             runner.revocations,
         )
@@ -3631,7 +3631,7 @@ fn run_trust_code(
     // with a pin, because the cache is not trusted.
     let load = match loader.load(plugin) {
         Err(LoadError::KeyRefused { refusal }) => {
-            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
+            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached(runner.policy) {
                 return Err(e);
             }
             return Err(RunError::Failed { source: refusal });
@@ -3648,7 +3648,9 @@ fn run_trust_code(
     if revoked(plugin, &current.list, vp.in_place.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let signer = verify_cached()?;
+    // Checked first against the run's policy, so this refusal comes before one of the inputs
+    // below; the check that decides is the one under the store's lock.
+    verify_cached(runner.policy)?;
     let (gate, spec) = runner
         .prepared(env, &vp, spec, TRUST_INPUTS)
         .map_err(refused)?;
@@ -3658,16 +3660,41 @@ fn run_trust_code(
     if state == TrustState::Revoked {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let record = gate
-        .record_trust(&vp, &spec, &runner.now)
+    // The signature is checked again against the pins as they are now, under the store's lock,
+    // which is held through the record. So a rotation that returned after the check above
+    // refuses the trust here, and one that starts now waits until the record is written: no
+    // approval is left for a signature that the new pin does not verify (threat model E8).
+    let pins = runner
+        .trust_store()
+        .hold_pins()
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
-    say(
-        out,
-        &CliText::Trusted {
-            id: line(id),
-            hash: record.hash,
-        },
-    )?;
+    let live = KeyPolicy {
+        pinned: pins.pinned().clone(),
+        ..runner.policy.clone()
+    };
+    let signer = verify_cached(&live)?;
+    #[cfg(feature = "test-support")]
+    if let Some(hook) = &runner.trust_hooks.checked {
+        hook();
+    }
+    let record = gate
+        .record_trust_held(&pins, &vp, &spec, &runner.now)
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    drop(pins);
+    say_trusted_code(out, runner, plugin, id, record.hash, signer)
+}
+
+/// The success output of `plugins trust` for the code plugin `id` of `plugin`: its trust hash
+/// `hash`, where its bytes came from and the key id `signer` of its signature, if any.
+fn say_trusted_code(
+    out: &mut dyn Write,
+    runner: &Runner<'_>,
+    plugin: &LockedPlugin,
+    id: &str,
+    hash: String,
+    signer: Option<String>,
+) -> Result<u8, RunError> {
+    say(out, &CliText::Trusted { id: line(id), hash })?;
     let (kind, source) = provenance(&runner.dirs.project_root, plugin);
     say(
         out,

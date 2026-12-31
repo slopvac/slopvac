@@ -1136,27 +1136,29 @@ fn a_rotation_that_returns_during_a_data_trust_leaves_no_approval() {
     );
 }
 
-/// A `plugins rotate` that starts between the signature check of `trust` on a data plugin and
-/// its approval write cannot finish before that write, so no approval is recorded for a
-/// signature whose key was already rotated out (threat model section 5.3).
+/// What a `plugins trust` run saw when a `plugins rotate` started at its signature check.
+struct RaceAtTheCheck {
+    trusted: Ran,
+    /// The rotation's run and the store's records when it returned, or `None` when `trust`
+    /// never checked a signature, so the rotation never started.
+    rotated: Option<(Ran, Vec<slopvac_plugins::trust::TrustRecord>)>,
+    /// The store file when `trust` had checked the signature.
+    at_check: Vec<u8>,
+}
+
+/// Run `trust` with hooks that start `plugins rotate <rotate>` in a second thread once `trust`
+/// has checked a signature, and report what each saw.
 ///
-/// The rotation starts at the check. If the store's lock is free then, or once `trust` releases
-/// it, `trust` waits there until the rotation returns: a release before the write therefore
-/// always puts the whole rotation before the write, on every run.
-#[test]
-fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_after_it() {
+/// If the store's lock is free at the check, or once `trust` releases it, `trust` waits there
+/// until the rotation returns: a release before the write therefore always puts the whole
+/// rotation before the write, on every run.
+fn rotate_at_the_trust_check(
+    f: &Fixture,
+    rotate: &[String],
+    trust: impl FnOnce(slopvac_plugins::trust::TrustStoreHooks) -> Ran,
+) -> RaceAtTheCheck {
     use slopvac_plugins::trust::TrustStoreHooks;
     use std::sync::{Arc, Mutex, mpsc};
-    let f = Fixture::new();
-    let acme = AcmeStyle::new(&f);
-    f.write_lock(std::slice::from_ref(&acme.entry));
-    let policy = acme.policy.clone();
-    let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
-    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
-    let rotation = AcmeRotation::new();
-    let args = rotation.command(&f, &acme.registry());
-    let before = fs::read(f.state().join("trust.json")).unwrap();
-
     let (start, started) = mpsc::channel::<()>();
     let (report, returned) = mpsc::channel::<()>();
     // Returns once the rotation has, the first time only. A `trust` that never checked leaves
@@ -1198,36 +1200,62 @@ fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_
     };
 
     let (trusted, rotated) = std::thread::scope(|scope| {
-        let (f, args) = (&f, &args);
         let rotation = scope.spawn(move || {
             started.recv().ok()?;
-            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            let words: Vec<&str> = rotate.iter().map(String::as_str).collect();
             let ran = f.run(&words, false, |s| s);
             // The store as the rotation found it on return.
             let records = TrustStore::open(f.state()).records().unwrap();
             report.send(()).unwrap();
             Some((ran, records))
         });
-        let trusted = f.run(&["trust", "style"], false, |s| {
-            s.policy(policy).trust_hooks(hooks)
-        });
+        let trusted = trust(hooks);
         (trusted, rotation.join().unwrap())
     });
+    let at_check = at_check.lock().unwrap().clone();
+    RaceAtTheCheck {
+        trusted,
+        rotated,
+        at_check,
+    }
+}
 
-    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
-    let (rotated, records_at_return) = rotated.expect("`trust` never checked a signature");
+/// The names of `records`.
+fn record_names(records: &[slopvac_plugins::trust::TrustRecord]) -> Vec<String> {
+    records.iter().map(|r| r.name.clone()).collect()
+}
+
+/// A `plugins rotate` that starts between the signature check of `trust` on a data plugin and
+/// its approval write cannot finish before that write, so no approval is recorded for a
+/// signature whose key was already rotated out (threat model section 5.3).
+#[test]
+fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_after_it() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let policy = acme.policy.clone();
+    let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
+    assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+    let rotation = AcmeRotation::new();
+    let args = rotation.command(&f, &acme.registry());
+    let before = fs::read(f.state().join("trust.json")).unwrap();
+
+    let race = rotate_at_the_trust_check(&f, &args, |hooks| {
+        f.run(&["trust", "style"], false, |s| {
+            s.policy(policy).trust_hooks(hooks)
+        })
+    });
+
+    assert_eq!(race.trusted.result.unwrap(), 0, "{}", race.trusted.out);
+    let (rotated, records_at_return) = race.rotated.expect("`trust` never checked a signature");
     assert_eq!(rotated.result.unwrap(), 0, "{}", rotated.out);
-    let names = |records: &[slopvac_plugins::trust::TrustRecord]| -> Vec<String> {
-        records.iter().map(|r| r.name.clone()).collect()
-    };
     assert_eq!(
-        names(&records_at_return),
+        record_names(&records_at_return),
         ["style"],
         "the rotation finished before the approval was written"
     );
     assert_eq!(
-        *at_check.lock().unwrap(),
-        before,
+        race.at_check, before,
         "the approval was written before the signature was checked"
     );
     // The rotation then kept the approval and replaced the pin.
@@ -1237,6 +1265,114 @@ fn a_rotation_started_between_the_check_and_the_record_of_a_data_trust_finishes_
         f.pinned(),
         [(
             acme.registry(),
+            "acme".to_owned(),
+            rotation.new_key.fingerprint()
+        )]
+    );
+}
+
+/// The registry of the signed code plugin `fake`.
+const ACME_CODE_REGISTRY: &str = "r.example";
+
+/// The code plugin `fake` 1.0.0, signed in `acme` on [`ACME_CODE_REGISTRY`] by the primary test
+/// key, cached as a sync leaves it and locked, with that key pinned for the pair and a cached
+/// revocation list, as `rotate` needs. Returns the key policy with that pin.
+fn signed_acme_code(f: &Fixture) -> KeyPolicy {
+    let key = signed_fixture::Key::primary();
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
+        &key,
+        "acme",
+        "fake",
+        "1.0.0",
+        NOT_BEFORE,
+        &[("slopvac-plugin.toml", b"x")],
+    );
+    p.cache_into(&f.cache());
+    f.write_lock(&[format!(
+        "\n[[plugins]]\nid = \"fake\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"oci://{ACME_CODE_REGISTRY}/acme/fake:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+        p.digest, p.key_id
+    )]);
+    let policy = common::pinned_in_store(
+        &f.state(),
+        &[(PinScope::new(ACME_CODE_REGISTRY, "acme"), key.public())],
+    );
+    f.revoke(&[]);
+    policy
+}
+
+/// A rotation that returns after `trust` on a code plugin read its key policy and before it
+/// takes the store's lock refuses the trust: the signature is checked again against the pins
+/// under that lock, and no approval is written for the rotated-out key (threat model section
+/// 5.3).
+#[test]
+fn a_rotation_that_returns_during_a_code_trust_leaves_no_approval() {
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let hooks = rotation_after_the_check(f.state(), ACME_CODE_REGISTRY.to_owned());
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+            .policy(policy)
+            .provenance_hooks(hooks)
+    });
+
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    assert_eq!(
+        record_names(&TrustStore::open(f.state()).records().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+/// A `plugins rotate` that starts between the signature check of `trust` on a code plugin and
+/// its approval write either finishes after that write, or `trust` records nothing: no approval
+/// is written for a signature whose key the store no longer pins (threat model section 5.3).
+#[test]
+fn a_rotation_started_between_the_check_and_the_record_of_a_code_trust_finishes_after_it() {
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let rotation = AcmeRotation::new();
+    let args = rotation.command(&f, ACME_CODE_REGISTRY);
+    let before = fs::read(f.state().join("trust.json")).unwrap();
+
+    let race = rotate_at_the_trust_check(&f, &args, |hooks| {
+        f.run(&["trust", "fake"], false, |s| {
+            s.loader(TreeLoader::new(f.base.path(), "fake"))
+                .policy(policy)
+                .trust_hooks(hooks)
+        })
+    });
+
+    let (rotated, records_at_return) = race.rotated.expect("`trust` never checked a signature");
+    assert_eq!(rotated.result.unwrap(), 0, "{}", rotated.out);
+    let records = TrustStore::open(f.state()).records().unwrap();
+    match race.trusted.result {
+        // Recorded: the rotation found the approval when it returned, and kept it.
+        Ok(code) => {
+            assert_eq!(code, 0, "{}", race.trusted.out);
+            assert_eq!(
+                record_names(&records_at_return),
+                ["fake"],
+                "the rotation finished before the approval was written"
+            );
+            assert_eq!(records, records_at_return);
+        }
+        // Refused as a signature that the live pins do not verify, and nothing was recorded.
+        Err(e) => {
+            assert_eq!(e.code(), "signature-invalid", "{e}");
+            assert_eq!(record_names(&records), Vec::<String>::new());
+        }
+    }
+    assert_eq!(
+        race.at_check, before,
+        "the approval was written before the signature was checked"
+    );
+    assert_eq!(
+        f.pinned(),
+        [(
+            ACME_CODE_REGISTRY.to_owned(),
             "acme".to_owned(),
             rotation.new_key.fingerprint()
         )]
