@@ -373,6 +373,11 @@ const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
 /// An engine that runs only the shipped rule `<category>.<rule>`.
 fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
+    Engine::new(vec![one_core_rule_set(category, rule)], settings()).unwrap()
+}
+
+/// The compiled set of one shipped core rule.
+pub(crate) fn one_core_rule_set(category: &str, rule: &str) -> RuleSet {
     let file = format!("{category}.json");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories")
@@ -382,7 +387,7 @@ fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
     let rules = category["rules"].as_array_mut().unwrap();
     rules.retain(|r| r["id"] == rule);
     assert_eq!(rules.len(), 1, "no rule {rule}");
-    let set = RuleSet::from_sources(
+    RuleSet::from_sources(
         &PluginId::new("core").unwrap(),
         vec![(PathBuf::from(file), category.to_string())],
         &CompileOptions {
@@ -390,8 +395,7 @@ fn one_core_rule_engine(category: &str, rule: &str) -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The rule flags a third command after a comma and "then", so its fix must not recommend that

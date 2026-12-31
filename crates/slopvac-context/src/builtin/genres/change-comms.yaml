@@ -12,6 +12,7 @@ detect:
 rules:
   docs-discipline.history-internal-reference: 'off'
   docs-discipline.history-narration: 'off'
+  docs-discipline.no-longer-change: 'off'
   docs-discipline.prerelease-reference: 'off'
   docs-discipline.superseded-document-reference: 'off'
   docs-discipline.superseded-document-remainder: 'off'

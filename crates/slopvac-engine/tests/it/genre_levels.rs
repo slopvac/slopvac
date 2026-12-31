@@ -9,6 +9,7 @@
 )]
 
 use crate::common;
+use crate::rule_contexts::one_core_rule_set;
 
 use std::error::Error;
 
@@ -148,6 +149,48 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
             ("legacy-strict", PROSE_PIN, vec![]),
         ]
     );
+}
+
+/// `docs-discipline.no-longer-change` from the shipped core data: off where the delta is the
+/// point, in a detected changelog and in informal writing, and a suggestion in a decision
+/// record. Reference docs keep the error.
+#[test]
+fn the_shipped_no_longer_rule_follows_the_genre() {
+    const RULE: &str = "core:docs-discipline.no-longer-change";
+    const BODY: &str = "The tool no longer supports XML.\n";
+    let set = one_core_rule_set("docs-discipline", "no-longer-change");
+    let core = Engine::new(vec![set], settings()).unwrap();
+    let cases = [
+        ("CHANGES.md", None, "change-comms", vec![]),
+        ("a.md", Some("informal"), "informal", vec![]),
+        (
+            "a.md",
+            Some("decision-record"),
+            "decision-record",
+            vec![Severity::Suggestion],
+        ),
+        (
+            "a.md",
+            Some("reference"),
+            "reference",
+            vec![Severity::Error],
+        ),
+    ];
+    for (path, declared, genre, want) in cases {
+        let mut input = Input::markdown(path, BODY);
+        if let Some(declared) = declared {
+            input = input.with_declared_genre(declared);
+        }
+        let doc = core.lint(&input).unwrap();
+        let got: Vec<Severity> = doc
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == RULE)
+            .map(slopvac_model::Finding::severity)
+            .collect();
+        assert_eq!(doc.genre.id.as_str(), genre, "{path}");
+        assert_eq!(got, want, "{genre}");
+    }
 }
 
 #[test]
