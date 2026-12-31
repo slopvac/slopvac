@@ -16,11 +16,11 @@ To see whether the files are current, run it with `--check` first, which only re
 <!-- matches: only sets -->
 A table only sets `options`: the hook runs only when `reporters` or `recipes` lists it.
 
-<!-- fires: two only in a table row (docs/contract/threat-model.md) -->
-<!-- matches: only shows -->
-| Risk | Mitigation |
+<!-- fires: in a table row (docs/contract/threat-model.md) -->
+<!-- matches: only lists -->
+| Threat | Mitigation |
 | --- | --- |
-| R19 | A listing only shows a plugin: `plugins add` installs it, and only `plugins trust` records trust. |
+| N14 | An index grants no trust. A search result only lists a plugin. |
 
 <!-- fires: the actor of the rest goes unnamed (docs/contract/plugin-protocol.md) -->
 <!-- matches: only returns -->
@@ -30,8 +30,7 @@ A table only sets `options`: the hook runs only when `reporters` or `recipes` li
 <!-- matches: only prints -->
 With no other flag it only prints the plan, so you can read it before step 3 applies it with `--apply`.
 
-<!-- fires: after a comma (docs/journeys/J10-agent-flows/journey.md) -->
-<!-- matches: only prints -->
+<!-- silent: a verb after a comma, left to review (docs/journeys/J10-agent-flows/journey.md) -->
 The command then plans through the recipe and, by default, only prints the plan.
 
 <!-- fires: only means merely (docs/contract/rules.md) -->

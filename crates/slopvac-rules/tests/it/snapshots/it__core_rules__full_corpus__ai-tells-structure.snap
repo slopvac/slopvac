@@ -494,6 +494,7 @@ expression: out
 6062	core:ai-tells-structure.only-verb-restriction	13..27	"only\u{3000}returns"
 6065	core:ai-tells-structure.only-verb-restriction	10..22	"only returns"
 6068	core:ai-tells-structure.only-verb-restriction	10..22	"only returns"
+6069	core:ai-tells-structure.only-verb-restriction	14..26	"only returns"
 6093	core:ai-tells-structure.negative-guarantee-core	4232..4251	"The form never sets"
 6093	core:ai-tells-structure.negative-guarantee-core	8211..8234	"On 3.0.0 it never shows"
 6097	core:ai-tells-structure.negative-guarantee-core	512..546	"a collision for `zed` never blocks"

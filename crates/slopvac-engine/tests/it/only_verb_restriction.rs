@@ -120,6 +120,8 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
         &["only reports"],
     ),
     ("So this block only creates the parent.", &["only creates"]),
+    ("(The load only reads the record.)", &["only reads"]),
+    ("(This way only admins see the page.)", &[]),
     // `only` before a noun, a determiner or a number.
     ("Only the root config grants trust.", &[]),
     ("It reads only the root config.", &[]),
